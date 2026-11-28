@@ -1,7 +1,7 @@
 # The `oce check` load report
 
-**Design note for issue #574, written before any code, and ruled on 2026-11-28 (see
-[Rulings](#rulings)).** It
+**Design note for issue #574, written before any code, ruled on 2026-11-28 and amended after
+review the same day (see [Rulings](#rulings)).** The build depends on GitHub #823 (ruling 8). It
 settles what `oce check <FILE>` prints: the facts a vector set or a commissioning spec needs from a
 sequence before it can bind to it. The [authoring note](authoring-layer.md) ("CLI") listed `check`
 in M2 and deferred it on 2026-11-09 (#489) until M3 defined the load report it would print. The
@@ -67,7 +67,23 @@ Its input rule, its read bounds, its pipeline and its refusal codes are `oce id`
    limit (4 MiB), the size from metadata before a byte is read.
 4. **Authored files.** The parse, `oce_author::emit` under the `--namespace` rule, both validation
    stages.
-5. **Load.** A fresh engine loads the CXF bytes. Then the report is collected (below).
+5. **Load.** A fresh engine loads the CXF bytes. Then the report is collected (below), from one
+   `Engine::topology()` call (the two boundary tables and `blocks.len()`), `Engine::params()` and
+   `Engine::content_id()`.
+
+Steps 1 to 5 are `id`'s own functions, shared, not copied (ruling 3). Two changes to
+`crates/leverage/oce-cli/src/commands/id.rs` make that possible, neither of which changes a byte
+`oce id` prints:
+
+- `document` becomes `pub(crate)` and returns the authored file's findings instead of deciding the
+  refusal: `Ok(cxf)`, `Err(Stop::Findings)` (the findings and `stages` already recorded, no error
+  added) or `Err(Stop::Refused)` (an error recorded). `id` turns `Stop::Findings` into the
+  `not-loadable` error it adds today, so its exit 2 and report are unchanged; `check` answers it
+  with exit 1 and `validate`'s report (ruling 4). The emitter's `TooLarge` refusal, recorded today
+  as the `document-too-large` finding plus `not-loadable`, is a `Stop::Findings` too.
+- `content_id(cxf)` splits into `load(cxf) -> Result<Engine, Unnamed>` (the `not-loadable` refusal
+  with the engine's diagnostic codes) and the id taken from that engine, so `check` keeps the loaded
+  engine for the collection.
 
 Stdout is the report on every exit, as for `validate`: there is no `--json`, because the report
 is the answer. The human rendering goes to stderr under `--render`, as for every verb.
@@ -84,10 +100,10 @@ indent, one final line feed. `check` adds these command keys:
 | `form` | `cxf`, `text`, `wire` or `null` | always | `id::form_name`, as in `id`'s report |
 | `stages` | array | once a validation stage of a text or wire file ran | `validate::record`, as in `id`'s report |
 | `content_id` | string | exit 0 | `Engine::content_id`, the bytes `oce id` prints without its line feed |
-| `block_count` | integer | exit 0 | `Engine::topology().blocks.len()`: authored elementary blocks, excluding reserved lowering blocks |
-| `inputs` | array | exit 0 | `Engine::input_definitions()`, in its order (lexical UTF-8 by path) |
-| `outputs` | array | exit 0 | `FrameSlots::outputs()` with `FrameSlots::output_types()`, in slot order (lexical UTF-8) |
-| `parameters` | array | exit 0 | `Engine::params().iter()`, sorted by path bytes |
+| `block_count` | integer | exit 0 | `Topology::blocks.len()`: authored elementary blocks, excluding reserved lowering blocks |
+| `inputs` | array | exit 0 | `Topology::boundary_inputs`, in its order: UTF-8 path order, the order of `Engine::input_definitions()` |
+| `outputs` | array | exit 0 | `Topology::boundary_outputs`, sorted by `path` bytes (the topology's own order is document order, "key by path, never by index") |
+| `parameters` | array | exit 0 | `Engine::params().iter()`, sorted by path bytes, stably (below) |
 | `load_warnings` | array of string | exit 0 | the load's warning `DiagCode` spellings, in load order, at most 64 |
 | `load_warnings_total` | integer | exit 0 | the count before the cap |
 
@@ -96,22 +112,29 @@ with the same cap ([vectors note](vectors.md), "Body"). An authored file never h
 reports every engine warning as an error finding (authoring note, ruling 14), so such a file is
 exit 1 before a load report exists.
 
-**An input** is one object per `oce_api::InputDefinition` (`crates/oce-api/src/frame_inputs.rs`:
-`path`, `value_type`, `min`, `max`):
+**An input** is one object per `oce_api::DeclaredInput` of `Topology::boundary_inputs`
+(`crates/oce-api/src/topology.rs`: `path`, `value_type`, `quantity`, `unit`, `display_unit`, `min`,
+`max`). It is the same input, in the same order, as `Engine::input_definitions()`, with `min` and
+`max` "exactly as `InputDefinition::min` reports it":
 
 | Key | Type | Source |
 | --- | --- | --- |
-| `path` | string | `InputDefinition::path`, the expanded canonical identity a frame is keyed by |
+| `path` | string | `DeclaredInput::path`, the expanded canonical identity a frame is keyed by |
 | `type` | `Real`, `Integer`, `Boolean`, `String`, `Enum` | `catalog_params::type_name`, the spelling `oce catalog` prints |
 | `enumeration` | string or `null` | `catalog::enumeration_of`: an Enum input's class path, as `oce catalog` prints it |
-| `min`, `max` | value or `null` | `InputDefinition::min`, `max`: the inclusive domain `prepare_frame` holds a value to; `null` where absent |
-| `unit`, `quantity`, `display_unit` | string or `null` | the `PointInfo` of `Engine::point_list(None)` with the same `path` (`crates/oce-api/src/io.rs`); `null` where unset or where no point has that path |
+| `min`, `max` | value or `null` | `DeclaredInput::min`, `max`: the inclusive effective domain `prepare_frame` holds a value to; `null` where absent |
+| `unit`, `quantity`, `display_unit` | string or `null` | `DeclaredInput::unit`, `quantity`, `display_unit`, as loaded; `null` where unset or not a Real |
 
-**An output** is `{ "path", "type", "enumeration", "unit", "quantity", "display_unit" }`, from
-`FrameSlots::outputs()[j]` and `output_types()[j]` (`crates/oce-api/src/frame_slots.rs`) and the
-output point of the same path. It has no `min` or `max`: the engine holds no output to a bound, and
-the content id leaves output bounds out (`crates/oce-api/src/content_id/mod.rs`, the doc of
-`content_id`).
+**An output** is `{ "path", "driver_path", "type", "enumeration", "unit", "quantity",
+"display_unit" }`, one per `oce_api::DeclaredOutput` of `Topology::boundary_outputs`: the top
+composite's declared outputs, each with its driving connector's path and the labels after §7.10
+unification with its driver. The point inventory cannot give these: a declared boundary output's
+IRI and the connector paths `Engine::point_list` is keyed by are disjoint by construction (CXF
+ingest refuses a collision, `BoundaryOutputShadowsConnector`; the `output_alias_by_path` comment in
+`crates/oce-api/src/io.rs`), so a join on the output's path would give `null` labels for every
+elided root output. An output has no `min` or `max`: the engine holds no output to a bound, and the
+content id leaves output bounds out (the doc of `DeclaredOutput`). An undriven declared output is
+absent, as it is from the topology; its `undriven-boundary-output` warning is in `load_warnings`.
 
 **A parameter** is `{ "path", "type", "enumeration", "value", "min", "max" }`, from one row of
 `ParamTable::iter()` (`crates/oce-api/src/params.rs`: path, value, `ParamAttrs`). `min` and `max`
@@ -119,13 +142,19 @@ are `ParamAttrs::min`, `max`: the static single-parameter bounds of the class's 
 none; cross-parameter rules are not listed (`oce catalog`'s `range` already renders them per
 class). It has no `unit` or `quantity`: `ParamAttrs` documents both as "`None` until
 per-parameter attribute provenance is carried on `oce_model::ParamTable`", so the keys would always
-be `null` (ruling 6).
+be `null` (ruling 6). `ParamTable::iter` yields rows in entry order, and two rows can share a path
+(a document can collide two parameter paths; GitHub #823 searches them): the rows are sorted by
+path bytes with a stable sort, so rows with one path keep their entry order, and both are listed.
 
 **A value** (`value`, `min`, `max`) is `{ "kind", "value" }`, `oce catalog`'s spelling of a
-default (`catalog::default_json`): `kind` is `real`, `integer`, `boolean`, `string` or `member`,
+default: `kind` is `real`, `integer`, `boolean`, `string` or `member`,
 the last with the member's name. A Real that is non-finite or negative zero is written as the
 vector receipt writes it: the string `"0x"` and the 16 lowercase hex digits of its bits
-([vectors note](vectors.md), "Values"), so no value is ever JSON `null`.
+([vectors note](vectors.md), "Values"), so no value is ever JSON `null`. `catalog::default_json`
+is private and takes a `&CatalogDefault`, and `catalog::enumeration_of` is private, so the
+implementing PR adds `value_json(&oce_api::Value) -> serde_json::Value` beside `default_json` in
+`src/commands/catalog.rs`, with `default_json` and `value_json` sharing one spelling of each kind,
+and makes `enumeration_of` `pub(super)` as `catalog_params::type_name` already is.
 
 ## Exit statuses
 
@@ -163,8 +192,9 @@ inputs; `input::form_of`, under which a `.cxf.json` file is read as wire and ref
 document, the form most worth checking, could not be named at all.
 
 **3. One pipeline with `oce id`, so `content_id` is byte-equal to `oce id`'s.** *Accepted as
-recommended, 2026-11-28.* `check` runs `id::document` and `id`'s load unchanged and adds the
-collection after it. So for any arguments both take, `check` exits 0 exactly when `oce id` exits 0,
+recommended, 2026-11-28.* `check` calls `id::document` and `id::load` (see "The verb" for the two
+changes to `id.rs` that expose them without changing `oce id`'s output) and adds the collection
+after the load. So for any arguments both take, `check` exits 0 exactly when `oce id` exits 0,
 and its `content_id` is the line `oce id` prints without its line feed. The id leaves the instance
 namespace out (`id.rs` module header; content-id note), so `--namespace` moves the paths in the
 report and never the id. Without the flag the emitter's default namespace applies, which is what a
@@ -172,14 +202,16 @@ report and never the id. Without the flag the emitter's default namespace applie
 the default report shows the paths `verify` binds against. *Rejected:* a fourth copy of the
 authored-to-CXF pipeline, which #678 exists to remove; dropping `--namespace` as `verify` does,
 which would leave a caller who verifies `oce emit --namespace X` output unable to see that output's
-paths.
+paths. *(Amended 2026-11-28 after review: the first draft said `check` runs `id::document`
+"unchanged", but that function is private and turns an authored file's error findings into
+`not-loadable`, exit 2, which ruling 4 forbids for `check`.)*
 
 **4. Exit 1 for an authored file's error findings, exit 2 for a CXF document the engine refuses.**
 *Owner ruling, 2026-11-28.* The authoring note defines `check` as "`validate`, then the throwaway
 load's report", so an authored file gets `validate`'s answer, findings and exit 1, and its report is
 `validate`'s plus `form`. A CXF document has no validator in `oce` (`emit`, `validate` and `fmt`
-refuse the form), and every verb that loads one calls its refusal exit 2: `id` (`not-loadable`),
-`diff` and a `verify` subject (`subject-load-failed`). *Strongest alternative:* exit 2 for both, as
+refuse the form), and every verb that loads one calls its refusal exit 2: `id` and `diff`
+(`not-loadable`) and a `verify` subject (`subject-load-failed`). *Strongest alternative:* exit 2 for both, as
 `id` and a `verify` subject do (authoring note, "CLI": a stated exception "because the verb asks for
 an id and such a file has none"). Its case: one exit rule with `id`, so a script that already reads
 `oce id`'s status reads this one. Rejected because `check` asks a question with a "no": "does this
@@ -196,14 +228,17 @@ findings with exit 1, which would make `check` refuse what `id` names; a `--deny
 which `verify` has and which can be added later without moving a byte of this report.
 
 **6. Keys only where the facade has the fact.** *Accepted as recommended, 2026-11-28.* Inputs carry
-`min` and `max` from `InputDefinition`, the domain a frame is actually held to, and `unit`,
-`quantity` and `display_unit` from the point inventory (§7.4.1.1, §12.7.2). Outputs carry no bounds.
+`min` and `max`, the domain a frame is actually held to, and `unit`, `quantity` and `display_unit`
+(§7.4.1.1, §12.7.2), all from `Topology::boundary_inputs`; outputs carry the labels and their
+driver from `Topology::boundary_outputs`, and no bounds.
 Parameters carry no `unit` or `quantity`, because `ParamAttrs` always holds `None` for both today.
 When the facade carries them, the keys are added under `oce-report/1`, as issue #500 added keys to
 `oce catalog`'s class without a schema bump. *Rejected:* parameter `unit` and `quantity` as
-always-`null` keys, a promise the facade cannot keep; bounds from `PointInfo::min`, `max`
-(`Option<f64>`), which lose an Integer bound's kind and are not what `prepare_frame` checks; a
-change to `oce-api`, which #574 forbids.
+always-`null` keys, a promise the facade cannot keep; a change to `oce-api`, which #574 forbids.
+*(Amended 2026-11-28 after review: the first draft read the labels from `Engine::point_list`,
+joined by path. That join gives `null` labels for every elided root output, whose declared IRI is
+never a point path, so both tables now come from the topology, which carries the labels the content
+id encodes.)*
 
 **7. `block_count` counts what the content id names.** *Accepted as recommended, 2026-11-28.*
 `Topology::blocks`, the "authored elementary blocks, excluding reserved lowering blocks"
@@ -218,15 +253,33 @@ row, and the facade holds a long IRI once however many rows share it (GitHub #81
 spell a long IRI once under a `@context` prefix, so the report has the amplification the
 host-responsibilities page records for a serialised `LoadedModel`: "no bound", about 100 GB at the
 admission limits (issue #814). `check` reads fetched files, so it gets the bound `oce catalog` lacks
-(#533): a named constant, `MAX_CHECK_REPORT_BYTES`, 32 MiB (four times `MAX_CXF_BYTES`). The bound
-is counted from the rows' lengths before any path is spelled or any value written, as GitHub #816
-counts the canonical encoding before encoding it. Above the bound the report carries no load keys
-and one error, `report-too-large`, whose detail names the count and the bound. The implementing PR
-measures the corpus's largest report (the G36 cooling-only controller, 418,985 bytes, is the largest
-sequence in the tree) and states the margin. *Rejected:* a row cap, because a row's cost is its
+(#533): a named constant, `MAX_CHECK_REPORT_BYTES`, 32 MiB (four times `MAX_CXF_BYTES`).
+
+**How it is enforced.** Today's facade spells a parameter's path to hand it over
+(`ParamTable::iter` builds each `String`), so no accessor gives the lengths without the paths. The
+bound is therefore enforced on the bytes as the report is built: each row is spelled and its JSON
+length added to a running total before the next is read, and when the total passes the bound the
+collection stops, everything built is dropped, and the report is written with no load keys and one
+error, `report-too-large`, whose detail names the bound. Nothing reaches stdout before that
+decision, since the report is written once, at the end. The most a refused run holds is the bound
+plus one row, and one row is at most a path of one document's length (8 MiB) plus its values. The
+rows are collected in entry order and sorted only once they are within the bound.
+
+**It depends on GitHub #823.** `check` calls `topology()` once, for the two boundary tables and
+`blocks.len()`. On today's `development` that call copies each long identity once per reference
+before any bound can act (`docs/host-responsibilities.md`, issue #814), so its cost is the
+amplification this bound exists to stop. GitHub #823 (open) makes the topology's strings shared
+`Arc<str>`, so the call costs a pointer per reference; the `oce check` build waits for it to merge.
+
+The largest sequence in the tree by document size is the G36 cooling-only controller (418,985
+bytes, the work-budget note's figure). Its report size, and the margin under the bound, are to be
+measured in the implementing PR. *Rejected:* a row cap, because a row's cost is its
 path's length (the work-budget note, ruling 2, chose bytes over counts for the same reason); a
 streaming writer, which bounds memory but not output, and which the sorted-key writer does not
 support; deferring to #533, whose input is the tool's own arguments, not a fetched file.
+*(Amended 2026-11-28 after review: the first draft said the bound is counted from the rows'
+lengths before any path is spelled; no facade accessor gives those lengths, so it is enforced while
+building, as above, and the build depends on GitHub #823.)*
 
 **9. No `name` relative to the root.** *Accepted as recommended, 2026-11-28.* Paths are printed as
 the facade gives them. A vector set and a point mapping name a port by a suffix, which
@@ -245,10 +298,13 @@ In `TESTING.md`'s four pillars, all in `crates/leverage/oce-cli`:
    without `--from`, an unknown name, `--namespace` beside CXF, over-size input from metadata,
    binary junk, an authored file with a stage-1 and with a stage-2 finding (exit 1), a CXF document
    the engine refuses (exit 2, `diagnostic_codes`), a CXF document with warnings (exit 0,
-   `load_warnings`), more than 64 warnings (the cap and the total), an Enum input, an input with
-   no point, a non-finite and a negative-zero Real value (the `"0x"` spelling), a pass-through
-   (ruling 7), a report at `MAX_CHECK_REPORT_BYTES` and one byte above it, built from a long IRI
-   under a `@context` prefix (ruling 8).
+   `load_warnings`), more than 64 warnings (the cap and the total), an Enum input, an elided root
+   output with its declared unit (non-null, from the topology), an undriven declared output (absent,
+   warned), two parameter rows with one path (both listed, in entry order), a non-finite and a
+   negative-zero Real value (the `"0x"` spelling), a pass-through (ruling 7), a report at
+   `MAX_CHECK_REPORT_BYTES` and one byte above it, built from a long IRI under a `@context` prefix,
+   with nothing on stdout but the refusal report (ruling 8); an authored file with an error finding
+   gives `oce id` the same report and exit 2 it gives today (the `id.rs` change).
 2. **Golden tests.** One transcript per outcome class under `tests/fixtures/runs/`, and the report
    of each of the six authored sequences `tests/id_files.rs` lists (`EMITTED`), compared byte for
    byte. `tests/report_shape.rs` holds every `check` report to the tables above.
@@ -256,7 +312,8 @@ In `TESTING.md`'s four pillars, all in `crates/leverage/oce-cli`:
    `emit_and_id_agree_over_every_tracked_authored_fixture` (`tests/id_files.rs`): `check` and `id`
    agree on the exit, and `check`'s `content_id` equals `id`'s output byte for byte. For every
    in-repo CXF rule, each key equals the facade accessor it is read from in a fresh engine
-   (`input_definitions`, `frame_slots`, `params`, `topology`, `point_list`).
+   (`topology`, `input_definitions`, `params`, `content_id`); the `inputs` table's paths, types and
+   bounds equal `input_definitions()`'s, and an elided root output carries its declared labels.
 4. **Determinism.** Two runs, stdin and a file, and two `--namespace` values give identical bytes
    apart from paths; the arrays' order is the facade's lexical order or the stated sort, pinned by
    a fixture whose authored order is reversed.
@@ -272,3 +329,5 @@ No golden outside `crates/leverage/oce-cli` moves. The CLI's codes list and `oce
   (ruling 6).
 - Unifying the form rule and the pipeline (#678). `check` reuses `id`'s and moves with it.
 - `oce catalog`'s own output bound (#533).
+- Making `Engine::params` hand over path lengths without spelling them: a facade change; ruling 8
+  enforces the bound while building instead.
