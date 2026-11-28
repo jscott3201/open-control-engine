@@ -24,8 +24,9 @@ repeated, check the event timing of five event-triggered classes exactly
 ([below](#event-timing-against-openmodelica)) and upstream's Building 33 valve sequence on its 78
 synthetic frames, exact at every engine reset. Two of those runs found the engine and OpenModelica
 apart where a pulse is true on two consecutive frames; the settled-value rule of issue #800
-resolved both, and seven more pilots in nine runs, against the pinned Buildings classes, check that
-rule ([below](#pulses-on-event-inputs-against-openmodelica)), with ten registered differences.
+resolved both, and eight more pilots in ten runs, against the pinned Buildings classes, check that
+rule ([below](#pulses-on-event-inputs-against-openmodelica)), with ten registered differences
+(an eleventh, a negated sample on a `Latch`'s `clr`, is resolved by issue #810).
 
 `CDL.Logical.Pre` is outside those executed-reference claims. The engine's fixed
 [HostTick v1 profile](execution-profile.md) delays `Pre` by one HostTick transition rather than one
@@ -420,11 +421,11 @@ binary, which no per-PR job runs.
 
 ### Pulses on event inputs against OpenModelica
 
-Seven pilots in nine runs (`tools/openmodelica-event-reference/events/PulseConsumersPilot.mo`,
+Eight pilots in ten runs (`tools/openmodelica-event-reference/events/PulseConsumersPilot.mo`,
 `SampleTriggerPilot.mo`, `SampleTriggerOffGridPilot.mo`, and from the review of GitHub #805
 `InitNegatedPilot.mo` and `InitMixturesPilot.mo`, each with an off-grid copy, and
-`LatchClearPilot.mo`, and from its second review `MixedFallbackPilot.mo`; `regenerate.sh ...
-pulses`) run the
+`LatchClearPilot.mo`, from its second review `MixedFallbackPilot.mo`, and from issue #810
+`ClearRisePilot.mo`; `regenerate.sh ... pulses`) run the
 **pinned Buildings classes**, not transcriptions, in the same container, at 1 s frames with each
 input held, and `crates/oce-conformance/tests/open_modelica_pulse_events.rs` drives the engine with
 the same blocks wired the same way (issue #800, design note
@@ -452,16 +453,24 @@ digits), and ten registered known divergences:
 | `Or`, `Xor` of `Change(x1)` (an initialisation pulse) and `SampleTrigger(1 s)`; `And(Not(Change(x1)), SampleTrigger)`; `And(Not(Change(x1)), Not(SampleTrigger))`; a three-leaf mixture; `Or(Not(Change(x1)), level)`; on and off the grid, into `OnCounter`, `Latch`, `Toggle` | `i -> w -> s` | every frame |
 | `Or(Not(Change(x1)), Pre(false))` at frame 0 (a fallback cone) | OpenModelica fires | `DVG-000007`: the engine does not (frame 0 only) |
 | `Latch`, `Toggle` with `u = Not(Change(a))` and `clr = Change(a)` or `Change(b)`, and `u = Change(a)`, `clr = Not(Edge(a))` | — | every frame |
-| `Latch`, `Toggle` with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` | — | `DVG-000008`: OpenModelica keeps the latch set, the engine clears it a frame after each instant |
+| `Latch`, `Toggle` with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` | `y = 1` | every frame since issue #810 (`Latch` 1 throughout, `Toggle` 1 1 0 0 1 1 0 0 1 1): both blocks store `clr`'s previous `w` and clear on its rise. Before, the engine cleared a frame after each instant: `DVG-000008`, resolved, its engine tables kept |
+| `Latch`, `Toggle` with `u = Not(SampleTrigger(2 s, shift 0.5))`, `clr = Xor(SampleTrigger(2 s, shift 0.5), a)`, `a` = F,T,T,F,F,T,F,T,T,F, frames at 1.5 + k s, `a` changing inside the sample's own event (`ClearRisePilot`) | `y = 1` | every frame (1 throughout; 1 1 0 0 0 0 0 0 0 0 before issue #810) |
+| The same blocks with `a` from a held table: OpenModelica's `CombiTimeTable` changes in a time event of its own just after the sample's (3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s), so its sample sees the old level | `y = 1` | `DVG-000013`, open: the order at the instant. Under the host tick a level read at frame `k` is in effect in the same event iteration as the frame's sample. OpenModelica 1 0 0 0 0 0 0 0 0 0 against the engine's 1 throughout. No rule can match this row and the one above together: the engine's inputs are identical in both. **More frames apart than before issue #810** (1 to 9, before 1) |
+| `Toggle(u = SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s), SampleTrigger(3 s)))`, an instant between frames (`MixedFallbackPilot`) | `y = 1` | `DVG-000013`, open: frame snapping, as `DVG-000005`. OpenModelica 1 1 1 0 0 0 1 1 1 0 against 1 1 0 1 1 1 0 0 1 0. **More frames apart than before issue #810** (2 to 7, before 1 and 7): the earlier column matched only because a spurious clear at frame 1 offset the parity of the off-grid toggle at frame 2 |
 | Two-input consumers with one input on a fallback cone (`Latch(u = Change(a), clr = Pre(Not(Change(a))))`, `OnCounter(trigger = Change(b), reset = Edge(Change(b)))`, `Toggle(u = Not(SampleTrigger(3 s, shift 0.5)), clr = Pre(b))`) | — | every frame for the first two (the block keeps the rising edge on both inputs); the `Toggle` `DVG-000012` at frame 1, the `Pre` a frame late, as on every engine |
 | `BooleanToReal(Change(a))` as the data input of `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, `IntegratorWithReset`, `PIDWithReset`, trigger `Not(Change(a))` | — | `TriggeredMax`, `TriggeredMovingMean` every frame; the others `DVG-000009` (the block keeps the rising edge, one frame after OpenModelica's second iteration) |
 
 They are the limits the owner ruled on (decision 2): a cone with a `Pre` keeps the rising edge,
 several instants in one frame fire once (with a once-only warning), every event inside a frame
 interval is shown at the frame with the frame's values, and, from the review of GitHub #805, a
-negated sample on a `Latch`'s `clr`, a data input carrying a converted pulse, and OpenModelica's
-reinit on a negated sample's fall. Every pilot column was also run on the engine before this
-change: none agrees with OpenModelica there and not here. They are documented in the
+data input carrying a converted pulse, and OpenModelica's reinit on a negated sample's fall (a
+negated sample on a `Latch`'s `clr`, the fifth of that review, is resolved by issue #810). Every
+pilot column was also run on the engine before the rule: none agrees with OpenModelica there and
+not here. Issue #810 is held to a narrower statement: the two shapes it names agree at every
+frame, and the three `DVG-000013` columns in the table are further from OpenModelica than
+before it, no longer by `clr`: two by the order of a sample and a host level at one instant,
+one by the snapping of an instant between frames. The owner ruled on 2026-11-28 to merge with
+that entry open; it is not accepted. They are documented in the
 [execution profile](execution-profile.md#conformance-boundary). These are single runs on
 `linux/arm64`; the engine side is checked bit for bit, the OpenModelica side by digest.
 

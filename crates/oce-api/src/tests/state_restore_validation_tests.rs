@@ -190,6 +190,160 @@ fn invalid_state_errors_bound_hostile_block_identity() {
 }
 
 #[test]
+fn a_latch_event_word_with_an_undefined_bit_refuses_atomically() {
+    // `Latch` and `Toggle` hold `u`'s previous `w` in bit 0 of word 1 and `clr`'s in bit 1
+    // (issue #810). Every other bit is undefined: a restored word above 3 is refused, the
+    // engine untouched, and the error names the block and the word.
+    for class_path in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        let graph = super::state_family_tests::model(class_path, ParamTable::default());
+        let entries: Vec<(String, Value)> = graph
+            .connectors
+            .iter()
+            .filter(|connector| connector.dir == Dir::In)
+            .map(|connector| {
+                (
+                    connector.iri.as_deref().unwrap().to_owned(),
+                    Value::Boolean(true),
+                )
+            })
+            .collect();
+        let entries: Vec<(&str, Value)> = entries
+            .iter()
+            .map(|(path, value)| (path.as_str(), value.clone()))
+            .collect();
+        let mut engine = Engine::new();
+        engine.build_model_in_memory(graph, None).unwrap();
+        advance(&mut engine, 0.0, &entries).unwrap();
+        assert_eq!(engine.state.words, [0, 3], "{class_path}");
+        let image = (*engine.checkpoint().unwrap().image).clone();
+        for hostile in [4u64, 5, 8, 1 << 32, 1 << 63, u64::MAX] {
+            let mut bad = image.clone();
+            bad.words[1] = hostile;
+            let checkpoint = EngineCheckpoint {
+                image: Arc::new(bad),
+            };
+            let error = engine.restore_checkpoint(&checkpoint).unwrap_err();
+            let OcError::State(EngineStateError::InvalidBlockState { block, detail }) = error
+            else {
+                panic!("{class_path} {hostile}: the wrong error: {error:?}")
+            };
+            assert!(block.contains(class_path), "{block}");
+            assert_eq!(
+                detail,
+                format!("word 1 is not a latch event word (bits 0 and 1 only): {hostile}"),
+                "{class_path}"
+            );
+            assert_atomic_refusal(&mut engine, checkpoint);
+        }
+        // Each defined word restores.
+        for defined in 0..=3u64 {
+            let mut good = image.clone();
+            good.words[1] = defined;
+            engine
+                .restore_checkpoint(&EngineCheckpoint {
+                    image: Arc::new(good),
+                })
+                .unwrap_or_else(|error| panic!("{class_path} {defined}: {error:?}"));
+            assert_eq!(engine.state.words[1], defined, "{class_path}");
+        }
+    }
+}
+
+/// `Latch(u = SampleTrigger(2 s), clr = Not(SampleTrigger(2 s)))`, its output the model's `y`.
+fn negated_sample_latch_document() -> String {
+    let m = "http://example.org#held";
+    let boolean = r#""S231:isOfDataType": { "@id": "S231:Boolean" }"#;
+    let double = "http://www.w3.org/2001/XMLSchema#double";
+    let class = "http://example.org#Buildings.Controls.OBC.CDL.Logical";
+    format!(
+        r#"{{
+  "@context": {{ "S231": "http://data.ashrae.org/S231#", "base": "http://example.org#" }},
+  "@graph": [
+    {{ "@id": "{m}", "@type": "S231:Block", "S231:label": "held",
+      "S231:containsBlock": [{{ "@id": "{m}.s" }}, {{ "@id": "{m}.n" }}, {{ "@id": "{m}.lat" }}],
+      "S231:hasOutput": {{ "@id": "{m}.y" }} }},
+    {{ "@id": "{m}.s", "@type": "{class}.Sources.SampleTrigger", "S231:label": "s",
+      "S231:hasParameter": [{{ "@id": "{m}.s.period" }}, {{ "@id": "{m}.s.shift" }}],
+      "S231:hasOutput": {{ "@id": "{m}.s.y" }} }},
+    {{ "@id": "{m}.s.period", "S231:value": {{ "@value": "2.0", "@type": "{double}" }} }},
+    {{ "@id": "{m}.s.shift", "S231:value": {{ "@value": "0.0", "@type": "{double}" }} }},
+    {{ "@id": "{m}.n", "@type": "{class}.Not", "S231:label": "n",
+      "S231:hasInput": {{ "@id": "{m}.n.u" }}, "S231:hasOutput": {{ "@id": "{m}.n.y" }} }},
+    {{ "@id": "{m}.lat", "@type": "{class}.Latch", "S231:label": "lat",
+      "S231:hasInput": [{{ "@id": "{m}.lat.u" }}, {{ "@id": "{m}.lat.clr" }}],
+      "S231:hasOutput": {{ "@id": "{m}.lat.y" }} }},
+    {{ "@id": "{m}.s.y", "@type": "S231:BooleanOutput", {boolean},
+      "S231:isConnectedTo": [{{ "@id": "{m}.n.u" }}, {{ "@id": "{m}.lat.u" }}] }},
+    {{ "@id": "{m}.n.u", "@type": "S231:BooleanInput", {boolean} }},
+    {{ "@id": "{m}.n.y", "@type": "S231:BooleanOutput", {boolean},
+      "S231:isConnectedTo": {{ "@id": "{m}.lat.clr" }} }},
+    {{ "@id": "{m}.lat.u", "@type": "S231:BooleanInput", {boolean} }},
+    {{ "@id": "{m}.lat.clr", "@type": "S231:BooleanInput", {boolean} }},
+    {{ "@id": "{m}.lat.y", "@type": "S231:BooleanOutput", {boolean},
+      "S231:isConnectedTo": {{ "@id": "{m}.y" }} }},
+    {{ "@id": "{m}.y", "@type": "S231:BooleanOutput", {boolean} }}
+  ]
+}}"#
+    )
+}
+
+#[test]
+fn a_snapshot_from_before_clr_was_stored_clears_once_after_restore_then_follows_the_rule() {
+    // A 0.6.0 build before issue #810 wrote `u`'s `w` alone in the latch's second word, so
+    // bit 1 (`clr`'s `w`) is clear in its snapshots. Under `clr = Not(SampleTrigger(2 s))` that
+    // build held the latch set at an instant (output word 1) with that word 0. Restored here,
+    // `clr` true at the next frame meets a stored false and reads as a rise: one clear, as that
+    // build cleared at every such frame. Every word written from then on carries `clr`'s `w`,
+    // and the latch set at the next instant stays set.
+    let latch = |engine: &Engine| {
+        let value = engine.get_output("http://example.org#held.y").unwrap();
+        matches!(value, Value::Boolean(true))
+    };
+    let mut engine = Engine::new();
+    engine
+        .load_cxf(negated_sample_latch_document().as_bytes())
+        .unwrap();
+    advance(&mut engine, 0.0, &[]).unwrap();
+    assert!(latch(&engine), "set at the instant at t = 0");
+    let image = (*engine.checkpoint().unwrap().image).clone();
+    // The latch's two words: the output, then the event word with `clr`'s bit alone.
+    let at: Vec<usize> = (0..image.words.len() - 1)
+        .filter(|&i| image.words[i] == 1 && image.words[i + 1] == 2)
+        .collect();
+    assert_eq!(at.len(), 1, "{:?}", image.words);
+    let event_word = at[0] + 1;
+
+    // This build's own state: `clr` was true before every later frame, so nothing clears.
+    let mut continued = Vec::new();
+    for k in 1..=6 {
+        advance(&mut engine, f64::from(k), &[]).unwrap();
+        continued.push(latch(&engine));
+    }
+    assert_eq!(continued, [true; 6]);
+
+    // The earlier build's word for the same state.
+    let mut earlier = image.clone();
+    earlier.words[event_word] = 0;
+    engine
+        .restore_checkpoint(&EngineCheckpoint {
+            image: Arc::new(earlier),
+        })
+        .expect("a snapshot with clr's bit clear restores");
+    assert!(latch(&engine), "the restored output is the snapshot's");
+    let mut restored = Vec::new();
+    let mut words = Vec::new();
+    for k in 1..=6 {
+        advance(&mut engine, f64::from(k), &[]).unwrap();
+        restored.push(latch(&engine));
+        words.push(engine.state.words[event_word]);
+    }
+    // 1 s: the one old-style clear. 2 s: set again at the instant. 3 s and 5 s: `clr` true
+    // between instants no longer clears, where the earlier build cleared again.
+    assert_eq!(restored, [false, true, true, true, true, true]);
+    assert_eq!(words, [2; 6], "every word written here carries clr's w");
+}
+
+#[test]
 fn off_grid_sample_origin_refuses_atomically() {
     let mut engine = Engine::new();
     engine

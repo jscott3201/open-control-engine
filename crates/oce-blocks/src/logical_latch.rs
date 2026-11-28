@@ -4,6 +4,8 @@
 //! inputs with prior state or apply same-tick set/clear decisions. They are stateful but not loop
 //! cuts (`01` §4.3), unlike `Logical.Pre`.
 
+use alloc::{format, string::String};
+
 use oce_model::{ParamTable, Value};
 
 use crate::settled::{Settled, settled_input};
@@ -21,17 +23,17 @@ struct Iteration {
 
 /// The two iterations of a frame (issue #800, design note `docs/design/pulse-event-inputs.md`).
 ///
-/// At a later frame the inputs go `before -> v -> s`: `u`'s before is its stored `w(k-1)`;
-/// `clr`'s is not stored and is taken as false, so `clr` true at the frame rises in the first
-/// iteration. That is exact unless the output can be true while `clr` was already true before
-/// the frame, which needs `clr`'s cone true between instants and false at one (a negated
-/// sample): a registered limit. At the initial frame `v` is the cone at initialisation `i` and
-/// the inputs go `i -> w -> s` (decision 3 as revised), with `clr`'s `i` known.
-fn iterations(u: Settled, clr: Settled, prev_u: bool, initial: bool) -> [Iteration; 2] {
+/// At a later frame each input goes `before -> v -> s`, and its before is its stored `w(k-1)`:
+/// the cone at the previous frame's levels with every pulse and sample false, which is the
+/// input's left limit at this frame's instant. `clr`'s is stored as `u`'s is (issue #810), so
+/// `when clr` fires on `clr`'s rise and a `clr` that was already true before the frame does not
+/// clear (a negated sample, true between instants and false at one). At the initial frame `v` is
+/// the cone at initialisation `i` and the inputs go `i -> w -> s` (decision 3 as revised).
+fn iterations(u: Settled, clr: Settled, before: Before, initial: bool) -> [Iteration; 2] {
     let (u0, u1, clr0, clr1) = if initial {
         (u.v, u.w, clr.v, clr.w)
     } else {
-        (prev_u, u.v, false, clr.v)
+        (before.u, u.v, before.clr, clr.v)
     };
     [
         Iteration {
@@ -47,6 +49,44 @@ fn iterations(u: Settled, clr: Settled, prev_u: bool, initial: bool) -> [Iterati
             clr: clr.s,
         },
     ]
+}
+
+/// The two inputs' values before a frame: the `w` each took at the previous frame.
+#[derive(Clone, Copy)]
+struct Before {
+    u: bool,
+    clr: bool,
+}
+
+/// Bit 0 of the event word: `u`'s `w` at the last frame.
+const BEFORE_U: u64 = 1;
+/// Bit 1 of the event word: `clr`'s `w` at the last frame.
+const BEFORE_CLR: u64 = 2;
+
+/// The state contract's check of the event word at `region[index]`: `u`'s previous `w` in
+/// bit 0 and `clr`'s in bit 1 (issue #810). A word with any other bit set, or a missing word,
+/// is no state `Latch` or `Toggle` writes and is refused with a message naming it.
+pub(crate) fn validate_event_word(region: &[u64], index: usize) -> Result<(), String> {
+    match region.get(index) {
+        Some(value) if *value <= (BEFORE_U | BEFORE_CLR) => Ok(()),
+        Some(value) => Err(format!(
+            "word {index} is not a latch event word (bits 0 and 1 only): {value}"
+        )),
+        None => Err(format!("latch event word {index} is missing")),
+    }
+}
+
+/// Decode the event word (state word 1). Only the two defined bits are read.
+fn before(word: u64) -> Before {
+    Before {
+        u: word & BEFORE_U != 0,
+        clr: word & BEFORE_CLR != 0,
+    }
+}
+
+/// The event word after a frame: `u`'s `w` in bit 0 and `clr`'s in bit 1.
+fn event_word(u: Settled, clr: Settled) -> u64 {
+    (if u.w { BEFORE_U } else { 0 }) | (if clr.w { BEFORE_CLR } else { 0 })
 }
 
 /// `u` and `clr` with their settled values, when the graph appended them.
@@ -181,16 +221,20 @@ impl Block for LogicalChange {
 /// `CDL.Logical.Latch` — clear-dominant set/reset latch.
 /// `[S]`, feedthrough `y <- {u, clr}`, not a loop cut. Both inputs take the settled-value rule of
 /// issue #800 (`docs/design/pulse-event-inputs.md`), and `when {clr, u} then y = not clr and u`
-/// is evaluated per iteration of the frame's event iteration: in the first (before -> during) if
-/// `u` rose from its stored `w(k-1)` or `clr` is true, with the frame values; in the second
-/// (during -> settled) if either rose, with the settled values. The second state word holds `u`'s
-/// `w`, which only the event test reads; `clr`'s previous value is not stored, which is exact
-/// unless `clr`'s cone holds a negated sample (true between instants and false at one), where a
-/// `clr` already true before the frame is read as rising. At the initial frame (decision 3 as
-/// revised) the initial equation reads the cones at initialisation `i` (pulses at their frame
-/// value, samples false), then the `when` runs on the two steps `i -> w -> s`.
-/// Where no pulse or sample is upstream (`i = v = s`) this is the clear-dominant rising-edge
-/// latch, bit for bit.
+/// (`Latch.mo`) is evaluated per iteration of the frame's event iteration: in the first
+/// (before -> during) if `u` or `clr` rose from its stored `w(k-1)`, with the frame values; in
+/// the second (during -> settled) if either rose, with the settled values. `clr` clears on its
+/// rise, as `Latch.mo` documents it ("The output remains `true` until the clear input `clr`
+/// rises from `false` to `true`"): a `clr` already true before the frame fires nothing, so a
+/// latch set at a sample instant stays set while a negated sample holds `clr` true between
+/// instants (issue #810).
+///
+/// State: word 0 is the output; word 1 is the event word, which only the event test reads:
+/// bit 0 `u`'s `w` at the last frame, bit 1 `clr`'s, every other bit zero (a word above 3 is
+/// refused on restore). At the initial frame (decision 3 as revised) the initial equation reads
+/// the cones at initialisation `i` (pulses at their frame value, samples false), then the `when`
+/// runs on the two steps `i -> w -> s`. Where no pulse or sample is upstream (`i = v = s`) this
+/// is the clear-dominant rising-edge latch, bit for bit in its outputs. Never panics.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Latch;
 
@@ -205,7 +249,7 @@ impl Latch {
         } else {
             held
         };
-        iterations(u, clr, word_bool(region[1]), initial)
+        iterations(u, clr, before(region[1]), initial)
             .iter()
             .fold(start, |y, it| {
                 if it.u_rose || it.clr_rose {
@@ -261,18 +305,20 @@ impl Block for Latch {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         region[0] = bool_word(Self::output(ctx, inputs, region));
-        region[1] = bool_word(settled_input(inputs, 0, 2, 0).w);
+        let (u, clr) = latch_inputs(inputs);
+        region[1] = event_word(u, clr);
     }
 }
 
 /// `CDL.Logical.Toggle` — clear-dominant toggle on each event of `u`.
 /// `[S]`, feedthrough `y <- {u, clr}`, not a loop cut. Both inputs take the settled-value rule of
 /// issue #800 as `Latch`'s do, and `Toggle.mo`'s `when`/`elsewhen` chain is evaluated per
-/// iteration: `u` rising with `clr` false toggles, otherwise `clr` rising clears, otherwise the
-/// output holds (a falling `u` keeps `pre(y)`). The second word holds `u`'s `w`; `clr`'s previous
-/// value is read as `Latch` reads it. The initial frame applies `when initial() then y = if clr
-/// then false else u` to the cones at initialisation `i`, then the chain on the two steps
-/// `i -> w -> s` (decision 3 as revised).
+/// iteration: `u` rising with `clr` false toggles, otherwise `clr` rising (`elsewhen clr`)
+/// clears, otherwise the output holds (a falling `u` keeps `pre(y)`). State is `Latch`'s: word 0
+/// the output, word 1 the event word (bit 0 `u`'s `w` at the last frame, bit 1 `clr`'s, issue
+/// #810; a word above 3 is refused on restore). The initial frame applies `when initial() then
+/// y = if clr then false else u` to the cones at initialisation `i`, then the chain on the two
+/// steps `i -> w -> s` (decision 3 as revised). Never panics.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Toggle;
 
@@ -287,7 +333,7 @@ impl Toggle {
         } else {
             held
         };
-        iterations(u, clr, word_bool(region[1]), initial)
+        iterations(u, clr, before(region[1]), initial)
             .iter()
             .fold(start, |y, it| {
                 if !it.clr && it.u_rose {
@@ -345,6 +391,7 @@ impl Block for Toggle {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         region[0] = bool_word(Self::output(ctx, inputs, region));
-        region[1] = bool_word(settled_input(inputs, 0, 2, 0).w);
+        let (u, clr) = latch_inputs(inputs);
+        region[1] = event_word(u, clr);
     }
 }

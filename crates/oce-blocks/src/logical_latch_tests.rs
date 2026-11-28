@@ -100,3 +100,52 @@ fn logical_edge_latch_goldens() {
         assert_bool(&got[0], want);
     }
 }
+
+#[test]
+fn latch_and_toggle_event_words_hold_two_bits_and_nothing_else() {
+    for class_path in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        let block = (super::lookup(class_path).unwrap().make)(&ParamTable::default());
+        for output in [0u64, 1] {
+            // Every word the blocks write: `u`'s previous `w` in bit 0, `clr`'s in bit 1.
+            for event in 0..=3u64 {
+                block
+                    .validate_state(&[output, event], 0.0, 0.0)
+                    .unwrap_or_else(|error| panic!("{class_path} {event}: {error}"));
+            }
+            // One past the largest, each single undefined bit, and all bits.
+            for event in [
+                4u64,
+                5,
+                8,
+                1 << 31,
+                1 << 32,
+                1 << 63,
+                u64::MAX - 1,
+                u64::MAX,
+            ] {
+                let error = block
+                    .validate_state(&[output, event], 0.0, 0.0)
+                    .expect_err("an undefined bit is refused");
+                assert_eq!(
+                    error,
+                    format!("word 1 is not a latch event word (bits 0 and 1 only): {event}"),
+                    "{class_path}"
+                );
+            }
+        }
+        // The output word stays a canonical Boolean, and the region two words.
+        assert_eq!(
+            block.validate_state(&[2, 0], 0.0, 0.0).unwrap_err(),
+            "word 0 is not a canonical Boolean: 2",
+            "{class_path}"
+        );
+        assert!(
+            block.validate_state(&[0], 0.0, 0.0).is_err(),
+            "{class_path}"
+        );
+        assert!(
+            block.validate_state(&[0, 0, 0], 0.0, 0.0).is_err(),
+            "{class_path}"
+        );
+    }
+}

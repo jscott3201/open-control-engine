@@ -1,6 +1,7 @@
 //! The engine's CXF documents for the pilots of the review round of GitHub #805 (issue #800):
 //! `InitNegatedPilot` (and its off-grid copy), `InitMixturesPilot` (and its off-grid copy) and
-//! `LatchClearPilot` in `tools/openmodelica-event-reference/events/`, the same CDL blocks wired
+//! `LatchClearPilot`, and issue #810's `ClearRisePilot`, in
+//! `tools/openmodelica-event-reference/events/`, the same CDL blocks wired
 //! the same way, built from tables rather than by hand (their names are generated, so they are
 //! leaked into `'static` strings; a test process builds each document a handful of times).
 
@@ -372,4 +373,28 @@ pub(crate) fn mixed_fallback() -> Doc {
     b.wire("edgChaB.y", "cntB.reset");
     b.output("cntB", I);
     b.doc("pulse_mixed_fallback", vec![("a", B), ("b", B)])
+}
+
+/// `ClearRisePilot` (issue #810): `Latch` and `Toggle` with `u = Not(SampleTrigger(2 s, shift
+/// 0.5))` and `clr = Xor(SampleTrigger(2 s, shift 0.5), a)`, once per driving of `a` in the pilot
+/// (`aS` changes inside the sample's event, `aT` from a held table an instant after it). Both
+/// hold the same value at every frame, so the engine gives the two pairs the same columns.
+pub(crate) fn clear_rise() -> Doc {
+    let mut b = Build::default();
+    b.sample_trigger_shifted("s2", "2.0", "0.5");
+    b.logic1("notS2", "CDL.Logical.Not", "s2.y");
+    for (tag, a) in [("S", "aS"), ("T", "aT")] {
+        let xor = format!("xor{tag}");
+        b.logic2(&xor, "CDL.Logical.Xor", "s2.y", a);
+        for (name, class) in [
+            (format!("lat{tag}"), "CDL.Logical.Latch"),
+            (format!("tog{tag}"), "CDL.Logical.Toggle"),
+        ] {
+            b.block(&name, class, vec![], &[("u", B), ("clr", B)], &[("y", B)]);
+            b.wire("notS2.y", &format!("{name}.u"));
+            b.wire(&format!("{xor}.y"), &format!("{name}.clr"));
+            b.output(&name, B);
+        }
+    }
+    b.doc("pulse_clear_rise", vec![("aS", B), ("aT", B)])
 }

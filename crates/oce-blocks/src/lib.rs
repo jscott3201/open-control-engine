@@ -922,6 +922,9 @@ mod conversions_tests;
 mod integers_tests;
 
 #[cfg(test)]
+mod logical_latch_clear_rise_tests;
+
+#[cfg(test)]
 mod logical_latch_tests;
 
 #[cfg(test)]

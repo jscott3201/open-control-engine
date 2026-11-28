@@ -487,13 +487,13 @@ fn modelica_latch_toggle(toggle: bool, u: [bool; 3], clr: [bool; 3], held: bool)
 }
 
 #[test]
-fn latch_and_toggle_follow_their_mo_in_every_row_but_the_registered_negated_sample_clear() {
+fn latch_and_toggle_follow_their_mo_in_every_row_of_the_later_frame_table() {
     use Value::Boolean as B;
     let bits = |n: u32, i: u32| n >> i & 1 == 1;
     for class in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
         let toggle = class.ends_with("Toggle");
         let block = make(class, &[]);
-        let (mut differ, mut rows) = (0, 0);
+        let (mut kept, mut rows) = (0, 0);
         // (u: prev, v, s) x (clr: prev, v, s) x held: 128 rows.
         for n in 0..128u32 {
             let (u, clr, held) = (
@@ -501,28 +501,195 @@ fn latch_and_toggle_follow_their_mo_in_every_row_but_the_registered_negated_samp
                 [bits(n, 3), bits(n, 4), bits(n, 5)],
                 bits(n, 6),
             );
-            let mut region = vec![u64::from(held), u64::from(u[0])];
+            // The event word: `u`'s previous `w` in bit 0, `clr`'s in bit 1 (issue #810).
+            let mut region = vec![u64::from(held), u64::from(u[0]) | u64::from(clr[0]) << 1];
             let inputs = [B(u[1]), B(clr[1]), B(false), B(u[2]), B(false), B(clr[2])];
             let out = frame(block.as_ref(), &mut region, 1.0, false, &inputs);
             let got = real(&out[0]) == 1.0;
             let want = modelica_latch_toggle(toggle, u, clr, held);
             rows += 1;
-            // The engine stores no previous `clr`: it reads `clr` true at the frame as a rise.
-            // That differs only where the output is set while `clr` was already true before the
-            // frame, which needs a negated sample in `clr`'s cone (DVG-000008).
+            assert_eq!(got, want, "{class}: u {u:?}, clr {clr:?}, held {held}");
+            // The rows a block that read `clr` true at the frame as a rise got wrong (the
+            // output set, `clr` true before the frame and at it): the output is kept where
+            // that block cleared it.
             if clr[0] && held && clr[1] {
-                let approx = modelica_latch_toggle(toggle, u, [false, clr[1], clr[2]], held);
-                assert_eq!(got, approx, "{class} row {n}");
-                differ += usize::from(got != want);
-            } else {
-                assert_eq!(got, want, "{class}: u {u:?}, clr {clr:?}, held {held}");
+                let cleared = modelica_latch_toggle(toggle, u, [false, clr[1], clr[2]], held);
+                kept += usize::from(got != cleared);
             }
+            // The frame stored both `w` values (false here) and the output.
+            assert_eq!(region, [u64::from(got), 0], "{class} row {n}");
         }
         assert_eq!(rows, 128);
-        // Of the 16 rows where the two can differ (the output set, `clr` already true before
-        // the frame and true at it), `Toggle` differs in all; `Latch` in the 8 where `u` does
+        // Of those 16 rows `Toggle` keeps the output in all; `Latch` in the 8 where `u` does
         // not rise in the first step and nothing rises in the second (any such rise evaluates
-        // `not clr and u` again, the same in both).
-        assert_eq!(differ, if toggle { 16 } else { 8 }, "{class}");
+        // `not clr and u` again, the same either way).
+        assert_eq!(kept, if toggle { 16 } else { 8 }, "{class}");
+    }
+}
+
+/// A frame of `Latch` or `Toggle` with each input's `(v, w, s)`; returns the output.
+fn latch_frame(
+    block: &dyn Block,
+    region: &mut [u64],
+    initial: bool,
+    u: (bool, bool, bool),
+    clr: (bool, bool, bool),
+) -> bool {
+    use Value::Boolean as B;
+    let inputs = [B(u.0), B(clr.0), B(u.1), B(u.2), B(clr.1), B(clr.2)];
+    real(&frame(block, region, 1.0, initial, &inputs)[0]) == 1.0
+}
+
+#[test]
+fn a_latch_set_at_a_sample_instant_stays_set_while_a_negated_sample_holds_clr_true() {
+    // `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` at 1 s frames: at an instant
+    // `u` is `(v, w, s) = (T, F, T)` and `clr` `(F, T, F)`; between instants `u` is all false
+    // and `clr` all true. `clr` never rises (its `w` is true throughout), so `when clr` never
+    // fires: OpenModelica holds the latch at 1 (`LatchClearPilot`'s `latD`) and toggles it at
+    // every instant after the first, where the initial equation and the sample cancel
+    // (`togD`: 1 1 0 0 1 1 0 0 1 1).
+    let instant = ((true, false, true), (false, true, false));
+    let between = ((false, false, false), (true, true, true));
+    for (class, want) in [
+        ("CDL.Logical.Latch", [true; 10]),
+        (
+            "CDL.Logical.Toggle",
+            [
+                true, true, false, false, true, true, false, false, true, true,
+            ],
+        ),
+    ] {
+        let block = make(class, &[]);
+        let mut region = vec![0u64; block.state_len()];
+        block.init_state(&mut region, &ParamTable::default());
+        for (k, want) in want.into_iter().enumerate() {
+            let (u, clr) = if k % 2 == 0 { instant } else { between };
+            // At the initial frame the graph passes `i` (samples false) in place of `v`.
+            let (u, clr) = if k == 0 {
+                ((false, u.1, u.2), (true, clr.1, clr.2))
+            } else {
+                (u, clr)
+            };
+            let got = latch_frame(block.as_ref(), &mut region, k == 0, u, clr);
+            assert_eq!(got, want, "{class} frame {k}");
+            // `clr`'s `w` is true at every frame, `u`'s false: the event word is 2.
+            assert_eq!(region[1], 2, "{class} frame {k}");
+        }
+    }
+}
+
+#[test]
+fn clr_clears_on_its_rise_and_not_again_while_it_is_held() {
+    // Levels only (`v = w = s`). Frame 0: `u` true, `clr` false: set. Frame 1: `clr` rises:
+    // cleared. Frames 2 and 3: `clr` held, `u` falls and rises again: `not clr and u` is false.
+    // Frame 4: `clr` falls while `u` is held: no event, still false. Frame 5: `u` falls.
+    // Frame 6: `u` rises with `clr` false: set.
+    let level = |b: bool| (b, b, b);
+    let frames = [
+        (true, false),
+        (true, true),
+        (false, true),
+        (true, true),
+        (true, false),
+        (false, false),
+        (true, false),
+    ];
+    for (class, want) in [
+        (
+            "CDL.Logical.Latch",
+            [true, false, false, false, false, false, true],
+        ),
+        (
+            "CDL.Logical.Toggle",
+            [true, false, false, false, false, false, true],
+        ),
+    ] {
+        let block = make(class, &[]);
+        let mut region = vec![0u64; block.state_len()];
+        block.init_state(&mut region, &ParamTable::default());
+        for (k, ((u, clr), want)) in frames.into_iter().zip(want).enumerate() {
+            let got = latch_frame(block.as_ref(), &mut region, k == 0, level(u), level(clr));
+            assert_eq!(got, want, "{class} frame {k}");
+            assert_eq!(
+                region,
+                [u64::from(want), u64::from(u) | u64::from(clr) << 1],
+                "{class} frame {k}"
+            );
+        }
+    }
+}
+
+#[test]
+fn clr_true_from_the_start_holds_the_output_false_and_is_no_rise_at_the_next_frame() {
+    // `clr` true at the initial frame: the initial equations give false whatever `u` is, and
+    // the stored `w` makes frame 1's `clr` no rise. With `u` rising there `Latch` evaluates
+    // `not clr and u` (false) and `Toggle` does not toggle under `clr`.
+    let level = |b: bool| (b, b, b);
+    for class in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        for u0 in [false, true] {
+            let block = make(class, &[]);
+            let mut region = vec![0u64; block.state_len()];
+            block.init_state(&mut region, &ParamTable::default());
+            assert!(!latch_frame(
+                block.as_ref(),
+                &mut region,
+                true,
+                level(u0),
+                level(true)
+            ));
+            assert_eq!(region, [0, u64::from(u0) | 2], "{class}");
+            assert!(!latch_frame(
+                block.as_ref(),
+                &mut region,
+                false,
+                level(true),
+                level(true)
+            ));
+            // `clr` falls with `u` held: nothing rises, the output stays false.
+            assert!(!latch_frame(
+                block.as_ref(),
+                &mut region,
+                false,
+                level(true),
+                level(false)
+            ));
+            assert_eq!(region, [0, 1], "{class}");
+        }
+    }
+}
+
+#[test]
+fn u_and_clr_rising_together_leave_the_output_false_and_clr_falling_alone_does_not_set() {
+    let level = |b: bool| (b, b, b);
+    for class in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        for held in [false, true] {
+            let block = make(class, &[]);
+            // Output `held`, both inputs false before the frame.
+            let mut region = vec![u64::from(held), 0];
+            assert!(
+                !latch_frame(block.as_ref(), &mut region, false, level(true), level(true)),
+                "{class}: clear dominates a simultaneous rise"
+            );
+            assert_eq!(region, [0, 3], "{class}");
+        }
+    }
+}
+
+#[test]
+fn only_the_two_defined_bits_of_the_event_word_are_read_and_written() {
+    // A word with other bits set cannot be restored (the state contract refuses it); a direct
+    // call that passes one reads bits 0 and 1 and writes a canonical word back.
+    let level = |b: bool| (b, b, b);
+    for class in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        let block = make(class, &[]);
+        for word in [0u64, 1, 2, 3] {
+            let mut clean = vec![1, word];
+            let mut dirty = vec![1, word | 0xffff_ffff_ffff_fffc];
+            let a = latch_frame(block.as_ref(), &mut clean, false, level(true), level(true));
+            let b = latch_frame(block.as_ref(), &mut dirty, false, level(true), level(true));
+            assert_eq!(a, b, "{class} word {word}");
+            assert_eq!(clean, dirty, "{class} word {word}");
+            assert_eq!(clean[1], 3, "{class} word {word}");
+        }
     }
 }

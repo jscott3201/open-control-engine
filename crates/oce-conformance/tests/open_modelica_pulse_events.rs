@@ -2,26 +2,49 @@
 //! `docs/design/pulse-event-inputs.md`, option (g)) against OpenModelica 1.25.1 running the
 //! pinned Buildings classes (not transcriptions).
 //!
-//! Three pilots in `tools/openmodelica-event-reference/events/` (`regenerate.sh ... pulses`):
-//! `PulseConsumersPilot` (every event consumer behind `Change(u)` with `u` changing at 2, 3, 5,
-//! 7, 8 and 9 s, `Not(Change)`, `Or(Change, level)`, the fallback `Or(Change, Pre(b))`, and
-//! `Latch`/`Toggle` behind `Change` of a signal true from the start), `SampleTriggerPilot`
-//! (`SampleTrigger` at 0.5, 1, 2, 1.4 s and 1 s shifted half a frame, from an instant at t = 0, into
-//! every consumer class, `Not(SampleTrigger)` among them) and `SampleTriggerOffGridPilot` (frames
-//! at 0.25 + k s, so the start is not an instant; `Pre(SampleTrigger)` as a fallback cone). The
-//! engine runs the same blocks wired the same way (`pulse_event_documents.rs`) at the pilots'
-//! frames.
+//! Eight pilots in ten runs in `tools/openmodelica-event-reference/events/`
+//! (`regenerate.sh ... pulses`). The first three: `PulseConsumersPilot` (every event consumer
+//! behind `Change(u)` with `u` changing at 2, 3, 5, 7, 8 and 9 s, `Not(Change)`,
+//! `Or(Change, level)`, the fallback `Or(Change, Pre(b))`, and `Latch`/`Toggle` behind `Change`
+//! of a signal true from the start), `SampleTriggerPilot` (`SampleTrigger` at 0.5, 1, 2, 1.4 s
+//! and 1 s shifted half a frame, from an instant at t = 0, into every consumer class,
+//! `Not(SampleTrigger)` among them) and `SampleTriggerOffGridPilot` (frames at 0.25 + k s, so the
+//! start is not an instant; `Pre(SampleTrigger)` as a fallback cone). From the reviews of GitHub
+//! #805: `InitNegatedPilot` and `InitMixturesPilot`, each on and off the sample grid (frame 0
+//! behind negated pulses and samples, and mixed cones), `LatchClearPilot` (`clr` carrying a pulse
+//! or a sample, data inputs carrying a converted pulse) and `MixedFallbackPilot` (one input of a
+//! two-input consumer on a fallback cone). From issue #810: `ClearRisePilot` (frames at
+//! 1.5 + k s): `Latch` and `Toggle` with `u = Not(SampleTrigger(2 s, shift 0.5))` and
+//! `clr = Xor(SampleTrigger(2 s, shift 0.5), a)`, `a` driven twice. The engine runs the same
+//! blocks wired the same way (`pulse_event_documents.rs`, `pulse_event_init_documents.rs`) at
+//! the pilots' frames.
 //!
-//! Every compared signal equals OpenModelica bit for bit at every frame, except: `tim` of the
-//! consumers pilot, within 1e-6 (OpenModelica's table changes land about 1e-10 s after each frame,
-//! so its timer reads that much off a whole second); `mean`, within 1e-12 (OpenModelica writes 16
-//! significant digits, and a mean of three samples needs 17); and the four registered known divergences
-//! (`DVG-000003` to `DVG-000006`, issue #800's ruling 2): a fallback cone `Or(Change(u), Pre(b))`,
-//! several sample instants in one frame (0.5 s at 1 s frames), an instant between frames sampled
-//! with the frame's value (1.4 s), and the fallback `Pre(SampleTrigger)`. Those columns equal the
-//! committed engine tables (`<stem>.engine.csv`, the register's engine evidence) instead. This file
-//! is in the `conformance` binary, which no per-PR job runs (nightly `release-gate.yml` and
+//! Every compared signal equals OpenModelica bit for bit at every frame, except: timers, within
+//! 1e-6 (OpenModelica's table changes land a little after each frame, so a timer reads that
+//! much off a whole second); means, within 1e-12 (OpenModelica writes 16 significant digits,
+//! and a mean of three samples needs 17); and the columns of ten registered, open known
+//! divergences. `DVG-000003` to `DVG-000007` and `DVG-000009` to `DVG-000012` are limits the
+//! owner accepted (issue #800's ruling 2 and the reviews of GitHub #805): fallback cones with a
+//! `Pre`, at frame 0 too; several sample instants in one frame; an instant between frames shown
+//! at the next with that frame's values; a data input carrying a converted pulse; OpenModelica's
+//! reinit on a negated sample's fall. `DVG-000013` was merged open by the owner's ruling of
+//! 2026-11-28 and is not accepted. Those columns equal the committed engine tables
+//! (`<stem>.engine.csv`, the register's engine evidence) instead. This file is in the
+//! `conformance` binary, which no per-PR job runs (nightly `release-gate.yml` and
 //! `gate.sh full`).
+//!
+//! `DVG-000008` (a negated sample in `clr`) is resolved by issue #810: `LatchClearPilot`'s
+//! `latD` and `togD` (`clr = Not(SampleTrigger(2 s))`) and `ClearRisePilot`'s `latS` and `togS`
+//! (`a` changing inside the sample's own event) equal OpenModelica at every frame, and the
+//! tables of the engine before the change are kept and checked below.
+//!
+//! `DVG-000013` has two causes. `ClearRisePilot`'s `latT` and `togT` take `a` from a held table,
+//! which OpenModelica changes in a time event of its own just after the sample's (3.5e-10 s
+//! after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s), so its sample sees the old level.
+//! The engine reads a host level at frame `k` in the same event iteration as the frame's
+//! sample, and it receives identical inputs for `aS` and `aT`, so no rule can match `latS` and
+//! `latT` together. `MixedFallbackPilot`'s `togD` is frame snapping as `DVG-000005`: a
+//! `SampleTrigger(1.5 s)` instant between frames.
 
 use std::collections::BTreeMap;
 
@@ -90,7 +113,7 @@ macro_rules! init_pilot {
     };
 }
 
-fn pilots() -> [Pilot; 9] {
+fn pilots() -> [Pilot; 10] {
     use Expect::{Exact, Registered, Within};
     [
         Pilot {
@@ -237,8 +260,6 @@ fn pilots() -> [Pilot; 9] {
             "LatchClearPilot",
             &[
                 ("meanD", Within(1e-12)),
-                ("latD", Registered("DVG-000008", &[1, 3, 5, 7, 9])),
-                ("togD", Registered("DVG-000008", &[1, 2, 5, 6, 9])),
                 ("samD", Registered("DVG-000009", &[2])),
                 ("integD", Registered("DVG-000009", &[2])),
                 ("pidD", Registered("DVG-000009", &[2, 5])),
@@ -250,7 +271,22 @@ fn pilots() -> [Pilot; 9] {
             "MixedFallbackPilot",
             &[
                 ("togC", Registered("DVG-000012", &[1])),
-                ("togD", Registered("DVG-000008", &[1, 7])),
+                ("togD", Registered("DVG-000013", &[2, 3, 4, 5, 6, 7])),
+            ]
+        ),
+        init_pilot!(
+            "clear_rise",
+            pulse_event_init_documents::clear_rise,
+            "ClearRisePilot",
+            &[
+                (
+                    "latT",
+                    Registered("DVG-000013", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
+                ),
+                (
+                    "togT",
+                    Registered("DVG-000013", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
+                ),
             ]
         ),
     ]
@@ -405,6 +441,95 @@ fn every_registered_pulse_divergence_binds_both_tables_by_digest() {
                 "{}",
                 pilot.stem
             );
+        }
+    }
+}
+
+/// An engine table's columns by name: `time,<name>,...` then one row per frame.
+fn engine_columns(table: &str) -> BTreeMap<&str, Vec<f64>> {
+    let mut lines = table.lines();
+    let names: Vec<&str> = lines.next().expect("a header").split(',').collect();
+    let mut out: BTreeMap<&str, Vec<f64>> = names.iter().map(|n| (*n, Vec::new())).collect();
+    for line in lines {
+        for (name, cell) in names.iter().zip(line.split(',')) {
+            out.get_mut(name)
+                .expect("a column")
+                .push(cell.parse().expect("a number"));
+        }
+    }
+    out
+}
+
+/// A kept pre-change engine table: its pilot's stem, its text, and each column that moved with
+/// the frames where the kept column parts from OpenModelica.
+type KeptTable = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static [usize])],
+);
+
+/// `DVG-000008` (a negated sample in `clr`), resolved by issue #810: the register keeps the
+/// tables of the engine that did not store `clr`'s previous value, and they differ from this
+/// engine's in exactly the `Latch` and `Toggle` columns whose `clr` is true between instants.
+/// The frames listed are where the kept table parts from OpenModelica; this engine's `latD`,
+/// `togD`, `latS` and `togS` are `Exact` in the comparison above.
+#[test]
+fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_clr() {
+    let entry = &REGISTER[REGISTER
+        .find(r#""id": "DVG-000008""#)
+        .expect("DVG-000008 is registered")..];
+    let entry = &entry[..entry.find(r#""id": "DVG-000009""#).expect("the next entry")];
+    assert!(
+        entry.contains(r#""state": "resolved""#),
+        "DVG-000008 is resolved"
+    );
+    let kept: [KeptTable; 3] = [
+        (
+            "latch_clear",
+            fixture!("latch_clear", ".unstored_clear.engine.csv"),
+            &[("latD", &[1, 3, 5, 7, 9]), ("togD", &[1, 2, 5, 6, 9])],
+        ),
+        (
+            "mixed_fallback",
+            fixture!("mixed_fallback", ".unstored_clear.engine.csv"),
+            &[("togD", &[1, 7])],
+        ),
+        (
+            "clear_rise",
+            fixture!("clear_rise", ".unstored_clear.engine.csv"),
+            &[
+                ("latS", &[2, 3, 4, 5, 6, 7, 8, 9]),
+                ("togS", &[2, 3, 4, 5, 6, 7, 8, 9]),
+                ("latT", &[1]),
+                ("togT", &[1]),
+            ],
+        ),
+    ];
+    for (stem, before, moved) in kept {
+        assert!(entry.contains(&sha256(before.as_bytes())), "{stem}");
+        let pilot = pilots()
+            .into_iter()
+            .find(|p| p.stem == stem)
+            .expect("a pilot");
+        let reference = CombiTimeTable::parse(pilot.canonical).expect("canonical table");
+        let (names, rows) = columns(&reference);
+        let (before, now) = (engine_columns(before), engine_columns(pilot.engine));
+        assert_eq!(
+            before.keys().collect::<Vec<_>>(),
+            now.keys().collect::<Vec<_>>()
+        );
+        for (column, was) in &before {
+            match moved.iter().find(|(n, _)| n == column) {
+                None => assert_eq!(was, &now[column], "{stem} {column} did not move"),
+                Some((_, frames)) => {
+                    assert_ne!(was, &now[column], "{stem} {column} moved");
+                    let om = names.iter().position(|n| n == column).expect(column);
+                    let differ: Vec<usize> = (0..rows.len())
+                        .filter(|&k| was[k].to_bits() != rows[k][om].to_bits())
+                        .collect();
+                    assert_eq!(&differ, frames, "{stem} {column} before the change");
+                }
+            }
         }
     }
 }

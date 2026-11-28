@@ -762,7 +762,7 @@ found two problems and one unmeasured premise. What changed:
   frames, though never across a whole column where the engine before this change was right (so
   the acceptance bar holds): for example, `Latch(u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a))` at 1 s frames with `a` = F,T,T,F,F,T,F,T gives T,T,F,F,F,F,F,F here, T,T,F,F,T,T,T,T before this rule, and T throughout in the reviewer's Modelica model. The orchestrator accepted that as part of
   `DVG-000008` and reported it to the owner; the exact fix, storing `clr`'s previous settled
-  value, is issue #810. G36
+  value, is issue #810, landed ([below](#issue-810-clrs-previous-value-is-stored)). G36
   `TrimAndRespond`'s hold latch (`clr = And(Not(hold), sample)`) is not that sub-case: its `clr`
   is false between instants, so `w(clr)` is always false; the hold-latch pilot agrees and the
   three G36 fixtures' traces are unchanged.
@@ -839,6 +839,74 @@ problem that failed the acceptance bar:
 - **The acceptance bar is mechanical.** `settled_rule_differential.rs` carries a second oracle, a
   model of Modelica's snapped event iteration with the initial sequence of decision 3's revision,
   independent of the rule, and asserts per generated column that wherever the plain rising edge
-  gives Modelica's whole column the engine does too, but in `DVG-000008`'s shape. The generator
+  gives Modelica's whole column the engine does too, but in `DVG-000008`'s shape (no longer
+  exempt since issue #810). The generator
   now makes tainted data inputs, two-input consumers with one fallback input and negated samples
   in `clr`.
+
+### Issue #810: `clr`'s previous value is stored
+
+The two reviews above left `Latch.clr` and `Toggle.clr` without a stored previous value
+(`DVG-000008`). Issue #810 stores it; where this section and the two above differ, this one
+holds.
+
+- **What the sources say.** `Latch.mo` is `when {clr, u} then y = not clr and u; end when;`, and
+  its documentation reads "The output remains `true` until the clear input `clr` rises from
+  `false` to `true`." `Toggle.mo`'s chain ends `elsewhen clr then y = false;`. A `when` fires
+  when its condition becomes true, so `clr` clears on its rise and a `clr` that stays true fires
+  nothing. The OBC specification makes that behaviour, not its Modelica text, the contract
+  (section 7.6, Elementary Blocks: "The functionality of elementary blocks, but not their
+  implementation, is part of the CDL specification", and implementations "shall compute the
+  same response for the same value of inputs and state variables"), and gives the timing the
+  rule rests on (section 7.16, Model of Computation: "Computation and communication at an event
+  instant does not take time").
+- **The state.** Word 1 of both blocks, which held `u`'s `w` as a Boolean, is now an event word:
+  bit 0 `u`'s `w` at the last frame, bit 1 `clr`'s. `state_len` stays 2 and
+  `state_contract_revision` 1 (standing rules 9 and 10: changed in place; the workspace is
+  already 0.6.0 with no release tag since `v0.5.0`, and `engine_0_5_0_artefacts.rs` already
+  refuses a 0.5.0 blob and snapshot with `EngineVersionMismatch`). The state contract refuses a restored word above 3. A 0.6.0 snapshot from before
+  the change restores with bit 1 clear: at the first frame after it a true `clr` reads as
+  rising, as it did at every frame then.
+- **The rule.** At a later frame `clr` goes `w(k-1) -> v -> s` like `u`, and `when clr` fires on
+  either rising step. For a level `clr` nothing changes in any output: the output is false after
+  every frame `clr` was true at, so whether a held `clr` counts as a rise cannot show.
+- **OpenModelica on both shapes of the issue**, pinned classes, single runs:
+  `LatchClearPilot`'s `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (Latch 1 at
+  every frame, Toggle 1 1 0 0 1 1 0 0 1 1) and the new `ClearRisePilot`'s
+  `u = Not(SampleTrigger(2 s, shift 0.5))`, `clr = Xor(SampleTrigger(2 s, shift 0.5), a)` with
+  `a` = F,T,T,F,F,T,F,T,T,F on frames at 1.5 + k s (Latch and Toggle 1 at every frame, where the
+  engine gave 1 1 0 0 0 0 0 0 0 0). The engine equals both at every frame. `DVG-000008` is
+  resolved and keeps the earlier engine tables.
+- **What `a` has to do for that.** The reviewer's "T throughout" is the snapped model of this
+  note: `a` changes in the same event as the sample. The pilot drives `a` from the frame's own
+  `sample()` event to get that, and a second time from a held table, as every other pilot
+  drives its inputs. OpenModelica takes a table's change in a time event of its own just after
+  the sample's (3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s; after the
+  frame instant, so this is not section 6's snapping): at 2.5 s the sample fires with `a` still false,
+  `clr = Xor(true, false)` rises and clears, and the column reads 1, 0, 0, ... The engine
+  receives identical inputs for the two drivings and gives 1 throughout for both, so no rule
+  can match both: under the host tick a level read at frame `k` is in effect in the same event
+  iteration as the frame's sample, a convention about the order at the instant.
+- **Two columns are further from OpenModelica than before, and why.** That table-driven pair
+  differs at frames 1 to 9, where the engine before this change differed at frame 1 only; and
+  `MixedFallbackPilot`'s `Toggle(u = SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s),
+  SampleTrigger(3 s)))`, whose 1.5 s instants fall between frames, differs at frames 2 to 7,
+  before at 1 and 7. Only the second is frame snapping (ruling 2, `DVG-000005`); the first is
+  the order at the instant above. The earlier engine reached OpenModelica's toggle column only
+  because a spurious clear at frame 1 (a true `clr` read as a rise) offset the parity of the
+  off-grid toggle at frame 2, and on the table-driven pair the same spurious clear, a frame
+  late, gave OpenModelica's 0 from frame 2. Registered as `DVG-000013`. Owner ruling,
+  2026-11-28: merged with that entry open; it is not accepted.
+- **The bar, with no exemption.** `settled_rule_differential.rs` drops the predicate that
+  exempted this family: every column where the plain rising edge gives the Modelica model's
+  whole column is asserted, negated samples in `clr` included, and its model of the rule gives
+  `clr` its stored `w(k-1)`.
+- **What moved.** Seven lines of `blob_frame_digests.tsv`, the fixtures with a `Latch` whose
+  `clr` is true at some frame of the shared schedule (the digest folds the state words, and the
+  event word now has bit 1 set there): `ahu_economizer`, `cooling_only_controller`,
+  `generic_time_suppression`, `multizone_vav_freeze_protection`, `multizone_vav_plant_requests`,
+  `multizone_vav_relief_fan` and `multizone_vav_relief_fan_group`. The other three fixtures
+  with a `Latch` (`multizone_vav_supply_fan`, `multizone_vav_supply_temperature`,
+  `trim_and_respond_have_hol_false`: `TrimAndRespond`'s hold latch, whose `clr`'s `w` is always
+  false) do not move, nor does any outputs-only digest, G36 trace, golden or blob byte.
+

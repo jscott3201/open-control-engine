@@ -13,12 +13,14 @@
 //!   when-only input fires on `w(k-1) -> v -> s` at a later frame and on `i -> w -> s` at the
 //!   initial one, once per rising step, the body reading that step's values; `Latch` and `Toggle`
 //!   run their initial equations on `i`, then their `.mo`'s `when` per step, `clr`'s value before
-//!   a later frame taken as false. The engine must equal it at every frame.
+//!   a later frame being its stored `w(k-1)` as `u`'s is (issue #810). The engine must equal it at
+//!   every frame.
 //! - **Modelica** (`support/settled_rule_modelica.rs`): the snapped event iteration of the
 //!   language, independent of the rule. The acceptance bar of the reviews of GitHub #805 is
-//!   asserted per column: wherever the plain rising edge (the engine before the rule) gives
-//!   Modelica's whole column, the engine does too, except in the registered family
-//!   `DVG-000008` (a negated sample in `clr`), named by a predicate below.
+//!   asserted per column, with no exemption: wherever the plain rising edge (the engine before
+//!   the rule) gives Modelica's whole column, the engine does too. Until issue #810 a predicate
+//!   exempted `DVG-000008`'s family (a negated sample in `clr`); `Latch` and `Toggle` now store
+//!   `clr`'s previous `w`, and those columns are counted and held to the bar like any other.
 //!
 //! No new dependency: a xorshift generator, a JSON-LD writer of its own.
 
@@ -157,6 +159,12 @@ fn model(consumer: Consumer, c: &[Vec<[bool; 4]>], frames: &[Inputs], plain: boo
     let n = frames.len();
     let mut out = Vec::with_capacity(n);
     let (mut prev_x, mut prev_y) = (false, false);
+    // What `Latch` and `Toggle` read as `clr`'s value before a later frame. Under the rule it
+    // is `clr`'s previous `w`. Under the plain rising edge of the engine before the rule
+    // (`plain`), `clr`'s previous value was not stored and read as false; the two give the same
+    // column for a level `clr` (the output is false after any frame `clr` was true at), which
+    // is what the engine does for a fallback consumer, so one model serves both.
+    let mut prev_clr = false;
     let mut held = if matches!(consumer, Consumer::Sampler(..)) {
         7.0
     } else {
@@ -195,11 +203,8 @@ fn model(consumer: Consumer, c: &[Vec<[bool; 4]>], frames: &[Inputs], plain: boo
             Consumer::Latch(u, cl) | Consumer::Toggle(u, cl) => {
                 let toggle = matches!(consumer, Consumer::Toggle(..));
                 let us = steps(&c[u], k, prev_x, plain);
-                let mut cs = steps(&c[cl], k, false, plain);
-                if k > 0 {
-                    // `clr`'s value before a later frame is not stored: taken as false.
-                    cs.seq[0] = false;
-                } else {
+                let cs = steps(&c[cl], k, prev_clr, plain);
+                if k == 0 {
                     // The initial equations on `i`.
                     y = !cs.seq[0] && us.seq[0];
                 }
@@ -217,6 +222,7 @@ fn model(consumer: Consumer, c: &[Vec<[bool; 4]>], frames: &[Inputs], plain: boo
                     }
                 }
                 prev_x = us.w;
+                prev_clr = cs.w;
                 out.push(f64::from(u8::from(y)));
             }
         }
@@ -268,13 +274,10 @@ fn engine_run(g: &Graph, times: &[f64], frames: &[Inputs]) -> Vec<Vec<f64>> {
 const GRAPHS: u64 = 3000;
 const FRAMES: usize = 10;
 
-/// The registered family `DVG-000008`: a `Latch` or `Toggle` whose `clr` cone holds a negated
-/// sample, true between instants and false at one (`w` true and `s` false at some frame). The
-/// engine stores no previous `clr`, so inside this shape it can differ from Modelica where the
-/// plain rising edge matches it, for `Latch` and `Toggle`, possibly over several consecutive
-/// frames, though never across a whole column where the rising edge is right (the reviews of
-/// GitHub #805; accepted by the orchestrator). The exact fix, storing `clr`'s previous settled
-/// value, is issue #810.
+/// A `Latch` or `Toggle` whose `clr` cone holds a negated sample, true between instants and
+/// false at one (`w` true and `s` false at some frame): the shape `DVG-000008` registered and
+/// issue #810 resolved. It exempts nothing; the test counts these columns to show the generator
+/// reaches them.
 fn negated_sample_clear(consumer: Consumer, c: &[Vec<[bool; 4]>]) -> bool {
     match consumer {
         Consumer::Latch(_, cl) | Consumer::Toggle(_, cl) => c[cl].iter().any(|x| x[1] && !x[2]),
@@ -286,7 +289,7 @@ fn negated_sample_clear(consumer: Consumer, c: &[Vec<[bool; 4]>]) -> bool {
 fn random_cones_fire_as_the_settled_value_rule_says_at_every_frame() {
     let (mut active_consumers, mut fallback_consumers, mut frame0_fires) = (0, 0, 0);
     let (mut mixed, mut tainted, mut negated_clear) = (0, 0, 0);
-    let (mut bar_checked, mut bar_exempt, mut fixed) = (0, 0, 0);
+    let (mut bar_checked, mut bar_negated_clear, mut fixed) = (0, 0, 0);
     for seed in 1..=GRAPHS {
         let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let g = generate(&mut rng);
@@ -313,16 +316,13 @@ fn random_cones_fire_as_the_settled_value_rule_says_at_every_frame() {
             let is_plain = plain(consumer, &fallback);
             // The acceptance bar, against a model of Modelica that knows nothing of the rule:
             // wherever the plain rising edge (the engine before the rule) gives Modelica's whole
-            // column, the engine does too, but in the registered family above.
+            // column, the engine does too. No column is exempt.
             let today = model(consumer, &c, &frames, true);
             let om = modelica(&g, consumer, &times, &frames);
             if today == om {
-                if negated_sample_clear(consumer, &c) && engine[i] != om {
-                    bar_exempt += 1;
-                } else {
-                    bar_checked += 1;
-                    assert_eq!(engine[i], om, "the acceptance bar: {}", context());
-                }
+                bar_checked += 1;
+                bar_negated_clear += usize::from(negated_sample_clear(consumer, &c));
+                assert_eq!(engine[i], om, "the acceptance bar: {}", context());
             } else if engine[i] == om {
                 fixed += 1;
             }
@@ -371,7 +371,7 @@ fn random_cones_fire_as_the_settled_value_rule_says_at_every_frame() {
     );
     assert!(fixed > 1000, "{fixed} columns the rule brings to Modelica");
     assert!(
-        bar_exempt < bar_checked / 20,
-        "{bar_exempt} exempt (DVG-000008)"
+        bar_negated_clear > 30,
+        "{bar_negated_clear} columns with a negated sample in clr held to the bar"
     );
 }

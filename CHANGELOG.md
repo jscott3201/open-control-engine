@@ -369,6 +369,24 @@ so far, and no tag is cut by the bump.
 
 ### Execution core
 
+- **Breaking, in place: `Latch` and `Toggle` clear on `clr`'s rise, and store `clr`'s previous
+  value** (GitHub #821, issue #810). Both blocks read a `clr` that was true at a frame as
+  rising, whatever it was before: their state held no previous `clr`. That is the same output
+  for a level, and wrong where `clr` is true between sample instants and false at one (a
+  negated `SampleTrigger`): a latch set at an instant was cleared at the next frame, where
+  Modelica keeps it. `Latch.mo` is `when {clr, u} then y = not clr and u`, documented as "The
+  output remains `true` until the clear input `clr` rises from `false` to `true`"; `Toggle.mo`
+  ends with `elsewhen clr`. Now state word 1 of both is an event word, `u`'s settled-rule `w` at
+  the last frame in bit 0 and `clr`'s in bit 1, and `when clr` fires on `clr`'s rise from it.
+  `state_len` stays 2 and `state_contract_revision` 1 (in place; the workspace is already 0.6.0
+  and `engine_0_5_0_artefacts.rs` refuses 0.5.0 artefacts). A restored event word above 3 is
+  `InvalidBlockState`. A snapshot a 0.6.0 build wrote before this change restores with bit 1
+  clear, so a `clr` true before it reads as rising once, at the first frame after the restore.
+  No output of any G36 fixture, trace, golden or outputs-only digest changes, and no blob byte.
+  Seven run digests in `blob_frame_digests.tsv` are re-blessed because they fold the state words
+  and those fixtures hold a `Latch` whose `clr` is true at some frame: `ahu_economizer`,
+  `cooling_only_controller`, `generic_time_suppression`, `multizone_vav_freeze_protection`,
+  `multizone_vav_plant_requests`, `multizone_vav_relief_fan`, `multizone_vav_relief_fan_group`.
 - **Breaking, in place: labels past 8 MiB after unification are refused at load** (GitHub #816,
   issue #815, owner ruling of 2026-11-23). §7.10 unification gives an output's `unit` and
   `quantity` to every input it drives. The inventory, the projection, the point list, the state
@@ -3293,6 +3311,26 @@ so far, and no tag is cut by the bump.
 
 ### Verification
 
+- **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
+  (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
+  with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with
+  `u = Not(SampleTrigger(2 s, shift 0.5))`, `clr = Xor(SampleTrigger(2 s, shift 0.5), a)` (the
+  new `ClearRisePilot`, `a` changing inside the sample's event) now equal OpenModelica 1.25.1 at
+  every frame; the register keeps the earlier engine tables
+  (`*.unstored_clear.engine.csv`). `settled_rule_differential.rs` asserts the acceptance bar
+  with no exempt column, and `latch_clear_state.rs` runs both shapes per PR and follows the
+  stored bit across snapshots and the blob entry. **Three columns are further from
+  OpenModelica than before**, registered as `DVG-000013`, which stays open (owner ruling,
+  2026-11-28: merged with it open, not accepted). Two are the order at the instant: the same
+  blocks with `a` from a held table, which OpenModelica changes in a time event of its own
+  just after the sample's (3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at
+  10.5 s), so its sample sees the old level (1 0 0 ... against the engine's 1 throughout;
+  frames 1 to 9, before frame 1). Under the host tick a level read at frame `k` is in effect
+  in the same event iteration as the frame's sample; the engine receives identical inputs for
+  both drivings, so no rule can match both. The third is frame snapping (`DVG-000005`'s
+  family): `MixedFallbackPilot`'s `Toggle` behind `SampleTrigger(1.5 s)`, an instant between
+  frames (frames 2 to 7, before 1 and 7); the earlier column matched only because a spurious
+  clear at frame 1 offset the parity of the off-grid toggle at frame 2.
 - **The settled-value rule against OpenModelica on the pinned Buildings classes** (GitHub
   #805, issue #800). Three pilots (`PulseConsumersPilot`, `SampleTriggerPilot`,
   `SampleTriggerOffGridPilot`; `regenerate.sh ... pulses`) run the Buildings classes, not
