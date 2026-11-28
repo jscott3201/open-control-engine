@@ -197,6 +197,16 @@ fn a_min_and_a_max_in_conflict_are_one_refusal_each_and_values_are_listed_in_ord
             mismatch(OUTER_INPUT, "min", "`-5.0`, `0.0`, `5.0`"),
         ]
     );
+    // Each attribute is compared among its own values, wherever another's fall: a `max` of 2
+    // between two `min` values does not part them.
+    let mut doc = base();
+    for (node, min) in [(INNER_INPUT, 0), (LEAF_INPUT, 5)] {
+        doc = with(with(doc, node, "min", json!(min)), node, "max", json!(2));
+    }
+    assert_eq!(
+        refusal(&doc),
+        [mismatch(INNER_INPUT, "min", "`0.0`, `5.0`")]
+    );
     // A `min` is never held against a `max`.
     let doc = with(base(), INNER_INPUT, "min", json!(0));
     loaded(&with(doc, LEAF_INPUT, "max", json!(5)));
