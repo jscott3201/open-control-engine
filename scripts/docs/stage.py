@@ -222,6 +222,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Importer (oce-author)](docs/design/importer.md)
 - [Vocabulary v1](docs/design/vocabulary.md)
 - [Vectors, the verify replayer and receipts](docs/design/vectors.md)
+- [Conformance kit for external CXF emitters](docs/design/conformance-kit.md)
 - [Bounding a vector run's work](docs/design/vector-work-budget.md)
 - [Unit spellings](docs/design/unit-spellings.md)
 - [Reset timing at the event](docs/design/reset-timing.md)
