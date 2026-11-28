@@ -436,40 +436,45 @@ fn a_megabyte_node_id_is_the_subject_and_is_not_copied_into_the_message() {
 }
 
 #[test]
-fn a_format_or_control_character_in_the_key_is_quoted_as_an_escape() {
-    // A prefix may be spelled with a BEL and a right-to-left override; neither reaches a message
-    // as it is.
+fn a_format_or_control_character_in_the_key_is_refused_before_the_key_is_read() {
+    // A key may be written under a prefix spelled with a BEL and a right-to-left override, or as
+    // a name with a zero-width space. A key carrying one is refused for it since issue #691,
+    // before it is asked what it names, and the character never reaches a message as it is. (A
+    // `@context` term so spelled is refused where the context is read:
+    // `resolve_unread_modeled_key_expansions.rs`.)
+    let invisible = |key: &str, found: &str| {
+        Diagnostic::error(
+            DiagCode::MalformedDocument,
+            format!(
+                "property key `{key}` carries {found}, which no reader can see; write the key \
+                 without format or control characters"
+            ),
+        )
+        .with_subject(PORT)
+    };
     let prefix = "q\u{7}\u{202E}";
     let key = format!("{prefix}:hasUnit");
     let escaped = "q\\u{0007}\\u{202E}:hasUnit";
-    let mut near = upstream_context();
-    near[prefix] = json!("https://qudt.org/schema/qudt#");
+    let near = upstream_context();
     let diags = refusal(&with(document(near.clone()), PORT, &key, json!("K")));
     assert_eq!(
         diags,
-        vec![wrong_namespace(
-            PORT,
-            escaped,
-            "https://qudt.org/schema/qudt#"
-        )]
+        vec![invisible(escaped, "U+0007, a control character (Cc)")]
     );
     let padded_key = format!("{key} ");
     let diags = refusal(&with(document(near), PORT, &padded_key, json!("K")));
     assert_eq!(
         diags,
-        vec![padded(
-            PORT,
+        vec![invisible(
             &format!("{escaped} "),
-            &namespace_without("https://qudt.org/schema/qudt#")
+            "U+0007, a control character (Cc)"
         )]
     );
-    // Through a whole-token term, under no `qudt` binding.
+    // A key of one name, under no `qudt` binding.
     let term = "h\u{200B}u";
-    let mut unbound_term = unbound_context();
-    unbound_term[term] = json!("qudt:hasUnit");
     assert_eq!(
-        refusal(&with(document(unbound_term), PORT, term, json!("K"))),
-        vec![unbound(PORT, "h\\u{200B}u")]
+        refusal(&with(document(unbound_context()), PORT, term, json!("K"))),
+        vec![invisible("h\\u{200B}u", "U+200B, a format character (Cf)")]
     );
 }
 
@@ -483,7 +488,6 @@ fn what_only_resembles_an_unread_has_unit_stays_a_pass_through_key() {
         "http://qudt.org.example.org/schema/qudt#",
         "http://www.qudt.org/schema/qudt#",
         "http://qudt.org:8080/schema/qudt#",
-        "http://qudt.org/schema/QUDT#",
         "http://qudt.org/schema#",
         "http://qudt.org/vocab/quantitykind#",
         "ftp://qudt.org/schema/qudt#",
@@ -504,35 +508,29 @@ fn what_only_resembles_an_unread_has_unit_stays_a_pass_through_key() {
             }
         }
     }
-    // Under no `qudt` binding, only the key itself is refused: another prefix, another case and
-    // another local name are other keys, and so is `hasQuantityKind`, which is never read.
+    // Under no `qudt` binding, only the key itself is refused here: another prefix and another
+    // local name are other keys, and so is `hasQuantityKind`, which is never read. (The key in
+    // another letter case, `QUDT:hasUnit` or `qudt:HasUnit`, is refused since issue #691, and so
+    // are the bare `hasUnit` and a schema namespace whose path is in another case:
+    // `resolve_unread_modeled_keys.rs`, `resolve_unread_modeled_key_expansions.rs`.)
     let unset = rendered(&document(unbound_context()));
     for key in [
-        "QUDT:hasUnit",
-        "Qudt:hasUnit",
         "q:hasUnit",
-        "qudt:HasUnit",
-        "qudt:hasunit",
+        "qudts:hasUnit",
         "qudt:hasUnits",
         "qudt:unit",
         "qudt:hasQuantityKind",
         "qudt:has Unit",
-        "hasUnit",
     ] {
         for node in nodes() {
             let doc = with(document(unbound_context()), node, key, json!("K"));
             assert_eq!(rendered(&doc), unset, "{key} {node}");
         }
     }
-    // In a near-miss namespace, only `hasUnit` is refused.
+    // In a near-miss namespace, only `hasUnit`, in any letter case, is refused.
     let near = context_binding("https://qudt.org/schema/qudt#");
     let unset = rendered(&document(near.clone()));
-    for key in [
-        "qudt:hasQuantityKind",
-        "qudt:HasUnit",
-        "qudt:hasUnits",
-        "qudt:symbol",
-    ] {
+    for key in ["qudt:hasQuantityKind", "qudt:hasUnits", "qudt:symbol"] {
         for node in nodes() {
             let doc = with(document(near.clone()), node, key, json!("K"));
             assert_eq!(rendered(&doc), unset, "{key} {node}");

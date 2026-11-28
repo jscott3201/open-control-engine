@@ -73,7 +73,9 @@
 //! a prefix bound to a relative value would smuggle relative identities past the per-token
 //! guard. A value that is a compact IRI through another active prefix is also refused: recursive
 //! context-term expansion is outside the subset, and retaining the compact spelling would split
-//! canonical identity. Any other value shape is refused as `MalformedDocument`. A term **spelled
+//! canonical identity. Any other value shape is refused as `MalformedDocument`, and so is a term
+//! whose name, or whose absolute IRI, carries a Unicode format or control character (issue #691):
+//! every token read through it would carry a character no reader can see. A term **spelled
 //! as an IRI or a compact IRI** (a `:` anywhere but first or last, or a `/` anywhere) must bind its
 //! own expansion, or it is refused as `MalformedDocument`: a whole-token term match wins over
 //! every other reading, so `"S231:ExtensionBlock": "http://example.org#Foo"` would redirect that
@@ -107,9 +109,10 @@
 
 use std::collections::BTreeSet;
 
-use oce_diag::{DiagCode, Diagnostic};
+use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
 
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany, TermAttr};
+use crate::format_controls::{describe, first_format_or_control};
 use crate::resolve::term_shape;
 use crate::unit_iri::unit_of_iri;
 use oce_diag::DiagnosticList;
@@ -122,6 +125,8 @@ mod expansion_budget;
 mod property_keys;
 #[path = "token_expansion.rs"]
 mod token_expansion;
+#[path = "unread_modeled_key.rs"]
+mod unread_modeled_key;
 #[path = "unread_qudt_has_unit.rs"]
 mod unread_qudt_has_unit;
 #[path = "vocabulary_namespace.rs"]
@@ -269,9 +274,21 @@ fn merge_context_entries<'a>(
             // entries that do not affect identity; skipped.
             continue;
         }
+        if let Some(found) = first_format_or_control(term) {
+            diags.raise(|| invisible_in_context(term, "its name", found));
+            continue;
+        }
         match value {
             serde_json::Value::String(iri) => {
-                if let Some(prefix) = nested_compact_prefix(iri, &local_terms, table) {
+                // Held to an IRI that would otherwise be bound: one that is refused for its form
+                // keeps that refusal alone.
+                let invisible = first_format_or_control(iri).filter(|_| is_absolute_iri(iri));
+                if let Some(found) = invisible {
+                    diags.raise(|| {
+                        let part = format!("the IRI it binds, `{}`", visible(&excerpt(iri)));
+                        invisible_in_context(term, &part, found)
+                    });
+                } else if let Some(prefix) = nested_compact_prefix(iri, &local_terms, table) {
                     diags.push(
                         Diagnostic::error(
                             DiagCode::NonSubsetConstruct,
@@ -322,6 +339,25 @@ fn merge_context_entries<'a>(
             ),
         }
     }
+}
+
+/// The refusal of the `@context` term `term`, whose `part` (its name, or the IRI it binds)
+/// carries the format or control character `found` (issue #691; owner ruling of 2026-11-28).
+///
+/// Every key, typing token and `@id` read through the term would carry a character no reader can
+/// see, and none of them writes it: refused once, where the context is read. Authored text is
+/// quoted as an excerpt of at most 64 bytes with the character escaped.
+fn invisible_in_context(term: &str, part: &str, found: char) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        format!(
+            "@context term `{}` carries {} in {part}, which no reader can see; every token read \
+             through the term would carry it; write the term without format or control characters",
+            visible(&excerpt(term)),
+            describe(found),
+        ),
+    )
+    .with_subject(term.to_owned())
 }
 
 /// Whether a term name has the form of an IRI or a compact IRI in JSON-LD 1.1's sense: it

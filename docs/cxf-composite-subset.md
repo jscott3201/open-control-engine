@@ -374,6 +374,28 @@ including the inactive-target variant, also omit their subject. If bounded expan
 missing endpoint through ordinary or boundary-specific orientation, the importer emits one
 unresolved-reference diagnostic for that endpoint rather than copying its subject once per edge.
 
+A non-top boundary port is erased, but what it declares is read first (issue #651). Its `unit`,
+`quantity`, `displayUnit`, `min`, `max` and `nominal` are held to the shape every connector's are
+held to, and a `unit`, a `quantity`, a `min` or a `max` it declares must agree with every
+connector it is connected with, at any depth: OBC §7.12 connects a composite's "inputs connectors
+and output connectors" like any block's, and OBC §7.10 requires that where the attributes "are
+set to a non-default value for both connector variables, then they must be equal". A malformed
+attribute is refused with a connector's code (`MalformedDocument`, `GroundingFailed` for a bound
+that does not ground, `NonSubsetConstruct` for a unit IRI outside the closed table), and a
+disagreement is `UnitQuantityMismatch`, once per group and attribute, subject the first such port
+of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
+§7.10 does not name it.
+
+**Propagation from an erased port is not built.** §7.10 goes on that a value set on one connector
+variable "is applied to both". What an erased port declares is compared and dropped with it,
+never copied to a peer, so a document that loads is the model it would be without the port's
+attributes. Whether it should be applied is deferred to issue #829, which decides it together
+with a root input's (issue #632) in one change that regenerates the goldens. So an emitter that
+declares `K` on `…#M.sub.u` and `degC` on the port behind it is refused, and one that declares
+`K` on `…#M.sub.u` alone imports the model it would without it.
+[Host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids) has
+the rule in full.
+
 What an emitter must NOT expect to survive import: composite nodes as blocks, boundary connector
 hops, nesting depth, or the authored bytes. The import-parity boundary is flat by contract:
 re-importing an exported document reproduces the flat `ModelGraph` — never the original

@@ -99,6 +99,7 @@ modelica-json and `CXF-Core.jsonld` do not write a unit under `S231:unit`. They 
 | `qudt:hasQuantityKind` | not read: it stays in the pass-through map |
 | `qudt:hasUnit` where the document binds no `qudt` prefix | refused, `malformed-document` (issue #675) |
 | `hasUnit` in a near miss of a QUDT schema namespace (`https:`, the scheme or host in another case, a default port, a missing, repeated or wrong separator) or in the QUDT unit vocabulary | refused, `vocabulary-namespace-mismatch` (issue #675) |
+| A key one edit from any of these or from another modeled key: one carrying a `Cf` or `Cc` character, one in another letter case anywhere in its expansion (`S231:Unit`, `qudt:HasUnit`, `s231:unit` or `QUDT:hasUnit` under an unbound prefix, `http://data.ashrae.org/s231#unit`), a modeled name with no prefix that nothing reads (`unit`, `Unit`), a modeled term in a near miss of the S231 namespace (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`) | refused, `malformed-document` for the first three and `vocabulary-namespace-mismatch` for the fourth (issue #691) |
 
 The value's shape decides how it is read, not its key:
 

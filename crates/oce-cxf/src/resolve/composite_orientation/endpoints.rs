@@ -97,7 +97,7 @@ impl<'a> LoweringEndpoints<'a> {
     }
 
     /// The number of distinct endpoints interned.
-    pub(super) fn len(&self) -> usize {
+    pub(in crate::resolve) fn len(&self) -> usize {
         self.endpoints.len()
     }
 }

@@ -434,9 +434,14 @@ rejected is under [Rulings](#rulings).
      3986: another host (`http://www.qudt.org/schema/qudt#`), a path in another letter case
      (`http://qudt.org/schema/QUDT#`), and a versioned IRI (`http://qudt.org/2.1/schema/qudt#`,
      `http://qudt.org/schema/qudt/2.1/`). So is a path that only begins like a QUDT one
-     (`http://qudt.org/schema/qudt-extra#`). A key that differs in its prefix, its local name or
-     its case (`QUDT:hasUnit` unbound, `qudt:HasUnit`) is the general near-miss question of issue
-     #691.
+     (`http://qudt.org/schema/qudt-extra#`). A key that differs in its prefix or its local name
+     (`q:hasUnit` unbound, `qudt:hasUnits`) passes too. One that differs in its letter case alone
+     (`QUDT:hasUnit` unbound, `qudt:HasUnit`) was the general near-miss question of issue #691
+     and is refused since its ruling of 2026-11-28, with every modeled key in another case
+     ([host responsibilities](../host-responsibilities.md#cxf-point-identities-are-the-authored-ids)).
+     That ruling reads letter case anywhere in the expansion, so the path in another letter case
+     above (`http://qudt.org/schema/QUDT#hasUnit`) is refused since then too, and so is the
+     bare `hasUnit`.
    - **A node with a `@context` of its own** is refused for that scoped context alone
      (`non-subset-construct`): what its keys would mean under it is not judged.
    - **One recogniser.** Which spellings of a namespace are that near is decided once, by

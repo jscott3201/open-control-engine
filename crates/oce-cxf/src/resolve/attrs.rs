@@ -74,15 +74,8 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
             // CDL §7.4.1.2 gives an Integer only `min` and `max`, so a declared term is a malformed
             // model, refused whatever its shape, as on a Boolean connector (owner ruling of
             // 2026-11-12, GitHub #602); before, a well-shaped one was dropped without a word.
-            if node.unit.is_some() || node.quantity.is_some() || node.display_unit.is_some() {
-                diags.raise(|| {
-                    Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        "§7.4.1 term (unit/quantity/displayUnit) declared on an Integer connector, \
-                         which permits only min and max",
-                    )
-                    .with_subject(subject.to_owned())
-                });
+            if declares_term(node) {
+                diags.raise(|| term_on_integer(subject));
             }
             refuse_nominal(node, "an Integer", subject, diags);
             Attrs::Integer(IntAttrs {
@@ -93,27 +86,65 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
         // Boolean / String / Enumeration carry no §7.4.1 attributes (CDL §7.4.1.3–.5). A declared
         // attribute on such a connector is a malformed model — surface it, never silently drop it.
         other => {
-            if node.unit.is_some()
-                || node.quantity.is_some()
-                || node.display_unit.is_some()
-                || node.min.is_some()
-                || node.max.is_some()
-            {
-                diags.raise(|| {
-                    Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        format!(
-                            "§7.4.1 attribute (unit/quantity/displayUnit/min/max) declared on a \
-                             {other:?} connector, which permits none"
-                        ),
-                    )
-                    .with_subject(subject.to_owned())
-                });
+            if declares_term(node) || node.min.is_some() || node.max.is_some() {
+                diags.raise(|| attribute_on_typeless(other, subject));
             }
             refuse_nominal(node, &format!("a {other:?}"), subject, diags);
             Attrs::default_for(other)
         }
     }
+}
+
+/// Whether `node` declares a §7.4.1 term: a `unit`, a `quantity` or a `displayUnit`.
+fn declares_term(node: &Node) -> bool {
+    node.unit.is_some() || node.quantity.is_some() || node.display_unit.is_some()
+}
+
+/// The refusal of a term on the Integer connector `subject`.
+fn term_on_integer(subject: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        "§7.4.1 term (unit/quantity/displayUnit) declared on an Integer connector, which permits \
+         only min and max",
+    )
+    .with_subject(subject.to_owned())
+}
+
+/// The refusal of a §7.4.1 attribute on the connector `subject` of the type `other`, which
+/// permits none (Boolean, String, an enumeration).
+fn attribute_on_typeless(other: ValueType, subject: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        format!(
+            "§7.4.1 attribute (unit/quantity/displayUnit/min/max) declared on a {other:?} \
+             connector, which permits none"
+        ),
+    )
+    .with_subject(subject.to_owned())
+}
+
+/// Hold the §7.4.1 terms of a connector whose type cannot be derived to their shape (issue
+/// #651; owner ruling of 2026-11-28), and return its `(unit, quantity)` as the §7.10 comparison
+/// reads them: `None` where the term is absent or refused.
+///
+/// A nested composite's boundary port of a derivable type is read by [`connector_attrs`], as
+/// every other role is. Lowering erases such a port, so nothing else reads its node, and
+/// without a type there is no saying which attributes it permits: each of `quantity`, `unit` and
+/// `displayUnit` is held to its shape ([`super::term_shape`]), and a `unit` or `displayUnit` IRI
+/// node the closed unit table does not map is refused, exactly as on a Real connector. Its
+/// `min`, `max` and `nominal` are not read: a bound grounds to a number of the port's type, and
+/// it has none.
+///
+/// Work is a fixed number of comparisons a term; a refusal quotes at most an excerpt of it.
+pub(super) fn untyped_terms(
+    node: &Node,
+    diags: &mut impl Findings,
+) -> (Option<Arc<str>>, Option<Arc<str>>) {
+    let subject = node.id.as_str();
+    let quantity = term_attr(node.quantity.as_ref(), "quantity", subject, diags);
+    let unit = unit_attr(node.unit.as_ref(), "unit", subject, diags);
+    unit_attr(node.display_unit.as_ref(), "displayUnit", subject, diags);
+    (unit, quantity)
 }
 
 /// Refuse a declared `S231:nominal` on a non-Real connector: CDL gives only Real a nominal

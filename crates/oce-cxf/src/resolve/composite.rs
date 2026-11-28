@@ -131,6 +131,9 @@ pub(super) fn lower(
 
     let boundary = CompositeOrientation::new(doc, by_id, root, specialization);
     let canonical = boundary.canonical_connections(doc, by_id, specialization);
+    // A nested composite's own boundary ports are erased below, so what they declare is read
+    // here.
+    super::nested_boundaries::check(doc, by_id, specialization, &boundary, &canonical, diags);
     let (mut rewritten, deferred_diagnostic) = match rewrite_connections(doc, &boundary, &canonical)
     {
         Ok(rewritten) => rewritten,

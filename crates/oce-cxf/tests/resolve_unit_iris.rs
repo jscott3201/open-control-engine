@@ -483,14 +483,30 @@ fn a_malformed_iri_node_is_refused_for_its_shape_alone() {
     }
 }
 
+/// The refusal of the `@context` term `term`, quoted `quoted`, for the character `named` in
+/// `part` (issue #691).
+fn invisible_in_context(term: &str, quoted: &str, named: &str, part: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        format!(
+            "@context term `{quoted}` carries {named} in {part}, which no reader can see; every \
+             token read through the term would carry it; write the term without format or \
+             control characters"
+        ),
+    )
+    .with_subject(term)
+}
+
 #[test]
 fn a_context_term_cannot_launder_a_blank_or_invisible_identifier_into_a_unit() {
     // A whole-token `@context` term wins over every other reading of a token. A term spelled as
-    // whitespace, or carrying a zero-width space, bound to a mapped IRI must not turn an `@id`
-    // no reader can see into the unit `K`: the shape rule judges the `@id` as written.
+    // whitespace, bound to a mapped IRI, must not turn an `@id` no reader can see into the unit
+    // `K`: the shape rule judges the `@id` as written. A term carrying a zero-width space is
+    // refused where the context is read (issue #691), whatever the document then names by it.
     let mut context = upstream_context();
     context[" "] = json!(format!("{UNIT_HASH}K"));
-    context["K\u{200B}"] = json!(format!("{UNIT_HASH}K"));
+    let mut invisible = context.clone();
+    invisible["K\u{200B}"] = json!(format!("{UNIT_HASH}K"));
     for (key, term) in KEYS {
         assert_eq!(
             refusal(&with(
@@ -511,26 +527,34 @@ fn a_context_term_cannot_launder_a_blank_or_invisible_identifier_into_a_unit() {
             ],
             "{key}"
         );
+        let diags = refusal(&with(
+            document(invisible.clone()),
+            PORT,
+            key,
+            json!({ "@id": "K\u{200B}" }),
+        ));
         assert_eq!(
-            refusal(&with(
-                document(context.clone()),
-                PORT,
-                key,
-                json!({ "@id": "K\u{200B}" })
-            )),
-            vec![
-                Diagnostic::error(
-                    DiagCode::MalformedDocument,
-                    format!(
-                        "S231:{term} is an IRI node whose @id `K\\u{{200B}}` carries U+200B, a \
-                         format character (Cf) that no reader can see — malformed term"
-                    ),
-                )
-                .with_subject(PORT)
-            ],
+            diags,
+            vec![invisible_in_context(
+                "K\u{200B}",
+                "K\\u{200B}",
+                "U+200B, a format character (Cf)",
+                "its name"
+            )],
             "{key}"
         );
+        assert!(!diags[0].message.contains('\u{200B}'));
     }
+    // The term is refused though nothing names it.
+    assert_eq!(
+        refusal(&document(invisible)),
+        vec![invisible_in_context(
+            "K\u{200B}",
+            "K\\u{200B}",
+            "U+200B, a format character (Cf)",
+            "its name"
+        )]
+    );
 }
 
 #[test]
@@ -558,62 +582,42 @@ fn a_context_term_cannot_turn_a_whitespace_bearing_identifier_into_a_unit() {
 
 #[test]
 fn a_binding_cannot_put_an_invisible_character_into_a_unit() {
-    // The `@id` is clean, so it is expanded; the expansion carries what the `@context` binding
-    // wrote. The table reads no S231 fallback that carries a format or control character, so
-    // the term stays an IRI node, and the shape rule refuses the identifier it now names, with
-    // the character written `\u{…}`, never as it is.
+    // The `@id` is clean, so it would be expanded, and the expansion would carry what the
+    // `@context` binding wrote. A binding whose IRI carries a format or control character is
+    // refused where the context is read (issue #691), once for each such term and whatever the
+    // document names through it, with the character written `\u{…}`, never as it is.
     let mut context = upstream_context();
     context["kelvin"] = json!(format!("{S231}K\u{200B}"));
     context["bom"] = json!(format!("{S231}\u{FEFF}"));
-    let carrying = |node: &str, term: &str, quoted: &str, named: &str| {
-        let on = if PARAMETER_ROLES.contains(&node) {
-            " on a parameter"
-        } else {
-            ""
-        };
-        Diagnostic::error(
-            DiagCode::MalformedDocument,
-            format!(
-                "S231:{term}{on} is an IRI node whose @id `{quoted}` carries {named} that no \
-                 reader can see — malformed term"
-            ),
-        )
-        .with_subject(node)
-    };
-    for (key, term) in KEYS {
+    let expected = vec![
+        invisible_in_context(
+            "bom",
+            "bom",
+            "U+FEFF, a format character (Cf)",
+            &format!("the IRI it binds, `{S231}\\u{{FEFF}}`"),
+        ),
+        invisible_in_context(
+            "kelvin",
+            "kelvin",
+            "U+200B, a format character (Cf)",
+            &format!("the IRI it binds, `{S231}K\\u{{200B}}`"),
+        ),
+    ];
+    assert_eq!(refusal(&document(context.clone())), expected);
+    for (key, _) in KEYS {
         for role in ROLES {
-            let diags = refusal(&with(
-                document(context.clone()),
-                role,
-                key,
-                json!({ "@id": "kelvin" }),
-            ));
-            assert_eq!(
-                diags,
-                vec![carrying(
-                    role,
-                    term,
-                    &format!("{S231}K\\u{{200B}}"),
-                    "U+200B, a format character (Cf)"
-                )],
-                "{key} {role}"
-            );
-            assert!(!diags[0].message.contains('\u{200B}'));
-            assert_eq!(
-                refusal(&with(
+            for id in ["kelvin", "bom:K"] {
+                let diags = refusal(&with(
                     document(context.clone()),
                     role,
                     key,
-                    json!({ "@id": "bom:K" })
-                )),
-                vec![carrying(
-                    role,
-                    term,
-                    &format!("{S231}\\u{{FEFF}}K"),
-                    "U+FEFF, a format character (Cf)"
-                )],
-                "{key} {role}"
-            );
+                    json!({ "@id": id }),
+                ));
+                assert_eq!(diags, expected, "{key} {role} {id}");
+                for diag in &diags {
+                    assert!(!diag.message.contains(['\u{200B}', '\u{FEFF}']));
+                }
+            }
         }
     }
 }

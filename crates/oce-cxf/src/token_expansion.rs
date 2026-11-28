@@ -90,6 +90,25 @@ impl<'a> Iri<'a> {
         }
     }
 
+    /// The characters of the IRI, in order, readable from either end. Nothing is copied; a caller
+    /// that compares them with a short text stops at the first difference, in work that does not
+    /// grow with the IRI.
+    pub(super) fn chars(self) -> impl DoubleEndedIterator<Item = char> + Clone + 'a {
+        self.head.chars().chain(self.tail.chars())
+    }
+
+    /// The first bytes of the IRI, at most `N` of them, copied into a fixed buffer, and how many
+    /// there are: what a caller reads to judge the scheme and authority without joining the IRI.
+    pub(super) fn lead<const N: usize>(self) -> ([u8; N], usize) {
+        let mut lead = [0_u8; N];
+        let mut held = 0;
+        for byte in self.head.bytes().chain(self.tail.bytes()).take(N) {
+            lead[held] = byte;
+            held += 1;
+        }
+        (lead, held)
+    }
+
     /// Whether any character of the IRI is whitespace. Work is linear in the IRI, so a caller
     /// asks it only of text the document wrote out: what a prefix or a term binds holds no
     /// whitespace ([`PrefixTable`]), and neither does what [`expand_token`] joins to it.

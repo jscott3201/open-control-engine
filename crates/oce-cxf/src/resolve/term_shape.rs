@@ -1,6 +1,7 @@
 //! The shape of a §7.4.1 term (`S231:unit`, `S231:quantity`, `S231:displayUnit`) on every node
 //! that carries one: a connector, a boundary and a parameter (GitHub issues #559 and #602; owner
-//! rulings of 2026-11-11 and 2026-11-12).
+//! rulings of 2026-11-11 and 2026-11-12), and a nested composite's own boundary port (issue #651,
+//! `super::nested_boundaries`).
 //!
 //! A term is one of exactly three shapes ([`TermAttr`]): a string, a typed literal holding exactly
 //! `@value` and `@type`, or an IRI node holding exactly `@id`. Anything else is refused as
