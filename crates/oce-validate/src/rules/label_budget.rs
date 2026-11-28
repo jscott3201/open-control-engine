@@ -16,6 +16,11 @@
 //! propagated (it is counted where it is written), boundary-input declarations are not unified,
 //! and the semantic layer's `description` and `controlledDevice` are never set from a document
 //! today. The sum does not depend on order, so neither does the outcome.
+//!
+//! **When.** The budget is its own pass, [`crate::check_label_budget`], run after the validator's
+//! rules (issue #817, owner ruling of 2026-11-28): a document's own defects are reported before
+//! the size of its labels. Unification only shares one allocation of each label, and the
+//! validator copies none, so nothing is copied for each connector before the check.
 
 use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 use oce_model::{Attrs, ModelGraph};

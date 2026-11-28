@@ -160,19 +160,19 @@ fn the_port<'a>(ports: &'a BTreeMap<&str, Vec<(Name, u32)>>, path: &str) -> &'a 
 
 /// The `OCECANON` v1 bytes of the document `topology` was taken from, from the topology alone.
 fn rebuild(topology: &Topology) -> Vec<u8> {
-    let block_names = names(topology.blocks.iter().map(|b| b.instance_path.as_str()));
-    let input_names = names(topology.boundary_inputs.iter().map(|i| i.path.as_str()));
-    let output_names = names(topology.boundary_outputs.iter().map(|o| o.path.as_str()));
+    let block_names = names(topology.blocks.iter().map(|b| &*b.instance_path));
+    let input_names = names(topology.boundary_inputs.iter().map(|i| &*i.path));
+    let output_names = names(topology.boundary_outputs.iter().map(|o| &*o.path));
 
     // Every block port by the connector path it carries, with its index in the block's list.
     let mut fed: BTreeMap<&str, Vec<(Name, u32)>> = BTreeMap::new();
     let mut driven: BTreeMap<&str, Vec<(Name, u32)>> = BTreeMap::new();
     for block in &topology.blocks {
-        let name = &block_names[block.instance_path.as_str()];
+        let name = &block_names[&*block.instance_path];
         for (ports, paths) in [(&mut fed, &block.inputs), (&mut driven, &block.outputs)] {
             for (port, path) in paths.iter().enumerate() {
                 ports
-                    .entry(path.as_str())
+                    .entry(&**path)
                     .or_default()
                     .push((name.clone(), u32::try_from(port).unwrap()));
             }
@@ -185,17 +185,17 @@ fn rebuild(topology: &Topology) -> Vec<u8> {
 
     // Inputs, by name; the fan-out is every block input that carries the input's path.
     let mut inputs: Vec<_> = topology.boundary_inputs.iter().collect();
-    inputs.sort_by_key(|input| &input_names[input.path.as_str()]);
+    inputs.sort_by_key(|input| &input_names[&*input.path]);
     bytes.count(inputs.len());
     for input in inputs {
-        bytes.name(&input_names[input.path.as_str()]);
+        bytes.name(&input_names[&*input.path]);
         bytes.value_type(input.value_type);
         bytes.optional_str(input.quantity.as_deref());
         bytes.optional_str(input.unit.as_deref());
         bytes.optional_str(input.display_unit.as_deref());
         bytes.optional_value(input.min.as_ref());
         bytes.optional_value(input.max.as_ref());
-        let mut targets = fed.get(input.path.as_str()).cloned().unwrap_or_default();
+        let mut targets = fed.get(&*input.path).cloned().unwrap_or_default();
         targets.sort();
         bytes.count(targets.len());
         for (block, port) in &targets {
@@ -206,10 +206,10 @@ fn rebuild(topology: &Topology) -> Vec<u8> {
 
     // Outputs, by name; a pass-through output is driven by its pair's input.
     let mut outputs: Vec<_> = topology.boundary_outputs.iter().collect();
-    outputs.sort_by_key(|output| &output_names[output.path.as_str()]);
+    outputs.sort_by_key(|output| &output_names[&*output.path]);
     bytes.count(outputs.len());
     for output in outputs {
-        bytes.name(&output_names[output.path.as_str()]);
+        bytes.name(&output_names[&*output.path]);
         bytes.value_type(output.value_type);
         bytes.optional_str(output.quantity.as_deref());
         bytes.optional_str(output.unit.as_deref());
@@ -229,7 +229,7 @@ fn rebuild(topology: &Topology) -> Vec<u8> {
             [pair] => {
                 assert_eq!(output.driver_path, output.path);
                 bytes.u8(1);
-                bytes.name(&input_names[pair.input.as_str()]);
+                bytes.name(&input_names[&*pair.input]);
             }
             several => panic!("`{}` has {} pass-through pairs", output.path, several.len()),
         }
@@ -237,10 +237,10 @@ fn rebuild(topology: &Topology) -> Vec<u8> {
 
     // Blocks, by name; parameters by name bytes.
     let mut blocks: Vec<_> = topology.blocks.iter().collect();
-    blocks.sort_by_key(|block| &block_names[block.instance_path.as_str()]);
+    blocks.sort_by_key(|block| &block_names[&*block.instance_path]);
     bytes.count(blocks.len());
     for block in blocks {
-        bytes.name(&block_names[block.instance_path.as_str()]);
+        bytes.name(&block_names[&*block.instance_path]);
         bytes.str(&block.class_iri);
         let signature = oce_blocks::class_signature_hash(&block.class_iri).expect("registered");
         bytes.0.extend_from_slice(&signature.to_le_bytes());
@@ -524,7 +524,9 @@ fn a_rebuild_from_an_edited_topology_is_not_the_documents_bytes() {
             let other = t.boundary_outputs[1].driver_path.clone();
             t.boundary_outputs[0].driver_path = other;
         }),
-        ("block name", |t| t.blocks[0].instance_path.push('x')),
+        ("block name", |t| {
+            t.blocks[0].instance_path = format!("{}x", t.blocks[0].instance_path).into();
+        }),
         ("block class", |t| {
             t.blocks[0].class_iri = "CDL.Reals.Subtract".into();
         }),
@@ -538,7 +540,7 @@ fn a_rebuild_from_an_edited_topology_is_not_the_documents_bytes() {
             fed.unwrap()
                 .inputs
                 .iter_mut()
-                .for_each(|path| path.push('x'));
+                .for_each(|path| *path = format!("{path}x").into());
         }),
     ];
     for (what, edit) in edits {

@@ -227,6 +227,11 @@ struct Costs {
     snapshot_len: usize,
     /// The peak of `checkpoint`.
     checkpoint_peak: u64,
+    /// The peak of `topology`, and every byte it requests, freed or not.
+    topology_peak: u64,
+    topology_requested: u64,
+    /// The length of the returned `LoadedModel`'s projection serialised as JSON.
+    serialised_len: usize,
 }
 
 fn costs(shape: Shape, l: usize, n: usize) -> Costs {
@@ -250,6 +255,9 @@ fn costs(shape: Shape, l: usize, n: usize) -> Costs {
         kept = Some((engine, loaded));
     });
     let (engine, loaded) = kept.expect("ran");
+    let serialised_len = serde_json::to_vec(&loaded.model)
+        .expect("the projection serialises")
+        .len();
     let mut loaded_only = None;
     let loaded_info = measure(|| {
         let mut engine = Engine::new();
@@ -270,6 +278,7 @@ fn costs(shape: Shape, l: usize, n: usize) -> Costs {
         snapshot_len = engine.state_snapshot().expect("snapshot").as_bytes().len();
     });
     let checkpoint = measure(|| drop(engine.checkpoint().expect("checkpoint")));
+    let topology = measure(|| drop(engine.topology()));
     Costs {
         import_peak: import.bytes_max,
         import_held: import.bytes_current,
@@ -286,6 +295,9 @@ fn costs(shape: Shape, l: usize, n: usize) -> Costs {
         snapshot_peak: peak(snapshot),
         snapshot_len,
         checkpoint_peak: peak(checkpoint),
+        topology_peak: peak(topology),
+        topology_requested: topology.bytes_total,
+        serialised_len,
     }
 }
 
@@ -459,6 +471,55 @@ fn a_state_manifest_names_each_block_once_however_many_keys_carry_it() {
                 *checkpoint <= bytes + NONE,
                 "{shape:?}: a checkpoint peak of {checkpoint} copies a reference for {bytes} in the \
                  snapshot's bytes"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_topology_costs_a_pointer_for_each_reference_to_an_identity() {
+    // Every path a `Topology` carries is the model's shared `Arc<str>` (issue #814), so a call
+    // costs a pointer for each reference whatever the identity's length. [measured: 0.00 copies a
+    // reference at every shape, for the peak and for every byte requested; before, the same at
+    // the peak and requested: fan-out 1, fan-in 0, both ends long 1, boundary input fanned out
+    // 2, boundary outputs 1, passed through 2]
+    for shape in SHAPES {
+        let grid = grid(shape);
+        for (stage, copies) in [
+            ("topology peak", grid.copies(|c| c.topology_peak as f64)),
+            (
+                "topology requested",
+                grid.copies(|c| c.topology_requested as f64),
+            ),
+        ] {
+            assert!(
+                copies.iter().all(|c| *c <= NONE),
+                "{shape:?} {stage}: {copies:?} copies a reference"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_serialised_projection_spells_a_fanned_out_source_once_a_wire() {
+    // What the held model shares, the JSON a host writes of `LoadedModel.model` spells: each
+    // `ConnectionDto.from_point` writes its source point's key, so a long source-port IRI costs
+    // one copy a wire, the format's and no budget's (`docs/host-responsibilities.md`). Pinned
+    // to within half a copy, so a further copy per reference shows. [measured, copies a
+    // reference: fan-out 1, fan-in 1, both ends long 2, boundary input fanned out 0, boundary
+    // outputs 0, passed through 0; the same before GitHub #814, which changes only what is held]
+    let measured = |shape| match shape {
+        Shape::FanOut | Shape::FanIn => 1.0,
+        Shape::Between => 2.0,
+        Shape::BoundaryFanOut | Shape::BoundaryOutputs | Shape::PassThrough => 0.0,
+    };
+    for shape in SHAPES {
+        let grid = grid(shape);
+        for value in grid.copies(|c| c.serialised_len as f64) {
+            assert!(
+                (value - measured(shape)).abs() < 0.5,
+                "{shape:?}: {value} copies a reference, {} measured",
+                measured(shape)
             );
         }
     }

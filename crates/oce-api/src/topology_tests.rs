@@ -28,7 +28,7 @@ fn a_declared_output_whose_driver_is_out_of_range_is_absent_and_nothing_panics()
     let after = engine.topology();
     // The declaration has no connector to take a type from, so it reads as undriven; the
     // pass-through output and everything else are as they were.
-    assert!(after.boundary_outputs.iter().all(|o| o.path != declared));
+    assert!(after.boundary_outputs.iter().all(|o| *o.path != *declared));
     assert_eq!(after.boundary_outputs.len(), 1);
     assert_eq!(after.boundary_outputs[0], before.boundary_outputs[1]);
     assert_eq!(after.boundary_inputs, before.boundary_inputs);
@@ -54,8 +54,8 @@ fn a_pass_through_whose_output_connector_is_out_of_range_keeps_its_pair_and_has_
     assert_eq!(after.pass_through.len(), 1);
     assert_eq!(after.pass_through[0].input, before.pass_through[0].input);
     assert_eq!(
-        after.pass_through[0].output,
-        format!("conn#{}", past_the_end.0)
+        *after.pass_through[0].output,
+        *format!("conn#{}", past_the_end.0)
     );
     assert_eq!(after.boundary_outputs.len(), 1);
     assert_eq!(after.boundary_outputs[0], before.boundary_outputs[0]);

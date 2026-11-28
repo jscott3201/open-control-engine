@@ -18,6 +18,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use oce_api::{Engine, PointDirection, PointInfo, Topology};
 
@@ -127,26 +128,26 @@ fn facade_surface_paths(engine: &Engine) -> Vec<(&'static str, String)> {
     let topology: Topology = engine.topology();
     for block in &topology.blocks {
         for input in &block.inputs {
-            paths.push(("block input", input.clone()));
+            paths.push(("block input", input.to_string()));
         }
         for output in &block.outputs {
-            paths.push(("block output", output.clone()));
+            paths.push(("block output", output.to_string()));
         }
     }
     for connection in &topology.connections {
-        paths.push(("connection from", connection.from.clone()));
-        paths.push(("connection to", connection.to.clone()));
+        paths.push(("connection from", connection.from.to_string()));
+        paths.push(("connection to", connection.to.to_string()));
     }
     for input in &topology.external_inputs {
-        paths.push(("external_input", input.clone()));
+        paths.push(("external_input", input.to_string()));
     }
     for pair in &topology.pass_through {
-        paths.push(("pass_through input", pair.input.clone()));
-        paths.push(("pass_through output", pair.output.clone()));
+        paths.push(("pass_through input", pair.input.to_string()));
+        paths.push(("pass_through output", pair.output.to_string()));
     }
     for output in &topology.boundary_outputs {
-        paths.push(("boundary_output path", output.path.clone()));
-        paths.push(("boundary_output driver", output.driver_path.clone()));
+        paths.push(("boundary_output path", output.path.to_string()));
+        paths.push(("boundary_output driver", output.driver_path.to_string()));
     }
     for definition in engine.input_definitions().unwrap() {
         paths.push(("frame input", definition.path));
@@ -203,7 +204,7 @@ fn external_inputs_are_a_subset_of_point_list_input_paths() {
         let in_paths = point_list_paths(&engine, PointDirection::In);
         for input in &engine.topology().external_inputs {
             assert!(
-                in_paths.contains(input),
+                in_paths.contains(&**input),
                 "{fixture_name}: external input {input} is missing from point_list In paths"
             );
         }
@@ -410,7 +411,7 @@ fn external_inputs_preserve_shared_boundary_multiplicity() {
         .expect("cooling_only_controller fixture present");
     let (_, _bytes, engine) = load_fixture(&fixture);
     let external_inputs = engine.topology().external_inputs;
-    let unique: BTreeSet<&String> = external_inputs.iter().collect();
+    let unique: BTreeSet<&Arc<str>> = external_inputs.iter().collect();
     // A shared boundary IRI names one host point staged into several internal connectors; the
     // topology contract preserves that multiplicity rather than deduplicating paths.
     assert_eq!(

@@ -171,12 +171,12 @@ fn boundary(engine: &Engine) -> Vec<Declared> {
         .boundary_inputs
         .iter()
         .map(|input| Declared {
-            path: input.path.clone(),
+            path: input.path.to_string(),
             input: true,
             value_type: input.value_type,
-            unit: input.unit.clone(),
-            quantity: input.quantity.clone(),
-            display_unit: input.display_unit.clone(),
+            unit: input.unit.as_deref().map(str::to_owned),
+            quantity: input.quantity.as_deref().map(str::to_owned),
+            display_unit: input.display_unit.as_deref().map(str::to_owned),
             min: real(&input.min),
             max: real(&input.max),
         })
@@ -185,15 +185,15 @@ fn boundary(engine: &Engine) -> Vec<Declared> {
     for output in &topology.boundary_outputs {
         let driver = points
             .iter()
-            .find(|point| point.path == output.driver_path)
+            .find(|point| *point.path == *output.driver_path)
             .expect("the output's driver is a point");
         declared.push(Declared {
-            path: output.path.clone(),
+            path: output.path.to_string(),
             input: false,
             value_type: output.value_type,
-            unit: output.unit.clone(),
-            quantity: output.quantity.clone(),
-            display_unit: output.display_unit.clone(),
+            unit: output.unit.as_deref().map(str::to_owned),
+            quantity: output.quantity.as_deref().map(str::to_owned),
+            display_unit: output.display_unit.as_deref().map(str::to_owned),
             min: driver.min,
             max: driver.max,
         });

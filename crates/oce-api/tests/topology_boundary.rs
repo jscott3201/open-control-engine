@@ -10,6 +10,8 @@
 //! holds the same facts against the id's own records, field by field.
 
 // Shared helper, declared once for this binary in its root `facade.rs`.
+use std::sync::Arc;
+
 use crate::content_id_corpus as corpus;
 
 use corpus::*;
@@ -52,7 +54,7 @@ fn input<'a>(topology: &'a Topology, local: &str) -> &'a DeclaredInput {
     topology
         .boundary_inputs
         .iter()
-        .find(|input| input.path == path)
+        .find(|input| *input.path == *path)
         .unwrap_or_else(|| panic!("input {local}"))
 }
 
@@ -61,7 +63,7 @@ fn output<'a>(topology: &'a Topology, local: &str) -> &'a DeclaredOutput {
     topology
         .boundary_outputs
         .iter()
-        .find(|output| output.path == path)
+        .find(|output| *output.path == *path)
         .unwrap_or_else(|| panic!("output {local}"))
 }
 
@@ -70,7 +72,7 @@ fn input_mut<'a>(topology: &'a mut Topology, local: &str) -> &'a mut DeclaredInp
     topology
         .boundary_inputs
         .iter_mut()
-        .find(|input| input.path == path)
+        .find(|input| *input.path == *path)
         .unwrap()
 }
 
@@ -79,7 +81,7 @@ fn output_mut<'a>(topology: &'a mut Topology, local: &str) -> &'a mut DeclaredOu
     topology
         .boundary_outputs
         .iter_mut()
-        .find(|output| output.path == path)
+        .find(|output| *output.path == *path)
         .unwrap()
 }
 
@@ -156,7 +158,7 @@ fn the_unit_of_an_input_that_feeds_only_a_pass_through_moves_the_topology() {
         topology
             .blocks
             .iter()
-            .all(|block| !block.inputs.contains(&id("a")))
+            .all(|block| !block.inputs.contains(&Arc::from(id("a"))))
     );
     one_fact_moved(&base, &head, |topology, old| {
         input_mut(topology, "a").unit = input(old, "a").unit.clone();
@@ -391,7 +393,9 @@ fn topology_equality_reads_the_root_id_and_every_boundary_field() {
     type Edit = (&'static str, fn(&mut Topology));
     let edits: [Edit; 12] = [
         ("root id", |t| t.model_id = DomainKey::new("urn:other:root")),
-        ("input path", |t| t.boundary_inputs[0].path.push('x')),
+        ("input path", |t| {
+            t.boundary_inputs[0].path = format!("{}x", t.boundary_inputs[0].path).into();
+        }),
         ("input type", |t| {
             t.boundary_inputs[0].value_type = ValueType::Boolean;
         }),
@@ -486,7 +490,7 @@ fn a_shared_input_is_one_boundary_input_and_a_pass_through_output_drives_itself(
     let topology = engine.topology();
     let shared = format!("{NAMESPACE}g36.source.{name}.u1SupFan");
     let passed = format!("{NAMESPACE}g36.source.{name}.y1RetFan");
-    let count = |paths: Vec<&String>| paths.into_iter().filter(|path| **path == shared).count();
+    let count = |paths: Vec<&Arc<str>>| paths.into_iter().filter(|path| ***path == *shared).count();
     assert_eq!(count(topology.external_inputs.iter().collect()), 2);
     assert_eq!(
         count(topology.boundary_inputs.iter().map(|i| &i.path).collect()),
@@ -495,18 +499,18 @@ fn a_shared_input_is_one_boundary_input_and_a_pass_through_output_drives_itself(
     let input = topology
         .boundary_inputs
         .iter()
-        .find(|input| input.path == shared)
+        .find(|input| *input.path == *shared)
         .unwrap();
     assert_eq!(input.value_type, ValueType::Boolean);
     assert!(input.min.is_none() && input.max.is_none());
     let output = topology
         .boundary_outputs
         .iter()
-        .find(|output| output.path == passed)
+        .find(|output| *output.path == *passed)
         .unwrap();
-    assert_eq!(output.driver_path, passed);
+    assert_eq!(*output.driver_path, *passed);
     assert_eq!(output.value_type, ValueType::Boolean);
     assert_eq!(topology.pass_through.len(), 1);
-    assert_eq!(topology.pass_through[0].input, shared);
-    assert_eq!(topology.pass_through[0].output, passed);
+    assert_eq!(*topology.pass_through[0].input, *shared);
+    assert_eq!(*topology.pass_through[0].output, *passed);
 }

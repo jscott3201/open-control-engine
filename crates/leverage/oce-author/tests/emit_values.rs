@@ -78,14 +78,14 @@ fn every_assignment_grounds_to_the_models_value() {
         let loaded = topology
             .blocks
             .iter()
-            .find(|b| b.instance_path == path)
+            .find(|b| *b.instance_path == *path)
             .unwrap_or_else(|| panic!("{path} loaded"));
         for assignment in &block.assignments {
             let want = expected(&sequence, &assignment.value);
             let got = loaded
                 .params
                 .iter()
-                .find(|(name, _)| name == assignment.name.as_str())
+                .find(|(name, _)| **name == *assignment.name.as_str())
                 .map(|(_, v)| v)
                 .unwrap_or_else(|| panic!("{path}.{} grounded", assignment.name));
             assert!(
@@ -128,7 +128,7 @@ fn a_partial_array_is_written_element_by_element() {
         .expect("sum3");
     // The engine grounds exactly what was written; `k_1` and `k_3` take the class default
     // inside the block, so they are not in the authored table.
-    let names: Vec<&str> = sum3.params.iter().map(|(n, _)| n.as_str()).collect();
+    let names: Vec<&str> = sum3.params.iter().map(|(n, _)| &**n).collect();
     assert_eq!(names, ["nin", "k_2"]);
     assert!(matches!(&sum3.params[1].1, Value::Real(v) if v.to_bits() == (-2.0f64).to_bits()));
 }
@@ -270,7 +270,7 @@ fn the_bit_exact_table_grounds_through_the_engine() {
             .blocks
             .iter()
             .find(|b| b.instance_path.ends_with(&format!(".{block}")))
-            .and_then(|b| b.params.iter().find(|(n, _)| n == param))
+            .and_then(|b| b.params.iter().find(|(n, _)| **n == *param))
             .map(|(_, v)| v.clone())
             .unwrap_or_else(|| panic!("{block}.{param}"))
     };

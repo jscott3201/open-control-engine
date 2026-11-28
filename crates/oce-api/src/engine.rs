@@ -163,6 +163,10 @@ impl Engine {
         capture: &mut DiagnosticCapture,
     ) -> Result<LoadedModel, OcError> {
         let result: Result<LoadedModel, OcError> = (|| {
+            // The label budget (issue #815), after the validator's rules so a document's own
+            // defect is reported first (issue #817), and before the inventory, the first thing
+            // that copies a label for each connector that carries it.
+            oce_validate::check_label_budget(&model)?;
             // The canonical-encoding budget closes the load gate (issue #815): counted from the
             // records, before any block is constructed, so a model refused for it costs its
             // records and its inventory, never its blocks.
@@ -401,10 +405,54 @@ pub(crate) fn instantiate_blocks(model: &ModelGraph) -> Result<Vec<Box<dyn Block
             detail: format!("unknown block class: {}", blk.class_iri),
         })?;
         let block = (entry.make)(&blk.params);
+        #[cfg(test)]
+        let block = test_constructor::wrap(blk, block);
         oce_graph::charge_instance(&mut constructed, model, blk.id, block.as_ref())?;
         blocks.push(block);
     }
     Ok(blocks)
+}
+
+/// A test-only seam in [`instantiate_blocks`]: a test installs a function that may replace the
+/// registry's instance of a block with one of its own, on the load and on `resume` alike, so a
+/// block whose feedthrough depends on a parameter no `set_param` check knows about can be loaded
+/// and edited (issue #791). Thread-local, and empty unless a test installs one.
+#[cfg(test)]
+pub(crate) mod test_constructor {
+    use std::cell::Cell;
+
+    use oce_blocks::Block;
+    use oce_model::BlockInstance;
+
+    /// Given the model's instance and the registry's block, the block to run instead, or the
+    /// registry's back.
+    pub(crate) type Wrap = fn(&BlockInstance, Box<dyn Block>) -> Box<dyn Block>;
+
+    thread_local! {
+        static INSTALLED: Cell<Option<Wrap>> = const { Cell::new(None) };
+    }
+
+    /// Install `wrap` on this thread until the returned guard drops.
+    pub(crate) fn install(wrap: Wrap) -> Installed {
+        INSTALLED.set(Some(wrap));
+        Installed
+    }
+
+    /// Uninstalls the seam when dropped.
+    pub(crate) struct Installed;
+
+    impl Drop for Installed {
+        fn drop(&mut self) {
+            INSTALLED.set(None);
+        }
+    }
+
+    pub(super) fn wrap(instance: &BlockInstance, block: Box<dyn Block>) -> Box<dyn Block> {
+        match INSTALLED.get() {
+            Some(wrap) => wrap(instance, block),
+            None => block,
+        }
+    }
 }
 
 /// Test inspection keys in connector declaration order, including metadata-only String outputs.

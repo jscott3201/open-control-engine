@@ -193,7 +193,10 @@ fn a_label_the_topology_misreports_is_a_reported_disagreement() {
         |t| t.boundary_inputs[0].min = Some(Value::Real(0.0)),
         |t| t.boundary_inputs[0].value_type = oce_model::ValueType::Integer,
         |t| t.boundary_outputs[0].unit = Some("K".into()),
-        |t| t.boundary_outputs[0].driver_path.push('x'),
+        |t| {
+            t.boundary_outputs[0].driver_path =
+                format!("{}x", t.boundary_outputs[0].driver_path).into()
+        },
     ];
     for (index, edit) in edits.into_iter().enumerate() {
         let mut edited = reference.clone();

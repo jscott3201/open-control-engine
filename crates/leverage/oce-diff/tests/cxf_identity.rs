@@ -50,7 +50,9 @@ fn a_permuted_graph_diffs_empty_with_no_reordered_entry() {
     let (original, permuted) = (load(&bytes), load(&reordered(&bytes)));
     let order = |loaded: &Loaded| -> Vec<String> {
         let blocks = loaded.topology.blocks.iter();
-        blocks.map(|block| block.instance_path.clone()).collect()
+        blocks
+            .map(|block| block.instance_path.to_string())
+            .collect()
     };
     assert_ne!(order(&original), order(&permuted), "the loader order moved");
     let diff = compare_loaded(&original, &permuted);
@@ -154,7 +156,7 @@ fn a_name_is_what_follows_the_root_and_one_dot_and_is_never_empty_nor_delimited(
         (format!("{root}.a:b/c"), Some(':')),
     ] {
         let mut bad = good.clone();
-        bad.blocks[4].instance_path.clone_from(&path);
+        bad.blocks[4].instance_path = path.as_str().into();
         let error = refusal(&good, &bad);
         assert!(
             matches!(
@@ -167,7 +169,7 @@ fn a_name_is_what_follows_the_root_and_one_dot_and_is_never_empty_nor_delimited(
     }
     // A name may hold dots of its own: a flattened nested block is `<root>.<sub>.<block>`.
     let mut nested = good.clone();
-    nested.blocks[4].instance_path = format!("{root}.sub.sel");
+    nested.blocks[4].instance_path = format!("{root}.sub.sel").into();
     let diff = json(&good, &nested);
     assert_eq!(diff["graph"][0]["subject"], json!("sub.sel"));
     assert_eq!(diff["graph"][0]["from"], json!("sel"));
@@ -181,7 +183,7 @@ fn unnamed(spelling: &str) -> Topology {
         .iter_mut()
         .find(|block| block.instance_path.ends_with(".sel"))
         .expect("the switch");
-    sel.instance_path = spelling.to_owned();
+    sel.instance_path = spelling.into();
     topology
 }
 
@@ -230,7 +232,7 @@ fn an_unnamed_block_the_rename_pass_cannot_match_is_removed_and_added() {
         .iter_mut()
         .find(|block| block.instance_path.ends_with(".hold"))
         .expect("the delay");
-    hold.instance_path = "b1".to_owned();
+    hold.instance_path = "b1".into();
     hold.params[0].1 = oce_api::Value::Real(301.0);
     let diff = json(&named, &head);
     let kinds: Vec<(String, String)> = support::kinds(&diff["graph"]);
@@ -266,13 +268,13 @@ fn a_block_whose_ports_cannot_be_named_is_refused() {
     type Break = fn(&mut oce_api::TopologyBlock);
     let breaks: [(&str, Break); 4] = [
         ("an unknown class", |block| {
-            block.class_iri = "CDL.Reals.Nothing".to_owned()
+            block.class_iri = "CDL.Reals.Nothing".into()
         }),
         ("an input too many", |block| {
-            block.inputs.push("urn:x".to_owned())
+            block.inputs.push("urn:x".into())
         }),
         ("an output too many", |block| {
-            block.outputs.push("urn:x".to_owned())
+            block.outputs.push("urn:x".into())
         }),
         ("an input too few", |block| {
             block.inputs.pop();
@@ -287,14 +289,14 @@ fn a_block_whose_ports_cannot_be_named_is_refused() {
                 DiffError::UnresolvedPorts {
                     side,
                     block: "urn:oce:author:chw_plant_reset.sel".to_owned(),
-                    class: bad.blocks[4].class_iri.clone(),
+                    class: bad.blocks[4].class_iri.to_string(),
                 },
                 "{what}"
             );
         }
     }
     let mut bad = good.clone();
-    bad.blocks[4].class_iri = "CDL.Reals.Nothing".to_owned();
+    bad.blocks[4].class_iri = "CDL.Reals.Nothing".into();
     let error = refusal(&good, &bad);
     assert_eq!(error.code(), "unresolved-ports");
     assert_eq!(
@@ -356,7 +358,7 @@ fn a_topology_no_load_writes_is_diffed_without_a_panic() {
     let good = load(&emitted(&plant())).topology;
     // A connection from a path no port carries, and one into a path two ports carry.
     let mut strange = good.clone();
-    strange.connections[0].from = "urn:nowhere".to_owned();
+    strange.connections[0].from = "urn:nowhere".into();
     let shared = strange.blocks[4].inputs[0].clone();
     strange.blocks[4].inputs[2].clone_from(&shared);
     let diff = json(&good, &strange);
@@ -373,7 +375,7 @@ fn a_topology_no_load_writes_is_diffed_without_a_panic() {
     );
     // A declared output whose driver no port carries, and a pass-through of unknown paths.
     let mut outputs = good.clone();
-    outputs.boundary_outputs[0].driver_path = "urn:nowhere".to_owned();
+    outputs.boundary_outputs[0].driver_path = "urn:nowhere".into();
     let diff = json(&good, &outputs);
     assert_eq!(
         diff["graph"],
@@ -384,8 +386,8 @@ fn a_topology_no_load_writes_is_diffed_without_a_panic() {
     ))
     .topology;
     let mut unknown = pass.clone();
-    unknown.pass_through[0].input = "urn:in".to_owned();
-    unknown.pass_through[0].output = "urn:out".to_owned();
+    unknown.pass_through[0].input = "urn:in".into();
+    unknown.pass_through[0].output = "urn:out".into();
     let diff = json(&pass, &unknown);
     assert!(diff.to_string().contains("urn:in"), "{diff}");
     // The empty topology of an engine with nothing loaded.

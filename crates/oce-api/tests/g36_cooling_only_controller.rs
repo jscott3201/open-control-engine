@@ -439,10 +439,15 @@ fn complete_frames_match_the_independent_hosttick_reference_and_repeat_bit_exact
             for output in OUTPUTS {
                 let path = &boundary
                     .iter()
-                    .find(|b| b.driver_path == output.runtime_name)
+                    .find(|b| &*b.driver_path == output.runtime_name)
                     .unwrap()
                     .path;
-                let actual = &frame.outputs().iter().find(|(p, _)| p == path).unwrap().1;
+                let actual = &frame
+                    .outputs()
+                    .iter()
+                    .find(|(p, _)| *p == **path)
+                    .unwrap()
+                    .1;
                 let expected = reference.value(row, output.reference_name);
                 let expected = match output.kind {
                     OutputKind::Real => Value::Real(expected),

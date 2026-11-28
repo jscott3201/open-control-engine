@@ -38,8 +38,8 @@ fn pinned() -> Vec<PathBuf> {
 
 /// The longest prefix every block path shares: what a reader without the root id could derive.
 fn shared_prefix(topology: &Topology) -> String {
-    let mut paths = topology.blocks.iter().map(|block| &block.instance_path);
-    let mut prefix = paths.next().cloned().unwrap_or_default();
+    let mut paths = topology.blocks.iter().map(|block| &*block.instance_path);
+    let mut prefix = paths.next().map(str::to_owned).unwrap_or_default();
     for path in paths {
         let shared = prefix
             .char_indices()
@@ -89,7 +89,7 @@ fn the_root_id_is_the_load_reports_model_id_and_the_block_paths_do_not_give_it()
         let prefix = shared_prefix(&topology);
         if topology.blocks.len() == 1 {
             one_block += 1;
-            assert_eq!(prefix, topology.blocks[0].instance_path, "{name}");
+            assert_eq!(*prefix, *topology.blocks[0].instance_path, "{name}");
             assert_ne!(prefix, under, "{name}");
         } else {
             assert!(prefix.starts_with(&under), "{name}");
@@ -108,7 +108,7 @@ fn boundary_inputs_are_the_input_definitions_with_the_declarations_labels() {
         let definitions = engine.input_definitions().unwrap();
         assert_eq!(topology.boundary_inputs.len(), definitions.len(), "{name}");
         for (input, definition) in topology.boundary_inputs.iter().zip(&definitions) {
-            assert_eq!(input.path, definition.path, "{name}");
+            assert_eq!(*input.path, *definition.path, "{name}");
             assert_eq!(input.value_type, definition.value_type, "{name}");
             for (bound, defined) in [(&input.min, &definition.min), (&input.max, &definition.max)] {
                 match (bound, defined) {
@@ -120,9 +120,21 @@ fn boundary_inputs_are_the_input_definitions_with_the_declarations_labels() {
             // The labels are the ones the document writes on the declared node.
             let declared = node(&document, &input.path).expect("the declaration is a node");
             let authored = |key: &str| declared.get(key).map(|v| v.as_str().unwrap().to_owned());
-            assert_eq!(input.quantity, authored("S231:quantity"), "{name}");
-            assert_eq!(input.unit, authored("S231:unit"), "{name}");
-            assert_eq!(input.display_unit, authored("S231:displayUnit"), "{name}");
+            assert_eq!(
+                input.quantity.as_deref(),
+                authored("S231:quantity").as_deref(),
+                "{name}"
+            );
+            assert_eq!(
+                input.unit.as_deref(),
+                authored("S231:unit").as_deref(),
+                "{name}"
+            );
+            assert_eq!(
+                input.display_unit.as_deref(),
+                authored("S231:displayUnit").as_deref(),
+                "{name}"
+            );
             inputs += 1;
             labelled += usize::from(input.unit.is_some());
             bounded += usize::from(input.min.is_some() || input.max.is_some());
@@ -136,8 +148,8 @@ fn boundary_inputs_are_the_input_definitions_with_the_declarations_labels() {
                 .all(|pair| pair[0].path.as_bytes() < pair[1].path.as_bytes()),
             "{name}"
         );
-        let staged: BTreeSet<&String> = topology.external_inputs.iter().collect();
-        let listed: BTreeSet<&String> = topology.boundary_inputs.iter().map(|i| &i.path).collect();
+        let staged: BTreeSet<&str> = topology.external_inputs.iter().map(|p| &**p).collect();
+        let listed: BTreeSet<&str> = topology.boundary_inputs.iter().map(|i| &*i.path).collect();
         assert_eq!(listed, staged, "{name}");
     }
     // No corpus document declares an enumeration-typed input; the count says so.
@@ -152,8 +164,12 @@ fn boundary_outputs_carry_the_frame_output_types_and_the_authored_labels() {
         let engine = load(&fixture_bytes(&name));
         let topology = engine.topology();
         let slots = engine.frame_slots().unwrap();
-        let listed: BTreeSet<&String> = topology.boundary_outputs.iter().map(|o| &o.path).collect();
-        assert_eq!(listed, slots.outputs().iter().collect(), "{name}");
+        let listed: BTreeSet<&str> = topology.boundary_outputs.iter().map(|o| &*o.path).collect();
+        assert_eq!(
+            listed,
+            slots.outputs().iter().map(|p| &**p).collect(),
+            "{name}"
+        );
         assert_eq!(listed.len(), topology.boundary_outputs.len(), "{name}");
         for output in &topology.boundary_outputs {
             let slot = slots.output_slot(&output.path).expect("an output slot");
@@ -245,7 +261,7 @@ fn label_and_bound_edits(key: &str) -> (usize, usize, usize) {
             let input = base_topology
                 .boundary_inputs
                 .iter()
-                .find(|input| key == "S231:hasInput" && input.path == boundary);
+                .find(|input| key == "S231:hasInput" && *input.path == *boundary);
             if let Some(input) = input {
                 let min = input.min.as_ref().and_then(|v| v.as_real().ok());
                 let max = input.max.as_ref().and_then(|v| v.as_real().ok());

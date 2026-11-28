@@ -93,11 +93,23 @@ pub enum OcError {
         /// The dotted instance path of the parameter.
         path: String,
     },
-    /// A `set_param` that changes the block structure the frozen schedule was built from: a
-    /// structural (conditional-instance) parameter, or a value that changes the block's schedule
-    /// shape: its port counts, its feedthrough, which inputs it reads when it fires, or an
-    /// input's event role (such as `PIDWithReset.controllerType` into or out of the modes with an
-    /// integrator, or between P and PD). Reload required (CDL §7.7.4).
+    /// An edit that changes the block structure the frozen schedule was built from.
+    ///
+    /// From `set_param`: a structural (conditional-instance) parameter, or a value that changes
+    /// the block's schedule shape: its port counts, its feedthrough, which inputs it reads when it
+    /// fires, or an input's event role (such as `PIDWithReset.controllerType` into or out of the
+    /// modes with an integrator, or between P and PD). The edit is not staged; nothing else is
+    /// pending because of it.
+    ///
+    /// From `resume` (issue #791): the pending edits make a re-instantiated block run before the
+    /// producer of an input it now reads when it fires, an edit no `set_param` check refused.
+    /// `path` is then the block's first edited parameter in table order: it identifies the
+    /// block, not which of its edits is the cause. The engine stays halted with every edit
+    /// pending; withdraw every pending edit to that block (set each back) and resume, or reload.
+    ///
+    /// The message says "reload required" in both cases (CDL §7.7.4): an edit of this kind takes
+    /// effect only through a reload of a document that declares it. After a `resume` refusal the
+    /// engine is also usable again once the block's pending edits are withdrawn.
     #[error(
         "parameter '{path}' is structural (conditional-instance), or this value changes the \
          block's schedule shape (its feedthrough, or which inputs it reads when it fires); reload \

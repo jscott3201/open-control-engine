@@ -38,10 +38,7 @@ pub(super) fn parameters(
         let (Some(old), Some(new), Some(class)) = (
             base.blocks.get(b),
             head.blocks.get(h),
-            head.topology
-                .blocks
-                .get(h)
-                .map(|block| block.class_iri.as_str()),
+            head.topology.blocks.get(h).map(|block| &*block.class_iri),
         ) else {
             continue;
         };
@@ -122,9 +119,9 @@ fn connectors<'t>(lowered: &Lowered<'t>, direction: Direction) -> Vec<Connector<
             .map(|(input, &name)| Connector {
                 name,
                 value_type: type_name(input.value_type),
-                unit: input.unit.clone(),
-                quantity: input.quantity.clone(),
-                display_unit: input.display_unit.clone(),
+                unit: input.unit.as_deref().map(str::to_owned),
+                quantity: input.quantity.as_deref().map(str::to_owned),
+                display_unit: input.display_unit.as_deref().map(str::to_owned),
                 min: input.min.as_ref().map(literal),
                 max: input.max.as_ref().map(literal),
             })
@@ -136,9 +133,9 @@ fn connectors<'t>(lowered: &Lowered<'t>, direction: Direction) -> Vec<Connector<
             .map(|(output, &name)| Connector {
                 name,
                 value_type: type_name(output.value_type),
-                unit: output.unit.clone(),
-                quantity: output.quantity.clone(),
-                display_unit: output.display_unit.clone(),
+                unit: output.unit.as_deref().map(str::to_owned),
+                quantity: output.quantity.as_deref().map(str::to_owned),
+                display_unit: output.display_unit.as_deref().map(str::to_owned),
                 min: None,
                 max: None,
             })

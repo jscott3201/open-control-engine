@@ -7,6 +7,9 @@ mod boundary_alias_tests;
 mod common;
 mod contract_schemas;
 mod diagnostics_access;
+// The integration tests' flat-document builder, read in place (`oce_api` is this crate here).
+#[path = "../../tests/support/event_documents.rs"]
+mod event_documents;
 mod frame_bindings_tests;
 mod frozen_surface;
 mod load_build_tick;
@@ -18,6 +21,7 @@ mod pre_execution_profile_tests;
 mod projection_tests;
 mod reset_pid_block_loop;
 mod resume_constructed_budget_tests;
+mod resume_schedule_check_tests;
 mod state_codec_tests;
 mod state_compatibility_tests;
 mod state_continuation_tests;
