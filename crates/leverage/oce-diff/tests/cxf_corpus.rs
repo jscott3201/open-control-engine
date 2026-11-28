@@ -126,7 +126,7 @@ fn a_reordered_copy_moves_the_loader_order_and_still_diffs_empty() {
                 .topology
                 .blocks
                 .iter()
-                .map(|block| block.instance_path.clone())
+                .map(|block| block.instance_path.to_string())
                 .collect()
         };
         if order(&copy) != order(&original) {

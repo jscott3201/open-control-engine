@@ -14,16 +14,16 @@ use crate::TopologyBlock;
 #[test]
 fn topology_block_equality_compares_real_parameters_by_bits() {
     let block = |value| TopologyBlock {
-        instance_path: "block".to_string(),
-        class_iri: "CDL.Reals.Sources.Constant".to_string(),
+        instance_path: "block".into(),
+        class_iri: "CDL.Reals.Sources.Constant".into(),
         inputs: Vec::new(),
-        outputs: vec!["block.y".to_string()],
+        outputs: vec!["block.y".into()],
         params: vec![
             (
-                "nan".to_string(),
+                "nan".into(),
                 Value::Real(f64::from_bits(0x7ff8_0000_0000_0001)),
             ),
-            ("zero".to_string(), Value::Real(value)),
+            ("zero".into(), Value::Real(value)),
         ],
     };
     assert_eq!(block(0.0), block(0.0), "equal NaN bits compare equal");

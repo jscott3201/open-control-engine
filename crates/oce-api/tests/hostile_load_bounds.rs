@@ -634,6 +634,33 @@ fn resume_past_the_state_budget_refuses_typed_and_stays_halted_until_corrected()
         ),
         "the refused edit is still pending"
     );
+    // A refused resume puts back what it wrote into the model: the model is the one loaded (its
+    // window is still 8), as a fresh load's, while the table keeps the pending edit (issue #791).
+    let mut fresh = Engine::new();
+    fresh
+        .load_cxf(&moving_mean_document(&[8]))
+        .expect("a small window loads");
+    assert_eq!(
+        engine.topology(),
+        fresh.topology(),
+        "the model is unchanged"
+    );
+    assert!(
+        engine
+            .topology()
+            .blocks
+            .iter()
+            .flat_map(|block| &block.params)
+            .any(|(name, value)| &**name == "n" && value.bit_eq(&Value::Integer(8))),
+        "the model's window is the loaded one"
+    );
+    assert!(
+        engine
+            .get_param(path)
+            .unwrap()
+            .bit_eq(&Value::Integer(1 << 23)),
+        "the table keeps the pending edit"
+    );
 
     // Correcting the window lets the same engine resume.
     engine.set_param(path, Value::Integer(16)).unwrap();

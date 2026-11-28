@@ -212,3 +212,117 @@ fn hundreds_of_rows_repeating_a_few_paths_find_each_path_s_first_row() {
         every_duplicated_path_finds_its_first_row::<Colliding>(&rows);
     }
 }
+
+/// `count` rows under one hash: distinct paths sharing a 200-byte prefix, listed in an order
+/// that is neither their path order nor its reverse, with every hundredth path spelled again by a
+/// later row and a no-IRI row among them.
+fn colliding_rows(count: usize) -> Vec<(PathBase, String)> {
+    let prefix = format!("urn:{}", "p".repeat(196));
+    let mut rows: Vec<(PathBase, String)> = (0..count)
+        .map(|i| {
+            // A permutation of 0..count: 7_919 is prime, so coprime to every count here.
+            let key = (i * 7_919) % count;
+            (
+                PathBase::Iri(Arc::from(format!("{prefix}{key:05}"))),
+                "k".to_owned(),
+            )
+        })
+        .collect();
+    for repeated in (0..count).step_by(100) {
+        let again = rows[repeated].clone();
+        rows.push(again);
+    }
+    rows.push((PathBase::Unnamed(BlockId(4_294_967_295)), "k".to_owned()));
+    rows
+}
+
+#[test]
+fn a_lookup_among_colliding_rows_compares_logarithmically_many_paths() {
+    // Every path collides under `Colliding`. A lookup compares the path with at most
+    // ceil(log2(k)) + 2 of the k rows, so doubling the rows adds one comparison, and each path still
+    // finds its first row. [measured, the most comparisons over every path and an absent one at
+    // 1x / 2x / 4x: 12 / 13 / 14 for 1,011 / 2,021 / 4,041 rows; before (a scan of the rows with
+    // the hash in row order), 1,011 / 2,021 / 4,041, one for every row]
+    let mut most = Vec::new();
+    for count in [1_000, 2_000, 4_000] {
+        let rows = colliding_rows(count);
+        let index = PathIndex::hashed_by::<Colliding>(
+            rows.iter().map(|(base, name)| (base, name.as_str())),
+        );
+        let compared = std::cell::Cell::new(0usize);
+        let find = |path: &str| {
+            compared.set(0);
+            let found = index.find_hashed_by::<Colliding>(path, |row| {
+                compared.set(compared.get() + 1);
+                (&rows[row].0, rows[row].1.as_str())
+            });
+            (found, compared.get())
+        };
+        let mut worst = 0;
+        let mut first: BTreeMap<String, usize> = BTreeMap::new();
+        for (row, (base, name)) in rows.iter().enumerate() {
+            first.entry(base.path(name)).or_insert(row);
+        }
+        assert_eq!(first.len(), count + 1, "{count}: every row but the repeats");
+        for (path, row) in &first {
+            let (found, compares) = find(path);
+            assert_eq!(found, Some(*row), "{count}: {path}");
+            worst = worst.max(compares);
+        }
+        for absent in ["", "urn:", "urn:q", "b4294967295.kk", "b4294967296.k"] {
+            let (found, compares) = find(absent);
+            assert_eq!(found, None, "{count}: {absent}");
+            worst = worst.max(compares);
+        }
+        let rows_len = rows.len();
+        let ceiling = rows_len.next_power_of_two().trailing_zeros() as usize + 2;
+        assert!(
+            worst <= ceiling,
+            "{rows_len} colliding rows: {worst} comparisons, more than {ceiling}"
+        );
+        most.push(worst);
+    }
+    assert_eq!(most, [12, 13, 14], "the most comparisons at 1x, 2x and 4x");
+}
+
+#[test]
+fn rows_of_one_hash_are_ordered_by_their_paths_bytes_and_then_by_row() {
+    // The order a lookup searches: under one hash, by the spelled path's bytes (`str`'s order),
+    // the rows spelling one path in row order, whatever pieces spell it.
+    let rows = rows();
+    let index = PathIndex::hashed_by::<Colliding>(rows.iter().map(|(base, name)| (base, *name)));
+    let order: Vec<(String, usize)> = index
+        .by_hash
+        .iter()
+        .map(|&(_, row)| (rows[row].0.path(rows[row].1), row))
+        .collect();
+    let mut expected = order.clone();
+    expected.sort();
+    assert_eq!(order, expected);
+    assert_eq!(order.len(), rows.len());
+}
+
+#[test]
+fn pieces_compare_as_the_strings_they_spell() {
+    // Every cut of two strings into pieces, empty pieces included, orders them as `str` does.
+    let words = [
+        "", "a", "ab", "abc", "abd", "b", "é", "a.b", "a.", "urn:a.k",
+    ];
+    for left in words {
+        for right in words {
+            for cut in 0..=left.len() {
+                let (head, tail) = left.as_bytes().split_at(cut);
+                let pieces: [&[u8]; 4] = [head, b"", tail, b""];
+                assert_eq!(
+                    super::compare_pieces(&pieces, &[right.as_bytes()]),
+                    left.cmp(right),
+                    "{left:?} cut at {cut} against {right:?}"
+                );
+            }
+        }
+    }
+    let mut buffer = [0u8; 10];
+    assert_eq!(super::decimal(0, &mut buffer), b"0");
+    assert_eq!(super::decimal(70, &mut buffer), b"70");
+    assert_eq!(super::decimal(u32::MAX, &mut buffer), b"4294967295");
+}

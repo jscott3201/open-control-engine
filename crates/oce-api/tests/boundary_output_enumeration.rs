@@ -179,7 +179,7 @@ fn vector_of(topology: &Topology) -> Vec<(String, String)> {
     topology
         .boundary_outputs
         .iter()
-        .map(|output| (output.path.clone(), output.driver_path.clone()))
+        .map(|output| (output.path.to_string(), output.driver_path.to_string()))
         .collect()
 }
 
@@ -253,12 +253,12 @@ fn shared_driver_serves_two_declared_outputs_with_bit_equal_values() {
     let entries: Vec<&DeclaredOutput> = topology
         .boundary_outputs
         .iter()
-        .filter(|output| output.driver_path == driver)
+        .filter(|output| *output.driver_path == *driver)
         .collect();
     assert_eq!(
         entries
             .iter()
-            .map(|output| output.path.clone())
+            .map(|output| output.path.to_string())
             .collect::<Vec<_>>(),
         vec![min_flow.clone(), hea_max_flow.clone()],
         "both declared outputs enumerate against the one shared driver, in graph order"
@@ -358,7 +358,7 @@ fn topology_equality_discriminates_on_boundary_outputs_alone() {
 
     let mut repointed = engine.topology();
     assert!(!repointed.boundary_outputs.is_empty(), "not vacuous");
-    repointed.boundary_outputs[0].driver_path = "http://example.org#not.the.driver".to_owned();
+    repointed.boundary_outputs[0].driver_path = "http://example.org#not.the.driver".into();
     assert_ne!(
         reference, repointed,
         "a repointed boundary output must break Topology equality"

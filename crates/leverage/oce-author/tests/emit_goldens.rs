@@ -211,7 +211,7 @@ fn every_golden_loads_to_the_models_topology() {
         let blocks: Vec<(String, String)> = topology
             .blocks
             .iter()
-            .map(|b| (b.instance_path.clone(), b.class_iri.clone()))
+            .map(|b| (b.instance_path.to_string(), b.class_iri.to_string()))
             .collect();
         let expected: Vec<(String, String)> = sequence
             .blocks
@@ -234,7 +234,7 @@ fn every_golden_loads_to_the_models_topology() {
                         topology
                             .connections
                             .iter()
-                            .any(|c| c.from == from && c.to == to),
+                            .any(|c| *c.from == *from && *c.to == *to),
                         "{name}: {spelled}"
                     );
                 }
@@ -248,10 +248,10 @@ fn every_golden_loads_to_the_models_topology() {
                     let loaded = topology
                         .blocks
                         .iter()
-                        .find(|b| b.instance_path == iri(block.as_str()))
+                        .find(|b| *b.instance_path == *iri(block.as_str()))
                         .expect("block");
                     assert_eq!(
-                        loaded.inputs[index],
+                        &*loaded.inputs[index],
                         iri(input.as_str()),
                         "{name}: {spelled}"
                     );
@@ -261,8 +261,8 @@ fn every_golden_loads_to_the_models_topology() {
                         topology
                             .boundary_outputs
                             .iter()
-                            .any(|o| o.path == iri(output.as_str())
-                                && o.driver_path == iri(&connection.source.spelling())),
+                            .any(|o| *o.path == *iri(output.as_str())
+                                && *o.driver_path == *iri(&connection.source.spelling())),
                         "{name}: {spelled}"
                     );
                 }
@@ -271,8 +271,8 @@ fn every_golden_loads_to_the_models_topology() {
                         topology
                             .pass_through
                             .iter()
-                            .any(|p| p.input == iri(input.as_str())
-                                && p.output == iri(output.as_str())),
+                            .any(|p| *p.input == *iri(input.as_str())
+                                && *p.output == *iri(output.as_str())),
                         "{name}: {spelled}"
                     );
                 }

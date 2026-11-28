@@ -6,8 +6,15 @@
 //! input, its effective acceptance domain. So two loaded models with equal topologies have equal
 //! content ids. The converse does not hold: a topology also carries the instance namespace, the
 //! root id and the loader's block and connection order, none of which enters the id.
+//!
+//! Every identity and label in a snapshot is an `Arc<str>` shared with the loaded model (issue
+//! #814): a call costs a pointer for each reference to an identity, never a copy of its text, so
+//! a long IRI named by many wires, ports or boundary targets is held once however many entries
+//! name it. Only the synthetic `b<id>` and `conn#<id>` fallbacks of a hand-built model are
+//! spelled for each entry.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use oce_model::resolved_model::DomainKey;
 use oce_model::{Attrs, ConnectorId, ModelGraph, Value, ValueType};
@@ -51,7 +58,7 @@ pub struct Topology {
     ///
     /// A shared boundary IRI may occur more than once for a child input and a pass-through input.
     /// Consumers must preserve this order and multiplicity rather than deduplicating paths.
-    pub external_inputs: Vec<String>,
+    pub external_inputs: Vec<Arc<str>>,
     /// The executable boundary inputs, one per distinct path of [`Topology::external_inputs`],
     /// in UTF-8 path order: the same inputs, in the same order, as
     /// [`Engine::input_definitions`](crate::Engine::input_definitions), each with its declared
@@ -93,16 +100,16 @@ pub struct Topology {
 #[non_exhaustive]
 pub struct DeclaredInput {
     /// The boundary input's authored subject IRI in expanded canonical form.
-    pub path: String,
+    pub path: Arc<str>,
     /// The exact native type, an enumeration with its class.
     pub value_type: ValueType,
     /// The declaration's physical quantity (`"ThermodynamicTemperature"`), as loaded; `None` if
     /// unset or if the input is not a `Real`.
-    pub quantity: Option<String>,
+    pub quantity: Option<Arc<str>>,
     /// The declaration's computation unit, as loaded; `None` if unset or not a `Real`.
-    pub unit: Option<String>,
+    pub unit: Option<Arc<str>>,
     /// The declaration's display unit, as loaded; `None` if unset or not a `Real`.
-    pub display_unit: Option<String>,
+    pub display_unit: Option<Arc<str>>,
     /// The inclusive lower bound of the effective acceptance domain: the declaration's bound
     /// intersected with the bound of every connector the input feeds, exactly as
     /// [`InputDefinition::min`](crate::InputDefinition::min) reports it. `None` when unbounded.
@@ -123,15 +130,15 @@ pub struct TopologyBlock {
     ///
     /// This deliberately follows `get_param`/`set_param`; the durable projection instead spells
     /// an unnamed block as `block#<id>`.
-    pub instance_path: String,
+    pub instance_path: Arc<str>,
     /// Canonical class identity.
-    pub class_iri: String,
+    pub class_iri: Arc<str>,
     /// Input connector paths in resolved index order.
-    pub inputs: Vec<String>,
+    pub inputs: Vec<Arc<str>>,
     /// Output connector paths in resolved index order.
-    pub outputs: Vec<String>,
+    pub outputs: Vec<Arc<str>>,
     /// Parameter name/value pairs in the block's parameter-table order.
-    pub params: Vec<(String, Value)>,
+    pub params: Vec<(Arc<str>, Value)>,
 }
 
 /// One directed connector edge.
@@ -139,9 +146,9 @@ pub struct TopologyBlock {
 #[non_exhaustive]
 pub struct TopologyConnection {
     /// Driving output connector path.
-    pub from: String,
+    pub from: Arc<str>,
     /// Driven input connector path.
-    pub to: String,
+    pub to: Arc<str>,
 }
 
 /// One authored boundary input-to-output pass-through.
@@ -149,9 +156,9 @@ pub struct TopologyConnection {
 #[non_exhaustive]
 pub struct PassThroughPair {
     /// Boundary input connector path.
-    pub input: String,
+    pub input: Arc<str>,
     /// Boundary output connector path.
-    pub output: String,
+    pub output: Arc<str>,
 }
 
 /// One root-declared boundary output: the authored declared identity and the internal driver
@@ -169,32 +176,32 @@ pub struct PassThroughPair {
 #[non_exhaustive]
 pub struct DeclaredOutput {
     /// The declared output's authored subject IRI in expanded canonical form — its point path.
-    pub path: String,
+    pub path: Arc<str>,
     /// The driving connector's point path (equal to `path` for a pass-through).
-    pub driver_path: String,
+    pub driver_path: Arc<str>,
     /// The exact native type of the value the output exposes (the driving connector's), an
     /// enumeration with its class. It is the type
     /// [`FrameSlots::output_types`](crate::FrameSlots::output_types) reports for this path.
     pub value_type: ValueType,
     /// The declared output's physical quantity after §7.10 unification with its driver; for a
     /// pass-through, the declared node's own. `None` if unset or if the output is not a `Real`.
-    pub quantity: Option<String>,
+    pub quantity: Option<Arc<str>>,
     /// The declared output's computation unit, read as `quantity` is.
-    pub unit: Option<String>,
+    pub unit: Option<Arc<str>>,
     /// The declared output's display unit, read as `quantity` is.
-    pub display_unit: Option<String>,
+    pub display_unit: Option<Arc<str>>,
 }
 
-/// A boundary's `quantity`, `unit` and `displayUnit`, owned, read by the content id's own
-/// extraction ([`graph::labels`]) so the view and the id cannot come to read them differently.
-/// `None` attributes (an input with no declaration) have no labels.
-fn labels(attrs: Option<&Attrs>) -> (Option<String>, Option<String>, Option<String>) {
-    let labels = attrs.map_or_else(graph::Labels::default, graph::labels);
-    (
-        labels.quantity.map(str::to_owned),
-        labels.unit.map(str::to_owned),
-        labels.display_unit.map(str::to_owned),
-    )
+/// The labels of a boundary, `quantity`, `unit` and `displayUnit`.
+type SharedLabels = (Option<Arc<str>>, Option<Arc<str>>, Option<Arc<str>>);
+
+/// A boundary's `quantity`, `unit` and `displayUnit`, shared with the model, read by the content
+/// id's own extraction ([`graph::shared_labels`], which [`graph::labels`] reads too) so the view
+/// and the id cannot come to read them differently. `None` attributes (an input with no
+/// declaration) have no labels.
+fn labels(attrs: Option<&Attrs>) -> SharedLabels {
+    let [quantity, unit, display_unit] = attrs.map_or([None, None, None], graph::shared_labels);
+    (quantity.cloned(), unit.cloned(), display_unit.cloned())
 }
 
 fn bound_equal(left: Option<&Value>, right: Option<&Value>) -> bool {
@@ -217,17 +224,20 @@ impl PartialEq for DeclaredInput {
     }
 }
 
-fn path(model: &ModelGraph, id: ConnectorId) -> String {
-    connector_path(
-        model
-            .connectors
-            .get(id.0 as usize)
-            .and_then(|connector| connector.iri.as_deref()),
-        id,
-    )
+/// The connector's authored identity, shared with the model; the synthetic `conn#<id>` (spelled)
+/// only for an out-of-range index or a hand-built connector with no IRI.
+fn path(model: &ModelGraph, id: ConnectorId) -> Arc<str> {
+    match model
+        .connectors
+        .get(id.0 as usize)
+        .and_then(|connector| connector.iri.as_ref())
+    {
+        Some(iri) => Arc::clone(iri),
+        None => Arc::from(connector_path(None, id)),
+    }
 }
 
-fn params_equal(left: &[(String, Value)], right: &[(String, Value)]) -> bool {
+fn params_equal(left: &[(Arc<str>, Value)], right: &[(Arc<str>, Value)]) -> bool {
     left.len() == right.len()
         && left
             .iter()
@@ -267,8 +277,10 @@ impl Engine {
     /// connector and its labels from its declaration (for a pass-through, from the lowered
     /// output connector, which carries the declared node's attributes).
     ///
-    /// This off-tick-path accessor allocates for the snapshot, changes no engine state and never
-    /// panics for any loaded or unloaded model. It has no precondition: before a load it returns
+    /// This off-tick-path accessor allocates the snapshot's lists, a pointer for each reference
+    /// to an identity: every path and label is shared with the model, never copied, so a call's
+    /// cost does not grow with the identities' length (issue #814). It changes no engine state
+    /// and never panics for any loaded or unloaded model. It has no precondition: before a load it returns
     /// the empty snapshot, with an empty `model_id`. Only a malformed (out-of-range) connector
     /// index, or an IRI-less hand-built connector, degrades to the synthetic `conn#<id>`
     /// fallback; a declared output whose driving connector is out of range, which the load gate
@@ -290,8 +302,8 @@ impl Engine {
                     if let Some(minted) = self.model.connectors.get(output.0 as usize) {
                         let (quantity, unit, display_unit) = labels(Some(&minted.attrs));
                         pass_through_outputs.push(DeclaredOutput {
-                            path: pair.output.clone(),
-                            driver_path: pair.output.clone(),
+                            path: Arc::clone(&pair.output),
+                            driver_path: Arc::clone(&pair.output),
                             value_type: minted.value_type,
                             quantity,
                             unit,
@@ -305,10 +317,9 @@ impl Engine {
             blocks.push(TopologyBlock {
                 instance_path: block
                     .instance_iri
-                    .as_deref()
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| format!("b{}", block.id.0)),
-                class_iri: block.class_iri.to_string(),
+                    .clone()
+                    .unwrap_or_else(|| Arc::from(format!("b{}", block.id.0))),
+                class_iri: Arc::clone(&block.class_iri),
                 inputs: block
                     .inputs
                     .iter()
@@ -323,7 +334,7 @@ impl Engine {
                     .params
                     .values
                     .iter()
-                    .map(|(name, value)| (name.to_string(), value.clone()))
+                    .map(|(name, value)| (Arc::clone(name), value.clone()))
                     .collect(),
             });
         }
@@ -338,7 +349,7 @@ impl Engine {
                 let driver = self.model.connectors.get(output.source.0 as usize)?;
                 let (quantity, unit, display_unit) = labels(Some(&output.attrs));
                 Some(DeclaredOutput {
-                    path: output.iri.to_string(),
+                    path: Arc::clone(&output.iri),
                     driver_path: path(&self.model, output.source),
                     value_type: driver.value_type,
                     quantity,
@@ -350,21 +361,31 @@ impl Engine {
         boundary_outputs.extend(pass_through_outputs);
         // One entry per input definition, already in UTF-8 path order. The labels are the
         // declaration's, never a target connector's: that is what the content id encodes.
-        let declarations: BTreeMap<&str, &Attrs> = self
+        // An input's path is its declaration's IRI, shared; it is spelled once, for the input
+        // alone and never for the inputs it drives, only when no declaration names it.
+        let declarations: BTreeMap<&str, (&Arc<str>, &Attrs)> = self
             .model
             .boundary_inputs
             .iter()
-            .map(|declaration| (declaration.iri.as_ref(), &declaration.attrs))
+            .map(|declaration| {
+                (
+                    declaration.iri.as_ref(),
+                    (&declaration.iri, &declaration.attrs),
+                )
+            })
             .collect();
         let boundary_inputs = self
             .io
             .frame_definitions
             .iter()
             .map(|definition| {
-                let (quantity, unit, display_unit) =
-                    labels(declarations.get(definition.path.as_str()).copied());
+                let declaration = declarations.get(definition.path.as_str()).copied();
+                let (quantity, unit, display_unit) = labels(declaration.map(|(_, attrs)| attrs));
                 DeclaredInput {
-                    path: definition.path.clone(),
+                    path: declaration.map_or_else(
+                        || Arc::from(definition.path.as_str()),
+                        |(iri, _)| Arc::clone(iri),
+                    ),
                     value_type: definition.value_type,
                     quantity,
                     unit,

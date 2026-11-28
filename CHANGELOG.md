@@ -42,6 +42,77 @@ so far, and no tag is cut by the bump.
 
 ### Facade
 
+- **Breaking, in place: `Topology` shares every identity instead of copying it** (GitHub #823,
+  issue #814). `Engine::topology()` spelled a long endpoint identity once or twice for each
+  reference on every call, and a wire's long source-port path was counted by no load budget: about
+  100 GB at the admission limits (computed, not run).
+  - **The types.** Every path, class, parameter name and label in `TopologyBlock`,
+    `TopologyConnection`, `PassThroughPair`, `DeclaredInput`, `DeclaredOutput` and
+    `Topology::external_inputs` is now an `Arc<str>` shared with the loaded model, where it was a
+    `String`. A call costs a pointer for each reference. Only the synthetic `b<id>` and `conn#<id>`
+    names of a hand-built model are spelled.
+  - **Measured.** 0.00 copies of a long identity for each further reference, at the peak and in
+    every byte requested, for all six shapes of `connection_endpoint_cost.rs`. Before: 1 for a
+    fan-out, both ends long and boundary outputs, 2 for a boundary input fanned out and a
+    pass-through (a fan-in's long block has short port IRIs, so it cost none).
+  - **Unchanged.** The values, their order and their `Debug` text. `oce-diff`, `oce-verify`,
+    `oce-author`, `oce-cli` and the tests that read these types change mechanically, and every
+    golden they write is byte-identical.
+  - **Not fixed by sharing.** A serialised `LoadedModel.model` still spells a fanned-out source
+    point's key once for each wire through `ConnectionDto.from_point`: those are the format's
+    bytes. It is measured (1.00 copy a wire) and documented in `docs/host-responsibilities.md`.
+
+- **A parameter lookup among colliding hashes searches instead of scanning** (GitHub #823,
+  issue #813). The facade's parameter path index is unkeyed, so a document can craft paths whose
+  hashes collide, and a `get_param` or `set_param` compared its path with every colliding row.
+  - **The change.** The rows of one hash are ordered by their paths' bytes, compared in parts and
+    never spelled, with the row as the final tie-break, and a lookup halves them.
+  - **Measured.** Under a hasher every path collides under, the most comparisons for a lookup at
+    1,011, 2,021 and 4,041 rows are 12, 13 and 14. The old scan made one comparison for each row.
+  - **Unchanged.** The first of two rows spelling one path is still the one found, and nothing
+    depends on a per-process key.
+
+- **`resume` re-checks the frozen schedule against the blocks it rebuilds** (GitHub #823,
+  issue #791). `resume` keeps the load's schedule, which is sound only while no edit changes which
+  inputs a block reads when it fires. `set_param` refuses every such edit it knows of, by a
+  `Structural` rule or by the schedule-shape guard of GitHub #789. This is the second guard, for an
+  edit neither knows about.
+  - **The check.** It is the one the blob decoder makes of a blob's schedule: every connection
+    into an input its consumer reads at emit must come from a block scheduled earlier. Otherwise
+    `resume` returns `OcError::ParamStructural`. It names the block's first edited parameter in
+    table order, which identifies the block rather than the edit that caused it: the host
+    withdraws every pending edit to that block, or reloads.
+  - **What it does not cover.** Block order only. The event plan (settled inputs, pulses into an
+    event input's cone) is not re-checked; that is issue #824.
+  - **What a refusal leaves.** The engine stays halted, with its pending edits, model, blocks, run
+    state and schedule unchanged. A refused `resume` now also puts back the parameter values it
+    had written into the model (before, a refused `resume` left them written there).
+  - **Cost.** A pass over the blocks, connectors and connections, plus one `feeds_through` call for
+    each input and output pair of every non-`[A]` block, no more than the load's own scheduling.
+  - **Tests.** A test-only block whose feedthrough follows a non-`Structural` parameter, on a CXF
+    and a hand-built load. Also the two scenarios the review of GitHub #789 found, with
+    `set_param`'s guard bypassed.
+
+- **Breaking, in place: a document's own defect is reported before the size of its labels**
+  (GitHub #823, issue #817, owner ruling of 2026-11-28). The label budget of GitHub #816 ran
+  inside attribute unification, so a document past it that also broke a validator rule (an
+  unknown parameter, an inverted `Limiter`) reported `resource-limit-exceeded`.
+  - **The order.** The budget is now its own pass, `oce_validate::check_label_budget`. It runs
+    after the validator's rules and before the inventory and the canonical budget. So the order is
+    unification's refusals, the validator's rules, labels, the canonical encoding, the build
+    refusals, then the snapshot fit. Every refusal after the label check still loses to it, as
+    before: the canonical budget, an unregistered class at instantiation, constructed blocks, an
+    algebraic loop, run state, semantic resolution, projection errors and the snapshot fit.
+  - **What moved.** `unify_attributes` no longer counts labels, so a caller of it alone must run
+    `check_label_budget` to keep the bound. `unify_and_validate` runs the budget after `validate`
+    and still rolls back on any refusal.
+  - **Receipt stages.** A label refusal is now recorded at stage `Validation`, where it was
+    `AttributeUnification`. No size refusal has a stage of its own: the docs name the stage each
+    one runs in (`Validation` for labels and the canonical encoding, `Projection` for the snapshot
+    fit).
+  - **Measured.** Past the budget, nothing is copied for each connector before the check: 0.00
+    copies of a label per further target, the same as before the move.
+
 - **Breaking, in place: a model whose canonical encoding would pass 4 MiB is refused at load**
   (GitHub #816, issue #815, owner ruling of 2026-11-23). The canonical encoding, which every
   content id and blob id hashes and `canonical_content_bytes` returns, spells a block's relative
