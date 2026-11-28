@@ -527,7 +527,94 @@ fn a_disagreement_no_nested_port_declares_in_is_left_to_the_unit_gate() {
     // The reader refuses only where a nested port declares the term: every other connector
     // reaches the model, where the §7.10 gate of `oce-validate` holds them.
     let doc = with(base(), LEAF_OUTPUT, "unit", json!("K"));
-    loaded(&with(doc, POST_INPUT, "unit", json!("degC")));
+    let doc = with(doc, POST_INPUT, "unit", json!("degC"));
+    loaded(&doc);
+    // And so it is beside another group in which a nested port does declare, and agrees.
+    loaded(&with(doc, INNER_INPUT, "unit", json!("Pa")));
+}
+
+/// [`base`] with a Boolean parameter `hasFeature` of the value `has_feature` on the root and on
+/// `outer`, a spare input on `outer` guarded by it, and a composite `opt` guarded by it that
+/// holds one constant and has one input of its own. Both of those ports carry `unit`.
+fn guarded(has_feature: bool, unit: Json) -> Json {
+    let mut doc = base();
+    let graph = doc["@graph"].as_array_mut().expect("@graph");
+    let guard = |mut node: Json| {
+        node["S231:isConditionalComponent"] = json!(true);
+        node["S231:conditionalExpression"] = json!("hasFeature");
+        node
+    };
+    let mut spare = guard(port("outer.spare", "RealInput", &[]));
+    spare["S231:unit"] = unit.clone();
+    let mut opt_input = port("opt.u", "RealInput", &[]);
+    opt_input["S231:unit"] = unit;
+    let flag = |local: &str| {
+        json!({
+            "@id": id(local),
+            "@type": "S231:Parameter",
+            "S231:isOfDataType": { "@id": "S231:Boolean" },
+            "S231:value": has_feature
+        })
+    };
+    graph.extend([
+        flag("hasFeature"),
+        flag("outer.hasFeature"),
+        spare,
+        guard(json!({
+            "@id": id("opt"),
+            "@type": "http://example.org#Vendor.Optional",
+            "S231:containsBlock": reference("opt.con"),
+            "S231:hasInput": reference("opt.u")
+        })),
+        opt_input,
+        json!({
+            "@id": id("opt.con"),
+            "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+            "S231:hasParameter": reference("opt.con.k"),
+            "S231:hasOutput": reference("opt.con.y")
+        }),
+        json!({ "@id": id("opt.con.k"), "S231:value": 1.0 }),
+        port("opt.con.y", "RealOutput", &[]),
+    ]);
+    let root = &mut graph[0];
+    root["S231:hasParameter"] = reference("hasFeature");
+    root["S231:containsBlock"] = json!([
+        reference("outer"),
+        reference("post"),
+        reference("side"),
+        reference("opt")
+    ]);
+    let outer = graph
+        .iter_mut()
+        .find(|node| node["@id"] == id("outer"))
+        .expect("outer");
+    outer["S231:hasInput"] = json!([reference("outer.u"), reference("outer.spare")]);
+    outer["S231:hasParameter"] = reference("outer.hasFeature");
+    doc
+}
+
+#[test]
+fn a_port_pruned_by_a_false_guard_is_not_read_and_the_same_port_kept_is() {
+    // As for every other role: the check runs where the node is read. A nested port removed by
+    // its own guard, and the port of a nested composite removed by its guard, are not part of
+    // the model.
+    loaded(&guarded(false, json!(5)));
+    loaded(&guarded(true, json!("K")));
+    assert_eq!(
+        refusal(&guarded(true, json!(5))),
+        [
+            malformed(
+                &id("opt.u"),
+                "unit",
+                "not a string, typed literal, or IRI node"
+            ),
+            malformed(
+                &id("outer.spare"),
+                "unit",
+                "not a string, typed literal, or IRI node"
+            ),
+        ]
+    );
 }
 
 #[test]

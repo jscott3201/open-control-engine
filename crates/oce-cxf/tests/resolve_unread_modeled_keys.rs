@@ -362,6 +362,11 @@ fn a_control_character_among_surrounding_whitespace_is_refused_where_no_other_ru
             "U+000A, a control character (Cc)",
         ),
         (
+            "@note\t",
+            "@note\\u{0009}",
+            "U+0009, a control character (Cc)",
+        ),
+        (
             "S231:description\r\n",
             "S231:description\\u{000D}\\u{000A}",
             "U+000D, a control character (Cc)",

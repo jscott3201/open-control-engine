@@ -360,12 +360,14 @@ impl KeyScope<'_> {
     /// Classify `key` (already trimmed by the caller when probing a near miss).
     ///
     /// The key's expansion is read in place ([`Iri`]): a key costs no copy and no reading of the
-    /// IRI the `@context` binds, whatever it turns out to mean (GitHub issue #709). The one
-    /// reading that needs the expansion whole is the near-miss check of a key that ends in
-    /// `hasUnit` ([`unread_has_unit`]); a key expanded through the `@context`, by a prefix or as
-    /// a term, is joined for it through `budget`, and one that does not fit is refused there
-    /// and read as unrelated. A refusal names the node as the rest of this pass does, by its
-    /// `@id` as written, where a slot's names it expanded: keys are read before any `@id` is.
+    /// IRI the `@context` binds, whatever it turns out to mean (GitHub issue #709). Two
+    /// readings need the expansion whole: the near-miss check of a key that ends in `hasUnit`
+    /// ([`unread_has_unit`]), and that of a key under the S231 host that ends in a modeled name
+    /// ([`s231_namespace_near_miss`], issue #691). A key expanded through the `@context`, by a
+    /// prefix or as a term, is joined for them once through `budget`, and one that does not fit
+    /// is refused there and read as unrelated. A refusal names the node as the rest of this
+    /// pass does, by its `@id` as written, where a slot's names it expanded: keys are read
+    /// before any `@id` is.
     fn meaning(
         &self,
         key: &str,
