@@ -214,6 +214,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 
 - [Compiled-schedule blob (OCEB)](docs/design/compiled-schedule-blob.md)
 - [Authoring layer (M2)](docs/design/authoring-layer.md)
+- [The `oce check` load report](docs/design/check.md)
 - [Historical replay API](docs/design/replay.md)
 - [Commissioning verifier (OBC §12)](docs/design/commissioning.md)
 - [Structural diff (oce-diff)](docs/design/diff.md)
@@ -225,7 +226,6 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Unit spellings](docs/design/unit-spellings.md)
 - [Reset timing at the event](docs/design/reset-timing.md)
 - [Event inputs fed by one-frame pulses](docs/design/pulse-event-inputs.md)
-- [The `oce check` load report](docs/design/check.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")
 
