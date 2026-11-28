@@ -374,6 +374,20 @@ including the inactive-target variant, also omit their subject. If bounded expan
 missing endpoint through ordinary or boundary-specific orientation, the importer emits one
 unresolved-reference diagnostic for that endpoint rather than copying its subject once per edge.
 
+A non-top boundary port is erased, but its `unit`, `quantity` and `displayUnit` are read first
+(issue #651). Each is held to the shape every connector's term is held to, and a `unit` or a
+`quantity` it declares must agree with every connector it is connected with, at any depth: OBC
+§7.12 connects a composite's "inputs connectors and output connectors" like any block's, and OBC
+§7.10 requires that where the attributes "are set to a non-default value for both connector
+variables, then they must be equal". A malformed term is `MalformedDocument` (`NonSubsetConstruct`
+for a unit IRI outside the closed table), and a disagreement is `UnitQuantityMismatch`, subject
+the first such port of the group in `@graph` order. Nothing is propagated from an erased port:
+its term is compared and dropped with it, and its `min`, `max` and `nominal` are not read. So an
+emitter that declares `K` on `…#M.sub.u` and `degC` on the port behind it is refused, and one
+that declares `K` on `…#M.sub.u` alone imports the model it would without it.
+[Host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids) has
+the rule in full.
+
 What an emitter must NOT expect to survive import: composite nodes as blocks, boundary connector
 hops, nesting depth, or the authored bytes. The import-parity boundary is flat by contract:
 re-importing an exported document reproduces the flat `ModelGraph` — never the original

@@ -54,6 +54,11 @@
 //!   (`malformed-document`).
 //! - A value that does not fit the modeled field's shape is refused (`malformed-document`), the
 //!   resolver-side twin of the parse error the compact spelling raises.
+//! - **A key one edit from a modeled property is refused** (issue #691,
+//!   [`super::unread_modeled_key`]): any key carrying a Unicode format or control character
+//!   (`malformed-document`), a key that is a modeled key once letter case is ignored
+//!   (`malformed-document`), and a modeled term in a near miss of the S231 namespace
+//!   (`vocabulary-namespace-mismatch`). Each would leave what the document wrote unread.
 //!
 //! Every other key — unmodeled `S231:` terms (the translation-software label among them), other
 //! vocabularies, keys that do not expand — stays in the pass-through map unchanged. The Layer-A
@@ -70,6 +75,9 @@ use serde_json::{Map, Value as Json};
 
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
+use super::unread_modeled_key::{
+    self, NamespaceMiss, case_near_miss, may_miss_s231_namespace, s231_namespace_near_miss,
+};
 use super::unread_qudt_has_unit::{UnreadHasUnit, unread_has_unit};
 use super::vocabulary_namespace::{FOREIGN_NAMESPACES, foreign_key};
 use crate::dto::{CxfDocument, Node};
@@ -340,6 +348,10 @@ enum KeyMeaning {
     /// `hasUnit` where the QUDT schema reading does not reach it: under an unbound `qudt`
     /// prefix, or in a near miss of a QUDT namespace.
     Unread(UnreadHasUnit),
+    /// The key of a modeled property once letter case is ignored; holds that key.
+    Case(String),
+    /// A modeled name in a near miss of the S231 namespace.
+    Namespace(NamespaceMiss),
     /// Anything else.
     Unrelated,
 }
@@ -374,34 +386,48 @@ impl KeyScope<'_> {
         if let Some(term) = modeled_term(iri, S231_CONTEXT_IRI).or_else(|| qudt_term(iri)) {
             return KeyMeaning::Own(term);
         }
+        if let Some(modeled) = case_near_miss(key, iri, written) {
+            return KeyMeaning::Case(modeled);
+        }
         if let Some(foreign) = FOREIGN_NAMESPACES
             .iter()
             .find_map(|ns| modeled_term(iri, ns).map(|term| KeyMeaning::Foreign(term, ns)))
         {
             return foreign;
         }
-        // Only a key that ends in `hasUnit` can be an unread one, and that is the comparison
-        // `unread_has_unit` makes first; made here on the pieces, it spares the join.
-        if !iri.ends_with(QUDT_HAS_UNIT) {
+        // Only a key that ends in `hasUnit` can be an unread one, and only one under the S231
+        // host that ends in a modeled name a near miss of that namespace; both are judged on
+        // the pieces, which spares every other key the join.
+        let has_unit = iri.ends_with(QUDT_HAS_UNIT);
+        let s231 = may_miss_s231_namespace(iri);
+        if !has_unit && !s231 {
             return KeyMeaning::Unrelated;
         }
-        if written {
-            // The key is the IRI: the check reads what the document wrote, once.
-            return unread_has_unit(key).map_or(KeyMeaning::Unrelated, KeyMeaning::Unread);
+        // The checks read the whole expansion, bound IRI included. A key that is the IRI is read
+        // as the document wrote it, once; any other is joined through `budget`, so the keys of a
+        // document cannot have a bound IRI read more than the budget and themselves.
+        let joined;
+        let whole = if written {
+            key
+        } else {
+            let site = Site {
+                slot: "property key",
+                reference: false,
+                node: Some(self.subject),
+            };
+            let Some(expansion) = budget.expand(iri, key, site, diags) else {
+                return KeyMeaning::Unrelated;
+            };
+            joined = expansion;
+            &joined
+        };
+        if s231 && let Some(miss) = s231_namespace_near_miss(whole) {
+            return KeyMeaning::Namespace(miss);
         }
-        // The check reads the whole expansion, bound IRI included, so each key that asks it is
-        // charged: the keys of a document cannot have it read more than the budget and
-        // themselves, whether a prefix binds the IRI or the key is a term bound to all of it.
-        let site = Site {
-            slot: "property key",
-            reference: false,
-            node: Some(self.subject),
-        };
-        let Some(joined) = budget.expand(iri, key, site, diags) else {
+        if !has_unit {
             return KeyMeaning::Unrelated;
-        };
-        let unread = unread_has_unit(&joined);
-        unread.map_or(KeyMeaning::Unrelated, KeyMeaning::Unread)
+        }
+        unread_has_unit(whole).map_or(KeyMeaning::Unrelated, KeyMeaning::Unread)
     }
 
     /// Collect the pass-through keys of `node` that name a modeled property, in the S231
@@ -420,28 +446,68 @@ impl KeyScope<'_> {
         let subject = self.subject;
         let scoped = node.other.contains_key("@context");
         let mut aliases = Vec::new();
-        for key in node.other.keys().filter(|key| !key.starts_with('@')) {
+        for key in node.other.keys() {
             if budget.has_ended() {
                 break;
             }
             let trimmed = key.trim();
+            // An invisible character inside the key is refused before anything else is asked of
+            // it (issue #691): the key escapes every other check, in any namespace.
+            if let Some(found) = unread_modeled_key::invisible(trimmed) {
+                diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
+                continue;
+            }
+            if key.starts_with('@') {
+                if let Some(found) = unread_modeled_key::invisible(key) {
+                    diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
+                }
+                continue;
+            }
             if trimmed != key {
-                match self.meaning(trimmed, budget, diags) {
-                    KeyMeaning::Own(term) | KeyMeaning::Foreign(term, _) => diags.raise(|| {
-                        malformed(
-                            subject,
-                            format!(
-                                "property key {:?} on node `{subject}` carries surrounding \
-                                 whitespace; without it, it names the modeled term `{term}`; \
-                                 write it as `S231:{term}`",
-                                excerpt(key)
-                            ),
-                        )
-                    }),
+                let refused = match self.meaning(trimmed, budget, diags) {
+                    KeyMeaning::Own(term) | KeyMeaning::Foreign(term, _) => {
+                        diags.raise(|| {
+                            malformed(
+                                subject,
+                                format!(
+                                    "property key {:?} on node `{subject}` carries surrounding \
+                                     whitespace; without it, it names the modeled term `{term}`; \
+                                     write it as `S231:{term}`",
+                                    excerpt(key)
+                                ),
+                            )
+                        });
+                        true
+                    }
                     KeyMeaning::Unread(unread) if !scoped => {
                         diags.raise(|| unread.whitespace_refusal(key, subject));
+                        true
                     }
-                    KeyMeaning::Unread(_) | KeyMeaning::Unrelated => {}
+                    KeyMeaning::Case(modeled) if !scoped => {
+                        let without = format!("it differs only in letter case from `{modeled}`");
+                        diags.raise(|| {
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    KeyMeaning::Namespace(miss) if !scoped => {
+                        let without = format!(
+                            "it names the modeled term `{}` in `{}`",
+                            miss.name, miss.written
+                        );
+                        diags.raise(|| {
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    // Not judged on a node with a `@context` of its own, which is refused.
+                    KeyMeaning::Unread(_) | KeyMeaning::Case(_) | KeyMeaning::Namespace(_) => true,
+                    KeyMeaning::Unrelated => false,
+                };
+                // What is left is whitespace around a key no rule reads; where it is a control
+                // character too (a tab, a line break), the key carries one.
+                if !refused && let Some(found) = unread_modeled_key::invisible(key) {
+                    diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
                 }
                 continue;
             }
@@ -456,7 +522,16 @@ impl KeyScope<'_> {
                 KeyMeaning::Unread(unread) if !scoped => {
                     diags.raise(|| unread.refusal(key, subject));
                 }
-                KeyMeaning::Unread(_) | KeyMeaning::Unrelated => {}
+                KeyMeaning::Case(modeled) if !scoped => {
+                    diags.raise(|| unread_modeled_key::case_refusal(key, &modeled, subject));
+                }
+                KeyMeaning::Namespace(miss) if !scoped => {
+                    diags.raise(|| miss.refusal(key, subject));
+                }
+                KeyMeaning::Unread(_)
+                | KeyMeaning::Case(_)
+                | KeyMeaning::Namespace(_)
+                | KeyMeaning::Unrelated => {}
             }
         }
         aliases
@@ -547,119 +622,5 @@ fn malformed(subject: &str, message: String) -> Diagnostic {
 mod cost_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Build a node carrying every modeled term under its compact key.
-    fn every_compact_term() -> Json {
-        let mut object = Map::new();
-        object.insert("@id".into(), Json::from("http://example.org#n"));
-        for term in MODELED_TERMS {
-            let value = match term {
-                "isFinal" | "isArray" | "isConditionalComponent" | "isReplaceable" => {
-                    Json::Bool(true)
-                }
-                "numberDimensions" => Json::from(1),
-                "hasInput" | "hasOutput" | "hasParameter" | "hasConstant" | "containsBlock"
-                | "hasInstance" | "isConnectedTo" | "isOfDataType" | "displayUnit" => {
-                    serde_json::json!({ "@id": "http://example.org#x" })
-                }
-                _ => Json::from("x"),
-            };
-            object.insert(format!("S231:{term}"), value);
-        }
-        Json::Object(object)
-    }
-
-    #[test]
-    fn modeled_terms_are_exactly_the_typed_node_fields() {
-        let json = every_compact_term();
-        let node: Node = serde_json::from_value(json.clone()).expect("every term deserializes");
-        assert!(
-            node.other.is_empty(),
-            "a listed term fell into pass-through: {:?}",
-            node.other.keys().collect::<Vec<_>>()
-        );
-        // The reverse direction: every key the DTO can emit besides `@id`/`@type` is listed.
-        let emitted = serde_json::to_value(&node).expect("serialize");
-        let emitted: Vec<&str> = emitted
-            .as_object()
-            .expect("object")
-            .keys()
-            .map(String::as_str)
-            .filter(|key| !key.starts_with('@'))
-            .collect();
-        assert_eq!(emitted.len(), MODELED_TERMS.len());
-        for key in emitted {
-            let term = key.strip_prefix("S231:").expect("compact S231 key");
-            assert!(MODELED_TERMS.contains(&term), "unlisted modeled key {key}");
-        }
-    }
-
-    #[test]
-    fn modeled_term_matches_only_whole_terms_after_the_namespace() {
-        let ns = S231_CONTEXT_IRI;
-        let modeled_term = |iri: &str| modeled_term(Iri::whole(iri), ns);
-        assert_eq!(modeled_term(&format!("{ns}min")), Some("min"));
-        assert_eq!(modeled_term(&format!("{ns}minimum")), None);
-        assert_eq!(modeled_term(&format!("{ns}Min")), None);
-        assert_eq!(modeled_term(ns), None);
-        assert_eq!(modeled_term("http://example.org#min"), None);
-        assert_eq!(modeled_term(&format!("{ns}moSource")), None);
-    }
-
-    #[test]
-    fn the_second_s231_spellings_name_their_modeled_terms_and_nothing_near_them_does() {
-        let ns = S231_CONTEXT_IRI;
-        let modeled_term = |iri: &str| modeled_term(Iri::whole(iri), ns);
-        assert_eq!(modeled_term(&format!("{ns}hasUnit")), Some("unit"));
-        assert_eq!(
-            modeled_term(&format!("{ns}hasDisplayUnit")),
-            Some("displayUnit")
-        );
-        for near in [
-            "hasunit",
-            "HasUnit",
-            "hasUnits",
-            "hasUnit ",
-            "hasDisplayunit",
-            "hasQuantity",
-            "hasQuantityKind",
-        ] {
-            assert_eq!(modeled_term(&format!("{ns}{near}")), None, "{near}");
-        }
-        // Every second spelling reads as a term the DTO models.
-        for (_, modeled) in S231_SPELLINGS {
-            assert!(MODELED_TERMS.contains(&modeled), "{modeled}");
-        }
-    }
-
-    #[test]
-    fn has_unit_is_the_one_qudt_schema_term_read_in_both_schema_namespaces() {
-        let qudt_term = |iri: &str| qudt_term(Iri::whole(iri));
-        for ns in QUDT_SCHEMA_NAMESPACES {
-            assert_eq!(qudt_term(&format!("{ns}hasUnit")), Some("unit"), "{ns}");
-            for other in [
-                "hasQuantityKind",
-                "hasDisplayUnit",
-                "unit",
-                "hasunit",
-                "hasUnit ",
-                "hasUnits",
-                "",
-            ] {
-                assert_eq!(qudt_term(&format!("{ns}{other}")), None, "{ns}{other}");
-            }
-        }
-        for iri in [
-            "qudt:hasUnit",
-            "hasUnit",
-            "https://qudt.org/schema/qudt#hasUnit",
-            "http://qudt.org/schema/qudthasUnit",
-            "http://qudt.org/vocab/unit#hasUnit",
-            "http://example.org/qudt#hasUnit",
-        ] {
-            assert_eq!(qudt_term(iri), None, "{iri}");
-        }
-    }
-}
+#[path = "property_keys_tests.rs"]
+mod tests;

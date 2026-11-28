@@ -72,6 +72,7 @@ pub(crate) mod extension_blocks;
 mod instance_interface;
 mod instance_params;
 mod instance_paths;
+mod nested_boundaries;
 mod parameter_attrs;
 mod pass_through;
 mod port_binding;

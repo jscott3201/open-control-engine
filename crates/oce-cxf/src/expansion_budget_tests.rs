@@ -362,7 +362,7 @@ fn a_key_in_surrounding_whitespace_is_charged_to_the_budget_of_the_document() {
     // whitespace, and it is the document's budget it does not fit, not one of its own.
     let binding = iri(BUDGET / 2 + 3);
     let adds = BUDGET / 2 + 1;
-    for padded in [" p:khasUnit", "p:khasUnit ", "\tp:khasUnit\n"] {
+    for padded in [" p:khasUnit", "p:khasUnit ", "  p:khasUnit  "] {
         let mut node = serde_json::Map::new();
         node.insert("@id".to_owned(), json!("urn:n"));
         node.insert(padded.to_owned(), json!(0));

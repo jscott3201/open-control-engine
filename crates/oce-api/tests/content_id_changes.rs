@@ -398,14 +398,17 @@ fn every_name_wiring_class_and_boundary_change_moves_the_id() {
     // no boundary input, 2 more have no Real one, and a rewire, a listed class swap or a
     // removable (not required) binding needs a block that offers one. The reach is pinned. (The
     // two SumZone fixtures' only removable bindings were `MatrixGain`'s `nin`/`nout`, which their
-    // class no longer declares, issue #773: 30 documents, 32 before.)
+    // class no longer declares, issue #773: 30 documents, 32 before.) A changed unit on a root
+    // boundary is refused where a nested composite's boundary port on the same signal declares
+    // another (issue #651), which is every boundary of one of the two fixtures with nested
+    // composites: 37 documents, 38 before.
     let expected: BTreeMap<&str, usize> = [
         ("binding removed", 30),
         ("block renamed", 47),
         ("boundary displayUnit changed", 38),
         ("boundary quantity changed", 38),
         ("boundary renamed", 40),
-        ("boundary unit changed", 38),
+        ("boundary unit changed", 37),
         ("class swapped", 32),
         ("connection rewired", 34),
         ("input bound tightened", 38),

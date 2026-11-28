@@ -292,11 +292,16 @@ fn label_and_bound_edits(key: &str) -> (usize, usize, usize) {
 
 #[test]
 fn every_input_label_and_bound_edit_that_moves_the_id_moves_the_topology() {
-    assert_eq!(label_and_bound_edits("S231:hasInput"), (252, 0, 0));
+    // The three refusals are unit and quantity edits on a root input that a nested composite's
+    // boundary port on the same signal declares otherwise (issue #651), in the two fixtures
+    // with nested composites.
+    assert_eq!(label_and_bound_edits("S231:hasInput"), (249, 0, 3));
 }
 
 #[test]
 fn every_output_label_edit_that_moves_the_id_moves_the_topology() {
-    // The four refusals are unit edits the load gate rejects against the driver's own unit.
-    assert_eq!(label_and_bound_edits("S231:hasOutput"), (197, 0, 4));
+    // Four refusals are unit edits the load gate rejects against the driver's own unit; three
+    // more are unit and quantity edits on a root output that a nested composite's boundary port
+    // on the same signal declares otherwise (issue #651).
+    assert_eq!(label_and_bound_edits("S231:hasOutput"), (194, 0, 7));
 }

@@ -31,8 +31,10 @@
 //! and no near miss of one (`http://example.org/qudt#`, `http://www.qudt.org/schema/qudt#`, a
 //! path in another case, a versioned path such as `http://qudt.org/2.1/schema/qudt#`) is that
 //! vocabulary's property and passes through. So does a key that differs in its local name
-//! (`qudt:HasUnit`, `qudt:hasUnits`) or its prefix (`QUDT:hasUnit` unbound), and
-//! `hasQuantityKind`, which is not read under any binding.
+//! (`qudt:hasUnits`), and `hasQuantityKind`, which is not read under any binding. A key that
+//! differs in letter case alone (`qudt:HasUnit`, `QUDT:hasUnit` unbound) is refused by
+//! [`super::unread_modeled_key`] (issue #691), and so is one carrying a format or control
+//! character, before this module is asked.
 //!
 //! A node that carries a `@context` of its own is not judged: the scoped context is refused for
 //! that node (`non-subset-construct`), and what a key would mean under it is not this engine's

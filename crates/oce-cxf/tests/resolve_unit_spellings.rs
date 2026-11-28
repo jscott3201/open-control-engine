@@ -450,18 +450,17 @@ fn a_megabyte_of_whitespace_around_a_spelling_is_quoted_in_at_most_64_bytes() {
 
 #[test]
 fn a_near_miss_of_a_spelling_that_is_not_whitespace_stays_a_pass_through_key() {
-    // Only surrounding whitespace is a near miss. Another case, a longer or shorter term or a
-    // bare term is some other key, as for every modeled term. (`unit:hasUnit`, the property in
-    // the unit vocabulary's namespace, is refused: `resolve_unread_qudt_has_unit.rs`.)
+    // A longer or shorter term or a bare term is some other key, as for every modeled term.
+    // (`unit:hasUnit`, the property in the unit vocabulary's namespace, is refused:
+    // `resolve_unread_qudt_has_unit.rs`. So is a spelling in another letter case, `qudt:hasunit`
+    // or `S231:hasDisplayunit`, since issue #691: `resolve_unread_modeled_keys.rs`.)
     let unset = rendered(&base());
     for key in [
-        "qudt:hasunit",
-        "qudt:HasUnit",
         "qudt:hasUnits",
         "qudt:unit",
         "qudt:hasDisplayUnit",
-        "S231:hasunit",
-        "S231:hasDisplayunit",
+        "S231:hasUnits",
+        "S231:hasDisplayUnits",
         "unit:hasDisplayUnit",
         "hasUnit",
     ] {

@@ -1,0 +1,195 @@
+//! A key one edit from a modeled property is refused by both CXF readers (issue #691; owner
+//! ruling of 2026-11-28). This is the twin of the engine's `resolve_unread_modeled_keys.rs`:
+//! each probe is put to the importer and, through the facade, to the engine, so the two are
+//! held to one verdict.
+//!
+//! The importer's `@context` is closed and it reads compact keys only, so it refuses each of
+//! these keys by construction, as `unknown-key` naming the key on the node. The engine reads any
+//! prefix map and any key that expands to a modeled property, and used to leave a key one edit
+//! from one in its pass-through map, so the document loaded without the unit or the bound it
+//! wrote:
+//!
+//! | Key | Engine | Importer |
+//! | --- | --- | --- |
+//! | one carrying a `Cf` or `Cc` character | `malformed-document` | `unknown-key` |
+//! | a modeled key in another letter case | `malformed-document` | `unknown-key` |
+//! | a modeled term in a near miss of the S231 namespace | `vocabulary-namespace-mismatch` | `unknown-key` |
+//!
+//! The codes differ, each reader's own. What is held here is the verdict: neither reader takes
+//! a document the other refuses for this reason.
+
+use oce_api::{DiagCode, Engine};
+use oce_author::{ImportErrorKind, ImportOptions, import_cxf};
+use serde_json::{Value as Json, json};
+
+use crate::support::fixture;
+
+/// Every node kind of the every-element sequence: two boundaries, a sequence parameter and a
+/// block parameter, a block port, the root composite and a block instance.
+const NODES: [&str; 7] = [
+    "urn:oce:author:every_element.TSupSet",
+    "urn:oce:author:every_element.yGain1",
+    "urn:oce:author:every_element.kGain",
+    "urn:oce:author:every_element.conPID.yMin",
+    "urn:oce:author:every_element.conPID.u_m",
+    "urn:oce:author:every_element",
+    "urn:oce:author:every_element.conPID",
+];
+
+/// A boundary, where both readers read a unit.
+const BOUNDARY: &str = NODES[0];
+
+/// The every-element golden, as emitted.
+fn document() -> Json {
+    let text = std::fs::read_to_string(fixture("emit/every_element.cxf.json")).expect("golden");
+    serde_json::from_str(&text).expect("golden parses")
+}
+
+/// `doc` with `key`, as written, set to `value` on the node `id`.
+fn with(mut doc: Json, id: &str, key: &str, value: Json) -> Json {
+    let node = doc["@graph"]
+        .as_array_mut()
+        .expect("@graph")
+        .iter_mut()
+        .find(|node| node["@id"] == id)
+        .unwrap_or_else(|| panic!("no node `{id}`"));
+    node[key] = value;
+    doc
+}
+
+/// The importer's refusal of `doc`: its subject and kind.
+fn importer_refusal(doc: &Json) -> (String, ImportErrorKind) {
+    let bytes = serde_json::to_vec(doc).expect("serialize");
+    match import_cxf(&bytes, &ImportOptions::new()) {
+        Err(error) => (error.subject, error.kind),
+        Ok(_) => panic!("expected a refusal, but it imported"),
+    }
+}
+
+fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
+    (
+        subject.to_owned(),
+        ImportErrorKind::UnknownKey {
+            key: key.to_owned(),
+        },
+    )
+}
+
+/// Every error of the engine's refusal of `doc`, as `(code, subject)`; it must refuse.
+fn engine_refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
+    let mut engine = Engine::new();
+    let error = engine
+        .load_cxf(&serde_json::to_vec(doc).expect("serialize"))
+        .expect_err("the engine refuses it");
+    error
+        .all_diagnostics()
+        .filter(|d| d.is_error())
+        .map(|d| (d.code, d.subject.as_deref().map(str::to_owned)))
+        .collect()
+}
+
+/// `(the key, the engine's code)`: the issue's repro table and the rows its review added, then
+/// one more of each class.
+const KEYS: [(&str, DiagCode); 20] = [
+    ("qudt:HasUnit", DiagCode::MalformedDocument),
+    ("S231:hasunit", DiagCode::MalformedDocument),
+    ("S231:Unit", DiagCode::MalformedDocument),
+    ("S231:unit\u{200B}", DiagCode::MalformedDocument),
+    ("qudt:has\u{AD}Unit", DiagCode::MalformedDocument),
+    ("qudt:hasUnit\u{200B}", DiagCode::MalformedDocument),
+    (
+        "HTTP://data.ashrae.org/S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "HTTP://data.ashrae.org/S231#hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://data.ashrae.org:80/S231#hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://data.ashrae.org:80/S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    ("QUDT:hasUnit", DiagCode::MalformedDocument),
+    ("Qudt:hasUnit", DiagCode::MalformedDocument),
+    ("s231:unit", DiagCode::MalformedDocument),
+    ("S231:MIN", DiagCode::MalformedDocument),
+    ("S231:Max", DiagCode::MalformedDocument),
+    ("ex:note\u{200B}", DiagCode::MalformedDocument),
+    ("S231:max\u{7}", DiagCode::MalformedDocument),
+    (
+        "http://DATA.ASHRAE.ORG/S231#min",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://data.ashrae.org/S231/max",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://data.ashrae.org/S231displayUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+];
+
+#[test]
+fn the_golden_loads_and_imports_before_a_key_is_added() {
+    // The control: both readers take the document, so each refusal below is the key's.
+    let bytes = serde_json::to_vec(&document()).expect("serialize");
+    import_cxf(&bytes, &ImportOptions::new()).expect("the golden imports");
+    Engine::new().load_cxf(&bytes).expect("the golden loads");
+}
+
+#[test]
+fn a_key_one_edit_from_a_modeled_property_is_refused_by_both_readers_on_every_node() {
+    for (key, code) in KEYS {
+        for node in NODES {
+            for value in [json!("K"), json!(1.0)] {
+                let doc = with(document(), node, key, value);
+                assert_eq!(
+                    importer_refusal(&doc),
+                    unknown_key(node, key),
+                    "{key:?} {node}"
+                );
+                assert_eq!(
+                    engine_refusal(&doc),
+                    [(code, Some(node.to_owned()))],
+                    "{key:?} {node}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_key_that_only_resembles_a_modeled_one_loads_in_the_engine_to_the_same_content_id() {
+    // What the engine leaves as a pass-through key changes nothing it reads: the document has
+    // the content id it has without the key. The importer, whose key set is closed, refuses
+    // every one of them.
+    let identity = |doc: &Json| {
+        let mut engine = Engine::new();
+        engine
+            .load_cxf(&serde_json::to_vec(doc).expect("serialize"))
+            .unwrap_or_else(|error| panic!("the engine loads it: {error}"));
+        crate::support::cxf::identity(&engine)
+    };
+    let without = identity(&document());
+    for key in [
+        "S231:units",
+        "S231:Description",
+        "http://data.ashrae.org/s231#unit",
+        "http://www.data.ashrae.org/S231#unit",
+        "http://data.ashrae.org:8080/S231#unit",
+        "HTTP://data.ashrae.org/S231#description",
+        "HTTP://data.ashrae.org/S231#Unit",
+        "http://example.org/v#Unit",
+        "s232:unit",
+        "Unit",
+    ] {
+        let doc = with(document(), BOUNDARY, key, json!("K"));
+        assert_eq!(importer_refusal(&doc), unknown_key(BOUNDARY, key), "{key}");
+        assert_eq!(identity(&doc), without, "{key}");
+    }
+}
