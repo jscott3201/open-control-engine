@@ -12,7 +12,8 @@
 //! | Key | Engine | Importer |
 //! | --- | --- | --- |
 //! | one carrying a `Cf` or `Cc` character | `malformed-document` | `unknown-key` |
-//! | a modeled key in another letter case | `malformed-document` | `unknown-key` |
+//! | a modeled key in another letter case, anywhere in its expansion | `malformed-document` | `unknown-key` |
+//! | a modeled name with no prefix | `malformed-document` | `unknown-key` |
 //! | a modeled term in a near miss of the S231 namespace | `vocabulary-namespace-mismatch` | `unknown-key` |
 //!
 //! The codes differ, each reader's own. What is held here is the verdict: neither reader takes
@@ -90,7 +91,7 @@ fn engine_refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
 
 /// `(the key, the engine's code)`: the issue's repro table and the rows its review added, then
 /// one more of each class.
-const KEYS: [(&str, DiagCode); 20] = [
+const KEYS: [(&str, DiagCode); 26] = [
     ("qudt:HasUnit", DiagCode::MalformedDocument),
     ("S231:hasunit", DiagCode::MalformedDocument),
     ("S231:Unit", DiagCode::MalformedDocument),
@@ -132,6 +133,26 @@ const KEYS: [(&str, DiagCode); 20] = [
         "http://data.ashrae.org/S231displayUnit",
         DiagCode::VocabularyNamespaceMismatch,
     ),
+    // The rows the review of GitHub #822 found loading: letter case in the namespace's path,
+    // a near-miss namespace with the name in another case, and a modeled name with no prefix.
+    (
+        "http://data.ashrae.org/s231#unit",
+        DiagCode::MalformedDocument,
+    ),
+    (
+        "http://qudt.org/schema/QUDT#hasUnit",
+        DiagCode::MalformedDocument,
+    ),
+    (
+        "HTTP://data.ashrae.org/S231#Unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://DATA.ashrae.org/S231#Min",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    ("Unit", DiagCode::MalformedDocument),
+    ("min", DiagCode::MalformedDocument),
 ];
 
 #[test]
@@ -179,14 +200,14 @@ fn a_key_that_only_resembles_a_modeled_one_loads_in_the_engine_to_the_same_conte
     for key in [
         "S231:units",
         "S231:Description",
-        "http://data.ashrae.org/s231#unit",
+        "https://data.ashrae.org/s231#unit",
         "http://www.data.ashrae.org/S231#unit",
         "http://data.ashrae.org:8080/S231#unit",
         "HTTP://data.ashrae.org/S231#description",
-        "HTTP://data.ashrae.org/S231#Unit",
+        "http://example.org/S231#Unit",
         "http://example.org/v#Unit",
         "s232:unit",
-        "Unit",
+        "Units",
     ] {
         let doc = with(document(), BOUNDARY, key, json!("K"));
         assert_eq!(importer_refusal(&doc), unknown_key(BOUNDARY, key), "{key}");

@@ -90,9 +90,10 @@ impl<'a> Iri<'a> {
         }
     }
 
-    /// The characters of the IRI, in order. Nothing is copied; a caller that compares them with
-    /// a short text stops at the first difference, in work that does not grow with the IRI.
-    pub(super) fn chars(self) -> impl Iterator<Item = char> + Clone + 'a {
+    /// The characters of the IRI, in order, readable from either end. Nothing is copied; a caller
+    /// that compares them with a short text stops at the first difference, in work that does not
+    /// grow with the IRI.
+    pub(super) fn chars(self) -> impl DoubleEndedIterator<Item = char> + Clone + 'a {
         self.head.chars().chain(self.tail.chars())
     }
 

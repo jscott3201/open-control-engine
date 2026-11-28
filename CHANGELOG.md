@@ -986,6 +986,16 @@ so far, and no tag is cut by the bump.
     each such character written `\u{…}`. A megabyte key or node `@id` does not size it.
   - **Cost.** Each key is read once. No tracked or `open-control-library` document writes such a
     key (35,091 and 10,129 keys examined).
+- **Breaking: a `@context` term whose name or IRI carries a Unicode format or control character
+  is refused** (GitHub #822, issue #691; owner ruling of 2026-11-28). `"v":
+  "http://example.org/v\u{200B}#"` and a term named `"S\u{200B}231"` are `malformed-document`,
+  subject the term, once each and where the context is read, whether or not anything is
+  written through the term. Every key, typing token and `@id` read through such a term would
+  carry a character no reader can see and none of them writes; a key and a typing token were
+  refused one by one, and an `@id` was not. An IRI that is refused for its form (a tab makes
+  it no absolute IRI) keeps that refusal. The message quotes the term and the IRI in at most
+  64 bytes each with the character written `\u{…}`. No tracked or library document binds one
+  (580 and 278 terms examined).
 - **Breaking: a key that is a modeled key in another letter case is refused** (GitHub #822,
   issue #691; owner ruling of 2026-11-28). JSON-LD terms are case-sensitive, so `S231:Unit`
   named no modeled property and the unit under it was dropped without a word. A key that is a
@@ -998,10 +1008,39 @@ so far, and no tag is cut by the bump.
   - **The prefix**, where the `@context` does not bind it: `s231:unit`, `QUDT:hasUnit`,
     `Qudt:hasUnit` (RFC 3986 §3.1 compares a scheme without case). Under a prefix the document
     binds to another namespace, the key is that vocabulary's and passes.
-  - **Case** is compared over Unicode's simple lower and upper mappings, so a long s for `s` is a
-    case difference too.
+  - **The whole expansion.** The namespace's path is the one part RFC 3986 leaves
+    case-sensitive, so no namespace rule reads `http://data.ashrae.org/s231#unit` as S231's,
+    and it loaded without its unit. A key whose expansion is a modeled key's once ASCII letter
+    case is ignored anywhere in the namespace, with the name in any case, is refused:
+    `http://data.ashrae.org/s231#unit`, `HTTP://data.ashrae.org/s231#Min`,
+    `http://qudt.org/schema/QUDT#hasUnit`, as a full IRI, through a prefix bound to such a
+    namespace, or as a `@context` term (`"myUnit": "http://data.ashrae.org/s231#unit"`). Only an
+    expansion no longer than the namespace and 72 bytes is compared, in place.
+  - **The prefix with a long s.** `ſ231:unit` under no such binding is refused as `s231:unit`
+    is.
+  - **Case** of a name is compared over Unicode's full lower and upper mappings
+    (`char::to_lowercase`, `char::to_uppercase`), so a long s for `s`, a Kelvin sign for `k`
+    and the ligature `ﬁ` for `fi` are case differences too, and `İ` for `i` is not. A namespace
+    is compared over ASCII letter case.
   - **Not normalised:** the key is refused, never read as the property. No tracked or library
     document writes one.
+- **Breaking: a modeled name with no prefix is refused** (GitHub #822, issue #691; owner ruling
+  of 2026-11-28). `"unit": "K"` on a node named no property at all: this engine reads no
+  `@vocab`, so a key with no `:` has no expansion unless the `@context` defines it as a term,
+  and the unit under it was dropped without a word. A key with no prefix that is one of the 27
+  modeled names in any letter case (`unit`, `Unit`, `MIN`, `hasUnit`) and that nothing reads is
+  now `malformed-document`, subject the node, the message naming the key to write.
+  - **What is read stays read.** A `@context` term bound to the modeled property
+    (`"unit": "http://data.ashrae.org/S231#unit"`, whatever the term's name and case) is that
+    property, as before.
+  - **A term of a modeled name bound elsewhere is refused too**: `"label":
+    "http://www.w3.org/2000/01/rdf-schema#label"` with the key `label`, and the key `unit`
+    where the context binds `unit` as the QUDT unit prefix, as modelica-json's does. Write the
+    property under a prefix (`rdfs:label`). A term bound to a near miss of the property keeps
+    the namespace refusal.
+  - **Still passing:** a name with no prefix that is no modeled name (`units`, `description`).
+    No tracked or library document writes a modeled name without a prefix (3 keys with no
+    prefix and no term among 35,091; none among 10,129).
 - **Breaking: a modeled term in a scheme-case, host-case, default-port or separator variant of
   the S231 namespace is refused** (GitHub #822, issue #691; owner ruling of 2026-11-28).
   `HTTP://data.ashrae.org/S231#unit`, `http://DATA.ASHRAE.ORG/S231#unit`,
@@ -1010,14 +1049,19 @@ so far, and no tag is cut by the bump.
   the plain `https:` spelling has been since issue #383: RFC 3986 reads the first three as the
   same IRI (§3.1, §3.2.2, §3.2.3), and a string comparison read them as another vocabulary. By
   full IRI, through a prefix bound to the variant, or as a `@context` term.
-  - **Left as pass-through keys**, pinned as loading: a path in another letter case
-    (`…/s231#unit`; RFC 3986 leaves a path case-sensitive), another host (`www.`), a port that
+  - **With the name in another letter case too** (`HTTP://data.ashrae.org/S231#Unit`, `s:Min`
+    under `"s": "HTTP://data.ashrae.org/S231#"`) it is the same one refusal, which says both;
+    and `hasUnit` in another case in a near miss of a QUDT schema namespace
+    (`https://qudt.org/schema/qudt#HasUnit`) is the refusal `hasUnit` gets there.
+  - **Left as pass-through keys**, pinned as loading: another host (`www.`), a port that
     is not the scheme's default (`http:` with `:443`, `https:` with `:80`, `:080`), user
     information, a percent-encoded octet (`uni%74`), a versioned path, an unmodeled term in a
-    near-miss namespace, and a near-miss namespace together with a case-different name (two
-    edits).
+    near-miss namespace, `https:` together with a path in another letter case, a path that is
+    S231's only under a Unicode case mapping (`…/ſ231#unit`), and `hasUnit` in another letter
+    case in the QUDT unit vocabulary.
   - **Cost.** A key is read whole only when its expansion is under `data.ashrae.org` and ends in
-    a modeled name, judged on the first 24 bytes and the ending without joining it; such a key
+    a modeled name in some letter case, or ends in `hasUnit` in another case, judged on the
+    first 24 bytes and the ending without joining it; such a key
     read through a prefix is joined through the 8 MiB expansion budget, as an unread `hasUnit`
     key is. 20,000 keys ending in `label` or `unit` in another vocabulary cost no near-miss
     check (counted).
@@ -1048,13 +1092,15 @@ so far, and no tag is cut by the bump.
     `unit-quantity-mismatch`, once per group and term, subject the first such nested port in
     `@graph` order. A unit written as a mapped IRI node is compared as its unit string.
   - **The message** lists at most four of the conflicting values, each in at most 64 bytes with
-    format and control characters escaped.
-  - **Nothing is propagated.** A nested port's term is compared and dropped with the port, so a
-    document that loads is the model it was: no unit a host reads, no point row and no content
-    id moves. §7.10's other half ("this value is applied to both connector variables") is not
-    applied from a nested port: it would give a unit to 88 block ports, a quantity to 46 and
-    bounds to 35 in two tracked G36 fixtures and move their content ids (measured; recorded on
-    the issue for a ruling). The port's `min`, `max` and `nominal` are still not read.
+    every character outside printable ASCII escaped, so a Kelvin sign (U+212A) is printed
+    `\u{212a}` beside the `K` it disagrees with, never as a second `K`.
+  - **Nothing is propagated** (owner ruling of 2026-11-28). A nested port's term is compared
+    and dropped with the port, so a document that loads is the model it was: no unit a host
+    reads, no point row and no content id moves. §7.10's other half ("this value is applied to
+    both connector variables") is not built for a nested port: it would give a unit to 88 block
+    ports, a quantity to 46 and bounds to 35 in two tracked G36 fixtures and move their content
+    ids (measured). It is deferred to issue #829, which decides it together with a root
+    input's (issue #632) in one golden-regeneration change.
   - **Cost.** A union-find over the connections, one node lookup per distinct endpoint, and one
     sort of the declarations, which only a document with a declaring nested port pays: 2,048
     nested ports in one group are compared in under `2 d log d` comparisons (counted), where
@@ -1062,6 +1108,33 @@ so far, and no tag is cut by the bump.
   - **Corpus.** No tracked or library document is refused: the 61 declaring ports agree with
     their groups. The 46 fixture goldens, the 422 provenance goldens and every pinned content id
     are byte-identical.
+- **Breaking: a nested boundary port's `min`, `max` and `nominal` are read, and its `min` and
+  `max` must equal those of the connectors it is connected with** (GitHub #822, issue #651;
+  owner ruling of 2026-11-28). `sub.u` loaded with a `min` of `"notANumber"`, and with `min 0`
+  wired to an inner port declaring `min 5`. OBC §7.10 names `min` and `max` beside the unit:
+  where they "are set to a non-default value for both connector variables, then they must be
+  equal".
+  - **Shape.** A nested boundary port of a derivable type is now read by the reading a block
+    port gets, whole: a bound or a `nominal` that does not ground to a number
+    (`grounding-failed`, or `malformed-document` for a value of another kind), a bound on an
+    Integer port that is no integer, a `nominal` on an Integer or Boolean port, and any
+    attribute on a Boolean or enumeration port are refused with a connector's codes and
+    messages, subject the port.
+  - **Agreement.** In the group of the entry above, a `min` (or a `max`) a nested port declares
+    must equal the `min` (the `max`) of every member that declares one, or the document is
+    `unit-quantity-mismatch`, once per group and attribute, subject the first such nested port
+    in `@graph` order. Bounds are compared by their bits, as the §7.10 gate compares them
+    (`0.0` is not `-0.0`); an Integer literal on a Real port is the Real it grounds to; a Real
+    bound is held only against Real bounds and an Integer one against Integer ones.
+  - **`nominal`** is held to its shape and compared with nothing: §7.10 does not name it, and
+    the gate excludes it from unification.
+  - **A port whose type cannot be derived** (no `@type`, an `isOfDataType` that names none) has
+    its three terms held to their shape and compared, and its bounds are not read: a bound
+    grounds to a number of the port's type. Nothing reads a nested port's type; such a port
+    loaded before and loads now.
+  - **Nothing is propagated**, as for the unit (issue #829).
+  - **Corpus.** No tracked document is refused (35 nested ports declare a `min` and 35 a `max`,
+    in 12 groups, each agreeing with its group); goldens and content ids are byte-identical.
 
 - **The reader looks a boundary input's IRI up once, not once for every input it drives**
   (GitHub #816, issue #815). Three reader steps repeated work for every input a boundary input

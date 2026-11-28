@@ -12,48 +12,61 @@
 //!
 //! Two checks run here, on the document as authored, before lowering erases the ports:
 //!
-//! - **Shape** ([`check`], through [`nested_boundary_terms`]). The `unit`, `quantity` and
-//!   `displayUnit` of every active boundary port of an active nested composite the root reaches
-//!   are held to what every other role's are: the term shapes, the blank and the invisible
-//!   character rules, the closed unit table for an IRI node, and no term at all on an Integer,
-//!   Boolean or enumeration port. Codes, messages and subject are those of a connector.
-//! - **Agreement** (`unit` and `quantity`). The connectors a signal passes through are one
-//!   group: the connected component of the canonical connections, over every active endpoint.
-//!   A group in which a nested boundary port declares a `unit` (or a `quantity`) and the members
-//!   that declare one do not all declare the same is refused as `unit-quantity-mismatch`, once
-//!   per group and term, subject the first such nested port in `@graph` order. Terms are
-//!   compared as the gate compares them, by their exact text; a member whose term is malformed,
-//!   or is a unit IRI the table does not map, declares nothing here and is refused where it is
-//!   read. A group no nested port declares in is left to the §7.10 gate of `oce-validate`, which
-//!   sees every other connector.
+//! - **Shape** ([`check`]). The `unit`, `quantity`, `displayUnit`, `min`, `max` and `nominal` of
+//!   every active boundary port of an active nested composite the root reaches are read by
+//!   [`connector_attrs`], the reading every other role's get: the term shapes, the blank and the
+//!   invisible character rules, the closed unit table for an IRI node, a bound that grounds to a
+//!   number of the port's type, no term and no `nominal` on an Integer port, and no attribute at
+//!   all on a Boolean or enumeration port. Codes, messages and subject are those of a connector.
+//!   A port whose type cannot be derived has its three terms held to their shape alone
+//!   ([`untyped_terms`]), and its bounds are not read: nothing reads a nested port's type.
+//! - **Agreement** (`unit`, `quantity`, `min` and `max`). The connectors a signal passes through
+//!   are one group: the connected component of the canonical connections, over every active
+//!   endpoint. A group in which a nested boundary port declares one of the four and the members
+//!   that declare it do not all declare the same is refused as `unit-quantity-mismatch`, once per
+//!   group and attribute, subject the first such nested port in `@graph` order. Each member is
+//!   read as the gate reads it ([`connector_attrs`]): a term by its exact text, a bound by its
+//!   bits (`0.0` and `-0.0` differ, as in `oce-validate`), a Real bound only against Real bounds
+//!   and an Integer one only against Integer ones. A member whose attribute is malformed, does
+//!   not ground, or is a unit IRI the table does not map declares nothing here and is refused
+//!   where it is read. A group no nested port declares in is left to the §7.10 gate of
+//!   `oce-validate`, which sees every other connector.
 //!
-//! Nothing is propagated: a nested port's term is compared and never copied to a peer, so a
-//! document that loads holds exactly the units it held before this check existed (its content id
-//! does not move). The port's `min`, `max` and `nominal` are not read.
+//! Nothing is propagated (owner ruling of 2026-11-28): §7.10's other half, a value set on one
+//! connector variable that "is applied to both", is not built for a nested port. What a nested
+//! port declares is compared and never copied to a peer, so a document that loads holds exactly
+//! the units and bounds it held before this check existed (its content id does not move).
+//! Propagation is deferred to the issue that decides it together with a root input's
+//! (issue #632). `nominal` is held to its shape and compared with nothing: §7.10 does not name
+//! it, and the gate excludes it from unification.
 //!
 //! Work is linear in the canonical edge list for the grouping (a union-find over interned
-//! endpoints), one node lookup per distinct endpoint, and `d log d` comparisons of terms to order
-//! the `d` declarations, which only a document with a declaring nested port pays. A refusal
-//! quotes at most [`LISTED_VALUES`] values, each an excerpt of at most 64 bytes with format and
-//! control characters escaped, so a document sets neither a message's size nor its characters.
+//! endpoints), one node lookup and one reading of its attributes per distinct endpoint, and
+//! `d log d` comparisons to order the `d` declarations, which only a document with a declaring
+//! nested port pays. A refusal quotes at most [`LISTED_VALUES`] values, each an excerpt of at
+//! most 64 bytes with every character outside printable ASCII escaped, so a document sets neither
+//! a message's size nor its characters, and two values that differ are never printed alike.
 
+use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, visible};
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt};
+use oce_model::Attrs;
 
-use crate::dto::{CxfDocument, Node, TermAttr};
+use crate::dto::{CxfDocument, Node};
 
-use super::attrs::nested_boundary_terms;
+use super::attrs::{FindingCount, connector_attrs, untyped_terms};
 use super::composite_orientation::{CanonicalConnections, CompositeOrientation, EndpointIx};
 use super::specialize::Specialization;
-use super::term_shape;
 use super::value_types::try_derive_value_type;
 
 /// The most distinct values one agreement refusal lists; the rest are counted.
 const LISTED_VALUES: usize = 4;
 
-/// The two terms the agreement check compares, as a refusal names them.
-const COMPARED: [&str; 2] = ["unit", "quantity"];
+/// The four attributes the agreement check compares, as a refusal names them.
+const COMPARED: [&str; 4] = ["unit", "quantity", "min", "max"];
 
 /// Run both checks of the module documentation over `doc`, raising every refusal into `diags`.
 ///
@@ -74,9 +87,16 @@ pub(super) fn check(
             continue;
         }
         // A type that cannot be derived is reported where a connector's is; not here.
-        let value_type = try_derive_value_type(node, &mut DiagnosticList::new());
-        let (unit, quantity) = nested_boundary_terms(node, value_type, diags);
-        declares |= unit.is_some() || quantity.is_some();
+        match try_derive_value_type(node, &mut DiagnosticList::new()) {
+            Some(value_type) => {
+                let attrs = connector_attrs(node, value_type, diags);
+                declares |= compared(&attrs).iter().any(Option::is_some);
+            }
+            None => {
+                let (unit, quantity) = untyped_terms(node, diags);
+                declares |= unit.is_some() || quantity.is_some();
+            }
+        }
     }
     if declares {
         refuse_disagreement(by_id, canonical, diags);
@@ -89,31 +109,99 @@ fn is_nested_boundary(boundary: &CompositeOrientation, iri: &str) -> bool {
         || (boundary.outputs.contains(iri) && !boundary.top_outputs.contains(iri))
 }
 
-/// A term as the agreement check reads it on any member: its lexical text, or `None` when the
-/// node declares none, the term is malformed, or it is a unit IRI the table does not map (each of
-/// which is refused where the node is read).
-fn declared(term: Option<&TermAttr>, unit: bool) -> Option<&str> {
-    let term = term?;
-    if term_shape::problem(term).is_some() || (unit && term_shape::unmapped_unit(term).is_some()) {
-        return None;
-    }
-    term.as_term()
+/// One value of a compared attribute, as a member declares it.
+#[derive(Clone, Debug, PartialEq)]
+enum Declared {
+    /// A `unit` or a `quantity`: its exact text.
+    Term(Arc<str>),
+    /// A bound of a Real connector.
+    Real(f64),
+    /// A bound of an Integer connector.
+    Integer(i64),
 }
 
-/// One member's declaration of one compared term.
+impl Declared {
+    /// The kind of the value: values of two kinds are never compared.
+    fn kind(&self) -> u8 {
+        match self {
+            Self::Term(_) => 0,
+            Self::Real(_) => 1,
+            Self::Integer(_) => 2,
+        }
+    }
+
+    /// A total order over values: by kind, then terms by their text, Real bounds by
+    /// [`f64::total_cmp`] (so two bounds are equal only when their bits are) and Integer bounds
+    /// by value.
+    fn order(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Term(a), Self::Term(b)) => a.cmp(b),
+            (Self::Real(a), Self::Real(b)) => a.total_cmp(b),
+            (Self::Integer(a), Self::Integer(b)) => a.cmp(b),
+            _ => self.kind().cmp(&other.kind()),
+        }
+    }
+
+    /// The value as a refusal quotes it: a term as an excerpt of at most 64 bytes with every
+    /// character outside printable ASCII escaped (a Kelvin sign is not printed as the letter `K`
+    /// it is compared against), a bound as Rust writes the number.
+    fn quoted(&self) -> String {
+        match self {
+            Self::Term(text) => match excerpt(text) {
+                // The excerpt's own ellipsis says the text was cut, and stays as it is.
+                Cow::Owned(cut) => {
+                    let kept = cut.strip_suffix('…').unwrap_or(&cut);
+                    format!("`{}…`", kept.escape_default())
+                }
+                Cow::Borrowed(whole) => format!("`{}`", whole.escape_default()),
+            },
+            Self::Real(bound) => format!("`{bound:?}`"),
+            Self::Integer(bound) => format!("`{bound}`"),
+        }
+    }
+}
+
+/// What `attrs` declares of each attribute in [`COMPARED`], in that order.
+fn compared(attrs: &Attrs) -> [Option<Declared>; 4] {
+    match attrs {
+        Attrs::Real(real) => [
+            real.unit.clone().map(Declared::Term),
+            real.quantity.clone().map(Declared::Term),
+            real.min.map(Declared::Real),
+            real.max.map(Declared::Real),
+        ],
+        Attrs::Integer(integer) => [
+            None,
+            None,
+            integer.min.map(Declared::Integer),
+            integer.max.map(Declared::Integer),
+        ],
+        Attrs::Boolean(_) | Attrs::String(_) | Attrs::Enum(_) => [None, None, None, None],
+    }
+}
+
+/// One member's declaration of one compared attribute.
 struct Declaration<'n> {
     /// The group the member is in: its component's representative endpoint.
     group: usize,
-    /// The index of the term in [`COMPARED`].
-    term: usize,
-    /// The declared text.
-    value: &'n str,
+    /// The index of the attribute in [`COMPARED`].
+    attribute: usize,
+    /// The declared value.
+    value: Declared,
     /// The member's `@graph` position and `@id` when it is a nested boundary port.
     nested: Option<(usize, &'n str)>,
 }
 
-/// Refuse every group in which a nested boundary port declares a compared term and the
-/// declarations of that term differ.
+impl Declaration<'_> {
+    /// What two declarations must share to be compared: the group, the attribute and the kind of
+    /// value.
+    fn cluster(&self) -> (usize, usize, u8) {
+        (self.group, self.attribute, self.value.kind())
+    }
+}
+
+/// Refuse every group in which a nested boundary port declares a compared attribute and the
+/// declarations of that attribute differ.
 fn refuse_disagreement(
     by_id: &HashMap<&str, &Node>,
     canonical: &CanonicalConnections<'_>,
@@ -140,17 +228,29 @@ fn refuse_disagreement(
         let Some(node) = by_id.get(port.iri).copied() else {
             continue;
         };
+        // An attribute that is refused declares nothing here; it is reported where the member
+        // is read, so nothing is raised for it again. A member of no derivable type declares
+        // its terms and no bound.
+        let mut unraised = FindingCount::default();
+        let values = match try_derive_value_type(node, &mut DiagnosticList::new()) {
+            Some(value_type) => compared(&connector_attrs(node, value_type, &mut unraised)),
+            None => {
+                let (unit, quantity) = untyped_terms(node, &mut unraised);
+                [
+                    unit.map(Declared::Term),
+                    quantity.map(Declared::Term),
+                    None,
+                    None,
+                ]
+            }
+        };
         let nested = port.elided.then_some((port.position, node.id.as_str()));
         let group = groups.representative(member.0);
-        let terms = [
-            declared(node.unit.as_ref(), true),
-            declared(node.quantity.as_ref(), false),
-        ];
-        for (term, value) in terms.into_iter().enumerate() {
+        for (attribute, value) in values.into_iter().enumerate() {
             if let Some(value) = value {
                 declarations.push(Declaration {
                     group,
-                    term,
+                    attribute,
                     value,
                     nested,
                 });
@@ -160,9 +260,11 @@ fn refuse_disagreement(
     declarations.sort_unstable_by(|a, b| {
         #[cfg(test)]
         DECLARATION_COMPARISONS.with(|count| count.set(count.get() + 1));
-        (a.group, a.term, a.value).cmp(&(b.group, b.term, b.value))
+        (a.group, a.attribute)
+            .cmp(&(b.group, b.attribute))
+            .then_with(|| a.value.order(&b.value))
     });
-    for cluster in declarations.chunk_by(|a, b| (a.group, a.term) == (b.group, b.term)) {
+    for cluster in declarations.chunk_by(|a, b| a.cluster() == b.cluster()) {
         let Some(subject) = cluster
             .iter()
             .filter_map(|declaration| declaration.nested)
@@ -171,24 +273,24 @@ fn refuse_disagreement(
         else {
             continue;
         };
-        let mut distinct: Vec<&str> = cluster
+        let mut distinct: Vec<&Declared> = cluster
             .iter()
-            .map(|declaration| declaration.value)
+            .map(|declaration| &declaration.value)
             .collect();
-        distinct.dedup();
+        distinct.dedup_by(|a, b| a.order(b) == Ordering::Equal);
         if distinct.len() > 1 {
-            diags.raise(|| disagreement(COMPARED[cluster[0].term], &distinct, subject));
+            diags.raise(|| disagreement(COMPARED[cluster[0].attribute], &distinct, subject));
         }
     }
 }
 
-/// The refusal of a group whose members declare the `distinct` values (sorted) of `term`, about
-/// the nested boundary port `subject`.
-fn disagreement(term: &str, distinct: &[&str], subject: &str) -> Diagnostic {
+/// The refusal of a group whose members declare the `distinct` values (in order) of `attribute`,
+/// about the nested boundary port `subject`.
+fn disagreement(attribute: &str, distinct: &[&Declared], subject: &str) -> Diagnostic {
     let mut listed: Vec<String> = distinct
         .iter()
         .take(LISTED_VALUES)
-        .map(|value| format!("`{}`", visible(&excerpt(value))))
+        .map(|value| value.quoted())
         .collect();
     if distinct.len() > LISTED_VALUES {
         listed.push(format!("{} more", distinct.len() - LISTED_VALUES));
@@ -196,8 +298,8 @@ fn disagreement(term: &str, distinct: &[&str], subject: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::UnitQuantityMismatch,
         format!(
-            "a nested composite's boundary port declares a {term}, and the connectors it is \
-             connected with declare conflicting {term} values: {}; §7.10 requires connected \
+            "a nested composite's boundary port declares a {attribute}, and the connectors it is \
+             connected with declare conflicting {attribute} values: {}; §7.10 requires connected \
              connectors to agree",
             listed.join(", ")
         ),

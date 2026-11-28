@@ -2,9 +2,10 @@
 //! owner ruling of 2026-11-28).
 //!
 //! `oce-cxf`'s `resolve_nested_boundary_terms.rs` pins the reader's refusals. Here the same rule
-//! is held to what a host sees through `Engine::load_cxf`: the issue's repro is refused, a
-//! nested port's term never moves the content id or a point's unit, and a disagreement no
-//! nested port declares in still reaches the §7.10 gate, which refuses it.
+//! is held to what a host sees through `Engine::load_cxf`: the issue's repro is refused, for a
+//! unit and for a bound; a nested port's term or bound never moves the content id or a point's
+//! unit; and a disagreement no nested port declares in still reaches the §7.10 gate, which
+//! refuses it.
 
 use oce_api::{DiagCode, Engine};
 use serde_json::{Value as Json, json};
@@ -74,13 +75,18 @@ fn document() -> Json {
 }
 
 /// `doc` with `S231:unit` set to `unit` on the node `node`.
-fn with_unit(mut doc: Json, node: &str, unit: &str) -> Json {
+fn with_unit(doc: Json, node: &str, unit: &str) -> Json {
+    with(doc, node, "S231:unit", json!(unit))
+}
+
+/// `doc` with the key `key` set to `value` on the node `node`.
+fn with(mut doc: Json, node: &str, key: &str, value: Json) -> Json {
     doc["@graph"]
         .as_array_mut()
         .expect("@graph")
         .iter_mut()
         .find(|entry| entry["@id"] == node)
-        .unwrap_or_else(|| panic!("no node `{node}`"))["S231:unit"] = json!(unit);
+        .unwrap_or_else(|| panic!("no node `{node}`"))[key] = value;
     doc
 }
 
@@ -177,5 +183,60 @@ fn a_disagreement_no_nested_port_declares_in_is_refused_by_the_unit_gate() {
             DiagCode::UnitQuantityMismatch,
             Some(INNER_OUTPUT.to_owned())
         )]
+    );
+}
+
+#[test]
+fn a_bound_on_the_nested_input_against_another_behind_it_is_refused_at_load() {
+    for (key, code) in [
+        ("S231:min", DiagCode::UnitQuantityMismatch),
+        ("S231:max", DiagCode::UnitQuantityMismatch),
+    ] {
+        let doc = with(document(), NESTED_INPUT, key, json!(0));
+        let doc = with(doc, INNER_INPUT, key, json!(5));
+        assert_eq!(
+            refusal(&doc),
+            [(code, Some(NESTED_INPUT.to_owned()))],
+            "{key}"
+        );
+    }
+    // A bound no connector could carry is refused on the nested port as on any other.
+    for key in ["S231:min", "S231:max", "S231:nominal"] {
+        assert_eq!(
+            refusal(&with(document(), NESTED_OUTPUT, key, json!("notANumber"))),
+            [(DiagCode::GroundingFailed, Some(NESTED_OUTPUT.to_owned()))],
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn a_nested_port_s_bounds_move_no_content_id() {
+    // Nothing is propagated: a bound on a nested port alone, or one that equals its
+    // neighbour's, leaves the model the document has without it. A `nominal` is compared with
+    // nothing.
+    let plain = load(&document());
+    for node in [NESTED_INPUT, NESTED_OUTPUT] {
+        let mut doc = document();
+        for (key, value) in [("S231:min", 0.5), ("S231:max", 9.5), ("S231:nominal", 3.0)] {
+            doc = with(doc, node, key, json!(value));
+        }
+        assert_eq!(
+            load(&doc).content_id().unwrap(),
+            plain.content_id().unwrap(),
+            "{node}"
+        );
+    }
+    let mut leaf = document();
+    for (key, value) in [("S231:min", 0.5), ("S231:max", 9.5), ("S231:nominal", 4.0)] {
+        leaf = with(leaf, INNER_INPUT, key, json!(value));
+    }
+    let mut agreeing = leaf.clone();
+    for (key, value) in [("S231:min", 0.5), ("S231:max", 9.5), ("S231:nominal", 3.0)] {
+        agreeing = with(agreeing, NESTED_INPUT, key, json!(value));
+    }
+    assert_eq!(
+        load(&agreeing).content_id().unwrap(),
+        load(&leaf).content_id().unwrap()
     );
 }

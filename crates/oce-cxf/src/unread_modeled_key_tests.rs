@@ -26,7 +26,7 @@ fn through(key: &str, namespace: &str, local: &str) -> Option<String> {
 }
 
 #[test]
-fn letter_case_is_compared_over_both_simple_mappings_and_never_equal_as_written() {
+fn letter_case_is_compared_over_the_full_lower_and_upper_mappings_and_never_equal_as_written() {
     let differs = |found: &str, name: &str| differs_in_case_only(found.chars(), name);
     for (found, name) in [
         ("Unit", "unit"),
@@ -38,6 +38,10 @@ fn letter_case_is_compared_over_both_simple_mappings_and_never_equal_as_written(
         // A long s upper-cases to `S`, and a Kelvin sign lower-cases to `k`.
         ("ha\u{17F}Unit", "hasUnit"),
         ("containsBloc\u{212A}", "containsBlock"),
+        // The mappings are Unicode's full ones: the ligature `ﬁ` upper-cases to `FI`.
+        ("is\u{FB01}nal", "isFinal"),
+        // A dotless i upper-cases to `I`.
+        ("m\u{131}n", "min"),
     ] {
         assert!(differs(found, name), "{found:?} against {name}");
     }
@@ -52,6 +56,9 @@ fn letter_case_is_compared_over_both_simple_mappings_and_never_equal_as_written(
         ("ünit", "unit"),
         ("hasUnits", "hasUnit"),
         ("minimum", "min"),
+        // No mapping takes a dotted capital I to `i` alone: its lowercase is `i` and a
+        // combining dot.
+        ("un\u{130}t", "unit"),
     ] {
         assert!(!differs(found, name), "{found:?} against {name}");
     }
@@ -102,6 +109,7 @@ fn a_case_near_miss_is_named_by_the_key_a_document_writes_for_it() {
         "s232:unit",
         "ex:Unit",
         "http://example.org#Unit",
+        // Another namespace as written: the whole expansion is judged by `whole_case_near_miss`.
         "http://data.ashrae.org/s231#Unit",
         "https://data.ashrae.org/S231#Unit",
         "Unit",
@@ -159,7 +167,6 @@ fn only_a_modeled_name_under_the_s231_host_may_miss_the_namespace() {
         "ftp://data.ashrae.org/S231#unit",
         "data.ashrae.org/S231#unit",
         "http://data.ashrae.org/S231#description",
-        "http://data.ashrae.org/S231#Unit",
         "http://data.ashrae.org",
         "http://",
         "",
@@ -196,6 +203,7 @@ fn a_modeled_name_in_a_near_miss_of_the_s231_namespace_is_named_with_the_namespa
                 s231_namespace_near_miss(&format!("{written}{name}")),
                 Some(NamespaceMiss {
                     name,
+                    cased: false,
                     written: written.to_owned()
                 }),
                 "{written}{name}"
@@ -206,7 +214,6 @@ fn a_modeled_name_in_a_near_miss_of_the_s231_namespace_is_named_with_the_namespa
         "http://data.ashrae.org/S231#unit",
         "http://data.ashrae.org/S231#description",
         "HTTP://data.ashrae.org/S231#description",
-        "HTTP://data.ashrae.org/S231#Unit",
         "HTTP://data.ashrae.org/S231#units",
         "http://data.ashrae.org/s231#unit",
         "http://data.ashrae.org/S231P#unit",
@@ -273,4 +280,202 @@ fn keys_read_whole_through_a_long_binding_are_held_to_the_expansion_budget() {
     assert_eq!(diags[0].code, DiagCode::ResourceLimitExceeded);
     // 8 MiB of 64 KiB expansions: 127 fit, the 128th does not.
     assert_eq!(checks, 127);
+}
+
+/// The whole-expansion case near miss of `iri`, the same whichever two pieces it is read in.
+fn whole(iri: &str) -> Option<String> {
+    let found = whole_case_near_miss(Iri::whole(iri));
+    for at in (1..iri.len()).filter(|at| iri.is_char_boundary(*at) && !iri[*at..].starts_with("//"))
+    {
+        let (head, tail) = iri.split_at(at);
+        if !is_absolute_iri_head(head) || tail.contains(char::is_whitespace) {
+            continue;
+        }
+        let table: PrefixTable = [("p".to_owned(), head.to_owned())].into_iter().collect();
+        let key = format!("p:{tail}");
+        let Expansion::Expanded(pieces) = expand_token(&key, &table) else {
+            panic!("`{key}` expands");
+        };
+        assert_eq!(whole_case_near_miss(pieces), found, "{iri} split at {at}");
+    }
+    found
+}
+
+/// Whether `head` can be bound by a prefix: a scheme, a `:` and something after it.
+fn is_absolute_iri_head(head: &str) -> bool {
+    head.split_once(':')
+        .is_some_and(|(_, rest)| !rest.is_empty())
+}
+
+#[test]
+fn an_expansion_that_is_a_modeled_key_s_in_another_case_anywhere_is_named_by_that_key() {
+    for (iri, modeled) in [
+        ("http://data.ashrae.org/s231#unit", "S231:unit"),
+        ("http://data.ashrae.org/s231#Unit", "S231:unit"),
+        ("HTTP://DATA.ASHRAE.ORG/s231#MIN", "S231:min"),
+        (
+            "http://data.ashrae.org/s231#ha\u{17F}DisplayUnit",
+            "S231:hasDisplayUnit",
+        ),
+        ("http://qudt.org/schema/QUDT#hasUnit", "qudt:hasUnit"),
+        ("http://qudt.org/Schema/qudt/HASUNIT", "qudt:hasUnit"),
+        // Asked last: a scheme or host in another case alone is refused before, for its
+        // namespace, and is a case variant of the whole expansion all the same.
+        ("HTTP://data.ashrae.org/S231#unit", "S231:unit"),
+    ] {
+        assert_eq!(whole(iri).as_deref(), Some(modeled), "{iri}");
+    }
+    for iri in [
+        "http://data.ashrae.org/s231#units",
+        "http://data.ashrae.org/s231#description",
+        "http://data.ashrae.org/s231",
+        "http://data.ashrae.org/s231#",
+        "http://data.ashrae.org/s231p#unit",
+        "https://data.ashrae.org/s231#unit",
+        "http://data.ashrae.org:80/s231#unit",
+        "http://data.ashrae.org/\u{17F}231#unit",
+        "http://example.org/s231#unit",
+        "http://qudt.org/schema/QUDT#unit",
+        "http://qudt.org/vocab/UNIT#hasUnit",
+        "unit",
+        "",
+    ] {
+        assert_eq!(whole(iri), None, "{iri:?}");
+    }
+    // An expansion longer than the namespace and the longest case variant is not compared.
+    let long = format!("http://data.ashrae.org/s231#{}", "U".repeat(1 << 20));
+    assert_eq!(whole_case_near_miss(Iri::whole(&long)), None);
+}
+
+#[test]
+fn an_expansion_is_read_from_its_end_no_further_than_a_name_reaches() {
+    for (iri, name) in [
+        ("http://example.org#unit", "unit"),
+        ("http://example.org#UNIT", "unit"),
+        ("http://example.org#hasunit", "hasUnit"),
+        ("http://example.org#ha\u{17F}Unit", "hasUnit"),
+        ("http://example.org#is\u{FB01}nal", "isFinal"),
+        ("unit", "unit"),
+    ] {
+        assert!(ends_in_any_case(Iri::whole(iri), name), "{iri}");
+    }
+    for (iri, name) in [
+        ("http://example.org#units", "unit"),
+        ("http://example.org#uni", "unit"),
+        ("nit", "unit"),
+        ("", "unit"),
+    ] {
+        assert!(!ends_in_any_case(Iri::whole(iri), name), "{iri:?}");
+    }
+    assert!(ends_in_cased_has_unit(Iri::whole("q:HasUnit")));
+    assert!(!ends_in_cased_has_unit(Iri::whole("q:hasUnit")));
+    assert!(!ends_in_cased_has_unit(Iri::whole("q:hasUnits")));
+}
+
+#[test]
+fn a_name_with_no_prefix_is_a_modeled_name_in_any_case_and_nothing_else_is() {
+    for (key, name) in [
+        ("unit", "unit"),
+        ("Unit", "unit"),
+        ("UNIT", "unit"),
+        ("hasunit", "hasUnit"),
+        ("HasDisplayUnit", "hasDisplayUnit"),
+        ("MIN", "min"),
+        ("ha\u{17F}Unit", "hasUnit"),
+    ] {
+        assert_eq!(bare_modeled_name(key), Some(name), "{key}");
+    }
+    let long = "U".repeat(1 << 20);
+    for key in [
+        "units",
+        "uni",
+        "",
+        "un it",
+        "S231:unit",
+        "ex:unit",
+        ":unit",
+        "unit:",
+        &long,
+    ] {
+        assert_eq!(bare_modeled_name(key), None, "{key:?}");
+    }
+}
+
+#[test]
+fn an_unbound_prefix_in_another_case_is_named_with_the_key_it_misses() {
+    for (key, modeled) in [
+        ("s231:unit", "S231:unit"),
+        ("s231:UNIT", "S231:unit"),
+        ("\u{17F}231:unit", "S231:unit"),
+        ("QUDT:hasUnit", "qudt:hasUnit"),
+        ("Qudt:HasUnit", "qudt:hasUnit"),
+        ("qudt:HASUNIT", "qudt:hasUnit"),
+    ] {
+        assert_eq!(unbound_prefix_case(key).as_deref(), Some(modeled), "{key}");
+    }
+    for key in [
+        "S231:unit",
+        "S231:Unit",
+        "qudt:hasUnit",
+        "s231:units",
+        "QUDT:unit",
+        "s232:unit",
+        "unit",
+        "",
+    ] {
+        assert_eq!(unbound_prefix_case(key), None, "{key:?}");
+    }
+}
+
+#[test]
+fn has_unit_in_another_case_in_a_near_miss_of_a_schema_namespace_names_the_namespace_written() {
+    for (written, local) in [
+        ("https://qudt.org/schema/qudt#", "HasUnit"),
+        ("HTTP://qudt.org/schema/qudt/", "hasunit"),
+        ("http://QUDT.org/schema/qudt#", "HASUNIT"),
+        ("http://qudt.org/schema/qudt", "HasUnit"),
+    ] {
+        assert_eq!(
+            cased_has_unit_near_schema(&format!("{written}{local}")).as_deref(),
+            Some(written),
+            "{written}{local}"
+        );
+    }
+    for iri in [
+        "https://qudt.org/schema/qudt#hasUnit",
+        "https://qudt.org/schema/qudt#HasUnits",
+        "https://qudt.org/vocab/unit#HasUnit",
+        "http://example.org/schema/qudt#HasUnit",
+    ] {
+        assert_eq!(cased_has_unit_near_schema(iri), None, "{iri}");
+    }
+}
+
+#[test]
+fn a_name_in_another_case_in_a_near_miss_of_the_s231_namespace_is_marked_as_cased() {
+    assert_eq!(
+        s231_namespace_near_miss("HTTP://data.ashrae.org/S231#Unit"),
+        Some(NamespaceMiss {
+            name: "unit",
+            cased: true,
+            written: "HTTP://data.ashrae.org/S231#".to_owned()
+        })
+    );
+    let long = format!("HTTP://data.ashrae.org/S231#{}", "U".repeat(1 << 20));
+    assert_eq!(s231_namespace_near_miss(&long), None);
+}
+
+#[test]
+fn keys_that_are_no_case_variant_cost_no_join_and_no_near_miss_check() {
+    // The whole-expansion comparison reads a key in place. Twenty thousand keys through a
+    // binding of 64 KiB whose path is the S231 one in another case are 1.3 GB if joined: none is,
+    // so the 8 MiB budget is never charged and no near-miss check is made.
+    const KEYS: usize = 20_000;
+    let binding = format!("http://data.ashrae.org/s231#{}", "p".repeat(64 * 1024));
+    let context = format!("{{ \"a\": \"{binding}\" }}");
+    let keys = one_node(&context, (0..KEYS).map(|i| format!("a:k{i:05}")));
+    assert_eq!(checks_to_expand(&keys), (0, true));
+    // Bare keys that are no modeled name cost none either.
+    let bare = one_node("{}", (0..KEYS).map(|i| format!("k{i:05}unit")));
+    assert_eq!(checks_to_expand(&bare), (0, true));
 }

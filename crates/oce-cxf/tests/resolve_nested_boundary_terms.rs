@@ -15,6 +15,7 @@
 //!
 //! Nothing is propagated from a nested port: a document that loads is the model it was without
 //! the port's terms. Every refusal is pinned as the complete diagnostic list, stated by hand.
+//! The port's `min`, `max` and `nominal` are pinned in `resolve_nested_boundary_bounds.rs`.
 
 use oce_cxf::{CxfError, ResolveOptions, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
@@ -24,30 +25,30 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 const TERMS: [&str; 3] = ["unit", "quantity", "displayUnit"];
 
 /// The ports of [`base`], by role.
-const ROOT_INPUT: &str = "http://example.org#M.u";
-const ROOT_OUTPUT: &str = "http://example.org#M.y";
-const OUTER_INPUT: &str = "http://example.org#M.outer.u";
-const OUTER_OUTPUT: &str = "http://example.org#M.outer.y";
-const INNER_INPUT: &str = "http://example.org#M.outer.inner.u";
-const INNER_OUTPUT: &str = "http://example.org#M.outer.inner.y";
-const LEAF_INPUT: &str = "http://example.org#M.outer.inner.gain.u";
-const LEAF_OUTPUT: &str = "http://example.org#M.outer.inner.gain.y";
-const POST_INPUT: &str = "http://example.org#M.post.u";
-const SIDE_INPUT: &str = "http://example.org#M.side.u";
+pub(crate) const ROOT_INPUT: &str = "http://example.org#M.u";
+pub(crate) const ROOT_OUTPUT: &str = "http://example.org#M.y";
+pub(crate) const OUTER_INPUT: &str = "http://example.org#M.outer.u";
+pub(crate) const OUTER_OUTPUT: &str = "http://example.org#M.outer.y";
+pub(crate) const INNER_INPUT: &str = "http://example.org#M.outer.inner.u";
+pub(crate) const INNER_OUTPUT: &str = "http://example.org#M.outer.inner.y";
+pub(crate) const LEAF_INPUT: &str = "http://example.org#M.outer.inner.gain.u";
+pub(crate) const LEAF_OUTPUT: &str = "http://example.org#M.outer.inner.gain.y";
+pub(crate) const POST_INPUT: &str = "http://example.org#M.post.u";
+pub(crate) const SIDE_INPUT: &str = "http://example.org#M.side.u";
 
 /// The four boundary ports of the two nested composites: depth one and depth two, input and
 /// output.
-const NESTED: [&str; 4] = [OUTER_INPUT, OUTER_OUTPUT, INNER_INPUT, INNER_OUTPUT];
+pub(crate) const NESTED: [&str; 4] = [OUTER_INPUT, OUTER_OUTPUT, INNER_INPUT, INNER_OUTPUT];
 
-fn id(local: &str) -> String {
+pub(crate) fn id(local: &str) -> String {
     format!("http://example.org#M.{local}")
 }
 
-fn reference(local: &str) -> Json {
+pub(crate) fn reference(local: &str) -> Json {
     json!({ "@id": id(local) })
 }
 
-fn port(local: &str, kind: &str, to: &[&str]) -> Json {
+pub(crate) fn port(local: &str, kind: &str, to: &[&str]) -> Json {
     let mut node = json!({
         "@id": id(local),
         "@type": format!("S231:{kind}"),
@@ -75,7 +76,7 @@ fn gain(local: &str) -> [Json; 2] {
 /// gain; the root input reaches the gain through both nested inputs, and the gain's output
 /// reaches the root output through both nested outputs, a gain `post` and, beside it, a gain
 /// `side`. No node carries a term.
-fn base() -> Json {
+pub(crate) fn base() -> Json {
     let mut graph = vec![
         json!({
             "@id": "http://example.org#M",
@@ -123,7 +124,7 @@ fn base() -> Json {
     })
 }
 
-fn node_mut<'a>(doc: &'a mut Json, node: &str) -> &'a mut Map<String, Json> {
+pub(crate) fn node_mut<'a>(doc: &'a mut Json, node: &str) -> &'a mut Map<String, Json> {
     doc["@graph"]
         .as_array_mut()
         .expect("@graph")
@@ -134,7 +135,7 @@ fn node_mut<'a>(doc: &'a mut Json, node: &str) -> &'a mut Map<String, Json> {
 }
 
 /// `doc` with `S231:<term>` set to `value` on `node`.
-fn with(mut doc: Json, node: &str, term: &str, value: Json) -> Json {
+pub(crate) fn with(mut doc: Json, node: &str, term: &str, value: Json) -> Json {
     node_mut(&mut doc, node).insert(format!("S231:{term}"), value);
     doc
 }
@@ -152,12 +153,12 @@ fn import(doc: &Json) -> Result<String, CxfError> {
 }
 
 /// The complete rendering of the model `doc` loads to.
-fn loaded(doc: &Json) -> String {
+pub(crate) fn loaded(doc: &Json) -> String {
     import(doc).unwrap_or_else(|error| panic!("expected a load: {error:?}"))
 }
 
 /// Every diagnostic of the refusal of `doc`.
-fn refusal(doc: &Json) -> Vec<Diagnostic> {
+pub(crate) fn refusal(doc: &Json) -> Vec<Diagnostic> {
     match import(doc) {
         Err(CxfError::Validation(diags)) => diags,
         other => panic!("expected a refusal, got {other:?}"),
@@ -173,7 +174,7 @@ fn malformed(node: &str, term: &str, found: &str) -> Diagnostic {
 }
 
 /// The agreement refusal about the nested port `node`, whose group declares `values` of `term`.
-fn mismatch(node: &str, term: &str, values: &str) -> Diagnostic {
+pub(crate) fn mismatch(node: &str, term: &str, values: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::UnitQuantityMismatch,
         format!(
@@ -310,7 +311,7 @@ fn a_unit_iri_the_table_does_not_map_is_refused_and_a_mapped_one_is_the_unit_str
 
 /// A root whose one nested composite passes a boundary input of the type `kind` to a block of
 /// the class `class` inside it.
-fn typed(kind: &str, class: &str) -> Json {
+pub(crate) fn typed(kind: &str, class: &str) -> Json {
     json!({
         "@context": { "S231": "http://data.ashrae.org/S231#" },
         "@graph": [
@@ -615,16 +616,6 @@ fn a_port_pruned_by_a_false_guard_is_not_read_and_the_same_port_kept_is() {
             ),
         ]
     );
-}
-
-#[test]
-fn the_bounds_of_a_nested_boundary_port_are_still_not_read() {
-    // Not ruled (issue #651 rules the three terms): a bound no connector could carry loads.
-    let mut doc = base();
-    for key in ["S231:min", "S231:max", "S231:nominal"] {
-        node_mut(&mut doc, INNER_INPUT).insert(key.to_owned(), json!("notANumber"));
-    }
-    assert_eq!(loaded(&doc), loaded(&base()));
 }
 
 #[test]

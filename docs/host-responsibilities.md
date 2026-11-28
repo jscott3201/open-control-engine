@@ -587,27 +587,37 @@ where `quantity`, `unit`, `min` or `max` "are set to a non-default value for bot
 variables, then they must be equal". Two things are now checked on every active boundary port of
 an active nested composite the root reaches, at any depth:
 
-- **Shape.** Its `unit`, `quantity` and `displayUnit` are held to every rule above, with the
-  same codes and messages and the port as subject: the three shapes, the blank and the invisible
-  character rules, the closed unit table for an IRI node, and no term at all on an Integer,
-  Boolean or enumeration port.
+- **Shape.** Its `unit`, `quantity`, `displayUnit`, `min`, `max` and `nominal` are read as a
+  block port's are, with the same codes and messages and the port as subject: the three term
+  shapes, the blank and the invisible character rules, the closed unit table for an IRI node, a
+  bound or a `nominal` that grounds to a number of the port's type, no term and no `nominal` on
+  an Integer port, and no attribute at all on a Boolean or enumeration port.
 - **Agreement.** The connectors one signal passes through are one group: the connected
   component of the document's connections, over every active connector, root boundaries and
-  ports at any depth included. If a nested boundary port declares a `unit` (or a `quantity`)
-  and the members of its group that declare one do not all declare the same text, the document
-  is refused as `unit-quantity-mismatch`, once per group and term, subject the first such nested
-  port in `@graph` order. The message lists at most four of the conflicting values, each in at
-  most 64 bytes with format and control characters escaped. A unit written as a mapped IRI node
-  is compared as the unit string it stands for.
+  ports at any depth included. If a nested boundary port declares a `unit`, a `quantity`, a
+  `min` or a `max` and the members of its group that declare one do not all declare the same,
+  the document is refused as `unit-quantity-mismatch`, once per group and attribute, subject
+  the first such nested port in `@graph` order. A term is compared by its exact text, and a
+  unit written as a mapped IRI node as the unit string it stands for; a bound by its bits, as
+  the §7.10 gate compares it (`0.0` is not `-0.0`), a Real bound only against Real bounds and
+  an Integer one only against Integer ones. The message lists at most four of the conflicting
+  values, each in at most 64 bytes with every character outside printable ASCII escaped: a
+  Kelvin sign is printed `\u{212a}`, never as a second `K`.
+
+`nominal` is held to its shape and compared with nothing: §7.10 does not name it, and the gate
+excludes it from unification. A nested port whose type cannot be derived (it has no `@type`, or
+an `isOfDataType` that names none) has its three terms held to their shape and compared, and its
+bounds are not read; nothing reads a nested port's type, so such a port loads.
 
 **Nothing is propagated from a nested port.** §7.10 goes on that where only one of the two sets
 such an attribute, "then this value is applied to both connector variables". The engine does that between the connectors of the loaded model (below),
-and not from a nested boundary port: such a port's term is compared and then dropped with the
-port, so the units a host reads, the point list and the content id of a document that loads are
-what they were. Applying it would give a unit to 88 block ports, a quantity to 46 and bounds to
-35 in two tracked G36 fixtures and move their content ids; that is recorded on issue #651 for a
-ruling. A nested port's `min`, `max` and `nominal` are not read at all. A group in which no nested
-port declares the term is left to the §7.10 gate, which sees every connector of the model; a root
+and not from a nested boundary port (owner ruling of 2026-11-28): what such a port declares is
+compared and then dropped with the port, so the units and bounds a host reads, the point list and
+the content id of a document that loads are what they were. Applying it would give a unit to 88
+block ports, a quantity to 46 and bounds to 35 in two tracked G36 fixtures and move their content
+ids. Propagation from a nested port is not built; it is deferred to issue #829, which decides it
+together with a root input's (issue #632) in one change that regenerates the goldens. A group in which no nested
+port declares the attribute is left to the §7.10 gate, which sees every connector of the model; a root
 input's own unit still meets the ports it drives only through a nested port's declaration (issue
 #632).
 
@@ -647,7 +657,7 @@ dropped.
 **A key one edit from a modeled property is refused too** (issue #691, owner ruling of
 2026-11-28). Such a key named no modeled property, so it stayed in the pass-through map and the
 document loaded without the unit or the bound it wrote, with no diagnostic and with the content
-id of the document that writes none. Three classes are refused, on every `@graph` node, and
+id of the document that writes none. Four classes are refused, on every `@graph` node, and
 nothing is normalised (one key keeps one spelling):
 
 - **An invisible character.** Any key, in any namespace, a `@`-keyword among them, that carries
@@ -658,32 +668,51 @@ nothing is normalised (one key keeps one spelling):
   an unmodeled key still pass.
 - **Letter case.** A key that is a modeled key once compared without case: the local name in a
   namespace the property is read in (`S231:Unit`, `S231:hasunit`, `qudt:HasUnit` under a bound
-  `qudt`, `http://data.ashrae.org/S231#MIN`), or a compact key under a prefix the `@context`
+  `qudt`, `http://data.ashrae.org/S231#MIN`); a compact key under a prefix the `@context`
   does not bind that is `S231` or `qudt` in another case (`s231:unit`, `QUDT:hasUnit`; RFC 3986
-  §3.1 compares a scheme without case). JSON-LD terms are case-sensitive, so this is engine
-  policy, as the whitespace rule is. `malformed-document`.
+  §3.1 compares a scheme without case); or the whole expansion, wherever the case differs, the
+  namespace's path among it (`http://data.ashrae.org/s231#unit`,
+  `http://qudt.org/schema/QUDT#hasUnit`), written as a full IRI, through a prefix or as a
+  `@context` term. JSON-LD terms are case-sensitive, so this is engine policy, as the
+  whitespace rule is. `malformed-document`. A name's case is compared over Unicode's full
+  lower and upper mappings (a long s for `s`, a Kelvin sign for `k` and the ligature `ﬁ` for
+  `fi` are case differences; `İ` for `i` is not), a namespace's over ASCII letters.
 - **The namespace.** A modeled term, or `hasUnit` or `hasDisplayUnit`, in a spelling of the
   S231 namespace that RFC 3986 reads as the same IRI or that is one character away: the scheme
   or the host in another letter case (§3.1, §3.2.2), a default or empty port (§3.2.3), `https:`
   with any of those, and a missing, repeated or wrong separator
   (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`,
-  `http://data.ashrae.org/S231/min`). `vocabulary-namespace-mismatch`, as the same term in the
-  `https:` spelling already was. The QUDT schema namespace's variants are refused the same way
-  for `hasUnit` (issue #675, above).
+  `http://data.ashrae.org/S231/min`), with the name as written or in another letter case
+  (`HTTP://data.ashrae.org/S231#Unit`: one refusal, which says both).
+  `vocabulary-namespace-mismatch`, as the same term in the `https:` spelling already was. The
+  QUDT schema namespace's variants are refused the same way for `hasUnit` (issue #675, above),
+  in any letter case.
+- **No prefix.** A key with no `:` that is a modeled name in any letter case (`unit`, `Unit`,
+  `MIN`, `hasUnit`) and that nothing reads. The engine reads no `@vocab`, so such a key has no
+  expansion unless the `@context` defines it as a term. A term bound to the modeled property
+  (`"unit": "http://data.ashrae.org/S231#unit"`) is that property and is read as before; a
+  term of a modeled name bound to anything else (`"label"` bound to `rdfs:label`, `unit` bound
+  as the QUDT unit prefix) leaves the key unread, and it is refused. `malformed-document`.
+
+A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
+context is read (`malformed-document`, subject the term), once and whether or not anything is
+written through it: every key, typing token and `@id` read through it would carry the character.
 
 Each message quotes the key and the namespace as written in at most 64 bytes, with format and
 control characters escaped; the node is the subject and is not repeated. A key that is one of
-the last two classes only once its surrounding whitespace is trimmed is one
+the last three classes only once its surrounding whitespace is trimmed is one
 `malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
 for that, only the invisible-character refusal is raised beside it.
 
-What still passes through unread, because RFC 3986 does not read it as the same namespace or
-because it is two edits away: a path in another letter case (`http://data.ashrae.org/s231#unit`;
-a path is case-sensitive), another host (`www.`), a port that is not the scheme's default
+What still passes through unread, because it is another vocabulary's or two edits away in a way
+no rule above reads: another host (`www.`), a port that is not the scheme's default
 (`http:` with `:443`, `https:` with `:80`, `:080`), user information, a percent-encoded octet
 (`uni%74`), a versioned path, a case-different key under a prefix the document binds to another
-namespace, an unmodeled term in a near-miss namespace, a near-miss namespace together with a
-case-different name, and a bare key with no prefix (`unit`). Keys that name no modeled property
+namespace (`ex:Unit`, `http://example.org/S231#Unit`), an unmodeled term in a near-miss
+namespace, `https:` together with a path in another letter case, a path that is S231's only
+under a Unicode case mapping (`…/ſ231#unit`), `hasUnit` in another letter case in the QUDT unit
+vocabulary, and a character that is invisible without being `Cf` or `Cc` (a variation selector,
+a Hangul filler: issue #828). Keys that name no modeled property
 pass through unchanged. A `@type` value or an
 `isOfDataType` reference that names an S231 term only after trimming surrounding whitespace
 (`"S231:ExtensionBlock "`) is refused the same way (issue #587): it would be kept as written and

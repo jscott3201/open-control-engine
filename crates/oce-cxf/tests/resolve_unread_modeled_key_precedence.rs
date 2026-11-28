@@ -23,7 +23,6 @@ fn what_only_resembles_a_modeled_key_stays_a_pass_through_key() {
     context["QUDT"] = json!("http://example.org/q#");
     context["s231"] = json!("http://example.org/s#");
     context["rdfs"] = json!("http://www.w3.org/2000/01/rdf-schema#");
-    context["lower"] = json!("http://data.ashrae.org/s231#");
     for key in [
         // Another vocabulary's property of a modeled name, in any case.
         "ex:unit",
@@ -45,11 +44,13 @@ fn what_only_resembles_a_modeled_key_stays_a_pass_through_key() {
         "qudt:hasUnits",
         "qudt:HasQuantityKind",
         "qudt:unit",
-        // A path in another case is another namespace (RFC 3986 section 6.2.2.1).
-        "http://data.ashrae.org/s231#unit",
-        "lower:unit",
+        // Another path, the retired one and a long s for the `S` among them.
         "http://data.ashrae.org/S231P/unit",
-        "http://qudt.org/schema/QUDT#hasUnit",
+        "http://data.ashrae.org/\u{17F}231#unit",
+        "http://example.org/S231#Unit",
+        "http://example.org/s231#unit",
+        // Two edits the rules do not reach: `https` and a path in another case.
+        "https://data.ashrae.org/s231#unit",
         // Another host, another port, user information, a percent-encoded octet.
         "http://www.data.ashrae.org/S231#unit",
         "http://data.ashrae.org.example.org/S231#unit",
@@ -67,17 +68,14 @@ fn what_only_resembles_a_modeled_key_stays_a_pass_through_key() {
         // An unmodeled term in a near-miss namespace.
         "HTTP://data.ashrae.org/S231#description",
         "http://data.ashrae.org:80/S231#graphics",
-        // Two edits: a near-miss namespace and a name in another case.
-        "HTTP://data.ashrae.org/S231#Unit",
-        "http://data.ashrae.org:80/S231#HASUNIT",
         // A prefix in another case with a name that is no modeled name, and other prefixes.
         "s232:unit",
         "S2310:unit",
         "qudts:hasUnit",
-        // A key with no absolute form.
-        "Unit",
-        "unit",
-        "hasUnit",
+        // A key with no prefix that is no modeled name.
+        "Units",
+        "unit_",
+        "description",
     ] {
         let doc = with(document(context.clone()), PORT, key, json!("K"));
         assert_eq!(rendered(&doc), plain, "{key}");

@@ -55,10 +55,10 @@
 //! - A value that does not fit the modeled field's shape is refused (`malformed-document`), the
 //!   resolver-side twin of the parse error the compact spelling raises.
 //! - **A key one edit from a modeled property is refused** (issue #691,
-//!   [`super::unread_modeled_key`]): any key carrying a Unicode format or control character
-//!   (`malformed-document`), a key that is a modeled key once letter case is ignored
-//!   (`malformed-document`), and a modeled term in a near miss of the S231 namespace
-//!   (`vocabulary-namespace-mismatch`). Each would leave what the document wrote unread.
+//!   [`super::unread_modeled_key`]): any key carrying a Unicode format or control character, a
+//!   key that is a modeled key once letter case is ignored anywhere in its expansion, and a
+//!   modeled name with no prefix that nothing reads (each `malformed-document`), and a modeled
+//!   term in a near miss of the S231 namespace (`vocabulary-namespace-mismatch`).
 //!
 //! Every other key — unmodeled `S231:` terms (the translation-software label among them), other
 //! vocabularies, keys that do not expand — stays in the pass-through map unchanged. The Layer-A
@@ -76,7 +76,9 @@ use serde_json::{Map, Value as Json};
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
 use super::unread_modeled_key::{
-    self, NamespaceMiss, case_near_miss, may_miss_s231_namespace, s231_namespace_near_miss,
+    self, NamespaceMiss, bare_modeled_name, case_near_miss, cased_has_unit_near_schema,
+    ends_in_cased_has_unit, may_miss_s231_namespace, s231_namespace_near_miss, unbound_prefix_case,
+    whole_case_near_miss,
 };
 use super::unread_qudt_has_unit::{UnreadHasUnit, unread_has_unit};
 use super::vocabulary_namespace::{FOREIGN_NAMESPACES, foreign_key};
@@ -352,6 +354,11 @@ enum KeyMeaning {
     Case(String),
     /// A modeled name in a near miss of the S231 namespace.
     Namespace(NamespaceMiss),
+    /// A key whose whole expansion is a modeled key's once letter case is ignored; holds that
+    /// modeled key.
+    Expansion(String),
+    /// A modeled name, in any letter case, with no prefix and no `@context` term of that name.
+    Bare(&'static str),
     /// Anything else.
     Unrelated,
 }
@@ -368,7 +375,26 @@ impl KeyScope<'_> {
     /// is refused there and read as unrelated. A refusal names the node as the rest of this
     /// pass does, by its `@id` as written, where a slot's names it expanded: keys are read
     /// before any `@id` is.
+    ///
+    /// A key with no prefix that is a modeled name in any letter case, and that nothing else
+    /// reads or refuses, is [`KeyMeaning::Bare`]: no `@context` term of that name binds a
+    /// modeled property, and this engine reads no `@vocab`.
     fn meaning(
+        &self,
+        key: &str,
+        budget: &mut ExpansionBudget,
+        diags: &mut DiagnosticList,
+    ) -> KeyMeaning {
+        match self.expanded_meaning(key, budget, diags) {
+            KeyMeaning::Unrelated => {
+                bare_modeled_name(key).map_or(KeyMeaning::Unrelated, KeyMeaning::Bare)
+            }
+            meaning => meaning,
+        }
+    }
+
+    /// [`Self::meaning`] of `key` by its expansion alone.
+    fn expanded_meaning(
         &self,
         key: &str,
         budget: &mut ExpansionBudget,
@@ -383,7 +409,11 @@ impl KeyScope<'_> {
         let (iri, written) = match expand_token(key, self.table) {
             Expansion::Expanded(iri) => (iri, false),
             Expansion::Verbatim => (Iri::whole(key), true),
-            Expansion::Relative => return KeyMeaning::Unrelated,
+            // A key with no expansion is no property. One that is a modeled key under an
+            // unbound prefix that is no scheme (a long s for the `S`) is refused.
+            Expansion::Relative => {
+                return unbound_prefix_case(key).map_or(KeyMeaning::Unrelated, KeyMeaning::Case);
+            }
         };
         if let Some(term) = modeled_term(iri, S231_CONTEXT_IRI).or_else(|| qudt_term(iri)) {
             return KeyMeaning::Own(term);
@@ -401,35 +431,41 @@ impl KeyScope<'_> {
         // host that ends in a modeled name a near miss of that namespace; both are judged on
         // the pieces, which spares every other key the join.
         let has_unit = iri.ends_with(QUDT_HAS_UNIT);
+        let cased_unit = ends_in_cased_has_unit(iri);
         let s231 = may_miss_s231_namespace(iri);
-        if !has_unit && !s231 {
-            return KeyMeaning::Unrelated;
-        }
-        // The checks read the whole expansion, bound IRI included. A key that is the IRI is read
-        // as the document wrote it, once; any other is joined through `budget`, so the keys of a
-        // document cannot have a bound IRI read more than the budget and themselves.
-        let joined;
-        let whole = if written {
-            key
-        } else {
-            let site = Site {
-                slot: "property key",
-                reference: false,
-                node: Some(self.subject),
+        if has_unit || cased_unit || s231 {
+            // The checks read the whole expansion, bound IRI included. A key that is the IRI is
+            // read as the document wrote it, once; any other is joined through `budget`, so the
+            // keys of a document cannot have a bound IRI read more than the budget and
+            // themselves.
+            let joined;
+            let whole = if written {
+                key
+            } else {
+                let site = Site {
+                    slot: "property key",
+                    reference: false,
+                    node: Some(self.subject),
+                };
+                let Some(expansion) = budget.expand(iri, key, site, diags) else {
+                    return KeyMeaning::Unrelated;
+                };
+                joined = expansion;
+                &joined
             };
-            let Some(expansion) = budget.expand(iri, key, site, diags) else {
-                return KeyMeaning::Unrelated;
-            };
-            joined = expansion;
-            &joined
-        };
-        if s231 && let Some(miss) = s231_namespace_near_miss(whole) {
-            return KeyMeaning::Namespace(miss);
+            if s231 && let Some(miss) = s231_namespace_near_miss(whole) {
+                return KeyMeaning::Namespace(miss);
+            }
+            if has_unit && let Some(unread) = unread_has_unit(whole) {
+                return KeyMeaning::Unread(unread);
+            }
+            if cased_unit && let Some(written) = cased_has_unit_near_schema(whole) {
+                return KeyMeaning::Unread(UnreadHasUnit::Namespace(written));
+            }
         }
-        if !has_unit {
-            return KeyMeaning::Unrelated;
-        }
-        unread_has_unit(whole).map_or(KeyMeaning::Unrelated, KeyMeaning::Unread)
+        // What no namespace rule refused may still be a modeled key in another letter case
+        // anywhere in its expansion: the namespace's path among them.
+        whole_case_near_miss(iri).map_or(KeyMeaning::Unrelated, KeyMeaning::Expansion)
     }
 
     /// Collect the pass-through keys of `node` that name a modeled property, in the S231
@@ -493,17 +529,35 @@ impl KeyScope<'_> {
                         true
                     }
                     KeyMeaning::Namespace(miss) if !scoped => {
+                        let without = format!("it {}", miss.described());
+                        diags.raise(|| {
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    KeyMeaning::Expansion(modeled) if !scoped => {
                         let without = format!(
-                            "it names the modeled term `{}` in `{}`",
-                            miss.name, miss.written
+                            "its expansion differs only in letter case from that of `{modeled}`"
                         );
                         diags.raise(|| {
                             unread_modeled_key::whitespace_refusal(key, &without, subject)
                         });
                         true
                     }
+                    KeyMeaning::Bare(name) if !scoped => {
+                        let without =
+                            format!("it is the modeled term `{name}` without its namespace");
+                        diags.raise(|| {
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
                     // Not judged on a node with a `@context` of its own, which is refused.
-                    KeyMeaning::Unread(_) | KeyMeaning::Case(_) | KeyMeaning::Namespace(_) => true,
+                    KeyMeaning::Unread(_)
+                    | KeyMeaning::Case(_)
+                    | KeyMeaning::Namespace(_)
+                    | KeyMeaning::Expansion(_)
+                    | KeyMeaning::Bare(_) => true,
                     KeyMeaning::Unrelated => false,
                 };
                 // What is left is whitespace around a key no rule reads; where it is a control
@@ -530,9 +584,19 @@ impl KeyScope<'_> {
                 KeyMeaning::Namespace(miss) if !scoped => {
                     diags.raise(|| miss.refusal(key, subject));
                 }
+                KeyMeaning::Expansion(modeled) if !scoped => {
+                    diags.raise(|| {
+                        unread_modeled_key::expansion_case_refusal(key, &modeled, subject)
+                    });
+                }
+                KeyMeaning::Bare(name) if !scoped => {
+                    diags.raise(|| unread_modeled_key::bare_refusal(key, name, subject));
+                }
                 KeyMeaning::Unread(_)
                 | KeyMeaning::Case(_)
                 | KeyMeaning::Namespace(_)
+                | KeyMeaning::Expansion(_)
+                | KeyMeaning::Bare(_)
                 | KeyMeaning::Unrelated => {}
             }
         }

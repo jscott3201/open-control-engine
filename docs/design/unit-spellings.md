@@ -439,6 +439,9 @@ rejected is under [Rulings](#rulings).
      (`QUDT:hasUnit` unbound, `qudt:HasUnit`) was the general near-miss question of issue #691
      and is refused since its ruling of 2026-11-28, with every modeled key in another case
      ([host responsibilities](../host-responsibilities.md#cxf-point-identities-are-the-authored-ids)).
+     That ruling reads letter case anywhere in the expansion, so the path in another letter case
+     above (`http://qudt.org/schema/QUDT#hasUnit`) is refused since then too, and so is the
+     bare `hasUnit`.
    - **A node with a `@context` of its own** is refused for that scoped context alone
      (`non-subset-construct`): what its keys would mean under it is not judged.
    - **One recogniser.** Which spellings of a namespace are that near is decided once, by

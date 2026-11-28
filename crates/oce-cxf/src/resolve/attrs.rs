@@ -123,63 +123,28 @@ fn attribute_on_typeless(other: ValueType, subject: &str) -> Diagnostic {
     .with_subject(subject.to_owned())
 }
 
-/// Hold the §7.4.1 terms of a nested composite's own boundary port to what every other role's
-/// are held to (issue #651; owner ruling of 2026-11-28), and return its `unit` and `quantity` as
-/// the §7.10 comparison reads them: the lexical term, or `None` where the term is absent or
-/// refused.
+/// Hold the §7.4.1 terms of a connector whose type cannot be derived to their shape (issue
+/// #651; owner ruling of 2026-11-28), and return its `(unit, quantity)` as the §7.10 comparison
+/// reads them: `None` where the term is absent or refused.
 ///
-/// Lowering erases such a port, so nothing else reads its node. Only the three terms are read
-/// here: on a Real port each is held to its shape ([`super::term_shape`]) and a `unit` or
-/// `displayUnit` IRI node the closed unit table does not map is refused, exactly as
-/// [`connector_attrs`] refuses them; on an Integer port, or one of a type that permits no
-/// attribute, a declared term is refused for being there, once. `value_type` is `None` when the
-/// port's type cannot be derived, which is not this rule's to report: the terms are then held to
-/// their shape alone. The port's `min`, `max` and `nominal` are not read.
+/// A nested composite's boundary port of a derivable type is read by [`connector_attrs`], as
+/// every other role is. Lowering erases such a port, so nothing else reads its node, and
+/// without a type there is no saying which attributes it permits: each of `quantity`, `unit` and
+/// `displayUnit` is held to its shape ([`super::term_shape`]), and a `unit` or `displayUnit` IRI
+/// node the closed unit table does not map is refused, exactly as on a Real connector. Its
+/// `min`, `max` and `nominal` are not read: a bound grounds to a number of the port's type, and
+/// it has none.
 ///
 /// Work is a fixed number of comparisons a term; a refusal quotes at most an excerpt of it.
-pub(super) fn nested_boundary_terms<'n>(
-    node: &'n Node,
-    value_type: Option<ValueType>,
+pub(super) fn untyped_terms(
+    node: &Node,
     diags: &mut impl Findings,
-) -> (Option<&'n str>, Option<&'n str>) {
+) -> (Option<Arc<str>>, Option<Arc<str>>) {
     let subject = node.id.as_str();
-    match value_type {
-        Some(ValueType::Real) | None => {
-            let mut read = |term: Option<&'n crate::dto::TermAttr>, which: &str, unit: bool| {
-                let term = term?;
-                if refuse_term(term, which, subject, diags) {
-                    return None;
-                }
-                if unit && let Some(found) = super::term_shape::unmapped_unit(term) {
-                    diags.raise(|| {
-                        Diagnostic::error(
-                            DiagCode::NonSubsetConstruct,
-                            format!("S231:{which} is {found}"),
-                        )
-                        .with_subject(subject.to_owned())
-                    });
-                    return None;
-                }
-                term.as_term()
-            };
-            let quantity = read(node.quantity.as_ref(), "quantity", false);
-            let unit = read(node.unit.as_ref(), "unit", true);
-            read(node.display_unit.as_ref(), "displayUnit", true);
-            (unit, quantity)
-        }
-        Some(ValueType::Integer) => {
-            if declares_term(node) {
-                diags.raise(|| term_on_integer(subject));
-            }
-            (None, None)
-        }
-        Some(other) => {
-            if declares_term(node) {
-                diags.raise(|| attribute_on_typeless(other, subject));
-            }
-            (None, None)
-        }
-    }
+    let quantity = term_attr(node.quantity.as_ref(), "quantity", subject, diags);
+    let unit = unit_attr(node.unit.as_ref(), "unit", subject, diags);
+    unit_attr(node.display_unit.as_ref(), "displayUnit", subject, diags);
+    (unit, quantity)
 }
 
 /// Refuse a declared `S231:nominal` on a non-Real connector: CDL gives only Real a nominal
