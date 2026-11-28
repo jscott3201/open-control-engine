@@ -446,6 +446,14 @@ fn engine_columns(table: &str) -> BTreeMap<&str, Vec<f64>> {
     out
 }
 
+/// A kept pre-change engine table: its pilot's stem, its text, and each column that moved with
+/// the frames where the kept column parts from OpenModelica.
+type KeptTable = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static [usize])],
+);
+
 /// `DVG-000008` (a negated sample in `clr`), resolved by issue #810: the register keeps the
 /// tables of the engine that did not store `clr`'s previous value, and they differ from this
 /// engine's in exactly the `Latch` and `Toggle` columns whose `clr` is true between instants.
@@ -461,7 +469,7 @@ fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_c
         entry.contains(r#""state": "resolved""#),
         "DVG-000008 is resolved"
     );
-    let kept: [(&str, &str, &[(&str, &[usize])]); 3] = [
+    let kept: [KeptTable; 3] = [
         (
             "latch_clear",
             fixture!("latch_clear", ".unstored_clear.engine.csv"),
