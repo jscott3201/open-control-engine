@@ -214,6 +214,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 
 - [Compiled-schedule blob (OCEB)](docs/design/compiled-schedule-blob.md)
 - [Authoring layer (M2)](docs/design/authoring-layer.md)
+- [The `oce check` load report](docs/design/check.md)
 - [Historical replay API](docs/design/replay.md)
 - [Commissioning verifier (OBC §12)](docs/design/commissioning.md)
 - [The funnel on window-relative time](docs/design/funnel-window-time.md)
