@@ -361,7 +361,7 @@ fn every_name_wiring_class_and_boundary_change_moves_the_id() {
             .topology()
             .blocks
             .iter()
-            .map(|block| block.instance_path.clone())
+            .map(|block| block.instance_path.to_string())
             .collect();
         let leaves: Vec<(String, Vec<String>)> = document["@graph"]
             .as_array()

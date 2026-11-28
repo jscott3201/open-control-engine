@@ -1,6 +1,7 @@
 //! Owned topology snapshot contracts.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use oce_api::{Engine, Value};
 
@@ -183,34 +184,34 @@ fn topology_matches_checked_in_resolver_golden() {
     assert_eq!(topology.blocks.len(), authored.len());
     for (actual, expected) in topology.blocks.iter().zip(authored) {
         assert_eq!(
-            actual.instance_path,
+            &*actual.instance_path,
             expected.instance_path.as_deref().unwrap_or_else(|| panic!(
                 "authored golden block B{} must have an instance IRI",
                 expected.id
             ))
         );
-        assert_eq!(actual.class_iri, expected.class_iri);
+        assert_eq!(*actual.class_iri, *expected.class_iri);
         assert_eq!(
             actual.inputs,
             expected
                 .inputs
                 .iter()
-                .map(|id| golden.connector_paths[id].clone())
-                .collect::<Vec<_>>()
+                .map(|id| Arc::from(golden.connector_paths[id].as_str()))
+                .collect::<Vec<Arc<str>>>()
         );
         assert_eq!(
             actual.outputs,
             expected
                 .outputs
                 .iter()
-                .map(|id| golden.connector_paths[id].clone())
-                .collect::<Vec<_>>()
+                .map(|id| Arc::from(golden.connector_paths[id].as_str()))
+                .collect::<Vec<Arc<str>>>()
         );
         assert_eq!(actual.params.len(), expected.params.len());
         for ((actual_name, actual_value), (expected_name, expected_value)) in
             actual.params.iter().zip(&expected.params)
         {
-            assert_eq!(actual_name, expected_name);
+            assert_eq!(**actual_name, **expected_name);
             assert_param_matches(actual_value, expected_value);
         }
     }
@@ -228,28 +229,28 @@ fn topology_matches_checked_in_resolver_golden() {
     let actual_connections: Vec<_> = topology
         .connections
         .iter()
-        .map(|edge| (edge.from.clone(), edge.to.clone()))
+        .map(|edge| (edge.from.to_string(), edge.to.to_string()))
         .collect();
     assert_eq!(actual_connections, expected_connections);
 
     let expected_external: Vec<_> = golden
         .external_inputs
         .iter()
-        .map(|id| golden.connector_paths[id].clone())
+        .map(|id| Arc::from(golden.connector_paths[id].as_str()))
         .collect();
     assert_eq!(topology.external_inputs, expected_external);
     assert_eq!(
         topology
             .external_inputs
             .iter()
-            .filter(|path| path.as_str() == SUPPLY_FAN_STATUS)
+            .filter(|path| &***path == SUPPLY_FAN_STATUS)
             .count(),
         2,
         "a shared boundary IRI keeps one entry per consuming internal connector"
     );
     assert_eq!(topology.pass_through.len(), 1);
-    assert_eq!(topology.pass_through[0].input, SUPPLY_FAN_STATUS);
-    assert_eq!(topology.pass_through[0].output, RETURN_FAN_COMMAND);
+    assert_eq!(&*topology.pass_through[0].input, SUPPLY_FAN_STATUS);
+    assert_eq!(&*topology.pass_through[0].output, RETURN_FAN_COMMAND);
     assert!(
         topology
             .blocks
@@ -280,13 +281,13 @@ fn independent_loads_produce_equal_reconstructable_topologies() {
     assert!(
         left.pass_through
             .iter()
-            .any(|pair| pair.input == SUPPLY_FAN_STATUS && pair.output == RETURN_FAN_COMMAND)
+            .any(|pair| &*pair.input == SUPPLY_FAN_STATUS && &*pair.output == RETURN_FAN_COMMAND)
     );
-    assert!(left.external_inputs.contains(&SUPPLY_FAN_STATUS.to_owned()));
+    assert!(left.external_inputs.contains(&Arc::from(SUPPLY_FAN_STATUS)));
     assert!(
         left.blocks
             .iter()
-            .any(|block| block.inputs.contains(&SUPPLY_FAN_STATUS.to_owned()))
+            .any(|block| block.inputs.contains(&Arc::from(SUPPLY_FAN_STATUS)))
     );
     for edge in &left.connections {
         assert!(

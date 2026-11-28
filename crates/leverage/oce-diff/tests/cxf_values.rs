@@ -408,7 +408,7 @@ fn a_boundary_type_and_a_ground_value_are_spelled_as_the_authoring_form_spells_t
     let at = pid
         .blocks
         .iter()
-        .position(|block| block.class_iri == "CDL.Reals.PID")
+        .position(|block| &*block.class_iri == "CDL.Reals.PID")
         .expect("the controller");
     for (ordinal, member) in [(1, "P"), (2, "PI"), (3, "PD"), (4, "PID")] {
         let mut head = pid.clone();

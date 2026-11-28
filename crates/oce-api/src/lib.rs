@@ -41,6 +41,11 @@
 //! semantic-template loader. Only `point_list(None)` is supported: device filtering is outside the
 //! supported profile and is refused directly with [`OcError::Load`].
 
+// The in-crate tests read integration-test support files in place, which name this crate
+// `oce_api`.
+#[cfg(test)]
+extern crate self as oce_api;
+
 mod admission;
 mod blob;
 mod blob_summary;

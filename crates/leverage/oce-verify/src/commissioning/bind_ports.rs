@@ -57,7 +57,7 @@ impl<'t> PortLabels<'t> {
                         unit: input.unit.as_deref(),
                         quantity: input.quantity.as_deref(),
                     };
-                    (input.path.as_str(), labels)
+                    (&*input.path, labels)
                 })
                 .collect(),
             outputs: topology
@@ -68,7 +68,7 @@ impl<'t> PortLabels<'t> {
                         unit: output.unit.as_deref(),
                         quantity: output.quantity.as_deref(),
                     };
-                    (output.path.as_str(), labels)
+                    (&*output.path, labels)
                 })
                 .collect(),
         }

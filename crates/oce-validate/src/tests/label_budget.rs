@@ -1,9 +1,11 @@
-//! The label budget unification checks (issue #815): what counts, that a propagated label counts
-//! as the same label written on each connector, that order does not matter, and that a refusal
-//! rolls the propagation back.
+//! The label budget (issue #815), a pass of its own after the validator's rules (issue #817): what
+//! counts, that a propagated label counts as the same label written on each connector, that order
+//! does not matter, that a refusal through `unify_and_validate` rolls the propagation back, and
+//! that unification and the validator's rules are reported before it.
 
 use super::common::*;
 
+use crate::check_label_budget;
 use crate::rules::{MAX_DOCUMENT_LABEL_BYTES, document_label_bytes};
 
 /// One `Constant` output (connector 0) driving `targets` `Abs` inputs (connectors 1, 3, 5, …,
@@ -96,6 +98,8 @@ fn declared_outputs_count_and_attribute_sets_without_text_do_not() {
 
 #[test]
 fn labels_past_the_budget_are_refused_whatever_their_spelling_or_order_and_roll_back() {
+    // Unification alone no longer counts them: it propagates, and the budget, run after the
+    // validator's rules, refuses. `unify_and_validate` runs all three and rolls back.
     // 8 inputs reached by a unit and a quantity of `half` bytes each: 9 connectors carrying
     // `2 × half` bytes, plus the 1-byte display unit. At `half` = (budget − 1) / 18 rounded
     // down the total fits; one byte longer it does not.
@@ -109,14 +113,23 @@ fn labels_past_the_budget_are_refused_whatever_their_spelling_or_order_and_roll_
             let unit = "u".repeat(half);
             let quantity = "q".repeat(half);
             let mut model = star(&unit, &quantity, "d", 8, literal, reversed);
-            unify_attributes(&mut model).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            unify_and_validate(&mut model).unwrap_or_else(|e| panic!("{what}: {e:?}"));
             assert_eq!(document_label_bytes(&model), fits, "{what}");
+            check_label_budget(&model).unwrap_or_else(|e| panic!("{what}: {e:?}"));
 
             let unit = "u".repeat(half + 1);
             let quantity = "q".repeat(half + 1);
             let mut model = star(&unit, &quantity, "d", 8, literal, reversed);
             let before = document_label_bytes(&model);
-            let error = unify_attributes(&mut model).expect_err("past the budget");
+            let mut unified = model.clone();
+            unify_attributes(&mut unified).expect("unification itself does not count labels");
+            let alone = check_label_budget(&unified).expect_err("past the budget");
+            let error = unify_and_validate(&mut model).expect_err("past the budget");
+            assert_eq!(
+                format!("{:?}", alone.diagnostics),
+                format!("{:?}", error.diagnostics),
+                "{what}: one refusal whichever entry point"
+            );
             assert_eq!(
                 codes(&error.diagnostics),
                 [DiagCode::ResourceLimitExceeded],
@@ -154,6 +167,46 @@ fn a_bound_conflict_is_reported_alone_and_the_budget_is_not_counted() {
         min: Some(0.0),
         ..RealAttrs::default()
     });
-    let error = unify_attributes(&mut model).expect_err("a conflict");
+    let error = unify_and_validate(&mut model).expect_err("a conflict");
     assert_eq!(codes(&error.diagnostics), [DiagCode::BoundMismatch]);
+}
+
+#[test]
+fn a_validator_refusal_is_reported_before_the_label_budget() {
+    // Labels past the budget once propagated, and an unknown parameter on a block: the
+    // validator's refusal is the one reported, and the labels are not counted beside it.
+    let half = MAX_DOCUMENT_LABEL_BYTES / 18 + 1;
+    let unit = "u".repeat(half);
+    let quantity = "q".repeat(half);
+    let mut model = star(&unit, &quantity, "d", 8, 0, false);
+    model.blocks[1]
+        .params
+        .values
+        .push((Arc::from("noSuchParameter"), Value::Real(1.0)));
+    let error = unify_and_validate(&mut model).expect_err("an unknown parameter");
+    assert!(
+        !codes(&error.diagnostics).contains(&DiagCode::ResourceLimitExceeded),
+        "{:?}",
+        error.diagnostics
+    );
+    assert!(
+        codes(&error.diagnostics).contains(&DiagCode::UnknownParameter),
+        "{:?}",
+        error.diagnostics
+    );
+    // Without the defect, the same labels are refused for their size.
+    model.blocks[1].params.values.pop();
+    let error = unify_and_validate(&mut model).expect_err("past the budget");
+    assert_eq!(codes(&error.diagnostics), [DiagCode::ResourceLimitExceeded]);
+}
+
+#[test]
+fn a_model_within_the_budget_passes_the_check_and_it_never_mutates() {
+    let mut model = star("K", "T", "C", 3, 1, false);
+    unify_attributes(&mut model).expect("unifies");
+    let before = format!("{model:?}");
+    check_label_budget(&model).expect("within the budget");
+    assert_eq!(format!("{model:?}"), before);
+    // An empty model carries no labels.
+    check_label_budget(&ModelGraph::new()).expect("nothing to count");
 }

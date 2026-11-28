@@ -90,11 +90,11 @@ fn binding(engine: &oce_api::Engine) -> (Binding, BTreeSet<(String, String)>) {
                 .collect();
             params.sort();
             (
-                block.instance_path.clone(),
+                block.instance_path.to_string(),
                 (
-                    block.class_iri.clone(),
-                    block.inputs.clone(),
-                    block.outputs.clone(),
+                    block.class_iri.to_string(),
+                    block.inputs.iter().map(ToString::to_string).collect(),
+                    block.outputs.iter().map(ToString::to_string).collect(),
                     params,
                 ),
             )
@@ -103,7 +103,7 @@ fn binding(engine: &oce_api::Engine) -> (Binding, BTreeSet<(String, String)>) {
     let edges = topology
         .connections
         .iter()
-        .map(|edge| (edge.from.clone(), edge.to.clone()))
+        .map(|edge| (edge.from.to_string(), edge.to.to_string()))
         .collect();
     (blocks, edges)
 }

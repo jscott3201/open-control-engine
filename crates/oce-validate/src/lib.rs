@@ -76,9 +76,12 @@
 //! - [`unify_attributes`] — runs §7.10 unification, which **mutates** the graph (R13.2 propagates
 //!   one-sided unified attributes to unset connector and boundary-alias peers). Returns warnings /
 //!   [`ValidationError`] likewise. A failing call leaves all attributes unchanged.
-//! - [`unify_and_validate`] — the `oce-api` entry point: unify (so propagation lands before the
-//!   structural checks read the graph), then validate, concatenating the warning streams. Any
-//!   failure leaves all attributes unchanged.
+//! - [`check_label_budget`] — the budget on the labels connectors carry after unification
+//!   (issue #815), its own pass after [`validate`] so a document's own defects are reported first
+//!   (issue #817). Never mutates.
+//! - [`unify_and_validate`] — unify (so propagation lands before the structural checks read the
+//!   graph), validate, then the label budget, concatenating the warning streams. Any failure
+//!   leaves all attributes unchanged. `oce-api` runs the same three passes one at a time.
 //!
 //! The deep gate is implemented against hand-built and CXF-resolved graphs. Attribute extraction
 //! from CXF feeds this gate, and hand-built tests exercise the unification rules directly.
@@ -180,6 +183,10 @@ pub fn validate_block_parameters(
 /// gather-then-decide cluster algorithm) and panic-free on any graph. Failure is transactional: no
 /// connector or boundary-output attribute propagation remains applied.
 ///
+/// The labels propagation gives each connector are not counted here: [`check_label_budget`] is
+/// its own pass, run after [`validate`] (issue #817). Propagation shares one allocation of each
+/// label, so a document past that budget costs nothing for each connector until it is counted.
+///
 /// # Errors
 /// Returns [`ValidationError`] if any Real attribute is non-finite, if any bound pair is crossed,
 /// or if any cluster declares
@@ -196,10 +203,32 @@ pub fn unify_attributes(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Valid
     finish(model, diags)
 }
 
-/// The `oce-api` load entry point: [`unify_attributes`] (propagation lands first), then
-/// [`validate`], concatenating the warning streams (unification warnings first, then structural).
-/// Short-circuits to the first failing stage's [`ValidationError`]. Failure is transactional: no
-/// connector or boundary-output attribute propagation remains applied.
+/// Refuse a model whose connectors and declared boundary outputs carry more than 8 MiB of
+/// `unit`, `quantity` and `displayUnit` labels, as one
+/// [`oce_diag::DiagCode::ResourceLimitExceeded`] error naming the total and no subject
+/// (issue #815).
+///
+/// Meant to run after [`unify_attributes`] and [`validate`] (issue #817, owner ruling of
+/// 2026-11-28): a label one output spells and unification gives to `n` inputs counts `n + 1`
+/// times, and a document's own defects, which [`validate`] reports, win over the size of its
+/// labels. The count reads each label's length, never its text, and allocates nothing on
+/// success. The total does not depend on order. Never mutates; panic-free on any graph.
+///
+/// # Errors
+/// Returns [`ValidationError`] carrying the one `resource-limit-exceeded` error past the budget.
+pub fn check_label_budget(model: &ModelGraph) -> Result<(), ValidationError> {
+    let mut diags = DiagnosticList::new();
+    rules::check_label_budget(model, &mut diags);
+    if diags.is_empty() {
+        return Ok(());
+    }
+    finish(model, diags).map(drop)
+}
+
+/// [`unify_attributes`] (propagation lands first), then [`validate`], then
+/// [`check_label_budget`], concatenating the warning streams (unification warnings first, then
+/// structural). Short-circuits to the first failing stage's [`ValidationError`]. Failure is
+/// transactional: no connector or boundary-output attribute propagation remains applied.
 ///
 /// # Errors
 /// Returns [`ValidationError`] from whichever stage first finds a `shall`-level violation.
@@ -217,6 +246,7 @@ pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Val
     let result = (|| {
         let mut warnings = unify_attributes(model)?;
         let validate_warnings = validate(model)?;
+        check_label_budget(model)?;
         warnings.extend(validate_warnings);
         Ok(warnings)
     })();

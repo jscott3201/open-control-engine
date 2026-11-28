@@ -8,7 +8,7 @@
 //! whose counters are local to the measuring thread.
 
 use allocation_counter::measure;
-use oce_api::{Engine, OcError};
+use oce_api::{DiagnosticStage, Engine, OcError};
 use oce_diag::DiagCode;
 
 const T: &str = "http://example.org#Buildings.Controls.OBC.CDL.";
@@ -279,6 +279,104 @@ fn labels_at_the_budget_load_and_one_byte_more_is_refused() {
 }
 
 #[test]
+fn a_label_refusal_copies_no_label_for_each_connector_that_carries_it() {
+    // Past the budget at 32 and then 64 targets, under a 256 KiB and a 512 KiB unit: each further
+    // target adds the unit to the total the budget counts, and nothing to the refusal, which now
+    // runs after the validator's rules (issue #817): unification shares the output's allocation
+    // and the validator copies no label. [measured: 0.00 copies of the unit per further target,
+    // at the peak and for every byte requested; the same before the move, with the check inside
+    // unification]
+    let cost = |unit_bytes: usize, targets: usize| {
+        let document = labelled(unit_bytes, targets, 0, false, false);
+        let mut outcome = None;
+        let info = measure(|| outcome = Some(Engine::new().load_cxf(&document)));
+        let error = outcome
+            .expect("ran")
+            .map(drop)
+            .expect_err("past the budget");
+        let message = budget_refusal(&error);
+        assert!(message.contains("unification"), "{message}");
+        (info.bytes_max as f64, info.bytes_total as f64)
+    };
+    let (short, long, n) = (262_144, 524_288, 32);
+    let points = [
+        cost(short, n),
+        cost(short, 2 * n),
+        cost(long, n),
+        cost(long, 2 * n),
+    ];
+    let copies = |stage: fn(&(f64, f64)) -> f64| {
+        let [s1, s2, l1, l2] = points.map(|point| stage(&point));
+        ((l2 - s2) - (l1 - s1)) / (n as f64 * (long - short) as f64)
+    };
+    for (stage, copies) in [("peak", copies(|c| c.0)), ("requested", copies(|c| c.1))] {
+        assert!(
+            copies <= 0.05,
+            "{stage}: {copies} copies of the unit per further target"
+        );
+    }
+}
+
+#[test]
+fn a_validator_refusal_is_reported_before_the_label_budget() {
+    // Labels past the budget once propagated, and a `Limiter` among the blocks they reach whose
+    // `uMax` is below its `uMin`, which the validator's parameter rules refuse: the document's own
+    // defect is reported, not the size of its labels (issue #817, owner ruling of 2026-11-28).
+    // Without the defect the labels are what refuse.
+    let past = labelled(65_536, 127, 0, true, false);
+    let budget = budget_refusal(
+        &Engine::new()
+            .load_cxf(&past)
+            .map(drop)
+            .expect_err("past the budget"),
+    );
+    assert!(budget.contains("unification"), "{budget}");
+    let text = String::from_utf8(past).expect("UTF-8");
+    let abs = format!("\"@id\": \"urn:a0\", \"@type\": \"{T}Reals.Abs\",");
+    let limiter = format!(
+        "\"@id\": \"urn:a0\", \"@type\": \"{T}Reals.Limiter\", \"S231:hasParameter\": \
+         [ {{ \"@id\": \"urn:a0.uMax\" }}, {{ \"@id\": \"urn:a0.uMin\" }} ],"
+    );
+    let with_defect = text.replacen(&abs, &limiter, 1).replacen(
+        "\"@graph\": [ ",
+        "\"@graph\": [ { \"@id\": \"urn:a0.uMax\", \"S231:value\": 0.0 }, \
+         { \"@id\": \"urn:a0.uMin\", \"S231:value\": 1.0 }, ",
+        1,
+    );
+    assert_ne!(with_defect, text, "the defect is written");
+    let error = Engine::new()
+        .load_cxf(with_defect.as_bytes())
+        .map(drop)
+        .expect_err("an inverted limiter");
+    let terminal: Vec<_> = error
+        .diagnostics()
+        .iter()
+        .filter(|d| d.is_error())
+        .collect();
+    assert!(!terminal.is_empty(), "{error:?}");
+    assert!(
+        terminal
+            .iter()
+            .all(|d| d.code != DiagCode::ResourceLimitExceeded),
+        "{error:?}"
+    );
+    assert!(
+        matches!(error_source(&error), OcError::Validate(_)),
+        "{error:?}"
+    );
+}
+
+/// The terminal error behind any retained load context.
+fn error_source(error: &OcError) -> &OcError {
+    match error {
+        OcError::LoadContext(context) => std::error::Error::source(context)
+            .and_then(|source| source.downcast_ref::<OcError>())
+            .unwrap_or(error),
+        other => other,
+    }
+}
+
+#[test]
 fn the_label_budget_is_checked_before_the_canonical_budget() {
     // A long block name fanned out (an encoding past 4 MiB) whose output also carries a unit
     // that, propagated, passes 8 MiB: unification refuses the labels, and the load stops there.
@@ -407,4 +505,27 @@ fn a_long_block_with_many_unwired_ports_is_refused_for_its_snapshot() {
         .and_then(|digits| digits.parse().ok())
         .unwrap_or_else(|| panic!("a length in bytes: {message}"));
     assert!(taken > 6 * 1_100 * 65_536, "{message}");
+}
+
+#[test]
+fn each_size_refusal_is_recorded_at_the_stage_the_load_is_in() {
+    // No size refusal has a stage of its own (issue #817, owner ruling of 2026-11-28): a receipt
+    // names the stage the load was in when the check ran. The labels and the canonical encoding
+    // are counted while the load is in `Validation`, after the validator's rules; the snapshot is
+    // counted last, while it is in `Projection`.
+    let refused = |document: &[u8]| {
+        Engine::new()
+            .load_cxf_with_receipt(document)
+            .map(drop)
+            .expect_err("past a budget")
+    };
+    let labels = refused(&labelled(65_536, 127, 0, true, false));
+    assert!(budget_refusal(labels.error()).contains("unification"));
+    assert_eq!(labels.stage(), DiagnosticStage::Validation);
+    let canonical = refused(&fanned_out(524_288, 70, 1));
+    assert!(budget_refusal(canonical.error()).contains("canonical encoding"));
+    assert_eq!(canonical.stage(), DiagnosticStage::Validation);
+    let snapshot = refused(&boundary_fanned_out(1 << 20, 80));
+    assert!(budget_refusal(snapshot.error()).contains("durable state snapshot"));
+    assert_eq!(snapshot.stage(), DiagnosticStage::Projection);
 }

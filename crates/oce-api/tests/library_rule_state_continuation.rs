@@ -157,7 +157,7 @@ fn scenarios(rule: &Rule) -> Vec<Scenario> {
         .topology()
         .boundary_outputs
         .into_iter()
-        .map(|declared| declared.path)
+        .map(|declared| declared.path.to_string())
         .collect();
     doc["scenarios"]
         .as_array()

@@ -104,7 +104,7 @@ pub(super) fn lower<'t>(topology: &'t Topology, which: Which) -> Result<Lowered<
     let boundary = |path: &'t str| under(root, path).map_err(|delimiter| outside(path, delimiter));
     let mut blocks = Vec::with_capacity(topology.blocks.len());
     for block in &topology.blocks {
-        let path = block.instance_path.as_str();
+        let path: &str = &block.instance_path;
         let (name, named) = match under(root, path) {
             Ok(name) => (name, true),
             Err(None) if is_unnamed(path) => (path, false),
@@ -118,7 +118,7 @@ pub(super) fn lower<'t>(topology: &'t Topology, which: Which) -> Result<Lowered<
             .map(|(name, value)| {
                 let authored = authored(value);
                 let assignment = Assignment {
-                    name: name.clone(),
+                    name: name.to_string(),
                     value: crate::authoring::lower::literal(&authored),
                 };
                 (assignment, authored)
@@ -160,7 +160,7 @@ fn ports(block: &TopologyBlock, which: Which) -> Result<(Vec<String>, Vec<String
     let params: Vec<(&str, Value)> = block
         .params
         .iter()
-        .map(|(name, value)| (name.as_str(), value.clone()))
+        .map(|(name, value)| (&**name, value.clone()))
         .collect();
     let names = |ports: Vec<oce_api::ClassPort>| -> Vec<String> {
         ports.into_iter().map(|port| port.name).collect()
@@ -174,8 +174,8 @@ fn ports(block: &TopologyBlock, which: Which) -> Result<(Vec<String>, Vec<String
         }
         _ => Err(DiffError::UnresolvedPorts {
             side: which,
-            block: block.instance_path.clone(),
-            class: block.class_iri.clone(),
+            block: block.instance_path.to_string(),
+            class: block.class_iri.to_string(),
         }),
     }
 }
@@ -231,32 +231,32 @@ impl<'t> Lowered<'t> {
         let topology = self.topology;
         let mut inputs_by_path: BTreeMap<Counted<&str>, &str> = BTreeMap::new();
         for (input, &name) in topology.boundary_inputs.iter().zip(&self.inputs) {
-            inputs_by_path.insert(Counted(input.path.as_str()), name);
+            inputs_by_path.insert(Counted(&*input.path), name);
         }
         let mut outputs_by_path: BTreeMap<Counted<&str>, &str> = BTreeMap::new();
         for (output, &name) in topology.boundary_outputs.iter().zip(&self.outputs) {
-            outputs_by_path.insert(Counted(output.path.as_str()), name);
+            outputs_by_path.insert(Counted(&*output.path), name);
         }
         let mut fed: Ports<'_> = BTreeMap::new();
         let mut driving: Ports<'_> = BTreeMap::new();
         let mut links = Vec::new();
         for (position, block) in topology.blocks.iter().enumerate() {
             for (index, path) in block.inputs.iter().enumerate() {
-                match inputs_by_path.get(&Counted(path.as_str())) {
+                match inputs_by_path.get(&Counted(&**path)) {
                     Some(&name) => {
                         if let Some(target) = self.port(position, false, index) {
                             links.push((End::Boundary(name), target));
                         }
                     }
                     None => fed
-                        .entry(Counted(path.as_str()))
+                        .entry(Counted(&**path))
                         .or_default()
                         .push((position, index)),
                 }
             }
             for (index, path) in block.outputs.iter().enumerate() {
                 driving
-                    .entry(Counted(path.as_str()))
+                    .entry(Counted(&**path))
                     .or_default()
                     .push((position, index));
             }

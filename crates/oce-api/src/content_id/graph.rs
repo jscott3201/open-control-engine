@@ -112,10 +112,23 @@ fn name_all<'i>(iris: impl Iterator<Item = &'i str> + Clone) -> BTreeMap<&'i str
 /// The labels of a boundary's attribute set: only a `Real` set holds any. The one extraction
 /// the id and the topology view ([`crate::Topology`]) both read a boundary's labels through.
 pub(crate) fn labels(attrs: &Attrs) -> Labels<'_> {
-    attrs.as_real().map_or_else(Labels::default, |real| Labels {
-        quantity: real.quantity.as_deref(),
-        unit: real.unit.as_deref(),
-        display_unit: real.display_unit.as_deref(),
+    let [quantity, unit, display_unit] = shared_labels(attrs);
+    Labels {
+        quantity: quantity.map(|label| &**label),
+        unit: unit.map(|label| &**label),
+        display_unit: display_unit.map(|label| &**label),
+    }
+}
+
+/// [`labels`] as the model's shared allocations, `quantity`, `unit` and `displayUnit` in that
+/// order, for a view that hands them on without copying them (the topology, issue #814).
+pub(crate) fn shared_labels(attrs: &Attrs) -> [Option<&std::sync::Arc<str>>; 3] {
+    attrs.as_real().map_or([None, None, None], |real| {
+        [
+            real.quantity.as_ref(),
+            real.unit.as_ref(),
+            real.display_unit.as_ref(),
+        ]
     })
 }
 
