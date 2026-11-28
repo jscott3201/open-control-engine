@@ -42,7 +42,7 @@ so far, and no tag is cut by the bump.
 
 ### Facade
 
-- **Breaking, in place: `Topology` shares every identity instead of copying it** (GitHub #PRNUM,
+- **Breaking, in place: `Topology` shares every identity instead of copying it** (GitHub #823,
   issue #814). `Engine::topology()` spelled a long endpoint identity once or twice for each
   reference on every call, and a wire's long source-port path was counted by no load budget: about
   100 GB at the admission limits (computed, not run).
@@ -62,7 +62,7 @@ so far, and no tag is cut by the bump.
     point's key once for each wire through `ConnectionDto.from_point`: those are the format's
     bytes. It is measured (1.00 copy a wire) and documented in `docs/host-responsibilities.md`.
 
-- **A parameter lookup among colliding hashes searches instead of scanning** (GitHub #PRNUM,
+- **A parameter lookup among colliding hashes searches instead of scanning** (GitHub #823,
   issue #813). The facade's parameter path index is unkeyed, so a document can craft paths whose
   hashes collide, and a `get_param` or `set_param` compared its path with every colliding row.
   - **The change.** The rows of one hash are ordered by their paths' bytes, compared in parts and
@@ -72,7 +72,7 @@ so far, and no tag is cut by the bump.
   - **Unchanged.** The first of two rows spelling one path is still the one found, and nothing
     depends on a per-process key.
 
-- **`resume` re-checks the frozen schedule against the blocks it rebuilds** (GitHub #PRNUM,
+- **`resume` re-checks the frozen schedule against the blocks it rebuilds** (GitHub #823,
   issue #791). `resume` keeps the load's schedule, which is sound only while no edit changes which
   inputs a block reads when it fires. `set_param` refuses every such edit it knows of, by a
   `Structural` rule or by the schedule-shape guard of GitHub #789. This is the second guard, for an
@@ -90,7 +90,7 @@ so far, and no tag is cut by the bump.
     `set_param`'s guard bypassed.
 
 - **Breaking, in place: a document's own defect is reported before the size of its labels**
-  (GitHub #PRNUM, issue #817, owner ruling of 2026-11-28). The label budget of GitHub #816 ran
+  (GitHub #823, issue #817, owner ruling of 2026-11-28). The label budget of GitHub #816 ran
   inside attribute unification, so a document past it that also broke a validator rule (an
   unknown parameter, an inverted `Limiter`) reported `resource-limit-exceeded`.
   - **The order.** The budget is now its own pass, `oce_validate::check_label_budget`. It runs
