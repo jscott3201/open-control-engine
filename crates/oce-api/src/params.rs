@@ -288,9 +288,11 @@ impl Engine {
     /// Re-seeding `[S]` block state resets the run clock (`prev_t = None`) — a halt/set/resume cycle
     /// restarts the run, the simulation-sweep idiom (R-PARAM-6).
     ///
-    /// The frozen schedule is re-validated against the re-instantiated blocks (issue #791): every
-    /// connection into an input its consumer reads when it fires must come from a block scheduled
-    /// earlier, the check the blob decoder makes of a blob's schedule. `set_param` refuses every
+    /// The frozen schedule's block order is re-validated against the re-instantiated blocks (issue
+    /// #791): every connection into an input its consumer reads when it fires must come from a
+    /// block scheduled earlier, the emit-before check the blob decoder makes of a blob's schedule.
+    /// It covers block order only, not the event plan (which inputs take settled values, what
+    /// pulses reach an event input's cone), which is not re-checked (tracked as issue #824). `set_param` refuses every
     /// edit known to break that, so this guards a parameter whose value changes a block's
     /// feedthrough that neither a `Structural` rule nor the schedule-shape guard knows about. Its
     /// cost is bounded by the schedule's size: one pass over the blocks, connectors and
@@ -298,9 +300,10 @@ impl Engine {
     /// non-`[A]` block, no more than the load's own `compile` made.
     ///
     /// # Errors
-    /// [`OcError::ParamStructural`] naming the first edited parameter of the first block (in
-    /// connection order) the frozen schedule would run before the producer of an input it now
-    /// reads at emit time: a fresh load is required. [`OcError::Load`] only if a block class
+    /// [`OcError::ParamStructural`] naming the first edited parameter, in table order, of the
+    /// first block (in connection order) the frozen schedule would run before the producer of an
+    /// input it now reads at emit time. The name identifies the block, not which of its edits is
+    /// the cause: withdraw every pending edit to that block, or reload. [`OcError::Load`] only if a block class
     /// somehow fails to re-instantiate (unreachable on an already-loaded model);
     /// [`OcError::Build`] carrying [`oce_graph::BuildError::StateTooLarge`] if the edited
     /// state-sizing parameters push the re-seeded `[S]` state past

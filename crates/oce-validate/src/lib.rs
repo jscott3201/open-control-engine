@@ -184,8 +184,10 @@ pub fn validate_block_parameters(
 /// connector or boundary-output attribute propagation remains applied.
 ///
 /// The labels propagation gives each connector are not counted here: [`check_label_budget`] is
-/// its own pass, run after [`validate`] (issue #817). Propagation shares one allocation of each
-/// label, so a document past that budget costs nothing for each connector until it is counted.
+/// its own pass, run after [`validate`] (issue #817). A caller of this function must run
+/// [`check_label_budget`] on the unified graph itself to keep the 8 MiB bound
+/// ([`unify_and_validate`] does). Propagation shares one allocation of each label, so a document
+/// past that budget costs nothing for each connector until it is counted.
 ///
 /// # Errors
 /// Returns [`ValidationError`] if any Real attribute is non-finite, if any bound pair is crossed,

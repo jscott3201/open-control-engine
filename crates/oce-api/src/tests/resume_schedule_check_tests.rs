@@ -449,3 +449,115 @@ fn an_edit_that_keeps_the_schedule_s_shape_is_not_refused() {
     engine.resume().expect("PI -> PID keeps the shape");
     assert_eq!(engine.mode(), RunMode::Running);
 }
+
+#[test]
+fn a_block_wired_to_itself_is_refused_once_it_reads_its_own_output_at_emit() {
+    // `d.y -> d.u`: a delay fed by itself loads (it does not feed through). An edit that makes it
+    // read its input at emit makes the block its own producer, which no schedule can run first:
+    // the order is strict, so a producer at the consumer's own position is refused.
+    let _wrapped = test_constructor::install(wrap_delays);
+    let y_start = iri("d.y_start");
+    let doc = Doc {
+        blocks: vec![Blk {
+            name: "d",
+            class: "Discrete.UnitDelay",
+            params: vec![("samplePeriod", "Real", "1"), ("y_start", "Real", "0")],
+            ins: vec![("u", "Real")],
+            outs: vec![("y", "Real")],
+        }],
+        inputs: vec![],
+        outputs: vec![("y", "Real")],
+        wires: vec![("d.y", "d.u"), ("d.y", "y")],
+    };
+    for load in [loaded as fn(&Doc) -> Engine, hand_built] {
+        let mut engine = load(&doc);
+        engine.halt().expect("halts");
+        engine
+            .set_param(&y_start, Value::Real(1.0))
+            .expect("no set_param check knows this parameter changes feedthrough");
+        let before = observe(&engine);
+        assert_structural(engine.resume(), &y_start, "a delay wired to itself");
+        assert_eq!(observe(&engine), before);
+        assert_eq!(engine.mode(), RunMode::Halted);
+    }
+}
+
+#[test]
+fn an_algebraic_block_reads_every_input_at_emit_even_one_that_does_not_feed_through() {
+    // P mode holds no state, so `PIDWithReset` becomes an `[A]` block that reads `trigger` when it
+    // fires, though `trigger` does not feed through to `y`. PD -> P with the trigger's producer
+    // declared after the controller is refused: an `[A]` block reads every input at emit.
+    let controller_type = iri("pid.controllerType");
+    for load in [loaded as fn(&Doc) -> Engine, hand_built] {
+        let mut engine = load(&reset_pid("PD", false));
+        engine.halt().expect("halts");
+        engine.stage_unchecked(&controller_type, simple_controller(1));
+        let before = observe(&engine);
+        assert_structural(engine.resume(), &controller_type, "PD -> P");
+        assert_eq!(observe(&engine), before);
+        assert_eq!(engine.mode(), RunMode::Halted);
+    }
+}
+
+#[test]
+fn a_refused_resume_of_several_edits_leaves_the_engine_bit_exact_with_one_that_never_tried() {
+    // Edits to two blocks, one of them repeated: `c.k = 7`, `d.y_start` 0.5 then 1.0 (which makes
+    // the delay read the producer scheduled after it) and `d.samplePeriod = 2`. The refused
+    // resume leaves the model and the run state those of a fresh load; withdrawing the offending
+    // edit, the same engine resumes and is bit for bit an engine that only ever made the two
+    // others, in its state, its model, four frames of outputs and its durable snapshot.
+    let _wrapped = test_constructor::install(wrap_delays);
+    let doc = delay_after_its_producer(false);
+    let (k, y_start, period) = (iri("c.k"), iri("d.y_start"), iri("d.samplePeriod"));
+    for (path, load) in [
+        ("cxf", loaded as fn(&Doc) -> Engine),
+        ("hand-built", hand_built),
+    ] {
+        let fresh = load(&doc);
+        let mut engine = load(&doc);
+        engine.halt().expect("halts");
+        engine.set_param(&k, Value::Real(7.0)).expect("settable");
+        engine
+            .set_param(&y_start, Value::Real(0.5))
+            .expect("settable");
+        engine
+            .set_param(&y_start, Value::Real(1.0))
+            .expect("settable");
+        engine
+            .set_param(&period, Value::Real(2.0))
+            .expect("settable");
+        // The refusal names the block's first edited parameter in row order, `samplePeriod`:
+        // it identifies the block, not which of its edits is the cause.
+        assert_structural(engine.resume(), &period, path);
+        assert_eq!(engine.topology(), fresh.topology(), "{path}: the model");
+        assert_eq!(
+            engine.state.words, fresh.state.words,
+            "{path}: the run state"
+        );
+        assert_eq!(engine.mode(), RunMode::Halted, "{path}");
+
+        engine
+            .set_param(&y_start, Value::Real(0.0))
+            .expect("settable");
+        engine.resume().expect("the offending edit withdrawn");
+        let mut reference = load(&doc);
+        reference.halt().expect("halts");
+        reference.set_param(&k, Value::Real(7.0)).expect("settable");
+        reference
+            .set_param(&period, Value::Real(2.0))
+            .expect("settable");
+        reference.resume().expect("resumes");
+        assert_eq!(engine.state.words, reference.state.words, "{path}: state");
+        assert_eq!(engine.topology(), reference.topology(), "{path}: model");
+        assert_eq!(
+            outputs(&mut engine),
+            outputs(&mut reference),
+            "{path}: outputs"
+        );
+        assert_eq!(
+            engine.state_snapshot().expect("a snapshot").as_bytes(),
+            reference.state_snapshot().expect("a snapshot").as_bytes(),
+            "{path}: the durable snapshot"
+        );
+    }
+}

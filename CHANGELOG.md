@@ -79,7 +79,11 @@ so far, and no tag is cut by the bump.
   edit neither knows about.
   - **The check.** It is the one the blob decoder makes of a blob's schedule: every connection
     into an input its consumer reads at emit must come from a block scheduled earlier. Otherwise
-    `resume` returns `OcError::ParamStructural` naming the block's first edited parameter.
+    `resume` returns `OcError::ParamStructural`. It names the block's first edited parameter in
+    table order, which identifies the block rather than the edit that caused it: the host
+    withdraws every pending edit to that block, or reloads.
+  - **What it does not cover.** Block order only. The event plan (settled inputs, pulses into an
+    event input's cone) is not re-checked; that is issue #824.
   - **What a refusal leaves.** The engine stays halted, with its pending edits, model, blocks, run
     state and schedule unchanged. A refused `resume` now also puts back the parameter values it
     had written into the model (before, a refused `resume` left them written there).
@@ -96,10 +100,12 @@ so far, and no tag is cut by the bump.
   - **The order.** The budget is now its own pass, `oce_validate::check_label_budget`. It runs
     after the validator's rules and before the inventory and the canonical budget. So the order is
     unification's refusals, the validator's rules, labels, the canonical encoding, the build
-    refusals, then the snapshot fit. A document past the label budget with an algebraic loop still
-    reports the budget, as it did.
-  - **What moved.** `unify_attributes` no longer counts labels. `unify_and_validate` runs the
-    budget after `validate` and still rolls back on any refusal.
+    refusals, then the snapshot fit. Every refusal after the label check still loses to it, as
+    before: the canonical budget, an unregistered class at instantiation, constructed blocks, an
+    algebraic loop, run state, semantic resolution, projection errors and the snapshot fit.
+  - **What moved.** `unify_attributes` no longer counts labels, so a caller of it alone must run
+    `check_label_budget` to keep the bound. `unify_and_validate` runs the budget after `validate`
+    and still rolls back on any refusal.
   - **Receipt stages.** A label refusal is now recorded at stage `Validation`, where it was
     `AttributeUnification`. No size refusal has a stage of its own: the docs name the stage each
     one runs in (`Validation` for labels and the canonical encoding, `Projection` for the snapshot
