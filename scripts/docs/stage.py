@@ -216,6 +216,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Authoring layer (M2)](docs/design/authoring-layer.md)
 - [Historical replay API](docs/design/replay.md)
 - [Commissioning verifier (OBC §12)](docs/design/commissioning.md)
+- [The funnel on window-relative time](docs/design/funnel-window-time.md)
 - [Structural diff (oce-diff)](docs/design/diff.md)
 - [Canonical content id](docs/design/content-id.md)
 - [Importer (oce-author)](docs/design/importer.md)
@@ -225,7 +226,6 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Unit spellings](docs/design/unit-spellings.md)
 - [Reset timing at the event](docs/design/reset-timing.md)
 - [Event inputs fed by one-frame pulses](docs/design/pulse-event-inputs.md)
-- [The funnel on window-relative time](docs/design/funnel-window-time.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")
 

@@ -1,10 +1,10 @@
 # The funnel on window-relative time
 
-**Design note for issue #795, written before any code, for the owner's ruling (see
-[Decisions](#decisions)).** A commissioning comparison builds LBNL funnel's tube on the times it
+**Design note for issue #795, written before any code, and ruled on 2026-11-28 (see
+[Rulings](#rulings)).** A commissioning comparison builds LBNL funnel's tube on the times it
 is handed, and funnel's equality is relative to the largest of them, so the verifier's time
-tolerance grows with how far the window lies from model time zero. This note proposes building
-the commissioning comparison on times relative to the window's `start`, on both paths, and says
+tolerance grows with how far the window lies from model time zero. This note builds the
+commissioning comparison on times relative to the window's `start`, on both paths, and says
 what the `--bounds` files then hold, how the pyfunnel evidence is kept, what the arithmetic costs,
 and what the corner snap radius becomes. The [commissioning note](commissioning.md) stays the
 authority for shipped behaviour; its amendment ships with the implementing PR, as the
@@ -117,7 +117,7 @@ GitHub #790's reading 8 snaps a corner within `4 ε (m + w)` of a series instant
 (`snap_radius`, `verify/commissioning/change_of_value.rs`), and derives the radius by counting the
 roundings between a corner the inputs put on an instant and that instant: four in the funnel at
 scale `m`, plus the decimal parse of the sample time and of the instant, `u m` each, plus the
-half-width's. On `x'` the radius proposed is **`4 ε (L' + w)`**, the snap done on `x'` against the
+half-width's. On `x'` the radius is **`4 ε (L' + w)`**, the snap done on `x'` against the
 shifted instants:
 
 - the funnel's four roundings are now at scale `L'`: `u (3 L' + w)`;
@@ -130,7 +130,7 @@ shifted instants:
 
 For a window at zero `L' = stop = m`, so the radius, and every snap, is today's. Far from zero it
 is `7.7e-11 s` for a day instead of `1.5e-6 s` at epoch seconds and 8 s at 2^53. What it gives up is
-decision 5 below.
+ruling 5 below.
 
 ## What the files hold
 
@@ -160,7 +160,7 @@ section's rule 6 states, kept.
   verifier.
 - **What is fed to pyfunnel** is what `--bounds` writes: the window-relative series. Those are
   ordinary series starting at `x = 0`, the class the differential already covers, so no new
-  capture is needed (decision 6).
+  capture is needed (ruling 6).
 - **Receipts and transcripts of windows at zero stay byte-identical**, by the skip: the Building 33
   day (`0` to `86400`), every run fixture under `tests/fixtures/commissioning/run/` but one, and
   every `oce` transcript under `crates/leverage/oce-cli/tests/fixtures/`. The non-zero windows in
@@ -169,44 +169,50 @@ section's rule 6 states, kept.
   every figure equal), `1e-7` (a one-instant window) and `1.0e16` (`run_bounds.rs`, which tests a
   refusal and a run, not figures). The implementing PR names any that moves.
 
-## Decisions
+## Rulings
 
-Each is a proposal for the owner's ruling, with what it rejects.
+Ruled on 2026-11-28, on GitHub #819. The owner ruled decisions 1, 2, 4, 7 and 8 explicitly, and
+that a follow-up issue covers the same defect in the vectors' `within` windows (see
+[Out of scope](#out-of-scope)). Decisions 3, 5 and 6 were put to the owner as accepted as the note
+recommends unless the owner objected, and none was raised. Each ruling keeps what it rejected.
 
-1. **Shift, do not refuse.** Build the comparison on `x - start`, and add no bound on the window's
-   magnitude. Rejected: a typed refusal alone (`window-too-far`): a bound low enough to keep `equ`
-   under a tenth of a second is about `1e9`, which refuses epoch-second trends, legitimate §12
-   data; and it would refuse the `1.0e16` window `run_bounds.rs` runs. Rejected: both: after the
-   shift a window's distance from zero costs only the recorded times' own resolution, which the
-   grid path already refuses where it repeats an instant (`grid-not-increasing`).
+1. **Shift, do not refuse.** *Owner ruling, 2026-11-28.* Build the comparison on `x - start`, and
+   add no bound on the window's magnitude. Rejected: a typed refusal alone (`window-too-far`): a
+   bound low enough to keep `equ` under a tenth of a second is about `1e9`, which refuses
+   epoch-second trends, legitimate §12 data; and it would refuse the `1.0e16` window `run_bounds.rs`
+   runs. Rejected: both: after the shift a window's distance from zero costs only the recorded
+   times' own resolution, which the grid path already refuses where it repeats an instant
+   (`grid-not-increasing`).
 2. **The shift is the commissioning caller's; `funnel()` and `aligned_grid()` stay as they are.**
-   Rejected: shifting inside `funnel()`, which breaks the port's parity with pyfunnel on every
-   hostile case whose `x` does not start at zero and changes the vectors' `within` windows, which
-   share it (`verify/tolerance.rs`).
-3. **Both envelopes, both paths.** The grid path and the change-of-value path shift, under
-   `funnel` and under `aligned-grid`, so `ltolx` and the `--bounds` axis have one meaning per run.
-   Rejected: `funnel` only: `aligned-grid` has no relative equality and is unaffected by the
-   defect, but `ltolx` would mean time since zero under one envelope and since `start` under the
-   other, and the `--bounds` axis would depend on the envelope.
-4. **Skip the shift when `start == 0.0`**, so windows at zero run today's code. Rejected: shifting
-   always and arguing byte identity, which is true but for `-0.0` samples under a `-0.0` start.
-5. **Snap radius `4 ε (L' + w)` on `x'`, the parse of decimal inputs not charged.** It is today's
-   radius for every window at zero, and the issue's. Rejected: keeping the parse terms,
-   `4 ε (L' + w) + 2.5 ε m`, which keeps a coincidence that only the decimal spelling makes exact
-   (a 0.3 s tolerance at epoch seconds) but grows with `m` again (5 s at 2^53) and widens the
-   radius for windows at zero, so moves snaps there.
-6. **No new pyfunnel capture.** The relative series are in the class the differential covers.
-   Rejected: capturing GitHub #790's 1e12 case, relative, as a hostile case: it proves nothing
-   `funnel()`'s existing cases do not, and moves three pinned counts and the fixture README.
-7. **`--bounds` files on the relative axis; `errors.csv` and the receipt on recorded time.**
-   Rejected: adding `start` back to the bound files (one axis for all five files and the receipt,
-   the strongest alternative): pyfunnel run on those files rebuilds the large-magnitude tube, so
-   they would no longer reproduce, and `%.16g` of epoch seconds keeps only microseconds, so the
-   relative series cannot be recovered from them exactly.
-8. **No receipt key.** The receipt names the envelope (`funnel@a12fa96`) and the engine version,
-   which fixes the axis; the workspace is already at 0.6.0 since the v0.5.0 tag, so standing rule
-   10 needs no bump. Rejected: a `time_axis` key, which moves every receipt, windows at zero
-   included.
+   *Owner ruling, 2026-11-28.* Rejected: shifting inside `funnel()`, which breaks the port's parity
+   with pyfunnel on every hostile case whose `x` does not start at zero and changes the vectors'
+   `within` windows, which share it (`verify/tolerance.rs`).
+3. **Both envelopes, both paths.** *Accepted as recommended, 2026-11-28.* The grid path and the
+   change-of-value path shift, under `funnel` and under `aligned-grid`, so `ltolx` and the
+   `--bounds` axis have one meaning per run. Rejected: `funnel` only: `aligned-grid` has no relative
+   equality and is unaffected by the defect, but `ltolx` would mean time since zero under one
+   envelope and since `start` under the other, and the `--bounds` axis would depend on the envelope.
+4. **Skip the shift when `start == 0.0`, so windows at zero run today's code.** *Owner ruling,
+   2026-11-28.* Rejected: shifting always and arguing byte identity, which is true but for `-0.0`
+   samples under a `-0.0` start.
+5. **Snap radius `4 ε (L' + w)` on `x'`, the parse of decimal inputs not charged.** *Accepted as
+   recommended, 2026-11-28.* It is today's radius for every window at zero, and the issue's.
+   Rejected: keeping the parse terms, `4 ε (L' + w) + 2.5 ε m`, which keeps a coincidence that only
+   the decimal spelling makes exact (a 0.3 s tolerance at epoch seconds) but grows with `m` again (5
+   s at 2^53) and widens the radius for windows at zero, so moves snaps there.
+6. **No new pyfunnel capture.** *Accepted as recommended, 2026-11-28.* The relative series are in
+   the class the differential covers. Rejected: capturing GitHub #790's 1e12 case, relative, as a
+   hostile case: it proves nothing `funnel()`'s existing cases do not, and moves three pinned counts
+   and the fixture README.
+7. **`--bounds` files on the relative axis; `errors.csv` and the receipt on recorded time.** *Owner
+   ruling, 2026-11-28.* Rejected: adding `start` back to the bound files (one axis for all five
+   files and the receipt, the strongest alternative): pyfunnel run on those files rebuilds the
+   large-magnitude tube, so they would no longer reproduce, and `%.16g` of epoch seconds keeps only
+   microseconds, so the relative series cannot be recovered from them exactly.
+8. **No receipt key.** *Owner ruling, 2026-11-28.* The receipt names the envelope (`funnel@a12fa96`)
+   and the engine version, which fixes the axis; the workspace is already at 0.6.0 since the v0.5.0
+   tag, so standing rule 10 needs no bump. Rejected: a `time_axis` key, which moves every receipt,
+   windows at zero included.
 
 ## Test plan
 
@@ -233,6 +239,6 @@ Each is a proposal for the owner's ruling, with what it rejects.
 - **#793** (a gap limit for a trend that stops logging) and **#794** (a time tolerance for Boolean
   and Integer outputs): neither depends on the time axis; both read `x'` durations if built after.
 - **The vectors' `within` windows** (`verify/tolerance.rs`) hand the funnel trace times too, and
-  share the defect for a vector clock far from zero. A follow-up issue, cut after the ruling, not
-  this one.
+  share the defect for a vector clock far from zero. The owner ruled that a follow-up issue covers
+  them; it is cut from this note's rulings and is not part of this build.
 - `funnel()`, `aligned_grid()`, the pyfunnel fixture and its capture.
