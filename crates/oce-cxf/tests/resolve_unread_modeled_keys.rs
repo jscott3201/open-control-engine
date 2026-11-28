@@ -19,8 +19,8 @@ use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value as Json, json};
 
 use crate::unit_documents::{
-    INTEGER_OUTPUT, ORPHAN, PORT, ROLES, ROOT_INPUT, S231, UNIT_HASH, document, loaded, node_mut,
-    refusal, rendered, terms, unit_only, upstream, upstream_context, with,
+    INTEGER_OUTPUT, ORPHAN, PORT, ROLES, S231, UNIT_HASH, document, loaded, node_mut, refusal,
+    rendered, terms, unit_only, upstream, upstream_context, with,
 };
 
 /// The fixture the issue's repro table is measured on.
