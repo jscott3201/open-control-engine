@@ -176,6 +176,63 @@ fn edge_and_latch_state_continue_bit_exactly() {
 }
 
 #[test]
+fn every_latch_and_toggle_event_word_survives_capture_and_restore() {
+    // Word 1 is the event word: `u`'s previous `w` in bit 0, `clr`'s in bit 1 (issue #810).
+    // Host levels reach all four values; each is captured, restored into a fresh engine and
+    // continued one frame beside the uninterrupted run, through bytes and through a checkpoint.
+    let frames = [(true, false), (false, true), (true, true), (false, false)];
+    for class_path in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        let graph = model(class_path, ParamTable::default());
+        let entries = |u: bool, clr: bool| {
+            let mut entries = inputs(&graph, false);
+            entries[0].1 = Value::Boolean(u);
+            entries[1].1 = Value::Boolean(clr);
+            entries
+        };
+        let mut seen = Vec::new();
+        for capture in 0..frames.len() {
+            let mut uninterrupted = Engine::new();
+            uninterrupted
+                .build_model_in_memory(graph.clone(), Some("urn:test:family-model"))
+                .unwrap();
+            for (tick, (u, clr)) in frames.iter().enumerate().take(capture + 1) {
+                advance(&mut uninterrupted, tick as f64, &entries(*u, *clr)).unwrap();
+            }
+            let (u, clr) = frames[capture];
+            assert_eq!(
+                uninterrupted.state.words[1],
+                u64::from(u) | u64::from(clr) << 1,
+                "{class_path} frame {capture}"
+            );
+            seen.push(uninterrupted.state.words[1]);
+            let snapshot = uninterrupted.state_snapshot().unwrap();
+            let decoded = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
+            let checkpoint = uninterrupted.checkpoint().unwrap();
+            let mut from_bytes = Engine::new();
+            let mut from_checkpoint = Engine::new();
+            for engine in [&mut from_bytes, &mut from_checkpoint] {
+                engine
+                    .build_model_in_memory(graph.clone(), Some("urn:test:family-model"))
+                    .unwrap();
+            }
+            from_bytes.restore_state(&decoded).unwrap();
+            from_checkpoint.restore_checkpoint(&checkpoint).unwrap();
+            assert_same_state(&uninterrupted, &from_bytes, class_path);
+            assert_same_state(&uninterrupted, &from_checkpoint, class_path);
+            // Continue with `clr` true and `u` true: a rise or not by the restored word.
+            let next = (capture + 1) as f64;
+            for engine in [&mut uninterrupted, &mut from_bytes, &mut from_checkpoint] {
+                advance(engine, next, &entries(true, true)).unwrap();
+            }
+            assert_same_state(&uninterrupted, &from_bytes, class_path);
+            assert_same_state(&uninterrupted, &from_checkpoint, class_path);
+            assert_eq!(uninterrupted.state.words, [0, 3], "{class_path}");
+        }
+        assert_eq!(seen, [1, 2, 3, 0], "{class_path}");
+    }
+}
+
+#[test]
 fn sampled_clock_state_continues_bit_exactly() {
     assert_family_round_trip(
         "CDL.Discrete.UnitDelay",

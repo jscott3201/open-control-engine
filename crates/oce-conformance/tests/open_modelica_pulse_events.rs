@@ -22,6 +22,15 @@
 //! committed engine tables (`<stem>.engine.csv`, the register's engine evidence) instead. This file
 //! is in the `conformance` binary, which no per-PR job runs (nightly `release-gate.yml` and
 //! `gate.sh full`).
+//!
+//! Issue #810 added `ClearRisePilot` (frames at 1.5 + k s): `Latch` and `Toggle` with
+//! `u = Not(SampleTrigger(2 s, shift 0.5))` and `clr = Xor(SampleTrigger(2 s, shift 0.5), a)`.
+//! With `a` changing inside the sample's own event (`latS`, `togS`) the engine equals
+//! OpenModelica at every frame, as `LatchClearPilot`'s `latD` and `togD` (`clr =
+//! Not(SampleTrigger(2 s))`) now do: `DVG-000008` is resolved, and its kept tables are checked
+//! below. With `a` from a held table, whose change OpenModelica takes in an event of its own
+//! just after the sample's (`latT`, `togT`), and for `MixedFallbackPilot`'s `togD` (an instant
+//! between frames), the engine shows both events at the frame as one: `DVG-000013`.
 
 use std::collections::BTreeMap;
 
@@ -90,7 +99,7 @@ macro_rules! init_pilot {
     };
 }
 
-fn pilots() -> [Pilot; 9] {
+fn pilots() -> [Pilot; 10] {
     use Expect::{Exact, Registered, Within};
     [
         Pilot {
@@ -237,8 +246,6 @@ fn pilots() -> [Pilot; 9] {
             "LatchClearPilot",
             &[
                 ("meanD", Within(1e-12)),
-                ("latD", Registered("DVG-000008", &[1, 3, 5, 7, 9])),
-                ("togD", Registered("DVG-000008", &[1, 2, 5, 6, 9])),
                 ("samD", Registered("DVG-000009", &[2])),
                 ("integD", Registered("DVG-000009", &[2])),
                 ("pidD", Registered("DVG-000009", &[2, 5])),
@@ -250,7 +257,22 @@ fn pilots() -> [Pilot; 9] {
             "MixedFallbackPilot",
             &[
                 ("togC", Registered("DVG-000012", &[1])),
-                ("togD", Registered("DVG-000008", &[1, 7])),
+                ("togD", Registered("DVG-000013", &[2, 3, 4, 5, 6, 7])),
+            ]
+        ),
+        init_pilot!(
+            "clear_rise",
+            pulse_event_init_documents::clear_rise,
+            "ClearRisePilot",
+            &[
+                (
+                    "latT",
+                    Registered("DVG-000013", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
+                ),
+                (
+                    "togT",
+                    Registered("DVG-000013", &[1, 2, 3, 4, 5, 6, 7, 8, 9])
+                ),
             ]
         ),
     ]
@@ -405,6 +427,87 @@ fn every_registered_pulse_divergence_binds_both_tables_by_digest() {
                 "{}",
                 pilot.stem
             );
+        }
+    }
+}
+
+/// An engine table's columns by name: `time,<name>,...` then one row per frame.
+fn engine_columns(table: &str) -> BTreeMap<&str, Vec<f64>> {
+    let mut lines = table.lines();
+    let names: Vec<&str> = lines.next().expect("a header").split(',').collect();
+    let mut out: BTreeMap<&str, Vec<f64>> = names.iter().map(|n| (*n, Vec::new())).collect();
+    for line in lines {
+        for (name, cell) in names.iter().zip(line.split(',')) {
+            out.get_mut(name)
+                .expect("a column")
+                .push(cell.parse().expect("a number"));
+        }
+    }
+    out
+}
+
+/// `DVG-000008` (a negated sample in `clr`), resolved by issue #810: the register keeps the
+/// tables of the engine that did not store `clr`'s previous value, and they differ from this
+/// engine's in exactly the `Latch` and `Toggle` columns whose `clr` is true between instants.
+/// The frames listed are where the kept table parts from OpenModelica; this engine's `latD`,
+/// `togD`, `latS` and `togS` are `Exact` in the comparison above.
+#[test]
+fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_clr() {
+    let entry = &REGISTER[REGISTER
+        .find(r#""id": "DVG-000008""#)
+        .expect("DVG-000008 is registered")..];
+    let entry = &entry[..entry.find(r#""id": "DVG-000009""#).expect("the next entry")];
+    assert!(
+        entry.contains(r#""state": "resolved""#),
+        "DVG-000008 is resolved"
+    );
+    let kept: [(&str, &str, &[(&str, &[usize])]); 3] = [
+        (
+            "latch_clear",
+            fixture!("latch_clear", ".unstored_clear.engine.csv"),
+            &[("latD", &[1, 3, 5, 7, 9]), ("togD", &[1, 2, 5, 6, 9])],
+        ),
+        (
+            "mixed_fallback",
+            fixture!("mixed_fallback", ".unstored_clear.engine.csv"),
+            &[("togD", &[1, 7])],
+        ),
+        (
+            "clear_rise",
+            fixture!("clear_rise", ".unstored_clear.engine.csv"),
+            &[
+                ("latS", &[2, 3, 4, 5, 6, 7, 8, 9]),
+                ("togS", &[2, 3, 4, 5, 6, 7, 8, 9]),
+                ("latT", &[1]),
+                ("togT", &[1]),
+            ],
+        ),
+    ];
+    for (stem, before, moved) in kept {
+        assert!(entry.contains(&sha256(before.as_bytes())), "{stem}");
+        let pilot = pilots()
+            .into_iter()
+            .find(|p| p.stem == stem)
+            .expect("a pilot");
+        let reference = CombiTimeTable::parse(pilot.canonical).expect("canonical table");
+        let (names, rows) = columns(&reference);
+        let (before, now) = (engine_columns(before), engine_columns(pilot.engine));
+        assert_eq!(
+            before.keys().collect::<Vec<_>>(),
+            now.keys().collect::<Vec<_>>()
+        );
+        for (column, was) in &before {
+            match moved.iter().find(|(n, _)| n == column) {
+                None => assert_eq!(was, &now[column], "{stem} {column} did not move"),
+                Some((_, frames)) => {
+                    assert_ne!(was, &now[column], "{stem} {column} moved");
+                    let om = names.iter().position(|n| n == column).expect(column);
+                    let differ: Vec<usize> = (0..rows.len())
+                        .filter(|&k| was[k].to_bits() != rows[k][om].to_bits())
+                        .collect();
+                    assert_eq!(&differ, frames, "{stem} {column} before the change");
+                }
+            }
         }
     }
 }

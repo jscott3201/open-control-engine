@@ -190,6 +190,66 @@ fn invalid_state_errors_bound_hostile_block_identity() {
 }
 
 #[test]
+fn a_latch_event_word_with_an_undefined_bit_refuses_atomically() {
+    // `Latch` and `Toggle` hold `u`'s previous `w` in bit 0 of word 1 and `clr`'s in bit 1
+    // (issue #810). Every other bit is undefined: a restored word above 3 is refused, the
+    // engine untouched, and the error names the block and the word.
+    for class_path in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        let graph = super::state_family_tests::model(class_path, ParamTable::default());
+        let entries: Vec<(String, Value)> = graph
+            .connectors
+            .iter()
+            .filter(|connector| connector.dir == Dir::In)
+            .map(|connector| {
+                (
+                    connector.iri.as_deref().unwrap().to_owned(),
+                    Value::Boolean(true),
+                )
+            })
+            .collect();
+        let entries: Vec<(&str, Value)> = entries
+            .iter()
+            .map(|(path, value)| (path.as_str(), value.clone()))
+            .collect();
+        let mut engine = Engine::new();
+        engine.build_model_in_memory(graph, None).unwrap();
+        advance(&mut engine, 0.0, &entries).unwrap();
+        assert_eq!(engine.state.words, [0, 3], "{class_path}");
+        let image = (*engine.checkpoint().unwrap().image).clone();
+        for hostile in [4u64, 5, 8, 1 << 32, 1 << 63, u64::MAX] {
+            let mut bad = image.clone();
+            bad.words[1] = hostile;
+            let checkpoint = EngineCheckpoint {
+                image: Arc::new(bad),
+            };
+            let error = engine.restore_checkpoint(&checkpoint).unwrap_err();
+            let OcError::State(EngineStateError::InvalidBlockState { block, detail }) = error
+            else {
+                panic!("{class_path} {hostile}: the wrong error: {error:?}")
+            };
+            assert!(block.contains(class_path), "{block}");
+            assert_eq!(
+                detail,
+                format!("word 1 is not a latch event word (bits 0 and 1 only): {hostile}"),
+                "{class_path}"
+            );
+            assert_atomic_refusal(&mut engine, checkpoint);
+        }
+        // Each defined word restores.
+        for defined in 0..=3u64 {
+            let mut good = image.clone();
+            good.words[1] = defined;
+            engine
+                .restore_checkpoint(&EngineCheckpoint {
+                    image: Arc::new(good),
+                })
+                .unwrap_or_else(|error| panic!("{class_path} {defined}: {error:?}"));
+            assert_eq!(engine.state.words[1], defined, "{class_path}");
+        }
+    }
+}
+
+#[test]
 fn off_grid_sample_origin_refuses_atomically() {
     let mut engine = Engine::new();
     engine

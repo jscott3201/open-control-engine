@@ -381,7 +381,7 @@
     },
     {
       "id": "DVG-000008",
-      "summary": "Latch and Toggle whose clr cone holds a negated sample: OpenModelica does not fire `when clr` when the sample falls after its instant, so a latch set at the instant stays set while clr is true; the engine does not store clr's previous value and reads clr true at the next frame as a rise, clearing it.",
+      "summary": "Latch and Toggle whose clr cone holds a negated sample: OpenModelica does not fire `when clr` when the sample falls after its instant, so a latch set at the instant stays set while clr is true; the engine did not store clr's previous value and read clr true at the next frame as a rise, clearing it. Resolved: both blocks now store it (issue #810).",
       "subject": {
         "class": "CDL.Logical.Latch",
         "scenario": "LatchClearPilot",
@@ -406,38 +406,52 @@
         {
           "party": "engine",
           "kind": "engine_run",
-          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.engine.csv",
-          "sha256": "18a6bfbc263f3415e22b607bd94b9e5a92bb9ce73ef46ec40f3e7ccade48beba",
-          "summary": "The engine's latD: 1, 0, 1, 0, 1, 0, 1, 0, 1, 0."
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.unstored_clear.engine.csv",
+          "sha256": "639d4c45373bef9c0b040bc60939b58e37fb6d0d0bb08deef79ef77ad7af531d",
+          "summary": "The engine before issue #810 on ClearRisePilot (clr's stored bit ignored, which reproduces the two tables above byte for byte), latS and togS: 1, 1, 0, 0, 0, 0, 0, 0, 0, 0."
         },
         {
           "party": "engine",
           "kind": "engine_run",
-          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.engine.csv",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.unstored_clear.engine.csv",
+          "sha256": "18a6bfbc263f3415e22b607bd94b9e5a92bb9ce73ef46ec40f3e7ccade48beba",
+          "summary": "The engine before issue #810, latD: 1, 0, 1, 0, 1, 0, 1, 0, 1, 0; togD: 1, 0, 1, 0, 1, 0, 1, 0, 1, 0."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.unstored_clear.engine.csv",
           "sha256": "163b060bcc8e9639a9a1d12f359404ec78e8d5c6d3b1ce26ff22d85c895b362d",
-          "summary": "The engine's togD (mixed_fallback): 1, 0, 1, 0, 0, 0, 1, 0, 1, 0."
+          "summary": "The engine before issue #810, togD (mixed_fallback): 1, 0, 1, 0, 0, 0, 1, 0, 1, 0."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.canonical.csv",
+          "sha256": "b20b87b6193d3b2a1baf928e5d2fe7016651bb72ac701bd7fd7c0f5b5156ae7f",
+          "summary": "OpenModelica 1.25.1 on ClearRisePilot, latS and togS (a changing inside the sample's event): 1 at every frame."
         },
         {
           "party": "open_modelica",
           "kind": "external_run",
           "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.canonical.csv",
           "sha256": "dc8b5e366626cc1b27eb74fd1e93609eca247d40a20c115c39b01817e1b8156e",
-          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 1, 1, 1, 1, 1, 1, 1, 1, 1, 1."
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes, latD: 1, 1, 1, 1, 1, 1, 1, 1, 1, 1; togD: 1, 1, 0, 0, 1, 1, 0, 0, 1, 1."
         },
         {
           "party": "open_modelica",
           "kind": "external_run",
           "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.canonical.csv",
           "sha256": "98aad7e848d17ad035addd576ce7f3150e8b21d101e6d78dc387216cb0de1f86",
-          "summary": "OpenModelica 1.25.1, the same shape: 1, 1, 1, 0, 0, 0, 1, 1, 1, 0."
+          "summary": "OpenModelica 1.25.1, the same shape (togD): 1, 1, 1, 0, 0, 0, 1, 1, 1, 0."
         }
       ],
       "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
       "opened_on": "2026-11-22",
-      "reviewed_on": "2026-11-22",
-      "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
-      "state": "open",
-      "disposition": "Documented limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md), accepted by the orchestrator in the reviews of GitHub #805: the engine stores no previous value of clr (state_len and the state words unchanged). For this pilot's Latch and Toggle the engine before this change gave the same values; in general it does not: inside this shape the engine can differ from OpenModelica where the engine before this change matched it, for Latch and Toggle, possibly over several consecutive frames, though never across a whole column where the engine before this change was right (the reviews of GitHub #805), e.g. Latch(u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a)) at 1 s frames with a = F,T,T,F,F,T,F,T gives T,T,F,F,F,F,F,F here, T,T,F,F,T,T,T,T before, and T throughout in the reviewer's Modelica model; accepted by the orchestrator as part of this shape and reported to the owner. MixedFallbackPilot's togD (u = SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s), SampleTrigger(3 s))) differs at frames 1 and 7. The exact fix, storing clr's previous settled value, is issue #810 (https://github.com/jscott3201/open-control-engine/issues/810).",
+      "reviewed_on": "2026-11-28",
+      "reviewed_commit": "b671c82540b5d60ae88d455f0cb46d9059a112bc",
+      "state": "resolved",
+      "disposition": "Resolved by issue #810 (https://github.com/jscott3201/open-control-engine/issues/810): Latch and Toggle store clr's previous settled-rule value w beside u's (bit 1 of the event word, state word 1; state_len and state_contract_revision unchanged) and evaluate `when clr` on its rise, as Latch.mo's `when {clr, u}` and Toggle.mo's `elsewhen clr` do. LatchClearPilot's latD and togD (u = SampleTrigger(2 s), clr = Not(SampleTrigger(2 s))) and ClearRisePilot's latS and togS (u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a), a = F,T,T,F,F,T,F,T,T,F changing inside the sample's event) now equal OpenModelica at every frame, and open_modelica_pulse_events.rs checks the agreement; oce-api's settled_rule_differential.rs holds the acceptance bar of the reviews of GitHub #805 with no exempt column. The evidence files are kept as the record of the engine before the change. MixedFallbackPilot's togD (a SampleTrigger(1.5 s) instant between frames) and ClearRisePilot's latT and togT (the same shape with a from a held table, whose change OpenModelica takes in an event of its own just after the sample's) still differ, by the snapping of events to the frame and no longer by clr: DVG-000013.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null
@@ -473,7 +487,7 @@
           "party": "engine",
           "kind": "engine_run",
           "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.engine.csv",
-          "sha256": "18a6bfbc263f3415e22b607bd94b9e5a92bb9ce73ef46ec40f3e7ccade48beba",
+          "sha256": "efd495f1623648cb6bebd8da8ba9e3a168a8839ae0015bbb708300cc845bffb8",
           "summary": "The engine's samD: 7, 7, 7, 0, 0, 0, 0, 0, 0, 0."
         },
         {
@@ -643,7 +657,7 @@
           "party": "engine",
           "kind": "engine_run",
           "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.engine.csv",
-          "sha256": "163b060bcc8e9639a9a1d12f359404ec78e8d5c6d3b1ce26ff22d85c895b362d",
+          "sha256": "29d3afdc5dc7290d82aa9654a0e574a5aba8f9427b9adde786662fe632af3a2e",
           "summary": "The engine's togC: 1, 1, 0, 0, 0, 0, 0, 0, 0, 0."
         },
         {
@@ -660,6 +674,72 @@
       "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
       "state": "open",
       "disposition": "Documented limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md), decision 5: a cone with a Pre keeps the rising edge, here on one input, which puts every event input of the block on the rising edge; the engine before this change gave the same values, and so did this change before the per-consumer fallback.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000013",
+      "summary": "Events at different times inside one frame interval are one instant to the engine: a Latch or Toggle whose clr mixes a sample with a level, or with samples of other periods, sees the sample and the other change together, where OpenModelica takes them in separate events and clr can rise or block u in between.",
+      "subject": {
+        "class": "CDL.Logical.Latch",
+        "scenario": "ClearRisePilot",
+        "signal": "latT",
+        "observation": "u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a), a from a held table whose change lands about 4e-10 s after each frame, frames at 1.5 + k s"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:clear_rise:latT:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:ClearRisePilot:latT"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.engine.csv",
+          "sha256": "e174644f71feba53fc6aeae015ce2f11eef41f5ae90c0af44408cc8379407fab",
+          "summary": "The engine's latT and togT: 1 at every frame."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.engine.csv",
+          "sha256": "29d3afdc5dc7290d82aa9654a0e574a5aba8f9427b9adde786662fe632af3a2e",
+          "summary": "The engine's togD (mixed_fallback): 1, 1, 0, 1, 1, 1, 0, 0, 1, 0."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.canonical.csv",
+          "sha256": "b20b87b6193d3b2a1baf928e5d2fe7016651bb72ac701bd7fd7c0f5b5156ae7f",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes, latT and togT: 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 (at 2.5 s the sample fires with a still false, clr = Xor(true, false) rises and clears; the table's change follows in its own event)."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.canonical.csv",
+          "sha256": "98aad7e848d17ad035addd576ce7f3150e8b21d101e6d78dc387216cb0de1f86",
+          "summary": "OpenModelica 1.25.1, togD: 1, 1, 1, 0, 0, 0, 1, 1, 1, 0 (at 1.5 s u rises while clr is true between instants, so the toggle is blocked; the engine shows that instant at 2 s, where clr is false)."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-28",
+      "reviewed_on": "2026-11-28",
+      "reviewed_commit": "b671c82540b5d60ae88d455f0cb46d9059a112bc",
+      "state": "open",
+      "disposition": "Registered by issue #810 (https://github.com/jscott3201/open-control-engine/issues/810) as the snapping limit of owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md, section 6): every event of a frame interval is shown at the frame with the frame's values, as DVG-000005 and DVG-000011. The owner has not ruled on these columns themselves. They differ from OpenModelica at more frames than the engine before issue #810 did: MixedFallbackPilot's togD at frames 2 to 7 (before: 1 and 7), ClearRisePilot's latT and togT at frames 1 to 9 (before: 1). Before the change the engine cleared at the frame after each instant for another reason (clr true read as a rise, DVG-000008), which happened to bring those columns back to OpenModelica's value. With a changing inside the sample's own event (latS, togS) the engine equals OpenModelica at every frame.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null

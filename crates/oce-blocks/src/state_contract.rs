@@ -51,7 +51,7 @@ pub(crate) fn validate(
         Validator::LogicalLatch => {
             expect_len(region, 2)?;
             bool_word(region, 0)?;
-            bool_word(region, 1)
+            crate::logical_latch::validate_event_word(region, 1)
         }
         Validator::Proof => validate_proof(region, state_t, prev_t),
         Validator::Timer => validate_timer(region, state_t, prev_t),
