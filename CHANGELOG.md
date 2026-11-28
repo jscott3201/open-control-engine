@@ -972,7 +972,7 @@ so far, and no tag is cut by the bump.
 ### CXF import and export
 
 - **Breaking: a property key carrying a Unicode format or control character is refused**
-  (GitHub #PRNUM, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
+  (GitHub #822, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
   namespace and a `@`-keyword among them, that carries a `Cf` or `Cc` character is
   `malformed-document`, subject the node: the rule a typing token (GitHub #641) and a term
   (GitHub #646) are already held to. Before, `"S231:unit\u{200B}"` and `"qudt:has\u{AD}Unit"`
@@ -986,7 +986,7 @@ so far, and no tag is cut by the bump.
     each such character written `\u{…}`. A megabyte key or node `@id` does not size it.
   - **Cost.** Each key is read once. No tracked or `open-control-library` document writes such a
     key (35,091 and 10,129 keys examined).
-- **Breaking: a key that is a modeled key in another letter case is refused** (GitHub #PRNUM,
+- **Breaking: a key that is a modeled key in another letter case is refused** (GitHub #822,
   issue #691; owner ruling of 2026-11-28). JSON-LD terms are case-sensitive, so `S231:Unit`
   named no modeled property and the unit under it was dropped without a word. A key that is a
   modeled key once compared without case is now `malformed-document`, subject the node, the
@@ -1003,7 +1003,7 @@ so far, and no tag is cut by the bump.
   - **Not normalised:** the key is refused, never read as the property. No tracked or library
     document writes one.
 - **Breaking: a modeled term in a scheme-case, host-case, default-port or separator variant of
-  the S231 namespace is refused** (GitHub #PRNUM, issue #691; owner ruling of 2026-11-28).
+  the S231 namespace is refused** (GitHub #822, issue #691; owner ruling of 2026-11-28).
   `HTTP://data.ashrae.org/S231#unit`, `http://DATA.ASHRAE.ORG/S231#unit`,
   `http://data.ashrae.org:80/S231#hasUnit`, `https:` with any of those, and a missing, repeated
   or wrong separator (`…/S231/min`) are `vocabulary-namespace-mismatch`, as the same term in
@@ -1024,7 +1024,7 @@ so far, and no tag is cut by the bump.
   - **Both readers agree:** the authoring importer refuses every such key as `unknown-key`, by
     its closed `@context` and key set; a test puts each probe to both.
 - **Breaking: a malformed `unit`, `quantity` or `displayUnit` on a nested composite's own
-  boundary port is refused** (GitHub #PRNUM, issue #651; owner ruling of 2026-11-28). Rule 6
+  boundary port is refused** (GitHub #822, issue #651; owner ruling of 2026-11-28). Rule 6
   erases such a port, and nothing read its node: `sub.u` loaded with a `unit` of `5`, a blank
   one, a typed literal with a key beside its value, and `"K\u{200B}"`. Each active boundary
   port of an active nested composite, at any depth and whether or not a connection names it,
@@ -1036,7 +1036,7 @@ so far, and no tag is cut by the bump.
     two G36 fixtures; all Real, all strings; none is refused. `open-control-library` has no
     nested composite.
 - **Breaking: a nested boundary port's `unit` and `quantity` must agree with the connectors it
-  is connected with** (GitHub #PRNUM, issue #651; owner ruling of 2026-11-28). `"K"` on `sub.u`
+  is connected with** (GitHub #822, issue #651; owner ruling of 2026-11-28). `"K"` on `sub.u`
   wired to an inner port declaring `"degC"` loaded, and the §7.10 gate saw `degC` alone. OBC
   §7.12 connects a composite's "inputs connectors and output connectors" like any block's, and
   OBC §7.10 requires that where `quantity`, `unit`, `min` or `max` "are set to a non-default
