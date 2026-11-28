@@ -275,10 +275,10 @@ precision). Building 33's re-enable one frame after a disable resets as OpenMode
 (`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
 `DVG-000001` and `DVG-000002`, are resolved, and so is `DVG-000008` (issue #810, below). Ten
 remain, registered
-(`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here as
-the owner ruled (decision 2); in each the engine gives what it gave before this rule or differs
-from OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the columns of
-`DVG-000013` below:
+(`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here:
+nine as the owner ruled (decision 2), and `DVG-000013`, which is open and not accepted. In each
+the engine gives what it gave before this rule or differs from OpenModelica at fewer frames,
+but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
   `Or(Change(u), Pre(b))` counts one event where OpenModelica counts three; behind
@@ -297,20 +297,27 @@ from OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the column
   with `a` = F,T,T,F,F,T,F,T,T,F changing inside the sample's event equal OpenModelica at every
   frame (`LatchClearPilot`, `ClearRisePilot`); the second gave T,T,F,F,F,F,F,F before. The
   register keeps the earlier engine tables.
-- `DVG-000013`: events at different times inside one frame interval are one instant here, the
-  snapping of `DVG-000005`, seen on a `Latch` or `Toggle` whose `clr` mixes a sample with
-  something else. `ClearRisePilot` drives the same blocks a second time with `a` from a held
-  table: OpenModelica takes the table's change in an event of its own about 4e-10 s after the
-  sample's, so at 2.5 s the sample fires with `a` still false, `clr = Xor(true, false)` rises
-  and the latch is cleared for good (1, 0, 0, ...); the engine sees one event with `a` already
-  true and holds 1. `MixedFallbackPilot`'s `Toggle(u = SampleTrigger(1.5 s), clr =
-  Nor(SampleTrigger(2 s), SampleTrigger(3 s)))` has an instant at 1.5 s, between frames, where
-  OpenModelica finds `clr` true and blocks the toggle; the engine shows that instant at 2 s
-  with `clr` false. **These columns differ from OpenModelica at more frames than before issue
-  #810** (the toggle at frames 2 to 7, before at 1 and 7; the table-driven pair at frames 1 to
-  9, before at 1): the engine used to clear a frame after each instant for the reason
-  `DVG-000008` names, which happened to return those columns to OpenModelica's value. Registered
-  under the owner's snapping ruling; the owner has not ruled on these columns themselves.
+- `DVG-000013`, **open** (owner ruling, 2026-11-28: merged with this entry open; not accepted).
+  Two causes, both seen on a `Latch` or `Toggle` whose `clr` mixes a sample with something else:
+  - **The order at the instant.** Under the host tick, a host level read at frame `k` is in
+    effect in the same event iteration as frame `k`'s sample. `ClearRisePilot` drives the same
+    blocks a second time with `a` from a held table. OpenModelica's `CombiTimeTable` changes in
+    a time event of its own just after the sample's (3.5e-10 s after the frame at 2.5 s, growing
+    to 1.15e-9 s at 10.5 s: after the frame instant, not inside the frame interval), so its
+    sample sees the old level: at 2.5 s `clr = Xor(true, false)` rises and the latch is cleared
+    for good (1, 0, 0, ...). The engine holds 1. **No rule can match both drivings**: the
+    engine receives identical inputs for the two, and OpenModelica gives different outputs.
+    This is a convention, not frame snapping.
+  - **Frame snapping**, as `DVG-000005`: `MixedFallbackPilot`'s `Toggle(u =
+    SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s), SampleTrigger(3 s)))` has an instant at
+    1.5 s, between frames, where OpenModelica finds `clr` true and blocks the toggle; the
+    engine shows that instant at 2 s with `clr` false.
+
+  **These columns differ from OpenModelica at more frames than before issue #810**: the toggle
+  at frames 2 to 7 (before at 1 and 7), the table-driven pair at frames 1 to 9 (before at 1).
+  The earlier engine reached OpenModelica's toggle column only because a spurious clear at
+  frame 1 (`DVG-000008`) offset the parity of the off-grid toggle at frame 2; on the
+  table-driven pair the same spurious clear, a frame late, gave OpenModelica's 0 from frame 2.
 - `DVG-000012`: a `Pre` on one event input of a two-input consumer: the block keeps the rising
   edge on both, and the `Pre` shows its value a frame after OpenModelica's `pre` settles.
 - `DVG-000009`: a data input carrying a converted pulse (`BooleanToReal(Change(a))` into

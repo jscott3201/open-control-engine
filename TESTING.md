@@ -197,10 +197,11 @@ OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
 on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. The other ten,
 `DVG-000003` to `DVG-000013`, are the limits that rule leaves (a cone with a `Pre`, at frame 0
-too; several sample instants in one frame; an event between frames shown at the next, on a
-sampler, a timer and a `Latch`'s `clr`; a data input carrying a converted pulse; OpenModelica's
-reinit on a negated sample's fall), open and each pinned by a test that holds the engine to its
-registered evidence; all but `DVG-000013`, which issue #810 registered, by the owner's ruling. The
+too; several sample instants in one frame; an event between frames shown at the next; a data
+input carrying a converted pulse; OpenModelica's reinit on a negated sample's fall; and the
+order of a sample and a host level at one instant), open and each pinned by a test that holds
+the engine to its registered evidence. All but `DVG-000013` are limits the owner accepted;
+that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
 (3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
 event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`

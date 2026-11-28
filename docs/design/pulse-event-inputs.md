@@ -880,18 +880,23 @@ holds.
 - **What `a` has to do for that.** The reviewer's "T throughout" is the snapped model of this
   note: `a` changes in the same event as the sample. The pilot drives `a` from the frame's own
   `sample()` event to get that, and a second time from a held table, as every other pilot
-  drives its inputs. OpenModelica takes a table's change in a time event of its own, about
-  4e-10 s after the sample's on this run: at 2.5 s the sample fires with `a` still false,
-  `clr = Xor(true, false)` rises and clears, and the column reads 1, 0, 0, ... The engine cannot
-  tell the two drivings apart (section 6, snapping) and gives 1 throughout for both.
+  drives its inputs. OpenModelica takes a table's change in a time event of its own just after
+  the sample's (3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s; after the
+  frame instant, so this is not section 6's snapping): at 2.5 s the sample fires with `a` still false,
+  `clr = Xor(true, false)` rises and clears, and the column reads 1, 0, 0, ... The engine
+  receives identical inputs for the two drivings and gives 1 throughout for both, so no rule
+  can match both: under the host tick a level read at frame `k` is in effect in the same event
+  iteration as the frame's sample, a convention about the order at the instant.
 - **Two columns are further from OpenModelica than before, and why.** That table-driven pair
   differs at frames 1 to 9, where the engine before this change differed at frame 1 only; and
   `MixedFallbackPilot`'s `Toggle(u = SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s),
   SampleTrigger(3 s)))`, whose 1.5 s instants fall between frames, differs at frames 2 to 7,
-  before at 1 and 7. In both, the earlier engine cleared a frame after each instant for the
-  wrong reason (a true `clr` read as a rise), and that clearing happened to land on
-  OpenModelica's value. Registered as `DVG-000013` under the snapping of ruling 2
-  (`DVG-000005`, `DVG-000011`). The owner has not ruled on these columns themselves.
+  before at 1 and 7. Only the second is frame snapping (ruling 2, `DVG-000005`); the first is
+  the order at the instant above. The earlier engine reached OpenModelica's toggle column only
+  because a spurious clear at frame 1 (a true `clr` read as a rise) offset the parity of the
+  off-grid toggle at frame 2, and on the table-driven pair the same spurious clear, a frame
+  late, gave OpenModelica's 0 from frame 2. Registered as `DVG-000013`. Owner ruling,
+  2026-11-28: merged with that entry open; it is not accepted.
 - **The bar, with no exemption.** `settled_rule_differential.rs` drops the predicate that
   exempted this family: every column where the plain rising edge gives the Modelica model's
   whole column is asserted, negated samples in `clr` included, and its model of the rule gives
