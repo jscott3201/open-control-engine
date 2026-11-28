@@ -1,12 +1,12 @@
 # Conformance kit for external CXF emitters
 
-**Design note for issue #669, written before any code.** It proposes what the conformance kit is:
-what `oce verify --conformance <DIR>` reads, what it checks, what it prints, and what a green run
-lets the author of an external CXF emitter claim. Every decision below is a **proposal** with a
-recommended answer for the owner to rule on; nothing is built, and the build issues are cut from
-the ruling. The contract the kit runs is [the CXF composite subset](../cxf-composite-subset.md),
+**Design note for issue #669, written before any code, and ruled on 2026-11-28 (see
+[Rulings](#rulings)).** It fixes what the conformance kit is: what `oce verify --conformance <DIR>`
+reads, what it checks, what it prints, and what a green run lets the author of an external CXF
+emitter claim. Nothing is built; the build issues are cut from the rulings, without the M3
+milestone. The contract the kit runs is [the CXF composite subset](../cxf-composite-subset.md),
 Rules 1 to 7, which this note does not change. The owner ruled on 2026-11-28 that v0.6.0 waits on
-this note, not on its build; decision 10 proposes where the build goes.
+this note, not on its build, and then that the build moves out of M3 (ruling 10).
 
 The specification citations are sections of the OpenBuildingControl specification's
 [CDL chapter](https://obc.lbl.gov/specification/cdl.html) (§7) and
@@ -155,111 +155,114 @@ as `spec_id` is formed. The first cut, about a dozen cases, one shape each:
 | `expression-preserved` | OBC §8.6: expressions preserved by default, grounded by the engine |
 | `single-assignment` | OBC §7.10, the contract's double-driver section |
 
-## Proposed decisions
+## Rulings
+
+Ruled on 2026-11-28, on GitHub #820. The owner ruled decisions 2 and 10 explicitly. The others
+were put to the owner as accepted as the note recommends unless the owner objected, and none was
+raised. Each ruling keeps what it rejected and why.
 
 1. **`<DIR>` is the emitter's output: a manifest and the documents it lists; the kit is compiled
-   into `oce`.** As the issue recommends, with the kit in the binary rather than read from a path,
-   so a report's `kit_id` and `engine_version` name exactly what ran. Rejected: `<DIR>` as the kit
-   (the emitter's output would then need a second argument and the kit could be edited between
-   runs); reading the kit from the repository at run time (two binaries could disagree on one
-   path).
-2. **Every case is behavioural, and every case expects a clean load.** The issue's recommendation
-   is two kinds, the structural kind expecting "a refusal with a given `DiagCode`". The
-   specification contradicts that kind: an emitter's job is a document that loads, and for the
-   constructs the contract rejects the specification itself tells the translator what to do
-   instead: OBC §7.14, "When translating CDL to CXF, the keywords" `replaceable`, `constrainedby`
-   and `redeclare` are evaluated and removed; OBC §8.6, "array references shall either be
-   preserved or flattened", the choice made by "the software tool that generates CXF". So a case
-   whose source holds such a construct expects the emitter's resolved or flattened document to
-   load and pass; a refusal is that case's `fail`, reported with the rule id the engine named. The
-   rejecting rules stay covered where they are tested today, the `rejected/` corpus. Rejected: a
-   structural kind that asks an emitter to write a document the engine refuses (no real emitter
-   is built to do that, and a green case would prove only that the engine refuses, which the
-   corpus already pins); a structural kind that checks load only (it proves a document loads, not
-   that it means the source).
+   into `oce`.** *Accepted as recommended, 2026-11-28.* As the issue recommends, with the kit in the
+   binary rather than read from a path, so a report's `kit_id` and `engine_version` name exactly
+   what ran. Rejected: `<DIR>` as the kit (the emitter's output would then need a second argument
+   and the kit could be edited between runs); reading the kit from the repository at run time (two
+   binaries could disagree on one path).
+2. **Every case is behavioural, and every case expects a clean load.** *Owner ruling, 2026-11-28.*
+   The issue's recommendation is two kinds, the structural kind expecting "a refusal with a given
+   `DiagCode`". The specification contradicts that kind: an emitter's job is a document that loads,
+   and for the constructs the contract rejects the specification itself tells the translator what to
+   do instead: OBC §7.14, "When translating CDL to CXF, the keywords" `replaceable`, `constrainedby`
+   and `redeclare` are evaluated and removed; OBC §8.6, "array references shall either be preserved
+   or flattened", the choice made by "the software tool that generates CXF". So a case whose source
+   holds such a construct expects the emitter's resolved or flattened document to load and pass; a
+   refusal is that case's `fail`, reported with the rule id the engine named. The rejecting rules
+   stay covered where they are tested today, the `rejected/` corpus. Rejected: a structural kind
+   that asks an emitter to write a document the engine refuses (no real emitter is built to do that,
+   and a green case would prove only that the engine refuses, which the corpus already pins); a
+   structural kind that checks load only (it proves a document loads, not that it means the source).
 3. **Exact vectors by default; a `within` window where a case's parameters are expressions an
-   emitter may evaluate.** The issue made `within` wait on #656's build. That build has landed
-   (#684, GitHub #741: `oce-verify` reads `within`, `of` and `when` today, `lib.rs`). The case for
-   tolerance is in OBC §8.6: "By default, the expressions shall be preserved," but a tool may
-   evaluate them, and an emitter that evaluates `2*k` in its own arithmetic may differ from the
-   engine's grounding in the last bit. So only `expression-preserved` and any later case of its
-   kind carry a `within` window on its Real outputs, with `rtoly` at `1e-12` and the reason in its
-   `case.json`; every Boolean and Integer output, and every other case, is exact. Rejected:
-   tolerance everywhere (it would hide an emitter that drops a parameter's last digits); exact
-   everywhere (it fails an emitter for a choice §8.6 allows).
+   emitter may evaluate.** *Accepted as recommended, 2026-11-28.* The issue made `within` wait on
+   #656's build. That build has landed (#684, GitHub #741: `oce-verify` reads `within`, `of` and
+   `when` today, `lib.rs`). The case for tolerance is in OBC §8.6: "By default, the expressions
+   shall be preserved," but a tool may evaluate them, and an emitter that evaluates `2*k` in its own
+   arithmetic may differ from the engine's grounding in the last bit. So only `expression-preserved`
+   and any later case of its kind carry a `within` window on its Real outputs, with `rtoly` at
+   `1e-12` and the reason in its `case.json`; every Boolean and Integer output, and every other
+   case, is exact. Rejected: tolerance everywhere (it would hide an emitter that drops a parameter's
+   last digits); exact everywhere (it fails an emitter for a choice §8.6 allows).
 4. **The report is `oce-report/1` with a `conformance` object; each case's receipt is the citable
-   artefact.** The issue asked whether it is a third `kind` of `oce/receipt/v1`. The code argues
-   against it: `ReceiptHeader` (`oce-verify/src/receipt.rs`) has one `content_id` (the subject's)
-   and one `spec_id` (the set's), both meaningless for a run over a dozen subjects and sets, and
-   `receipt_id` would hash a report whose inputs are the emitter's paths. The `diff` verb is the
-   precedent for a product carried in the report. Exit statuses as the table above: 0 / 1 / 2 by
-   the one `oce` rule. Two refinements of the issue's text: a document that does not load is a
-   `fail` (exit 1), not exit 2, because it answers the question; and a case is `declined` (the
-   emitter does not support it, said in the manifest) or `missing` (not listed), the first
-   tolerated unless `--require-all`, as `--require-mutants-caught` tightens `verify`. Strongest
-   alternative: a `conformance` receipt kind with a header of its own, so one id names the claim;
-   rejected for now because a receipt kind changes `oce/receipt/v1`'s closed header for one
-   consumer, and the per-case receipts already make every pass checkable.
-5. **`--conformance` is the one batch entry, stated plainly.** The unit of the claim is the kit,
-   so the run is over the kit, and the cases are the kit's, never the caller's: a manifest cannot
-   add a case, so this is not the `oce verify --all` that vectors decision 34 declined.
-   `oce verify <VECTORS>` and `--commission` stay single (commissioning decision 35). It is a mode
-   of `verify`, as `--commission` is, so the `VerifyMode` split already in `oce-cli` takes it.
-   Rejected: a new verb (`oce conform`), which would split verification across two verbs for no
-   new capability; looping `oce verify` over the cases in a script (the claim would then be the
-   script's, not the engine's).
-6. **The claim is bounded, and printed.** A green run's `claim` reads: "The documents of
-   *emitter name version* pass *N* of the *M* cases of kit *kit_id* under Open Control Engine
-   *version*: they load warning-free in its flat and composite CXF subset and pass each case's
-   vectors; *K* cases were declined." Never "CDL conformance", "CXF conformance" or "S231
-   conformance": OBC §8.1's identity of logic is a property of all inputs, and the kit samples one
-   vector set per case through one engine. The report carries `engine_version`, `kit_id` and the
-   rule catalog's ids rather than the issue's "content hash of the contract document": the
-   Markdown moves with every prose edit, while the catalog is what the drift guard
+   artefact.** *Accepted as recommended, 2026-11-28.* The issue asked whether it is a third `kind`
+   of `oce/receipt/v1`. The code argues against it: `ReceiptHeader` (`oce-verify/src/receipt.rs`)
+   has one `content_id` (the subject's) and one `spec_id` (the set's), both meaningless for a run
+   over a dozen subjects and sets, and `receipt_id` would hash a report whose inputs are the
+   emitter's paths. The `diff` verb is the precedent for a product carried in the report. Exit
+   statuses as the table above: 0 / 1 / 2 by the one `oce` rule. Two refinements of the issue's
+   text: a document that does not load is a `fail` (exit 1), not exit 2, because it answers the
+   question; and a case is `declined` (the emitter does not support it, said in the manifest) or
+   `missing` (not listed), the first tolerated unless `--require-all`, as `--require-mutants-caught`
+   tightens `verify`. Strongest alternative: a `conformance` receipt kind with a header of its own,
+   so one id names the claim; rejected for now because a receipt kind changes `oce/receipt/v1`'s
+   closed header for one consumer, and the per-case receipts already make every pass checkable.
+5. **`--conformance` is the one batch entry, stated plainly.** *Accepted as recommended,
+   2026-11-28.* The unit of the claim is the kit, so the run is over the kit, and the cases are the
+   kit's, never the caller's: a manifest cannot add a case, so this is not the `oce verify --all`
+   that vectors decision 34 declined. `oce verify <VECTORS>` and `--commission` stay single
+   (commissioning decision 35). It is a mode of `verify`, as `--commission` is, so the `VerifyMode`
+   split already in `oce-cli` takes it. Rejected: a new verb (`oce conform`), which would split
+   verification across two verbs for no new capability; looping `oce verify` over the cases in a
+   script (the claim would then be the script's, not the engine's).
+6. **The claim is bounded, and printed.** *Accepted as recommended, 2026-11-28.* A green run's
+   `claim` reads: "The documents of *emitter name version* pass *N* of the *M* cases of kit *kit_id*
+   under Open Control Engine *version*: they load warning-free in its flat and composite CXF subset
+   and pass each case's vectors; *K* cases were declined." Never "CDL conformance", "CXF
+   conformance" or "S231 conformance": OBC §8.1's identity of logic is a property of all inputs, and
+   the kit samples one vector set per case through one engine. The report carries `engine_version`,
+   `kit_id` and the rule catalog's ids rather than the issue's "content hash of the contract
+   document": the Markdown moves with every prose edit, while the catalog is what the drift guard
    (`crates/oce-cxf/tests/composite_contract_doc.rs`) already holds to the code. **What the kit
-   cannot cover**, said in its README and in `docs/cxf-composite-subset.md`'s "Testing your
-   emitter" when the build lands: preserved arrays of connectors or instances (spec-valid under
-   §8.6, refused by Rule 7), vector-port instances (`composite/vector-port-instance`),
-   cross-document class libraries (#369), extension blocks (§7.13, refused before 1.0), and
-   anything the cases' vectors do not exercise. Rejected: a claim against the specification; a
-   report with no claim sentence, which leaves every reader to compose their own.
-7. **The code is a module of `oce-verify` and a mode of `oce-cli`'s `verify`.** As the issue
-   recommends, and confirmed: `oce-verify`'s Cargo manifest depends on `oce-api` and `oce-replay` only
-   (`crates/leverage/oce-verify/Cargo.toml`), `run_vectors` takes bytes and opens no file, and the
-   CLI's `contained::Root` already reads a document and the files it names inside one directory
-   handle. Nothing from `oce-conformance`. Rejected: a new leverage crate (one module's worth of
-   code, and the dependency rule is the same).
-8. **The cases live in `crates/leverage/oce-verify/kit/`, are written for the kit, and are
-   published by being tracked and listed in the book.** Each `case.json` names the
-   `composite_contract` fixture its shape comes from, but the kit does not read that corpus: it is
-   `oce-cxf`'s test data, which a leverage crate cannot depend on, and its documents test the
-   importer, not a translation of a source. About a dozen cases of a few blocks each keep standing
-   rule 7 ("only the minimal conformance corpus"); a G36 sequence is never a case. The book lists
-   the kit's README, whose case table a test pins to the compiled kit. Rejected: `tests/fixtures/`
-   (the cases are compiled into the library, not test data); cases taken from the vendored
-   modelica-json translations (seven of 45 load today, #633, and they are sequences); cases in
-   `open-control-library` (the kit must ship with the engine that judges it).
+   cannot cover**, said in its README and in `docs/cxf-composite-subset.md`'s "Testing your emitter"
+   when the build lands: preserved arrays of connectors or instances (spec-valid under §8.6, refused
+   by Rule 7), vector-port instances (`composite/vector-port-instance`), cross-document class
+   libraries (#369), extension blocks (§7.13, refused before 1.0), and anything the cases' vectors
+   do not exercise. Rejected: a claim against the specification; a report with no claim sentence,
+   which leaves every reader to compose their own.
+7. **The code is a module of `oce-verify` and a mode of `oce-cli`'s `verify`.** *Accepted as
+   recommended, 2026-11-28.* As the issue recommends, and confirmed: `oce-verify`'s Cargo manifest
+   depends on `oce-api` and `oce-replay` only (`crates/leverage/oce-verify/Cargo.toml`),
+   `run_vectors` takes bytes and opens no file, and the CLI's `contained::Root` already reads a
+   document and the files it names inside one directory handle. Nothing from `oce-conformance`.
+   Rejected: a new leverage crate (one module's worth of code, and the dependency rule is the same).
+8. **The cases live in `crates/leverage/oce-verify/kit/`, are written for the kit, and are published
+   by being tracked and listed in the book.** *Accepted as recommended, 2026-11-28.* Each
+   `case.json` names the `composite_contract` fixture its shape comes from, but the kit does not
+   read that corpus: it is `oce-cxf`'s test data, which a leverage crate cannot depend on, and its
+   documents test the importer, not a translation of a source. About a dozen cases of a few blocks
+   each keep standing rule 7 ("only the minimal conformance corpus"); a G36 sequence is never a
+   case. The book lists the kit's README, whose case table a test pins to the compiled kit.
+   Rejected: `tests/fixtures/` (the cases are compiled into the library, not test data); cases taken
+   from the vendored modelica-json translations (seven of 45 load today, #633, and they are
+   sequences); cases in `open-control-library` (the kit must ship with the engine that judges it).
 9. **Bounds: a 64 KiB manifest, the kit's case count, 8 MiB a document, 64 MiB together, each a
-   typed refusal; `VerifyLimits` unchanged per case.** Files read are the manifest plus one per
-   listed case, at most the kit's count. The work is the kit's: its vector sets fix the frames and
-   instants, and the two budgets the emitter controls through its bytes (`max_total_load_bytes`,
-   `max_total_frame_bytes`) bound the rest, a refusal of either being that case's `fail`. With a
-   dozen small cases the worst admitted run is the sum of a dozen budget-bounded runs. Rejected: a
-   separate whole-run work budget (the per-case budgets already bound each term, and the case
-   count is fixed by the kit, not the caller).
+   typed refusal; `VerifyLimits` unchanged per case.** *Accepted as recommended, 2026-11-28.* Files
+   read are the manifest plus one per listed case, at most the kit's count. The work is the kit's:
+   its vector sets fix the frames and instants, and the two budgets the emitter controls through its
+   bytes (`max_total_load_bytes`, `max_total_frame_bytes`) bound the rest, a refusal of either being
+   that case's `fail`. With a dozen small cases the worst admitted run is the sum of a dozen
+   budget-bounded runs. Rejected: a separate whole-run work budget (the per-case budgets already
+   bound each term, and the case count is fixed by the kit, not the caller).
 10. **The build moves out of M3, ordered with #369 and landing before #369's first build PR.**
-    *For M3:* the contract is stable now and the kit is its published face; the build is small
-    (one module, one mode) on code that exists; v0.6.0 could say an external emitter has a test.
-    *For moving:* no external emitter exists yet; the one upstream emitter, modelica-json at the
-    vendored pin, would mostly fail it (seven of 45 translations load, #633; the Building 33
-    translation is refused for `undefined` parameter values, #760); and #369 (cross-document
-    classes, vector ports and instances) changes Rule 7, which would change the kit's cases
-    and its "cannot cover" list. The owner already ruled that v0.6.0 does not wait on the
-    build. *Recommendation:* move it, but cut it to land first in that work, because the kit is
+    *Owner ruling, 2026-11-28.* *For M3:* the contract is stable now and the kit is its published
+    face; the build is small (one module, one mode) on code that exists; v0.6.0 could say an
+    external emitter has a test. *For moving:* no external emitter exists yet; the one upstream
+    emitter, modelica-json at the vendored pin, would mostly fail it (seven of 45 translations load,
+    #633; the Building 33 translation is refused for `undefined` parameter values, #760); and #369
+    (cross-document classes, vector ports and instances) changes Rule 7, which would change the
+    kit's cases and its "cannot cover" list. The owner already ruled that v0.6.0 does not wait on
+    the build. *Recommendation:* move it, but cut it to land first in that work, because the kit is
     the measure #369's build is judged by: "translations load" becomes "the pinned modelica-json
-    output passes the kit". Note that #369 carries no GitHub milestone today, though the
-    planning record places it in M7; the ruling should set it. Rejected: building in M3 for a
-    claim nobody can make yet; dropping the kit.
+    output passes the kit". Note that #369 carries no GitHub milestone today, though the planning
+    record places it in M7; the ruling should set it. Rejected: building in M3 for a claim nobody
+    can make yet; dropping the kit.
 
 ## Test plan
 
@@ -287,7 +290,9 @@ as `spec_id` is formed. The first cut, about a dozen cases, one shape each:
 - A signed or hosted claim; an emitter registry; fetching an emitter's output.
 - Running the emitter: the author runs it; the kit judges what it wrote.
 
-## Build issues this note expects
+## Build issues the rulings imply
+
+Cut with no milestone, each ordered before #369's first build PR:
 
 1. `oce-verify`: the kit, the manifest reader and `run_conformance`, with the first cases and the
    self-test.
