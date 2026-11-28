@@ -299,7 +299,7 @@ so far, and no tag is cut by the bump.
 ### Execution core
 
 - **Breaking, in place: `Latch` and `Toggle` clear on `clr`'s rise, and store `clr`'s previous
-  value** (GitHub #PRNUM, issue #810). Both blocks read a `clr` that was true at a frame as
+  value** (GitHub #821, issue #810). Both blocks read a `clr` that was true at a frame as
   rising, whatever it was before: their state held no previous `clr`. That is the same output
   for a level, and wrong where `clr` is true between sample instants and false at one (a
   negated `SampleTrigger`): a latch set at an instant was cleared at the next frame, where
@@ -3241,7 +3241,7 @@ so far, and no tag is cut by the bump.
 ### Verification
 
 - **`DVG-000008` is resolved against OpenModelica, and one snapping limit is registered in its
-  place** (GitHub #PRNUM, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
+  place** (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
   with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with
   `u = Not(SampleTrigger(2 s, shift 0.5))`, `clr = Xor(SampleTrigger(2 s, shift 0.5), a)` (the
   new `ClearRisePilot`, `a` changing inside the sample's event) now equal OpenModelica 1.25.1 at
