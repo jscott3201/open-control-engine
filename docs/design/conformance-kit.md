@@ -6,7 +6,9 @@ reads, what it checks, what it prints, and what a green run lets the author of a
 emitter claim. Nothing is built; the build issues are cut from the rulings, without the M3
 milestone. The contract the kit runs is [the CXF composite subset](../cxf-composite-subset.md),
 Rules 1 to 7, which this note does not change. The owner ruled on 2026-11-28 that v0.6.0 waits on
-this note, not on its build, and then that the build moves out of M3 (ruling 10).
+this note, not on its build (the "Scope ruling, 2026-11-28 (owner)" paragraph of tracking issue
+#456, which lists "the #669 note" among what `v0.6.0` waits on), and then that the build moves out
+of M3 (ruling 10).
 
 The specification citations are sections of the OpenBuildingControl specification's
 [CDL chapter](https://obc.lbl.gov/specification/cdl.html) (§7) and
@@ -150,7 +152,7 @@ as `spec_id` is formed. The first cut, about a dozen cases, one shape each:
 | `boundary-pass-through` | Rule 6: boundary elision |
 | `has-instance-interface` | Rule 7's `hasInstance` derivation |
 | `conditional-removed` | active nodes (OBC §7.7.4 conditional removal) |
-| `array-flattened` | Rule 7 and OBC §8.6: the source's array connectors flattened as `A_1`, `A_2` |
+| `array-flattened` | Rule 7 and OBC §8.6: the source's arrays flattened as §8.6 spells them, `A[1]` as `A_1` and `B[1,2]` as `B_1_2`, row-major |
 | `replaceable-resolved` | Rule 7 and OBC §7.14: the keywords "evaluated and removed" |
 | `expression-preserved` | OBC §8.6: expressions preserved by default, grounded by the engine |
 | `single-assignment` | OBC §7.10, the contract's double-driver section |
@@ -258,11 +260,12 @@ raised. Each ruling keeps what it rejected and why.
     #633; the Building 33 translation is refused for `undefined` parameter values, #760); and #369
     (cross-document classes, vector ports and instances) changes Rule 7, which would change the
     kit's cases and its "cannot cover" list. The owner already ruled that v0.6.0 does not wait on
-    the build. *Recommendation:* move it, but cut it to land first in that work, because the kit is
-    the measure #369's build is judged by: "translations load" becomes "the pinned modelica-json
-    output passes the kit". Note that #369 carries no GitHub milestone today, though the planning
-    record places it in M7; the ruling should set it. Rejected: building in M3 for a claim nobody
-    can make yet; dropping the kit.
+    the build. *Ruled:* the build is outside M3. M3 closes on this note, and the build issues are
+    cut with no milestone and ordered to land before #369's first build PR, because the kit is the
+    measure #369's build is judged by: "translations load" becomes "the pinned modelica-json output
+    passes the kit". #369 carries no GitHub milestone today (the planning record places it in M7),
+    so the ordering is stated on the build issues themselves. Rejected: building in M3 for a claim
+    nobody can make yet; dropping the kit.
 
 ## Test plan
 
