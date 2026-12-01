@@ -35,13 +35,12 @@
 //! feeding `sub.u`) is a live driver, so a chain is refused once, where its driver was dropped.
 //!
 //! **Past the walk's bound** (issue #855): the side of a pruned node is read by a walk through
-//! pruned containers that takes at most
-//! [`MAX_COMPOSITE_NESTING_DEPTH`](super::super::composite::MAX_COMPOSITE_NESTING_DEPTH) + 1
-//! hops ([`CompositeOrientation::walk_through_pruned`]). An inactive end related to an active
-//! nested port, or a pruned node listing one as its output, whose side that walk cannot reach is
+//! pruned containers that takes at most [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops
+//! ([`CompositeOrientation::walk_through_pruned`]). An inactive end related to an active nested
+//! port, or a pruned node listing one as its output, whose side that walk cannot reach is
 //! neither a driver to count nor an end whose direction can be checked: the port is refused as
 //! `malformed-document` (`composite/nesting-too-deep`), whatever else drives it. Only a chain of
-//! more than 64 pruned containers, and a connection across them, makes one.
+//! about 64 pruned containers, and a connection across them, makes one.
 //!
 //! Cost: one pass over the authored edges, each relation with an inactive end classified with at
 //! most two bounded walks; one pass over the pruned listers of the boundary ports; one refusal
