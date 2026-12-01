@@ -3477,7 +3477,7 @@ so far, and no tag is cut by the bump.
 ### Verification
 
 - **Every registered block class is held to the kind its signature declares, on every output at
-  every frame** (GitHub #PRNUM, issue #532). `oce-graph` stores whatever variant a block emits and
+  every frame** (GitHub #834, issue #532). `oce-graph` stores whatever variant a block emits and
   load validation checks only a connector's type, so `FrameSlots::output_types()` (GitHub #525)
   and `oce-verify`'s bind-time type check rested on a property nothing tested. `oce-blocks`'
   `src/tests/emitted_output_kinds.rs` builds all 136 classes from the registry's own list (and
