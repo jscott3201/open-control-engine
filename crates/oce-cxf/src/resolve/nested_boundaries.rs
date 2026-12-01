@@ -18,8 +18,9 @@
 //!   invisible character rules, the closed unit table for an IRI node, a bound that grounds to a
 //!   number of the port's type, no term and no `nominal` on an Integer port, and no attribute at
 //!   all on a Boolean or enumeration port. Codes, messages and subject are those of a connector.
-//!   A port whose type cannot be derived has its three terms held to their shape alone
-//!   ([`untyped_terms`]), and its bounds are not read: nothing reads a nested port's type.
+//!   A port whose type cannot be derived is refused for that, as a connector is (issue #831,
+//!   [`nested_port_types`](super::nested_port_types)); its three terms are held to their shape
+//!   and its `min`, `max` and `nominal` to grounding to a number ([`untyped_terms`]).
 //! - **Agreement** (`unit`, `quantity`, `min` and `max`). The connectors a signal passes through
 //!   are one group: the connected component of the canonical connections, over every active
 //!   endpoint. A group in which a nested boundary port declares one of the four and the members
@@ -59,6 +60,7 @@ use crate::dto::{CxfDocument, Node};
 
 use super::attrs::{FindingCount, connector_attrs, untyped_terms};
 use super::composite_orientation::{CanonicalConnections, CompositeOrientation, EndpointIx};
+use super::nested_port_types::NestedPortTypes;
 use super::specialize::Specialization;
 use super::value_types::try_derive_value_type;
 
@@ -68,7 +70,9 @@ const LISTED_VALUES: usize = 4;
 /// The four attributes the agreement check compares, as a refusal names them.
 const COMPARED: [&str; 4] = ["unit", "quantity", "min", "max"];
 
-/// Run both checks of the module documentation over `doc`, raising every refusal into `diags`.
+/// Run both checks of the module documentation over `doc`, raising every refusal into `diags`,
+/// and derive each nested port's type, as a connector's is and with its diagnostics (issue
+/// #831): the returned relations hold those types against the connectors once they exist.
 ///
 /// `boundary` is the document's port-role index and `canonical` its canonical connections, both
 /// built by lowering for the same root.
@@ -79,15 +83,17 @@ pub(super) fn check(
     boundary: &CompositeOrientation,
     canonical: &CanonicalConnections<'_>,
     diags: &mut DiagnosticList,
-) {
+) -> NestedPortTypes {
     let mut declares = false;
+    let mut declared = HashMap::new();
     for node in &doc.graph {
         let iri = node.id.as_str();
         if !is_nested_boundary(boundary, iri) || specialization.is_inactive(iri) {
             continue;
         }
-        // A type that cannot be derived is reported where a connector's is; not here.
-        match try_derive_value_type(node, &mut DiagnosticList::new()) {
+        let value_type = try_derive_value_type(node, diags);
+        declared.insert(iri, value_type);
+        match value_type {
             Some(value_type) => {
                 let attrs = connector_attrs(node, value_type, diags);
                 declares |= compared(&attrs).iter().any(Option::is_some);
@@ -101,6 +107,7 @@ pub(super) fn check(
     if declares {
         refuse_disagreement(by_id, canonical, diags);
     }
+    NestedPortTypes::of(canonical, &declared)
 }
 
 /// Whether `iri` is a boundary port of an active composite other than the root.

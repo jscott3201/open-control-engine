@@ -88,31 +88,39 @@ recorded with #299). modelica-json translations keep such edges on specialized-a
   pruned node that lists it declares (`hasInput` is an input, `hasOutput` an output, a pruned
   `hasInstance` member its class's port), or the root's for one of the root's own conditional
   ports, and the type its own node declares. Two outputs or two inputs are `direction-mismatch`
-  and two types `type-mismatch`, naming the active end, once per pair of ends. A relation at a
-  nested composite's boundary, which Rule 6 erases or re-anchors, is oriented from the containment
-  index, pruned nodes included, and refused the deferred way of [Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics),
-  without a subject.
+  and two types `type-mismatch`, naming the active end, once per pair of ends. A port those
+  declarations give two directions (one pruned node lists it as an input and another, or the
+  same one, as an output) has none to compare, so a connection to it would load whatever it
+  joins: it is refused as `direction-mismatch`, the port as subject, once, wherever a connection
+  with one active end names it (issue #849). A relation at a nested composite's boundary, which
+  Rule 6 erases or re-anchors, is oriented from the containment index, pruned nodes included,
+  whichever end authors it: one whose inactive end drives the nested port (a disabled interior
+  driver of a nested output, a disabled output outside a nested input) is anchored on that end,
+  so the boundary walk never carries the port's live driver onto it, and is checked for its
+  types as authored. One whose ends both drive or are both driven is refused the deferred way of
+  [Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics), without a subject.
 - **What the edge fed is decided without it.** An input it drove is held to single assignment
   like any other: an input driven by one active and one disabled source (complementary guards)
   loads with the active one, and one left with no driver is refused. A declared root output
   whose every connection was dropped is refused with `inactive-conditional-node`, the output as
   subject, because §7.7.4 assumes the block upstream of an output is present; one surviving
   driver is enough, and an output no connection names at all still only warns
-  `undriven-boundary-output`. A root input read only by inactive nodes counts as unread and warns
-  `unused-boundary-input`.
+  `undriven-boundary-output`. The same holds one level down, at any depth, by Modelica's
+  balanced-model rule (issue #849): an active output of a nested composite that had an interior
+  driver, all of whose interior drivers were dropped, is refused with `inactive-conditional-node`,
+  the nested output as subject, whether or not anything reads it (`sub.dis.y → sub.y → y` with
+  `dis` disabled, two levels deep, and a composite that lists its disabled child's port as its
+  own output). One live interior driver is enough, and a nested output that never had one is
+  not refused: the root output it feeds warns as before. The outputs and inputs it fed keep their
+  own findings beside the refusal. A root input read only by inactive nodes counts as unread and
+  warns `unused-boundary-input`.
 - **A pruned node removes only what it owns.** A boundary port an active composite declares is
   inactive only through a false guard of its own, so a disabled block that lists the root's `y` in
   its own `hasOutput` does not make `y`, or the connection driving it, vanish.
 
-Two limits remain, both issue #849. The attribution of a dropped driver stops at a nested
-composite's boundary: a root output fed through a nested composite's output whose only interior
-driver is disabled has no connection left, and warns `undriven-boundary-output` like any output
-nothing drives (the owner ruled on 2026-12-01 to refuse it). And a dropped relation that a nested
-boundary port authors toward a disabled port on the far side of its driver is oriented as if the
-disabled port were driven, so two legal documents are refused with `direction-mismatch`: a nested
-output that also lists its own disabled interior driver (`sub.y → [sub.dis.y, y]`, live
-`sub.src.y → sub.y`), and a nested input that also lists a disabled output outside its composite
-(`sub.u → [sub.g.u, dis.y]`). The same relations authored from the disabled end load.
+The containment walk that tells a pruned node's side of a nested boundary takes at most 64 hops
+through pruned containers: a relation whose inactive end sits deeper is not oriented, and so is
+neither refused nor counted as a dropped driver.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 
@@ -428,6 +436,21 @@ that does not ground, `NonSubsetConstruct` for a unit IRI outside the closed tab
 disagreement is `UnitQuantityMismatch`, once per group and attribute, subject the first such port
 of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
 §7.10 does not name it.
+
+The port's data type is read the same way (issue #831; owner ruling of 2026-12-01: the type must
+be declared). OBC §7.10 lets "only connectors that carry the same data type" be connected, and a
+CDL connector is always an instance of a typed connector class, so a nested boundary port's type
+is derived as a connector's is, with the same diagnostics: no recognised `@type` term or
+`isOfDataType` is `MalformedDocument` naming the port, an `isOfDataType` that names no type
+`UnresolvedReference` naming that IRI, and a String port `MalformedDocument` (§7.8). Such a port's
+`unit`, `quantity` and `displayUnit` are still held to their shape and compared, and its `min`,
+`max` and `nominal` must ground to a number of either type. A derived type must equal the type of
+every active end the port is connected with: a block port (for a member the derivation types by
+its class signature, that type), a root boundary port, or another nested port. Each disagreeing
+relation is `TypeMismatch` with the message every type refusal has, the driving type first,
+subject the nested end (the driven one where both are nested), once per subject and pair of
+types. A relation with an inactive end is checked where it is dropped
+([Active nodes](#active-nodes)).
 
 **Propagation from an erased port is not built.** §7.10 goes on that a value set on one connector
 variable "is applied to both". What an erased port declares is compared and dropped with it,

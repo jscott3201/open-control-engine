@@ -610,9 +610,19 @@ an active nested composite the root reaches, at any depth:
   Kelvin sign is printed `\u{212a}`, never as a second `K`.
 
 `nominal` is held to its shape and compared with nothing: §7.10 does not name it, and the gate
-excludes it from unification. A nested port whose type cannot be derived (it has no `@type`, or
-an `isOfDataType` that names none) has its three terms held to their shape and compared, and its
-bounds are not read; nothing reads a nested port's type, so such a port loads.
+excludes it from unification.
+
+The type of a nested boundary port must be declared (issue #831, owner ruling of 2026-12-01;
+OBC §7.10 lets "only connectors that carry the same data type" be connected). It is derived as a
+connector's is: a port with no recognised `@type` or `isOfDataType` is refused as
+`malformed-document`, one whose `isOfDataType` names no type as `unresolved-reference` naming that
+IRI, and a String port as `malformed-document`. Such a port still has its three terms held to
+their shape and compared, and its `min`, `max` and `nominal` must ground to a number. A port's
+type must equal that of every active connector it is connected with (a block port, typed by its
+class where a derived member declares none, a root boundary port or another nested port), or each
+disagreeing relation is refused as `type-mismatch`, subject the nested port. Before, nothing read
+a nested port's type: an untyped port, and a Real port between two Integer connectors, loaded.
+The model a document that loads holds is unchanged; only the refusals are new.
 
 **Nothing is propagated from a nested port.** §7.10 goes on that where only one of the two sets
 such an attribute, "then this value is applied to both connector variables". The engine does that between the connectors of the loaded model (below),
@@ -833,14 +843,14 @@ change when metadata propagates. Hosts that retain point metadata outside the en
 refresh it after loading with this rule. An undriven declared output resolves nowhere; its load-time
 `undriven-boundary-output` warning is its only representation. A declared output whose every
 connection was dropped because its other end is an inactive conditional node is refused instead,
-with `inactive-conditional-node` naming the output (CDL §7.7.4; issue #837). One limit remains
-([Active nodes](cxf-composite-subset.md#active-nodes)): a root output fed through a nested
-composite's output whose only interior driver is disabled still loads, with the
-`undriven-boundary-output` warning, and is absent from the boundary outputs, because the dropped
-driver is not traced through the nested boundary. Refusing it is issue #849 (owner ruling of
-2026-12-01); until then a host should treat that warning on a load as it treats the refusal. The
-input side mirrors the warning: a root
-`hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
+with `inactive-conditional-node` naming the output (CDL §7.7.4; issue #837). The same refusal
+applies one level down ([Active nodes](cxf-composite-subset.md#active-nodes); issue #849, owner
+ruling of 2026-12-01): an active output of a nested composite whose every interior driver was
+disabled is refused with `inactive-conditional-node` naming that nested output, so a root output
+fed through it no longer loads with only the `undriven-boundary-output` warning; that warning
+still stands beside the refusal. A nested output that never had a driver is not refused, and the
+root output it feeds warns as any undriven output does. The input side mirrors the warning: a
+root `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
 an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for
 an inactive end reads nothing, so an input read only by disabled blocks warns the same way. A host that drives frames

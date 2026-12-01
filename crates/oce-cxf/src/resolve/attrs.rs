@@ -65,9 +65,9 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
             quantity: term_attr(node.quantity.as_deref(), "quantity", subject, diags),
             unit: unit_attr(node.unit.as_deref(), "unit", subject, diags),
             display_unit: unit_attr(node.display_unit.as_deref(), "displayUnit", subject, diags),
-            min: real_connector_number(node.min.as_deref(), "min", subject, diags),
-            max: real_connector_number(node.max.as_deref(), "max", subject, diags),
-            nominal: real_connector_number(node.nominal.as_deref(), "nominal", subject, diags),
+            min: connector_number(node.min.as_deref(), "min", subject, REAL, diags),
+            max: connector_number(node.max.as_deref(), "max", subject, REAL, diags),
+            nominal: connector_number(node.nominal.as_deref(), "nominal", subject, REAL, diags),
             unbounded: None,
         }),
         ValueType::Integer => {
@@ -123,19 +123,26 @@ fn attribute_on_typeless(other: ValueType, subject: &str) -> Diagnostic {
     .with_subject(subject.to_owned())
 }
 
-/// Hold the §7.4.1 terms of a connector whose type cannot be derived to their shape (issue
-/// #651; owner ruling of 2026-11-28), and return its `(unit, quantity)` as the §7.10 comparison
-/// reads them: `None` where the term is absent or refused.
+/// What a refusal of a connector number calls a Real connector.
+const REAL: &str = "a Real connector";
+
+/// What a refusal of a connector number calls a connector whose type cannot be derived.
+const UNTYPED: &str = "a connector of no derivable type";
+
+/// Hold the §7.4.1 attributes of a connector whose type cannot be derived to their shape (issues
+/// #651 and #831; owner rulings of 2026-11-28 and 2026-12-01), and return its `(unit, quantity)`
+/// as the §7.10 comparison reads them: `None` where the term is absent or refused.
 ///
 /// A nested composite's boundary port of a derivable type is read by [`connector_attrs`], as
 /// every other role is. Lowering erases such a port, so nothing else reads its node, and
-/// without a type there is no saying which attributes it permits: each of `quantity`, `unit` and
-/// `displayUnit` is held to its shape ([`super::term_shape`]), and a `unit` or `displayUnit` IRI
-/// node the closed unit table does not map is refused, exactly as on a Real connector. Its
-/// `min`, `max` and `nominal` are not read: a bound grounds to a number of the port's type, and
-/// it has none.
+/// a port without a type is refused for that; what it declares beside is still read, as far as
+/// its shape can be told without a type: each of `quantity`, `unit` and `displayUnit` is held to
+/// its shape ([`super::term_shape`]), a `unit` or `displayUnit` IRI node the closed unit table
+/// does not map is refused, exactly as on a Real connector, and each of `min`, `max` and
+/// `nominal` must ground to a number, Real or Integer, as a bound of either type does.
 ///
-/// Work is a fixed number of comparisons a term; a refusal quotes at most an excerpt of it.
+/// Work is a fixed number of comparisons a term and one grounding a number; a refusal quotes at
+/// most an excerpt of what it read.
 pub(super) fn untyped_terms(
     node: &Node,
     diags: &mut impl Findings,
@@ -144,6 +151,9 @@ pub(super) fn untyped_terms(
     let quantity = term_attr(node.quantity.as_deref(), "quantity", subject, diags);
     let unit = unit_attr(node.unit.as_deref(), "unit", subject, diags);
     unit_attr(node.display_unit.as_deref(), "displayUnit", subject, diags);
+    connector_number(node.min.as_deref(), "min", subject, UNTYPED, diags);
+    connector_number(node.max.as_deref(), "max", subject, UNTYPED, diags);
+    connector_number(node.nominal.as_deref(), "nominal", subject, UNTYPED, diags);
     (unit, quantity)
 }
 
@@ -222,13 +232,15 @@ fn refuse_term(
     true
 }
 
-/// Ground one numeric Real attribute — a `min`/`max` bound or the `nominal` — against an empty
-/// scope. A failure names the attribute's role: a bound for `min`/`max`, and for `nominal` (which
-/// bounds nothing) the attribute itself.
-fn real_connector_number(
+/// Ground one numeric attribute — a `min`/`max` bound or the `nominal` — of a Real connector, or
+/// of one whose type cannot be derived, against an empty scope; `kind` is what a refusal calls
+/// the connector ([`REAL`] or [`UNTYPED`]). A failure names the attribute's role: a bound for
+/// `min`/`max`, and for `nominal` (which bounds nothing) the attribute itself.
+fn connector_number(
     v: Option<&CxfValue>,
     which: &str,
     subject: &str,
+    kind: &str,
     diags: &mut impl Findings,
 ) -> Option<f64> {
     let v = v?;
@@ -244,7 +256,7 @@ fn real_connector_number(
             diags.raise(|| {
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
-                    format!("S231:{which} on a Real connector did not ground to a number"),
+                    format!("S231:{which} on {kind} did not ground to a number"),
                 )
                 .with_subject(subject.to_owned())
             });
