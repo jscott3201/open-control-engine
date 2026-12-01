@@ -1,6 +1,6 @@
 //! Import of the four `Buildings.Controls.OBC.Utilities.OptimalStart` specializations under
-//! `fixtures/utilities/`: heating only, cooling only, both, and neither (`fixtures/utilities/
-//! README.md` says how they were made and how they differ from the pinned sources).
+//! `fixtures/utilities/`: heating only, cooling only, both, and neither. How they were made and
+//! how they differ from the pinned sources is in `fixtures/utilities/README.md`.
 //!
 //! Each fixture imports with the root interface of its specialization, with each
 //! `OptimalStartCalculation` instance a nested composite that holds the class's two protected
