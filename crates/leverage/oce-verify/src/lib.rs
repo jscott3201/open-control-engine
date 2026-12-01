@@ -304,7 +304,8 @@ pub use error::{Location, VECTOR_ERROR_CODES, VectorError, VectorErrorKind};
 pub use funnel::{FUNNEL_VERSION, funnel};
 pub use g16::format_g16;
 pub use limits::{
-    MAX_DEPTH, MAX_LIST_LEN, MAX_LOAD_WARNINGS, MAX_STRING_BYTES, MAX_TIME_INTEGER, VerifyLimits,
+    MAX_DEPTH, MAX_LIST_LEN, MAX_LOAD_WARNINGS, MAX_RECORDED_FAILURES, MAX_RECORDED_WARNINGS,
+    MAX_STRING_BYTES, MAX_TIME_INTEGER, VerifyLimits,
 };
 pub use model::{
     DiagnosticInstant, Expectation, Input, Mutant, OfStep, Parameter, Scenario, Step, Window,
