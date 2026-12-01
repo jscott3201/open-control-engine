@@ -1,0 +1,72 @@
+exit: 0
+--- stdout
+{
+  "block_count": 1,
+  "command": "check",
+  "content_id": "oce:canon1:b1ad08b2108a040b3e51426a4ac1c0ed15e5ac679f8ed69026ddf8eb577c0bee",
+  "errors": [],
+  "findings": [],
+  "form": "cxf",
+  "input": "../../oce-api/tests/fixtures/content_id/pass_through.jsonld",
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "http://example.org#ex.pass.a",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "http://example.org#ex.pass.u",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "http://example.org#ex.pass.b",
+      "enumeration": null,
+      "path": "http://example.org#ex.pass.b",
+      "quantity": null,
+      "type": "Real",
+      "unit": "K"
+    },
+    {
+      "display_unit": null,
+      "driver_path": "http://example.org#ex.pass.gai.y",
+      "enumeration": null,
+      "path": "http://example.org#ex.pass.y",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "http://example.org#ex.pass.gai.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

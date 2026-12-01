@@ -1,0 +1,19 @@
+exit: 2
+--- stdout
+{
+  "command": "check",
+  "errors": [
+    {
+      "code": "invalid-namespace",
+      "detail": "namespace `#` has no scheme: an absolute IRI starts with one and a `:`",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "form": "text",
+  "input": "../oce-author/tests/fixtures/text/econ_enable.oce",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

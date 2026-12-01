@@ -1,0 +1,1466 @@
+exit: 0
+--- stdout
+{
+  "block_count": 226,
+  "command": "check",
+  "content_id": "oce:canon1:821923840c073430e940af65dcec2549f9f220868004820df10167bcbc165260",
+  "errors": [],
+  "findings": [],
+  "form": "text",
+  "input": "../oce-author/tests/fixtures/text/multizone_vav_relief_fan_group.oce",
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.dpBui",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.u1RelFan_1",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.u1RelFan_2",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.u1RelFan_3",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.u1RelFan_4",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.u1SupFan_1",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.u1SupFan_2",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": {
+        "kind": "integer",
+        "value": 2147483647
+      },
+      "min": {
+        "kind": "integer",
+        "value": -2147483648
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.uRelFanAla_1",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": {
+        "kind": "integer",
+        "value": 2147483647
+      },
+      "min": {
+        "kind": "integer",
+        "value": -2147483648
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.uRelFanAla_2",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": {
+        "kind": "integer",
+        "value": 2147483647
+      },
+      "min": {
+        "kind": "integer",
+        "value": -2147483648
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.uRelFanAla_3",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": {
+        "kind": "integer",
+        "value": 2147483647
+      },
+      "min": {
+        "kind": "integer",
+        "value": -2147483648
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.uRelFanAla_4",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.mul_1.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yDam_1",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.mul_2.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yDam_2",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.mul_3.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yDam_3",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.mul_4.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yDam_4",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.movMea.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yDpBui",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.pro3_1.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yRelFan_1",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.pro3_2.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yRelFan_2",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.pro3_3.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yRelFan_3",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:multizone_vav_relief_fan_group.pro3_4.y",
+      "enumeration": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.yRelFan_4",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar1_1.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar1_2.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar1_3.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar1_4.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar_1.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar_2.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar_3.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.addPar_4.p",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 5.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booRep.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booRep1.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booRep2.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booRep4.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booRep5.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_1.realFalse",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_1.realTrue",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_2.realFalse",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_2.realTrue",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_3.realFalse",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_3.realTrue",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_4.realFalse",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.booToRea5_4.realTrue",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.con.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conInt_1.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conInt_2.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conInt_3.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conInt_4.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conOne.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": "CDL.Types.SimpleController",
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conP.controllerType",
+      "type": "Enum",
+      "value": {
+        "kind": "member",
+        "value": "P"
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 1e-13
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conP.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.conP.reverseActing",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": false
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.dowTim.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 300.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.dpBuiSetPoi.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 12.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_1_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_1_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_2_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_2_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_3_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_3_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_4_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRel.K_4_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.enaRelGro.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.gai_1.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.gai_2.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 3.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.gai_3.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.gai_4.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 4.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.005
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.05
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr1_1.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr1_2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr1_3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr1_4.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr2.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.005
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.25
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr3_1.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr3_2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr3_3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.greThr3_4.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.005
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.005
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr1_1.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr1_2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr1_3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr1_4.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr2_1.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr2_2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr2_3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr2_4.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr3.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.005
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.1
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr4_1.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr4_2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr4_3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr4_4.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr5_1.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr5_2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr5_3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lesThr5_4.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lim.uMax",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.lim.uMin",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.1
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.movMea.delta",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 300.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.mulAnd.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.mulAnd1.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.mulAnd2.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.mulMin.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.mulMin1.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.mulOr.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.mulOr1.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.pre.pre_u_start",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": true
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.pre1.pre_u_start",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": true
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.reaRep.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.reaRep1.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.reaRep2.nout",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.tim.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 300.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel1_1.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel1_2.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel1_3.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel1_4.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel_1.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel_2.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel_3.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.truDel_4.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:multizone_vav_relief_fan_group.upTim.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 420.0
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

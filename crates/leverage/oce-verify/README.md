@@ -175,16 +175,20 @@ measured against.
 | `VerifyLimits::max_total_aligned_grid_work` | 2^32 = 4,294,967,296 | `too-many-points`, at the budget step | `(1 + mutants)` times every `aligned-grid` tolerance window's ticks squared: that envelope is quadratic in a window's ticks. Four windows at the 32,768-point cap fit. Worst case, measured in a release build on arm64 at exactly 2^32 units: an `x` tolerance triples the grid, about 2.25 ns per unit, and the largest admitted run took about 10 s (4,096 windows of 1,024 ticks with `atolx` 0.3: 9.7 s; four of 32,768: 7.2 s), where funnel at its 1,048,576-point cap takes 0.16 s, linearly (owner ruling of 2026-11-21) |
 | `VerifyLimits::compare` | `CompareLimits::MAX` | `too-many-points` (a tolerance window past the cap of the set's envelope, at the budget step), else `compare-refused` with `work-limit-exceeded` | the limits each envelope comparison runs under: 1,048,576 points for `funnel`, 32,768 for `aligned-grid`, 2^28 units of loop-removal work |
 | `VerifyLimits::replay` | `ReplayLimits::MAX` | `too-many-frames` (its `max_frames` against one scenario's `N + 1`, at bind), else `replay-failed` | the limits each scenario's replay runs under |
-| `VerifyLimits::max_recorded_failures` | 16 per scenario | none: the list stops, `failures_total` keeps the count | the note's failure-record cap |
-| `VerifyLimits::max_recorded_warnings` | 16 per scenario | none: the list stops, `warnings_total` keeps the count | the note's warning-row cap |
+| `MAX_RECORDED_FAILURES` | 16 per scenario | none: the list stops, `failures_total` keeps the count | the note's failure-record cap, pinned (owner ruling of 2026-11-28, issue #563) |
+| `MAX_RECORDED_WARNINGS` | 16 per scenario | none: the list stops, `warnings_total` keeps the count | the note's warning-row cap, pinned (issue #563) |
 | `MAX_LOAD_WARNINGS` | 64 | none: the list stops, `load_warnings_total` keeps the count | the note's load-warning cap |
 
 Each is inclusive: at the bound a set loads or runs, one unit past it is refused with its own
 code, never truncated; the three record caps stop a list and keep its total. The three profile
-bounds are fixed. A `VerifyLimits` field can be lowered, to zero
-included, and never raised: a value above its maximum is read as the maximum
-(`VerifyLimits::effective`). The load bounds apply when a set is read; `run_vectors` applies the
-run's, from `VerifyOptions::limits`.
+bounds and the three record caps are fixed: every vector receipt is issued at 16 recorded
+failures and 16 recorded warnings, so its `receipt_id` depends on the subject and the set alone,
+and a caller that keeps fewer shortens its own copy, outside the receipt (until issue #563 the
+two were `VerifyLimits` fields a caller could lower, which changed the receipt's bytes and id). A
+`VerifyLimits` field can be lowered, to zero included, and never raised: a value above its
+maximum is read as the maximum (`VerifyLimits::effective`); each one either refuses a run or
+leaves its receipt as the defaults issue it. The load bounds apply when a set is read;
+`run_vectors` applies the run's, from `VerifyOptions::limits`.
 
 **Loading** a set costs memory and work linear in the document: nothing is materialised per
 tick (a clock at the tick bound costs what a clock of two ticks costs), a refusal stops where it

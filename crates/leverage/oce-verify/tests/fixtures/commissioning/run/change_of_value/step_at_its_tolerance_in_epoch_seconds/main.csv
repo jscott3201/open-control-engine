@@ -1,0 +1,6 @@
+time,Supply Temp,Offset,Enable,Stage
+1700000000,20,1,true,1
+1700000000.1,21,1,true,1
+1700000010,21,1,true,1
+1700000020,21,1,true,1
+1700000030,21,1,true,1

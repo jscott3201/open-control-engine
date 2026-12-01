@@ -445,7 +445,15 @@ hangs on the source node, with targets in authored connection order. Nothing is 
 **Identity.** Instance IRIs are `{namespace}{sequence}.{local}`. The namespace defaults to
 `urn:oce:author:` and `EmitOptions` overrides it for library round trips; it is never derived from
 a host path or a UUID-shaped value, and must end in `#`, `/` or `:` so the canonical content id's
-last-delimiter rule (GitHub #471) strips exactly the namespace. Block `@type` is the exporter's class base
+last-delimiter rule (GitHub #471) strips exactly the namespace. *(Amended 2026-12-01, issue
+#677:)* It must also start with a scheme, by the engine's absolute-IRI rule: everything before
+its first `:` is a letter, then letters, digits, `+`, `-` or `.`. Without one (`#`, `/`, `:`,
+`_:`, `S231#`, `a#b/`) every IRI written is relative and the engine refuses the document. The
+scheme must not be `S231`, the prefix the context binds: `S231:seq.x` is a compact IRI the engine
+expands into the vocabulary's namespace, so the document's IRIs would no longer start with the
+namespace stage 2 maps them back by. `S231://…` is refused with it, though the engine does not
+split a token whose suffix begins with `//`: a namespace that reads like the vocabulary's prefix
+serves no author and misleads a reader. Block `@type` is the exporter's class base
 `http://example.org#Buildings.Controls.OBC.` followed by the catalog class path (decision 10). The
 context is `{"S231": "http://data.ashrae.org/S231#"}`, the namespace the engine's exporter binds
 and the only one either importer reads (GitHub #527). The root node ends with the
@@ -494,7 +502,7 @@ with `clap` (derive) for consistent `--help`, suggestions and shell completions 
 | `oce fmt <file> [--check \| --write]` (amended 2026-11-09, #489: no `--to`) | Parse, then print the canonical text; wire input is printed as text (amended 2026-11-09, #489). `--check` prints the JSON report and exits 1 when the file is not canonical in its own form (amended 2026-11-09, #489). `--write` replaces a text file atomically and needs text input (amended 2026-11-09, #489). |
 | `oce validate <file> [--author-side]` (amended 2026-11-09, #489) | Both validator stages; `--author-side` skips the engine load. |
 | `oce emit <file> [-o <out>] [--namespace <iri>]` | Full validation, then the CXF bytes; refuses to write anything on an error finding. |
-| `oce check <file>` (amended 2026-11-09, #489: deferred, not dropped) | `validate`, then the throwaway load's report: input definitions, outputs, block count and the canonical content id (`Engine::content_id`). |
+| `oce check <file>` (amended 2026-11-09, #489: deferred, not dropped; amended 2026-12-01, #574: landed, its report is the [check note](check.md)'s) | `validate`, then the throwaway load's report: input definitions, outputs, block count and the canonical content id (`Engine::content_id`). |
 
 `.oce` files are text, `.json` files are wire; `--from text|wire` overrides and is required on
 stdin (`-`). Every command takes `--render auto|always|never` (amended 2026-11-09, #489, replacing
@@ -526,7 +534,17 @@ GitHub #688:)* `emit -o` and `import -o` refuse an output that is the input file
 (`output-is-input`), and `import -o` a name `oce` would read as another form than the one
 written (`output-form-mismatch`), for `emit` the CXF form (`.oce` and `.json` are refused,
 issue #697); both are exit 2 before anything is read. On Unix a regular file the shell opened as
-stdin counts as the input.
+stdin counts as the input. *(Amended 2026-12-01, issue #677:)* `emit`'s stage 2 loads the
+bytes `emit` writes, emitted under `--namespace` (`oce_author::emit_validated`); it used to load
+the emission under the default namespace, so a namespace whose IRIs the engine refuses was
+written with exit 0. *(Amended 2026-12-01, issue #574, as vectors note decision 36 asked:)* M3
+adds `check`, the load report deferred above, settled in the [check note](check.md) (owner
+rulings of 2026-11-28, GitHub #818): `oce check <FILE> [--from cxf|text|wire] [--namespace
+<IRI>]` runs `id`'s pipeline through `id`'s own functions and prints the `oce-report/1` report
+with `content_id`, `block_count`, `inputs`, `outputs`, `parameters`, `load_warnings` and
+`load_warnings_total`, held to 32 MiB (`report-too-large`). Unlike `id` it keeps the exit rule
+above: an authored file's error findings are exit **1**, with `validate`'s report; a CXF document
+the engine refuses is exit 2.
 
 **Binaries above the facade.** The architecture page says the engine is library-only, with no binary
 target in `crates/`. The PR that adds this note narrows that sentence to the engine crates: leverage

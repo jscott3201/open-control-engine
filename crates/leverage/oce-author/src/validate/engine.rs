@@ -1,6 +1,7 @@
 //! Stage 2, the engine side (authoring note, "Validator"; decisions 4 and 14).
 //!
-//! Emit the sequence with the default namespace, load the bytes in a throwaway
+//! Emit the sequence with the default namespace ([`crate::validate()`]), or take the bytes
+//! [`crate::emit_validated`] emitted under the caller's namespace, load them in a throwaway
 //! [`oce_api::Engine::new`] — never an engine a host runs — through the receipt path (the only
 //! path that carries every coded diagnostic, the per-member `algebraic-loop` records included),
 //! and map each diagnostic back onto the model:

@@ -114,9 +114,13 @@ fn the_counted_snapshot_is_the_snapshot_the_engine_writes() {
         if engine.load_cxf(&document).is_err() {
             continue;
         }
-        let Ok(snapshot) = engine.state_snapshot() else {
-            continue;
-        };
+        // A model that loads has a content id and a durable snapshot (issue #817).
+        engine
+            .content_id()
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let snapshot = engine
+            .state_snapshot()
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert_eq!(
             counted(&engine),
             snapshot.as_bytes().len(),

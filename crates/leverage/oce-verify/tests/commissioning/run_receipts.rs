@@ -128,13 +128,25 @@ fn nan_or_hex(x: f64) -> String {
 }
 
 /// The oracle case (`oracle_spec.json`: two input sources, one frame refused for a missing
-/// sample, an off-grid stop) run under `envelope`.
-fn oracle_run(envelope: &str) -> CommissionRun {
+/// sample, an off-grid stop) run under `envelope`, every time and the window `offset` seconds
+/// later (issue #795; `run_window_time.rs`).
+pub(super) fn oracle_run_at(
+    envelope: &str,
+    offset: f64,
+    options: &CommissionOptions,
+) -> CommissionRun {
     let text = String::from_utf8(run_file("oracle_spec.json"))
         .expect("UTF-8")
         .replace(
             r#""model": "Plant","#,
             &format!(r#""model": "Plant", "envelope": "{envelope}","#),
+        )
+        .replace(
+            r#""window": { "start": 0, "stop": 33 },"#,
+            &format!(
+                r#""window": {{ "start": {offset}, "stop": {} }},"#,
+                offset + 33.0
+            ),
         );
     let spec = super::loaded(&text);
     let files = [
@@ -145,24 +157,33 @@ fn oracle_run(envelope: &str) -> CommissionRun {
         "fan.csv",
     ]
     .iter()
-    .map(|name| ((*name).to_owned(), run_file(name)))
+    .map(|name| {
+        let bytes = run_file(name);
+        let bytes = if name.ends_with(".csv") {
+            super::run_window_time::later(&bytes, offset)
+        } else {
+            bytes
+        };
+        ((*name).to_owned(), bytes)
+    })
     .collect();
     let inputs = oce_verify::SpecInputs {
         cxf: support::subject("plant"),
         files,
     };
-    commission(&spec, &inputs, &CommissionOptions::default()).expect("the oracle case runs")
+    commission(&spec, &inputs, options).expect("the oracle case runs")
 }
 
 #[test]
 fn four_outputs_under_either_envelope_match_the_independent_derivation() {
     for envelope in ["funnel", "aligned-grid"] {
-        check_oracle_case(envelope);
+        let run = oracle_run_at(envelope, 0.0, &CommissionOptions::default());
+        check_oracle_case(envelope, &run);
     }
 }
 
-fn check_oracle_case(case: &str) {
-    let run = oracle_run(case);
+/// `run` against `oracle.txt`'s rows for `case`, every figure and every exceedance.
+pub(super) fn check_oracle_case(case: &str, run: &CommissionRun) {
     let body = body_of(&run.receipt);
     assert_eq!(body.frames.refused, 1, "{case}");
     for output in ["TSet", "enOut", "limOut", "nOut"] {
@@ -250,7 +271,7 @@ fn check_oracle_case(case: &str) {
             .filter(|row| row[0] == "error")
             .map(|row| [row[1].clone(), row[2].clone()])
             .collect();
-        let mine: Vec<[String; 2]> = curves_named(&run, output)
+        let mine: Vec<[String; 2]> = curves_named(run, output)
             .errors
             .points()
             .map(|(t, e)| [hex(t), nan_or_hex(e)])

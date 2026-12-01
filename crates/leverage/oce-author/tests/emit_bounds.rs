@@ -1,15 +1,16 @@
 //! The emitter's bounds (authoring note, "Writer" and test plan): a document of exactly
 //! `oce_api::MAX_CXF_BYTES` is written and loads; one byte more is refused before any engine sees
-//! it ([`EmitError::TooLarge`]), and stage 2 reports it as `document-too-large`. A namespace is
+//! it ([`EmitError::TooLarge`]), and stage 2 reports it as `document-too-large`. The namespace
+//! moves the size, so `emit_validated` judges the size of the caller's emission. A namespace is
 //! refused unless it ends in `#`, `/` or `:` and is printable ASCII without IRI-reserved
-//! characters.
+//! characters (its scheme: `emit_namespaces.rs`).
 
 use crate::support;
 
 use oce_api::MAX_CXF_BYTES;
 use oce_author::{
     Assignment, Block, Boundary, Connection, EmitError, EmitOptions, Endpoint, Literal,
-    MAX_NAMESPACE_BYTES, ParamValue, Sequence, SignalType, emit, validate,
+    MAX_NAMESPACE_BYTES, ParamValue, Sequence, SignalType, emit, emit_validated, validate,
 };
 
 use support::cxf::load;
@@ -92,6 +93,15 @@ fn a_document_at_the_limit_is_written_and_loads() {
     assert_eq!(bytes.len(), MAX_CXF_BYTES);
     let (_, report) = load(&bytes).expect("loads");
     assert!(report.warnings.is_empty());
+    // Under a longer namespace the same sequence is too large. `validate` judges the default
+    // emission and finds nothing; `emit_validated` judges the caller's and refuses it, as the
+    // emitter does (issue #677).
+    let longer = EmitOptions::new().with_namespace("urn:oce:author:longer:");
+    assert!(validate(&s).is_empty());
+    assert!(matches!(
+        emit_validated(&s, &longer),
+        Err(EmitError::TooLarge { bytes, .. }) if bytes > MAX_CXF_BYTES
+    ));
 }
 
 #[test]
@@ -108,6 +118,15 @@ fn one_byte_over_the_limit_is_refused_before_load() {
     assert_eq!(findings.len(), 1);
     assert_eq!(findings[0].code, "document-too-large");
     assert_eq!(findings[0].subject, "sequence");
+    // Under a shorter namespace the same sequence fits. Stage 2 of `emit_validated` loads the
+    // bytes it returns, so it finds nothing where `validate`, judging the default emission,
+    // refused (issue #677: `oce emit --namespace a:` refused a document it could write).
+    let shorter = EmitOptions::new().with_namespace("a:");
+    let validated = emit_validated(&s, &shorter).expect("fits under the shorter namespace");
+    assert!(validated.findings.is_empty(), "{:?}", validated.findings);
+    assert!(validated.bytes.len() < MAX_CXF_BYTES);
+    assert_eq!(validated.bytes, emit(&s, &shorter).expect("the same bytes"));
+    load(&validated.bytes).expect("loads");
 }
 
 #[test]

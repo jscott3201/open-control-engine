@@ -77,6 +77,12 @@ impl Report {
         self.fields.insert(key.to_owned(), value);
     }
 
+    /// Remove a command field set earlier: `check` drops its load keys when the report would pass
+    /// its byte bound.
+    pub(crate) fn unset(&mut self, key: &str) {
+        self.fields.remove(key);
+    }
+
     /// Record a validator finding.
     pub(crate) fn finding(&mut self, finding: &Finding) {
         self.findings.push(json!({

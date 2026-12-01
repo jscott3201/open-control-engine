@@ -1,0 +1,43 @@
+exit: 0
+--- stdout
+{
+  "block_count": 1,
+  "command": "check",
+  "content_id": "oce:canon1:aa647b58900a08084ef4bf587963141548baf30a8e04da538eceefd5bbe38a19",
+  "errors": [],
+  "findings": [],
+  "form": "cxf",
+  "input": "../../oce-cxf/tests/fixtures/composite_contract/warned/unused_boundary_input.jsonld",
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "http://example.org#M.u",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "load_warnings": [
+    "unused-boundary-input"
+  ],
+  "load_warnings_total": 1,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "http://example.org#M.abs.y",
+      "enumeration": null,
+      "path": "http://example.org#M.y",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "parameters": [],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

@@ -84,13 +84,18 @@ fn graph(cells: &[&str]) -> ModelGraph {
     model
 }
 
-/// The engine's build tail on `model` (the structural gate passed): its result, and the
-/// receipt of a refusal.
+/// The engine's build tail on `model` (the structural gate passed), its connectors named as a load
+/// requires: its result, and the receipt of a refusal.
 fn build(model: ModelGraph) -> (Result<(), OcError>, DiagnosticCapture) {
     let mut engine = Engine::new();
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Validation);
     let result = engine
-        .build_validated_model_in_memory(model, None, Vec::new(), &mut capture)
+        .build_validated_model_in_memory(
+            crate::tests::common::identified(model),
+            None,
+            Vec::new(),
+            &mut capture,
+        )
         .map(|_| ());
     (result, capture)
 }

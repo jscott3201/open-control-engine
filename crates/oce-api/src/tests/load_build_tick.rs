@@ -110,10 +110,18 @@ fn unknown_block_class_is_a_typed_load_error() {
     let err = eng
         .build_model_in_memory(mb.finish(), None)
         .expect_err("an unknown class IRI must not panic");
+    // A CXF document naming an unregistered class is refused at import (`ClassNotFound`). A
+    // hand-built one has no content id (no class signature hash), and the load refuses it for
+    // that before any block is instantiated (issue #817).
     assert!(
-        matches!(err, OcError::Load { .. }),
-        "expected a typed Load error, got {err:?}"
+        matches!(
+            &err,
+            OcError::ContentId(crate::ContentIdError::UnregisteredClass { class_path })
+                if class_path == "CDL.Reals.NotARealBlock"
+        ),
+        "expected the typed content-id refusal, got {err:?}"
     );
+    assert!(!eng.loaded);
 }
 
 #[test]
