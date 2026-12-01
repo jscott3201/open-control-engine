@@ -2389,7 +2389,7 @@ so far, and no tag is cut by the bump.
 ### Leverage
 
 - **`oce check` prints the load report a vector set or a commissioning spec binds to** (GitHub
-  #PR, issue #574; design note `docs/design/check.md`, owner rulings of 2026-11-28, GitHub #818).
+  #842, issue #574; design note `docs/design/check.md`, owner rulings of 2026-11-28, GitHub #818).
   `oce check <FILE> [--from cxf|text|wire] [--namespace <IRI>]` runs `oce id`'s pipeline through
   `id`'s own functions (the form rule, the bounded read, an authored file's emission and both
   validation stages over the bytes emitted, a fresh engine's load) and prints the `oce-report/1`
