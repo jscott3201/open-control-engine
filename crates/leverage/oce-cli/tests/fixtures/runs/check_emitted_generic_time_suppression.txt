@@ -1,0 +1,249 @@
+exit: 0
+--- stdout
+{
+  "block_count": 24,
+  "command": "check",
+  "content_id": "oce:canon1:0ee968fbb6a090bd46dc54ec0e2585c8e0c9207466f84771dd65e575eaac8189",
+  "errors": [],
+  "findings": [],
+  "form": "text",
+  "input": "../oce-author/tests/fixtures/text/generic_time_suppression.oce",
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.TSet",
+      "quantity": "ThermodynamicTemperature",
+      "type": "Real",
+      "unit": "K"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.TZon",
+      "quantity": "ThermodynamicTemperature",
+      "type": "Real",
+      "unit": "K"
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:generic_time_suppression.pasSupTim.y",
+      "enumeration": null,
+      "path": "urn:oce:author:generic_time_suppression.yAftSup",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.con1.k",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": true
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.con5.k",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": true
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.conZer.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.gai.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 540.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.greThr.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.125
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.greThr.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.25
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.maxSupTim.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1800.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.pasSup.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.pre1.pre_u_start",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": false
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.001
+      },
+      "path": "urn:oce:author:generic_time_suppression.samSet.samplePeriod",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.tim.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.triSam.y_start",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.triSam1.y_start",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.truDel.delayOnInit",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": true
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.truDel.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.001
+      },
+      "path": "urn:oce:author:generic_time_suppression.uniDel.samplePeriod",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:generic_time_suppression.uniDel.y_start",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

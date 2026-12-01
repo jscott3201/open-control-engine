@@ -1,4 +1,4 @@
-//! The nine commands, and how one run's outcome reaches the streams.
+//! The ten commands, and how one run's outcome reaches the streams.
 //!
 //! Every command returns an [`Outcome`]: its exit status, its report, and optionally a document
 //! (CXF, canonical text, a wire document, a text listing, a receipt, a content id, a diff's
@@ -12,6 +12,7 @@
 mod atomic_write;
 pub(crate) mod catalog;
 mod catalog_params;
+pub(crate) mod check;
 mod commission_files;
 mod commission_out;
 mod contained;

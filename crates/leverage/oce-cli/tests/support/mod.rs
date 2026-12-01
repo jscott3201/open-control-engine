@@ -166,6 +166,78 @@ pub fn input(name: &str) -> String {
     format!("tests/fixtures/inputs/{name}")
 }
 
+/// The directories whose files `emit`, `id` and `check` are held to each other over:
+/// `oce-author`'s text, wire and note fixtures and this crate's inputs (vector files and plain
+/// text included).
+pub const AUTHORED_FIXTURE_DIRS: [&str; 4] = [
+    "../oce-author/tests/fixtures/text",
+    "../oce-author/tests/fixtures/wire",
+    "../oce-author/tests/fixtures/note",
+    "tests/fixtures/inputs",
+];
+
+/// Every file under the [`AUTHORED_FIXTURE_DIRS`], sorted within each directory.
+pub fn authored_fixtures() -> Vec<String> {
+    let mut found = Vec::new();
+    for dir in AUTHORED_FIXTURE_DIRS {
+        files_under(dir, &mut found);
+    }
+    found
+}
+
+/// Every file under `dir` (relative to the crate directory), sorted, dot files left out.
+pub fn files_under(dir: &str, found: &mut Vec<String>) {
+    let mut entries: Vec<_> = std::fs::read_dir(crate_dir().join(dir))
+        .unwrap_or_else(|_| panic!("directory {dir}"))
+        .map(|entry| entry.expect("entry"))
+        .collect();
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = format!("{dir}/{name}");
+        if entry.file_type().expect("file type").is_dir() {
+            files_under(&path, found);
+        } else if !name.starts_with('.') {
+            found.push(path);
+        }
+    }
+}
+
+/// Every git-tracked `.jsonld` and `.cxf.json` under `crates/`, as sorted repository-relative
+/// paths (from the crate directory, each is `../../../` and the path). `third_party/` is not
+/// walked: the vendored tree moves with a pin advance, which must not move a leverage test. The
+/// corpus is `git ls-files`, as in `oce-cxf`'s `parameter_grounding_corpus`, so an untracked
+/// local file cannot join it.
+pub fn tracked_cxf_documents() -> Vec<String> {
+    let output = Command::new("git")
+        .args(["ls-files", "-z", "--", "crates"])
+        .current_dir(crate_dir().join("../../.."))
+        .output()
+        .expect("enumerate the tracked files");
+    assert!(output.status.success(), "git ls-files failed");
+    let mut paths: Vec<String> = output
+        .stdout
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| String::from_utf8(path.to_vec()).expect("a tracked path is UTF-8"))
+        .filter(|path| path.ends_with(".jsonld") || path.ends_with(".cxf.json"))
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// The keys only a `check` report of a loaded document carries (exit 0). The crate's unit tests
+/// hold `check.rs`'s own list to what its builder adds.
+pub const CHECK_LOAD_KEYS: [&str; 7] = [
+    "block_count",
+    "content_id",
+    "inputs",
+    "load_warnings",
+    "load_warnings_total",
+    "outputs",
+    "parameters",
+];
+
 /// The text of a sequence `big`: `u` through a chain of `blocks` `MultiplyByParameter` gains to
 /// `y`. A block takes about 60 bytes as text and about 1.2 KB as CXF, so the chain is how a test
 /// reaches the engine's 8 MiB document limit from a text file well under the text form's 4 MiB.

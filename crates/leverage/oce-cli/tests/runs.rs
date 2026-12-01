@@ -513,7 +513,7 @@ fn no_arguments_is_a_usage_error() {
 
 #[test]
 fn unknown_subcommand_is_a_usage_error() {
-    case("usage_unknown_subcommand", 2, &["check"], b"");
+    case("usage_unknown_subcommand", 2, &["simulate"], b"");
 }
 
 #[test]

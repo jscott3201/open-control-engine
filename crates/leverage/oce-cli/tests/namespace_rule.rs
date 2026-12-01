@@ -1,6 +1,6 @@
-//! The emitter's namespace rule through the binary (issue #677): `emit` and `id` refuse a
-//! namespace with no scheme, or with the scheme `S231`, as `invalid-namespace` before anything is
-//! emitted, and every document `emit` writes with exit 0 loads in a fresh engine.
+//! The emitter's namespace rule through the binary (issue #677): `emit`, `id` and `check` refuse
+//! a namespace with no scheme, or with the scheme `S231`, as `invalid-namespace` before anything
+//! is emitted, and every document `emit` writes with exit 0 loads in a fresh engine.
 //!
 //! Until issue #677 `oce emit --namespace '#'` exited 0 with a document whose every IRI the
 //! engine refused as `relative-iri`: the rule asked for no scheme, and stage 2 loaded the
@@ -29,7 +29,7 @@ fn a_namespace_without_a_scheme_is_refused_by_every_verb_that_emits() {
         author_fixture("wire/econ_enable.json"),
     ] {
         for namespace in REFUSED {
-            for verb in ["emit", "id"] {
+            for verb in ["emit", "id", "check"] {
                 let run = oce(&[verb, &file, "--namespace", namespace], b"");
                 assert_eq!(run.code, 2, "{verb} {namespace}\n{}", run.transcript());
                 assert!(run.stderr.is_empty(), "{verb} {namespace}");
