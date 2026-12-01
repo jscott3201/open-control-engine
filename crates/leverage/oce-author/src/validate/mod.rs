@@ -302,14 +302,14 @@ pub struct Validated {
 ///
 /// [`validate()`] judges the emission under [`EmitOptions::default`]; this judges the caller's.
 /// The two agree wherever the namespace does not change what the engine makes of the document,
-/// which is every namespace [`emit`](crate::emit) accepts, except near the size bound: a
+/// which is every namespace [`emit`](fn@crate::emit) accepts, except near the size bound: a
 /// namespace longer or shorter than the default moves the document's size. A caller that writes
 /// the bytes it emits (the `oce emit` verb) uses this, so it never writes a document stage 2 did
 /// not load.
 ///
 /// # Errors
 ///
-/// What [`emit`](crate::emit) refuses, in its order: [`EmitError::InvalidNamespace`],
+/// What [`emit`](fn@crate::emit) refuses, in its order: [`EmitError::InvalidNamespace`],
 /// [`EmitError::Invalid`] with every stage-1 finding, and [`EmitError::TooLarge`]. Never panics.
 pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Validated, EmitError> {
     check_namespace(options)?;
