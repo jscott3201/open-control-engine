@@ -27,7 +27,7 @@ use std::fmt::Write as _;
 use oce_api::{
     CatalogDefault, CatalogPortKind, CatalogRule, ClassMetadata, ClassParameter, ClassPort,
     ClassPortsError, Value as EngineValue, ValueType, catalog, class_metadata, class_ports,
-    enumeration_class_path,
+    enumeration_by_id, enumeration_class_path,
 };
 use oce_vocab::{ClassVocab, Side, class_vocab, parameter_base_name, parameter_range};
 use serde_json::{Value, json};
@@ -155,16 +155,56 @@ fn kind_name(kind: CatalogPortKind) -> &'static str {
 
 /// A default as `{kind, value}`.
 fn default_json(default: &CatalogDefault) -> Value {
-    let (kind, value) = match default {
-        CatalogDefault::Real(v) => ("real", json!(v)),
-        CatalogDefault::Integer(v) => ("integer", json!(v)),
-        CatalogDefault::Boolean(v) => ("boolean", json!(v)),
-        CatalogDefault::String(v) => ("string", json!(v)),
-        CatalogDefault::EnumMember(v) => ("member", json!(v)),
-        CatalogDefault::Derived(v) => ("derived", json!(v)),
-        CatalogDefault::Required => ("required", Value::Null),
-    };
+    match default {
+        CatalogDefault::Real(v) => kinded("real", real_value(*v)),
+        CatalogDefault::Integer(v) => kinded("integer", json!(v)),
+        CatalogDefault::Boolean(v) => kinded("boolean", json!(v)),
+        CatalogDefault::String(v) => kinded("string", json!(v)),
+        CatalogDefault::EnumMember(v) => kinded("member", json!(v)),
+        CatalogDefault::Derived(v) => kinded("derived", json!(v)),
+        CatalogDefault::Required => kinded("required", Value::Null),
+    }
+}
+
+/// An engine value as `{kind, value}`, in [`default_json`]'s spelling of each kind (check note
+/// `docs/design/check.md`, "A value"; issue #574): `real`, `integer`, `boolean`, `string`, or
+/// `member` with the member's bare name, as `oce catalog` prints an enumeration default. It is
+/// never JSON `null`: a non-finite or negative-zero Real is spelled as [`real_value`] spells it,
+/// and an enumeration ordinal the facade's table does not name (never expected of a loaded
+/// model) as its decimal digits.
+pub(super) fn value_json(value: &EngineValue) -> Value {
+    match value {
+        EngineValue::Real(v) => kinded("real", real_value(*v)),
+        EngineValue::Integer(v) => kinded("integer", json!(v)),
+        EngineValue::Boolean(v) => kinded("boolean", json!(v)),
+        EngineValue::String(v) => kinded("string", json!(&**v)),
+        EngineValue::Enum { class, ordinal } => {
+            let name = enumeration_by_id(*class)
+                .and_then(|row| {
+                    let index = usize::try_from(*ordinal).ok()?.checked_sub(1)?;
+                    row.members.get(index).copied()
+                })
+                .map_or_else(|| ordinal.to_string(), str::to_owned);
+            kinded("member", Value::from(name))
+        }
+    }
+}
+
+/// `{ "kind": kind, "value": value }`.
+fn kinded(kind: &str, value: Value) -> Value {
     json!({ "kind": kind, "value": value })
+}
+
+/// A Real as a value's `value`: the JSON number, except a NaN, an infinity or negative zero,
+/// which JSON cannot carry (or `serde_json` writes as `null`) and which is the string `"0x"` and
+/// the 16 lowercase hex digits of its bits, as the vector receipt writes it (vectors note,
+/// "Values").
+fn real_value(v: f64) -> Value {
+    if v.is_finite() && v.to_bits() != (-0.0_f64).to_bits() {
+        json!(v)
+    } else {
+        Value::from(format!("0x{:016x}", v.to_bits()))
+    }
 }
 
 /// A default as the text listing spells it.
@@ -181,7 +221,7 @@ fn default_text(default: &CatalogDefault) -> String {
 }
 
 /// The authoring class path of an enumeration type; `None` for every other type.
-fn enumeration_of(value_type: ValueType) -> Option<&'static str> {
+pub(super) fn enumeration_of(value_type: ValueType) -> Option<&'static str> {
     match value_type {
         ValueType::Enum(id) => enumeration_class_path(id),
         _ => None,

@@ -36,11 +36,12 @@
 //!   `PressureDifference`).
 //! - **A `hasUnit` key that reading does not reach is refused** (issue #675,
 //!   [`super::unread_qudt_has_unit`]): `qudt:hasUnit` under a `qudt` prefix the document binds
-//!   nowhere (`malformed-document`), and `hasUnit` in a near miss of a QUDT schema namespace or
-//!   in the QUDT unit vocabulary (`vocabulary-namespace-mismatch`). Either would leave a declared
-//!   unit unread. Under a prefix bound to an unrelated namespace the key is that vocabulary's
-//!   property and stays in the pass-through map. A node with a `@context` of its own is refused
-//!   for that scoped context alone.
+//!   nowhere (`malformed-document`), and `hasUnit`, in any letter case, in a near miss of a QUDT
+//!   schema namespace or in the QUDT unit vocabulary (`vocabulary-namespace-mismatch`; the letter
+//!   case and a namespace path in another case with another edit since issue #830). Either would
+//!   leave a declared unit unread. Under a prefix bound to an unrelated namespace the key is that
+//!   vocabulary's property and stays in the pass-through map. A node with a `@context` of its own
+//!   is refused for that scoped context alone.
 //! - **Two spellings of one property on one node** — compact plus expanded, two expanded, or
 //!   `S231:unit` beside `qudt:hasUnit` — are refused (`malformed-document`) rather than one being
 //!   chosen, even when their values agree. A compact key the DTO cannot represent (an explicit
@@ -58,7 +59,8 @@
 //!   [`super::unread_modeled_key`]): any key carrying a Unicode format or control character, a
 //!   key that is a modeled key once letter case is ignored anywhere in its expansion, and a
 //!   modeled name with no prefix that nothing reads (each `malformed-document`), and a modeled
-//!   term in a near miss of the S231 namespace (`vocabulary-namespace-mismatch`).
+//!   term in a near miss of the S231 namespace, its path in another letter case among the edits
+//!   where another comes with it (`vocabulary-namespace-mismatch`, issue #830).
 //!
 //! Every other key — unmodeled `S231:` terms (the translation-software label among them), other
 //! vocabularies, keys that do not expand — stays in the pass-through map unchanged. The Layer-A
@@ -76,7 +78,7 @@ use serde_json::{Map, Value as Json};
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
 use super::unread_modeled_key::{
-    self, NamespaceMiss, bare_modeled_name, case_near_miss, cased_has_unit_near_schema,
+    self, NamespaceMiss, bare_modeled_name, case_near_miss, cased_has_unit_near_qudt,
     ends_in_cased_has_unit, may_miss_s231_namespace, s231_namespace_near_miss, unbound_prefix_case,
     whole_case_near_miss,
 };
@@ -357,8 +359,12 @@ enum KeyMeaning {
     /// A key whose whole expansion is a modeled key's once letter case is ignored; holds that
     /// modeled key.
     Expansion(String),
-    /// A modeled name, in any letter case, with no prefix and no `@context` term of that name.
+    /// A modeled name, in any letter case, with no prefix, which nothing reads: no `@context`
+    /// term of that name exists, or one binds some other IRI.
     Bare(&'static str),
+    /// A key whose expansion had to be joined to be judged and did not fit the document's
+    /// expansion budget: refused there, and nothing else is said of it.
+    Ended,
     /// Anything else.
     Unrelated,
 }
@@ -378,7 +384,9 @@ impl KeyScope<'_> {
     ///
     /// A key with no prefix that is a modeled name in any letter case, and that nothing else
     /// reads or refuses, is [`KeyMeaning::Bare`]: no `@context` term of that name binds a
-    /// modeled property, and this engine reads no `@vocab`.
+    /// modeled property, and this engine reads no `@vocab`. Where a term of that name binds
+    /// something else, the refusal names the binding (issue #830). A key whose expansion did not
+    /// fit the budget is [`KeyMeaning::Ended`], refused there and nowhere else.
     fn meaning(
         &self,
         key: &str,
@@ -391,6 +399,12 @@ impl KeyScope<'_> {
             }
             meaning => meaning,
         }
+    }
+
+    /// What the `@context` term named `key` binds, where one is: asked only to word the refusal
+    /// of a bare modeled name ([`KeyMeaning::Bare`]), while the list has room for it.
+    fn binding(&self, key: &str) -> Option<&str> {
+        self.table.get(key).map(String::as_str)
     }
 
     /// [`Self::meaning`] of `key` by its expansion alone.
@@ -448,7 +462,7 @@ impl KeyScope<'_> {
                     node: Some(self.subject),
                 };
                 let Some(expansion) = budget.expand(iri, key, site, diags) else {
-                    return KeyMeaning::Unrelated;
+                    return KeyMeaning::Ended;
                 };
                 joined = expansion;
                 &joined
@@ -459,7 +473,7 @@ impl KeyScope<'_> {
             if has_unit && let Some(unread) = unread_has_unit(whole) {
                 return KeyMeaning::Unread(unread);
             }
-            if cased_unit && let Some(written) = cased_has_unit_near_schema(whole) {
+            if cased_unit && let Some(written) = cased_has_unit_near_qudt(whole) {
                 return KeyMeaning::Unread(UnreadHasUnit::Namespace(written));
             }
         }
@@ -545,19 +559,21 @@ impl KeyScope<'_> {
                         true
                     }
                     KeyMeaning::Bare(name) if !scoped => {
-                        let without =
-                            format!("it is the modeled term `{name}` without its namespace");
                         diags.raise(|| {
+                            let binding = self.binding(trimmed);
+                            let without = unread_modeled_key::bare_described(name, binding);
                             unread_modeled_key::whitespace_refusal(key, &without, subject)
                         });
                         true
                     }
-                    // Not judged on a node with a `@context` of its own, which is refused.
+                    // Not judged on a node with a `@context` of its own, which is refused; and a
+                    // key whose expansion did not fit is refused for that alone.
                     KeyMeaning::Unread(_)
                     | KeyMeaning::Case(_)
                     | KeyMeaning::Namespace(_)
                     | KeyMeaning::Expansion(_)
-                    | KeyMeaning::Bare(_) => true,
+                    | KeyMeaning::Bare(_)
+                    | KeyMeaning::Ended => true,
                     KeyMeaning::Unrelated => false,
                 };
                 // What is left is whitespace around a key no rule reads; where it is a control
@@ -590,13 +606,17 @@ impl KeyScope<'_> {
                     });
                 }
                 KeyMeaning::Bare(name) if !scoped => {
-                    diags.raise(|| unread_modeled_key::bare_refusal(key, name, subject));
+                    diags.raise(|| {
+                        let binding = self.binding(key);
+                        unread_modeled_key::bare_refusal(key, name, binding, subject)
+                    });
                 }
                 KeyMeaning::Unread(_)
                 | KeyMeaning::Case(_)
                 | KeyMeaning::Namespace(_)
                 | KeyMeaning::Expansion(_)
                 | KeyMeaning::Bare(_)
+                | KeyMeaning::Ended
                 | KeyMeaning::Unrelated => {}
             }
         }

@@ -1,0 +1,179 @@
+exit: 0
+--- stdout
+{
+  "block_count": 11,
+  "command": "check",
+  "content_id": "oce:canon1:59c2fe74da648c494f48f5ccad0b94cdaad96a8bb96ec823d96b1040675aa9e9",
+  "errors": [],
+  "findings": [],
+  "form": "text",
+  "input": "../oce-author/tests/fixtures/text/reheat_overrides.oce",
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": {
+        "kind": "integer",
+        "value": 2147483647
+      },
+      "min": {
+        "kind": "integer",
+        "value": -2147483648
+      },
+      "path": "urn:oce:author:reheat_overrides.oveDamPos",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.uDam",
+      "quantity": null,
+      "type": "Real",
+      "unit": "1"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.uHeaOff",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.uVal",
+      "quantity": null,
+      "type": "Real",
+      "unit": "1"
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:reheat_overrides.swi1.y",
+      "enumeration": null,
+      "path": "urn:oce:author:reheat_overrides.yDam",
+      "quantity": null,
+      "type": "Real",
+      "unit": "1"
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:reheat_overrides.pro.y",
+      "enumeration": null,
+      "path": "urn:oce:author:reheat_overrides.yVal",
+      "quantity": null,
+      "type": "Real",
+      "unit": "1"
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.booToRea.realFalse",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.booToRea.realTrue",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.cloDam.realFalse",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.cloDam.realTrue",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.conInt3.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 1
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.conInt4.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.opeDam.realFalse",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:reheat_overrides.opeDam.realTrue",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

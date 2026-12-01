@@ -1011,6 +1011,86 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #839,
+  issue #636; owner ruling of 2026-11-28). A `@type` or `isOfDataType` token is read in the S231
+  namespace only as written; anywhere else it is read by its trailing term, and on a composite
+  not at all. So a nested composite typed `HTTP://data.ashrae.org/S231#ExtensionBlock` or
+  `s231:ExtensionBlock` loaded and ran its children as a composite's, and a connector typed
+  `http://data.ashrae.org/s231#RealOutput` loaded. Two spellings are now
+  `vocabulary-namespace-mismatch`, after expansion, whatever the term, on any node, subject the
+  node:
+  - **a near miss of the namespace:** the scheme, the host or the path in another ASCII letter
+    case, a default or empty port, `https:`, a missing, repeated or wrong separator, alone or
+    together (`http://data.ashrae.org:80/S231/Block`), the rule the `https:` spelling has had
+    since GitHub #620;
+  - **a token that, as read, begins with `S231:` in another letter case** (`s231:`, a long s for
+    the `S`): the prefix unbound, or bound and the token not expanded through it (whitespace
+    after the `:`, or `//`). A bound prefix that expands the token is read through its binding.
+  - **Every case variant of an S231 term is refused, under two codes:** these look-alikes as
+    `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
+    (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule of GitHub #620, as
+    before.
+  - **With surrounding whitespace** (`" s231:ExtensionBlock"`, `" HTTP://…/S231#Block "`), such a
+    token is the whitespace near miss of GitHub #587: one `malformed-document`, whose spelling is
+    the trimmed token's. A trimmed token read through a binding is joined to be judged only where
+    its first bytes may be a look-alike, through the 8 MiB expansion budget.
+  - **The message** names the namespace or the prefix as written and the term to write, each
+    quoted in at most 64 bytes, offers no spelling for a term that holds whitespace (GitHub
+    #602), and is built only while the diagnostic list has room for it. A token costs one
+    near-miss check (counted) and a look for a `:` in its first 13 bytes, and allocates nothing
+    to be judged.
+  - **Not refused:** a type in any other namespace. The ruling sets no shape rule for a
+    composite's own class, so `http://example.org#ExtensonBlock` still loads. The near-miss
+    classes are a closed list (the ruling of 2026-11-20, issue #675, and its extensions since);
+    past them a namespace is read as written, with no RFC 3986 normalisation, so these load too:
+    a percent-encoded octet (`…/%53231#`) or `ſ231` in the path, dot segments (`…/./S231#`,
+    `…/x/../S231#`), an empty segment (`…//S231#`), a query or a path parameter (`…/S231?#`,
+    `…/S231;x#`), another host (`www.`, a trailing dot, `data.aſhrae.org`, a fullwidth `ｄ`),
+    another port (`:8080`, `:080`), user information, a near miss of the retired `S231P#`
+    namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
+    (`S2310:`, a fullwidth `Ｓ`, a combining mark).
+  - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
+    27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
+    documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
+    `relative-iri`, in the change after this one, which also refuses the empty segment.
+  - **Corpus.** No tracked document (261, 18,199 typing tokens) and no `open-control-library`
+    document (139, also re-stamped to the current namespace) changes outcome.
+- **Breaking: a modeled key in a near miss of a namespace whose path is also in another letter
+  case is refused** (GitHub #839, issue #830). Each near-miss edit of the S231 or a QUDT
+  namespace was refused alone and together, but for the path's letter case, the one part RFC
+  3986 leaves case-sensitive: `https://data.ashrae.org/s231#unit`, `s:unit` under
+  `"s": "https://data.ashrae.org/s231#"`, `http://data.ashrae.org:80/s231#unit` and
+  `https://qudt.org/schema/QUDT#hasUnit` loaded without the unit they wrote. A path in another
+  ASCII letter case is now one more edit of the near-miss class, `vocabulary-namespace-mismatch`
+  as the others, one diagnostic; with no other edit it keeps the letter-case refusal of issue #691
+  (`malformed-document`). The QUDT unit vocabulary's path in another case
+  (`http://qudt.org/vocab/Unit#hasUnit`) is a near miss of it too.
+  - **Still passing:** a longer path in any case (`…/s231x#unit`, `…/QUDTx#hasUnit`), a name that
+    is no modeled one, dot segments (`http://data.ashrae.org/./S231#unit`), and an empty segment
+    before the path (`http://data.ashrae.org//s231#unit`, which the issue listed as a combination
+    of refused edits: the doubled slash alone loaded too). The owner ruled on 2026-12-01 that an
+    empty segment is a near miss, with a key's empty prefix and inner whitespace (the issue's
+    item 3); the change after this one builds them.
+  - **Pins moved.** GitHub #822 pinned `https://data.ashrae.org/s231#unit`,
+    `http://qudt.org/vocab/unit#hasunit` and `http://qudt.org/vocab/Unit#hasUnit` as pass-through
+    keys; they are refused now, deliberately. Every refusal #822 pinned is unchanged.
+- **Breaking: `hasUnit` in another letter case in the QUDT unit vocabulary is refused** (GitHub
+  #839, issue #830). `http://qudt.org/vocab/unit/hasUnit` was refused (issue #675) and
+  `http://qudt.org/vocab/unit/HasUnit` and `unit:HasUnit` loaded without their unit. `hasUnit` in
+  any letter case in the unit vocabulary, or in a near miss of it, is now the
+  `vocabulary-namespace-mismatch` it is in a near miss of a schema namespace.
+- **The refusal of a bare modeled name that a `@context` term binds elsewhere names the binding**
+  (GitHub #839, issue #830). `label` bound to `rdfs:label` was told to write `S231:label`, the
+  wrong fix for an author who meant `rdfs:label`. The message now quotes what the term binds and
+  offers both spellings: `S231:label` for the modeled property, a prefix or the full IRI for the
+  bound one. The code, the subject and the refusal itself (owner ruling of 2026-11-28) stand.
+- **A key whose expansion does not fit the budget is refused for that alone** (GitHub #839,
+  issue #830). A bare modeled name bound to an IRI longer than the 8 MiB expansion budget, under
+  `data.ashrae.org` and ending in a modeled name, was refused as `resource-limit-exceeded` and
+  again as a bare name. It is now the budget refusal alone.
+- **The subject of the `@context` invisible-character refusal is quoted** (GitHub #839, issue
+  #830). It was the term's name as written, of any length and with the character raw; it is now
+  the excerpt the message quotes, at most 64 bytes with the character written `\u{…}`.
 - **Breaking: a property key carrying a Unicode format or control character is refused**
   (GitHub #822, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
   namespace and a `@`-keyword among them, that carries a `Cf` or `Cc` character is
@@ -1098,7 +1178,8 @@ so far, and no tag is cut by the bump.
     information, a percent-encoded octet (`uni%74`), a versioned path, an unmodeled term in a
     near-miss namespace, `https:` together with a path in another letter case, a path that is
     S231's only under a Unicode case mapping (`…/ſ231#unit`), and `hasUnit` in another letter
-    case in the QUDT unit vocabulary.
+    case in the QUDT unit vocabulary. (The path's case with another edit and `hasUnit` in
+    another case in the unit vocabulary are refused since GitHub #839, issue #830.)
   - **Cost.** A key is read whole only when its expansion is under `data.ashrae.org` and ends in
     a modeled name in some letter case, or ends in `hasUnit` in another case, judged on the
     first 24 bytes and the ending without joining it; such a key
@@ -2428,6 +2509,67 @@ so far, and no tag is cut by the bump.
 
 ### Leverage
 
+- **`oce check` prints the load report a vector set or a commissioning spec binds to** (GitHub
+  #842, issue #574; design note `docs/design/check.md`, owner rulings of 2026-11-28, GitHub #818).
+  `oce check <FILE> [--from cxf|text|wire] [--namespace <IRI>]` runs `oce id`'s pipeline through
+  `id`'s own functions (the form rule, the bounded read, an authored file's emission and both
+  validation stages over the bytes emitted, a fresh engine's load) and prints the `oce-report/1`
+  report. `crates/leverage/oce-cli` only; `oce-api` is unchanged.
+  - **The keys**, present at exit 0: `content_id` (the line `oce id` prints), `block_count`
+    (`Topology::blocks.len()`, the authored blocks without a pass-through's lowering block),
+    `inputs` (`Topology::boundary_inputs` in its order: path, type, enumeration, the inclusive
+    domain `min` and `max`, unit, quantity, display unit), `outputs` (`Topology::boundary_outputs`
+    sorted by path bytes: path, driver path, type, enumeration and the unified labels), `parameters`
+    (`Engine::params()` sorted by path bytes, stably: path, type, enumeration, value and the
+    static bounds), `load_warnings` (at most 64 codes) and `load_warnings_total`. A value is
+    `{kind, value}` in `oce catalog`'s spelling, a non-finite or negative-zero Real as `"0x"` and
+    its 16 hex digits, never `null`.
+  - **Exit** 0 when the document loads, warnings included; 1 for a text or wire file with an
+    error finding, with `validate`'s report (`oce id` still answers 2 for the same file, with the
+    same report as before); 2 for every refusal, a CXF document the engine refuses
+    (`not-loadable`, with its codes) and `report-too-large`.
+  - **The bound.** A report is held to `MAX_CHECK_REPORT_BYTES`, 32 MiB, exactly on the bytes
+    printed and counted while it is built: a report of 32 MiB is printed, one byte more is
+    refused with nothing else on stdout. The largest report of any tracked document is 52,511
+    bytes. `oce vocab` lists the new code. The bound holds the bytes printed exactly; memory is
+    a small multiple of them, measured and not pinned (in a debug build, 110 MB of peak resident
+    memory for a 32 MiB report, 54 MB for a run refused one byte past it).
+  - **`oce catalog`'s Real defaults share the spelling.** `default_json` and the new
+    `value_json` spell a Real one way, so a non-finite or negative-zero default would now print
+    as `"0x"` and its 16 hex digits where a NaN or an infinity printed `null`. No class has such a
+    default, and `oce catalog --json` is byte-identical before and after.
+  - **Identifiers are printed verbatim.** A report's paths are the model's identifiers as
+    loaded, with only JSON's own escapes, so a consumer that shows them escapes format and
+    bidirectional controls itself.
+  - **Evidence.** Transcripts per outcome class and for the six authored sequences kept beside
+    the emitter's goldens; every key held to its facade accessor over all 215 tracked CXF
+    documents by a second spelling (138 load, 77 refused); `check` and `id` agreeing over every
+    tracked authored fixture; the count held to the printed length for every pinned document;
+    the 32 MiB edge through the binary. No golden outside `crates/leverage/oce-cli` moves; there
+    `help_oce`, `usage_no_arguments`, `vocab_text` and `vocab_json` move, and
+    `usage_unknown_subcommand` now names `simulate`, since `check` is a command.
+- **Breaking, in place: an emitter namespace needs a scheme** (GitHub #841, issue #677).
+  `oce_author::emit`, and so `oce emit --namespace` and `oce id --namespace`, accepted `#`, `/`,
+  `:`, `_:`, `S231#` and `a#b/`, under which every IRI written is relative and the engine refuses
+  the document as `relative-iri`. A namespace must now start with a scheme by the engine's
+  absolute-IRI rule (a letter, then letters, digits, `+`, `-` or `.`, before its first `:`), and
+  that scheme must not be `S231`, the prefix the emitted context binds (an `S231:` namespace made
+  compact IRIs the engine expands into the vocabulary's namespace; `S231://…`, which the engine
+  does not split, is refused with it, conservatively). Refused as `EmitError::InvalidNamespace`,
+  `invalid-namespace` at the command line (exit 2), before anything is emitted; `urn:plant` keeps
+  its old refusal. A sweep of every printable character in four namespace shapes holds the rule to
+  the engine: every namespace it accepts loads without a warning, every one it refuses for its
+  scheme is refused as `relative-iri` and nothing else. `help_emit`, `help_id`, `vocab_text` and
+  `vocab_json` move.
+- **`oce emit` loads the bytes it writes: `oce_author::emit_validated`** (GitHub #841, issue
+  #677). Stage 2 of `oce emit` and `oce id` judged the document emitted under the default
+  namespace, not the one written under `--namespace`, so `emit` exited 0 with a document the
+  engine refused, and refused, as `document-too-large`, a document a shorter namespace brought
+  under the engine's size limit. `emit_validated(sequence, options)` emits under the caller's
+  options and runs both stages over exactly the bytes it returns, mapping each diagnostic back by
+  the caller's namespace; it refuses as `emit` does, in its order. `oce emit` and `oce id` call it.
+  `validate` is unchanged. Every `emit`, `id` and `validate` run transcript and every
+  `oce-author` golden is byte-identical.
 - **`oce-verify` builds a commissioning comparison on seconds since the window's start**
   (GitHub #840, issue #795; design note `docs/design/funnel-window-time.md`, ruled by the owner
   on 2026-11-28). Funnel's equality is `1e-10` relative to the largest time it is handed, so on

@@ -19,7 +19,7 @@ pub(crate) const READ_FAILED: &str = "read-failed";
 /// The input is larger than its form's limit; refused before it is read (shared with the text
 /// form's own code).
 pub(crate) const INPUT_TOO_LARGE: &str = "input-too-large";
-/// `--namespace` (`emit`, `id`) is malformed.
+/// `--namespace` (`emit`, `id`, `check`) is malformed.
 pub(crate) const INVALID_NAMESPACE: &str = "invalid-namespace";
 /// The model cannot be spelled in the form asked for: as text (`fmt` of a wire file, `import`),
 /// or in the wire form so that its reader reads it back (`import --wire`).
@@ -47,13 +47,16 @@ pub(crate) const UNKNOWN_SUBJECT_FORM: &str = "unknown-subject-form";
 /// A mutant path that resolves, through a symbolic link or a drive prefix, to a file outside the
 /// vector file's directory (owner ruling of 2026-11-11).
 pub(crate) const MUTANT_OUTSIDE_DIRECTORY: &str = "mutant-outside-directory";
-/// `id --namespace` beside a CXF document, which is never emitted.
+/// `id --namespace` or `check --namespace` beside a CXF document, which is never emitted.
 pub(crate) const NAMESPACE_NEEDS_AUTHORED: &str = "namespace-needs-authored";
-/// The input of `id`, or a CXF side of `diff`, does not load: the engine refused the document,
-/// or (`id`) the authored sequence has an error finding and was not emitted.
+/// The input of `id` or `check`, or a CXF side of `diff`, does not load: the engine refused the
+/// document, or (`id`) the authored sequence has an error finding and was not emitted.
 pub(crate) const NOT_LOADABLE: &str = "not-loadable";
 /// The facade could not name a model it loaded (never expected).
 pub(crate) const NO_CONTENT_ID: &str = "no-content-id";
+/// `check`'s load report would be larger than `MAX_CHECK_REPORT_BYTES`; nothing of it is printed
+/// (check note, ruling 8).
+pub(crate) const REPORT_TOO_LARGE: &str = "report-too-large";
 
 /// `verify --commission` over a spec with several references and no `--reference` (commissioning
 /// note, decision 35).
@@ -96,7 +99,7 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         INVALID_NAMESPACE,
-        "--namespace is empty, too long, not printable ASCII or does not end in #, / or :",
+        "--namespace is empty, too long, not printable ASCII, has no scheme (a letter, then letters, digits, +, - or ., then :), has the scheme S231 or does not end in #, / or :",
     ),
     (
         UNSPELLABLE,
@@ -144,13 +147,17 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         NAMESPACE_NEEDS_AUTHORED,
-        "id --namespace was given beside a CXF document; only a text or wire file is emitted",
+        "id or check --namespace was given beside a CXF document; only a text or wire file is emitted",
     ),
     (
         NOT_LOADABLE,
-        "id or a CXF side of diff: the engine refused the document; id: or the sequence has error findings; there is no content id or diff",
+        "id, check or a CXF side of diff: the engine refused the document; id: or the sequence has error findings; there is no content id, load report or diff",
     ),
     (NO_CONTENT_ID, "the facade could not name a model it loaded"),
+    (
+        REPORT_TOO_LARGE,
+        "check: the load report would be larger than 32 MiB (MAX_CHECK_REPORT_BYTES); nothing of it is printed",
+    ),
     (
         OUTPUT_FORM_MISMATCH,
         "import -o or emit -o names a file whose name reads as another form than the one written (.oce text, .json wire, .jsonld and .cxf.json CXF)",
@@ -559,15 +566,15 @@ pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[
     (
         0,
-        "yes: clean, canonical, resolved, every scenario or compared output passed, an id printed, a document imported, nothing differs",
+        "yes: clean, canonical, resolved, every scenario or compared output passed, an id printed, a document loads (check), a document imported, nothing differs",
     ),
     (
         1,
-        "no: an error finding, a non-canonical file, ports that do not resolve, a failed or no_data verdict, any difference (diff)",
+        "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, any difference (diff)",
     ),
     (
         2,
-        "error: a usage, read, parse, size or I/O failure, a run with no verdict, an input with no content id (id), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered",
+        "error: a usage, read, parse, size or I/O failure, a run with no verdict, an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered",
     ),
 ];
 

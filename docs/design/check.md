@@ -13,6 +13,23 @@ row that decision 36 asks for. Earlier verbs settled their own detail outside th
 the same way: `id` in the [content-id note](content-id.md), `import` in the
 [importer note](importer.md), "The `oce import` verb".
 
+**As landed (2026-12-01, issue #574).** The verb is built as this note settles it, in
+`crates/leverage/oce-cli/src/commands/check.rs`. The bound is exact on the bytes printed: the
+report with every table empty is measured, then each row's pretty spelling at its nesting depth
+and its separator, and a test holds the count to the printed length over every pinned document;
+a report of exactly 32 MiB is printed and one byte more is refused. The largest report of any
+tracked document is 52,511 bytes (the G36 cooling-only controller), about 1/639 of the bound.
+Three findings of the build: the engine refuses a document whose two parameter rows would spell
+one path (`array-flatten-collision`), so the stable sort is pinned by a unit test, not a document;
+no document can declare an enumeration-typed boundary input, so the `Enum` row is covered through
+parameters and the value spelling; and the engine already holds a document's scalar parameter
+paths to 8 MiB, so the amplification the bound stops is reached through declared outputs sharing
+one long driver port, each row spelling it as `driver_path`. What the bound holds exactly is the
+bytes printed. The "bound plus one row" of ruling 8 is true of those bytes, not of memory: the
+rows are held as JSON values until the report is written, so a run holds a small multiple of the
+bound, measured and not pinned (in a debug build, 110 MB of peak resident memory for a 32 MiB
+report, 54 MB for a run refused one byte past it).
+
 ## What it is, and is not
 
 It **is** one read-only verb over the facade, in the shape of `oce id`: read one file in one of

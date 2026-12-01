@@ -1,0 +1,383 @@
+exit: 0
+--- stdout
+{
+  "block_count": 9,
+  "command": "check",
+  "content_id": "oce:canon1:177879ffdc1af315d6fad027c8aea29b3e210b6edc006297b2b4ae8aa3dec17f",
+  "errors": [],
+  "findings": [],
+  "form": "text",
+  "input": "../oce-author/tests/fixtures/text/every_element.oce",
+  "inputs": [
+    {
+      "display_unit": "degC",
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 353.15
+      },
+      "min": {
+        "kind": "real",
+        "value": 223.0
+      },
+      "path": "urn:oce:author:every_element.TSup",
+      "quantity": "ThermodynamicTemperature",
+      "type": "Real",
+      "unit": "K"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 303.15
+      },
+      "min": null,
+      "path": "urn:oce:author:every_element.TSupSet",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.uEna",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:every_element.conPID.y",
+      "enumeration": null,
+      "path": "urn:oce:author:every_element.yCon",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:every_element.gain.y1",
+      "enumeration": null,
+      "path": "urn:oce:author:every_element.yGain1",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:every_element.gain.y2",
+      "enumeration": null,
+      "path": "urn:oce:author:every_element.yGain2",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:every_element.modMax.y",
+      "enumeration": null,
+      "path": "urn:oce:author:every_element.yMode",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:every_element.staCon.y",
+      "enumeration": null,
+      "path": "urn:oce:author:every_element.yStage",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:every_element.sum3.y",
+      "enumeration": null,
+      "path": "urn:oce:author:every_element.ySum",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:every_element.tab.y1",
+      "enumeration": null,
+      "path": "urn:oce:author:every_element.yTab",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.assMes.message",
+      "type": "String",
+      "value": {
+        "kind": "string",
+        "value": "enable is \"off\"\nline two"
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 1e-13
+      },
+      "path": "urn:oce:author:every_element.conPID.Ti",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 300.0
+      }
+    },
+    {
+      "enumeration": "CDL.Types.SimpleController",
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.conPID.controllerType",
+      "type": "Enum",
+      "value": {
+        "kind": "member",
+        "value": "PI"
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 1e-13
+      },
+      "path": "urn:oce:author:every_element.conPID.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.25
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.conPID.reverseActing",
+      "type": "Boolean",
+      "value": {
+        "kind": "boolean",
+        "value": false
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.conPID.yMin",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": "0x8000000000000000"
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.gain.K_1_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.gain.K_1_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.gain.K_2_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.gain.K_2_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": -1.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.modCon.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 7
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.occCon.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 1
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.staCon.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 3
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.sum3.k_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.sum3.k_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": -2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.sum3.k_3",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1e-7
+      }
+    },
+    {
+      "enumeration": null,
+      "max": {
+        "kind": "real",
+        "value": 1048576.0
+      },
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:every_element.sum3.nin",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 3
+      }
+    },
+    {
+      "enumeration": "CDL.Types.Smoothness",
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.tab.smoothness",
+      "type": "Enum",
+      "value": {
+        "kind": "member",
+        "value": "ConstantSegments"
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.tab.table_1_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.tab.table_1_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.tab.table_2_1",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 3600.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:every_element.tab.table_2_2",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

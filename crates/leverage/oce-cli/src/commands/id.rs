@@ -16,25 +16,33 @@
 //! 3. a bounded read: a CXF document at `oce_api::MAX_CXF_BYTES`, a text or wire file at its
 //!    form's own limit, a file's size from its metadata before a byte is read;
 //! 4. for a text or wire file, what `oce emit` does: the parse, the emitter under the
-//!    `--namespace` rule, then both validation stages. An error finding is `not-loadable` with
-//!    the findings in the report, an emitted document larger than an engine loads included
-//!    (`document-too-large`, the finding `emit` reports); a malformed namespace is
-//!    `invalid-namespace`;
+//!    `--namespace` rule, then both validation stages over the bytes emitted. An error finding is
+//!    `not-loadable` with the findings in the report, an emitted document larger than an engine
+//!    loads included (`document-too-large`, the finding `emit` reports); a malformed namespace
+//!    is `invalid-namespace`;
 //! 5. a fresh engine loads the CXF bytes (`not-loadable`, with the engine's diagnostic codes)
 //!    and names the loaded model.
 //!
 //! The report's `stages` is written only once a validation stage ran: never after a read, parse
 //! or namespace refusal, and never for a CXF document.
 //!
-//! The id leaves the instance namespace out, so a namespace never moves it. One whose IRIs the
-//! engine refuses (`#` alone, which makes every IRI relative) leaves the document with no id:
-//! step 5 loads the bytes written under that namespace, and its refusal is `not-loadable`.
+//! The id leaves the instance namespace out, so a namespace never moves it. Since issue #677 the
+//! namespace rule refuses one with no scheme (`#` alone, which made every IRI relative) as
+//! `invalid-namespace`, and stage 2 loads the bytes emitted under the namespace given
+//! (`oce_author::emit_validated`), the bytes step 5 loads again; a namespace whose IRIs the
+//! engine still refused would be a stage-2 finding, `not-loadable`.
+//!
+//! `oce check` (`check.rs`) runs steps 1 to 5 through the same functions ([`form_of`],
+//! [`document`], [`load`]), so the two verbs agree on every input: `check` exits `0` exactly
+//! when `id` does, and its `content_id` is the line `id` prints. [`document`] leaves the answer
+//! to an authored file's error findings to its caller ([`Stop::Findings`]): `id` answers
+//! `not-loadable` (exit `2`, it has no id to print), `check` exits `1` with `validate`'s report.
 
 use std::ffi::OsStr;
 use std::path::Path;
 
-use oce_api::Engine;
-use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, emit, validate};
+use oce_api::{Engine, LoadReport};
+use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, Validated, emit_validated};
 use serde_json::Value;
 
 use super::Outcome;
@@ -50,7 +58,7 @@ type Refusal = (&'static str, String);
 pub(crate) fn run(args: &IdArgs, streams: &mut Streams<'_>) -> Outcome {
     let mut report = Report::new("id", Some(input::display_name(&args.file)));
     report.set("form", Value::Null);
-    let form = match form_of(args) {
+    let form = match form_of(&args.file, args.from) {
         Ok(form) => form,
         Err((code, detail)) => {
             report.error(code, detail, None);
@@ -58,10 +66,24 @@ pub(crate) fn run(args: &IdArgs, streams: &mut Streams<'_>) -> Outcome {
         }
     };
     report.set("form", Value::from(form_name(form)));
-    let Some(cxf) = document(args, form, streams, &mut report) else {
-        return refused(report);
+    let namespace = args.namespace.as_deref();
+    let cxf = match document(&args.file, namespace, form, streams, &mut report) {
+        Ok(cxf) => cxf,
+        Err(stop) => {
+            if let Stop::Findings { emitted } = stop {
+                // Findings leave the sequence with no id: the refusal `id` has always given.
+                let detail = if emitted {
+                    "the sequence has error findings; it has no id"
+                } else {
+                    "the sequence has error findings; it was not emitted"
+                };
+                report.error(codes::NOT_LOADABLE, detail, None);
+            }
+            return refused(report);
+        }
     };
-    let id = match content_id(&cxf) {
+    let named = load(&cxf).and_then(|(engine, _)| content_id(&engine));
+    let id = match named {
         Ok(id) => id,
         Err(refusal) => {
             refusal.record(&mut report);
@@ -76,18 +98,18 @@ pub(crate) fn run(args: &IdArgs, streams: &mut Streams<'_>) -> Outcome {
     Outcome::document(report, format!("{id}\n").into_bytes())
 }
 
-/// The form of the input `args` names.
-fn form_of(args: &IdArgs) -> Result<IdForm, Refusal> {
-    if let Some(form) = args.from {
+/// The form of the input `file` names: `from` when given (`--from`), else read from the name.
+pub(crate) fn form_of(file: &OsStr, from: Option<IdForm>) -> Result<IdForm, Refusal> {
+    if let Some(form) = from {
         return Ok(form);
     }
-    if input::is_stdin(&args.file) {
+    if input::is_stdin(file) {
         return Err((
             codes::MISSING_FROM,
             "reading stdin needs --from cxf, --from text or --from wire".to_owned(),
         ));
     }
-    form_by_name(&args.file).ok_or_else(|| {
+    form_by_name(file).ok_or_else(|| {
         (
             codes::UNKNOWN_FORM,
             "the file name ends in none of .jsonld, .cxf.json (CXF), .oce (text) and .json \
@@ -126,52 +148,68 @@ pub(crate) fn form_name(form: IdForm) -> &'static str {
     }
 }
 
-/// The CXF bytes an engine is given for the input, or the refusal recorded in `report`.
-fn document(
-    args: &IdArgs,
+/// Why [`document`] gave no CXF bytes. The report already says why in both cases.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    /// The authored file has error findings: they and `stages` are recorded, and no error is.
+    Findings {
+        /// Whether the emitter wrote a document whose stage 2 then found an error, rather than
+        /// refusing one (a stage-1 error, or `document-too-large`).
+        emitted: bool,
+    },
+    /// A refusal, recorded in the report as an error: a read, a parse, the namespace.
+    Refused,
+}
+
+/// The CXF bytes an engine is given for the input `file` in `form`: a CXF document as read, or
+/// the document a text or wire file emits under `namespace` once both validation stages found
+/// no error in exactly those bytes (`oce_author::emit_validated`). Otherwise what stopped it is
+/// recorded in `report` and returned.
+pub(crate) fn document(
+    file: &OsStr,
+    namespace: Option<&str>,
     form: IdForm,
     streams: &mut Streams<'_>,
     report: &mut Report,
-) -> Option<Vec<u8>> {
+) -> Result<Vec<u8>, Stop> {
     let authored = match form {
         IdForm::Cxf => {
-            if args.namespace.is_some() {
+            if namespace.is_some() {
                 report.error(
                     codes::NAMESPACE_NEEDS_AUTHORED,
                     "--namespace names what the emitter writes for a text or wire file; a CXF \
                      document is read as it is",
                     None,
                 );
-                return None;
+                return Err(Stop::Refused);
             }
-            return read(args, oce_api::MAX_CXF_BYTES, streams, report);
+            return read(file, oce_api::MAX_CXF_BYTES, streams, report);
         }
         IdForm::Text => Form::Text,
         IdForm::Wire => Form::Wire,
     };
-    let bytes = read(args, input::limit(authored), streams, report)?;
+    let bytes = read(file, input::limit(authored), streams, report)?;
     let loaded = Loaded {
         form: authored,
         bytes,
     };
-    let parsed = input::parse(&loaded, report)?;
+    let parsed = input::parse(&loaded, report).ok_or(Stop::Refused)?;
     let mut options = EmitOptions::new();
-    if let Some(namespace) = &args.namespace {
+    if let Some(namespace) = namespace {
         options = options.with_namespace(namespace);
     }
-    let emitted = match emit(&parsed.sequence, &options) {
-        Ok(bytes) => bytes,
+    let Validated {
+        bytes: emitted,
+        mut findings,
+        ..
+    } = match emit_validated(&parsed.sequence, &options) {
+        Ok(validated) => validated,
         Err(EmitError::Invalid(mut findings)) => {
             if let Some(spans) = &parsed.spans {
                 spans.apply(&parsed.sequence, &mut findings);
             }
             record(report, &findings, false);
-            report.error(
-                codes::NOT_LOADABLE,
-                "the sequence has error findings; it was not emitted",
-                None,
-            );
-            return None;
+            return Err(Stop::Findings { emitted: false });
         }
         Err(EmitError::TooLarge { bytes, limit }) => {
             // The finding `oce emit` reports for the same file, so the two reports agree.
@@ -182,12 +220,7 @@ fn document(
                 &format!("the document is {bytes} bytes; an engine loads at most {limit}"),
                 "author",
             );
-            report.error(
-                codes::NOT_LOADABLE,
-                "the sequence has error findings; it was not emitted",
-                None,
-            );
-            return None;
+            return Err(Stop::Findings { emitted: false });
         }
         Err(EmitError::InvalidNamespace { namespace, problem }) => {
             report.error(
@@ -195,7 +228,7 @@ fn document(
                 format!("namespace `{namespace}` {problem}"),
                 None,
             );
-            return None;
+            return Err(Stop::Refused);
         }
         Err(other) => {
             report.error(
@@ -203,43 +236,34 @@ fn document(
                 format!("the sequence could not be emitted: {other}"),
                 None,
             );
-            return None;
+            return Err(Stop::Refused);
         }
     };
-    let mut findings = validate(&parsed.sequence);
     if let Some(spans) = &parsed.spans {
         spans.apply(&parsed.sequence, &mut findings);
     }
     record(report, &findings, false);
     if findings.iter().any(|f| f.severity == Severity::Error) {
-        report.error(
-            codes::NOT_LOADABLE,
-            "the sequence has error findings; it has no id",
-            None,
-        );
-        return None;
+        return Err(Stop::Findings { emitted: true });
     }
-    Some(emitted)
+    Ok(emitted)
 }
 
 /// Read the input, stdin or a file, at most `bound` bytes; a refusal is recorded in `report`.
 fn read(
-    args: &IdArgs,
+    file: &OsStr,
     bound: usize,
     streams: &mut Streams<'_>,
     report: &mut Report,
-) -> Option<Vec<u8>> {
-    match input::read_named(&args.file, bound, streams.stdin) {
-        Ok(bytes) => Some(bytes),
-        Err((code, detail)) => {
-            report.error(code, detail, None);
-            None
-        }
-    }
+) -> Result<Vec<u8>, Stop> {
+    input::read_named(file, bound, streams.stdin).map_err(|(code, detail)| {
+        report.error(code, detail, None);
+        Stop::Refused
+    })
 }
 
 /// Why a CXF document has no id: the code, the detail and the engine's diagnostic codes.
-struct Unnamed {
+pub(crate) struct Unnamed {
     code: &'static str,
     detail: String,
     diagnostic_codes: Vec<&'static str>,
@@ -247,7 +271,7 @@ struct Unnamed {
 
 impl Unnamed {
     /// Record the refusal as one error about the input.
-    fn record(&self, report: &mut Report) {
+    pub(crate) fn record(&self, report: &mut Report) {
         let facts = Facts {
             diagnostic_codes: &self.diagnostic_codes,
             ..Facts::about("input")
@@ -256,16 +280,24 @@ impl Unnamed {
     }
 }
 
-/// Load `cxf` in a fresh engine and name the loaded model.
-fn content_id(cxf: &[u8]) -> Result<String, Unnamed> {
+/// Load `cxf` in a fresh engine: the engine and its load report, or the engine's refusal
+/// (`not-loadable`, with its diagnostic codes). The resolved-model projection the load also
+/// returns is dropped.
+pub(crate) fn load(cxf: &[u8]) -> Result<(Engine, LoadReport), Unnamed> {
     let mut engine = Engine::new();
-    if let Err(error) = engine.load_cxf(cxf) {
-        return Err(Unnamed {
+    match engine.load_cxf(cxf) {
+        Ok((report, _)) => Ok((engine, report)),
+        Err(error) => Err(Unnamed {
             code: codes::NOT_LOADABLE,
             detail: format!("the engine refused to load the document: {error}"),
             diagnostic_codes: error.all_diagnostics().map(|d| d.code.as_str()).collect(),
-        });
+        }),
     }
+}
+
+/// The canonical content id of the model `engine` loaded (`no-content-id` if the facade cannot
+/// name it, never expected).
+pub(crate) fn content_id(engine: &Engine) -> Result<String, Unnamed> {
     match engine.content_id() {
         Ok(id) => Ok(id.to_string()),
         Err(error) => Err(Unnamed {
@@ -286,18 +318,9 @@ fn refused(mut report: Report) -> Outcome {
 mod tests {
     use super::*;
 
-    fn args(file: &str, from: Option<IdForm>) -> IdArgs {
-        IdArgs {
-            file: file.into(),
-            from,
-            namespace: None,
-            json: false,
-        }
-    }
-
     #[test]
     fn the_form_comes_from_the_flag_then_the_name_cxf_before_wire() {
-        let form = |file: &str, flag| form_of(&args(file, flag)).map_err(|e| e.0);
+        let form = |file: &str, flag| form_of(OsStr::new(file), flag).map_err(|e| e.0);
         assert_eq!(form("rule.cxf.jsonld", None), Ok(IdForm::Cxf));
         assert_eq!(form("rule.jsonld", None), Ok(IdForm::Cxf));
         assert_eq!(form("rule.cxf.json", None), Ok(IdForm::Cxf));
@@ -321,21 +344,26 @@ mod tests {
 
     #[test]
     fn stdin_has_no_name_to_read_a_form_from() {
+        let stdin = OsStr::new("-");
         assert_eq!(
-            form_of(&args("-", None)).map_err(|e| e.0),
+            form_of(stdin, None).map_err(|e| e.0),
             Err(codes::MISSING_FROM)
         );
         for from in [IdForm::Cxf, IdForm::Text, IdForm::Wire] {
-            assert_eq!(form_of(&args("-", Some(from))), Ok(from));
+            assert_eq!(form_of(stdin, Some(from)), Ok(from));
         }
     }
 
     #[test]
     fn a_document_the_engine_refuses_carries_the_engines_codes() {
-        let refusal = content_id(b"{}").expect_err("an empty object is no CXF document");
+        let Err(refusal) = load(b"{}") else {
+            panic!("an empty object is no CXF document")
+        };
         assert_eq!(refusal.code, codes::NOT_LOADABLE);
         assert!(refusal.detail.starts_with("the engine refused to load"));
-        let junk = content_id(b"\xff\x00").expect_err("junk is no CXF document");
+        let Err(junk) = load(b"\xff\x00") else {
+            panic!("junk is no CXF document")
+        };
         assert_eq!(junk.code, codes::NOT_LOADABLE);
     }
 }

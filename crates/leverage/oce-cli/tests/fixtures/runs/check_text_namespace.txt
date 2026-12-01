@@ -1,0 +1,78 @@
+exit: 0
+--- stdout
+{
+  "block_count": 2,
+  "command": "check",
+  "content_id": "oce:canon1:56272e98c6bb3cb5c3f5feb92f2001ed5237f9348e28e2fe9879ae1f4d829bb1",
+  "errors": [],
+  "findings": [],
+  "form": "text",
+  "input": "../oce-author/tests/fixtures/text/econ_enable.oce",
+  "inputs": [
+    {
+      "display_unit": "degC",
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:plant:ahu1#econ_enable.TOut",
+      "quantity": "ThermodynamicTemperature",
+      "type": "Real",
+      "unit": "K"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:plant:ahu1#econ_enable.TOutCut",
+      "quantity": null,
+      "type": "Real",
+      "unit": "K"
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "urn:plant:ahu1#econ_enable.hys.y",
+      "enumeration": null,
+      "path": "urn:plant:ahu1#econ_enable.ecoEna",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:plant:ahu1#econ_enable.hys.uHigh",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 1.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:plant:ahu1#econ_enable.hys.uLow",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr
