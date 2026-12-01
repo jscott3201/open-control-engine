@@ -34,8 +34,13 @@
 //!   references, its upstream-corrupt `undefined` value strings, and its out-of-subset value
 //!   expressions now fail loudly at the member level instead of never being read;
 //! - `undriven-boundary-output` warnings 131 → 27: derived interfaces supply the drivers;
-//! - `inactive-conditional-node` stays 44 (the R19-15 traversal's own movement, taken at the
+//! - `inactive-conditional-node` stayed 44 (the R19-15 traversal's own movement, taken at the
 //!   traversal-only capture) and `class-not-found` / `conditional-guard-*` stay put.
+//!
+//! Dropping a connection with an inactive conditional end instead of refusing it (CDL §7.7.4;
+//! GitHub #833, issue #837) then removed all 44 `inactive-conditional-node` errors and moved
+//! no other count: the code now names only a declared root output whose every driver was
+//! dropped, and no vendored document has one, so its message-class split is no longer kept.
 //!
 //! The 45th document, `Buildings/Utilities/Plotters/Examples/BaseClasses/CoolingCoilValve.jsonld`
 //! (issue #661, the Building 33 commissioning example), was added with no resolver change and
@@ -150,13 +155,12 @@ fn capture(path: &Path) -> (Vec<Diagnostic>, DocCapture) {
     )
 }
 
-/// Corpus-wide aggregate of the same capture: per-`(code, severity)` totals, exact
-/// message-class splits for the codes whose movement `_spec/19` §5 declares, and duplicate
-/// triples per code.
+/// Corpus-wide aggregate of the same capture: per-`(code, severity)` totals, the exact
+/// message-class split of `unresolved-reference`, whose movement `_spec/19` §5 declares, and
+/// duplicate triples per code.
 struct Aggregate {
     counts: BTreeMap<(String, String), usize>,
     unresolved_reference_messages: BTreeMap<String, usize>,
-    inactive_conditional_messages: BTreeMap<String, usize>,
     duplicates_by_code: BTreeMap<String, usize>,
     duplicates_total: usize,
 }
@@ -165,7 +169,6 @@ fn aggregate(all: &[(String, Vec<Diagnostic>, DocCapture)]) -> Aggregate {
     let mut agg = Aggregate {
         counts: BTreeMap::new(),
         unresolved_reference_messages: BTreeMap::new(),
-        inactive_conditional_messages: BTreeMap::new(),
         duplicates_by_code: BTreeMap::new(),
         duplicates_total: 0,
     };
@@ -185,18 +188,10 @@ fn aggregate(all: &[(String, Vec<Diagnostic>, DocCapture)]) -> Aggregate {
                     d.message.clone(),
                 ))
                 .or_insert(0) += 1;
-            match d.code.as_str() {
-                "unresolved-reference" => {
-                    *agg.unresolved_reference_messages
-                        .entry(d.message.clone())
-                        .or_insert(0) += 1;
-                }
-                "inactive-conditional-node" => {
-                    *agg.inactive_conditional_messages
-                        .entry(d.message.clone())
-                        .or_insert(0) += 1;
-                }
-                _ => {}
+            if d.code.as_str() == "unresolved-reference" {
+                *agg.unresolved_reference_messages
+                    .entry(d.message.clone())
+                    .or_insert(0) += 1;
             }
         }
         for ((code, _, _), n) in triples {
@@ -240,8 +235,6 @@ fn render_expectations(all: &[(String, Vec<Diagnostic>, DocCapture)], agg: &Aggr
          \x20   pub(crate) counts: &'static [(&'static str, &'static str, usize)],\n\
          \x20   /// Exact message-class split of `unresolved-reference`.\n\
          \x20   pub(crate) unresolved_reference_messages: &'static [(&'static str, usize)],\n\
-         \x20   /// Exact message-class split of `inactive-conditional-node`.\n\
-         \x20   pub(crate) inactive_conditional_messages: &'static [(&'static str, usize)],\n\
          \x20   /// Duplicate-triple occurrences beyond the first, per diag-code.\n\
          \x20   pub(crate) duplicates_by_code: &'static [(&'static str, usize)],\n\
          \x20   /// Duplicate-triple occurrences beyond the first, corpus-wide.\n\
@@ -269,10 +262,6 @@ fn render_expectations(all: &[(String, Vec<Diagnostic>, DocCapture)], agg: &Aggr
     }
     out.push_str("    ],\n    unresolved_reference_messages: &[\n");
     for (message, n) in &agg.unresolved_reference_messages {
-        let _ = writeln!(out, "        ({message:?}, {n}),");
-    }
-    out.push_str("    ],\n    inactive_conditional_messages: &[\n");
-    for (message, n) in &agg.inactive_conditional_messages {
         let _ = writeln!(out, "        ({message:?}, {n}),");
     }
     out.push_str("    ],\n    duplicates_by_code: &[\n");
@@ -357,11 +346,6 @@ fn vendored_corpus_diagnostic_surface_matches_the_pinned_capture() {
         as_pairs(&agg.unresolved_reference_messages),
         expected_pairs(AGGREGATE.unresolved_reference_messages),
         "unresolved-reference message-class split moved"
-    );
-    assert_eq!(
-        as_pairs(&agg.inactive_conditional_messages),
-        expected_pairs(AGGREGATE.inactive_conditional_messages),
-        "inactive-conditional-node message-class split moved"
     );
     assert_eq!(
         as_pairs(&agg.duplicates_by_code),

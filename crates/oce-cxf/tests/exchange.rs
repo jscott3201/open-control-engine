@@ -100,6 +100,7 @@ mod resolve_g36_return_fan_direct_pressure;
 mod resolve_g36_thermal_zones_control_loops;
 mod resolve_g36_thermal_zones_zone_states;
 mod resolve_g36_ventilation_zones_ashrae62_1_setpoints;
+mod resolve_inactive_edges;
 mod resolve_instance_interface;
 mod resolve_load_bounds;
 mod resolve_nested_boundary_bounds;
