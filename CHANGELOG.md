@@ -3532,6 +3532,24 @@ so far, and no tag is cut by the bump.
 
 ### Verification
 
+- **Every registered block class is held to the kind its signature declares, on every output at
+  every frame** (GitHub #834, issue #532). `oce-graph` stores whatever variant a block emits and
+  load validation checks only a connector's type, so `FrameSlots::output_types()` (GitHub #525)
+  and `oce-verify`'s bind-time type check rested on a property nothing tested. `oce-blocks`'
+  `src/tests/emitted_output_kinds.rs` builds all 136 classes from the registry's own list (each
+  path listed once and resolving through `lookup` to its own entry) at the 2,407 tables
+  `emitted_output_tables.rs` derives: their defaults, every point of the mixed-feedthrough grid,
+  matrix and table shapes, array members, and the single and pair probes each class's rules admit.
+  A pinned list of declared parameters no table binds is empty and fails the suite when one
+  appears. It runs each table for 136 frames from three start times over each input kind's edges,
+  with the ports on equal, adjacent and spread edges, and then held values. The settled-event `w`
+  and `s` are included for the 311 tables whose block declares them. Every emission (2,042,856)
+  must be of its port's resolved kind and every declared output written at every frame. Every
+  class complies; no block changed. Four deliberate breaks each fail the suite, and each was
+  reverted: a `RealToInteger` that emits a Real only for a NaN input; a `Timer` that emits an
+  Integer on `passed` once it has passed; a `Divide` that emits an Integer when finite or infinite
+  inputs give NaN (`0 / 0`, `inf / -inf`); and a probe filter that admits nothing (111 parameters
+  listed). Two synthetic blocks are its standing positive controls. About 0.5 s in debug codegen.
 - **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
   (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
   with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with
