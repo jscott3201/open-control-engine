@@ -482,8 +482,8 @@ class TraceabilityTests(unittest.TestCase):
         self.assert_readme_claim_boundary(
             "- **Two stable loader signatures are placeholders.** `load_from_semantic` and `load_modelica`\n"
             "  always return `OcError::Load`; use `load_cxf` for working ingest today.\n",
-            "- **Deferred loader signatures have been removed.** `load_from_semantic` and `load_modelica`\n"
-            "  are no longer callable; prepare supported CXF externally and use `load_cxf`.\n",
+            "- **It loads CXF only.** It does not parse or flatten Modelica `.mo` source, and it has no "
+            "Modelica or semantic-model loader ([details](docs/cdl-coverage.md#the-engine-does-not-read-modelica)).\n",
             "\n## Migration history\n\n"
             "- Previously, `load_from_semantic` and `load_modelica` always returned `OcError::Load`.\n"
             "  Both placeholder signatures have been removed; `load_cxf` remains available.\n",
@@ -494,9 +494,8 @@ class TraceabilityTests(unittest.TestCase):
         self.assert_readme_claim_boundary(
             "- **Assertion events are warning-only today.** Although `AssertLevel::Error` is public for surface\n"
             "  stability, the engine never produces it; hosts must not build escalation logic on that variant.\n",
-            "- **Assertion events and `AssertLevel` are Warning-only.** `AssertLevel::default()` is now\n"
-            "  `Warning`; the never-emitted `AssertLevel::Error` variant was removed. This adds no escalation\n"
-            "  or safety policy.\n",
+            "- **Assertions are warnings.** A failed CDL assertion is reported on the frame and never stops "
+            "or escalates execution ([product contract](docs/product-contract.md#requirements)).\n",
             "\n## Migration history\n\n"
             "- Previously, `AssertLevel::Error` was public but never emitted; its removal intentionally\n"
             "  changes `AssertLevel::default()` from Error to Warning. No escalation is added.\n",

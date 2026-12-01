@@ -281,5 +281,5 @@ Each of these is a design commitment, not a gap waiting to be closed.
   they are enumerated in [host-responsibilities.md](host-responsibilities.md).
 
 For what the engine has and has not been verified against — including the global report tiers that
-are not wired — see [`TESTING.md`](../TESTING.md) and the verification section of the
-[README](../README.md).
+are not wired — see [`TESTING.md`](../TESTING.md) and
+[Verification and evidence](verification-evidence.md).
