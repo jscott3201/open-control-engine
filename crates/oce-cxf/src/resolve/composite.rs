@@ -1,11 +1,11 @@
 //! Restricted nested-composite pre-lowering for CXF import.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::bridge;
 use crate::document_groundings::DocumentGroundings;
-use crate::dto::{CxfDocument, IriRef, Node, OneOrMany};
+use crate::dto::{CxfDocument, Node};
 use oce_diag::DiagnosticList;
 use oce_diag::{DiagCode, Diagnostic};
 
@@ -34,14 +34,25 @@ const MAX_COMPOSITE_BOUNDARY_TARGET_BYTES: usize = 8 * 1024 * 1024;
 /// A CXF document lowered to the existing single-root, flat-child resolver shape, with a sidecar
 /// for canonical connections whose source is a node-less derived connector.
 ///
+/// Lowering reads the document in place and copies none of its nodes (issue #808: it cloned the
+/// whole document, a third copy of every node for the rest of the read). What it changes is held
+/// beside the document instead: the root's children in [`LoweredCxf::leaves`], and every node's
+/// lowered edges. The document's own `containsBlock` and `isConnectedTo` lists stay as authored,
+/// and no step after lowering reads them.
+///
 /// The lowered edges live beside the document, not in its `isConnectedTo` slots: each target is
 /// one shared allocation per distinct IRI, so a lowered list that names one long IRI many times
 /// (a swapped fan-out) holds it once (GitHub issue #480).
 #[derive(Clone, Debug)]
-pub(super) struct LoweredCxf {
-    /// The lowered document; every node's `isConnectedTo` is empty — see `targets`.
-    pub(super) doc: CxfDocument,
+pub(super) struct LoweredCxf<'a> {
+    /// The document lowering read, as authored (after expansion): its `containsBlock` and
+    /// `isConnectedTo` lists are not the lowered ones — see `leaves` and `targets`.
+    doc: &'a CxfDocument,
     pub(super) root_iri: Option<String>,
+    /// The root's children once lowering has flattened every nested composite away, in leaf
+    /// order: what the root's `containsBlock` lowers to. Empty when lowering stopped first, and
+    /// then `root_iri` is `None` or `boundary_traversal_failed` is set.
+    pub(super) leaves: Vec<String>,
     pub(super) inherited_scope: HashMap<String, Arc<ScopeFrame>>,
     /// Lowered targets per `@graph` node, aligned with `doc.graph`.
     targets: Vec<Vec<Arc<str>>>,
@@ -51,19 +62,20 @@ pub(super) struct LoweredCxf {
     pub(super) boundary_traversal_failed: bool,
 }
 
-impl LoweredCxf {
-    /// `doc` unlowered: its authored edges move to the side table as they stand.
+impl<'a> LoweredCxf<'a> {
+    /// `doc` unlowered: its authored edges go to the side table as they stand.
     fn unlowered(
-        mut doc: CxfDocument,
+        doc: &'a CxfDocument,
         root_iri: Option<String>,
         inherited_scope: HashMap<String, Arc<ScopeFrame>>,
         boundary_traversal_failed: bool,
     ) -> Self {
-        let targets = doc.graph.iter_mut().map(take_authored_targets).collect();
+        let targets = doc.graph.iter().map(authored_targets).collect();
         let erased = vec![false; doc.graph.len()];
         Self {
             doc,
             root_iri,
+            leaves: Vec::new(),
             inherited_scope,
             targets,
             erased,
@@ -114,19 +126,17 @@ impl LoweredCxf {
 /// `withheld` carries the specialize pass's withheld tagged findings; the chains this pass
 /// evaluates itself report from the lowering view, and the rest are released here (R20-7
 /// reconciliation) — including on the no-root early return, where no chain is evaluated.
-pub(super) fn lower(
-    doc: &CxfDocument,
+pub(super) fn lower<'a>(
+    doc: &'a CxfDocument,
     by_id: &HashMap<&str, &Node>,
     specialization: &Specialization,
     withheld: WithheldFindings<'_>,
     checked: &mut CheckedParameters,
     diags: &mut DiagnosticList,
-) -> LoweredCxf {
-    let lowered = doc.clone();
-
+) -> LoweredCxf<'a> {
     let Some(root) = root_composite(doc, by_id, diags) else {
         withheld.emit_unvisited(&HashSet::new(), diags);
-        return LoweredCxf::unlowered(lowered, None, HashMap::new(), false);
+        return LoweredCxf::unlowered(doc, None, HashMap::new(), false);
     };
     let root_iri = Some(root.to_owned());
 
@@ -145,7 +155,7 @@ pub(super) fn lower(
     } = walk;
     withheld.emit_unvisited(&evaluated_chains, diags);
     if nesting_exceeded {
-        return LoweredCxf::unlowered(lowered, root_iri, inherited_scope, true);
+        return LoweredCxf::unlowered(doc, root_iri, inherited_scope, true);
     }
 
     let boundary = CompositeOrientation::new(doc, by_id, root, specialization);
@@ -158,7 +168,7 @@ pub(super) fn lower(
         Ok(rewritten) => rewritten,
         Err(diagnostic) => {
             diags.push(diagnostic);
-            return LoweredCxf::unlowered(lowered, root_iri, inherited_scope, true);
+            return LoweredCxf::unlowered(doc, root_iri, inherited_scope, true);
         }
     };
     if let Some(diagnostic) = deferred_diagnostic {
@@ -179,22 +189,18 @@ pub(super) fn lower(
             Some((Arc::from(source), share(targets)))
         })
         .collect();
-    let mut lowered = lowered;
-    let mut targets = Vec::with_capacity(lowered.graph.len());
-    let mut erased = Vec::with_capacity(lowered.graph.len());
-    for node in &mut lowered.graph {
-        if node.id == root {
-            node.contains_block = refs(leaf_order.clone());
-        } else if boundary.composites.contains(node.id.as_str()) {
-            node.contains_block = OneOrMany::None;
-        }
+    // The root's children are its leaves, in leaf order, held in `leaves`; every nested
+    // composite's `containsBlock` lowers to nothing. Neither is written into the document: no
+    // step after lowering reads a `containsBlock` or an `isConnectedTo` from it.
+    let mut targets = Vec::with_capacity(doc.graph.len());
+    let mut erased = Vec::with_capacity(doc.graph.len());
+    for node in &doc.graph {
         erased.push(boundary.is_elided_boundary_source(&node.id));
         // An inactive node keeps its authored edges: Step 9 checks their active end and drops
         // them (issue #837).
         targets.push(if specialization.is_inactive(&node.id) {
-            take_authored_targets(node)
+            authored_targets(node)
         } else {
-            node.is_connected_to = OneOrMany::None;
             endpoints
                 .lookup(&node.id)
                 .and_then(|source| rewritten.get(&source).cloned())
@@ -203,8 +209,9 @@ pub(super) fn lower(
         });
     }
     LoweredCxf {
-        doc: lowered,
+        doc,
         root_iri,
+        leaves: leaf_order,
         inherited_scope,
         targets,
         erased,
@@ -213,9 +220,9 @@ pub(super) fn lower(
     }
 }
 
-/// Move a node's authored `isConnectedTo` targets out of the document as shared IRIs.
-fn take_authored_targets(node: &mut Node) -> Vec<Arc<str>> {
-    std::mem::take(&mut node.is_connected_to)
+/// A node's authored `isConnectedTo` targets as shared IRIs.
+fn authored_targets(node: &Node) -> Vec<Arc<str>> {
+    node.is_connected_to
         .iter()
         .map(|target| Arc::from(target.id.as_str()))
         .collect()
@@ -544,24 +551,6 @@ fn resolve_target(
         });
     }
     Ok(())
-}
-
-fn refs(ids: Vec<String>) -> OneOrMany<IriRef> {
-    match ids.as_slice() {
-        [] => OneOrMany::None,
-        [one] => OneOrMany::One(IriRef {
-            id: one.clone(),
-            other: BTreeMap::new(),
-        }),
-        _ => OneOrMany::Many(
-            ids.into_iter()
-                .map(|id| IriRef {
-                    id,
-                    other: BTreeMap::new(),
-                })
-                .collect(),
-        ),
-    }
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@
 //! opaque pass-through map, so the value was neither validated nor enforced nor exported — a
 //! silent drop.
 //!
-//! This pass runs on the resolver's working clone, before scoped-context refusal and identity
+//! This pass runs on the document the resolver reads, before scoped-context refusal and identity
 //! expansion, so every later stage sees one spelling:
 //!
 //! - **The S231 namespace normalizes.** Each pass-through key is expanded against the document

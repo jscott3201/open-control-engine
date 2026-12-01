@@ -58,6 +58,14 @@ pub enum Context {
 /// One `@graph` node — a flat, relational record (R-1: never a nested block tree). Every
 /// structural edge is a [`OneOrMany`] of [`IriRef`] cross-references; scalars/overlays are
 /// optional; everything unmodeled flows through `other` (R-8).
+///
+/// **Size.** A node is held whole whatever the document writes on it, so its size is the
+/// reader's cost of every `@graph` element, even `{}` (issue #808). The seven value and term
+/// members ([`Node::value`], [`Node::min`], [`Node::max`], [`Node::nominal`], [`Node::unit`],
+/// [`Node::quantity`] and [`Node::display_unit`]), 72 bytes each inline and absent from most
+/// nodes, are boxed: on a 64-bit target a node is 672 bytes (it was 1,120), and a node that
+/// writes one of them pays its 72 bytes on the heap. Boxing changes neither the wire shape nor the
+/// round trip.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Node {
     /// The `@id` exactly as authored. The DTO keeps this raw spelling for lossless round-trip;
@@ -143,13 +151,14 @@ pub struct Node {
         skip_serializing_if = "Option::is_none"
     )]
     pub access: Option<String>,
-    /// `S231:value` — parameter/constant binding (a [`CxfValue`] sum, R-5).
+    /// `S231:value` — parameter/constant binding (a [`CxfValue`] sum, R-5). Boxed, like the six
+    /// members below it, so a node that writes none of them holds a pointer for each (issue #808).
     #[serde(
         rename = "S231:value",
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub value: Option<CxfValue>,
+    pub value: Option<Box<CxfValue>>,
     /// `S231:min` — lower-bound binding. On a connector the resolver grounds it onto
     /// `Connector.attrs`; on a parameter it is never used, but its shape is checked where the
     /// parameter is read (one number, typed literal or expression string; a list, a boolean, a
@@ -157,10 +166,10 @@ pub struct Node {
     /// issue #559). An object that is no typed literal matches no arm and fails
     /// [`crate::parse_document`].
     #[serde(rename = "S231:min", default, skip_serializing_if = "Option::is_none")]
-    pub min: Option<CxfValue>,
+    pub min: Option<Box<CxfValue>>,
     /// `S231:max` — upper-bound binding; read like [`Node::min`].
     #[serde(rename = "S231:max", default, skip_serializing_if = "Option::is_none")]
-    pub max: Option<CxfValue>,
+    pub max: Option<Box<CxfValue>>,
     /// `S231:nominal` — the §7.4.1 tolerance-scaling nominal of a Real connector or variable.
     /// Carried onto `RealAttrs::nominal` by the resolver so the deep gate can refuse a non-finite
     /// one and export can round-trip it (issue #379); never unified (R13.4) and never read on the
@@ -170,7 +179,7 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub nominal: Option<CxfValue>,
+    pub nominal: Option<Box<CxfValue>>,
     /// `S231:unit` — the connector/variable **computation** unit (§7.4.1). Carried onto
     /// `Connector.attrs` by the resolver so the §7.10 deep gate (oce-validate) can unify it; never
     /// read on the tick (R1). A [`TermAttr`] so all three legal JSON-LD wire shapes deserialize —
@@ -184,9 +193,9 @@ pub struct Node {
     /// The resolver also reads this property under the spellings modelica-json and CXF-Core
     /// write, `qudt:hasUnit` and `S231:hasUnit`, matched after `@context` expansion (issue #631).
     /// This DTO does not: [`crate::parse_document`] leaves those keys in [`Node::other`], and the
-    /// resolver moves them here on its working clone.
+    /// resolver moves them here on the document it reads.
     #[serde(rename = "S231:unit", default, skip_serializing_if = "Option::is_none")]
-    pub unit: Option<TermAttr>,
+    pub unit: Option<Box<TermAttr>>,
     /// `S231:quantity` — the physical quantity kind (§7.4.1), e.g. `"ThermodynamicTemperature"` or
     /// the IRI node `CXF-Core.jsonld` ranges it over, `{"@id":"…QuantityKind"}` (sh:class
     /// qudt:QuantityKind). A [`TermAttr`] for the same wire-shape-tolerance reason as
@@ -196,17 +205,17 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub quantity: Option<TermAttr>,
+    pub quantity: Option<Box<TermAttr>>,
     /// `S231:displayUnit` — the **presentation** unit (OBC §7.4.1 / §7.17); divergence is a
     /// should-warning only and it **never** affects computation. A [`TermAttr`] (see
     /// [`Node::unit`]). The resolver also reads it under `S231:hasDisplayUnit`, the spelling
-    /// modelica-json and CXF-Core write (issue #631), on its working clone.
+    /// modelica-json and CXF-Core write (issue #631), on the document it reads.
     #[serde(
         rename = "S231:displayUnit",
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub display_unit: Option<TermAttr>,
+    pub display_unit: Option<Box<TermAttr>>,
     /// `S231:isFinal` — whether an overlay value is final.
     #[serde(
         rename = "S231:isFinal",
@@ -276,7 +285,7 @@ pub struct Node {
     /// round-trip fidelity, but the resolver refuses it before identity expansion because
     /// node-scoped context processing is outside the ingest subset. (`S231:unit`/`quantity`/
     /// `displayUnit` are modeled typed fields above, not passthrough.) The resolver reads three
-    /// keys out of this map as modeled properties, on its working clone: `qudt:hasUnit` and
+    /// keys out of this map as modeled properties, on the document it reads: `qudt:hasUnit` and
     /// `S231:hasUnit` as `unit`, and `S231:hasDisplayUnit` as `displayUnit` (issue #631).
     /// `qudt:hasQuantityKind` is not one of them and stays here unread.
     #[serde(flatten)]

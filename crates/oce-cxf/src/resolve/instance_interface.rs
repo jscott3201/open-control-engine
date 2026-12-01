@@ -12,9 +12,9 @@
 //!   leaves) restricted to nodes that declare neither port list and carry a list. Those, and
 //!   only those, derive an interface ([`derive()`]). The post-lowering domain is `child_iris`
 //!   and nothing else — an implementation MUST NOT cache a pre-lowering referent set and apply
-//!   the [`is_runtime_composite`] predicate to it after lowering, because `lower` clears every
-//!   non-root composite's `contains_block` and the predicate then answers false for a nested
-//!   composite.
+//!   the [`is_runtime_composite`] predicate to it after lowering, because lowering flattens every
+//!   nested composite into the root's leaves, which it holds beside the document (issue #808): the
+//!   document's `contains_block` lists stay as authored and do not show the lowered shape.
 //! - the **comparison domain** — instances that declare `hasInput` or `hasOutput` AND carry a
 //!   list. Where the class resolves, the list is compared one-directional — list minus own,
 //!   over names the resolved class declares — and never derived: a Warning for a name carried
@@ -708,7 +708,7 @@ fn compare_declared_interfaces(
     for pname in &param_names {
         let valued = |iri: &str| {
             (local_name(iri) == *pname)
-                .then(|| by_id.get(iri).and_then(|n| n.value.as_ref()))
+                .then(|| by_id.get(iri).and_then(|n| n.value.as_deref()))
                 .flatten()
         };
         let own_value = node

@@ -124,7 +124,10 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
         .find(|node| node.id == "http://example.org#MinLoop.del.y_start")
         .expect("the export carries del.y_start");
     assert_eq!(
-        y_start.value.replace(CxfValue::Int(0)),
+        y_start
+            .value
+            .replace(Box::new(CxfValue::Int(0)))
+            .map(|value| *value),
         Some(CxfValue::Float(0.0))
     );
     let Context::Map(context) = &mut current.context else {
