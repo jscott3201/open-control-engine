@@ -34,8 +34,9 @@ fn topology_block_equality_compares_real_parameters_by_bits() {
     );
 }
 
-/// Load the canonical accumulator model into a fresh in-memory engine. Connector paths are
-/// `conn#<id>` (hand-built, no `iri`); param paths are `b<id>.<name>` (no `instance_iri`).
+/// Load the canonical accumulator model into a fresh in-memory engine. It is hand-built and named
+/// by `common::identified`: connector paths are `conn#<id>` and param paths `b<id>.<name>`, the
+/// connector IRIs and instance IRIs that helper gives it.
 fn loaded_accumulator() -> Engine {
     let (m, _, _, _) = build_accumulator_model();
     let mut eng = Engine::new();
