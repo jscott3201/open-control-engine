@@ -1,4 +1,4 @@
-# totals: cone-fallback 12, rising 25, settled 9
+# totals: cone-fallback 32, data-fallback 4, rising 25, settled 13
 leverage/oce-author/tests/fixtures/emit/generic_time_suppression.cxf.json: cone-fallback CDL.Discrete.TriggeredSampler #4
 leverage/oce-author/tests/fixtures/emit/generic_time_suppression.cxf.json: cone-fallback CDL.Logical.Latch #6
 leverage/oce-author/tests/fixtures/emit/generic_time_suppression.cxf.json: cone-fallback CDL.Logical.Latch #7
@@ -45,3 +45,31 @@ oce-cxf/tests/fixtures/g36/multizone_vav_supply_temperature.jsonld: settled CDL.
 oce-cxf/tests/fixtures/g36/thermal_zones_control_loops.jsonld: rising CDL.Reals.PIDWithReset #0
 oce-cxf/tests/fixtures/g36/thermal_zones_control_loops.jsonld: rising CDL.Reals.PIDWithReset #1
 oce-cxf/tests/fixtures/g36/trim_and_respond_have_hol_false.jsonld: settled CDL.Logical.Latch #41
+oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld: settled CDL.Discrete.TriggeredSampler #9
+oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #10
+oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld: cone-fallback CDL.Logical.Latch #18
+oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredMovingMean #24
+oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld: data-fallback CDL.Discrete.TriggeredSampler #25
+oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #36
+oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #37
+oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld: settled CDL.Discrete.TriggeredSampler #9
+oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #10
+oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld: cone-fallback CDL.Logical.Latch #18
+oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld: cone-fallback CDL.Discrete.TriggeredMovingMean #24
+oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld: data-fallback CDL.Discrete.TriggeredSampler #25
+oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #36
+oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #37
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: settled CDL.Discrete.TriggeredSampler #8
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #9
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Logical.Latch #17
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredMovingMean #23
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: data-fallback CDL.Discrete.TriggeredSampler #24
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #35
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #36
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: settled CDL.Discrete.TriggeredSampler #40
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #41
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Logical.Latch #49
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredMovingMean #55
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: data-fallback CDL.Discrete.TriggeredSampler #56
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #67
+oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld: cone-fallback CDL.Discrete.TriggeredSampler #68

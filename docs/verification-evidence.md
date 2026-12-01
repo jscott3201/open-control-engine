@@ -26,7 +26,12 @@ synthetic frames, exact at every engine reset. Two of those runs found the engin
 apart where a pulse is true on two consecutive frames; the settled-value rule of issue #800
 resolved both, and eight more pilots in ten runs, against the pinned Buildings classes, check that
 rule ([below](#pulses-on-event-inputs-against-openmodelica)), with ten registered differences
-(an eleventh, a negated sample on a `Latch`'s `clr`, is resolved by issue #810).
+(an eleventh, a negated sample on a `Latch`'s `clr`, is resolved by issue #810). One composite,
+`Utilities.OptimalStart`, is replayed in closed loop against the Dymola results the Buildings
+repository stores for three of its validation models, at 101 instants each: `optOn` exactly,
+`tOpt` within 3 s and the plant's `TZon` within 5 mK. No Dymola runs here, two of the three traces
+run on a clock moved by whole days (issue #835), and the comparison sees only what those traces
+exercise ([below](#optimalstart-against-the-buildings-dymola-reference-results)).
 
 `CDL.Logical.Pre` is outside those executed-reference claims. The engine's fixed
 [HostTick v1 profile](execution-profile.md) delays `Pre` by one HostTick transition rather than one
@@ -37,7 +42,7 @@ by an OpenModelica oracle, and no broader stateful conformance claim follows fro
 
 ## What can tell this engine it is wrong?
 
-Six evidence layers here are called "tests". They prove different things, and the most
+Eight evidence layers here are called "tests". They prove different things, and the most
 visible of them proves nothing about correctness at all.
 
 | Layer | Artifact | Count | Independent of the engine? |
@@ -49,6 +54,7 @@ visible of them proves nothing about correctness at all.
 | Tier-1 per-block oracle comparisons | `crates/oce-conformance/tests/per_block_*.rs` | 16 suites; 285 CDL signal goldens: 264 existing exact plus 21 exact on qualified Linux, unchanged 1e-12 aligned band on unqualified targets; [bounded receipt](strict-bit-evidence.md) | Yes — Tier-A generator is outside the engine workspace |
 | Scoped Tier-3 cross-implementation differentials | `crates/oce-conformance/tests/fixtures/open_modelica/` | 4 named cases: 2 Boolean, 1 finite Real matrix, and 1 composed G36 leaf; global report skipped | Yes — pinned OpenModelica and Buildings execution |
 | Event timing against OpenModelica | `crates/oce-conformance/tests/fixtures/open_modelica/{integers_on_counter,discrete_triggered_*,reals_*_with_reset}/` | 5 classes, 2 ten-frame scenarios each, exact; an integrating ramp; 1 registered divergence (consecutive pulses); one run per pilot | Yes — pinned OpenModelica and Buildings execution, one run |
+| Dymola reference results, closed loop | `crates/oce-conformance/tests/fixtures/lbnl/` | 1 composite (`Utilities.OptimalStart`), 3 validation traces of 101 instants: `optOn` exact, `tOpt` within 3 s, the plant's `TZon` within 5 mK; nightly | Yes for the reference — Dymola output the Buildings repository stores, not run here; the plant is this repository's transcription |
 
 ### Tier-2 determinism goldens — they catch drift, not wrongness
 
@@ -353,8 +359,13 @@ committed and materialized file hashes are also recorded separately.
 
 All four regeneration paths disable container networking. The retained Line and Reliefs workflows
 are manual only after evidence capture; normal CI validates committed evidence and does not run
-Docker. No Dymola, Spawn, FMI, whole-sequence, or Integer external case exists. These four cases
-cannot make the engine-wide report pass.
+Docker. These four are the only scoped Tier-3 cases. The other OpenModelica runs on this page (the
+event timing of five classes, `Integers.OnCounter` among them, the pulse pilots and the Building 33
+runs) are outside that tier and are not repeated, and no Spawn or FMI external case exists. One
+whole composite is compared with Dymola output, `Utilities.OptimalStart` against the Buildings
+library's stored reference results, and no Dymola runs for it
+([below](#optimalstart-against-the-buildings-dymola-reference-results)). These four cases cannot
+make the engine-wide report pass.
 
 The Reliefs manual workflow produces and verifies one candidate native artifact per architecture,
 then runs the same two-architecture assembler used for ratification and uploads its candidate
@@ -620,6 +631,76 @@ window's instants; over OBC's whole window, 0 to 315,710 s, the debug binary tak
 OpenModelica: the derivations, the capture and the OpenModelica run are scripts checked in beside
 their outputs, and the tests read the outputs.
 
+### OptimalStart against the Buildings Dymola reference results
+
+`Buildings.Controls.OBC.Utilities.OptimalStart`, a composite of 9 to 71 leaves with one nested
+`OptimalStartCalculation` for each of heating and cooling it is configured to compute, is the one
+composite compared with the output of an external simulator (GitHub #832, issue #836). The
+Buildings repository stores Dymola results for its validation models; three are copied byte for
+byte at the repository's Buildings pin (`crates/oce-conformance/tests/fixtures/lbnl/`), and
+`crates/oce-conformance/tests/utilities_optimal_start_lbnl.rs` replays them.
+
+**What ran.** The heating-only and cooling-only specializations
+(`crates/oce-cxf/tests/fixtures/utilities/`, whose README says how they were made and how they
+differ from the pinned sources) run on 1 s frames in closed loop with a transcription of each
+validation model's zone plant: an integrator room, a PI-driven heating or cooling load, an
+outdoor sine and the occupancy schedule. Three traces, `OptimalStartCoolingPositiveStartTime`
+(9.6 days), `OptimalStartCoolingNegativeStartTime` (7.6 days) and `OptimalStartHeating` (9 days),
+are each compared at their 101 recorded instants:
+
+| Signal | Band | Largest measured difference (positive cooling, negative cooling, heating) |
+| --- | --- | --- |
+| `optOn` | exact | 0 |
+| `tOpt` | 3 s | 1.23 s, 1.22 s, 2.37 s |
+| the plant's `TZon` | 5 mK | 1.49 mK, 1.68 mK, 3.41 mK |
+
+The `tOpt` band comes from the frame: the time the calculation measures to reach the setpoint,
+and the instant `optOn` switches the plant, are each known to 1 s. `tOpt` changes once a day, at
+04:00, when the time to occupancy reaches `tOptMax`; the test checks that the engine's moves at
+no other frame. One reference sample falls on that instant (sample 76 of the negative-start
+trace) and holds the value before the update, as Dymola records an event; there, and only there,
+the engine's value at the frame before the instant is accepted too, within the same band, and
+each trace pins how many such samples it has.
+
+**What it does not show:**
+
+- **Negative start times.** The negative-start cooling and the heating models start at
+  `-660000 s` and `-172800 s`, where the engine's `SampleTrigger` fires no instant before `t = 0`
+  and the pinned `SampleTrigger.mo` does (issue #835, an open divergence). Those two traces run
+  on a frame clock moved forward by whole days; every time dependence of the models has a
+  one-day period, so the shift leaves the reference unchanged, but it means the engine is not
+  compared at negative time.
+- **Every parameter.** Only the 101 recorded instants are compared, 6,600 to 8,300 s apart, and
+  the traces never reach some of the margins the parameters set. Multiplying `uHigh` by 4,
+  `thrOptOn` by 20 or the constant `tReaMin` by 10, shortening `truHol`'s hold from 11 h to 1 h,
+  or moving `hysOpt.uLow` from -60 to -1 leaves every output and plant state of every frame of
+  all three traces bit-identical, and doubling `temSloDef` does on the heating trace, so no
+  comparison of these traces can see them. Moving the midnight trigger `samTri` by an hour
+  (`shift` 3600 s) or raising `reqStaUp.t` from 0 to 1 K passes the comparison as well. Doubling
+  `temSloDef` is caught on both cooling traces, a PI `Ti` three times larger in the plant on all
+  three and a heating room that starts 1 K warmer on its trace, the last two by `TZon` alone.
+- **101 independent `tOpt` values.** `tOpt` holds one value from one 04:00 update to the next,
+  so each trace's 101 `tOpt` comparisons test 8 to 10 independent values: 10 on the
+  positive-start cooling trace, 8 on the negative-start one, 10 on the heating trace, each the
+  initial 0 or one day's update.
+- **Dymola itself.** No Dymola runs here: the files are Dymola's output as the Buildings
+  repository stores it (`last-generated=2025-11-15`, no tool version recorded). The plant is
+  this repository's transcription of the validation models', not Buildings code; its `TZon`
+  matching Dymola's within 3.41 mK is the check on it.
+- **The fixtures' origin.** They are a flattening written outside this repository, checked
+  against the pinned `OptimalStart.mo` and `OptimalStartCalculation.mo` by block set, nets,
+  parameter values, conditional components and declared attributes; no modelica-json translation
+  of the class is compared.
+- **The other specializations.** `optimal_start_heating_cooling.jsonld` and
+  `optimal_start_none.jsonld` are imported and pinned as ModelGraph snapshots but not replayed,
+  though the Buildings repository has reference results for both of their validation models,
+  which start at `t = 0`.
+
+**What CI executes.** The import and its snapshots (`oce-cxf`'s `resolve_utilities_optimal_start`)
+run per PR in the `crate-tests` job. The replay is in `oce-conformance`'s `conformance` binary,
+which no per-PR job runs: it runs nightly in `release-gate.yml` and in `bash .agents/gate.sh
+full`, about 10 s a trace in a debug build.
+
 ---
 
 ## Is the thing that judges it independent of it?
@@ -777,6 +858,10 @@ If you are evaluating this engine, the defensible summary is:
 - Agreement with an **executed Buildings implementation** is bounded for one exhaustive
   `CDL.Logical.Nand` Boolean case, one stateful `CDL.Logical.Toggle` schedule, one finite
   `CDL.Reals.Line` matrix, and one composed G36 Reliefs leaf. Global Tier 3 remains skipped.
+- Agreement with **Dymola's stored results** is bounded for one composite,
+  `Utilities.OptimalStart`, in closed loop on three validation models at 101 instants each
+  (`optOn` exact, `tOpt` within 3 s, the plant's `TZon` within 5 mK), nightly; two of the three
+  run on a clock moved by whole days until the `SampleTrigger` divergence of issue #835 is fixed.
 
 The gate will tell you which broader checks it skipped. The scoped OMC artifacts do not change those
 disclosures.
