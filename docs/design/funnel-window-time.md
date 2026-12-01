@@ -11,6 +11,22 @@ authority for shipped behaviour; its amendment ships with the implementing PR, a
 [vector work budget note](vector-work-budget.md) did for the vectors note. Paths are
 repository-relative; `verify/` abbreviates `crates/leverage/oce-verify/src/`.
 
+**As landed** *(2026-12-01, issue #795)*: built as ruled, in `verify/commissioning/window_time.rs`
+(the axis, the read-back by index and `start ⊕ c'`), `compare_output.rs`, `compare_change.rs`,
+`change_of_value.rs` (`snap_radius`, ruling 5) and `decode_sources.rs` (ruling 9); the
+commissioning note is amended in place, dated. Every receipt, oracle line, bit golden and `oce`
+transcript of a window at zero is byte-identical, and so are the two windows the tests run that
+do not start at zero (`start: 5` and the grid case `5..42`): no figure moved. `derive_run.py`
+gained the shift, the radius and offset cases (five change-of-value cases at `2^30` and `2^40`, one
+step in decimal epoch seconds, and the grid oracle case at `2^40` on both envelopes), each equal
+to the crate bit for bit and, at a power-of-two offset, to the case at zero figure for figure,
+its `--bounds` files byte for byte. The `ltolx > 3` gap is stated in the commissioning note
+("The corner snap"). The vectors' `within` windows (issue #827, built in the same PR) are not
+shifted: a vector clock holds at most 2^24 ticks, so funnel's equality spans under two
+thousandths of a step there, and a measured sweep found no verdict the distance from zero moves
+but a tie rounding decides either way; the vectors note states the bound ("The time axis of a
+window").
+
 ## The defect
 
 Funnel normalises `x` by its magnitude and then compares with `equ`, `|a - b| <= 1e-10 ·

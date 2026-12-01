@@ -150,7 +150,11 @@ fn hold(cursor: &mut Reader<'_>) -> Read<Number> {
     required(max_age, "maxAge", object.opened())
 }
 
-/// `window`: `{ "start": seconds, "stop": seconds }`, both present, `start` not after `stop`.
+/// `window`: `{ "start": seconds, "stop": seconds }`, both present, `start` not after `stop`,
+/// and its length `stop - start` a finite number of seconds (ruling 9 of
+/// `docs/design/funnel-window-time.md`; issue #795): the comparison is built on seconds since
+/// `start`, which a window longer than the largest binary64 cannot hold. It is no limit on how
+/// far from zero a window lies: every window of finite length is read, wherever it is.
 pub(crate) fn window(cursor: &mut Reader<'_>) -> Read<ComparisonWindow> {
     expect(cursor, Kind::Object, "the window", "an object")?;
     let mut object = cursor.open_object()?;
@@ -180,6 +184,16 @@ pub(crate) fn window(cursor: &mut Reader<'_>) -> Read<ComparisonWindow> {
             SpecErrorKind::InvalidWindow,
             opened,
             "start must not be after stop",
+        ));
+    }
+    let length = stop.seconds() - start.seconds();
+    if !length.is_finite() {
+        return Err(refuse(
+            SpecErrorKind::InvalidWindow,
+            opened,
+            format!(
+                "the window's length, stop - start, is {length} s; it must be a finite number of seconds"
+            ),
         ));
     }
     Ok(ComparisonWindow { start, stop })

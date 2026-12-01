@@ -647,6 +647,13 @@ now names the minting refusals (`UnnamedBlock`, `UnregisteredClass`, `UnknownEnu
 hand-built model's "no id", and `compile_blob` refuses on any other. `ContentId` also has a checked
 `parse`/`FromStr` of its exact text (`ContentIdParseError`), with no string conversion.
 
+*Amended 2026-12-01 (issue #817, owner ruling of 2026-11-28).* A load fails closed on a model with
+no id: the load's canonical-encoding check, which builds the same records `content_id` hashes,
+refuses every minting failure but `TooLarge` (the budget's own refusal) with `OcError::ContentId`,
+before any block is constructed. So every loaded model has an id, `compile_blob`'s "no id" branch
+and the blob's 32 zero bytes are reached by no loaded model, and `content_id` refuses a loaded
+model only with `TooLarge`, after a resume that lengthens a `String` parameter past `u32`.
+
 **Blob.**
 
 - The 32-byte content-id field holds the SHA-256 digest bytes in output order, with no padding,

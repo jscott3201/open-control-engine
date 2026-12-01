@@ -339,7 +339,8 @@ fn the_content_id_field_is_reported_verbatim_and_all_zero_bytes_are_none() {
         }
     }
 
-    // Thirty-two zero bytes are "no content id": what a hand-built model's blob records.
+    // Thirty-two zero bytes are "no content id", which the decoder reads; a blob of a model with
+    // an unnamed block records them, and no load admits such a model (issue #817).
     let mut none = image.clone();
     none.content_id = [0; 32];
     let bytes = none.to_bytes();

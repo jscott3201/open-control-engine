@@ -37,6 +37,7 @@ mod run_masking;
 mod run_parameters;
 mod run_receipts;
 mod run_refused_frames;
+mod run_window_time;
 mod spec_fields;
 mod trend_bounds;
 mod trend_controller_output;

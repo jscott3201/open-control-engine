@@ -6,7 +6,9 @@
 //!   instant (`oce_verify::OutputCurves::errors`);
 //! - under `--bounds`, beside it, `reference.csv`, `test.csv`, `lowerBound.csv` and
 //!   `upperBound.csv` for every output whose envelope was built (a Real output with an
-//!   envelope; the receipt's `half_width` is present exactly for those);
+//!   envelope; the receipt's `half_width` is present exactly for those), their `x` the
+//!   envelope's own axis, seconds since the window's `start` (issue #795), so pyfunnel run on
+//!   the first two draws the other two; `errors.csv` and the receipt stay in model seconds;
 //! - `DIR/receipt.json`, last, so a `receipt.json` this run wrote means its curves are complete.
 //!
 //! The report on stdout lists, under `curves`, every compared output with its index, its
