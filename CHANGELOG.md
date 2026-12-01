@@ -43,7 +43,7 @@ so far, and no tag is cut by the bump.
 ### Facade
 
 - **Breaking, in place: a load refuses a model with no content id or no durable snapshot**
-  (GitHub #PRNUM, issue #817, owner ruling of 2026-11-28). The load's canonical and snapshot
+  (GitHub #838, issue #817, owner ruling of 2026-11-28). The load's canonical and snapshot
   checks bounded size only, so a model could load whose `content_id` or `state_snapshot` was
   then refused.
   - **The refusal.** It is in the shared build tail, so every load path has it. A model with no
