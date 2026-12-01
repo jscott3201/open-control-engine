@@ -74,9 +74,12 @@ parameter binding is different: an active leaf grounds its ordinary `S231:hasPar
 `S231:hasConstant` declarations, and its node-bearing classified `S231:hasInstance` parameter
 members, without filtering activity. Banned Modelica keys or `S231:isReplaceable` on an inactive
 node are tolerated. Root classification (rule 2) does not consult activity.
-Connections are not exempt: an active connection into or out of an inactive node rejects with
-the generic `inactive-conditional-node` diagnostic — prune conditional structure so inactive
-nodes take their connections with them.
+Connections follow the Modelica rule for a disabled conditional component (MLS §4.4.5: the
+component and every connect-equation involving it are removed): an `S231:isConnectedTo` edge
+whose source or target is inactive is dropped at import rather than refused. modelica-json
+translations keep such edges on specialized-away children, so the refusal blocked documents
+whose active structure is complete. An input left undriven by a dropped edge is still checked
+by single assignment like any other input.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 
@@ -179,7 +182,7 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 | `isConnectedTo` | Order-bearing, with orientation normalization | Authored connection sources follow `@graph`; targets follow each source's array. Re-anchored relations follow the orientation rules in Rule 6; node-less derived sources follow authored sources in derived connector order. Direct target permutations can alter export content while leaving executable compatibility unchanged because the state manifest canonicalizes the edge set. |
 | Boundary lowering | Normalized fanout; order-bearing node positions | `external_inputs` re-key by `(boundary input node position, ConnectorId)`; fanout target-array permutation does not reorder them. Pass-through pairs re-key by `(input boundary node position, output boundary node position)`. Declared input/output definitions follow boundary `@graph` order. Boundary hops and composite nodes disappear, while declared boundary IRIs retain their public IO role. A root input read by no connection (including one whose only route ends at a nested input nothing reads) has no definition and warns `unused-boundary-input` with its IRI as subject; several such warnings follow the resolver-diagnostic sort. |
 | `hasInstance` member array | Normalized | Array order is load-bearing for nothing: derived ports use names/class signature, classified parameters append in class-signature order, and synthesized connectors append after authored connectors ordered by `(owner @graph position, class-signature position)`. This does not make owner node order or authored connector node order inert. |
-| Inactive conditionals | Pruned | Inactive children and entire subtrees contribute no leaf or connector positions. Moving an inactive child among active siblings does not move the active order. Active connections referencing inactive nodes still refuse; pruning is not permission to leave dangling wiring. See Active nodes for declaration/guard exceptions. |
+| Inactive conditionals | Pruned | Inactive children and entire subtrees contribute no leaf or connector positions. Moving an inactive child among active siblings does not move the active order. An `S231:isConnectedTo` edge with an inactive end is dropped with the node, as Modelica removes a disabled conditional component's connect-equations (MLS §4.4.5). See Active nodes for declaration/guard exceptions. |
 | Resolver diagnostics | Deterministically finalized | Sort by numeric connector dense ID first (including recognized `connector#N` subjects), then subject, code string and message. Non-connector subjects use the final ID bucket: no subject before named subjects, then lexical subject/code/message order. Early failures with no connector index use that non-connector handling. Severity is not a sort key. Export warnings retain their separate block/cascade order, not this resolver sort. |
 | Export | Derived from `ModelGraph` vectors | Emit the synthetic root, surviving blocks and their parameters, surviving connectors, then boundary nodes in their vector-derived order. Deferral filters the survivor cone without lexically sorting it. Export is flat, not source recovery; a partial export is not the whole model (`ExportReport::complete` says which). See the [round-trip contract](cxf-round-trip.md#the-deferral-trap). |
 | Dense IDs versus authored identity | Derived storage versus stable authored identity | `BlockId`, `ConnectorId`, `decl_order`, schedule/vector positions and synthetic positional port names are **never stable external identities**. Hosts key by authored expanded IRI/name, preserving that identity across producer revisions deliberately. Authored identity does not imply executable compatibility: unchanged names can accompany incompatible storage/order. The [canonical content id](design/content-id.md) (`Engine::content_id`) names the loaded graph by authored names and port indices, so none of these orders reach it; it remains distinct from state compatibility and replay identity. |
@@ -535,9 +538,9 @@ machinery, **deliberately untagged** (no `composite/` prefix, no catalog entry):
   published rule-id set unchanged.
 
 They are not contract rules because they do not describe a composite *shape*; they fire anywhere
-in the import pipeline. Match them by DiagCode, not by message. The conditional-pruning
-rejection `inactive-conditional-node` (see [Active nodes](#active-nodes)) is generic machinery
-in the same sense — untagged, no catalog entry.
+in the import pipeline. Match them by DiagCode, not by message. The `inactive-conditional-node`
+code stays in the diagnostic vocabulary, untagged and with no catalog entry, but the importer no
+longer raises it for connections (see [Active nodes](#active-nodes)).
 
 ### Single assignment: the double-driver shapes
 

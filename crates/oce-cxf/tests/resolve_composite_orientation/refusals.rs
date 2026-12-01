@@ -140,9 +140,9 @@ fn contradictory_boundary_target_cannot_disappear_at_empty_boundary() {
     }));
 }
 
-/// An active elided boundary source must retain the existing inactive-target refusal.
+/// An active elided boundary source drops wires to an inactive target instead of refusing.
 #[test]
-fn inactive_target_of_elided_boundary_source_remains_loud() {
+fn inactive_target_of_elided_boundary_source_is_dropped() {
     let mut document = sibling_document();
     let model = "http://example.org#siblings";
     node_mut(&mut document, "#siblings")
@@ -165,19 +165,12 @@ fn inactive_target_of_elided_boundary_source_remains_loud() {
     let inactive = node_mut(&mut document, ".subB.gain");
     inactive["S231:isConditionalComponent"] = json!(true);
     inactive["S231:conditionalExpression"] = json!("have");
-    let diagnostics = import(&document).expect_err("inactive target must reject");
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == DiagCode::InactiveConditionalNode
-                && diagnostic.message == "connection targets an inactive conditional node"
-        }),
-        "{diagnostics:?}"
-    );
+    import(&document).expect("inactive-target wire is dropped");
 }
 
-/// A reached boundary source leaves its inactive target for the ordinary subject-bearing refusal.
+/// A reached boundary source drops wires to an inactive target instead of refusing.
 #[test]
-fn reached_boundary_source_reports_inactive_target_once() {
+fn reached_boundary_source_drops_inactive_target_wire() {
     let mut document = sibling_document();
     let model = "http://example.org#siblings";
     node_mut(&mut document, "#siblings")
@@ -205,18 +198,7 @@ fn reached_boundary_source_reports_inactive_target_once() {
     let inactive = node_mut(&mut document, ".subB.gain");
     inactive["S231:isConditionalComponent"] = json!(true);
     inactive["S231:conditionalExpression"] = json!("have");
-    let target = format!("{model}.subB.gain.y");
-    let diagnostics = import(&document).expect_err("inactive target must reject");
-    assert_eq!(
-        diagnostics,
-        vec![
-            Diagnostic::error(
-                DiagCode::InactiveConditionalNode,
-                "connection targets an inactive conditional node",
-            )
-            .with_subject(target)
-        ]
-    );
+    import(&document).expect("inactive-target wire is dropped");
 }
 
 fn inactive_boundary_target_document(target: &str, repeats: usize) -> Value {
@@ -292,20 +274,9 @@ fn inactive_boundary_target_document(target: &str, repeats: usize) -> Value {
 
 /// A surviving source targeting an inactive boundary gets one ordinary subject-bearing refusal.
 #[test]
-fn inactive_boundary_target_is_reported_once() {
+fn inactive_boundary_target_wire_is_dropped() {
     let target = "http://example.org#inactive_boundary_target.sub.u";
-    let diagnostics = import(&inactive_boundary_target_document(target, 1))
-        .expect_err("inactive boundary target must reject");
-    assert_eq!(
-        diagnostics,
-        vec![
-            Diagnostic::error(
-                DiagCode::InactiveConditionalNode,
-                "connection targets an inactive conditional node",
-            )
-            .with_subject(target.to_owned())
-        ]
-    );
+    import(&inactive_boundary_target_document(target, 1)).expect("inactive boundary wire dropped");
 }
 
 /// Inactive boundary targets still consume count and byte budgets before activity classification.

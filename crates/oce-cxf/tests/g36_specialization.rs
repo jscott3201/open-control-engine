@@ -443,7 +443,7 @@ fn malformed_guards_have_typed_diagnostics() {
 }
 
 #[test]
-fn inactive_conditional_node_with_active_connection_is_rejected() {
+fn inactive_conditional_node_with_active_connection_is_dropped() {
     let mut doc = doc_with_children(
         vec![("disabled", Some("!hasFeature".to_owned()))],
         "California_Title_24",
@@ -464,8 +464,14 @@ fn inactive_conditional_node_with_active_connection_is_rejected() {
         }
     }
 
-    let codes = validation_codes(doc);
-    assert!(codes.contains(&DiagCode::InactiveConditionalNode));
+    let bytes = serde_json::to_vec(&doc).expect("serialize fixture");
+    let (_, report) =
+        import_cxf(&bytes, &ResolveOptions::default()).expect("import should succeed");
+    let codes: Vec<_> = report.diagnostics.iter().map(|d| d.code).collect();
+    assert!(
+        !codes.contains(&DiagCode::InactiveConditionalNode),
+        "wires touching inactive conditionals are dropped, not refused: {codes:?}"
+    );
 }
 
 #[test]

@@ -103,33 +103,15 @@ pub(super) fn collect<'a>(
     let mut boundary_output_drivers: HashMap<String, HashSet<OutputDriver>> = HashMap::new();
     let mut boundary_output_sources: HashMap<String, ConnectorId> = HashMap::new();
     let mut seen_output_drivers: HashSet<(EndpointId, ConnectorId)> = HashSet::new();
-    let mut inactive_connection_sources: HashSet<EndpointId> = HashSet::new();
     let mut reported_missing_endpoints: HashSet<EndpointId> = HashSet::new();
     for (source, target) in edges {
         // Intern both ends of every edge, even one an inactivity screen drops below: the set of
         // boundary inputs read is taken over the whole lowered edge list.
         let source = table.intern_source(source);
         let target = table.intern_target(target);
-        if table.get(source).inactive {
-            if inactive_connection_sources.insert(source) {
-                diags.push(
-                    Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "inactive conditional node still carries active connections",
-                    )
-                    .with_subject(table.subject(source)),
-                );
-            }
-            continue;
-        }
-        if table.get(target).inactive {
-            diags.push(
-                Diagnostic::error(
-                    DiagCode::InactiveConditionalNode,
-                    "connection targets an inactive conditional node",
-                )
-                .with_subject(table.subject(target)),
-            );
+        if table.get(source).inactive || table.get(target).inactive {
+            // modelica-json translations often leave wires on specialized-away conditional
+            // children; drop them like a flattening emitter would, instead of refusing.
             continue;
         }
         // Both endpoints have now been screened for inactivity in their authored roles; the

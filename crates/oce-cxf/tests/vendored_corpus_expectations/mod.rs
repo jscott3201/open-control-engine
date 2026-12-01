@@ -172,7 +172,6 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
             ("class-not-found", "error", 1),
             ("conditional-guard-unknown-parameter", "error", 1),
             ("grounding-failed", "error", 2),
-            ("inactive-conditional-node", "error", 3),
             ("single-assignment", "error", 1),
             ("unresolved-reference", "error", 3),
         ],
@@ -211,7 +210,6 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
         counts: &[
             ("conditional-guard-unknown-parameter", "error", 1),
             ("grounding-failed", "error", 23),
-            ("inactive-conditional-node", "error", 2),
         ],
         duplicate_triples: 0,
     },
@@ -316,7 +314,6 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
         counts: &[
             ("conditional-guard-unknown-parameter", "error", 33),
             ("grounding-failed", "error", 6),
-            ("inactive-conditional-node", "error", 19),
             ("single-assignment", "error", 7),
         ],
         duplicate_triples: 13,
@@ -326,7 +323,6 @@ pub(crate) const EXPECTED: &[DocExpectation] = &[
         counts: &[
             ("conditional-guard-unknown-parameter", "error", 28),
             ("grounding-failed", "error", 6),
-            ("inactive-conditional-node", "error", 20),
             ("single-assignment", "error", 3),
         ],
         duplicate_triples: 10,
@@ -344,7 +340,6 @@ pub(crate) const AGGREGATE: CorpusAggregate = CorpusAggregate {
         ("conditional-guard-unknown-parameter", "error", 426),
         ("conditional-guard-unsupported", "error", 1),
         ("grounding-failed", "error", 214),
-        ("inactive-conditional-node", "error", 44),
         ("malformed-document", "error", 10),
         ("non-subset-construct", "error", 111),
         ("single-assignment", "error", 68),
@@ -357,13 +352,7 @@ pub(crate) const AGGREGATE: CorpusAggregate = CorpusAggregate {
         ("connection source not found", 58),
         ("connection target not found", 51),
     ],
-    inactive_conditional_messages: &[
-        ("connection targets an inactive conditional node", 12),
-        (
-            "inactive conditional node still carries active connections",
-            32,
-        ),
-    ],
+    inactive_conditional_messages: &[],
     duplicates_by_code: &[("conditional-guard-unknown-parameter", 85)],
     duplicates_total: 85,
 };

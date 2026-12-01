@@ -33,12 +33,6 @@ impl CompositeOrientation {
             }
             let source_reached = reached_boundaries.contains(&authored_source);
             if target_is_inactive {
-                if source_is_erased && !source_reached {
-                    return Some(Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "connection targets an inactive conditional node",
-                    ));
-                }
                 continue;
             }
             let (source, target, verdict) =

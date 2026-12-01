@@ -971,6 +971,13 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **A connection with an inactive conditional end is dropped, not refused** (GitHub #PRNUM).
+  Following MLS §4.4.5, which removes a disabled conditional component together with its
+  connect-equations, Step 9 skips an `S231:isConnectedTo` edge whose source or target is inactive
+  instead of raising `inactive-conditional-node`. modelica-json translations keep such edges on
+  specialized-away children. The vendored corpus expectations lose all 44
+  `inactive-conditional-node` errors; no vendored document changes outcome, since each still
+  carries other refusals. The diagnostic code itself is unchanged.
 - **Breaking: a property key carrying a Unicode format or control character is refused**
   (GitHub #822, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
   namespace and a `@`-keyword among them, that carries a `Cf` or `Cc` character is

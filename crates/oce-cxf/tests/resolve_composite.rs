@@ -667,7 +667,7 @@ fn unsupported_replaceable_nested_component_is_rejected() {
 }
 
 #[test]
-fn inactive_nested_composite_connections_are_rejected() {
+fn inactive_nested_composite_connections_are_dropped() {
     let mut doc: JsonValue = serde_json::from_str(NESTED).expect("fixture JSON");
     let top = node_mut(&mut doc, "#g36.profile.nested_composite");
     top["S231:hasParameter"]
@@ -684,7 +684,10 @@ fn inactive_nested_composite_connections_are_rejected() {
     sub["S231:isConditionalComponent"] = json!(true);
     sub["S231:conditionalExpression"] = json!("hasFeature");
 
-    assert!(validation_codes(&doc).contains(&DiagCode::InactiveConditionalNode));
+    assert!(
+        !validation_codes(&doc).contains(&DiagCode::InactiveConditionalNode),
+        "inactive nested composites drop outbound wires instead of refusing"
+    );
 }
 
 #[test]
