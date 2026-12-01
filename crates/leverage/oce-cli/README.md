@@ -295,10 +295,13 @@ oce id rule.cxf.jsonld --json     # the report, with content_id
   an engine included (`document-too-large`). So `oce id FILE` is always the id of what
   `oce emit FILE` writes. `tests/id_files.rs` holds the two verbs to each other over every
   tracked authored fixture.
-- **`--namespace`** follows `emit`'s rule (a malformed one is `invalid-namespace`). A namespace
-  never moves the id, because the id leaves the instance namespace out; one whose IRIs the
-  engine refuses (`#` alone, which makes every IRI relative) leaves the document with none:
-  `not-loadable`, with the engine's codes. Beside a CXF document the flag is
+- **`--namespace`** follows `emit`'s rule (a malformed one is `invalid-namespace`): printable
+  ASCII, a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`,
+  `-` or `.`), and an ending of `#`, `/` or `:`. A namespace never moves the id, because the id
+  leaves the instance namespace out. Until issue #677 the rule asked for no scheme, so `#`, `/`,
+  `:`, `_:`, `S231#` and `a#b/` passed and made every IRI relative: `emit` wrote such a document
+  with exit `0` and `id` refused it only at the load. Both refuse them now, and stage 2 loads the
+  bytes emitted under the namespace given. Beside a CXF document the flag is
   `namespace-needs-authored`: a CXF document is never rewritten.
 - **Reads** are bounded by the form: a CXF document at 8 MiB (`oce_api::MAX_CXF_BYTES`), a text
   or wire file at 4 MiB, a file's size from its metadata before a byte is read, stdin one byte
@@ -922,7 +925,10 @@ For `id`:
   in-repo library rules, and each `oce-author` text fixture against its committed and its
   emitted CXF. It also covers stdin against a file, the name rule, the namespace, both size
   bounds, hostile CXF, and the agreement of `oce emit` and `oce id` over every tracked authored
-  fixture, with their counts pinned.
+  fixture, with their counts pinned;
+- `tests/namespace_rule.rs` holds `emit` and `id` to the namespace rule (issue #677): the issue's
+  scheme-less namespaces and the `S231` scheme are `invalid-namespace` in both, and every
+  document `emit` writes under an accepted namespace loads, with the id `id` prints.
 
 For `import`:
 - `tests/import_runs.rs` pins one transcript per outcome class: the text and the wire form of

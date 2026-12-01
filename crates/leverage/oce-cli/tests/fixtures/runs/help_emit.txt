@@ -23,7 +23,7 @@ Options:
           [possible values: auto, always, never]
 
       --namespace <NAMESPACE>
-          The instance namespace every IRI starts with; must end in `#`, `/` or `:`
+          The instance namespace every IRI starts with: a scheme other than S231, then `:`, and ending in `#`, `/` or `:` (`urn:plant:ahu1#`)
 
   -o, --output <OUTPUT>
           Write the CXF here (atomically) and print the report on stdout; `-` is stdout. It must be absent or a regular file (never a link), the name must not read as text or wire (.oce, .json) and the file must not be the input (on Unix, nor the file stdin was opened from)

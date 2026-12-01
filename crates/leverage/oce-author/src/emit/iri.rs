@@ -41,10 +41,22 @@ pub(crate) const TRANSLATION_SOFTWARE_VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The XML Schema double datatype IRI a Real literal is typed with.
 pub(crate) const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
 
+/// The prefix the emitted `@context` binds to [`S231_IRI`].
+pub(crate) const S231_PREFIX: &str = "S231";
+
 /// Why a namespace is refused, if it is: it must be non-empty, at most
 /// [`MAX_NAMESPACE_BYTES`] bytes of printable ASCII with no space or IRI-reserved delimiter
-/// (`"<>{}|\^` and the backtick), and end in `#`, `/` or `:`, so the content-id note's
-/// last-delimiter rule (GitHub #470) strips exactly the namespace.
+/// (`"<>{}|\^` and the backtick), start with a scheme and end in `#`, `/` or `:`, so the
+/// content-id note's last-delimiter rule (GitHub #470) strips exactly the namespace.
+///
+/// The scheme is the engine's absolute-IRI rule read on the namespace (issue #677): everything
+/// before the first `:` is a letter, then letters, digits, `+`, `-` or `.` (RFC 3986 §3.1). An
+/// IRI the emitter writes is the namespace followed by a non-empty sequence name, so with such a
+/// scheme every IRI is absolute; without one (`#`, `/`, `:`, `_:`, `S231#`, `a#b/`) every IRI is
+/// relative, a blank node or a compact IRI, and the engine refuses the document. The scheme must
+/// not be `S231` either: the emitted context binds that prefix, so `S231:seq.x` is a compact IRI
+/// the engine expands into the vocabulary's namespace, and the document's IRIs would no longer
+/// start with the namespace stage 2 maps them back by.
 pub(crate) fn namespace_problem(namespace: &str) -> Option<&'static str> {
     if namespace.is_empty() {
         return Some("is empty");
@@ -58,10 +70,34 @@ pub(crate) fn namespace_problem(namespace: &str) -> Option<&'static str> {
     {
         return Some("contains a character outside printable ASCII or an IRI-reserved one");
     }
+    let Some((scheme, _)) = namespace.split_once(':') else {
+        return Some("has no scheme: an absolute IRI starts with one and a `:`");
+    };
+    if !is_scheme(scheme) {
+        return Some(
+            "has no scheme: before its first `:` must be a letter, then letters, digits, `+`, \
+             `-` or `.`",
+        );
+    }
+    if scheme == S231_PREFIX {
+        return Some(
+            "starts with `S231:`, the prefix the document's context binds: its IRIs would be \
+             compact IRIs in the S231 vocabulary",
+        );
+    }
     if !namespace.ends_with(['#', '/', ':']) {
         return Some("does not end in `#`, `/` or `:`");
     }
     None
+}
+
+/// Whether `text` is an RFC 3986 scheme: a letter, then letters, digits, `+`, `-` or `.`.
+fn is_scheme(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
 }
 
 /// The IRIs of one emitted sequence.

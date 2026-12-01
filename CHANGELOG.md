@@ -2388,6 +2388,26 @@ so far, and no tag is cut by the bump.
 
 ### Leverage
 
+- **Breaking, in place: an emitter namespace needs a scheme** (GitHub #PR, issue #677).
+  `oce_author::emit`, and so `oce emit --namespace` and `oce id --namespace`, accepted `#`, `/`,
+  `:`, `_:`, `S231#` and `a#b/`, under which every IRI written is relative and the engine refuses
+  the document as `relative-iri`. A namespace must now start with a scheme by the engine's
+  absolute-IRI rule (a letter, then letters, digits, `+`, `-` or `.`, before its first `:`), and
+  that scheme must not be `S231`, the prefix the emitted context binds (an `S231:` namespace made
+  compact IRIs the engine expands into the vocabulary's namespace). Refused as
+  `EmitError::InvalidNamespace`, `invalid-namespace` at the command line (exit 2), before anything
+  is emitted; `urn:plant` keeps its old refusal. A sweep of every printable character in four
+  namespace shapes holds the rule to the engine: every namespace it accepts loads, every one it
+  refuses for its scheme does not. `help_emit`, `help_id`, `vocab_text` and `vocab_json` move.
+- **`oce emit` loads the bytes it writes: `oce_author::emit_validated`** (GitHub #PR, issue
+  #677). Stage 2 of `oce emit` and `oce id` judged the document emitted under the default
+  namespace, not the one written under `--namespace`, so `emit` exited 0 with a document the
+  engine refused, and refused, as `document-too-large`, a document a shorter namespace brought
+  under the engine's size limit. `emit_validated(sequence, options)` emits under the caller's
+  options and runs both stages over exactly the bytes it returns, mapping each diagnostic back by
+  the caller's namespace; it refuses as `emit` does, in its order. `oce emit` and `oce id` call it.
+  `validate` is unchanged. Every `emit`, `id` and `validate` run transcript and every
+  `oce-author` golden is byte-identical.
 - **`oce-verify` compares a commissioning reference with no `sampling` by change of value**
   (GitHub #790, issue #746; design note `docs/design/commissioning.md`, "As landed: the
   change-of-value comparison", ruled by the owner on 2026-11-22). Both series are step functions:

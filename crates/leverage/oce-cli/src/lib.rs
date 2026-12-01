@@ -321,7 +321,7 @@ pub(crate) struct IdArgs {
     #[arg(long, value_enum)]
     pub(crate) from: Option<IdForm>,
     /// The instance namespace a text or wire file is emitted under, as for emit. A namespace
-    /// never moves the id; one whose IRIs the engine refuses leaves the document with none.
+    /// never moves the id.
     #[arg(long)]
     pub(crate) namespace: Option<String>,
     /// Print the JSON report, with content_id, instead of the id line.
@@ -384,7 +384,8 @@ enum Command {
     Emit {
         #[command(flatten)]
         source: Source,
-        /// The instance namespace every IRI starts with; must end in `#`, `/` or `:`.
+        /// The instance namespace every IRI starts with: a scheme other than S231, then `:`, and
+        /// ending in `#`, `/` or `:` (`urn:plant:ahu1#`).
         #[arg(long)]
         namespace: Option<String>,
         /// Write the CXF here (atomically) and print the report on stdout; `-` is stdout. It must

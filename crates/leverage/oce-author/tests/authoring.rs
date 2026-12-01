@@ -29,6 +29,7 @@ mod boundary_bounds;
 mod builder_errors;
 mod emit_bounds;
 mod emit_goldens;
+mod emit_namespaces;
 mod emit_permutations;
 mod emit_values;
 mod engine_findings;

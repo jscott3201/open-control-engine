@@ -31,7 +31,8 @@ pub use iri::{CLASS_BASE, DEFAULT_NAMESPACE, MAX_NAMESPACE_BYTES};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmitOptions {
     /// The instance namespace every IRI starts with; [`DEFAULT_NAMESPACE`] unless overridden.
-    /// It must end in `#`, `/` or `:` ([`emit`] refuses it otherwise).
+    /// It must start with a scheme other than `S231` and end in `#`, `/` or `:` ([`emit`]
+    /// refuses it otherwise).
     pub namespace: String,
 }
 
@@ -127,7 +128,8 @@ pub fn emit(sequence: &Sequence, options: &EmitOptions) -> Result<Vec<u8>, EmitE
     write(sequence, options, &ports)
 }
 
-fn check_namespace(options: &EmitOptions) -> Result<(), EmitError> {
+/// Refuse a malformed namespace ([`namespace_problem`]).
+pub(crate) fn check_namespace(options: &EmitOptions) -> Result<(), EmitError> {
     match namespace_problem(&options.namespace) {
         Some(problem) => Err(EmitError::InvalidNamespace {
             namespace: options.namespace.clone(),

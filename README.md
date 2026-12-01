@@ -330,7 +330,10 @@ directory and bounded before they are read, the commissioning receipt on stdout 
 pyfunnel-shaped CSV file beside the receipt.
 
 `oce id <FILE>` prints the canonical content id of a CXF document, or of the CXF a text or wire
-file emits, alone on stdout: the id a library card is stamped with.
+file emits, alone on stdout: the id a library card is stamped with. `emit` and `id` refuse a
+`--namespace` with no scheme (`#`, `/`, `_:`), whose IRIs the engine would refuse, and `emit`
+loads the bytes it writes before it writes them, so it never exits 0 with a document the engine
+does not load (#677).
 
 `oce import <FILE> [-o <OUT>] [--wire]` reads a flat CXF document into canonical text, or the
 wire form, and reports what the importer read and did not carry; a document outside the

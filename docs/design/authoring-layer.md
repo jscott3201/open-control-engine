@@ -445,7 +445,13 @@ hangs on the source node, with targets in authored connection order. Nothing is 
 **Identity.** Instance IRIs are `{namespace}{sequence}.{local}`. The namespace defaults to
 `urn:oce:author:` and `EmitOptions` overrides it for library round trips; it is never derived from
 a host path or a UUID-shaped value, and must end in `#`, `/` or `:` so the canonical content id's
-last-delimiter rule (GitHub #471) strips exactly the namespace. Block `@type` is the exporter's class base
+last-delimiter rule (GitHub #471) strips exactly the namespace. *(Amended 2026-12-01, issue
+#677:)* It must also start with a scheme, by the engine's absolute-IRI rule: everything before
+its first `:` is a letter, then letters, digits, `+`, `-` or `.`. Without one (`#`, `/`, `:`,
+`_:`, `S231#`, `a#b/`) every IRI written is relative and the engine refuses the document. The
+scheme must not be `S231`, the prefix the context binds: `S231:seq.x` is a compact IRI the engine
+expands into the vocabulary's namespace, so the document's IRIs would no longer start with the
+namespace stage 2 maps them back by. Block `@type` is the exporter's class base
 `http://example.org#Buildings.Controls.OBC.` followed by the catalog class path (decision 10). The
 context is `{"S231": "http://data.ashrae.org/S231#"}`, the namespace the engine's exporter binds
 and the only one either importer reads (GitHub #527). The root node ends with the
@@ -526,7 +532,10 @@ GitHub #688:)* `emit -o` and `import -o` refuse an output that is the input file
 (`output-is-input`), and `import -o` a name `oce` would read as another form than the one
 written (`output-form-mismatch`), for `emit` the CXF form (`.oce` and `.json` are refused,
 issue #697); both are exit 2 before anything is read. On Unix a regular file the shell opened as
-stdin counts as the input.
+stdin counts as the input. *(Amended 2026-12-01, issue #677:)* `emit`'s stage 2 loads the
+bytes `emit` writes, emitted under `--namespace` (`oce_author::emit_validated`); it used to load
+the emission under the default namespace, so a namespace whose IRIs the engine refuses was
+written with exit 0.
 
 **Binaries above the facade.** The architecture page says the engine is library-only, with no binary
 target in `crates/`. The PR that adds this note narrows that sentence to the engine crates: leverage

@@ -731,7 +731,7 @@ exit: 0
     },
     {
       "code": "invalid-namespace",
-      "meaning": "--namespace is empty, too long, not printable ASCII or does not end in #, / or :"
+      "meaning": "--namespace is empty, too long, not printable ASCII, has no scheme (a letter, then letters, digits, +, - or ., then :), has the scheme S231 or does not end in #, / or :"
     },
     {
       "code": "unspellable",

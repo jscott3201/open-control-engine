@@ -1,8 +1,10 @@
 //! `oce emit`: an authored sequence to flat CXF, after both validation stages.
 //!
-//! Order: the namespace and stage 1 (`oce_author::emit`), then stage 2 (`oce_author::validate`,
-//! a throwaway engine load). Nothing is written while any error finding stands (exit `1`, the
-//! report on stdout). On success the CXF is stdout, or with `-o FILE` it is written atomically
+//! Order: the namespace and stage 1, then stage 2, a throwaway engine load of **the bytes this
+//! run writes**, emitted under `--namespace` (`oce_author::emit_validated`; issue #677: until
+//! then stage 2 loaded the document emitted under the default namespace, so a namespace whose
+//! IRIs the engine refuses was written with exit `0`). Nothing is written while any error
+//! finding stands (exit `1`, the report on stdout). On success the CXF is stdout, or with `-o FILE` it is written atomically
 //! (`atomic_write`) and the report is stdout, with `output` and `bytes` set only once the write
 //! succeeded. A malformed namespace, an unreadable or unparsable input and a failed write are
 //! errors (exit `2`). So, decided before anything is read and in this order, are an `-o` that is
@@ -22,7 +24,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, emit, validate};
+use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, Validated, emit_validated};
 use serde_json::Value;
 
 use super::id::{form_by_name, form_name};
@@ -59,11 +61,14 @@ pub(crate) fn run(
     if let Some(namespace) = namespace {
         options = options.with_namespace(namespace);
     }
-    let bytes = match emit(&parsed.sequence, &options) {
-        Ok(bytes) => bytes,
+    let Validated {
+        bytes,
+        mut findings,
+        ..
+    } = match emit_validated(&parsed.sequence, &options) {
+        Ok(validated) => validated,
         Err(error) => return emit_refused(report, &parsed, error),
     };
-    let mut findings = validate(&parsed.sequence);
     if let Some(spans) = &parsed.spans {
         spans.apply(&parsed.sequence, &mut findings);
     }

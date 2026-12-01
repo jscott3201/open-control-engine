@@ -166,6 +166,16 @@ pub fn input(name: &str) -> String {
     format!("tests/fixtures/inputs/{name}")
 }
 
+/// The oracle: the content id the facade mints for `cxf` in a fresh engine.
+pub fn engine_id(cxf: &[u8]) -> String {
+    let mut engine = oce_api::Engine::new();
+    engine.load_cxf(cxf).expect("the document loads");
+    engine
+        .content_id()
+        .expect("a loaded model has an id")
+        .to_string()
+}
+
 /// Compare `actual` with the golden at `tests/fixtures/<relative>`, or write it when blessing.
 pub fn compare_or_bless(relative: &str, actual: &str) {
     let path = crate_dir().join("tests/fixtures").join(relative);
