@@ -128,11 +128,15 @@ impl Engine {
     /// by hand-built, resumed, and future non-CXF load paths.
     ///
     /// # Errors
-    /// [`OcError::Validate`] if the graph is malformed; [`OcError::Load`] if a block's `class_iri` is
-    /// not in the registry or semantic resolution fails; [`OcError::Build`] if the constructed
-    /// blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`], the graph has an algebraic loop or its
-    /// state exceeds [`oce_graph::MAX_STATE_WORDS`], in that order. Never panics on host input
-    /// covered by the validation seam (R-ERR-1).
+    /// [`OcError::Validate`] if the graph is malformed; [`OcError::ContentId`] if it has no
+    /// canonical content id (an unnamed non-reserved block, a `class_iri` not in the registry, an
+    /// inconsistent reference), before any block is constructed; [`OcError::Build`] if the
+    /// constructed blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`], the graph has an algebraic
+    /// loop or its state exceeds [`oce_graph::MAX_STATE_WORDS`], in that order; [`OcError::Load`]
+    /// if semantic resolution or the projection fails; [`OcError::State`] if no durable snapshot
+    /// can be taken of it (a connector with no IRI, two blocks under one IRI), last. A test gives a
+    /// hand-built graph the identities a load requires with `tests::common::identified` (issue
+    /// #817). Never panics on host input covered by the validation seam (R-ERR-1).
     #[cfg(test)]
     pub(crate) fn build_model_in_memory(
         &mut self,
@@ -167,11 +171,12 @@ impl Engine {
             // defect is reported first (issue #817), and before the inventory, the first thing
             // that copies a label for each connector that carries it.
             oce_validate::check_label_budget(&model)?;
-            // The canonical-encoding budget closes the load gate (issue #815): counted from the
-            // records, before any block is constructed, so a model refused for it costs its
-            // records and its inventory, never its blocks.
+            // The canonical encoding closes the load gate: a model with no content id is refused
+            // (issue #817) and so is one past the budget (issue #815). Counted from the records,
+            // before any block is constructed, so a model refused here costs its records and its
+            // inventory, never its blocks.
             let io = IoInventory::build_at_load(&model);
-            crate::content_id::check_canonical_budget(&model, &io)?;
+            crate::content_id::check_canonical_encoding(&model, &io)?;
             // Resolve every block instance to its native impl up front — an unknown class is a typed
             // load error, never a panic (R-IMPL-2 / R-ERR-1).
             capture.enter(DiagnosticStage::Instantiation);
@@ -193,10 +198,10 @@ impl Engine {
             diagnostics.extend(semantics.diagnostics.iter().cloned());
             capture.enter(DiagnosticStage::Projection);
             let resolved_model = project_resolved_model(&model, &semantics, model_iri)?;
-            // The last refusal before the commit (issue #815): the snapshot this model would
-            // write, counted and not built, must fit `MAX_SNAPSHOT_BYTES`, so a model that loads
-            // can be snapshotted.
-            crate::snapshot_fit::check_snapshot_fits(
+            // The last refusal before the commit: the model must have a durable snapshot (issue
+            // #817), and the one it would write, counted and not built, must fit
+            // `MAX_SNAPSHOT_BYTES` (issue #815), so a model that loads can be snapshotted.
+            crate::snapshot_fit::check_durable_snapshot(
                 &crate::state_manifest::ManifestSource {
                     model: &model,
                     blocks: &blocks,
@@ -280,9 +285,13 @@ impl Engine {
     /// # Errors
     /// Returns [`OcError`] on any ingest/validation/build failure (never panics; R-ERR-1):
     /// [`OcError::CxfTooLarge`], [`OcError::Cxf`], [`OcError::Validate`], [`OcError::Build`],
-    /// or [`OcError::Load`]. If a completed stage returned diagnostics before a later failure,
-    /// [`OcError::LoadContext`] retains them and exposes the terminal variant through
-    /// [`std::error::Error::source`].
+    /// or [`OcError::Load`]. The load also fails closed on a model it could not name or continue
+    /// (issue #817, owner ruling of 2026-11-28): [`OcError::ContentId`] for a model with no
+    /// canonical content id, and [`OcError::State`] for one no durable snapshot can be taken of.
+    /// Only a hand-built model reaches either; no tracked CXF document does, so a document that
+    /// loads always has an id and a snapshot. If a completed stage returned diagnostics before a
+    /// later failure, [`OcError::LoadContext`] retains them and exposes the terminal variant
+    /// through [`std::error::Error::source`].
     pub fn load_cxf(&mut self, bytes: &[u8]) -> Result<(LoadReport, LoadedModel), OcError> {
         self.load_cxf_pipeline(
             bytes,
@@ -300,7 +309,11 @@ impl Engine {
     ///
     /// # Errors
     /// Returns [`OperationFailure`] with prior evidence, terminal stage and original error context
-    /// on any load failure, including failures without structured diagnostics.
+    /// on any load failure, including failures without structured diagnostics. The terminal stage
+    /// of a refusal is the stage the load is in: [`DiagnosticStage::Validation`] for a model with
+    /// no canonical content id ([`OcError::ContentId`]) and [`DiagnosticStage::Projection`] for
+    /// one no durable snapshot can be taken of ([`OcError::State`]), as for the canonical and the
+    /// snapshot size budgets beside them (issue #817).
     pub fn load_cxf_with_receipt(
         &mut self,
         bytes: &[u8],

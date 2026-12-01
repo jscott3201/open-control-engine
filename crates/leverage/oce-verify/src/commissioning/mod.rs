@@ -82,6 +82,7 @@ mod trend_sources;
 mod trend_types;
 mod type_rules;
 mod units;
+mod window_time;
 
 pub use choices::{FunnelReference, PointType, TrendFormat};
 pub use error::{MAX_SPEC_DETAIL_BYTES, SPEC_ERROR_CODES, SpecError, SpecErrorKind};

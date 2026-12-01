@@ -25,6 +25,11 @@
 //!
 //! An output whose trend or engine series has no sample at or before the window's start is
 //! `no_data` with no instant at all.
+//!
+//! **The envelope's time axis** is seconds since the window's start ([`super::window_time`];
+//! issue #795): the envelope is handed the instants on that axis and its errors are read back by
+//! index, so every reported instant is the recorded one, and `exceedance_time_s` sums differences
+//! on that axis. A window that starts at zero runs on recorded time, unshifted.
 
 use oce_api::ValueType;
 
@@ -36,6 +41,7 @@ use super::report::{
 };
 use super::run_options::{OutputBounds, OutputCurves};
 use super::tolerances::PartialTolerances;
+use super::window_time::WindowTime;
 use crate::compare_error::CompareError;
 use crate::compare_limits::CompareLimits;
 use crate::envelope::{Curve, Envelope, Series};
@@ -73,8 +79,10 @@ pub(crate) struct OutputPlan<'a> {
     pub(crate) engine: Sampled<'a>,
     /// The trend's series.
     pub(crate) trend: Sampled<'a>,
-    /// The reference's comparison instants.
+    /// The reference's comparison instants, model seconds.
     pub(crate) instants: &'a [f64],
+    /// The axis the envelope is built on: seconds since the window's start.
+    pub(crate) time: WindowTime,
     /// Its tolerances after the overrides.
     pub(crate) tolerances: PartialTolerances,
     /// At each instant, whether every indicator of the output is true there.
@@ -203,6 +211,7 @@ pub(crate) fn compare_output(
         return Ok(empty());
     };
     let fates = fates(plan);
+    let axis = plan.time.relative_all(plan.instants);
     let mut report = empty_report(plan, comparing.role);
     report.compared = count(&fates, Fate::Compared);
     report.masked = count(&fates, Fate::Masked);
@@ -211,7 +220,7 @@ pub(crate) fn compare_output(
         (Values::Real(engine_values), Values::Real(trend_values)) => compare_real(
             plan,
             comparing,
-            &fates,
+            (&axis, &fates),
             (held(&engine, engine_values), held(&trend, trend_values)),
             &mut report,
         )?,
@@ -226,7 +235,7 @@ pub(crate) fn compare_output(
         // Bind gives one type to both series.
         _ => return Ok(empty()),
     };
-    let verdict = verdict(plan.instants, &fates, &exceedances);
+    let verdict = verdict(plan.instants, &axis, &fates, &exceedances);
     report.status = verdict.status;
     if report.worst.is_none() || report.status != OutputStatus::Fail {
         report.worst = verdict.worst;
@@ -242,7 +251,7 @@ pub(crate) fn compare_output(
     Ok((report, curves))
 }
 
-/// The figures of a verdict over the test instants `times`, their fates and their exceedances.
+/// The figures of a verdict over the test instants, their fates and their exceedances.
 pub(super) struct Verdict {
     pub(super) status: OutputStatus,
     pub(super) worst: Option<Exceedance>,
@@ -251,7 +260,10 @@ pub(super) struct Verdict {
     pub(super) masked_intervals: (Vec<MaskedInterval>, u64),
 }
 
-pub(super) fn verdict(times: &[f64], fates: &[Fate], exceedances: &[f64]) -> Verdict {
+/// The verdict over the test instants `times` (model seconds: what the figures report), the same
+/// instants on the envelope's `axis` (what a duration is a difference of), their fates and their
+/// exceedances.
+pub(super) fn verdict(times: &[f64], axis: &[f64], fates: &[Fate], exceedances: &[f64]) -> Verdict {
     let mut worst: Option<Exceedance> = None;
     let mut first = None;
     let mut time_s = 0.0;
@@ -271,8 +283,8 @@ pub(super) fn verdict(times: &[f64], fates: &[Fate], exceedances: &[f64]) -> Ver
                     exceedance: *exceedance,
                 });
             }
-            if let Some(next) = times.get(k + 1) {
-                time_s += next - t;
+            if let Some(next) = axis.get(k + 1) {
+                time_s += next - axis[k];
             }
         }
     }
@@ -370,13 +382,13 @@ pub(super) fn compare_refused(path: &str, envelope: Envelope, error: &CompareErr
     .with_cause(compare_refusal_cause(error))
 }
 
-/// A Real output, through the envelope: its exceedances and, when kept, its bound curves. Fills
-/// the report's half-sizes and masked exceedances, and its `worst` for a non-finite engine
-/// sample.
+/// A Real output, through the envelope built on `axis`, the instants since the window's start:
+/// its exceedances and, when kept, its bound curves, on that axis. Fills the report's
+/// half-sizes and masked exceedances, and its `worst` for a non-finite engine sample.
 fn compare_real(
     plan: &OutputPlan<'_>,
     comparing: &Comparing,
-    fates: &[Fate],
+    (axis, fates): (&[f64], &[Fate]),
     (engine, trend): (Vec<f64>, Vec<f64>),
     report: &mut OutputReport,
 ) -> Result<(Vec<f64>, Option<OutputBounds>), VerifyError> {
@@ -396,8 +408,8 @@ fn compare_real(
     let result = comparing
         .envelope
         .compare(
-            Series::new(plan.instants, reference),
-            Series::new(plan.instants, test),
+            Series::new(axis, reference),
+            Series::new(axis, test),
             &plan.tolerances.resolved(),
             &comparing.limits,
         )

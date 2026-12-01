@@ -14,11 +14,15 @@ pub use hash::{ContentId, ContentIdParseError};
 
 use crate::{Engine, OcError};
 
-/// Why [`Engine::content_id`] could not mint an id for a loaded model.
+/// Why a model has no canonical content id.
 ///
-/// Every variant describes a hand-built model that no public load path produces; a CXF document
-/// that loads always has an id. The preconditions (a model loaded, no pending parameter edits)
-/// are [`OcError::State`], as for [`Engine::compile_blob`].
+/// A load refuses such a model with [`OcError::ContentId`] carrying the variant (issue #817,
+/// owner ruling of 2026-11-28), before any block is constructed, so a model that loads has an id;
+/// the one exception is [`Self::TooLarge`], which the load reports as its canonical-encoding
+/// budget instead (`resource-limit-exceeded`). Every other variant describes a hand-built model,
+/// which no public load path builds; no tracked CXF document reaches one. [`Engine::content_id`]
+/// returns them too, for the same reasons; its preconditions (a model loaded, no pending parameter
+/// edits) are [`OcError::State`], as for [`Engine::compile_blob`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ContentIdError {
@@ -70,8 +74,10 @@ impl Engine {
     ///
     /// # Errors
     /// [`OcError::State`] when no model is loaded or parameter edits are pending (the same
-    /// preconditions as [`Self::compile_blob`]); [`OcError::ContentId`] for a hand-built model
-    /// with an unnamed non-reserved block or another inconsistency no public load produces.
+    /// preconditions as [`Self::compile_blob`]); [`OcError::ContentId`] for a model with no id
+    /// ([`ContentIdError`]), which a load refuses (issue #817): of the reasons, only
+    /// [`ContentIdError::TooLarge`] can arise after a load, when [`Self::resume`] has applied an
+    /// edit that lengthens a `String` parameter past what the encoding's `u32` lengths carry.
     ///
     /// # Memory
     /// The bytes are written straight into the hash and never held, so minting an id costs the
@@ -113,25 +119,31 @@ impl Engine {
 /// `open-control-library` model encodes 64,458 bytes.
 pub(crate) const MAX_CANONICAL_ENCODING_BYTES: usize = 4 * 1024 * 1024;
 
-/// Refuse a model whose canonical encoding would take more than
-/// [`MAX_CANONICAL_ENCODING_BYTES`], as a `resource-limit-exceeded` load diagnostic naming the
-/// length.
+/// The load's check of a model's canonical encoding: refuse a model that has no content id, and
+/// one whose encoding would take more than [`MAX_CANONICAL_ENCODING_BYTES`].
 ///
 /// The length is counted from the model's records in the order it lists them, never encoded,
 /// sorted or hashed: the check costs the records (one for each block, wire, boundary target and
-/// boundary output, each a fixed size) and a walk of each name where the model spells it. A
-/// hand-built model that has no content id (an unnamed block, an unregistered class, an
-/// inconsistent reference) has no encoding to bound and is not refused here; its id is refused
-/// when asked for, as before.
-pub(crate) fn check_canonical_budget(
+/// boundary output, each a fixed size) and a walk of each name where the model spells it. The
+/// records are the ones [`Engine::content_id`] sorts and hashes, built by the same function, so
+/// this check fails exactly where minting the id would.
+///
+/// # Errors
+/// [`OcError::ContentId`] carrying the [`ContentIdError`] [`Engine::content_id`] would return, for
+/// a model with no content id (an unnamed block, an unregistered class, an enumeration with no
+/// descriptor, an inconsistent reference): the load fails closed on it (issue #817, owner ruling
+/// of 2026-11-28) instead of loading a model it cannot name. [`OcError::Validate`] carrying one
+/// `resource-limit-exceeded` error naming the length, for an encoding past the budget or past a
+/// `u32` count ([`ContentIdError::TooLarge`]).
+pub(crate) fn check_canonical_encoding(
     model: &oce_model::ModelGraph,
     io: &crate::io::IoInventory,
-) -> Result<(), oce_validate::ValidationError> {
+) -> Result<(), OcError> {
     let length = match graph::unsorted_graph(model, io).and_then(|graph| encode::length(&graph)) {
         Ok(length) => length,
-        // Past `u32` is past the budget too; the other refusals have no encoding to count.
+        // Past `u32` is past the budget too.
         Err(ContentIdError::TooLarge) => usize::MAX,
-        Err(_) => return Ok(()),
+        Err(error) => return Err(OcError::ContentId(error)),
     };
     if length <= MAX_CANONICAL_ENCODING_BYTES {
         return Ok(());
@@ -141,7 +153,7 @@ pub(crate) fn check_canonical_budget(
     } else {
         format!("{length} bytes")
     };
-    Err(oce_validate::ValidationError {
+    Err(OcError::Validate(oce_validate::ValidationError {
         diagnostics: vec![oce_diag::Diagnostic::error(
             oce_diag::DiagCode::ResourceLimitExceeded,
             format!(
@@ -150,7 +162,7 @@ pub(crate) fn check_canonical_budget(
                  (it spells a block's name in every record that names it)"
             ),
         )],
-    })
+    }))
 }
 
 #[cfg(test)]

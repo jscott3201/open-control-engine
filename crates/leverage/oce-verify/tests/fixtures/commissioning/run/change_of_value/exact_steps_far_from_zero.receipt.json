@@ -1,0 +1,206 @@
+{
+  "body": {
+    "data": "trended",
+    "findings": [],
+    "findings_total": 0,
+    "frames": {
+      "executed": 4,
+      "refused": 0,
+      "substituted": 0
+    },
+    "load_warnings": [],
+    "load_warnings_total": 0,
+    "mapping": {
+      "digest": "fnv1a128:10f2ad6cb8c9a018d7af4c2b13dcf352",
+      "path": "points.json"
+    },
+    "model": "Plant",
+    "outputs": [
+      {
+        "compared": 6,
+        "exceedance_time_s": 0.0,
+        "funnel_reference": "engine",
+        "half_height": {
+          "max": 0.05,
+          "min": 0.05
+        },
+        "half_width": {
+          "max": 1.0,
+          "min": 1.0
+        },
+        "last_sample_t": 1099511627796.0,
+        "masked": 0,
+        "masked_exceedance": [],
+        "masked_exceedance_total": 0,
+        "masked_intervals": [],
+        "masked_intervals_total": 0,
+        "output": "urn:verify:plant#top.TSet",
+        "status": "pass",
+        "tolerances": {
+          "atolx": 1,
+          "atoly": 0.05,
+          "ltolx": 0,
+          "ltoly": 0,
+          "rtolx": 0,
+          "rtoly": 0
+        },
+        "type": "real",
+        "uncovered": 0
+      },
+      {
+        "compared": 4,
+        "exceedance_time_s": 0.0,
+        "last_sample_t": 1099511627796.0,
+        "masked": 0,
+        "masked_exceedance": [],
+        "masked_exceedance_total": 0,
+        "masked_intervals": [],
+        "masked_intervals_total": 0,
+        "output": "urn:verify:plant#top.enOut",
+        "status": "pass",
+        "type": "boolean",
+        "uncovered": 0
+      },
+      {
+        "compared": 6,
+        "exceedance_time_s": 0.0,
+        "funnel_reference": "engine",
+        "half_height": {
+          "max": 0.01,
+          "min": 0.01
+        },
+        "half_width": {
+          "max": 1.0,
+          "min": 1.0
+        },
+        "last_sample_t": 1099511627796.0,
+        "masked": 0,
+        "masked_exceedance": [],
+        "masked_exceedance_total": 0,
+        "masked_intervals": [],
+        "masked_intervals_total": 0,
+        "output": "urn:verify:plant#top.limOut",
+        "status": "pass",
+        "tolerances": {
+          "atolx": 1,
+          "atoly": 0.01,
+          "ltolx": 0,
+          "ltoly": 0,
+          "rtolx": 0,
+          "rtoly": 0
+        },
+        "type": "real",
+        "uncovered": 0
+      },
+      {
+        "compared": 4,
+        "exceedance_time_s": 0.0,
+        "last_sample_t": 1099511627796.0,
+        "masked": 0,
+        "masked_exceedance": [],
+        "masked_exceedance_total": 0,
+        "masked_intervals": [],
+        "masked_intervals_total": 0,
+        "output": "urn:verify:plant#top.nOut",
+        "status": "pass",
+        "type": "integer",
+        "uncovered": 0
+      }
+    ],
+    "parameters": [],
+    "reference": 0,
+    "sequence": "plant",
+    "sources": [
+      {
+        "digest": "fnv1a128:1dc6a2f29aace4d414996249714bc9b9",
+        "path": "main.csv",
+        "role": "inputs",
+        "rows": 4
+      },
+      {
+        "digest": "fnv1a128:6daba0bce0d3b41abf84ff679cbee40a",
+        "path": "limit.csv",
+        "role": "inputs",
+        "rows": 4
+      },
+      {
+        "digest": "fnv1a128:bb0b8d591dd239f5dc6438309a8f70ad",
+        "path": "outputs.csv",
+        "role": "expected",
+        "rows": 3
+      },
+      {
+        "digest": "fnv1a128:757ab96759728aaa076e9f1f3be5e5ca",
+        "path": "fan.csv",
+        "role": "indicators",
+        "rows": 1
+      }
+    ],
+    "status": "pass",
+    "time": {
+      "base": "recorded",
+      "origin": "2026-11-21T00:00:00Z",
+      "window": {
+        "start": 1099511627776,
+        "stop": 1099511627806
+      }
+    },
+    "units": {
+      "columns": [
+        {
+          "cdl": "lim",
+          "device": "Limit",
+          "from": "percent",
+          "to": "1"
+        },
+        {
+          "cdl": "limOut",
+          "device": "Limited",
+          "from": "percent",
+          "to": "1"
+        },
+        {
+          "cdl": "dT",
+          "device": "Offset",
+          "from": "degC_delta",
+          "to": "K"
+        },
+        {
+          "cdl": "TSet",
+          "device": "Setpoint",
+          "from": "degC",
+          "to": "K"
+        },
+        {
+          "cdl": "T",
+          "device": "Supply Temp",
+          "from": "degC",
+          "to": "K"
+        }
+      ],
+      "columns_total": 5,
+      "table": "units/v1"
+    },
+    "unverified_outputs": [],
+    "unverified_outputs_total": 0,
+    "warnings": [],
+    "warnings_total": 0
+  },
+  "comparison": {
+    "envelope": "funnel",
+    "envelope_version": "funnel@a12fa96",
+    "mode": "tolerance"
+  },
+  "content_id": "oce:canon1:414fccb652bd576ae780f1198d6119d7bff5d33c9bf064001307ab11ef62414c",
+  "engine_version": "0.6.0",
+  "kind": "commissioning",
+  "passed": true,
+  "receipt_id": "receipt:fnv1a128:44aebd802279c80bb10b0659a615e248",
+  "schema": "oce/receipt/v1",
+  "spec_id": "spec:fnv1a128:f303126fa556cb53418a2eff9f728c31",
+  "timings": {
+    "compare_ms": 0,
+    "load_ms": 0,
+    "run_ms": 0
+  }
+}

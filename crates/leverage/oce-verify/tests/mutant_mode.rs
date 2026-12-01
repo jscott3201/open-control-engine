@@ -451,10 +451,11 @@ fn a_mutants_run_skips_every_scenario_after_the_one_that_catches_it() {
 }
 
 #[test]
-fn a_caught_mutants_record_is_its_first_failure_whatever_the_failure_cap() {
+fn a_caught_mutants_record_is_its_first_failure_not_the_refusal() {
     // Part 3's reading 3. The mutant's band is (-2, -1): `y` is true at 0 s where the subject's is
-    // false, a mismatch, and its bound refuses the frame at 60 s where `u` steps to 5. Under a
-    // cap of one record the refusal would take the only slot; the catch is the mismatch.
+    // false, a mismatch, and its bound refuses the frame at 60 s where `u` steps to 5. The catch
+    // is computed with two slots, so the refusal, which keeps the last, never hides the mismatch.
+    // (The receipt's own cap is pinned at 16 since issue #563.)
     let mutants = vec![(
         "m.cxf.json".to_owned(),
         bounded_hysteresis(
@@ -469,28 +470,23 @@ fn a_caught_mutants_record_is_its_first_failure_whatever_the_failure_cap() {
         "inputs": {"u": [{"t": 0, "value": 0.0}, {"t": 60, "value": 5.0}]},
         "expect": [{"output": "y", "from_s": 0, "to_s": 0, "equals": false},
                    {"output": "y", "from_s": 60, "to_s": 1800, "equals": true}]}"#]);
-    for cap in [16, 1, 0] {
-        let options = VerifyOptions {
-            limits: VerifyLimits {
-                max_recorded_failures: cap,
-                ..VerifyLimits::MAX
-            },
-            ..VerifyOptions::default()
-        };
-        let receipt = run_mutants_with(&set, &subject("hysteresis"), &mutants, &options)
-            .expect("a receipt")
-            .receipt;
-        assert!(receipt.header.passed, "the subject passes");
-        let caught = section(&receipt).entries[0]
-            .caught_by
-            .as_ref()
-            .expect("caught");
-        assert_eq!(
-            (caught.failure.code(), caught.failure.t().to_bits()),
-            ("value-mismatch", 0.0_f64.to_bits()),
-            "cap {cap}"
-        );
-    }
+    let receipt = run_mutants_with(
+        &set,
+        &subject("hysteresis"),
+        &mutants,
+        &VerifyOptions::default(),
+    )
+    .expect("a receipt")
+    .receipt;
+    assert!(receipt.header.passed, "the subject passes");
+    let caught = section(&receipt).entries[0]
+        .caught_by
+        .as_ref()
+        .expect("caught");
+    assert_eq!(
+        (caught.failure.code(), caught.failure.t().to_bits()),
+        ("value-mismatch", 0.0_f64.to_bits())
+    );
 }
 
 #[test]

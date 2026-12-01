@@ -219,9 +219,13 @@ batch mode and no `oce commission` verb (decision 35; vectors note decision 34).
   - under `--bounds`, beside it, `reference.csv`, `test.csv`, `lowerBound.csv` and
     `upperBound.csv` for each output whose envelope was built (a Real output with at least one
     compared instant and no non-finite engine sample: the receipt's `half_width` is present
-    exactly for those; the orchestrator's call on issue #664). With no `sampling` they hold the
-    funnel's own corners, while the verdict reads corners snapped within `4 ε (m + w)` of a
-    series instant (issue #746);
+    exactly for those; the orchestrator's call on issue #664). Their `x` is the envelope's own
+    axis: **seconds since the window's `start`** (the receipt's `time.window.start`), so pyfunnel
+    run on `reference.csv` and `test.csv` draws `lowerBound.csv` and `upperBound.csv`; for a
+    window at zero that is model seconds, as before (issue #795, owner ruling of 2026-11-28).
+    `errors.csv` and the receipt stay in model seconds. With no `sampling` they hold the funnel's
+    own corners, while the verdict reads corners snapped onto a series instant within the snap
+    radius (issue #746; `4 ε (m + w)` at zero, `4 ε (L' + w) + 2.5 ε m` elsewhere);
   - `DIR/receipt.json`, last, so a `receipt.json` this run wrote means its curves are complete.
 
   Each CSV file is pyfunnel's shape: the line `x,y`, then one line per point with both numbers in

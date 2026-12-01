@@ -1,0 +1,4 @@
+time,Setpoint,Enabled,Staged,Limited
+1099511627776,21,true,1,50
+1099511627788,22,true,2,50
+1099511627798,22,true,2,40

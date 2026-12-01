@@ -9,10 +9,18 @@ note's "As landed: the change-of-value comparison", ruled by the owner on 2026-1
 case directory under change_of_value/ (spec.json, main.csv, limit.csv, outputs.csv, fan.csv),
 each output's instants (the window's ends, the series' and its indicator's sample times, the
 uncovered stretches' ends, a Real output's funnel corners snapped onto a series instant within
-4 eps (m + w)), the step series, the largest error over each stretch read from inside it at both
-ends, the masked runs as stretches, the trend's last sample at or before stop, and the ids of the
-golden receipts there. Only the funnel: aligned-grid with no sampling is refused. It is
+the snap radius), the step series, the largest error over each stretch read from inside it at
+both ends, the masked runs as stretches, the trend's last sample at or before stop, and the ids
+of the golden receipts there. Only the funnel: aligned-grid with no sampling is refused. It is
 tests/commissioning/run_change_of_value.rs's independent side.
+
+Both forms build the envelope on seconds since the window's start (issue #795, the design note
+docs/design/funnel-window-time.md, ruled by the owner on 2026-11-28), and on recorded time for a
+window that starts at zero: the report names each instant by its recorded time, a band corner as
+start + c, and measures each duration on the shifted axis. The snap radius is 4 eps (m + w) at
+zero and 4 eps (L + w) + 2.5 eps m elsewhere (m the larger of stop and |start|, L = stop - start,
+w the largest half-width). The first form also derives the oracle case 2^40 s later on each
+envelope.
 
 This is the independent side of tests/commissioning/run_receipts.rs: a second implementation,
 sharing no code with the crate, of what docs/design/commissioning.md says a commissioning run
@@ -275,7 +283,10 @@ def aligned_grid_bounds(reference, tol):
         min(r[3] for r in rects), max(r[3] for r in rects))
 
 
-def report(name, kind, times, fates, exceedances, extra, stretches=False, last=None):
+def report(name, kind, times, fates, exceedances, extra, stretches=False, last=None, axis=None):
+    """The report's lines: `times` are the model seconds it names, `axis` the same instants on
+    the comparison's axis (seconds since the window's start), which a duration is measured on."""
+    axis = times if axis is None else axis
     out = [f"output\t{name}", f"type\t{kind}"]
     compared = [k for k, f in enumerate(fates) if f == "compared"]
     out.append(f"counts\t{len(compared)}\t{fates.count('masked')}\t{fates.count('uncovered')}")
@@ -289,8 +300,8 @@ def report(name, kind, times, fates, exceedances, extra, stretches=False, last=N
         out.append(f"first\t{bits(times[failing[0]])}")
     total = 0.0
     for k in failing:
-        if k + 1 < len(times):
-            total += times[k + 1] - times[k]
+        if k + 1 < len(axis):
+            total += axis[k + 1] - axis[k]
     out.append(f"time\t{bits(total)}")
     if last is not None:
         out.append(f"last_sample\t{bits(last)}")
@@ -341,14 +352,22 @@ def receipt_id(text):
     return "receipt:fnv1a128:%032x" % fnv1a128("\n".join(kept).encode("ascii"))
 
 
-def case(root, envelope):
+def window_axis(times, start):
+    """The comparison's axis (issue #795; docs/design/funnel-window-time.md): each time less the
+    window's start, or the times themselves for a window that starts at zero."""
+    return [t - start for t in times] if start != 0.0 else list(times)
+
+
+def case(root, envelope, offset=0.0):
+    """The oracle case under `envelope`, every time of its files and its window `offset` seconds
+    later (0 for the files as written)."""
     main = read_csv(root / "oracle_main.csv")
     limit = read_csv(root / "oracle_limit.csv")
     outputs = read_csv(root / "oracle_outputs.csv")
     fan = read_csv(root / "fan.csv")
-    start, stop, step, max_age = 0.0, 33.0, 5.0, 5.0
-    main_times = [float(r["time"]) for r in main]
-    limit_times = [float(r["time"]) for r in limit]
+    start, stop, step, max_age = offset + 0.0, offset + 33.0, 5.0, 5.0
+    main_times = [float(r["time"]) + offset for r in main]
+    limit_times = [float(r["time"]) + offset for r in limit]
     frames = sorted(set(main_times) | set(limit_times))
     executed, stretches, open_from = [], [], None
     for t in frames:
@@ -375,14 +394,14 @@ def case(root, envelope):
             "limOut": ratio(float(lim["Limit"])),
         }[column]
 
-    trend_times = [float(r["time"]) for r in outputs]
+    trend_times = [float(r["time"]) + offset for r in outputs]
     trend = {
         "TSet": [kelvin(float(r["Setpoint"])) for r in outputs],
         "enOut": [boolean(r["Enabled"]) for r in outputs],
         "nOut": [int(r["Staged"]) for r in outputs],
         "limOut": [ratio(float(r["Limited"])) for r in outputs],
     }
-    fan_times = [float(r["time"]) for r in fan]
+    fan_times = [float(r["time"]) + offset for r in fan]
     fan_values = [boolean(r["Fan Status"]) for r in fan]
     instants, k = [], 0
     while start + k * step <= stop:
@@ -390,6 +409,8 @@ def case(root, envelope):
         k += 1
     if instants[-1] < stop:
         instants.append(stop)
+    # The envelope is built on seconds since the window's start; the report names the instants.
+    axis = window_axis(instants, start)
 
     def uncovered(t):
         return any(t >= a and (b is None or t < b) for a, b in stretches)
@@ -398,7 +419,7 @@ def case(root, envelope):
         "TSet": {"atolx": 1.0, "atoly": 0.05, "rtolx": 0.0, "rtoly": 0.0, "ltolx": 0.0, "ltoly": 0.0},
         "limOut": {"atolx": 1.0, "atoly": 0.01, "rtolx": 0.0, "rtoly": 0.0, "ltolx": 0.0, "ltoly": 0.0},
     }
-    lines = [f"case\t{envelope}"]
+    lines = [f"case\t{envelope}" + (f" at {offset:.0f}" if offset else "")]
     for name in ["TSet", "enOut", "limOut", "nOut"]:
         fates = []
         for t in instants:
@@ -416,20 +437,20 @@ def case(root, envelope):
         engine = [engine_at(executed[held_index(executed, t)], name) for t in instants]
         test_values = [trend[name][held_index(trend_times, t)] for t in instants]
         if name in tolerances:
-            reference = [(t, v if f == "compared" else 0.0) for t, v, f in zip(instants, engine, fates)]
-            test = [(t, v if f == "compared" else 0.0) for t, v, f in zip(instants, test_values, fates)]
+            reference = [(x, v if f == "compared" else 0.0) for x, v, f in zip(axis, engine, fates)]
+            test = [(x, v if f == "compared" else 0.0) for x, v, f in zip(axis, test_values, fates)]
             compare = funnel if envelope == "funnel" else aligned_grid
             errors, hw, hh = compare(reference, test, tolerances[name])
             shown = [e if f != "uncovered" else float("nan") for e, f in zip(errors, fates)]
             extra = [f"half_width\t{bits(hw[0])}\t{bits(hw[1])}", f"half_height\t{bits(hh[0])}\t{bits(hh[1])}"]
             extra += [f"masked_exceedance\t{bits(t)}\t{bits(e)}" for t, e, f in zip(instants, errors, fates) if f == "masked" and e > 0]
-            lines += report(name, "real", instants, fates, shown, extra)
+            lines += report(name, "real", instants, fates, shown, extra, axis=axis)
         else:
             exceedances = [
                 (1.0 if a != b else 0.0) if f == "compared" else (0.0 if f == "masked" else float("nan"))
                 for a, b, f in zip(engine, test_values, fates)
             ]
-            lines += report(name, "discrete", instants, fates, exceedances, [])
+            lines += report(name, "discrete", instants, fates, exceedances, [], axis=axis)
     return lines
 
 
@@ -568,7 +589,8 @@ def change_case(directory):
                 (1.0 if a != b else 0.0) if f == "compared" else (0.0 if f == "masked" else float("nan"))
                 for a, b, f in zip(engine, test_values, fates)
             ]
-            lines += report(name, kind, instants, fates, exceedances, [], stretches=True, last=last)
+            lines += report(name, kind, instants, fates, exceedances, [], stretches=True, last=last,
+                            axis=window_axis(instants, start))
             continue
         engine = [v if f == "compared" else 0.0 for v, f in zip(engine, fates)]
         test_values = [v if f == "compared" else 0.0 for v, f in zip(test_values, fates)]
@@ -580,25 +602,37 @@ def change_case(directory):
         tolerances = dict(tolerance_base)
         if name == "TSet":
             tolerances["atoly"] = 0.05
-        lower, upper, hw, hh = funnel_bounds(steps(instants, reference), tolerances)
-        # A corner within 4 eps (m + w) of a series instant lies on it (m the x magnitude, w the
-        # largest half-width), the nearest instant, the earlier of two equally near.
+        # Everything from here is on seconds since the window's start (issue #795), unless the
+        # window starts at zero. This fixture's shifts are exact (integer times, or a start at
+        # least the window's length), so no two instants become one.
+        axis = window_axis(instants, start)
+        lower, upper, hw, hh = funnel_bounds(steps(axis, reference), tolerances)
+        # A corner within the snap radius of a series instant lies on it, the nearest instant,
+        # the earlier of two equally near: 4 eps (m + w) for a window at zero (m the larger of
+        # stop and |start|, w the largest half-width), 4 eps (L + w) + 2.5 eps m for any other
+        # (L its length, stop - start).
+        eps = 2.0 ** -52
         magnitude = stop if stop > abs(start) else abs(start)
-        radius = 4.0 * (2.0 ** -52) * (magnitude + hw[1])
+        if start == 0.0:
+            radius = 4.0 * eps * (magnitude + hw[1])
+        else:
+            radius = 4.0 * eps * ((stop - start) + hw[1]) + 2.5 * eps * magnitude
 
         def snap(x):
-            nearest = min(instants, key=lambda t: (abs(x - t), t))
+            nearest = min(axis, key=lambda t: (abs(x - t), t))
             return nearest if abs(x - nearest) <= radius else x
 
         lower = [(snap(x), y) for x, y in lower]
         upper = [(snap(x), y) for x, y in upper]
         corners = {x for x, _ in lower} | {x for x, _ in upper}
-        pieces = sorted(set(instants) | {x for x in corners if start < x < stop})
-        piece_fates, piece_test = [], []
+        pieces = sorted(set(axis) | {x for x in corners if axis[0] < x < axis[-1]})
+        piece_fates, piece_test, reported = [], [], []
         for t in pieces:
-            k = held_at(instants, t)
+            k = held_at(axis, t)
             piece_fates.append(fates[k])
             piece_test.append(test[k])
+            # An instant is named by its recorded time; a corner is start + c.
+            reported.append(instants[k] if t == axis[k] else (start + t if start != 0.0 else t))
         errors = []
         for k, (t, y) in enumerate(zip(pieces, piece_test)):
             last_error = outside(y, read_bound(lower, t, "left"), read_bound(upper, t, "left"))
@@ -612,8 +646,9 @@ def change_case(directory):
         shown = [e if f != "uncovered" else float("nan") for e, f in zip(errors, piece_fates)]
         extra = [f"half_width\t{bits(hw[0])}\t{bits(hw[1])}", f"half_height\t{bits(hh[0])}\t{bits(hh[1])}"]
         extra += [f"masked_exceedance\t{bits(t)}\t{bits(e)}"
-                  for t, e, f in zip(pieces, errors, piece_fates) if f == "masked" and e > 0]
-        lines += report(name, kind, pieces, piece_fates, shown, extra, stretches=True, last=last)
+                  for t, e, f in zip(reported, errors, piece_fates) if f == "masked" and e > 0]
+        lines += report(name, kind, reported, piece_fates, shown, extra, stretches=True, last=last,
+                        axis=pieces)
     return lines
 
 
@@ -629,6 +664,10 @@ def main(directory, mode=None):
         sys.stdout.write("\n".join(lines) + "\n")
         return
     lines = case(root, "funnel") + case(root, "aligned-grid")
+    # The same case 2^40 s later (about 1.1e12 s), on each envelope: every time is a whole
+    # second, so every shift is exact and each figure is the case at zero's, its times plus 2^40.
+    for envelope in ["funnel", "aligned-grid"]:
+        lines += case(root, envelope, float(2 ** 40))
     for golden in sorted((root / "receipts").glob("*.receipt.json")):
         lines.append(f"receipt\t{golden.name}\t{receipt_id(golden.read_text(encoding='ascii'))}")
     sys.stdout.write("# derive_run.py over the run fixture's oracle case\n")

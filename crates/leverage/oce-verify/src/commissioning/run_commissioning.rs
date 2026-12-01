@@ -25,7 +25,8 @@
 //!    loaded and the body takes the id after the edits (decision 30).
 //! 7. **The replay** ([`super::drive`]): `frame-refused`, `run-refused`, `replay-failed`.
 //! 8. **The indicators** (`indicator-not-boolean`) and **the comparison** of each output
-//!    ([`super::compare_output`]; `compare-refused`).
+//!    ([`super::compare_output`]; `compare-refused`), its envelope built on seconds since the
+//!    window's start ([`super::window_time`]; issue #795).
 //!
 //! **What a run holds.** The trend sources, bounded by [`super::TrendLimits`] (the merged
 //! inputs up to 1 GiB); the trace, frames times the bytes of a row, checked against the
@@ -59,6 +60,7 @@ use super::run_options::{CommissionOptions, CommissionRun, MAX_TOTAL_ALIGNED_GRI
 use super::source_error::{SourceError, SourceErrorKind};
 use super::spec::CommissioningSpec;
 use super::trend_types::{SeriesValues, SpecInputs, TrendSeries, TrendSources};
+use super::window_time::WindowTime;
 use crate::envelope::Envelope;
 use crate::limits::{MAX_LOAD_WARNINGS, lowered};
 use crate::receipt::{
@@ -351,6 +353,7 @@ pub fn run_commissioning(
                     engine,
                     trend,
                     instants,
+                    time: WindowTime::new(start),
                     tolerances: output.tolerances,
                     active: &active,
                     uncovered: &uncovered,
