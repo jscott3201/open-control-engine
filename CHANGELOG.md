@@ -1064,7 +1064,7 @@ so far, and no tag is cut by the bump.
   read as every key is, through the expansion budget. With surrounding whitespace too it is the
   whitespace near miss, once. Two pass-through pins moved: `un it` and `qudt:has Unit`.
   - **Corpus.** No tracked document and no `open-control-library` document writes such a key.
-- **Breaking: an empty path segment in a namespace is a near miss** (GitHub #NNN, issue #830;
+- **Breaking: an empty path segment in a namespace is a near miss** (GitHub #856, issue #830;
   owner ruling of 2026-12-01). `http://data.ashrae.org//S231#unit` loaded without its unit, and a
   composite typed `http://data.ashrae.org//S231#ExtensionBlock` ran its children: more than one
   `/` before a segment of the namespace's path was no edit of the near-miss reading. It is one
@@ -1074,7 +1074,7 @@ so far, and no tag is cut by the bump.
   are still read as written. The pass-through pins of the empty segment in `oce-cxf` and
   `oce-author` (GitHub #822, #839) moved to refused, deliberately. No tracked or library document
   writes one.
-- **The refusal of an S231 look-alike with no term says so** (GitHub #NNN, issue #636; the delta
+- **The refusal of an S231 look-alike with no term says so** (GitHub #856, issue #636; the delta
   review of GitHub #839). `HTTP://data.ashrae.org/S231#`, `s231:` and their padded forms were told
   to "write it as `S231:`", naming an empty term; each now says the namespace or prefix has no
   term after it and to write `S231:` followed by the term meant. A padded look-alike whose term
@@ -1140,7 +1140,7 @@ so far, and no tag is cut by the bump.
     namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
     (`S2310:`, a fullwidth `Ｓ`, a combining mark). (Since GitHub #854 a prefix that is no scheme,
     the fullwidth `Ｓ` and the combining mark among them, leaves the token relative, refused as
-    `relative-iri`, and since GitHub #NNN the empty segment is a near miss.)
+    `relative-iri`, and since GitHub #856 the empty segment is a near miss.)
   - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
     27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
     documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
@@ -1163,7 +1163,7 @@ so far, and no tag is cut by the bump.
     before the path (`http://data.ashrae.org//s231#unit`, which the issue listed as a combination
     of refused edits: the doubled slash alone loaded too). The owner ruled on 2026-12-01 that an
     empty segment is a near miss, with a key's empty prefix and inner whitespace (the issue's
-    item 3); the change after this one builds them. (Built in GitHub #NNN: the empty segment
+    item 3); the change after this one builds them. (Built in GitHub #856: the empty segment
     alone and with the path in another case is refused now.)
   - **Pins moved.** GitHub #822 pinned `https://data.ashrae.org/s231#unit`,
     `http://qudt.org/vocab/unit#hasunit` and `http://qudt.org/vocab/Unit#hasUnit` as pass-through
