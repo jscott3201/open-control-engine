@@ -430,7 +430,11 @@ prefix are refused at load as non-subset constructs rather than silently ignored
 a nested compact IRI; it includes an absolute-looking value such as `urn:oce:names#` when the same
 context also declares `urn` as a term. Recursive context-term expansion is outside the supported
 subset. A term whose name is itself spelled as an IRI or a compact IRI (a `:` anywhere but first or
-last, or a `/` anywhere) must bind its own expansion (issue #591). A term matches a token before any
+last, or a `/` anywhere) must bind its own expansion (issue #591). An empty term is refused as
+`malformed-document`, subject the empty term, the error JSON-LD 1.1 calls an invalid term
+definition, and the term `_` as a non-subset construct, subject `_`, since JSON-LD 1.1 reads a
+`_:` token as a blank node identifier and never through a term (issue #612): through them a token
+with an empty prefix (`:R.con`) or a blank node token (`_:…Constant`) would load. A term matches a token before any
 other reading, so `"S231:ExtensionBlock": "http://example.org#Foo"` would let the document redirect
 a standard spelling; it is refused as `malformed-document`, the error JSON-LD 1.1 calls an invalid
 IRI mapping. Such a term must still bind its own expansion once every map of a list is merged,
@@ -576,7 +580,8 @@ feed, a carriage return, U+0085). The same characters around or inside a visible
 refusal (`"K\t"`): a term, unlike a typing token, has no surrounding-whitespace rule that would
 trim them away, and a term may carry surrounding spaces. On an Integer or Boolean connector the
 term is refused for being there, once, whatever it carries. A typed literal's `@type` is the
-datatype, not the term, and is not judged. Characters outside `Cf` and `Cc` are not this rule's:
+datatype, not the term, and is not judged by this rule (it is held to absolute form, issue #612).
+Characters outside `Cf` and `Cc` are not this rule's:
 a no-break space or a line separator inside a term, a variation selector, a Hangul filler and a
 private-use character still load. The authoring importer refuses the same characters, decided by
 the same table (`oce_api::is_format_or_control`), as `wrong-shape` naming the key.
@@ -696,6 +701,15 @@ and the message names the IRI found and the IRI expected:
     whose prefix is no scheme (a fullwidth `Ｓ`, a Cyrillic `Ѕ`, a combining mark, or a character
     outside `Cf` and `Cc` that no reader sees before it, U+FE0F or the Hangul filler: issue #828)
     and that no binding expands is relative, and is refused as such (below).
+
+- A typed literal whose datatype is no absolute IRI as written (issue #612, owner ruling of
+  2026-12-01): `relative-iri`, subject the node, the datatype quoted in at most 64 bytes, in a
+  value or bound (`S231:value`, `S231:min`, `S231:max`, `S231:nominal`, each element of an array
+  value among them) and in a term (`S231:unit`, `S231:quantity`, `S231:displayUnit`). A value's
+  datatype is read by its last `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}`
+  loaded as a double with no IRI at all. The datatype is never expanded against the `@context`.
+  No tracked, vendored or library document wrote one: every typed literal there is under
+  `http://www.w3.org/2001/XMLSchema#`.
 
 - A `@type` or `isOfDataType` value whose expansion is no absolute IRI (issue #636, owner rulings
   of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An
@@ -839,7 +853,11 @@ constant package types by their full path (the
 `S231:Buildings.Controls.OBC.CDL.Types.ZeroTime` is read and `S231:ZeroTime` is refused. A term a
 newer CXF-Core adds is refused until the engine's table holds it. A class in another namespace (a
 leaf's `http://example.org#Buildings.Controls.OBC.CDL.Reals.Add`, a composite's own class) is not
-judged by this rule: a leaf's must still be a registered class (`class-not-found`). An enumeration
+judged by this rule: a leaf's must still be a registered class (`class-not-found`). A leaf type
+whose fragment after the last `#` is empty once the `Buildings.Controls.OBC.` package is taken off
+(`http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`, `ex:` with `ex` bound) names no
+class and is refused at import as `class-not-found` too (issue #612); before, it imported with an
+empty class path, and only the facade refused it, at the content id. An enumeration
 type is matched by its full path in every namespace (issues #637, #762): `…#ZeroTime`,
 `…#Buildings.Controls.OBC.CDL.Typos.ZeroTime` or `…#Modelica.Blocks.Types.ZeroTime` is
 `unknown-enum-type` naming `Buildings.Controls.OBC.CDL.Types.ZeroTime`, and so is an enumeration

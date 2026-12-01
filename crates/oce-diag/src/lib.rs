@@ -95,7 +95,9 @@ pub enum DiagCode {
     /// document. An instance of an extension-block class whose definition the document does not
     /// carry is such a class. A node the document itself marks as an extension block never
     /// reaches the class lookup: it is refused first, with
-    /// [`DiagCode::ExtensionBlockUnsupported`].
+    /// [`DiagCode::ExtensionBlockUnsupported`]. A type that names no class, its fragment after
+    /// the last `#` empty once the `Buildings.Controls.OBC.` package is taken off
+    /// (`http://example.org#`), is refused with this code at import too (issue #612).
     ClassNotFound,
     /// The document contains a CDL extension block (OBC §7.13 and §8.7), whose behaviour is a
     /// Functional Mockup Unit; the engine does not execute FMUs, and FMI is out of scope before
@@ -177,9 +179,8 @@ pub enum DiagCode {
     /// context-shape validation runs before slot expansion, and a document declaring `@base`
     /// is refused there as [`DiagCode::NonSubsetConstruct`] before this code can fire.
     ///
-    /// A typing token, a node's `@type` value or its `isOfDataType` reference (never the `@type`
-    /// of a typed literal, a value object's datatype), is refused with this code on the same
-    /// routes (issue #636, owner ruling of 2026-12-01): a bare class path such as
+    /// A typing token, a node's `@type` value or its `isOfDataType` reference, is refused with
+    /// this code on the same routes (issue #636, owner ruling of 2026-12-01): a bare class path such as
     /// `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
     /// `:x`), a first `:` followed by `//` under a prefix that is no scheme, bound or not
     /// (`2024://x`), or whitespace anywhere in it, surrounding whitespace included. A more
@@ -188,6 +189,14 @@ pub enum DiagCode {
     /// namespace mismatch ([`DiagCode::VocabularyNamespaceMismatch`]), or a term the S231
     /// vocabulary does not hold. An absolute typing token that names nothing keeps its no-match
     /// paths ([`DiagCode::ClassNotFound`], [`DiagCode::UnresolvedReference`]).
+    ///
+    /// A typed literal's datatype, the `@type` of a value object under `S231:value`, `S231:min`,
+    /// `S231:max`, `S231:nominal`, `S231:unit`, `S231:quantity` or `S231:displayUnit`, is refused
+    /// with this code too when it is no absolute IRI (issue #612): `"double"`, `"2024:double"`,
+    /// an empty datatype or one with whitespace in it. A value's datatype is read by its last `#`
+    /// or `/` segment, so such a literal grounded as if it named an XML Schema type. The
+    /// datatype is never expanded against the `@context`; it is held to absolute form as
+    /// written.
     RelativeIri,
     /// The document spells the S231 vocabulary in a namespace other than the one this engine
     /// reads, `http://data.ashrae.org/S231#`: its `@context` binds the `S231` prefix to another
