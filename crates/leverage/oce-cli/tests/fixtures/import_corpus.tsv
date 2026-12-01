@@ -217,7 +217,7 @@ same-id	-	0	0	crates/oce-cxf/tests/fixtures/pass_through_miniature.jsonld
 refused	namespace-mismatch	-	-	crates/oce-cxf/tests/fixtures/previous_layout/minimal_loop.export.cxf.json
 refused	no-root	-	-	crates/oce-cxf/tests/fixtures/profile/parameter-gated-connector.jsonld
 same-id-restamped	g36.profile.	0	0	crates/oce-cxf/tests/fixtures/profile/small-composite.jsonld
-refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld
-refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld
-refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld
+refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/utilities/optimal_start_cooling.jsonld
+refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/utilities/optimal_start_heating.jsonld
+refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/utilities/optimal_start_heating_cooling.jsonld
 refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/utilities/optimal_start_none.jsonld

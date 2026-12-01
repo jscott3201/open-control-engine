@@ -33,100 +33,7 @@
           "@id": "http://example.org#utilities.source.optimal_start_heating.max"
         },
         {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.and2"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.con"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTUse"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.defTemSlo"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.edg"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.falEdg"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.greThr"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.hys"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.hysOpt"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.lat"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.maxStaTim"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.min"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.not1"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.pre"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.reqStaUp"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTemSloAve"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTri"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub1"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub2"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.temSlo"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.temSloAve"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tim"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.timRea"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.timReaMin"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.triAve"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.triSam"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.triSam1"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.truHol"
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea"
         },
         {
           "@id": "http://example.org#utilities.source.optimal_start_heating.or2"
@@ -172,12 +79,6 @@
         },
         {
           "@id": "http://example.org#utilities.source.optimal_start_heating.uLow"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.tReaMin"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.temSloDef"
         }
       ]
     },
@@ -193,6 +94,13 @@
       },
       "S231:isOfDataType": {
         "@id": "S231:Real"
+      },
+      "S231:quantity": "ThermodynamicTemperature",
+      "S231:unit": "K",
+      "S231:displayUnit": "degC",
+      "S231:min": {
+        "@value": "200.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
       }
     },
     {
@@ -205,6 +113,13 @@
       },
       "S231:isOfDataType": {
         "@id": "S231:Real"
+      },
+      "S231:quantity": "ThermodynamicTemperature",
+      "S231:unit": "K",
+      "S231:displayUnit": "degC",
+      "S231:min": {
+        "@value": "200.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
       }
     },
     {
@@ -321,7 +236,7 @@
       "S231:value": false,
       "@type": "S231:Parameter",
       "S231:isOfDataType": {
-        "@id": "S231:Real"
+        "@id": "S231:Boolean"
       }
     },
     {
@@ -375,13 +290,7 @@
       },
       "S231:isConnectedTo": [
         {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn.u"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn.u"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.hys.u"
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.TDif"
         }
       ]
     },
@@ -412,13 +321,7 @@
       },
       "S231:isConnectedTo": [
         {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn.trigger"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt.trigger"
-        },
-        {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.truHol.u"
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.staCal"
         }
       ]
     },
@@ -533,7 +436,166 @@
       "S231:value": {
         "@value": "3",
         "@type": "http://www.w3.org/2001/XMLSchema#integer"
+      },
+      "S231:min": {
+        "@value": "1",
+        "@type": "http://www.w3.org/2001/XMLSchema#integer"
       }
+    },
+    {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea",
+      "@type": "http://example.org#Buildings.Controls.OBC.Utilities.BaseClasses.OptimalStartCalculation",
+      "S231:label": "optHea",
+      "S231:description": "Optimal start time for heating system",
+      "S231:isConditionalComponent": true,
+      "S231:conditionalExpression": "computeHeating",
+      "S231:containsBlock": [
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.and2"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.con"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTUse"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.defTemSlo"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.edg"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.falEdg"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.greThr"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.hys"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.hysOpt"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.lat"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.maxStaTim"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.min"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.not1"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.pre"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.reqStaUp"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTemSloAve"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTri"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub1"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub2"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.temSlo"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.temSloAve"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tim"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.timRea"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.timReaMin"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.triAve"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.triSam"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.triSam1"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.truHol"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.TDif"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.staCal"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tNexOcc"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tOpt"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.optOn"
+        }
+      ],
+      "S231:hasConstant": [
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tReaMin"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.temSloDef"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.TDif",
+      "@type": "S231:RealInput",
+      "S231:label": "TDif",
+      "S231:description": "Difference between zone setpoint and measured temperature, must be bigger than zero for heating and cooling if setpoint is not yet reached",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:quantity": "TemperatureDifference",
+      "S231:unit": "K",
+      "S231:isConnectedTo": [
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn.u"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn.u"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.hys.u"
+        }
+      ]
     },
     {
       "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.and2",
@@ -956,7 +1018,7 @@
       "S231:value": false,
       "@type": "S231:Parameter",
       "S231:isOfDataType": {
-        "@id": "S231:Real"
+        "@id": "S231:Boolean"
       }
     },
     {
@@ -1119,7 +1181,7 @@
           "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub2.u1"
         },
         {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.max.u1"
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tOpt"
         }
       ]
     },
@@ -1150,6 +1212,18 @@
       },
       "S231:isConnectedTo": {
         "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.lat.clr"
+      }
+    },
+    {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.optOn",
+      "@type": "S231:BooleanOutput",
+      "S231:label": "optOn",
+      "S231:description": "Optimal start boolean output",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": {
+        "@id": "http://example.org#utilities.source.optimal_start_heating.or2.u1"
       }
     },
     {
@@ -1185,7 +1259,7 @@
           "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.lat.u"
         },
         {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.or2.u1"
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.optOn"
         }
       ]
     },
@@ -1278,7 +1352,7 @@
       "S231:value": "nDay",
       "@type": "S231:Parameter",
       "S231:isOfDataType": {
-        "@id": "S231:Real"
+        "@id": "S231:Integer"
       }
     },
     {
@@ -1396,6 +1470,26 @@
       }
     },
     {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.staCal",
+      "@type": "S231:BooleanInput",
+      "S231:label": "staCal",
+      "S231:description": "Start calculation",
+      "S231:isOfDataType": {
+        "@id": "S231:Boolean"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn.trigger"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt.trigger"
+        },
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.truHol.u"
+        }
+      ]
+    },
+    {
       "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub1",
       "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Subtract",
       "S231:description": "Calculate the time duration to reach the setpoint",
@@ -1478,6 +1572,38 @@
       }
     },
     {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tNexOcc",
+      "@type": "S231:RealInput",
+      "S231:label": "tNexOcc",
+      "S231:description": "Time until next occupancy",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:quantity": "Time",
+      "S231:unit": "s",
+      "S231:displayUnit": "h",
+      "S231:isConnectedTo": [
+        {
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub2.u2"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tOpt",
+      "@type": "S231:RealOutput",
+      "S231:label": "tOpt",
+      "S231:description": "Optimal start time of HVAC system",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:quantity": "Time",
+      "S231:unit": "s",
+      "S231:displayUnit": "h",
+      "S231:isConnectedTo": {
+        "@id": "http://example.org#utilities.source.optimal_start_heating.max.u1"
+      }
+    },
+    {
       "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal",
       "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Divide",
       "S231:description": "Calculate optimal start time using the averaged previous temperature slope",
@@ -1517,6 +1643,22 @@
       "S231:isConnectedTo": {
         "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt.u"
       }
+    },
+    {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tReaMin",
+      "@type": "S231:Constant",
+      "S231:label": "tReaMin",
+      "S231:description": "Minimum value for optimal start time if the system reached the set point almost immediately (used to avoid division by zero)",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "120.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      },
+      "S231:quantity": "Time",
+      "S231:unit": "s",
+      "S231:displayUnit": "h"
     },
     {
       "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.temSlo",
@@ -1599,6 +1741,18 @@
       "S231:isConnectedTo": {
         "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal.u2"
       }
+    },
+    {
+      "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.temSloDef",
+      "@type": "S231:Constant",
+      "S231:label": "temSloDef",
+      "S231:description": "Minimum value for temperature slope (used to avoid division by zero)",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": "1/3600",
+      "S231:quantity": "TemperatureSlope",
+      "S231:unit": "K/s"
     },
     {
       "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tim",
@@ -1956,12 +2110,15 @@
           "@id": "http://example.org#utilities.source.optimal_start_heating.addPar.u"
         },
         {
-          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.sub2.u2"
+          "@id": "http://example.org#utilities.source.optimal_start_heating.optHea.tNexOcc"
         }
       ],
       "S231:isOfDataType": {
         "@id": "S231:Real"
-      }
+      },
+      "S231:quantity": "Time",
+      "S231:unit": "s",
+      "S231:displayUnit": "h"
     },
     {
       "@id": "http://example.org#utilities.source.optimal_start_heating.tOpt",
@@ -1970,7 +2127,10 @@
       "S231:label": "tOpt",
       "S231:isOfDataType": {
         "@id": "S231:Real"
-      }
+      },
+      "S231:quantity": "Time",
+      "S231:unit": "s",
+      "S231:displayUnit": "h"
     },
     {
       "@id": "http://example.org#utilities.source.optimal_start_heating.tOptMax",
@@ -1983,28 +2143,18 @@
       "S231:value": {
         "@value": "10800.0",
         "@type": "http://www.w3.org/2001/XMLSchema#double"
-      }
-    },
-    {
-      "@id": "http://example.org#utilities.source.optimal_start_heating.tReaMin",
-      "@type": "S231:Parameter",
-      "S231:label": "tReaMin",
-      "S231:isOfDataType": {
-        "@id": "S231:Integer"
       },
-      "S231:value": {
-        "@value": "120",
-        "@type": "http://www.w3.org/2001/XMLSchema#integer"
-      }
-    },
-    {
-      "@id": "http://example.org#utilities.source.optimal_start_heating.temSloDef",
-      "@type": "S231:Parameter",
-      "S231:label": "temSloDef",
-      "S231:isOfDataType": {
-        "@id": "S231:Real"
+      "S231:quantity": "Time",
+      "S231:unit": "s",
+      "S231:displayUnit": "h",
+      "S231:min": {
+        "@value": "0.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
       },
-      "S231:value": "1/3600"
+      "S231:max": {
+        "@value": "21600.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
     },
     {
       "@id": "http://example.org#utilities.source.optimal_start_heating.thrOptOn",
@@ -2016,6 +2166,17 @@
       "S231:label": "thrOptOn",
       "S231:value": {
         "@value": "60.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      },
+      "S231:quantity": "Time",
+      "S231:unit": "s",
+      "S231:displayUnit": "h",
+      "S231:min": {
+        "@value": "0.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      },
+      "S231:max": {
+        "@value": "10800.0",
         "@type": "http://www.w3.org/2001/XMLSchema#double"
       }
     },
@@ -2030,6 +2191,12 @@
       "S231:value": {
         "@value": "0.5",
         "@type": "http://www.w3.org/2001/XMLSchema#double"
+      },
+      "S231:quantity": "TemperatureDifference",
+      "S231:unit": "K",
+      "S231:min": {
+        "@value": "0.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
       }
     },
     {
@@ -2041,6 +2208,12 @@
       },
       "S231:label": "uLow",
       "S231:value": {
+        "@value": "0.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      },
+      "S231:quantity": "TemperatureDifference",
+      "S231:unit": "K",
+      "S231:min": {
         "@value": "0.0",
         "@type": "http://www.w3.org/2001/XMLSchema#double"
       }

@@ -81,8 +81,8 @@ fn every_tracked_fixture_imports_byte_identically() {
     // rather than a sequence; its import outcome is pinned like every other file's. Two are the
     // extension-block refusal fixtures under `invalid/` (issue #537). One is the vendored
     // `CoolingCoilValve` translation of the Building 33 example (issue #661). One is the pulse
-    // snapshot model of `oce-api`'s settled-value tests (issue #800). Four are the `Utilities.OptimalStart` specializations under
-    // `fixtures/utilities/` (GitHub #832).
+    // snapshot model of `oce-api`'s settled-value tests (issue #800). Four are the
+    // `Utilities.OptimalStart` specializations under `fixtures/utilities/` (GitHub #832).
     assert_eq!(corpus.len(), 231, "fixture corpus size changed");
     let actual: String = corpus
         .iter()

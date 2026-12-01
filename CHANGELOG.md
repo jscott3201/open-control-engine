@@ -3476,19 +3476,26 @@ so far, and no tag is cut by the bump.
 
 ### Verification
 
-- **`Utilities.OptimalStart` is replayed against the Buildings reference results** (GitHub #832).
-  Four flattened specializations of `Buildings.Controls.OBC.Utilities.OptimalStart` (heating
-  only, cooling only, both, neither) import with checked-in ModelGraph snapshots
-  (`oce-cxf`'s `resolve_utilities_optimal_start`). `oce-conformance`'s
-  `utilities_optimal_start_lbnl` closes the loop with the zone plant of three validation models
-  (`OptimalStartCoolingPositiveStartTime`, `OptimalStartCoolingNegativeStartTime`,
-  `OptimalStartHeating`) and matches the vendored Dymola reference results at all 101 recorded
-  instants of `tOpt` and `optOn`. The two models that start at negative model time are replayed
-  on a frame clock moved forward by whole days, because `SampleTrigger` fires no instant before
-  `t = 0`; every time dependence of those models has a one-day period, so the reference trace is
-  unchanged by the shift. The divergence from the pinned `SampleTrigger.mo` and the options for
-  closing it are in
-  [`docs/design/sample-trigger-negative-start.md`](docs/design/sample-trigger-negative-start.md).
+- **`Utilities.OptimalStart` is replayed against the Buildings reference results** (GitHub #832,
+  issue #836). Four specializations of `Buildings.Controls.OBC.Utilities.OptimalStart` (heating
+  only, cooling only, both, neither), each `OptimalStartCalculation` instance a nested composite
+  holding the class's two protected constants, import with checked-in ModelGraph snapshots
+  (`oce-cxf`'s `resolve_utilities_optimal_start`, per PR); how they were made, the Buildings pin
+  and every difference from the pinned sources are in
+  `crates/oce-cxf/tests/fixtures/utilities/README.md`. `oce-conformance`'s
+  `utilities_optimal_start_lbnl` (the `conformance` binary, nightly) closes the loop with the
+  zone plant of three validation models (`OptimalStartCoolingPositiveStartTime`,
+  `OptimalStartCoolingNegativeStartTime`, `OptimalStartHeating`) and compares three signals with
+  their Dymola reference results at each model's 101 recorded instants: `optOn` exactly, the
+  plant's `TZon` within 5 mK (largest measured difference 3.41 mK) and `tOpt` within 3 s (largest
+  measured 2.37 s, from the engine's 1 s frames). `tOpt` updates once a day, at 04:00, and the test
+  checks that the engine's moves at no other frame; at the one reference sample that falls on
+  that instant (sample 76 of the negative-start trace, which holds the value before the update)
+  the engine's value at the frame before or at the instant is accepted, within the same band.
+  The two models that start at negative model time are replayed on a frame clock moved forward
+  by whole days, because `SampleTrigger` fires no instant before `t = 0` where the pinned
+  `SampleTrigger.mo` does (issue #835, to be fixed after `v0.6.0`); every time dependence of those
+  models has a one-day period, so the shift leaves the reference trace unchanged.
 
 - **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
   (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
