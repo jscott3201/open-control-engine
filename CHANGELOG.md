@@ -2388,6 +2388,58 @@ so far, and no tag is cut by the bump.
 
 ### Leverage
 
+- **`oce-verify` builds a commissioning comparison on seconds since the window's start**
+  (GitHub #PR, issue #795; design note `docs/design/funnel-window-time.md`, ruled by the owner
+  on 2026-11-28). Funnel's equality is `1e-10` relative to the largest time it is handed, so on
+  recorded model seconds its time tolerance grew with the window's distance from model time
+  zero: about 0.17 s at epoch seconds and 100 s at `1e12`. Measured on the code before this
+  change: at `1e12` s a trend equal to the engine failed under the funnel (for 19 s by change of
+  value, 25.5 s on a half-second grid), and at epoch seconds an unlogged pulse of 0.01 or 0.1 s
+  passed. Both paths (`sampling` and change of
+  value) and both envelopes now hand the envelope `x ⊖ start`, so funnel's equality is relative
+  to the window's length wherever it lies; `funnel()` and `aligned_grid()` are unchanged.
+  Every instant a receipt or `errors.csv` names is still the recorded one, read by index; a band
+  corner that becomes an instant is reported as `start ⊕ c'`; `exceedance_time_s` is a
+  difference on the shifted axis. `ltolx` is now a tolerance on the time since `start`. The
+  corner snap radius of a shifted window is `4 ε (L' + w) + 2.5 ε m` (`9.4e-7 s` for a day at
+  epoch seconds, from `1.5e-6 s`), which still snaps a step exactly one tolerance late in decimal
+  epoch seconds. **A window that starts at zero is not shifted**, so every golden receipt,
+  oracle line, bit golden and `oce` transcript is byte-identical; so are the two windows the
+  tests run away from zero (`start: 5`, and `5..42` on a grid). Evidence: a trend equal to the
+  engine passes, a step one second past `atolx` fails for the same time, and an unlogged pulse of
+  0.01 to 0.5 s fails, at 0, 1, 1e6, 1.7e9 and 1e12 s on both paths and both envelopes; six new
+  change-of-value cases and the grid oracle case at `2^40` equal `derive_run.py`'s independent
+  derivation bit for bit, and each power-of-two case equals its case at zero figure for figure
+  with its bound curves byte for byte; two new golden receipts; seven mutants, each caught.
+- **A commissioning window whose length is not finite is refused as `invalid-window`** (GitHub
+  #PR, issue #795; the window-time note's ruling 9). The comparison is built on
+  `stop - start`, which `-1.7e308` to `1.7e308` overflows; the spec reader now refuses such a
+  window at the window, naming its length, so no replay starts. It is no limit on distance from
+  zero: `-1.7e308` to `-1.6e308` and `1.0e16` windows are read as before.
+- **`oce verify --commission --out --bounds` writes the bound files on seconds since the
+  window's start** (GitHub #PR, issue #795; the window-time note's ruling 7).
+  `reference.csv`, `test.csv`, `lowerBound.csv` and `upperBound.csv` hold the envelope's own
+  axis, so pyfunnel run on the first two still draws the other two; `errors.csv` and the
+  receipt stay in model seconds, and a window at zero writes the same bytes as before.
+- **A vector set's `within` windows keep each tick's own time: the vectors note states why**
+  (GitHub #PR, issue #827). The follow-up of #795 asked whether a tolerance window shares the
+  commissioning comparison's time-magnitude defect. It cannot reach it: a clock holds at most
+  2^24 ticks, so funnel's equality spans at most `1.68e-3` of a step, and two ticks are never
+  one point. Measured over 5,184 windows at the end of the longest clock against the same
+  windows moved to zero, on both envelopes, every self-enclosure outcome agrees and a verdict
+  differs only at a tie rounding decides on either axis (a value exactly on the band's edge, or
+  an `aligned-grid` `atolx` of exactly one decimal step). So no window is shifted, `ltolx` keeps
+  meaning the time since the clock's zero, and no receipt moves (`docs/design/vectors.md`, "The
+  time axis of a window"; `tests/tolerance_window_time.rs`).
+- **Breaking, in place: a vector receipt is always issued at 16 recorded failures and 16
+  recorded warnings** (GitHub #PR, issue #563; owner ruling of 2026-11-28). A caller could lower
+  `VerifyLimits::max_recorded_failures` and `max_recorded_warnings`, which shortened the lists
+  inside the receipt and changed its `receipt_id` with nothing in the receipt saying why. The two
+  fields are gone; the caps are the receipt's constants `MAX_RECORDED_FAILURES` and
+  `MAX_RECORDED_WARNINGS`, 16 each, beside `MAX_LOAD_WARNINGS`, so a receipt's id depends on the
+  subject and the set alone, and a caller that keeps fewer shortens its own copy. Every remaining
+  `VerifyLimits` field refuses a run or leaves its receipt as the defaults issue it (a test
+  lowers eight of them to a set's needs and gets the same bytes). No golden receipt moves.
 - **`oce-verify` compares a commissioning reference with no `sampling` by change of value**
   (GitHub #790, issue #746; design note `docs/design/commissioning.md`, "As landed: the
   change-of-value comparison", ruled by the owner on 2026-11-22). Both series are step functions:

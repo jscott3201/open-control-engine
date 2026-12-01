@@ -597,6 +597,11 @@ on every other input source, `{ "maxAge": 0 }` at least, which carries that sour
    **maximum**, and `rtol` is relative to the reference's range ("relative to the range of `x` and
    `y` … mainly for compatibility with csv-compare"). A half-size that is zero becomes
    `rtol · magnitude` (`max(max, |min|)`) when `rtol` is non-zero, then at least `1e-10`.
+   *(Amended 2026-12-01, issue #795:)* for a window that does not start at zero, `x_i` is
+   seconds since the window's `start`: the comparison hands the envelope `x ⊖ start` ([the
+   window-time note](funnel-window-time.md)), so `ltolx` is a tolerance on the time since
+   `start`, the zero-size fallback's magnitude is the window's length, and `atolx` and
+   `rtolx · range_x` are unchanged. A window at zero is not shifted.
 2. **Normalization.** `x` and the half-widths are divided by `x`'s magnitude when it exceeds 1e-5.
 3. **Corners.** Leading duplicate points are skipped. The upper curve starts at the first
    rectangle's top-left corner; at each interior point where the slope changes, the slope signs
@@ -706,7 +711,11 @@ any `y` tolerance above the rounding removes it. With no `x` tolerance, where sa
 instant: three that do not rise or fall in order, or a step written as two equal time stamps
 (§12.2) once model seconds are in the millions, some weeks into a trend; any `x` tolerance
 removes it, and Listing 12.1's is 10 s. And where `x` is more than about 1e10 times its step, which
-model seconds from `time.origin` do not reach.
+model seconds from `time.origin` do not reach. *(Amended 2026-12-01, issue #795:)* the
+comparison's `x` is now seconds since the window's `start`, so each of these depends on the
+window's length, never on how far it lies from model time zero: "in the millions" and "1e10
+times its step" are seconds and steps into the window. Before, a trend equal to the engine
+failed in a window at `1e12` s, where funnel's equality is 100 s wide.
 
 ## Indicators
 
@@ -1182,6 +1191,11 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    per-instant errors on this path are not pyfunnel's**: pyfunnel reads its error only at the
    test's points, and this path reads the largest error over each stretch, with the corners
    snapped (rule 8). No receipt figure of a run without `sampling` is claimed to match pyfunnel.
+   *(Amended 2026-12-01, issue #795, the window-time note's ruling 7:)* for a window that does
+   not start at zero, `--bounds` writes these series and bounds on seconds since `start`, the
+   axis the funnel was built on, so pyfunnel run on `reference.csv` and `test.csv` still draws
+   the same bounds; written in recorded epoch-scale seconds they would not reproduce (pyfunnel
+   would rebuild the large-magnitude tube) and `%.16g` would keep only microseconds of them.
 7. **`aligned-grid` needs a `sampling`** (ruled by the owner on 2026-11-22, in the review of
    GitHub #790). That envelope's band is the extremes at its grid points joined by straight
    lines, so around a sparse step series the line from a step to the next grid point covers the
@@ -1221,7 +1235,22 @@ by funnel's step 5; a piecewise comparison over held values), the last, as recom
    asks for the funnel to be built on times relative to `start`, which would shrink the radius
    to about `4 ε (stop - start + w)`. A step one tolerance plus the next representable time past
    the radius fails, as before. The bounds `--bounds` writes are the funnel's own, unsnapped;
-   the verdict reads the snapped ones.
+   the verdict reads the snapped ones. *(Amended 2026-12-01, issue #795, the window-time note's
+   ruling 5:)* the funnel is now built on seconds since `start`, and for a window that does not
+   start at zero the snap is done on that axis with radius `4 ε (L' + w) + 2.5 ε m`, `L'` the
+   window's length (`stop ⊖ start`) and `m` the larger of `stop` and `|start|`. The first term
+   is the funnel's arithmetic, now at the window's scale; the second keeps the decimal parse of
+   the sample time and of the instant at the recorded scale, so a step exactly one tolerance
+   late in decimal epoch seconds (`1700000000.1` meeting `1700000000.4` under `atolx` 0.3) is
+   still snapped, where the window's scale alone (`7.7e-11 s` for a day) would fail it on
+   rounding. The derivation is the note's table; it holds while `rtolx <= 1.5` and
+   `ltolx <= 3`. **Above `ltolx` 3 it is not proved** for a corner near `start` far from zero:
+   a spec does not refuse such an `ltolx`, and the funnel refuses only the inputs on which its
+   loop removal would read outside its arrays (`loop-removal-undefined`), not every `ltolx`
+   above 3, so that gap is open and stated here. A window at zero is not shifted and keeps
+   `4 ε (m + w)`. The radius is `9.4e-7 s` for a day at epoch seconds (`1.5e-6 s` before),
+   `5.6e-4 s` at `1e12` and `5 s` at `2^53`, against the `0.17 s`, `100 s` and ten days funnel's
+   equality spanned there before the shift.
 9. **Masked runs are stretches.** Each instant stands for the stretch to the next, so a run of
    masked instants is reported from its first instant to where its last stretch ends: the
    instant where the mask ends, or `stop`. A fan off from 5 s to 15 s is `{5, 15}` however few
@@ -1433,7 +1462,11 @@ and these files are written (decision 37):
 - `DIR/outputs/<k>/errors.csv` for every compared output, `<k>` its zero-based index in the
   receipt's `outputs[]`, written without padding: the exceedance at each test instant;
 - under `--bounds`, for every Real output, `reference.csv`, `test.csv`, `lowerBound.csv` and
-  `upperBound.csv` in the same directory.
+  `upperBound.csv` in the same directory. *(Amended 2026-12-01, issue #795, the window-time
+  note's ruling 7:)* their `x` is the envelope's own input and output, seconds since the
+  window's `start` (which the receipt records as `time.window.start`), so pyfunnel run on the
+  first two draws the other two; `errors.csv` and the receipt stay in model seconds. For a
+  window that starts at zero the two axes are one and the files are unchanged.
 
 The five names are pyfunnel's, and every number goes through the crate's `%.16g` writer. An
 index needs no escaping rule, cannot collide, and holds no character a file system refuses; the
@@ -1776,6 +1809,9 @@ reference. Why: the envelope is asymmetric and the CDL is the specification.
 **12. funnel's tolerance arithmetic, unmodified** (maximum of terms, range-relative
 `rtol`, the magnitude and `1e-10` fallbacks); `aligned-grid` keeps its sum. Rejected: harmonising
 the two. Why: decision 1 is fidelity; receipts carry the absolute half-widths either way.
+*(Amended 2026-12-01, issue #795:)* still unmodified, applied to `x' = x ⊖ start`: the
+commissioning caller shifts the times it hands either envelope, and `funnel()` and
+`aligned_grid()` are unchanged ([the window-time note](funnel-window-time.md), rulings 1 to 3).
 
 **13. the differential claim is `%.16g` text equality** on funnel's 17 cases, a hostile
 set and a Building 33 day, captured once by a pinned script on x86_64 Linux. Rejected: bit equality
@@ -1791,6 +1827,11 @@ itself (unrecorded); a designated clock source (drops samples replay must observ
 
 **16. an explicit `window` in model seconds;** a series not covering `start` is
 `no_data`. Rejected: comparing whatever overlaps (a short trend silently shrinks the test).
+*(Amended 2026-12-01, issue #795:)* the window and every time a receipt or `errors.csv` reports
+stay model seconds; only the envelope's axis is relative to `start`, and a duration is a
+difference on it. A window whose length, `stop - start`, is not a finite binary64 is
+`invalid-window` (the window-time note's ruling 9); no window is refused for its distance from
+zero.
 
 **17. Exact names, or whole-string globs where the key has `*` or `?`.** Any other key is an exact
 `<sequence>.<path>`; a key matching nothing is an error; no `regex` dependency, and the copied
@@ -1981,7 +2022,9 @@ bytes whatever `--render` says; the rendering on stderr is the report's.
 more pyfunnel-named files for every Real output, `<k>` the output's index in the receipt's
 `outputs[]`. Rejected: a trace file (the trace's canonical bytes are not a published format);
 the canonical path as a file name, escaped (it holds `#`, `:` and `/`, and an escaping rule is
-one more contract); the path's last segment (two outputs can share one).
+one more contract); the path's last segment (two outputs can share one). *(Amended 2026-12-01,
+issue #795:)* the four bound files are on the envelope's axis, seconds since the window's
+`start`; `errors.csv` and `receipt.json` stay in model seconds ([CLI](#cli)).
 
 **38. The workspace version** *(ruled by the owner, 2026-11-20, on issues #656, #657, #663 and
 #671).* The first PR that changes the bytes or meaning of `oce/vectors/v1` or `oce/receipt/v1`,

@@ -26,7 +26,9 @@
 //!   the last place off the instant where the other series steps, and the sliver between them
 //!   would be judged with the whole step as its error. A corner within [`snap_radius`] of a
 //!   series instant is read as lying on it ([`snapped`]): the boundary is decided by the
-//!   inputs, never by the rounding. Only corners move; a series instant never does.
+//!   inputs, never by the rounding. Only corners move; a series instant never does. The caller
+//!   hands every function here times on the comparison's axis, seconds since the window's start
+//!   (`super::window_time`; issue #795).
 //!
 //! Every list here is walked once, or merged once with another, so the work is linear in the
 //! samples; each function that walks lists returns the steps it took, which the cost tests pin.
@@ -131,35 +133,57 @@ pub(crate) fn with_corners(
     (merged, origin)
 }
 
-/// How far a band corner may lie from a series instant and still be read as lying on it:
-/// `4 ε (m + w)`, `ε` the machine epsilon (`2^-52`), `m` the funnel's `x` magnitude (the larger
-/// of `stop` and `|start|`, which the reference's step series spans) and `w` the largest
-/// half-width applied.
+/// How far a band corner may lie from a series instant and still be read as lying on it, for
+/// the window from `start` to `stop` (model seconds) and `w`, the largest half-width applied;
+/// `ε` is the machine epsilon (`2^-52`) and `m` the window's largest recorded time magnitude,
+/// the larger of `stop` and `|start|`:
+///
+/// - **a window that is shifted** (`start` not zero; issue #795, owner ruling 5 of
+///   `docs/design/funnel-window-time.md`): `4 ε (L' + w) + 2.5 ε m`, `L' = stop ⊖ start` the
+///   window's length, on which the funnel now works;
+/// - **a window at zero**, which is not shifted: `4 ε (m + w)`, as before the shift.
 ///
 /// Why this value. Let `u = ε / 2`, the most one rounding moves a value relative to itself, and
-/// let the corner `c` the inputs mean be `X ± W`, with `X` a sample time and `W` the tolerance
-/// as written in decimal, and `Y` the decimal instant the other series steps at, `c = Y`. The
-/// funnel computes `x / m`, `w / m`, their sum or difference and the product with `m`: four
-/// roundings, of quantities at most `|x|`, `w`, `|c|` and `|c|` in seconds, and a corner that
-/// can meet an instant lies inside the window, so `|c| <= m`. That is at most `u (3 m + w)`.
-/// Parsing `X` adds `u m` and parsing `Y` another `u m`. The half-width carries `u w` from
-/// parsing `atolx`; `3 u w` from `ltolx` (its parse, `|x|`'s, the product); and from `rtolx`
-/// `3 u w` (its parse, the subtraction of the range, the product) plus `rtolx` times the two
-/// window ends' parse errors, at most `rtolx ε m`. So the corner as computed and the instant
-/// are within `2.5 ε m + ε w` under `atolx`, `2.5 ε m + 2 ε w` under `ltolx` and
-/// `(2.5 + rtolx) ε m + 2 ε w` under `rtolx`: under the radius, the last while `rtolx <= 1.5`.
-/// A larger `rtolx` makes the half-width more than one and a half ranges, which puts every
-/// corner outside the window, where none is snapped. So a corner the inputs put on an instant
-/// is always read there.
+/// let the corner the inputs mean be `X ± W`, with `X` a sample time and `W` the tolerance as
+/// written in decimal, meeting `Y`, the decimal instant the other series steps at. On the
+/// shifted axis the corner as computed and the instant are apart by at most:
 ///
-/// The radius is four to eight units in the last place of `m` (one ulp of `m` lies between
-/// `ε m / 2` and `ε m`) plus `4 ε w`: about `1.4e-14 s` for a 30 s window, `3.2e-12 s` for an
-/// hour, `1.5e-6 s` at epoch seconds (`m` about `1.7e9`, whose time resolution is `2.4e-7 s`)
-/// and `8 s` at the largest time a spec accepts, `2^53`. What it forgives is an excursion the
-/// funnel's own arithmetic cannot place at that magnitude. Issue #795 asks for the funnel to be
-/// built on times relative to `start`, which would shrink it to about `4 ε (stop - start + w)`.
-pub(crate) fn snap_radius(magnitude: f64, half_width: f64) -> f64 {
-    4.0 * f64::EPSILON * (magnitude + half_width)
+/// | Source | Bound |
+/// | --- | --- |
+/// | the decimal parse of `X` and of `Y`, at the recorded scale | `2 u m = ε m` |
+/// | the two shifts, `X ⊖ start` and `Y ⊖ start` (zero far from zero) | `2 u L' = ε L'` |
+/// | the funnel's four roundings (`x / L'`, `w / L'`, their sum, the product), at scale `L'` | `u (3 L' + w)` |
+/// | `atolx`: its parse | `u w` |
+/// | `ltolx`: its parse and the product, plus `ltolx` times the error of `x'`, `u (m + L')` | `2 u w + ltolx · u (m + L')` |
+/// | `rtolx`: its parse and the product, plus `rtolx` times the range's error (the ends' parses, `2 u m`, and the shift, `u L'`) | `2 u w + rtolx · u (2 m + L')` |
+///
+/// So they are within `ε m + 2.5 ε L' + ε w` under `atolx`,
+/// `(1 + 0.5 ltolx) ε m + (2.5 + 0.5 ltolx) ε L' + 1.5 ε w` under `ltolx`, and
+/// `(1 + rtolx) ε m + (2.5 + 0.5 rtolx) ε L' + 1.5 ε w` under `rtolx`: each inside the radius
+/// while `rtolx <= 1.5` and `ltolx <= 3`, where the `m` term binds (`1 + rtolx <= 2.5`,
+/// `1 + 0.5 ltolx <= 2.5`). A larger `rtolx` makes the half-width more than one and a half
+/// ranges, which puts every corner outside the window, where none is snapped. Above `ltolx` 3
+/// the radius is not proved for a corner near `start` far from zero; the commissioning note
+/// states that gap (a spec does not refuse such an `ltolx`). At zero the derivation is the one
+/// before the shift, with `L' = m`: four roundings `u (3 m + w)`, two parses `2 u m`, and the
+/// tolerance's share, at most `(2.5 + rtolx) ε m + 2 ε w`, inside `4 ε (m + w)` while
+/// `rtolx <= 1.5`.
+///
+/// What still grows with `m` is only the parse of decimal times, which the recorded times carry
+/// at their own resolution: the radius for a day's window is `7.7e-11 s` from zero, `9.4e-7 s`
+/// at epoch seconds (`1.7e9`, where one unit in the last place is `2.4e-7 s`), `5.6e-4 s` at
+/// `1e12` and `5 s` at `2^53`, each with `w` 1 s.
+pub(crate) fn snap_radius(start: f64, stop: f64, half_width: f64) -> f64 {
+    let magnitude = if stop > start.abs() {
+        stop
+    } else {
+        start.abs()
+    };
+    if start == 0.0 {
+        4.0 * f64::EPSILON * (magnitude + half_width)
+    } else {
+        4.0 * f64::EPSILON * ((stop - start) + half_width) + 2.5 * f64::EPSILON * magnitude
+    }
 }
 
 /// `bound` with every corner within `radius` of one of `instants` (ascending) moved onto the

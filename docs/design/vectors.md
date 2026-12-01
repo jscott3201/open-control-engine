@@ -432,10 +432,20 @@ byte moved.
 | `frames` | object | always | `executed`, `substituted`, `refused` |
 | `expectations` | integer | always | the number of `expect` entries |
 | `instants` | object | always | `checked`, `passed`, `failed`, `masked`; `checked == passed + failed` |
-| `failures` | array | always | by tick, then by expectation index; at most `max_recorded_failures` (16); when a frame was refused, the last slot is kept for its `frame-refused` record *(amended 2026-11-10, owner ruling with GitHub #558)* |
+| `failures` | array | always | by tick, then by expectation index; at most 16 (`MAX_RECORDED_FAILURES`, pinned: *amended 2026-12-01, owner ruling of 2026-11-28, issue #563*); when a frame was refused, the last slot is kept for its `frame-refused` record *(amended 2026-11-10, owner ruling with GitHub #558)* |
 | `failures_total` | integer | always | the count before the cap |
-| `warnings` | array | always | unmatched run-time warnings as `{ "t", "block", "message" }`, in row then emission order; at most 16 |
+| `warnings` | array | always | unmatched run-time warnings as `{ "t", "block", "message" }`, in row then emission order; at most 16 (`MAX_RECORDED_WARNINGS`, pinned, issue #563) |
 | `warnings_total` | integer | always | the count before the cap |
+
+**The two record caps are pinned** *(owner ruling of 2026-11-28, issue #563; amended
+2026-12-01)*. A vector receipt is always issued at 16 recorded failures and 16 recorded
+warnings, so its bytes and its `receipt_id` depend on the subject and the vector set alone. A
+caller that keeps fewer shortens its own copy, outside the receipt. Until then the two caps were
+`VerifyLimits` fields a caller could lower, and a lowered cap shortened the lists inside the
+receipt and changed its id with nothing in the receipt saying why. Every remaining `VerifyLimits`
+field refuses a run past it or leaves the receipt as the defaults issue it. Rejected: recording
+the caps in the body (it moves every receipt), and leaving the id to cover them implicitly. No
+golden receipt moved: each was issued at 16.
 
 **What counts as an instant.** One window tick is one instant, and so is one diagnostic
 expectation at its `at_s`: a scenario with only diagnostic expectations is not `no_data`. A
@@ -653,11 +663,12 @@ pub struct VectorInputs<'a> { pub subject: &'a [u8], pub mutants: &'a [(&'a str,
 pub struct VerifyOptions { pub limits: VerifyLimits, pub timings: Option<Timings>,
                            pub keep_traces: bool,
                            pub chunk_frames: usize }  // frames per `Replay::advance`; 4,096
-/// Every bound the format states that is not fixed by the strict profile. Lower-only.
+/// Every bound the format states that is not fixed by the strict profile or by the receipt
+/// (`MAX_LOAD_WARNINGS` 64, `MAX_RECORDED_FAILURES` and `MAX_RECORDED_WARNINGS` 16; #563).
+/// Lower-only.
 pub struct VerifyLimits { pub max_bytes: u64, pub max_ticks: u64, pub max_scenarios: u32,
                           pub max_expectations: u32, pub max_parameters: u32,
                           pub max_mutants: u32, pub max_mutant_bytes: u64,
-                          pub max_recorded_failures: u32, pub max_recorded_warnings: u32,
                           pub max_total_frames: u64, pub max_total_instants: u64,
                           pub max_total_load_bytes: u64, pub max_total_frame_bytes: u64,
                           pub max_when_signals: u32,      // 16; with `compare`, added by #684
@@ -1048,7 +1059,9 @@ warnings, and `max_total_frames` 16,777,216 across scenarios and mutants. Lower-
 error pinned at its boundary; the tick bound is checked at load, before any engine exists.
 *(Amended 2026-11-11, the [work-budget note](vector-work-budget.md):)* beside the frame budget,
 `max_total_instants` 2^28, `max_total_load_bytes` 2^30 and `max_total_frame_bytes` 2^40, each
-also lower-only.
+also lower-only. *(Amended 2026-12-01, owner ruling of 2026-11-28, issue #563:)* the recorded
+failures and warnings left `VerifyLimits`; they are the receipt's constants
+`MAX_RECORDED_FAILURES` and `MAX_RECORDED_WARNINGS`, 16 each ([The receipt](#the-receipt)).
 
 **36. `oce check` does not return in part 4.** The receipt defines no load report. What binding
 needs (inputs with types and bounds, outputs, parameters) is what `oce check` should print, so it
@@ -1499,7 +1512,9 @@ never push it out; `failures_total` is unchanged. With a cap of zero no record i
 Two points the review raised are left as they are and tracked: the receipt does not record the
 caps it was written under (#563), and nothing bounds the total work of a run, instants and subject
 loads included (#561, which part 4 waits for). *(2026-11-11: the second is closed by the
-[work-budget note](vector-work-budget.md), built in GitHub #570.)*
+[work-budget note](vector-work-budget.md), built in GitHub #570. 2026-12-01: the first is
+closed by pinning the caps, owner ruling of 2026-11-28, issue #563; see [The
+receipt](#the-receipt). "With a cap of zero" above no longer arises in a receipt.)*
 
 ### Part 3's readings
 
@@ -1561,7 +1576,8 @@ all pass it. Issue #522 carries the requirement.
 3. **A caught mutant's `failure`** is the catching scenario's first failure in record order,
    whatever `max_recorded_failures` is *(for confirmation; changes the receipt only under a
    lowered cap)*. It is computed with two slots, so a refused frame's reserved slot never hides
-   an earlier mismatch.
+   an earlier mismatch. *(Since issue #563 the receipt's cap is pinned at 16, so no lowered
+   cap remains.)*
 4. **Error subjects.** `mutants[i]` names a listed mutant, `mutants` the bytes as a whole, and
    `mutants[i].scenarios[j]` a run refusal on a mutant *(naming only)*.
 5. **The load codes' order.** `too-many-mutants` sits after `too-many-expectations`, the table's
@@ -1879,3 +1895,37 @@ envelopes at an `x` tolerance of none, one and two steps, with and without a `y`
 rounding case is refused as `reference-outside-envelope` and admitted by a `y` tolerance, an `x`
 tolerance off the step, and `aligned-grid` (`tests/tolerance_windows.rs`).
 
+
+### The time axis of a window
+
+*(Added 2026-12-01, issue #827.)* A commissioning comparison now hands its envelope seconds since
+the window's start (issue #795; [the window-time note](funnel-window-time.md), ruled by the owner
+on 2026-11-28), because funnel's equality is `1e-10` relative to the largest time it is handed
+and so grew with a window's distance from model time zero: 100 s at `1e12`, where a trend equal
+to the engine failed. The owner ruled that a follow-up covers the `within` windows, which hand
+the envelope each tick's own time (reading 7 above); that issue asks for the offset a set can
+reach to be measured before choosing between a shift and a stated bound. It is a bound:
+
+- **A vector clock cannot reach the defect.** Its ticks are `k * step_s` for `k <= N`, and
+  `N + 1` is at most 16,777,216 (`max_ticks`), so a window's largest time is at most
+  `(2^24 - 1) step_s`, and funnel's equality spans at most `1e-10 (2^24 - 1)`, `1.68e-3`, of a
+  step, whatever `step_s` is. Two ticks are never one point; #795's case at `1e12` s in 10 s
+  steps spanned ten.
+- **Measured** (`crates/leverage/oce-verify/tests/tolerance_window_time.rs`): 5,184 windows of 48
+  ticks starting at ticks `2^10`, `2^20` and the end of the longest clock, on steps of 1, 0.1 and
+  60 s, three signals, three traces against each (one tick late, noisy, flat), eight `atolx` from
+  0 to 2.5 steps and four `atoly` and `rtolx` settings, under both envelopes, each against the
+  same window moved to start at zero, which is what a shift would hand the envelope. Every
+  self-enclosure outcome agrees. A verdict differs only at a tie that rounding decides on either
+  axis: 103 ticks of the 248,832 where the test lies exactly on the band's edge (the error under
+  `1e-8` of the reference's largest change per tick, on both axes), and 203 under `aligned-grid`
+  on the 0.1 s step with an `atolx` of exactly one step, whose rectangle ends on the next tick
+  (the class "an `x` tolerance that is not a whole number of steps" already avoids, decision
+  41). Any other error moves by under `5.1e-9` of that change. End to end, late in a clock of
+  2^16 ticks at 1 s and at 1e9 s steps, a trace equal to `of` passes and a five-tick pulse that
+  `of` lacks fails, under both envelopes.
+- **So a window is not shifted.** A shift would move no tie to the right side, and it would
+  change `ltolx`, which here is a tolerance on the time since the clock's zero, which every
+  scenario of a set shares; in a commissioning spec that zero is the spec's `time.origin`, which
+  OBC §12 leaves open, the reason the shift there changed its meaning on purpose. No receipt
+  moves. A change that admits a longer clock, or a time off the clock, re-opens this.

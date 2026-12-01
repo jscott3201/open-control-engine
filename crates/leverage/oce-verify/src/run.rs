@@ -40,7 +40,7 @@ use oce_replay::{
 use crate::bind::{self, BoundExpectation, BoundScenario};
 use crate::compare::{self, Caps, Compared, Envelopes};
 use crate::edit_lists::Edits;
-use crate::limits::VerifyLimits;
+use crate::limits::{MAX_RECORDED_FAILURES, MAX_RECORDED_WARNINGS, VerifyLimits};
 use crate::parameters;
 use crate::receipt::{
     Comparison, FrameCounts, ParamEdit, RECEIPT_SCHEMA, Receipt, ReceiptBody, ReceiptHeader,
@@ -137,9 +137,11 @@ pub fn run_vectors(
 ) -> Result<VectorRun, VerifyError> {
     let limits = options.limits.effective();
     let bound = bind::bind(set, inputs.subject, inputs.mutants, &limits)?;
+    // Pinned, never the caller's (issue #563): the receipt's id depends on the set and the
+    // subject alone.
     let caps = Caps {
-        failures: usize::try_from(limits.max_recorded_failures).unwrap_or(usize::MAX),
-        warnings: usize::try_from(limits.max_recorded_warnings).unwrap_or(usize::MAX),
+        failures: MAX_RECORDED_FAILURES,
+        warnings: MAX_RECORDED_WARNINGS,
     };
     let chunk = options.chunk_frames.max(1);
     let runs = Runs {

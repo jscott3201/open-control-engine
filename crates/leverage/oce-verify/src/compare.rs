@@ -18,14 +18,14 @@
 //!   It is not an instant.
 //! - **Warnings** no diagnostic expectation took are listed and never change a verdict.
 //!
-//! Failures are recorded by tick, then by expectation index, at most
-//! [`crate::VerifyLimits::max_recorded_failures`], with the total kept. A `frame-refused` record
-//! is always kept (owner ruling of 2026-11-10): when a frame was refused, the last slot of the
-//! list is reserved for it, so earlier mismatches never push it out; with a cap of zero no record
-//! is listed. Unmatched warnings are listed in row then emission order, at most
-//! [`crate::VerifyLimits::max_recorded_warnings`], with the total kept. Memory is bounded by the
-//! caps, not by the run: each expectation keeps at most the cap of its own earliest failures,
-//! which holds every record the scenario's first records can be.
+//! Failures are recorded by tick, then by expectation index, at most the caller's cap: a
+//! receipt's is always [`crate::MAX_RECORDED_FAILURES`] (issue #563), and the mutant scorer
+//! asks for two. A `frame-refused` record is always kept (owner ruling of 2026-11-10): when a
+//! frame was refused, the last slot of the list is reserved for it, so earlier mismatches never
+//! push it out; with a cap of zero no record is listed. Unmatched warnings are listed in row then
+//! emission order, at most [`crate::MAX_RECORDED_WARNINGS`] in a receipt, with the total kept.
+//! Memory is bounded by the caps, not by the run: each expectation keeps at most the cap of its
+//! own earliest failures, which holds every record the scenario's first records can be.
 
 use oce_replay::{DiagnosticRow, EngineRefusal, Trace, TraceColumn};
 

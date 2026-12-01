@@ -97,6 +97,30 @@ fn a_window_is_two_ends_in_order_whichever_is_written_first() {
 }
 
 #[test]
+fn a_window_whose_length_is_not_finite_is_refused_and_no_distance_from_zero_is() {
+    // Ruling 9 of the window-time note: the comparison is built on `stop - start`, which this
+    // window cannot hold; refused at the window, with the length named.
+    let read = |text: &str| window(&mut reader(text));
+    let refusal = read(r#"  {"start": -1.7e308, "stop": 1.7e308}"#).expect_err("infinite");
+    assert_eq!(refusal.kind, SpecErrorKind::InvalidWindow);
+    assert_eq!((refusal.at.line, refusal.at.column), (1, 3));
+    assert_eq!(
+        refusal.detail,
+        "the window's length, stop - start, is inf s; it must be a finite number of seconds"
+    );
+    // The largest finite length, and windows as far from zero as a binary64 goes, are read.
+    for text in [
+        r#"{"start": -1.7e308, "stop": -1.6e308}"#,
+        r#"{"start": 1.0e16, "stop": 1.00000000000864e16}"#,
+        r#"{"start": -8.9e307, "stop": 8.9e307}"#,
+        r#"{"start": 1.7976931348623157e308, "stop": 1.7976931348623157e308}"#,
+    ] {
+        let window = read(text).unwrap_or_else(|error| panic!("{text}: {error:?}"));
+        assert!((window.stop_s() - window.start_s()).is_finite(), "{text}");
+    }
+}
+
+#[test]
 fn a_hold_is_its_max_age_and_columns_are_sorted_by_their_bytes() {
     assert_eq!(
         hold(&mut reader(r#"{"maxAge": 10}"#)),
