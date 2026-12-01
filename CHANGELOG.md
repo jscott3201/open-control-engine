@@ -2388,7 +2388,7 @@ so far, and no tag is cut by the bump.
 
 ### Leverage
 
-- **Breaking, in place: an emitter namespace needs a scheme** (GitHub #PR, issue #677).
+- **Breaking, in place: an emitter namespace needs a scheme** (GitHub #841, issue #677).
   `oce_author::emit`, and so `oce emit --namespace` and `oce id --namespace`, accepted `#`, `/`,
   `:`, `_:`, `S231#` and `a#b/`, under which every IRI written is relative and the engine refuses
   the document as `relative-iri`. A namespace must now start with a scheme by the engine's
@@ -2399,7 +2399,7 @@ so far, and no tag is cut by the bump.
   is emitted; `urn:plant` keeps its old refusal. A sweep of every printable character in four
   namespace shapes holds the rule to the engine: every namespace it accepts loads, every one it
   refuses for its scheme does not. `help_emit`, `help_id`, `vocab_text` and `vocab_json` move.
-- **`oce emit` loads the bytes it writes: `oce_author::emit_validated`** (GitHub #PR, issue
+- **`oce emit` loads the bytes it writes: `oce_author::emit_validated`** (GitHub #841, issue
   #677). Stage 2 of `oce emit` and `oce id` judged the document emitted under the default
   namespace, not the one written under `--namespace`, so `emit` exited 0 with a document the
   engine refused, and refused, as `document-too-large`, a document a shorter namespace brought
