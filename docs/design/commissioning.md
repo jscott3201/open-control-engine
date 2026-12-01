@@ -691,6 +691,19 @@ of every sample and rectangle edge, min and max over covering rectangles, half-s
 terms. Wider than funnel and never leaky, but not what §12 references; a receipt names it, and it
 is for conformance-style work.
 
+*(Added 2026-12-01, found in the review of GitHub #840:)* **Under `aligned-grid` a step exactly
+at the time tolerance on a decimal grid is decided by rounding.** With a `sampling` of 0.1 s and
+`atolx` 0.3, a trend that steps exactly three instants after the engine lies on the edge of the
+engine's rectangle as written, but `3 * 0.1` is `0.30000000000000004` and the instants and the
+edge are each rounded, so whether the edge reaches the trend's instant is decided by rounding, and
+the output can fail on it. It happens in a window from zero as well as away from it (the shift of
+issue #795 neither causes nor removes it), and only as a false fail: where rounding falls the
+other way the output passes, which is the verdict the tolerance means. It is the analogue of the
+rounding case [vectors decision 41](vectors.md#decisions) records for the funnel on a tick grid,
+and the remedy is the same kind: an `atolx` off a whole number of samples (0.35 here). The
+change-of-value path snaps such a corner onto the instant ("As landed: the change-of-value
+comparison", reading 8); the grid paths have no snap.
+
 **Discrete outputs.** Boolean and Integer outputs never enter an envelope (decision 8): the funnel
 is type-blind, so a value between two levels could pass "within tolerance". They are compared
 exactly at the comparison instants; a mismatch is a failure with exceedance `1` at that instant.

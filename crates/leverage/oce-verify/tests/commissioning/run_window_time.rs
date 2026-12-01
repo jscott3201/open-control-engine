@@ -428,42 +428,131 @@ fn a_step_one_representable_time_past_the_shifted_snap_radius_fails() {
     }
 }
 
+/// One case of a step exactly at its `ltolx` or `rtolx` tolerance, every time written in
+/// decimal as a logger writes it: the tolerance (as spec members), the window's ends, the
+/// engine's step and the trend's.
+struct AtTolerance {
+    tolerance: &'static str,
+    window: (&'static str, &'static str),
+    step: &'static str,
+    logged: &'static str,
+}
+
+const AT_TOLERANCE: [AtTolerance; 8] = [
+    // `ltolx` 3, the engine stepping 0.1 s into the window: the corner is 0.1 + 3 * 0.1 = 0.4 s.
+    // The parse of `.1` rounds down and of `.4` up, so the trend's step lies about 4.8e-7 s past
+    // the corner as computed: only the radius's `2.5 ε m` term holds it.
+    AtTolerance {
+        tolerance: r#""atolx": 0, "ltolx": 3,"#,
+        window: ("1700000000", "1700000030"),
+        step: "1700000000.1",
+        logged: "1700000000.4",
+    },
+    // `rtolx` 0.1 of a 33 s window: 3.3 s, so the step at 0.1 s has its corner at 3.4 s, which
+    // the parse puts about 1.9e-7 s before the trend's step.
+    AtTolerance {
+        tolerance: r#""atolx": 0, "rtolx": 0.1,"#,
+        window: ("1700000000", "1700000033"),
+        step: "1700000000.1",
+        logged: "1700000003.4",
+    },
+    // The review's probes: `ltolx` 3 from 0.7 s (corner 2.8 s), from a start just below 2^30
+    // and from one just below 2^31, the step at 2^31 and the trend past it; `rtolx` 0.1 with
+    // decimal window ends; and `rtolx` 1.5, which puts every corner outside the window.
+    AtTolerance {
+        tolerance: r#""atolx": 0, "ltolx": 3,"#,
+        window: ("1700000000", "1700000030"),
+        step: "1700000000.7",
+        logged: "1700000002.8",
+    },
+    AtTolerance {
+        tolerance: r#""atolx": 0, "ltolx": 3,"#,
+        window: ("1073741823.9", "1073741853.9"),
+        step: "1073741824",
+        logged: "1073741824.3",
+    },
+    AtTolerance {
+        tolerance: r#""atolx": 0, "ltolx": 3,"#,
+        window: ("2147483647.3", "2147483677.3"),
+        step: "2147483648",
+        logged: "2147483650.1",
+    },
+    AtTolerance {
+        tolerance: r#""atolx": 0, "rtolx": 0.1,"#,
+        window: ("1700000000.1", "1700000030.1"),
+        step: "1700000010.1",
+        logged: "1700000013.1",
+    },
+    AtTolerance {
+        tolerance: r#""atolx": 0, "rtolx": 0.1,"#,
+        window: ("2147483647.3", "2147483677.3"),
+        step: "2147483657.3",
+        logged: "2147483660.3",
+    },
+    AtTolerance {
+        tolerance: r#""atolx": 0, "rtolx": 1.5,"#,
+        window: ("1700000000.1", "1700000030.1"),
+        step: "1700000010.1",
+        logged: "1700000029.1",
+    },
+];
+
 #[test]
-fn a_step_at_its_ltolx_or_rtolx_tolerance_far_from_zero_passes_at_the_radius_edges() {
-    // `ltolx` 3: the engine steps at 2 s of the window, so the corner is 2 + 3 * 2 = 8 s;
-    // `rtolx` 0.1 of a 30 s window: the step at 10 s has its corner at 13 s; `rtolx` 1.5 puts
-    // every corner outside the window. Each trend steps exactly at that corner, at epoch seconds.
-    let cases = [
-        (r#""atolx": 0, "ltolx": 3,"#, "2", "8"),
-        (r#""atolx": 0, "rtolx": 0.1,"#, "10", "13"),
-        (r#""atolx": 0, "rtolx": 1.5,"#, "10", "29"),
-    ];
-    for (tolerance, step, logged) in cases {
+fn a_step_at_its_ltolx_or_rtolx_tolerance_in_decimal_epoch_seconds_passes() {
+    // Owner ruling 5's radius, `4 ε (L' + w) + 2.5 ε m`, holds a corner the inputs put on an
+    // instant while `ltolx <= 3` and `rtolx <= 1.5`: the edges of its proof, with every time a
+    // decimal far from zero, so the parse of each costs half a unit in the last place there.
+    // Every case is run and every failure named, so a mutation shows which cases each term
+    // holds: without the `2.5 ε m` term the first two fail (the run is in GitHub #840).
+    let mut failed = Vec::new();
+    for case in AT_TOLERANCE {
+        let (start, stop) = case.window;
         let main = format!(
-            "time,Supply Temp,Offset,Enable,Stage\n0,20,1,true,1\n{step},21,1,true,1\n30,21,1,true,1\n"
+            "time,Supply Temp,Offset,Enable,Stage\n{start},20,1,true,1\n{},21,1,true,1\n{stop},21,1,true,1\n",
+            case.step
         );
+        let limit = format!("time,Limit\n{start},50\n{stop},50\n");
         let outputs = format!(
-            "time,Setpoint,Enabled,Staged,Limited\n0,21,true,1,50\n{logged},22,true,1,50\n"
+            "time,Setpoint,Enabled,Staged,Limited\n{start},21,true,1,50\n{},22,true,1,50\n",
+            case.logged
         );
+        let start_edit = format!(r#""start": {start},"#);
+        let stop_edit = format!(r#""stop": {stop}"#);
+        let spec = loaded(&case_spec_text(
+            "late_step",
+            &[
+                (r#""start": 0,"#, &start_edit),
+                (r#""stop": 30"#, &stop_edit),
+                (r#""atolx": 1,"#, case.tolerance),
+                (r#""maxAge": 5"#, r#""maxAge": 100"#),
+            ],
+        ));
         let files: [(&str, &[u8]); 3] = [
             ("main.csv", main.as_bytes()),
-            ("limit.csv", b"time,Limit\n0,50\n30,50\n"),
+            ("limit.csv", limit.as_bytes()),
             ("outputs.csv", outputs.as_bytes()),
         ];
-        let edits = [
-            (r#""atolx": 1,"#, tolerance),
-            (r#""maxAge": 5"#, r#""maxAge": 100"#),
-        ];
-        let run = run_moved(
-            "late_step",
-            1.7e9,
-            &edits,
-            &files,
-            &CommissionOptions::default(),
+        let what = format!(
+            "{} from {start}: {} to {}",
+            case.tolerance, case.step, case.logged
         );
+        let run = commission(
+            &spec,
+            &case_inputs("late_step", &files),
+            &CommissionOptions::default(),
+        )
+        .unwrap_or_else(|error| panic!("{what}: {} {error}", error.code()));
         let set = report(&run, "TSet");
-        assert_eq!(set.status, OutputStatus::Pass, "{tolerance}: {set:?}");
+        if set.status != OutputStatus::Pass {
+            failed.push(format!(
+                "{what}: {} from {:?} for {} s",
+                set.status.as_str(),
+                set.first_exceedance_t,
+                set.exceedance_time_s
+            ));
+        }
     }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 #[test]

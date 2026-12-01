@@ -22,7 +22,7 @@
 //! receipt's is always [`crate::MAX_RECORDED_FAILURES`] (issue #563), and the mutant scorer
 //! asks for two. A `frame-refused` record is always kept (owner ruling of 2026-11-10): when a
 //! frame was refused, the last slot of the list is reserved for it, so earlier mismatches never
-//! push it out; with a cap of zero no record is listed. Unmatched warnings are listed in row then
+//! push it out (no caller passes a cap below two). Unmatched warnings are listed in row then
 //! emission order, at most [`crate::MAX_RECORDED_WARNINGS`] in a receipt, with the total kept.
 //! Memory is bounded by the caps, not by the run: each expectation keeps at most the cap of its
 //! own earliest failures, which holds every record the scenario's first records can be.
@@ -139,7 +139,10 @@ pub(crate) fn compare(
     instants.passed = instants.checked - instants.failed;
     kept.sort_by_key(|keyed| (keyed.tick, keyed.expectation));
     // The refusal's record is always kept: when a frame was refused, the earlier records leave
-    // the last slot for it.
+    // the last slot for it. Since issue #563 the caps are the receipt's 16 and the mutant
+    // scorer's 2 and nothing else, so `caps.failures` is never zero or one here: the zero guard
+    // below is defensive, and a cap of one, which would list the refusal alone, is reachable
+    // from no caller. `verdicts.rs` holds the slot at 16, `mutant_mode.rs` at 2.
     let room = match refused {
         Some(_) => caps.failures.saturating_sub(1),
         None => caps.failures,

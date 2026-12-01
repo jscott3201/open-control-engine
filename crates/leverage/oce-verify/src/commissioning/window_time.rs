@@ -10,10 +10,13 @@
 //! - **Only the envelope's axis moves.** Every instant a report names is read from the recorded
 //!   times by index ([`WindowTime::reported`]); only a band corner that becomes an instant is new,
 //!   and it is reported as `start ⊕ c'` ([`WindowTime::recorded`]).
-//! - **Durations are differences on this axis.** Far from zero (`start >= stop - start`) every
-//!   shift is exact (Sterbenz's lemma), so a duration is bit-equal to the difference of the
-//!   recorded times; close to zero a shift rounds by at most half a unit in the last place of the
-//!   window's length.
+//! - **Durations are differences on this axis.** Far from zero every shift is exact (Sterbenz's
+//!   lemma: `x ⊖ start` is exact when `x` and `start` have one sign and `|start| / 2 <= |x| <=
+//!   2 |start|`), so a duration is bit-equal to the difference of the recorded times. For a
+//!   window above zero that is `start >= stop - start`; for one below zero, `|stop| >=
+//!   |start| / 2`; a window crossing zero has no such guarantee. Elsewhere a shift rounds by at
+//!   most half a unit in the last place of the window's length (it may still be exact, as for
+//!   whole seconds).
 //! - **A window that starts at zero is not shifted** (owner ruling 4, either sign of zero), so it
 //!   runs exactly the code it ran before the shift existed.
 //!

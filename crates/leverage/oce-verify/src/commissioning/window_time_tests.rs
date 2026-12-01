@@ -20,8 +20,9 @@ fn a_window_at_zero_of_either_sign_is_not_shifted_and_borrows_its_times() {
 
 #[test]
 fn far_from_zero_every_shift_is_exact_and_round_trips() {
-    // Sterbenz: `x - start` is exact for `start / 2 <= x <= 2 start`, so a window whose start is
-    // at least its length shifts every instant exactly, decimal epoch seconds included.
+    // Sterbenz: `x - start` is exact for `start / 2 <= x <= 2 start` (`start` above zero), so a
+    // window whose start is at least its length shifts every instant exactly, decimal epoch
+    // seconds included. Below zero the condition is `|stop| >= |start| / 2`.
     let start = 1_700_000_000.1_f64;
     let time = WindowTime::new(start);
     assert!(time.shifts());

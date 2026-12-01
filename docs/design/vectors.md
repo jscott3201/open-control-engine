@@ -1066,7 +1066,10 @@ failures and warnings left `VerifyLimits`; they are the receipt's constants
 **36. `oce check` does not return in part 4.** The receipt defines no load report. What binding
 needs (inputs with types and bounds, outputs, parameters) is what `oce check` should print, so it
 is cut as its own follow-up issue after part 4, and the authoring note's amendment is dated then.
-The content id it was also to print has its own verb, `oce id` (#513).
+The content id it was also to print has its own verb, `oce id` (#513). *(Amended 2026-12-01,
+issue #843:)* that issue is #574: its load report is settled in the [check note](check.md)
+(owner rulings of 2026-11-28, GitHub #818), and GitHub #842, which builds the verb, dates the
+authoring note's amendment.
 
 **37. `oce/receipt/v1` for both kinds.** Changed in place until 1.0.0, pinned by golden (#456,
 "Receipts drive agents").
