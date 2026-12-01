@@ -137,14 +137,27 @@ class VerificationSummaryTests(unittest.TestCase):
         for fact in ("scoped", "strict-bit", "per-pr", "remainder", "release"):
             self.assertIn(fact, text)
 
-    def test_public_numeric_and_ci_summaries_distinguish_the_scoped_subset(self):
-        root = docs_stage.repository_root()
-        readme = (root / "README.md").read_text().split("## How it is verified\n", 1)[1].split("\n---", 1)[0]
-        evidence = (root / "docs/verification-evidence.md").read_text()
-        summary = evidence.split("## What this adds up to\n", 1)[1]
-        for text in (readme, summary):
+    def assert_readme_verification_summary(self, text):
+        """The README's plain summary links the evidence page; exactness detail carries its bounds.
+
+        The README states no counts. If it ever gives a tolerance or strict-bit detail again, that
+        detail must carry the whole qualified/unqualified and per-PR/release boundary, as the
+        evidence page's summary does, so a partial claim cannot read stronger than the evidence.
+        """
+        self.assertIn("docs/verification-evidence.md", text)
+        normalized = " ".join(text.lower().split())
+        if any(token in normalized for token in ("1e-12", "strict-bit", "tolerance", "aligned band")):
             self.assert_numeric_boundary(text)
             self.assert_ci_boundary(text)
+
+    def test_public_numeric_and_ci_summaries_distinguish_the_scoped_subset(self):
+        root = docs_stage.repository_root()
+        readme = (root / "README.md").read_text().split("## How it is verified\n", 1)[1].split("\n## ", 1)[0]
+        self.assert_readme_verification_summary(readme)
+        evidence = (root / "docs/verification-evidence.md").read_text()
+        summary = evidence.split("## What this adds up to\n", 1)[1]
+        self.assert_numeric_boundary(summary)
+        self.assert_ci_boundary(summary)
         row = next(line for line in evidence.splitlines() if line.startswith("| Tier-1 per-block"))
         for fact in ("285", "264", "21", "qualified Linux", "unqualified"):
             self.assertIn(fact, row)
@@ -164,6 +177,18 @@ class VerificationSummaryTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self.assert_ci_boundary("The oce-api comparison tests run per PR, but oce-conformance/tests/ "
                                     "does not; the complete set runs only on release PRs.")
+
+    def test_readme_summary_cannot_give_a_partial_exactness_claim(self):
+        linked = "See [Verification and evidence](docs/verification-evidence.md)."
+        self.assert_readme_verification_summary("The traces catch drift, not wrongness. " + linked)
+        with self.assertRaises(AssertionError):
+            self.assert_readme_verification_summary("The traces catch drift, not wrongness.")
+        for partial in (
+            "The 21 transcendental Real goldens use a documented 1e-12 aligned-tolerance band. " + linked,
+            "The scoped strict-bit subset runs per-PR. " + linked,
+        ):
+            with self.subTest(partial=partial), self.assertRaises(AssertionError):
+                self.assert_readme_verification_summary(partial)
 
 
 class SitePrefixAgreementTests(unittest.TestCase):

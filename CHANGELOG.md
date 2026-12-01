@@ -4204,25 +4204,34 @@ so far, and no tag is cut by the bump.
 ### Documentation
 
 - **The README is written for users and open-source readers** (GitHub #852, issue #851). The root
-  `README.md` goes from 573 lines to 316, and from an engineering log to a front page: what
-  the engine is and how mature it is, who it is for, the Quickstart (its Rust block unchanged), the
+  `README.md` goes from 573 lines to 261, and from an engineering log to a front page: what the
+  engine is and how mature it is, who it is for, the Quickstart (its Rust block unchanged), the
   `oce` tool, one-line lists of what works and what does not, a milestone table, the safety
-  section, the architecture diagram, how it is verified, the documentation table and how to
-  contribute. The release-by-release narrative moves to a new page,
+  section, the architecture diagram, a plain account of how it is verified, the eleven pages to
+  read first and how to contribute. The release-by-release narrative moves to a new page,
   [`docs/status-and-roadmap.md`](docs/status-and-roadmap.md), listed in the documentation map and
   the book, and the three third-party licence paragraphs move verbatim to a new root
-  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md); the rest of the removed detail already lived
-  in the docs, the crate READMEs or this file, and the README links there. Claims corrected on the
-  way: the CLI's verbs include `diff`; the external evidence includes the closed-loop
-  `Utilities.OptimalStart` replay against Dymola results (GitHub #832); the README and
-  `docs/README.md` counted six evidence layers where the verification page counts eight (the
-  README no longer gives a count, `docs/README.md` says eight); a compiled-schedule blob running
-  on a `no_std` target shipped in 0.4.0 and is no longer described as work in progress; the
-  per-PR determinism check is described as running for pull requests that change the engine; the
-  commissioning verifier is described as complete (all seven parts); and the README no longer says
-  that only the three-crate determinism subset and the strict-bit subset run per PR, which left
-  out the crate-suite and leverage jobs. The documentation table now lists every page under
-  `docs/`, and its design-notes row points at the index of all sixteen notes.
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). The verification counts the README used to
+  carry, and every page its documentation table no longer lists, are on
+  [Verification and evidence](docs/verification-evidence.md) and the
+  [documentation map](docs/README.md), which now lists every page under `docs/`; the rest of the
+  removed detail already lived in the docs, the crate READMEs or this file.
+  - **Two checkers move with the text.** `scripts/product_contract/test_check.py` pinned the
+    README's bullets on the removed loaders and on `AssertLevel` byte for byte; it now pins their
+    replacements ("It loads CXF only…", "Assertions are warnings…"), and `check.py` still refuses
+    the stale placeholder-loader and public-`Error` bullets. `scripts/docs/test_check_links.py`
+    required the README's verification section to carry the strict-bit counts; it now requires that
+    section to link the evidence page, and requires any tolerance or strict-bit detail it gives to
+    carry the qualified/unqualified and per-PR/release boundary, with a control that a partial
+    claim fails. The evidence page's summary is held to the full boundary as before.
+  - **Claims corrected:** the CLI's verbs include `diff`; the external evidence includes the
+    closed-loop `Utilities.OptimalStart` replay against Dymola results (GitHub #832);
+    `docs/README.md` counted six evidence layers where the verification page counts eight; a
+    compiled-schedule blob running on a `no_std` target shipped in 0.4.0 and is no longer
+    described as work in progress; the per-PR determinism check is described as running for pull
+    requests that change the engine; the commissioning verifier is described as complete (all
+    seven parts); and the README no longer says that only the three-crate determinism subset and
+    the strict-bit subset run per PR, which left out the crate-suite and leverage jobs.
 
 - **The gate script's row is batched, and one PR may close several related issues** (owner
   decision of 2026-11-21; process text only, no behaviour, surface or published claim; GitHub #737).

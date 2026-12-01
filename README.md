@@ -26,12 +26,10 @@ your application supplies.
 
 **Maturity:** pre-1.0 and not published to crates.io. It runs 46 sequence fixtures from ASHRAE
 Guideline 36 (High-Performance Sequences of Operation for HVAC Systems) on a registry of 133 CDL
-block classes, one of which, `TrueHoldWithReset`, takes a local interface
-([CDL coverage](docs/cdl-coverage.md#the-elementary-block-registry)). The
-[product contract](docs/product-contract.md) lists what the engine promises, the limits of each
+block classes
+([coverage, and one known interface difference](docs/cdl-coverage.md#the-elementary-block-registry)).
+The [product contract](docs/product-contract.md) lists what the engine promises, the limits of each
 promise and the evidence for it.
-
----
 
 ## Who this is for
 
@@ -45,8 +43,6 @@ promise and the evidence for it.
 It is not a building-automation product, a Modelica simulator or a library of sequences: it is the
 engine such a product is built on. Sequences and their test vectors live in the separate
 [open-control-library](https://github.com/jscott3201/open-control-library).
-
----
 
 ## Quickstart
 
@@ -101,17 +97,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 To run it and the tests from a clone (the tests use [cargo-nextest](https://nexte.st);
-[CONTRIBUTING.md](CONTRIBUTING.md#local-setup) lists the tools):
+[CONTRIBUTING.md](CONTRIBUTING.md#local-setup) lists the tools and the full gate):
 
 ```bash
 git clone https://github.com/jscott3201/open-control-engine
 cd open-control-engine
 cargo run -p oce-api --example quickstart               # the Quickstart above
 cargo nextest run -p oce-api -p oce-blocks -p oce-expr  # the state-determinism subset
-bash .agents/gate.sh    # the gate script; its closing report names what it cannot run locally
 ```
-
----
 
 ## The `oce` command-line tool
 
@@ -135,8 +128,6 @@ content id (`id`), compares two revisions (`diff`) and checks recorded trends
 (`verify --commission`). The [`oce` README](crates/leverage/oce-cli/README.md) documents every verb
 and the report contract.
 
----
-
 ## What works today
 
 - CXF import, and export that re-imports bit for bit ([CXF round trip](docs/cxf-round-trip.md)).
@@ -144,35 +135,27 @@ and the report contract.
 - 46 Guideline 36 fixtures run end to end, each with a committed whole-sequence trace ([CDL coverage](docs/cdl-coverage.md#what-supported-means-for-a-g36-sequence)).
 - Complete typed frames by point name, or by slot with no per-frame allocation beyond documented exceptions ([complete-frame contract](docs/complete-frame-contract.md#current-slot-indexed-execution-api)).
 - A portable state snapshot, byte-identical on x86_64 and arm64 ([state compatibility](docs/state-compatibility.md)).
-- An `OCEB` compiled-schedule blob that a `no_std` target decodes and runs bit for bit like the host ([compiled-schedule blob](docs/compiled-schedule-blob.md)).
-- An execution core built for Cortex-M4F, RV32IMAC and wasm32 on every engine pull request ([the core four](docs/architecture.md#no_std--alloc-the-core-four)).
+- A `no_std` core, built for Cortex-M4F, RV32IMAC and wasm32 on every engine change, that runs a compiled `OCEB` blob bit for bit like the host ([compiled-schedule blob](docs/compiled-schedule-blob.md)).
 - Authoring in a text or strict-JSON form, validated before the engine sees it ([authoring layer](docs/design/authoring-layer.md)).
-- Vector replay with receipts, and a score for how many deliberate defects the vectors catch ([vectors](docs/design/vectors.md)).
-- Recorded trends checked against a sequence under a tolerance funnel, per OBC §12 ([commissioning](docs/design/commissioning.md)).
+- Test-vector replay with receipts, and recorded trends checked against a sequence under a tolerance funnel per OBC §12 ([vectors](docs/design/vectors.md), [commissioning](docs/design/commissioning.md)).
 - A canonical content id per sequence, and a structural diff of two revisions ([content id](docs/design/content-id.md), [`oce-diff`](crates/leverage/oce-diff/README.md)).
 
 ## What it does not do
 
-- **It does not parse or flatten Modelica `.mo` source.** It runs the block graph a CXF document gives it ([details](docs/cdl-coverage.md#the-engine-does-not-read-modelica)).
-- **Deferred loader signatures have been removed.** `load_from_semantic` and `load_modelica`
-  are no longer callable; prepare supported CXF externally and use `load_cxf`.
+- **It loads CXF only.** It does not parse or flatten Modelica `.mo` source, and it has no Modelica or semantic-model loader ([details](docs/cdl-coverage.md#the-engine-does-not-read-modelica)).
 - **It does not execute CDL extension blocks**, which need a Functional Mockup Unit: such a document is refused at load ([details](docs/cdl-coverage.md#what-the-engine-does-not-execute)).
 - **It is not general Guideline 36 support.** It runs specific pre-flattened CXF variants ([what "supported" means](docs/cdl-coverage.md#what-supported-means-for-a-g36-sequence)).
 - **It does not reproduce Modelica event iteration.** `CDL.Logical.Pre` delays by one host tick ([execution profile](docs/execution-profile.md#conformance-boundary)).
 - **It has no fail-safe, staleness or safe-state policy.** That is the host's job ([host responsibilities](docs/host-responsibilities.md)).
 - **`halt()` does not stop execution.** It only opens the window for parameter edits ([lifecycle names](docs/host-responsibilities.md#lifecycle-names-are-not-equipment-controls)).
-- **Assertion events and `AssertLevel` are Warning-only.** `AssertLevel::default()` is now
-  `Warning`; the never-emitted `AssertLevel::Error` variant was removed. This adds no escalation
-  or safety policy.
+- **Assertions are warnings.** A failed CDL assertion is reported on the frame and never stops or escalates execution ([product contract](docs/product-contract.md#requirements)).
 - **It has no Python or WebAssembly bindings yet**, and no daemon, scheduler or database ([roadmap](#status-and-roadmap)).
-- **Its external validation is narrow.** The OpenModelica and Dymola comparisons cover a few named cases ([evidence](docs/verification-evidence.md)).
-
----
 
 ## Status and roadmap
 
 The current release is **v0.5.0** (November 2026), which completed the authoring layer.
-`development` carries 0.6.0, the next release ([CHANGELOG.md](CHANGELOG.md#unreleased)).
+`development` carries 0.6.0, the next release. [Status and roadmap](docs/status-and-roadmap.md)
+has the detail behind each row, and [CHANGELOG.md](CHANGELOG.md#unreleased) every change.
 
 | Milestone | What it delivers | State |
 | --- | --- | --- |
@@ -189,11 +172,6 @@ The current release is **v0.5.0** (November 2026), which completed the authoring
 | M8 Semantics | Brick, ASHRAE 223P, QUDT and Haystack metadata carried through import and export | Planned |
 | M9 BACnet device image | One `no_std` image that is a BACnet device running a sequence | Planned |
 
-[Status and roadmap](docs/status-and-roadmap.md) has what each release delivered, what M3 has
-shipped so far and what each planned milestone covers.
-
----
-
 ## Before you drive equipment
 
 The engine deliberately implements **no fail-safe policy of its own**, and that is a decision your
@@ -208,8 +186,6 @@ Staleness limits, fault reactions and safe-state fallback belong in the host abo
 **[Host responsibilities](docs/host-responsibilities.md)** is the checklist; read it before wiring
 anything to a physical output.
 
----
-
 ## Architecture
 
 The OBC specification's metadata section (§7.17; clause 5.13 in the table of contents of
@@ -223,66 +199,40 @@ units, tags, Brick, Haystack and 223P semantics), which the host reaches and the
 [Architecture](docs/architecture.md) has the layers, the crate map, and the platform and MSRV
 policy.
 
----
-
 ## How it is verified
 
-The 46 whole-sequence traces are the engine's own output: they catch drift, not wrongness.
-Correctness is bounded by 422 provenance records from a reference generator held outside the
-workspace, which a CI check forbids from depending on the block library. Of its 420 signal goldens,
-398 check CDL and Buildings source semantics and 22 the engine's host-tick profile. All compare
-exactly, except that 21 transcendental, psychrometric and solar Real goldens are exact on qualified
-Linux x86_64 and aarch64 and keep a 1e-12 aligned band on unqualified targets
-([strict-bit evidence](docs/strict-bit-evidence.md)).
+The 46 committed whole-sequence traces are the engine's own output: they catch drift, not
+wrongness. Correctness is checked against reference results from an independent generator kept
+outside the workspace, which CI forbids from depending on the engine's block library. Every engine
+change is compared bit for bit with the committed results on x86_64 and arm64. A few named cases
+have also been compared with OpenModelica runs of the Modelica Buildings Library, and one composite
+is replayed in closed loop against the Dymola results the Buildings repository stores. No complete
+Guideline 36 sequence has been run against an external Modelica tool yet.
 
-Per-PR, an engine change runs the determinism subset natively on both architectures in debug and
-release codegen, and the scoped strict-bit subset of the conformance suite; the remainder of that
-suite runs in the nightly release gate. Outside the engine, a few named cases have run through
-OpenModelica against the pinned Buildings library, and one composite, `Utilities.OptimalStart`, is
-replayed in closed loop against the Dymola results the Buildings repository stores. No complete
-Guideline 36 sequence has been run against an external Modelica tool, and the conformance report's
-two global external-comparison tiers are still skipped.
-
-**[Verification and evidence](docs/verification-evidence.md)** sets out what each layer proves,
-what it cannot, and which checks are not running.
-
----
+**[Verification and evidence](docs/verification-evidence.md)** says what each layer proves, what it
+cannot, and which checks are not running.
 
 ## Documentation
 
 The `docs/` pages are also published at
 **[jscott3201.github.io/open-control-engine](https://jscott3201.github.io/open-control-engine/)**,
-built from `main`, so the site trails `development` by a release. `TESTING.md`, `SECURITY.md` and
-the crate READMEs are in the repository only. The [documentation map](docs/README.md) indexes
-every page.
+built from `main`, so the site trails `development` by a release. Start with the pages below; the
+[documentation map](docs/README.md) lists every page, from the frame and state contracts to CI and
+the design notes.
 
 | Page | For |
 | --- | --- |
 | [Status and roadmap](docs/status-and-roadmap.md) | What each release delivered and what is planned |
 | [Architecture](docs/architecture.md) | Layers, the metadata seam, the crate map, platform and MSRV |
-| [Product contract](docs/product-contract.md) | The versioned boundary, its limitations and evidence |
 | [Host responsibilities](docs/host-responsibilities.md) | What you must implement before driving equipment |
-| [Complete-frame contract](docs/complete-frame-contract.md) | How a frame is prepared, executed or refused |
-| [Execution profile](docs/execution-profile.md) | HostTick semantics, and where they differ from Modelica |
+| [Product contract](docs/product-contract.md) | The versioned boundary, its limitations and evidence |
 | [CDL coverage](docs/cdl-coverage.md) | Which classes and sequences run, and what "supported" means |
-| [CXF round trip](docs/cxf-round-trip.md) | Export guarantees, and where export drops things |
 | [CXF composite subset](docs/cxf-composite-subset.md) | The contract for tools that emit CXF for this engine |
-| [Versioned facade contracts](docs/facade-contracts.md) | Identities, the catalog and the descriptors a host can pin |
-| [State compatibility](docs/state-compatibility.md) | Snapshot bytes: what is portable, what is target-bound |
-| [Compiled-schedule blob](docs/compiled-schedule-blob.md) | What an `OCEB` blob carries, versioning and the trust model |
-| [Canonical replay record](docs/replay-record.md) | The per-frame record a host keeps to replay a run |
 | [Verification and evidence](docs/verification-evidence.md) | What has been proven, and what has not |
-| [Strict-bit evidence](docs/strict-bit-evidence.md) | What the per-PR native matrix proves about exact Reals |
-| [Authority claims](docs/authority-claims.md) | Which published facts a machine checks, and against what |
-| [CI and the gate](docs/ci-and-the-gate.md) | What runs when, and what a green check proves |
-| [Benchmarks](docs/benchmarks.md) | Measured allocation, latency and throughput, per run |
-| [Design notes](docs/README.md#design-notes) | The one-page decision written before each thinly specified feature |
 | [`oce` command-line tool](crates/leverage/oce-cli/README.md) | Every verb, the exit codes and the JSON report |
 | [Testing standard](TESTING.md) | The bar every change is held to |
 | [Security](SECURITY.md) | Reporting, threat model and known limits |
 | [Changelog](CHANGELOG.md) | Every notable change, by release |
-
----
 
 ## Contributing
 
@@ -292,11 +242,8 @@ sets the bar: this engine drives physical equipment, so a behaviour change comes
 tests, exact goldens and oracle checks. Outside contributions are reviewed like any other, and
 AI-assisted work is welcome when the commit discloses it, as
 [CONTRIBUTING.md](CONTRIBUTING.md#commits) describes. Every pull request runs the CI gate,
-summarized by one required `CI OK` status; which jobs run depends on the paths it changes
-([CI and the gate](docs/ci-and-the-gate.md#lanes-what-a-pr-runs)). Coding agents start from
-[AGENTS.md](AGENTS.md).
-
----
+summarized by one required `CI OK` status ([CI and the gate](docs/ci-and-the-gate.md)). Coding
+agents start from [AGENTS.md](AGENTS.md).
 
 ## License
 
@@ -309,8 +256,6 @@ at your option. Unless you explicitly state otherwise, any contribution intentio
 inclusion in the work by you shall be dual-licensed as above, without any additional terms or
 conditions.
 
-Some material here carries its own licence: the Modelica Buildings sources and modelica-json
-translations vendored under `third_party/`, the port of LBNL funnel in `oce-verify` (the one crate
-licensed `(MIT OR Apache-2.0) AND BSD-3-Clause-LBNL`), and a Unicode Character Database excerpt
-kept as test data. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records each, its licence and
-where the licence text is kept.
+The Modelica Buildings sources and translations vendored under `third_party/`, the LBNL funnel
+port in `oce-verify` and a Unicode data excerpt kept as test data carry licences of their own;
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records each one and where its licence text is.
