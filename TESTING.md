@@ -37,15 +37,18 @@ Enumerate the input domain and hit every boundary and degenerate case:
 - **Every block emits its declared kinds.** `oce-graph` stores whatever variant a block emits,
   and load validation checks only a connector's type against the signature, so what
   `FrameSlots::output_types()` reports rests on the blocks. `oce-blocks`'
-  `src/tests/emitted_output_kinds.rs` (issue #532) builds every class the registry holds at its
-  defaults, at every point of the mixed-feedthrough grid (structural widths `0..=3`, Booleans,
-  enumeration members, selectors and masks), with matrix and table shapes, and with the scalar
-  probes its single-parameter rules admit; runs each for 64 frames from three start times over
-  each input kind's edges (zeros of both signs, a subnormal, 2^53, the 32- and 64-bit integer
-  limits, both infinities, NaN of both signs) and then held values; and requires every emission
-  to be of its port's resolved kind and every declared output to be written at every frame. A
-  class registered later is covered without an edit, the test fails when the registry and the
-  catalog disagree, and two synthetic blocks are its permanent positive controls.
+  `src/tests/emitted_output_kinds.rs` (issue #532) builds every class the registry lists, each
+  path listed once and resolving through `lookup` to its own entry, at the tables
+  `emitted_output_tables.rs` derives: its defaults, every point of the mixed-feedthrough grid
+  (structural widths `0..=3`, Booleans, enumeration members, selectors and masks), matrix and table
+  shapes, array members, and the single and pair probes its rules admit. Every declared parameter
+  is bound by some table unless a pinned, reviewed list names it (the list is empty). It runs each
+  for 136 frames from three start times: each input kind's edges (zeros of both signs, a
+  subnormal, 2^53, the 32- and 64-bit integer limits, both infinities, NaN of both signs) in four
+  phases that put the ports on the same edge, on adjacent edges both ways round and five apart,
+  then held values. Every emission must be of its port's resolved kind and every declared output
+  written at every frame. A class registered later is covered without an edit, and two synthetic
+  blocks are its permanent positive controls.
 - **Malformed input must produce a typed diagnostic, never a panic.** Expression nesting and
   construction are bounded by `MAX_NESTING_DEPTH` / `MAX_EXPR_NODES`, returning the specific
   `NestingTooDeep` / `ExpressionTooLarge` variant. Composite lowering is bounded by
