@@ -87,7 +87,7 @@ use crate::verify_error::{VerifyError, VerifyErrorKind as Kind};
 ///   {"@id": "urn:doc#top", "@type": "S231:Block",
 ///    "S231:containsBlock": [{"@id": "urn:doc#top.not"}],
 ///    "S231:hasInput": [{"@id": "urn:doc#top.u"}], "S231:hasOutput": [{"@id": "urn:doc#top.y"}]},
-///   {"@id": "urn:doc#top.not", "@type": "CDL.Logical.Not",
+///   {"@id": "urn:doc#top.not", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Not",
 ///    "S231:hasInput": {"@id": "urn:doc#top.not.u"}, "S231:hasOutput": {"@id": "urn:doc#top.not.y"}},
 ///   {"@id": "urn:doc#top.not.u", "@type": "S231:BooleanInput",
 ///    "S231:isOfDataType": {"@id": "S231:Boolean"}},

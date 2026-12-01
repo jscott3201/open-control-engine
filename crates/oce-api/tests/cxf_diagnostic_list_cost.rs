@@ -276,6 +276,16 @@ const ROUTES: &[Route] = &[
         raised: every_item,
     },
     Route {
+        // A typing token whose expansion is no absolute IRI (issue #636).
+        name: "a relative type",
+        code: DiagCode::RelativeIri,
+        document: |id, items| {
+            let types = list(items, |_| "\"CDL.Reals.Add\"".to_owned());
+            with_long_node("", id, &format!("\"@type\": [ {types} ]"))
+        },
+        raised: every_item,
+    },
+    Route {
         name: "a type that is no S231 term",
         code: DiagCode::MalformedDocument,
         document: |id, items| {

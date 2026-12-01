@@ -310,11 +310,11 @@ fn a_near_miss_is_read_through_the_document_s_own_bindings() {
 }
 
 #[test]
-fn tokens_that_name_no_s231_term_once_trimmed_are_left_to_the_readers() {
+fn tokens_that_name_no_s231_term_once_trimmed_are_left_to_the_later_checks() {
     // Inner whitespace alone is not a near miss, and neither is a token that names nothing in the
     // S231 namespace once trimmed. Of these, a token in the S231 namespace is refused by the
-    // vocabulary check that follows (GitHub #620), one that never reaches it loads as before: a
-    // root reads no type.
+    // vocabulary check that follows (GitHub #620); any other is no absolute IRI as written, and is
+    // refused as relative (issue #636). Until then those loaded: a root reads no type.
     // The message quotes the token after expansion: `S231:` expands to the bare namespace.
     for (token, quoted, term) in [
         (
@@ -342,15 +342,39 @@ fn tokens_that_name_no_s231_term_once_trimmed_are_left_to_the_readers() {
             "{token:?}"
         );
     }
-    for token in [" S231: ", " ", "http://example.org#Block "] {
-        let doc = with(base(), ROOT, "@type", json!(token));
-        assert_eq!(loads(&doc), 1, "{token:?}");
+    // A leaf class with stray whitespace matched no class (`class-not-found`); it is relative now
+    // too.
+    let leaf = format!("{CONSTANT} ");
+    for (id, token) in [
+        (ROOT, " S231: "),
+        (ROOT, " "),
+        (ROOT, "http://example.org#Block "),
+        (CON, leaf.as_str()),
+    ] {
+        let doc = with(base(), id, "@type", json!(token));
+        // A token longer than 64 bytes is quoted as an excerpt.
+        let shown = if token.len() > 64 {
+            format!("{}…", &token[..64])
+        } else {
+            token.to_owned()
+        };
+        assert_eq!(
+            refusal(&doc),
+            vec![
+                Diagnostic::error(
+                    DiagCode::RelativeIri,
+                    format!(
+                        "@type {shown:?} on node `{id}` carries surrounding whitespace, which no \
+                         IRI holds, so it is a relative IRI reference, and the document declares \
+                         no @base to resolve it against; write the type as an absolute IRI, or as \
+                         a compact IRI under a prefix the @context binds"
+                    ),
+                )
+                .with_subject(id)
+            ],
+            "{token:?}"
+        );
     }
-    // A leaf class with stray whitespace still matches no class, as before.
-    let token = format!("{CONSTANT} ");
-    let diags = refusal(&with(base(), CON, "@type", json!(token)));
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!(diags[0].code, DiagCode::ClassNotFound, "{diags:?}");
 }
 
 #[test]

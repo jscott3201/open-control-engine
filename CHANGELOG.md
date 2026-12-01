@@ -1011,6 +1011,46 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
+  (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
+  `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed
+  with the bare class path `CDL.Reals.Add` was looked up by its whole text and loaded as that
+  class, and a composite, never reading its `@type`, ran its children whatever the token said (a
+  fullwidth `Ｓ` or a Hangul filler before `S231:` among them). Such a token is now refused as an
+  identity token is: a bare class path or word (`NotAnIri`), a prefix that is no RFC 3986 scheme
+  and that nothing binds (`2024:Block`, `2024://Block`, `:Block`), an empty remainder (`ab:`),
+  or whitespace anywhere in it, surrounding whitespace included. Subject the node, the token
+  quoted in at most 64 bytes with its whitespace shown, built only while the diagnostic list has
+  room. A more specific refusal of the same token wins (a format or control character, a
+  whitespace near miss, a namespace mismatch, a term the vocabulary does not hold), so each token
+  raises one diagnostic; an absolute token that names nothing keeps `class-not-found` or
+  `unresolved-reference`. The `relative-iri` rustdoc no longer says typing tokens are never
+  refused with it. The typing-slot checks moved out of `expand.rs` into `typing_tokens.rs`.
+  - **Re-stamped first.** 27 typing tokens on 15 tracked fixtures were bare class paths (five
+    `oce-api` fixtures, the eight `oce-verify` subjects, two `oce-cli` verify inputs). They are
+    rewritten in place to `http://example.org#Buildings.Controls.OBC.<class path>`, the spelling
+    the rest of the corpus and the emitter use, in a commit of their own before the refusal: every
+    tracked document's import outcome, facade load (report, export bytes, topology) and content
+    id hash the same before and after, and the `oce-verify` golden receipts are byte for byte the
+    same. Two pins moved with the bytes, not the identity: a work-budget test now takes the
+    hysteresis subject's length from the file, and `oce-cli`'s `import_corpus.tsv` has nine rows
+    that the authoring importer refused as `class-outside-obc` and now reads (six round-trip to
+    the same id).
+  - **Pins moved.** Tests that pinned a relative typing token as kept or as `class-not-found`
+    (`NotAnIri`, `2024:NotAnIri`, `2024://NotAnIri`, a bare `ExtensionBlock`, padded tokens that
+    name no S231 term, a leaf class with a trailing space) pin `relative-iri` now, and test
+    documents written in Rust with bare class paths or bare enumeration data types use absolute
+    IRIs.
+  - **Corpus.** No tracked document changes outcome (compared base against head by the hash of
+    each complete outcome). `open-control-library` (139 documents at `d90f63b`) writes no relative
+    typing token: none is newly refused, raw or re-stamped to the current namespace.
+- **A padded typing token is judged alike whichever side its whitespace is on** (GitHub #854,
+  issue #636; the delta review of GitHub #839). With `s231` bound to another namespace,
+  `" s231:Block"` and `" s231:Block\t"` loaded while `"s231:Block "` and `"s231:Block\u{a0}"`
+  were refused as the S231 prefix in another letter case: a trailing pad kept the token from
+  expanding through its binding, so the prefix-case rule read it as written. A token with
+  surrounding whitespace that no S231 rule refuses once trimmed is no longer judged as written;
+  all four are `relative-iri` now, and the unpadded token, read through its binding, loads.
 - **Breaking: a nested composite's output whose every interior driver is disabled is refused**
   (GitHub #853, issue #849; owner ruling of 2026-12-01). GitHub #833 refuses a declared root
   output whose every connection was dropped for an inactive end, but a nested composite's output
@@ -1112,11 +1152,14 @@ so far, and no tag is cut by the bump.
     `…/S231;x#`), another host (`www.`, a trailing dot, `data.aſhrae.org`, a fullwidth `ｄ`),
     another port (`:8080`, `:080`), user information, a near miss of the retired `S231P#`
     namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
-    (`S2310:`, a fullwidth `Ｓ`, a combining mark).
+    (`S2310:`, a fullwidth `Ｓ`, a combining mark). (Since GitHub #854 a prefix that is no scheme,
+    the fullwidth `Ｓ` and the combining mark among them, leaves the token relative, refused as
+    `relative-iri`.)
   - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
     27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
     documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
-    `relative-iri`, in the change after this one, which also refuses the empty segment.
+    `relative-iri`, in the change after this one, which also refuses the empty segment. (Built in
+    GitHub #854.)
   - **Corpus.** No tracked document (261, 18,199 typing tokens) and no `open-control-library`
     document (139, also re-stamped to the current namespace) changes outcome.
 - **Breaking: a modeled key in a near miss of a namespace whose path is also in another letter

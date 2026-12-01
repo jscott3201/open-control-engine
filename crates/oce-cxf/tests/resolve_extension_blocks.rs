@@ -465,8 +465,8 @@ fn other_namespace_classes() -> Vec<(&'static str, Json, &'static str)> {
             bound(json!({ "x": "http://other.org/vocab#" })),
             "ExtensionBlock",
         ),
-        // A bare term no `@context` entry expands, and one that expands elsewhere.
-        ("ExtensionBlock", bound(json!({})), "ExtensionBlock"),
+        // A bare term that a `@context` entry expands elsewhere. (One that no entry expands is
+        // relative, `a_bare_extension_block_no_context_term_expands_is_relative`.)
         (
             "ExtensionBlock",
             bound(json!({ "ExtensionBlock": "http://example.org#ExtensionBlock" })),
@@ -542,6 +542,48 @@ fn a_class_named_extension_block_in_another_namespace_is_an_ordinary_class() {
         node_mut(&mut listed, LEAF).insert("@type".into(), json!([ABS, class]));
         assert_eq!(outcome(&listed), listed_control, "{case}");
     }
+}
+
+#[test]
+fn a_bare_extension_block_no_context_term_expands_is_relative() {
+    // Issue #636 (owner ruling of 2026-12-01): `ExtensionBlock` under no `@context` term of that
+    // name is no absolute IRI, so it names no class wherever it is written: on a nested
+    // composite, on the root, on a leaf, or after a registered class in a type list. Until then
+    // it was read as an ordinary class of that name, so a composite typed with it ran its child.
+    let relative = |owner: &str| {
+        Diagnostic::error(
+            DiagCode::RelativeIri,
+            format!(
+                "@type `ExtensionBlock` on node `{owner}` is a relative IRI reference, and the \
+                 document declares no @base to resolve it against; write the type as an absolute \
+                 IRI, or as a compact IRI under a prefix the @context binds"
+            ),
+        )
+        .with_subject(owner.to_owned())
+    };
+    let (root, sub, con) = (
+        format!("{EX}R"),
+        format!("{EX}R.sub"),
+        format!("{EX}R.sub.con"),
+    );
+    let mut graph = vec![
+        container(&root, "S231:Block", &[&sub], &[]),
+        container(&sub, "ExtensionBlock", &[&con], &[]),
+    ];
+    graph.extend(source(&con, CONSTANT, &[]));
+    assert_eq!(refusal(&document(graph)), [relative(&sub)]);
+
+    let mut graph = vec![container(&root, "ExtensionBlock", &[&con], &[])];
+    graph.extend(source(&con, CONSTANT, &[]));
+    assert_eq!(refusal(&document(graph)), [relative(&root)]);
+
+    let mut leaf = registered_leaf();
+    node_mut(&mut leaf, LEAF).insert("@type".into(), json!("ExtensionBlock"));
+    assert_eq!(refusal(&leaf), [relative(LEAF)]);
+
+    let mut listed = registered_leaf();
+    node_mut(&mut listed, LEAF).insert("@type".into(), json!([ABS, "ExtensionBlock"]));
+    assert_eq!(refusal(&listed), [relative(LEAF)]);
 }
 
 #[test]

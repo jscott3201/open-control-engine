@@ -204,12 +204,21 @@ const ROUTES: &[Route] = &[
         outcome: Outcome::RefusedOnceAToken(DiagCode::MalformedDocument),
     },
     Route {
+        // Read trimmed, it names no S231 term; as written it is relative (issue #636).
         name: "a @type in surrounding whitespace that names no S231 term",
         document: |iri, tokens| {
             let types = list(tokens, |_| "\" p:T\"".to_owned());
             with_node(iri, &format!("\"@type\": [ {types} ]"))
         },
-        outcome: Outcome::Loads,
+        outcome: Outcome::RefusedOnceAToken(DiagCode::RelativeIri),
+    },
+    Route {
+        name: "a @type through a prefix whose suffix holds whitespace",
+        document: |iri, tokens| {
+            let types = list(tokens, |i| format!("\"p:T {i}\""));
+            with_node(iri, &format!("\"@type\": [ {types} ]"))
+        },
+        outcome: Outcome::RefusedOnceAToken(DiagCode::RelativeIri),
     },
     Route {
         name: "a pass-through key through a prefix",

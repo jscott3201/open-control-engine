@@ -131,8 +131,10 @@ neither refused nor counted as a dropped driver.
 > rejects; rule 1 has no DiagCode.
 
 `@type` resolution operates on the `@context`-expanded form: the token is first expanded
-against the document `@context` (a CURIE with a declared prefix becomes its absolute IRI;
-anything else stays as written — a typing token is never refused), then take the fragment after
+against the document `@context` (a CURIE with a declared prefix becomes its absolute IRI, and an
+absolute IRI stays as written; a token that is neither, a bare class path such as
+`CDL.Reals.Add` among them, is refused at expansion as `relative-iri`, issue #636), then take the
+fragment after
 the last `#` (the whole string when there is no `#`), strip a leading `Buildings.Controls.OBC.`,
 and look the remainder up in the native block registry (published as
 `tools/reference-catalog/oce-blocks.registry-manifest.json`). So
@@ -167,7 +169,8 @@ rule: a near miss of it (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
 `http://data.ashrae.org/s231#ExtensionBlock`) or the prefix `S231` in another letter case that
 the `@context` does not bind (`s231:ExtensionBlock`) is refused at expansion as
 `vocabulary-namespace-mismatch`, whatever the term (issue #636). Before, such a composite loaded
-and ran its children.
+and ran its children. A bare `ExtensionBlock` that no `@context` term expands is relative, and is
+refused as `relative-iri`; one a term binds to another namespace is that namespace's class.
 
 ## Rule 2 — Single top root (rejects: `composite/root-count`)
 

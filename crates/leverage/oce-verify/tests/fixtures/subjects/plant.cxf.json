@@ -8,7 +8,7 @@
                        {"@id": "urn:verify:plant#top.lim"}],
      "S231:hasOutput": [{"@id": "urn:verify:plant#top.TSet"}, {"@id": "urn:verify:plant#top.enOut"},
                         {"@id": "urn:verify:plant#top.nOut"}, {"@id": "urn:verify:plant#top.limOut"}]},
-    {"@id": "urn:verify:plant#top.add", "@type": "CDL.Reals.Add",
+    {"@id": "urn:verify:plant#top.add", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Add",
      "S231:hasInput": [{"@id": "urn:verify:plant#top.add.u1"}, {"@id": "urn:verify:plant#top.add.u2"}],
      "S231:hasOutput": {"@id": "urn:verify:plant#top.add.y"}},
     {"@id": "urn:verify:plant#top.add.u1", "@type": "S231:RealInput", "S231:isOfDataType": {"@id": "S231:Real"}},

@@ -592,7 +592,7 @@ fn a_subject_the_engine_refuses_carries_the_engines_diagnostic_codes() {
       {"@id": "urn:x#top", "@type": "S231:Block", "S231:containsBlock": [{"@id": "urn:x#top.not"}],
        "S231:hasInput": [{"@id": "urn:x#top.label"}, {"@id": "urn:x#top.b"}],
        "S231:hasOutput": [{"@id": "urn:x#top.labelOut"}, {"@id": "urn:x#top.y"}]},
-      {"@id": "urn:x#top.not", "@type": "CDL.Logical.Not", "S231:hasInput": {"@id": "urn:x#top.not.u"}, "S231:hasOutput": {"@id": "urn:x#top.not.y"}},
+      {"@id": "urn:x#top.not", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Not", "S231:hasInput": {"@id": "urn:x#top.not.u"}, "S231:hasOutput": {"@id": "urn:x#top.not.y"}},
       {"@id": "urn:x#top.not.u", "@type": "S231:BooleanInput", "S231:isOfDataType": {"@id": "S231:Boolean"}},
       {"@id": "urn:x#top.not.y", "@type": "S231:BooleanOutput", "S231:isOfDataType": {"@id": "S231:Boolean"}, "S231:isConnectedTo": {"@id": "urn:x#top.y"}},
       {"@id": "urn:x#top.b", "@type": "S231:BooleanInput", "S231:isOfDataType": {"@id": "S231:Boolean"}, "S231:isConnectedTo": {"@id": "urn:x#top.not.u"}},

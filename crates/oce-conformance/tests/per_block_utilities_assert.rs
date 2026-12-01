@@ -32,7 +32,7 @@ fn assert_cxf(message: &str) -> String {
     {{"@id": "http://example.org#utilities_assert", "@type": "S231:Block",
      "S231:containsBlock": {{"@id": "http://example.org#utilities_assert.block"}},
      "S231:hasInput": {{"@id": "{ASSERT_INPUT}"}}}},
-    {{"@id": "http://example.org#utilities_assert.block", "@type": "CDL.Utilities.Assert",
+    {{"@id": "http://example.org#utilities_assert.block", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Utilities.Assert",
      "S231:hasInput": {{"@id": "http://example.org#utilities_assert.block.u"}},
      "S231:hasParameter": {{"@id": "http://example.org#utilities_assert.block.message"}}}},
     {{"@id": "http://example.org#utilities_assert.block.message", "@type": "S231:Parameter",

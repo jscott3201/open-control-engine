@@ -423,7 +423,7 @@ connector node without an `@id`, so a document-loaded point can never receive a 
 identity. Because keys are canonical, a document re-serialized between compact and expanded
 spellings keeps its point paths; a relative `@id` that no `@context` can canonicalize is refused
 at load with a typed `relative-iri` diagnostic rather than admitted under a spelling-dependent
-key. The supported `@context` form is an inline prefix map — a single map, or a list of maps
+key, and so is a relative `@type` or `isOfDataType` token (issue #636, below). The supported `@context` form is an inline prefix map — a single map, or a list of maps
 merged in order with later bindings winning; a remote context reference, `@base`, `@import`,
 `@vocab`, prefix bindings that are not absolute IRIs, and term definitions that use another active
 prefix are refused at load as non-subset constructs rather than silently ignored. The last case is
@@ -693,10 +693,30 @@ and the message names the IRI found and the IRI expected:
   - another port (`:8080`, `:080`), and user information (`http://@data.ashrae.org/…`);
   - a near miss of the retired namespace other than its exact `https:` spelling
     (`HTTP://data.ashrae.org/S231P#Block`, `…/s231p#Block`);
-  - a token whose prefix is no case of `S231` (`S2310:Block`, a fullwidth `Ｓ`, a Cyrillic `Ѕ`, a
-    combining mark), and one with a character outside `Cf` and `Cc` that no reader sees before
-    it (U+FE0F: issue #828). A token whose expansion is no absolute IRI is refused by #636's
-    second rule, ruled on 2026-12-01 and built in the change after this one.
+  - a token whose prefix is no case of `S231` but is an RFC 3986 scheme (`S2310:Block`). One
+    whose prefix is no scheme (a fullwidth `Ｓ`, a Cyrillic `Ѕ`, a combining mark, or a character
+    outside `Cf` and `Cc` that no reader sees before it, U+FE0F or the Hangul filler: issue #828)
+    and that no binding expands is relative, and is refused as such (below).
+
+- A `@type` or `isOfDataType` value whose expansion is no absolute IRI (issue #636, owner rulings
+  of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An
+  absolute IRI here is what an identity and a `@context` binding are held to: an RFC 3986 scheme,
+  a `:`, and a nonempty remainder with no whitespace. So a bare class path (`CDL.Reals.Add`), a
+  word, a prefix that is no scheme and that nothing binds (`2024:Block`, `2024://Block`,
+  `:Block`), an empty remainder (`ab:`) and whitespace anywhere in the token, surrounding
+  whitespace included, are refused; the document declares no `@base` to resolve such a token
+  against. Before, it was kept as written: a leaf typed `CDL.Reals.Add` was looked up by its whole
+  text and loaded as that class, and a composite, never reading its type, ran its children
+  whatever the token said. A more specific refusal of the same token wins (a `Cf` or `Cc`
+  character, a whitespace near miss of an S231 term or look-alike, a namespace mismatch, a term
+  the vocabulary does not hold), so each token raises one diagnostic. A token with surrounding
+  whitespace that no S231 rule reads trimmed is relative whichever side the whitespace is on:
+  `" s231:Block"` and `"s231:Block "` with `s231` bound to another namespace are refused alike,
+  and `"s231:Block"`, read through that binding, loads. A `@context` term of exactly the token's
+  spelling still expands it, whitespace and all. The message quotes the token in at most 64
+  bytes, with its whitespace shown. Fifteen tracked fixtures typed blocks with bare class paths;
+  they were re-stamped to `http://example.org#Buildings.Controls.OBC.<class path>` first, with
+  their content ids, import outcomes and receipts unchanged.
 
 In a list of context maps only the binding in force is judged (a later map replaces an earlier
 one). Another prefix bound to the published IRI is the same namespace under another name and is

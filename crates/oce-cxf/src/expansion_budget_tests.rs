@@ -258,13 +258,17 @@ fn a_token_that_is_only_read_is_never_charged() {
     );
 
     // A typing token in surrounding whitespace is read trimmed, to see whether it names an S231
-    // term; these do not, and stay as written.
-    let expanded = expand(&document(json!({
+    // term; these do not, and are relative as written (issue #636): refused, never joined.
+    let refused = expand(&document(json!({
         "@id": "urn:n", "@type": [ " p:a", "p:b ", " p:c " ]
     })))
-    .expect("no near miss");
-    let types = expanded.graph[0].r#type.as_ref().expect("types");
-    assert_eq!(types.as_slice(), [" p:a", "p:b ", " p:c "]);
+    .expect_err("three relative types");
+    assert_eq!(refused.len(), 3);
+    assert!(
+        refused
+            .iter()
+            .all(|diag| diag.code == DiagCode::RelativeIri)
+    );
 
     // A pass-through key is classified in place unless it ends in `hasUnit`.
     let expanded = expand(&document(json!({
