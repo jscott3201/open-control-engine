@@ -198,7 +198,7 @@ fn rows_of_one_path_keep_their_entry_order_and_the_rest_sort_by_bytes() {
     // No loadable document lists two parameter rows of one path (the engine refuses one as
     // `array-flatten-collision`; `check_files.rs`), so the stable sort is pinned here.
     let row = |path: &str, entry: u32| json!({ "path": path, "entry": entry });
-    let mut rows = vec![
+    let mut rows = [
         row("urn:a.b", 0),
         row("urn:a.B", 1),
         row("urn:a.b", 2),
