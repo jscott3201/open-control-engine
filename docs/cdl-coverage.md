@@ -76,6 +76,13 @@ so a CXF-Core block the engine does not implement fails it. An S231-spelled
 `class-not-found` (`no registered block class for …`), as the same class is in any other
 spelling; it was `class-not-found` on a leaf before, and a composite typed with it loaded.
 
+**Look-alikes of the namespace.** A typing token that only resembles that namespace is refused
+as `vocabulary-namespace-mismatch`, whatever its term (issue #636): one in a near miss of it (the
+scheme, the host or the path in another letter case, a default port, `https:`, a missing,
+repeated or wrong separator) or written with the prefix `S231` in another letter case that the
+`@context` does not bind (`s231:ExtensionBlock`). It was read by its trailing term, and on a
+composite not at all. A type in any other namespace is not judged by these rules.
+
 **Invisible characters.** A typing token in any namespace that carries a Unicode format (`Cf`) or
 control (`Cc`) character, a zero-width space, a byte-order mark, a soft hyphen, U+2060, U+180E or
 a C0 or C1 control among them, is refused as `malformed-document` (GitHub #641). No reader can

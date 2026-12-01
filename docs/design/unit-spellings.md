@@ -441,7 +441,11 @@ rejected is under [Rulings](#rulings).
      ([host responsibilities](../host-responsibilities.md#cxf-point-identities-are-the-authored-ids)).
      That ruling reads letter case anywhere in the expansion, so the path in another letter case
      above (`http://qudt.org/schema/QUDT#hasUnit`) is refused since then too, and so is the
-     bare `hasUnit`.
+     bare `hasUnit`. Since issue #830 a path in another letter case together with another edit
+     of the near-miss class (`https://qudt.org/schema/QUDT#hasUnit`), and `hasUnit` in another
+     letter case in the unit vocabulary (`unit:HasUnit`) or with its path in another case
+     (`http://qudt.org/vocab/Unit#hasUnit`), are near misses too, refused as
+     `vocabulary-namespace-mismatch`.
    - **A node with a `@context` of its own** is refused for that scoped context alone
      (`non-subset-construct`): what its keys would mean under it is not judged.
    - **One recogniser.** Which spellings of a namespace are that near is decided once, by

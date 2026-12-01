@@ -16,10 +16,13 @@
 //! - **A near miss of a QUDT schema namespace.** The expanded IRI is `hasUnit` in a spelling of
 //!   either schema namespace that [`namespace_near_miss`] reads as one: `https:`, the scheme or the
 //!   host in another letter case, a default port, or a missing, repeated or wrong separator
-//!   (`https://qudt.org/schema/qudt#hasUnit`, `http://qudt.org/schema/qudthasUnit`). Refused as
+//!   (`https://qudt.org/schema/qudt#hasUnit`, `http://qudt.org/schema/qudthasUnit`), and the
+//!   path in another ASCII letter case together with any of those
+//!   (`https://qudt.org/schema/QUDT#hasUnit`, issue #830). Refused as
 //!   `vocabulary-namespace-mismatch`, as a modeled S231 term keyed in a foreign namespace is.
 //! - **The QUDT unit vocabulary.** The expanded IRI is `hasUnit` in either unit namespace
-//!   ([`QUDT_UNIT_NAMESPACES`]), or in a near miss of one: the namespace of the units themselves,
+//!   ([`QUDT_UNIT_NAMESPACES`]), or in a near miss of one, its path in any ASCII letter case
+//!   included (`http://qudt.org/vocab/Unit#hasUnit`): the namespace of the units themselves,
 //!   where a document that binds `qudt` to the `unit:` IRI puts the property. Refused as
 //!   `vocabulary-namespace-mismatch` too.
 //!
@@ -32,10 +35,12 @@
 //! versioned path such as `http://qudt.org/2.1/schema/qudt#`) is that vocabulary's property and
 //! passes through. So does a key that differs in its local name (`qudt:hasUnits`), and
 //! `hasQuantityKind`, which is not read under any binding. A key that differs in letter case
-//! alone, in its name, its prefix or its namespace's path (`qudt:HasUnit`, `QUDT:hasUnit`
+//! alone, in its name, its prefix or a schema namespace's path (`qudt:HasUnit`, `QUDT:hasUnit`
 //! unbound, `http://qudt.org/schema/QUDT#hasUnit`), is refused by [`super::unread_modeled_key`]
 //! (issue #691), and so are `hasUnit` in another letter case in a near miss of a schema
-//! namespace and a key carrying a format or control character.
+//! namespace or in the unit vocabulary (issue #830) and a key carrying a format or control
+//! character. A schema namespace's path in another letter case is therefore a near miss here
+//! only where another edit comes with it ([`super::unread_modeled_key::left_to_the_case_rule`]).
 //!
 //! A node that carries a `@context` of its own is not judged: the scoped context is refused for
 //! that node (`non-subset-construct`), and what a key would mean under it is not this engine's
@@ -53,7 +58,8 @@
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::QUDT_HAS_UNIT;
-use crate::namespace_near_miss::namespace_near_miss;
+use super::unread_modeled_key::left_to_the_case_rule;
+use crate::namespace_near_miss::{PathCase, namespace_near_miss};
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
 use oce_diag::excerpt;
 use oce_diag::visible;
@@ -79,14 +85,18 @@ pub(super) enum UnreadHasUnit {
 ///
 /// An IRI that does not end in `hasUnit` is none of the refused cases, and is ruled out first, by
 /// that comparison alone. For one that does, the four QUDT namespaces are asked in turn whether
-/// `iri` is a near miss of one. Each of the two namespaces of a vocabulary is a near miss of the
-/// other, since they differ in the separator alone, which is how `hasUnit` in a unit namespace
-/// exactly is caught here, and why the read spellings are set aside before that.
+/// `iri` is a near miss of one, its path read in any ASCII letter case. Each of the two namespaces
+/// of a vocabulary is a near miss of the other, since they differ in the separator alone, which is
+/// how `hasUnit` in a unit namespace exactly is caught here, and why the read spellings are set
+/// aside before that. A schema namespace whose path is in another letter case and that differs in
+/// nothing but letter case is the case rule's, and is `None` here
+/// ([`super::unread_modeled_key::left_to_the_case_rule`]).
 ///
 /// Work is one suffix comparison for an IRI that does not end in `hasUnit`, with no near-miss
 /// check and no allocation. For one that does it is three more comparisons and at most four
-/// near-miss checks, each linear in `iri`; the one allocation, made only for a refused key, is
-/// the excerpt of the namespace, at most 64 bytes of the document's text.
+/// near-miss checks, each linear in `iri`, and for a path in another case one comparison no
+/// longer than a namespace and a name; the one allocation, made only for a refused key, is the
+/// excerpt of the namespace, at most 64 bytes of the document's text.
 pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
     if !iri.ends_with(QUDT_HAS_UNIT) {
         return None;
@@ -103,8 +113,9 @@ pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
     let miss = QUDT_SCHEMA_NAMESPACES
         .into_iter()
         .chain(QUDT_UNIT_NAMESPACES)
-        .filter_map(|namespace| namespace_near_miss(iri, namespace))
-        .find(|miss| miss.local == QUDT_HAS_UNIT)?;
+        .filter_map(|namespace| namespace_near_miss(iri, namespace, PathCase::AnyAscii))
+        .find(|miss| miss.local == QUDT_HAS_UNIT)
+        .filter(|miss| !left_to_the_case_rule(miss, iri))?;
     Some(UnreadHasUnit::Namespace(quoted(miss.written)))
 }
 
@@ -306,6 +317,37 @@ mod tests {
             "http://qudt.org/schema/qudt#/",
             "http://qudt.org/schema/qudt##",
             "http://qudt.org/schema/qudt",
+            // The path in another letter case, with another edit (issue #830).
+            "https://qudt.org/schema/QUDT#",
+            "https://QUDT.org/Schema/qudt/",
+            "http://qudt.org:80/schema/QUDT#",
+            "http://qudt.org/schema/QUDT/#",
+            "http://qudt.org/SCHEMA/QUDT",
+        ] {
+            assert_eq!(
+                unread_has_unit(&format!("{written}hasUnit")),
+                namespace(written),
+                "{written}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_schema_path_in_another_case_and_no_other_edit_is_left_to_the_case_rule() {
+        // Letter case alone, anywhere in the expansion: `unread_modeled_key`'s refusal, and not
+        // this one, which costs no more near-miss checks than one with the path as written.
+        for iri in [
+            "http://qudt.org/schema/QUDT#hasUnit",
+            "http://qudt.org/Schema/qudt/hasUnit",
+            "HTTP://QUDT.ORG/SCHEMA/QUDT#hasUnit",
+        ] {
+            assert_eq!(checks_made_by(|| unread_has_unit(iri)), (1, None), "{iri}");
+        }
+        // The unit vocabulary has no case rule of its own: its path in another case is this.
+        for written in [
+            "http://qudt.org/vocab/Unit#",
+            "http://qudt.org/VOCAB/unit/",
+            "HTTP://QUDT.ORG/VOCAB/UNIT#",
         ] {
             assert_eq!(
                 unread_has_unit(&format!("{written}hasUnit")),
@@ -366,10 +408,11 @@ mod tests {
             "http://example.org/qudt#hasUnit",
             "http://example.org/schema/qudt#hasUnit",
             "http://qudt.org.example.org/schema/qudt#hasUnit",
-            "http://qudt.org/schema/QUDT#hasUnit",
             "http://qudt.org/schema#hasUnit",
             "http://qudt.org/vocab/quantitykind#hasUnit",
-            "http://qudt.org/vocab/Unit#hasUnit",
+            "http://qudt.org/vocab/Units#hasUnit",
+            "https://qudt.org/schema/QUDTx#hasUnit",
+            "http://qudt.org//schema/qudt#hasUnit",
             "http://qudt.org:8080/schema/qudt#hasUnit",
             "http://user@qudt.org/schema/qudt#hasUnit",
             "ftp://qudt.org/schema/qudt#hasUnit",

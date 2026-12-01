@@ -35,8 +35,10 @@
 //!
 //! Only the S231 namespace is judged: the expanded IRI under it, or a literal `S231:` prefix in a
 //! document that binds no `S231`. Another namespace's class (a leaf's `http://example.org#…` class
-//! path, a composite's own class) is the readers' to judge. The retired namespace and the `https:`
-//! spellings are refused before this check, as a namespace mismatch.
+//! path, a composite's own class) is the readers' to judge. The retired namespace, the `https:`
+//! spellings, every other near miss of the S231 namespace and the `S231` prefix in another letter
+//! case are refused before this check, as a namespace mismatch
+//! ([`super::vocabulary_namespace`]; issue #636 for the last two).
 
 use std::collections::HashSet;
 use std::sync::OnceLock;

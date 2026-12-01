@@ -90,8 +90,8 @@ fn engine_refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
 }
 
 /// `(the key, the engine's code)`: the issue's repro table and the rows its review added, then
-/// one more of each class.
-const KEYS: [(&str, DiagCode); 26] = [
+/// one more of each class, then the combined near misses of issue #830.
+const KEYS: [(&str, DiagCode); 31] = [
     ("qudt:HasUnit", DiagCode::MalformedDocument),
     ("S231:hasunit", DiagCode::MalformedDocument),
     ("S231:Unit", DiagCode::MalformedDocument),
@@ -153,6 +153,28 @@ const KEYS: [(&str, DiagCode); 26] = [
     ),
     ("Unit", DiagCode::MalformedDocument),
     ("min", DiagCode::MalformedDocument),
+    // A namespace's path in another letter case together with another edit, and `hasUnit` in
+    // another case in the QUDT unit vocabulary (issue #830).
+    (
+        "https://data.ashrae.org/s231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://data.ashrae.org:80/s231#min",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "https://qudt.org/schema/QUDT#hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://qudt.org/vocab/unit/HasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "http://qudt.org/vocab/unit#hasunit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
 ];
 
 #[test]
@@ -200,7 +222,8 @@ fn a_key_that_only_resembles_a_modeled_one_loads_in_the_engine_to_the_same_conte
     for key in [
         "S231:units",
         "S231:Description",
-        "https://data.ashrae.org/s231#unit",
+        "https://data.ashrae.org/s231#units",
+        "http://data.ashrae.org//S231#unit",
         "http://www.data.ashrae.org/S231#unit",
         "http://data.ashrae.org:8080/S231#unit",
         "HTTP://data.ashrae.org/S231#description",

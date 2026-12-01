@@ -181,18 +181,22 @@ pub enum DiagCode {
     /// a node's `@type` or `isOfDataType` is a full IRI in that earlier namespace (a type is
     /// otherwise read by its trailing term, so it would be read through the namespace), or a
     /// node's `@type` names the class `ExtensionBlock` in the `https:` spelling of either (that
-    /// class is read only in the S231 namespace, so it would be read as an ordinary class). The
-    /// message names the IRI found and the IRI expected (subject = the `@context` term, or the
-    /// node carrying the key or the type). Refused at load: nothing reads a document in another
-    /// namespace.
+    /// class is read only in the S231 namespace, so it would be read as an ordinary class). A
+    /// `@type` or `isOfDataType` that only resembles the S231 namespace is refused the same way,
+    /// whatever its term (issue #636): one in a near miss of it (the scheme, the host or the
+    /// path in another letter case, a default port, `https:`, a missing, repeated or wrong
+    /// separator) or written with the prefix `S231` in another letter case that the `@context`
+    /// does not bind. The message names the IRI found and the IRI expected (subject = the
+    /// `@context` term, or the node carrying the key or the type). Refused at load: nothing reads
+    /// a document in another namespace.
     ///
     /// The same code refuses the QUDT schema property `hasUnit`, which the engine reads as a
     /// unit in `http://qudt.org/schema/qudt#` and `http://qudt.org/schema/qudt/`, keyed in a
     /// near miss of either (the `https:` spelling, the scheme or the host in another letter
-    /// case, a default port, a missing, repeated or wrong separator) or in the QUDT unit
-    /// vocabulary (issue #675). The message names the namespace as written and the two read
-    /// (subject = the node carrying the key). Passing the key through would leave a declared
-    /// unit unread.
+    /// case, a default port, a missing, repeated or wrong separator, the path in another letter
+    /// case with any of those) or in the QUDT unit vocabulary, in any letter case there (issues
+    /// #675 and #830). The message names the namespace as written and the two read (subject =
+    /// the node carrying the key). Passing the key through would leave a declared unit unread.
     VocabularyNamespaceMismatch,
 
     // --- Validate-time `shall`-errors (oce-validate, the deep gate) ---

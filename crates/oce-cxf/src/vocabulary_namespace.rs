@@ -25,6 +25,24 @@
 //!   lists children as a composite. A modeled key in the same namespaces is refused for the same
 //!   reason ([`super::property_keys`]). A token in [`S231_CONTEXT_IRI`] must then name a term of the
 //!   vocabulary ([`super::vocabulary_terms`]).
+//! - **A typing token that only resembles the S231 vocabulary** is refused the same way, whatever
+//!   its term (issue #636; owner ruling of 2026-11-28). Two spellings, read after expansion:
+//!   - one in a near miss of [`S231_CONTEXT_IRI`] that [`namespace_near_miss`] reads with the
+//!     path in any ASCII letter case: the scheme, the host or the path in another letter case, a
+//!     default or empty port, `https:`, or a missing, repeated or wrong separator, alone or
+//!     together (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
+//!     `http://data.ashrae.org/s231#RealOutput`, `http://data.ashrae.org:80/S231/Block`);
+//!   - one written with the prefix `S231` in another letter case (`s231:ExtensionBlock`, a long s
+//!     for the `S`), which the `@context` does not bind, so the token is kept as written. Bound, the
+//!     prefix is read through its binding: to [`S231_CONTEXT_IRI`] it is that namespace, and to
+//!     any other it is that namespace's. Case is compared over Unicode's full case mappings, as a
+//!     key's prefix is ([`super::unread_modeled_key`]).
+//!
+//!   A token in any other namespace is read as before: by its trailing term, and on a composite
+//!   not at all. A namespace one edit from S231 in a way the near-miss reading does not take
+//!   (another host or port, user information, an empty segment before the path) is another
+//!   namespace's, and so is a token whose prefix is no case of `S231` (`S2310:Block`, a fullwidth
+//!   or Cyrillic look-alike letter).
 //! - **A typing token that carries a Unicode format or control character** (general category
 //!   `Cf` or `Cc`, [`crate::format_controls`]) inside its surrounding whitespace, in any
 //!   namespace, is refused as `malformed-document` (GitHub #641), before any other check on it:
@@ -48,8 +66,10 @@
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
+use super::unread_modeled_key::differs_in_case_only;
 use crate::export::S231_CONTEXT_IRI;
 use crate::format_controls::{describe, first_format_or_control};
+use crate::namespace_near_miss::{PathCase, namespace_near_miss};
 use crate::resolve::extension_blocks::EXTENSION_BLOCK_TERM;
 use oce_diag::DiagnosticList;
 use oce_diag::excerpt;
@@ -95,40 +115,65 @@ pub(super) fn check_bindings(table: &PrefixTable, diags: &mut DiagnosticList) {
     }
 }
 
-/// Refuse a typing token (`@type` value or `isOfDataType` reference) in [`RETIRED_NAMESPACE`],
-/// [`HTTPS_NEAR_MISS`] or [`HTTPS_RETIRED_NEAR_MISS`]. A type is recognised by its trailing term
-/// in any namespace, so without this a full IRI in one of them would be read through it as if it
-/// were the S231 vocabulary's (GitHub #527, #582; every `https:` term since GitHub #620). The class
-/// `ExtensionBlock` keeps its own message. `owner` is the node's expanded `@id`.
-pub(super) fn check_typing(token: &str, slot: &str, owner: &str, diags: &mut DiagnosticList) {
-    // The namespace the token is in, and for an `https:` spelling the term it names there.
+/// Refuse a typing token (`@type` value or `isOfDataType` reference, after expansion) in
+/// [`RETIRED_NAMESPACE`], [`HTTPS_RETIRED_NEAR_MISS`], a near miss of [`S231_CONTEXT_IRI`] with its
+/// path in any ASCII letter case ([`HTTPS_NEAR_MISS`] among them), or written with the prefix
+/// `S231` in another letter case ([`s231_prefix_in_another_case`]); returns whether it refused. A
+/// type is recognised by its trailing term in any namespace, so without this a full IRI in one of
+/// them would be read through it as if it were the S231 vocabulary's, and on a composite not at
+/// all (GitHub #527, #582; every `https:` term since GitHub #620; every near miss and case variant
+/// since issue #636). The class `ExtensionBlock` keeps its own message. `owner` is the node's
+/// expanded `@id`.
+///
+/// Work is a prefix comparison with each constant namespace, one near-miss check, linear in the
+/// token, and a look for a `:` in the token's first bytes, no further than a case variant of
+/// `S231:` reaches; none of it allocates. The refusal, built only while the list has room for
+/// it, quotes the token, the namespace as written and the term as excerpts with format and
+/// control characters escaped.
+pub(super) fn check_typing(
+    token: &str,
+    slot: &str,
+    owner: &str,
+    diags: &mut DiagnosticList,
+) -> bool {
+    // The namespace the token is in, as written, and for all but the retired one the term it
+    // names there.
     let found = if token.starts_with(RETIRED_NAMESPACE) {
         Some((RETIRED_NAMESPACE, None))
+    } else if let Some(term) = token.strip_prefix(HTTPS_RETIRED_NEAR_MISS) {
+        Some((HTTPS_RETIRED_NEAR_MISS, Some(term)))
+    } else if let Some(miss) = namespace_near_miss(token, S231_CONTEXT_IRI, PathCase::AnyAscii) {
+        Some((miss.written, Some(miss.local)))
+    } else if let Some((prefix, term)) = s231_prefix_in_another_case(token) {
+        diags.raise(|| prefix_case_refusal(token, prefix, term, slot, owner));
+        return true;
     } else {
-        [HTTPS_NEAR_MISS, HTTPS_RETIRED_NEAR_MISS]
-            .into_iter()
-            .find_map(|namespace| Some((namespace, Some(token.strip_prefix(namespace)?))))
+        None
     };
     let Some((namespace, term)) = found else {
-        return;
+        return false;
     };
     // One node may carry any number of typing tokens, each refused about the same `@id`, so the
     // refusal is built only while the list has room for it (GitHub issue #695).
     diags.raise(|| {
         let quoted = excerpt(token);
-        let subject = if owner.is_empty() { &quoted } else { owner };
+        let quoted = visible(&quoted);
+        let subject: &str = if owner.is_empty() { &quoted } else { owner };
+        let namespace = excerpt(namespace);
+        let namespace = visible(&namespace);
         let message = match term {
             None => format!(
                 "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary is \
                  read only in `{S231_CONTEXT_IRI}`"
             ),
             Some(term) if slot == "@type" && term == EXTENSION_BLOCK_TERM => format!(
-                "{slot} `{token}` on node `{owner}` names the class `{EXTENSION_BLOCK_TERM}` in \
+                "{slot} `{quoted}` on node `{owner}` names the class `{EXTENSION_BLOCK_TERM}` in \
                  `{namespace}`; the S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; write \
                  it as `S231:{EXTENSION_BLOCK_TERM}`"
             ),
             Some(term) => {
                 let named = excerpt(term);
+                let named = visible(&named);
                 format!(
                     "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary \
                      is read only in `{S231_CONTEXT_IRI}`; write it as `S231:{named}`"
@@ -138,6 +183,49 @@ pub(super) fn check_typing(token: &str, slot: &str, owner: &str, diags: &mut Dia
         Diagnostic::error(DiagCode::VocabularyNamespaceMismatch, message)
             .with_subject(subject.to_owned())
     });
+    true
+}
+
+/// The most bytes a case variant of `S231:` can take: three for each character of `S231` (the
+/// widest case variant of an ASCII letter, U+212A, is three bytes), and the `:`.
+const S231_PREFIX_CASE_LEAD: usize = 3 * "S231".len() + 1;
+
+/// The prefix and the term of the expanded typing token `token` when it is written with the
+/// prefix `S231` in another letter case (`s231:ExtensionBlock`, `\u{17F}231:Real`), compared over
+/// Unicode's full case mappings, or `None`. The `:` is looked for in the first
+/// [`S231_PREFIX_CASE_LEAD`] bytes only, so a token of any length costs the same.
+fn s231_prefix_in_another_case(token: &str) -> Option<(&str, &str)> {
+    let colon = token
+        .bytes()
+        .take(S231_PREFIX_CASE_LEAD)
+        .position(|b| b == b':')?;
+    let (prefix, term) = (&token[..colon], &token[colon + 1..]);
+    differs_in_case_only(prefix.chars(), "S231").then_some((prefix, term))
+}
+
+/// The refusal of the typing token `token` in `slot` on the node `owner`, written with `prefix`,
+/// which is `S231` in another letter case, before `term`.
+fn prefix_case_refusal(
+    token: &str,
+    prefix: &str,
+    term: &str,
+    slot: &str,
+    owner: &str,
+) -> Diagnostic {
+    let quoted = excerpt(token);
+    let quoted = visible(&quoted);
+    let subject: &str = if owner.is_empty() { &quoted } else { owner };
+    let named = excerpt(term);
+    let (prefix, named) = (visible(prefix), visible(&named));
+    Diagnostic::error(
+        DiagCode::VocabularyNamespaceMismatch,
+        format!(
+            "{slot} `{quoted}` on node `{owner}` is written with the prefix `{prefix}`, which the \
+             `@context` does not bind and which is `S231` in another letter case; the S231 \
+             vocabulary is read only in `{S231_CONTEXT_IRI}`; write it as `S231:{named}`"
+        ),
+    )
+    .with_subject(subject.to_owned())
 }
 
 /// Refuse a typing token (`@type` value or `isOfDataType` reference, as written, in any
@@ -334,6 +422,76 @@ mod tests {
             .map(|(subject, _)| subject.as_str())
             .collect();
         assert_eq!(subjects, ["S231", "alpha", "zeta"]);
+    }
+
+    #[test]
+    fn the_s231_prefix_is_found_in_another_case_and_read_no_further_than_one_reaches() {
+        for (token, prefix, term) in [
+            ("s231:ExtensionBlock", "s231", "ExtensionBlock"),
+            ("\u{17F}231:Real", "\u{17F}231", "Real"),
+            ("s231:", "s231", ""),
+            ("s231:a:b", "s231", "a:b"),
+            (
+                "s231://data.ashrae.org/S231#Real",
+                "s231",
+                "//data.ashrae.org/S231#Real",
+            ),
+        ] {
+            assert_eq!(
+                s231_prefix_in_another_case(token),
+                Some((prefix, term)),
+                "{token}"
+            );
+        }
+        let long = "s".repeat(1 << 20);
+        for token in [
+            "S231:ExtensionBlock",
+            "s232:Block",
+            "Ss231:Block",
+            "s2310:Block",
+            "\u{FF33}231:Block",
+            "s231",
+            ":s231",
+            "",
+            "http://data.ashrae.org/S231#Block",
+            &format!("{long}:Block"),
+            &format!("s231{long}:Block"),
+        ] {
+            assert_eq!(
+                s231_prefix_in_another_case(token),
+                None,
+                "{:?}",
+                token.get(..16)
+            );
+        }
+    }
+
+    #[test]
+    fn a_typing_token_costs_one_near_miss_check_whatever_its_length() {
+        use crate::namespace_near_miss::checks_made_by;
+        let long = format!("http://example.org#{}", "B".repeat(1 << 20));
+        for (token, refused) in [
+            ("http://example.org#Block", false),
+            (long.as_str(), false),
+            ("S231:Block", false),
+            ("HTTP://data.ashrae.org/S231#Block", true),
+            ("http://data.ashrae.org/s231#Block", true),
+            ("s231:Block", true),
+        ] {
+            let mut diags = DiagnosticList::new();
+            let (checks, found) = checks_made_by(|| check_typing(token, "@type", "n", &mut diags));
+            assert_eq!((checks, found), (1, refused), "{:?}", token.get(..40));
+            assert_eq!(diags.len(), usize::from(refused));
+        }
+        // The retired namespace and its `https:` spelling are refused before any check.
+        for token in [
+            "http://data.ashrae.org/S231P#Real",
+            "https://data.ashrae.org/S231P#Real",
+        ] {
+            let mut diags = DiagnosticList::new();
+            let (checks, found) = checks_made_by(|| check_typing(token, "@type", "n", &mut diags));
+            assert_eq!((checks, found), (0, true), "{token}");
+        }
     }
 
     #[test]

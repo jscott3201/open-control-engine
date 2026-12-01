@@ -30,7 +30,7 @@ const ROOT: &str = "http://example.org#U";
 const BLOCK: &str = "http://example.org#U.add";
 
 /// Every local name a modeled property is keyed by in the S231 namespace.
-const S231_NAMES: [&str; 27] = [
+pub(crate) const S231_NAMES: [&str; 27] = [
     "hasInput",
     "hasOutput",
     "hasParameter",
@@ -60,14 +60,14 @@ const S231_NAMES: [&str; 27] = [
     "hasDisplayUnit",
 ];
 
-fn nodes() -> Vec<&'static str> {
+pub(crate) fn nodes() -> Vec<&'static str> {
     ROLES
         .into_iter()
         .chain([ROOT, BLOCK, INTEGER_OUTPUT, ORPHAN])
         .collect()
 }
 
-fn expansion(node: &str, key: &str, modeled: &str) -> Diagnostic {
+pub(crate) fn expansion(node: &str, key: &str, modeled: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -79,7 +79,7 @@ fn expansion(node: &str, key: &str, modeled: &str) -> Diagnostic {
     .with_subject(node)
 }
 
-fn namespace_and_case(node: &str, key: &str, name: &str, written: &str) -> Diagnostic {
+pub(crate) fn namespace_and_case(node: &str, key: &str, name: &str, written: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::VocabularyNamespaceMismatch,
         format!(
@@ -91,7 +91,7 @@ fn namespace_and_case(node: &str, key: &str, name: &str, written: &str) -> Diagn
     .with_subject(node)
 }
 
-fn qudt_namespace(node: &str, key: &str, written: &str) -> Diagnostic {
+pub(crate) fn qudt_namespace(node: &str, key: &str, written: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::VocabularyNamespaceMismatch,
         format!(
@@ -115,7 +115,25 @@ fn bare(node: &str, key: &str, name: &str) -> Diagnostic {
     .with_subject(node)
 }
 
-fn invisible_in_context(term: &str, quoted: &str, named: &str, part: &str) -> Diagnostic {
+/// The refusal of a bare modeled name that a `@context` term of that name binds to `binding`
+/// (issue #830): it names the binding, and offers both spellings.
+pub(crate) fn bare_bound(node: &str, key: &str, name: &str, binding: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        format!(
+            "property key `{key}` has no prefix and is the `@context` term that binds \
+             `{binding}`, which is no modeled property, while the key is the modeled term \
+             `{name}` in some letter case; such a key is not read, so what it carries would be \
+             left unread; write `S231:{name}` for the modeled property, or the bound one with a \
+             prefix or as its full IRI"
+        ),
+    )
+    .with_subject(node)
+}
+
+/// The refusal of a `@context` term quoted as `quoted`: the message and the subject both carry
+/// the term as an escaped excerpt (issue #830 for the subject).
+fn invisible_in_context(quoted: &str, named: &str, part: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -124,11 +142,11 @@ fn invisible_in_context(term: &str, quoted: &str, named: &str, part: &str) -> Di
              control characters"
         ),
     )
-    .with_subject(term)
+    .with_subject(quoted)
 }
 
 /// [`upstream_context`] with `term` bound to `iri`.
-fn binding(term: &str, iri: &str) -> Json {
+pub(crate) fn binding(term: &str, iri: &str) -> Json {
     let mut context = upstream_context();
     context[term] = json!(iri);
     context
@@ -342,11 +360,12 @@ fn what_is_two_edits_from_a_modeled_key_in_another_way_still_passes_through() {
         "http://example.org/S231#Unit",
         "http://example.org/s231#unit",
         "ex:Unit",
-        // Another authority or scheme, and the path in another case.
-        "https://data.ashrae.org/s231#unit",
+        // Another authority or scheme, and the path in another case. (`https:` with the path in
+        // another case is a near miss of the namespace since issue #830.)
         "http://www.data.ashrae.org/s231#unit",
         "http://data.ashrae.org:8080/s231#unit",
         "ftp://data.ashrae.org/s231#unit",
+        "http://data.ashrae.org//s231#unit",
         // A path that is not the namespace's in any case.
         "http://data.ashrae.org/s231p#unit",
         "http://data.ashrae.org/s2310#unit",
@@ -355,9 +374,10 @@ fn what_is_two_edits_from_a_modeled_key_in_another_way_still_passes_through() {
         "http://data.ashrae.org/s231#units",
         "http://data.ashrae.org/s231#description",
         "http://qudt.org/schema/QUDT#hasUnits",
-        // The QUDT unit vocabulary with the name in another case.
-        "http://qudt.org/vocab/unit#hasunit",
-        "http://qudt.org/vocab/Unit#hasUnit",
+        // The QUDT unit vocabulary with a name that is no `hasUnit` in any case. (`hasUnit` in
+        // another case there is refused since issue #830.)
+        "http://qudt.org/vocab/unit#hasunits",
+        "http://qudt.org/vocab/Units#hasUnit",
     ] {
         let mut context = upstream_context();
         context["ex"] = json!("http://example.org/v#");
@@ -415,16 +435,23 @@ fn a_modeled_name_with_no_prefix_is_refused_in_any_letter_case_on_every_node() {
 #[test]
 fn a_bare_name_a_context_term_binds_elsewhere_is_refused_and_one_bound_to_the_property_is_read() {
     // The upstream context binds `unit` as a prefix, to the QUDT unit vocabulary: the bare key
-    // `unit` is then that namespace's IRI, which is no property and is not read.
+    // `unit` is then that namespace's IRI, which is no property and is not read. The refusal
+    // names the binding (issue #830).
     assert_eq!(
         refusal(&with(upstream(), PORT, "unit", json!("K"))),
-        [bare(PORT, "unit", "unit")]
+        [bare_bound(
+            PORT,
+            "unit",
+            "unit",
+            "http://qudt.org/vocab/unit#"
+        )]
     );
     // A term of a modeled name bound to another vocabulary's property is not read either.
-    let label = binding("label", "http://www.w3.org/2000/01/rdf-schema#label");
+    let rdfs_label = "http://www.w3.org/2000/01/rdf-schema#label";
+    let label = binding("label", rdfs_label);
     assert_eq!(
         refusal(&with(document(label), PORT, "label", json!("a port"))),
-        [bare(PORT, "label", "label")]
+        [bare_bound(PORT, "label", "label", rdfs_label)]
     );
     // A term bound to the modeled property is that property, whatever the term's name and
     // case: it is read as it was before this rule.
@@ -528,7 +555,6 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
     let hidden = binding("v", "http://example.org/v\u{200B}#");
     let expected = [invisible_in_context(
         "v",
-        "v",
         zero_width,
         "the IRI it binds, `http://example.org/v\\u{200B}#`",
     )];
@@ -578,7 +604,7 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
     ] {
         assert_eq!(
             refusal(&document(binding(term, iri))),
-            [invisible_in_context(term, quoted, named, part)],
+            [invisible_in_context(quoted, named, part)],
             "{term:?}"
         );
     }
@@ -590,9 +616,8 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
     assert_eq!(
         diags,
         [
-            invisible_in_context("a\u{200B}", "a\\u{200B}", zero_width, "its name"),
+            invisible_in_context("a\\u{200B}", zero_width, "its name"),
             invisible_in_context(
-                "b",
                 "b",
                 zero_width,
                 &format!(
@@ -603,6 +628,24 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
         ]
     );
     assert!(diags[1].message.len() < 400, "{}", diags[1].message.len());
+    // A megabyte of term name is the subject in 64 bytes too, its character escaped wherever
+    // it falls in them, and never raw (issue #830).
+    let name = format!("{}\u{7}{}", "t".repeat(10), "t".repeat(1 << 20));
+    let mut context = upstream_context();
+    context[name.as_str()] = json!("http://example.org/t#");
+    let diags = refusal(&document(context));
+    let quoted = format!("{}\\u{{0007}}{}…", "t".repeat(10), "t".repeat(64 - 11));
+    assert_eq!(
+        diags,
+        [invisible_in_context(
+            &quoted,
+            "U+0007, a control character (Cc)",
+            "its name"
+        )]
+    );
+    let subject = diags[0].subject.as_deref().expect("a subject");
+    assert!(!subject.contains('\u{7}'), "{subject:?}");
+    assert!(subject.len() < 128, "{}", subject.len());
 }
 
 #[test]
