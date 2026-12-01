@@ -1011,7 +1011,7 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
-- **Breaking: an empty `@context` term and the term `_` are refused** (GitHub #PRNUM, issue #612,
+- **Breaking: an empty `@context` term and the term `_` are refused** (GitHub #859, issue #612,
   owner ruling of 2026-12-01). JSON-LD 1.1 refuses an empty term as an invalid term definition and
   reads a `_:` token as a blank node identifier, never through a term; the engine accepted both, so
   under `"": "http://example.org#"` an `@id` spelled `:R.con` loaded, under `""` bound to the S231
@@ -1020,14 +1020,14 @@ so far, and no tag is cut by the bump.
   `malformed-document`, subject the empty term, and `_` is `non-subset-construct`, subject `_`, each
   raised where the context is read and before any token is. No tracked, vendored or library
   document binds either.
-- **Breaking: a leaf whose `@type` names no class is refused at import** (GitHub #PRNUM, issue
+- **Breaking: a leaf whose `@type` names no class is refused at import** (GitHub #859, issue
   #612). A type whose fragment after the last `#` is empty once the `Buildings.Controls.OBC.`
   package is taken off (`http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`, `ex:` with
   `ex` bound) imported through `oce_cxf::import_cxf` with an empty class path, and only the facade
   refused it, later, at the content id (`UnregisteredClass`, with no diagnostic). It is now
   `class-not-found`, subject the block, the type quoted in at most 64 bytes.
 - **Breaking: a typed literal whose datatype is no absolute IRI is refused as `relative-iri`**
-  (GitHub #PRNUM, issue #612, owner ruling of 2026-12-01). A value's datatype is read by its last
+  (GitHub #859, issue #612, owner ruling of 2026-12-01). A value's datatype is read by its last
   `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}` loaded as a double with no IRI at
   all. A typed literal under `S231:value`, `S231:min`, `S231:max` or `S231:nominal` (each element of
   an array value among them) or under `S231:unit`, `S231:quantity` or `S231:displayUnit` is now held
