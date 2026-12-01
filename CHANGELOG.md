@@ -1012,7 +1012,7 @@ so far, and no tag is cut by the bump.
 ### CXF import and export
 
 - **Breaking: a nested composite's output whose every interior driver is disabled is refused**
-  (GitHub #PRNUM, issue #849; owner ruling of 2026-12-01). GitHub #833 refuses a declared root
+  (GitHub #853, issue #849; owner ruling of 2026-12-01). GitHub #833 refuses a declared root
   output whose every connection was dropped for an inactive end, but a nested composite's output
   is erased by lowering, so the dropped driver was not traced through it: `sub.dis.y → sub.y → y`
   with `dis` disabled loaded, `y` absent from the boundary outputs with only an
@@ -1025,7 +1025,7 @@ so far, and no tag is cut by the bump.
   The rule is local to the nested boundary, one pass over the authored relations with at most
   64 parent hops each. No tracked document, no library document (re-stamped to the S231
   namespace) and none of the OptimalStart fixtures of GitHub #832 changes outcome.
-- **A legal relation with a disabled end loads whichever end authors it** (GitHub #PRNUM, issue
+- **A legal relation with a disabled end loads whichever end authors it** (GitHub #853, issue
   #849). A relation authored on a nested boundary port toward the disabled end that drives it
   (`sub.y → [sub.dis.y, y]` with `sub.src.y → sub.y` live; `sub.u → [sub.g.u, dis.y]` with `dis`
   outside `sub`) was walked as if the port drove the disabled end, so Step 9 saw two outputs
@@ -1035,12 +1035,12 @@ so far, and no tag is cut by the bump.
   its types as authored, as the other spelling is. Both documents load; the two tests GitHub #833
   pinned them with now pin the load.
 - **Breaking: a port the inactive nodes declare both an input and an output is refused where a
-  connection names it** (GitHub #PRNUM, issue #849). Step 9 compares the directions of a dropped
+  connection names it** (GitHub #853, issue #849). Step 9 compares the directions of a dropped
   edge only where its inactive end has one, so a second disabled node listing `dis.y` as an input
   let `src.y → dis.y`, two outputs, load. Such a port is refused as `direction-mismatch`, the port
   as subject, once, wherever a connection with one active end names it.
 - **Breaking: a nested composite's boundary port must declare a type that agrees with the
-  connectors it joins** (GitHub #PRNUM, issue #831; owner ruling of 2026-12-01: the type must be
+  connectors it joins** (GitHub #853, issue #831; owner ruling of 2026-12-01: the type must be
   declared). Nothing read a nested port's type, so one with no `@type`, one whose `isOfDataType`
   names no type and a Real port between two Integer connectors loaded, and its `min`, `max` and
   `nominal` were not read at all when the type could not be derived. Its type is now derived as a
