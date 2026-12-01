@@ -14,8 +14,8 @@
 //!   `CompletedFrame` must agree too. Volume pins keep the sweep from going vacuous.
 //! * **Edge cases.** A model with no boundary output, pass-through declared outputs of each
 //!   CXF-reachable type, a reload of identical bytes, a dirty parameter resume, a failed load and
-//!   a read that allocates nothing. An Enum and a String boundary output, which no CXF document
-//!   can declare, are hand-built in the private `frame_slots_tests.rs`.
+//!   a read that allocates nothing. No load holds an Enum or String boundary output (issue
+//!   #817; the private `frame_slots_tests.rs` pins the refusal).
 
 // Shared helpers, declared once for this binary in its root `facade_allocation_census.rs`:
 // `support/blob_corpus.rs` and `../../oce-graph/tests/support/frame_schedule.rs`.

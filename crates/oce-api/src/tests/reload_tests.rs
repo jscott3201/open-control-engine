@@ -170,8 +170,9 @@ fn load_refusals_preserve_fresh_advanced_and_dirty_run_images() {
 
 #[test]
 fn private_build_tail_refusals_preserve_the_run_image() {
-    // Import refuses unknown classes earlier; the internal build seam has a real typed
-    // instantiation refusal. Projection rejects an empty durable block identity.
+    // Import refuses unknown classes earlier; on the internal build seam the load refuses one for
+    // having no content id, before any block is instantiated (issue #817). Projection rejects an
+    // empty durable block identity, which the content id names in full.
     for projection in [false, true] {
         let mut engine = prepared(2);
         let before = image(&engine);
@@ -181,7 +182,7 @@ fn private_build_tail_refusals_preserve_the_run_image() {
         } else {
             model.blocks[0].class_iri = Arc::from("unregistered:class");
         }
-        let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Instantiation);
+        let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Validation);
         let error = engine
             .build_validated_model_in_memory(model, None, vec![], &mut capture)
             .unwrap_err();
@@ -195,8 +196,16 @@ fn private_build_tail_refusals_preserve_the_run_image() {
                 failure.error()
             );
         } else {
-            assert_eq!(failure.stage(), DiagnosticStage::Instantiation);
-            assert!(matches!(failure.error(), OcError::Load { .. }));
+            assert_eq!(failure.stage(), DiagnosticStage::Validation);
+            assert!(
+                matches!(
+                    failure.error(),
+                    OcError::ContentId(crate::ContentIdError::UnregisteredClass { class_path })
+                        if class_path == "unregistered:class"
+                ),
+                "{:?}",
+                failure.error()
+            );
         }
         assert_eq!(image(&engine), before);
     }

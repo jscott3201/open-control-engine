@@ -30,6 +30,12 @@
 //!    otherwise.
 //!
 //! A non-finite engine sample fails the output as on the grid path, before any envelope.
+//!
+//! **The envelope's time axis** is seconds since the window's start ([`super::window_time`];
+//! issue #795): the step series, the funnel, the corner snap ([`snap_radius`]) and the stretches
+//! are all on that axis. A reported instant is the recorded one, read by index; a band corner
+//! that becomes an instant is reported as `start ⊕ c'`; `exceedance_time_s` sums differences on
+//! the axis. A window that starts at zero runs on recorded time, unshifted.
 
 use oce_api::ValueType;
 
@@ -49,6 +55,7 @@ use super::report::{
 };
 use super::run_options::{OutputBounds, OutputCurves};
 use super::tolerances::PartialTolerances;
+use super::window_time::WindowTime;
 use crate::envelope::{Curve, Envelope, Series};
 use crate::verify_error::VerifyError;
 
@@ -137,10 +144,11 @@ pub(crate) fn compare_change(
                 &held(&engine, engine_values),
                 &held(&trend, trend_values),
             );
+            let axis = WindowTime::new(start).relative_all(&instants);
             Ok(finish(
                 plan.path,
                 report,
-                &instants,
+                (&instants, &axis),
                 &fates,
                 exceedances,
                 None,
@@ -181,11 +189,12 @@ fn masked_stretches(instants: &[f64], fates: &[Fate]) -> Vec<MaskedInterval> {
     intervals
 }
 
-/// The report's counts and verdict over `instants` and their `exceedances`, and the curves.
+/// The report's counts and verdict over `instants` (model seconds), the same instants on the
+/// envelope's `axis`, and their `exceedances`, and the curves.
 fn finish(
     path: &str,
     mut report: OutputReport,
-    instants: &[f64],
+    (instants, axis): (&[f64], &[f64]),
     fates: &[Fate],
     exceedances: Vec<f64>,
     bounds: Option<OutputBounds>,
@@ -193,7 +202,7 @@ fn finish(
     report.compared = count(fates, Fate::Compared);
     report.masked = count(fates, Fate::Masked);
     report.uncovered = count(fates, Fate::Uncovered);
-    let verdict = verdict(instants, fates, &exceedances);
+    let verdict = verdict(instants, axis, fates, &exceedances);
     report.status = verdict.status;
     if report.worst.is_none() || report.status != super::report::OutputStatus::Fail {
         report.worst = verdict.worst;
@@ -211,7 +220,7 @@ fn finish(
 }
 
 /// A Real output: the envelope around the reference's step series, the instants with the bound
-/// corners, and the largest error over each stretch.
+/// corners, and the largest error over each stretch, all on seconds since the window's start.
 fn compare_real(
     plan: &ChangePlan<'_>,
     comparing: &Comparing,
@@ -224,22 +233,39 @@ fn compare_real(
         engine,
         trend,
     } = held;
+    let (start, stop) = plan.window;
+    let time = WindowTime::new(start);
+    let axis = time.relative_all(&instants);
     let engine = zeroed(&fates, engine);
     let trend = zeroed(&fates, trend);
     if count(&fates, Fate::Compared) == 0 {
         // No envelope is built for an output with nothing compared.
         let errors = vec![f64::NAN; instants.len()];
-        return Ok(finish(plan.path, report, &instants, &fates, errors, None));
+        return Ok(finish(
+            plan.path,
+            report,
+            (&instants, &axis),
+            &fates,
+            errors,
+            None,
+        ));
     }
     if let Some(errors) = non_finite_engine(&instants, &fates, &engine, &mut report) {
-        return Ok(finish(plan.path, report, &instants, &fates, errors, None));
+        return Ok(finish(
+            plan.path,
+            report,
+            (&instants, &axis),
+            &fates,
+            errors,
+            None,
+        ));
     }
     let (reference, test) = match comparing.role {
         FunnelReference::Engine => (&engine, &trend),
         FunnelReference::Trend => (&trend, &engine),
     };
-    let (reference_x, reference_y) = step_series(&instants, reference);
-    let (test_x, test_y) = step_series(&instants, test);
+    let (reference_x, reference_y) = step_series(&axis, reference);
+    let (test_x, test_y) = step_series(&axis, test);
     // Always the funnel: run_commissioning refuses `aligned-grid` without a `sampling`
     // (`sampling-required`; issue #792).
     let result = crate::funnel::funnel(
@@ -251,27 +277,29 @@ fn compare_real(
     .map_err(|error| compare_refused(plan.path, Envelope::Funnel, &error))?;
     report.half_width = Some(result.half_width());
     report.half_height = Some(result.half_height());
-    let (start, stop) = plan.window;
-    // A corner a few units in the last place off a series instant is read on it, so the
-    // funnel's normalisation never leaves a sliver at exactly one `x` tolerance. The bounds
-    // the caller keeps are the envelope's own.
-    let magnitude = if stop > start.abs() {
-        stop
-    } else {
-        start.abs()
-    };
-    let radius = snap_radius(magnitude, result.half_width().max);
-    let lower = snapped(&result.lower_bound, &instants, radius);
-    let upper = snapped(&result.upper_bound, &instants, radius);
-    let (pieces, origin) = with_corners(&instants, &lower, &upper, start, stop);
+    // A corner within a few units in the last place of a series instant is read on it, so the
+    // funnel's arithmetic never leaves a sliver at exactly one `x` tolerance. The bounds the
+    // caller keeps are the envelope's own.
+    let radius = snap_radius(start, stop, result.half_width().max);
+    let lower = snapped(&result.lower_bound, &axis, radius);
+    let upper = snapped(&result.upper_bound, &axis, radius);
+    let (pieces, origin) = with_corners(
+        &axis,
+        &lower,
+        &upper,
+        time.relative(start),
+        time.relative(stop),
+    );
     let piece_fates: Vec<Fate> = origin.iter().map(|index| fates[*index]).collect();
     let piece_test: Vec<f64> = origin.iter().map(|index| test[*index]).collect();
     let errors = piece_exceedances(&pieces, &piece_test, &lower, &upper);
+    // Each piece in model seconds: an instant's own time, or a corner's `start ⊕ c'`.
+    let reported = time.reported(&pieces, &origin, &instants, &axis);
     let mut masked_exceedance = Vec::new();
     let exceedances: Vec<f64> = piece_fates
         .iter()
         .zip(errors)
-        .zip(&pieces)
+        .zip(&reported)
         .map(|((fate, error), t)| match fate {
             Fate::Compared => error,
             Fate::Masked => {
@@ -297,7 +325,7 @@ fn compare_real(
     Ok(finish(
         plan.path,
         report,
-        &pieces,
+        (&reported, &pieces),
         &piece_fates,
         exceedances,
         bounds,

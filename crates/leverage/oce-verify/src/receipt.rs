@@ -422,12 +422,12 @@ pub struct ScenarioReceipt {
     /// The scenario's instants.
     pub instants: InstantCounts,
     /// The failure records, by tick then by expectation index; at most
-    /// [`crate::VerifyLimits::max_recorded_failures`].
+    /// [`crate::MAX_RECORDED_FAILURES`], whatever the caller's limits.
     pub failures: Vec<Failure>,
     /// The number of failures before the cap.
     pub failures_total: u64,
     /// The unmatched warnings, in row then emission order; at most
-    /// [`crate::VerifyLimits::max_recorded_warnings`].
+    /// [`crate::MAX_RECORDED_WARNINGS`], whatever the caller's limits.
     pub warnings: Vec<UnmatchedWarning>,
     /// The number of unmatched warnings before the cap.
     pub warnings_total: u64,

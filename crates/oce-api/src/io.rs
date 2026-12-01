@@ -221,10 +221,11 @@ pub(crate) struct PointInventoryRow {
 /// spelling-dependent key. CXF ingest rejects any connector node without an `@id` and mints a
 /// document-derived identity for every node-less derived connector, so every document-loaded
 /// connector has a document-derived identity and the positional `conn#<id>` spelling is
-/// unreachable from the public API. It survives only as the fallback for hand-built, IRI-less
-/// models (`Connector::new` without `with_iri`), which are constructible from in-crate tests
-/// alone. The distinction matters: a positional index renumbers under JSON-LD `@graph`
-/// reordering, an authored `@id` does not.
+/// unreachable from the public API. It survives only as the fallback for an IRI-less connector
+/// (`Connector::new` without `with_iri`), which only an in-crate test can build and no load
+/// admits: such a model has no durable snapshot, and a load refuses it (issue #817). The
+/// distinction matters: a positional index renumbers under JSON-LD `@graph` reordering, an
+/// authored `@id` does not.
 #[must_use]
 pub(crate) fn connector_path(iri: Option<&str>, id: ConnectorId) -> String {
     iri.map(str::to_owned)

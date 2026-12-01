@@ -142,16 +142,74 @@ fn a_bound_that_jumps_and_then_falls_away_is_read_at_the_stretchs_start() {
 }
 
 #[test]
-fn the_snap_radius_is_four_epsilon_of_the_magnitude_and_half_width() {
-    assert_eq!(snap_radius(30.0, 1.0), 4.0 * f64::EPSILON * 31.0);
+fn at_zero_the_snap_radius_is_four_epsilon_of_the_magnitude_and_half_width() {
+    // A window at zero is not shifted (owner ruling 4), so its radius is the one before #795.
+    assert_eq!(snap_radius(0.0, 30.0, 1.0), 4.0 * f64::EPSILON * 31.0);
+    assert_eq!(snap_radius(-0.0, 30.0, 1.0), 4.0 * f64::EPSILON * 31.0);
     // About 8.9e-16 s per second of magnitude and half-width.
-    assert!(snap_radius(3_600.0, 60.0) < 3.3e-12);
-    assert!(snap_radius(30.0, 4.0) < 3.1e-14);
+    assert!(snap_radius(0.0, 3_600.0, 60.0) < 3.3e-12);
+    assert!(snap_radius(0.0, 30.0, 4.0) < 3.1e-14);
+    // A day from zero: 7.7e-11 s, the note's table.
+    let day = snap_radius(0.0, 86_400.0, 1.0);
+    assert!((7.6e-11..7.8e-11).contains(&day), "{day}");
+}
+
+#[test]
+fn a_shifted_window_has_four_epsilon_of_its_length_and_half_width_and_two_and_a_half_of_m() {
+    // Owner ruling 5: `4 ε (L' + w) + 2.5 ε m`, `m` the larger of `stop` and `|start|`.
+    let epsilon = f64::EPSILON;
+    let epoch = 1.7e9;
+    assert_eq!(
+        snap_radius(epoch, epoch + 86_400.0, 1.0),
+        4.0 * epsilon * (86_400.0 + 1.0) + 2.5 * epsilon * (epoch + 86_400.0)
+    );
+    // A window wholly below zero: `m` is `|start|`, the length `stop - start`.
+    assert_eq!(
+        snap_radius(-30.0, -10.0, 2.0),
+        4.0 * epsilon * (20.0 + 2.0) + 2.5 * epsilon * 30.0
+    );
+    // A window crossing zero: `m` is the larger end.
+    assert_eq!(
+        snap_radius(-5.0, 25.0, 1.0),
+        4.0 * epsilon * (30.0 + 1.0) + 2.5 * epsilon * 25.0
+    );
+    // The note's table for a day, `w` 1 s: smaller than `4 ε (m + w)` wherever the window lies,
+    // and still above the half unit in the last place each decimal parse costs.
+    for (start, low, high) in [
+        (epoch, 9.3e-7, 9.5e-7),
+        (1e12, 5.5e-4, 5.7e-4),
+        (9_007_199_254_740_992.0, 4.9, 5.1),
+    ] {
+        let radius = snap_radius(start, start + 86_400.0, 1.0);
+        assert!((low..high).contains(&radius), "{start}: {radius}");
+        assert!(radius < 4.0 * epsilon * (start + 86_400.0 + 1.0), "{start}");
+        assert!(radius > 2.0 * (start / 2.0_f64.powi(53)), "{start}");
+    }
+}
+
+#[test]
+fn a_corner_one_representable_time_past_the_shifted_radius_is_not_snapped() {
+    // On the shifted axis of a 30 s window at epoch seconds. The farthest corner on each side
+    // still within the radius snaps; the next one out does not, though both are within the
+    // radius before the shift, `4 ε (m + w)`.
+    let radius = snap_radius(1.7e9, 1.7e9 + 30.0, 1.0);
+    assert!(radius < 4.0 * f64::EPSILON * (1.7e9 + 30.0 + 1.0));
+    let instant = 6.0_f64;
+    let mut within = instant + radius;
+    while within - instant > radius {
+        within = within.next_down();
+    }
+    let beyond = within.next_up();
+    assert!(beyond - instant > radius);
+    assert!(beyond - instant <= 4.0 * f64::EPSILON * (1.7e9 + 30.0 + 1.0));
+    let bound = curve(&[(within, 0.0), (beyond, 1.0)]);
+    let moved = snapped(&bound, &[0.0, instant, 30.0], radius);
+    assert_eq!(moved.x(), [instant, beyond]);
 }
 
 #[test]
 fn a_corner_within_the_radius_lies_on_the_nearest_instant_and_one_beyond_does_not() {
-    let radius = snap_radius(30.0, 1.0);
+    let radius = snap_radius(0.0, 30.0, 1.0);
     let instant = 6.0_f64;
     // The farthest doubles on each side still within the radius, and the next ones out.
     let mut within = instant - radius;
@@ -177,7 +235,7 @@ fn snapping_moves_corners_only_and_never_merges_two_series_instants() {
     // nearer, the earlier on a tie, and both instants stay instants.
     let a = 6.0_f64;
     let b = a.next_up();
-    let radius = snap_radius(30.0, 1.0);
+    let radius = snap_radius(0.0, 30.0, 1.0);
     let bound = curve(&[(-1.0, 0.0), (a, 0.0), (b, 1.0), (31.0, 1.0)]);
     let moved = snapped(&bound, &[0.0, a, b, 30.0], radius);
     assert_eq!(moved.x(), [-1.0, a, b, 31.0]);
