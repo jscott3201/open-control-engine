@@ -12,7 +12,7 @@ use std::fs::{self, File};
 
 use oce_api::{Engine, MAX_CXF_BYTES};
 use oce_author::MAX_TEXT_BYTES;
-use support::{Run, author_fixture, crate_dir, oce, oce_in, scratch};
+use support::{Run, author_fixture, crate_dir, engine_id, gain_chain, oce, oce_in, scratch};
 
 /// The repository root as seen from the crate directory every run starts in.
 const REPO: &str = "../../..";
@@ -28,16 +28,6 @@ const EMITTED: [&str; 6] = [
     "multizone_vav_relief_fan_group",
     "reheat_overrides",
 ];
-
-/// The oracle: the id the facade mints for `cxf` in a fresh engine.
-fn engine_id(cxf: &[u8]) -> String {
-    let mut engine = Engine::new();
-    engine.load_cxf(cxf).expect("the document loads");
-    engine
-        .content_id()
-        .expect("a loaded model has an id")
-        .to_string()
-}
 
 fn bytes_of(relative: &str) -> Vec<u8> {
     fs::read(crate_dir().join(relative)).unwrap_or_else(|_| panic!("fixture {relative}"))
@@ -179,26 +169,19 @@ fn the_namespace_never_moves_the_id() {
 }
 
 #[test]
-fn a_namespace_the_engine_refuses_leaves_the_document_with_no_id() {
-    // `#` passes the emitter's namespace rule and makes every IRI relative: the bytes written
-    // under it do not load, so they have no id. The refusal is the engine's, with its codes.
-    // (That `oce emit` writes such a document is issue #677.)
+fn a_namespace_without_a_scheme_is_refused_before_anything_is_emitted() {
+    // `#` made every IRI relative: until issue #677 it passed the namespace rule, `oce emit`
+    // wrote the document with exit 0, and `id` refused it only at the load (`not-loadable`,
+    // `relative-iri`). The rule now refuses it, so no validation stage runs.
     let text = author_fixture("text/econ_enable.oce");
     let run = oce(&["id", &text, "--namespace", "#"], b"");
-    assert_eq!(refusal(&run), "not-loadable");
+    assert_eq!(refusal(&run), "invalid-namespace");
     let report = run.report();
-    assert_eq!(report["errors"][0]["at"], "input");
-    assert!(
-        report["errors"][0]["diagnostic_codes"]
-            .as_array()
-            .expect("the engine's codes")
-            .iter()
-            .any(|code| code == "relative-iri"),
-        "{}",
-        run.transcript()
+    assert_eq!(
+        report["errors"][0]["detail"],
+        "namespace `#` has no scheme: an absolute IRI starts with one and a `:`"
     );
-    // Both validation stages ran on the sequence and found nothing.
-    assert_eq!(report["stages"], serde_json::json!(["author", "engine"]));
+    assert!(report.get("stages").is_none(), "{}", run.transcript());
     assert_eq!(report["findings"], serde_json::json!([]));
 }
 
@@ -242,17 +225,7 @@ fn stages_is_written_only_once_a_validation_stage_ran() {
 fn a_sequence_that_emits_more_than_an_engine_loads_is_refused_with_emits_finding() {
     // 20,000 blocks: under the text form's limit as written, about 24 MB as CXF.
     let dir = scratch("id_document_too_large");
-    let mut text = String::from("sequence big\nderived_from none\nin u : Real\nout y : Real\n");
-    for i in 0..20_000 {
-        text.push_str(&format!(
-            "block g{i} = CDL.Reals.MultiplyByParameter(k = 1.0)\n"
-        ));
-    }
-    text.push_str("u -> g0.u\n");
-    for i in 1..20_000 {
-        text.push_str(&format!("g{}.y -> g{i}.u\n", i - 1));
-    }
-    text.push_str("g19999.y -> y\n");
+    let text = gain_chain(20_000);
     assert!(text.len() < MAX_TEXT_BYTES);
     fs::write(dir.join("big.oce"), &text).expect("write");
     let id = oce_in(&dir, &["id", "big.oce"], b"");

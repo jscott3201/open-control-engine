@@ -16,25 +16,27 @@
 //! 3. a bounded read: a CXF document at `oce_api::MAX_CXF_BYTES`, a text or wire file at its
 //!    form's own limit, a file's size from its metadata before a byte is read;
 //! 4. for a text or wire file, what `oce emit` does: the parse, the emitter under the
-//!    `--namespace` rule, then both validation stages. An error finding is `not-loadable` with
-//!    the findings in the report, an emitted document larger than an engine loads included
-//!    (`document-too-large`, the finding `emit` reports); a malformed namespace is
-//!    `invalid-namespace`;
+//!    `--namespace` rule, then both validation stages over the bytes emitted. An error finding is
+//!    `not-loadable` with the findings in the report, an emitted document larger than an engine
+//!    loads included (`document-too-large`, the finding `emit` reports); a malformed namespace
+//!    is `invalid-namespace`;
 //! 5. a fresh engine loads the CXF bytes (`not-loadable`, with the engine's diagnostic codes)
 //!    and names the loaded model.
 //!
 //! The report's `stages` is written only once a validation stage ran: never after a read, parse
 //! or namespace refusal, and never for a CXF document.
 //!
-//! The id leaves the instance namespace out, so a namespace never moves it. One whose IRIs the
-//! engine refuses (`#` alone, which makes every IRI relative) leaves the document with no id:
-//! step 5 loads the bytes written under that namespace, and its refusal is `not-loadable`.
+//! The id leaves the instance namespace out, so a namespace never moves it. Since issue #677 the
+//! namespace rule refuses one with no scheme (`#` alone, which made every IRI relative) as
+//! `invalid-namespace`, and stage 2 loads the bytes emitted under the namespace given
+//! (`oce_author::emit_validated`), the bytes step 5 loads again; a namespace whose IRIs the
+//! engine still refused would be a stage-2 finding, `not-loadable`.
 
 use std::ffi::OsStr;
 use std::path::Path;
 
 use oce_api::Engine;
-use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, emit, validate};
+use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, Validated, emit_validated};
 use serde_json::Value;
 
 use super::Outcome;
@@ -159,8 +161,12 @@ fn document(
     if let Some(namespace) = &args.namespace {
         options = options.with_namespace(namespace);
     }
-    let emitted = match emit(&parsed.sequence, &options) {
-        Ok(bytes) => bytes,
+    let Validated {
+        bytes: emitted,
+        mut findings,
+        ..
+    } = match emit_validated(&parsed.sequence, &options) {
+        Ok(validated) => validated,
         Err(EmitError::Invalid(mut findings)) => {
             if let Some(spans) = &parsed.spans {
                 spans.apply(&parsed.sequence, &mut findings);
@@ -206,7 +212,6 @@ fn document(
             return None;
         }
     };
-    let mut findings = validate(&parsed.sequence);
     if let Some(spans) = &parsed.spans {
         spans.apply(&parsed.sequence, &mut findings);
     }

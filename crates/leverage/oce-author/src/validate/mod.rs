@@ -36,6 +36,7 @@ use std::fmt;
 use oce_api::ClassPorts;
 
 use crate::counted::compared;
+use crate::emit::{EmitError, EmitOptions, check_namespace, write};
 use crate::location::Location;
 use crate::model::Sequence;
 
@@ -280,6 +281,49 @@ pub fn validate(sequence: &Sequence) -> Vec<Finding> {
     let mut all = findings;
     all.extend(engine::check(sequence, &ports));
     all
+}
+
+/// What [`emit_validated`] wrote, and what both stages found in exactly those bytes.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Validated {
+    /// The flat CXF document, emitted under the caller's [`EmitOptions`]: the bytes stage 2
+    /// loaded, byte for byte.
+    pub bytes: Vec<u8>,
+    /// Every finding of both stages, in [`validate()`]'s order. Stage 1 found no error (the
+    /// emitter refuses otherwise), so an error finding here is stage 2's: the engine refused the
+    /// bytes or warned about them, and they must not be used as an accepted document.
+    pub findings: Vec<Finding>,
+}
+
+/// Emit `sequence` under `options` and run both validation stages over the document written:
+/// stage 1, then stage 2 loading **exactly the returned bytes** in a throwaway engine and mapping
+/// each diagnostic back by the namespace of `options` (issue #677).
+///
+/// [`validate()`] judges the emission under [`EmitOptions::default`]; this judges the caller's.
+/// The two agree wherever the namespace does not change what the engine makes of the document,
+/// which is every namespace [`emit`](fn@crate::emit) accepts, except near the size bound: a
+/// namespace longer or shorter than the default moves the document's size. A caller that writes
+/// the bytes it emits (the `oce emit` verb) uses this, so it never writes a document stage 2 did
+/// not load.
+///
+/// # Errors
+///
+/// What [`emit`](fn@crate::emit) refuses, in its order: [`EmitError::InvalidNamespace`],
+/// [`EmitError::Invalid`] with every stage-1 finding, and [`EmitError::TooLarge`]. Never panics.
+pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Validated, EmitError> {
+    check_namespace(options)?;
+    let (findings, ports) = author_side_with_ports(sequence);
+    if findings.iter().any(|f| f.severity == Severity::Error) {
+        return Err(EmitError::Invalid(findings));
+    }
+    let bytes = write(sequence, options, &ports)?;
+    let mut all = findings;
+    all.extend(engine::judge(sequence, &bytes, &options.namespace));
+    Ok(Validated {
+        bytes,
+        findings: all,
+    })
 }
 
 /// Stage 1: judge the model against the catalog alone. Pure, deterministic and panic-free; the

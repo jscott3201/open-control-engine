@@ -140,7 +140,7 @@ error codes (exit 2):
   not-a-file                the input path is a directory or another non-file
   read-failed               the input could not be read
   input-too-large           the input is over its limit (4 MiB a sequence, vector, commissioning spec or mapping file, 8 MiB CXF, 1 GiB a trend source); refused before it is read
-  invalid-namespace         --namespace is empty, too long, not printable ASCII or does not end in #, / or :
+  invalid-namespace         --namespace is empty, too long, not printable ASCII, has no scheme (a letter, then letters, digits, +, - or ., then :), has the scheme S231 or does not end in #, / or :
   unspellable               the model cannot be written as text, or (import --wire) in the wire form so that it reads back
   write-failed              the output could not be written or renamed into place, or (verify --out) DIR is not an existing directory, or (verify --commission --out) DIR/outputs or a regular DIR/receipt.json already exists
   write-needs-file          --write or -o cannot rewrite stdin

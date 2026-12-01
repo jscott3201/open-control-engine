@@ -19,8 +19,8 @@ use crate::model::{Boundary, Endpoint, Sequence};
 
 use super::EmitError;
 use super::iri::{
-    S231_IRI, Scheme, TRANSLATION_SOFTWARE, TRANSLATION_SOFTWARE_KEY, TRANSLATION_SOFTWARE_VERSION,
-    TRANSLATION_SOFTWARE_VERSION_KEY, class_iri,
+    S231_IRI, S231_PREFIX, Scheme, TRANSLATION_SOFTWARE, TRANSLATION_SOFTWARE_KEY,
+    TRANSLATION_SOFTWARE_VERSION, TRANSLATION_SOFTWARE_VERSION_KEY, class_iri,
 };
 use super::params::{
     ParamNode, block_parameters, bound_value, sequence_data_type, sequence_value, signal_data_type,
@@ -158,7 +158,7 @@ pub(super) fn document(
     let document = Json::Obj(vec![
         (
             "@context".to_owned(),
-            Json::obj([("S231", Json::str(S231_IRI))]),
+            Json::obj([(S231_PREFIX, Json::str(S231_IRI))]),
         ),
         ("@graph".to_owned(), Json::Arr(graph)),
     ]);

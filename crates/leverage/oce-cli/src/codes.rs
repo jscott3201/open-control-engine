@@ -96,7 +96,7 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         INVALID_NAMESPACE,
-        "--namespace is empty, too long, not printable ASCII or does not end in #, / or :",
+        "--namespace is empty, too long, not printable ASCII, has no scheme (a letter, then letters, digits, +, - or ., then :), has the scheme S231 or does not end in #, / or :",
     ),
     (
         UNSPELLABLE,
