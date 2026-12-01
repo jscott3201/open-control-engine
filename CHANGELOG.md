@@ -1052,7 +1052,7 @@ so far, and no tag is cut by the bump.
   surrounding whitespace that no S231 rule refuses once trimmed is no longer judged as written;
   all four are `relative-iri` now, and the unpadded token, read through its binding, loads.
 - **Breaking: a property key with an empty prefix or whitespace inside it is refused** (GitHub
-  #NNN, issue #830; owner ruling of 2026-12-01). `":unit"`, `"S231: unit"` and `"S231 :unit"`
+  #856, issue #830; owner ruling of 2026-12-01). `":unit"`, `"S231: unit"` and `"S231 :unit"`
   loaded without the unit they wrote, with no diagnostic: an empty prefix names nothing, and the
   whitespace rule trimmed only the ends. Each is `malformed-document` now, one per key, subject
   the node, saying what the key is without the defect: an empty prefix before a modeled name in
