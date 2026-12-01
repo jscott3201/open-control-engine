@@ -4,7 +4,7 @@ mod algebraic_loop_diagnostics;
 mod authority_claims_tests;
 mod blob_dual_path_tests;
 mod boundary_alias_tests;
-mod common;
+pub(crate) mod common;
 mod contract_schemas;
 mod diagnostics_access;
 // The integration tests' flat-document builder, read in place (`oce_api` is this crate here).
