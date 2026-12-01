@@ -63,7 +63,7 @@ fn by_id(doc: &CxfDocument) -> HashMap<&str, &Node> {
         .collect()
 }
 
-fn lowered(doc: &CxfDocument) -> (LoweredCxf, Vec<oce_diag::Diagnostic>) {
+fn lowered(doc: &CxfDocument) -> (LoweredCxf<'_>, Vec<oce_diag::Diagnostic>) {
     let mut diags = DiagnosticList::new();
     let lowered = lower(
         doc,
@@ -76,7 +76,7 @@ fn lowered(doc: &CxfDocument) -> (LoweredCxf, Vec<oce_diag::Diagnostic>) {
     (lowered, diags.into_iter().collect())
 }
 
-fn rendered_edges(lowered: &LoweredCxf) -> Vec<(String, String)> {
+fn rendered_edges(lowered: &LoweredCxf<'_>) -> Vec<(String, String)> {
     lowered
         .connection_edges()
         .map(|(source, target)| (source.to_owned(), target.to_owned()))

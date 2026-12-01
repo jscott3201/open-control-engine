@@ -108,30 +108,30 @@ pub(super) fn emit_port_attrs(node: &mut Node, attrs: &PortAttrs) {
             nominal,
         } => {
             if let Some(u) = unit {
-                node.unit = Some(TermAttr::Bare(u.as_ref().to_owned()));
+                node.unit = Some(Box::new(TermAttr::Bare(u.as_ref().to_owned())));
             }
             if let Some(q) = quantity {
-                node.quantity = Some(TermAttr::Bare(q.as_ref().to_owned()));
+                node.quantity = Some(Box::new(TermAttr::Bare(q.as_ref().to_owned())));
             }
             if let Some(d) = display_unit {
-                node.display_unit = Some(TermAttr::Bare(d.as_ref().to_owned()));
+                node.display_unit = Some(Box::new(TermAttr::Bare(d.as_ref().to_owned())));
             }
             if let Some(m) = min {
-                node.min = Some(CxfValue::Float(*m));
+                node.min = Some(Box::new(CxfValue::Float(*m)));
             }
             if let Some(m) = max {
-                node.max = Some(CxfValue::Float(*m));
+                node.max = Some(Box::new(CxfValue::Float(*m)));
             }
             if let Some(n) = nominal {
-                node.nominal = Some(CxfValue::Float(*n));
+                node.nominal = Some(Box::new(CxfValue::Float(*n)));
             }
         }
         PortAttrs::Integer { min, max } => {
             if let Some(m) = min {
-                node.min = Some(CxfValue::Int(*m));
+                node.min = Some(Box::new(CxfValue::Int(*m)));
             }
             if let Some(m) = max {
-                node.max = Some(CxfValue::Int(*m));
+                node.max = Some(Box::new(CxfValue::Int(*m)));
             }
         }
         PortAttrs::None => {}

@@ -47,6 +47,7 @@ mod cxf_g36_enumeration_check_cost;
 mod cxf_instance_path_cost;
 mod cxf_minted_array_cost;
 mod cxf_minted_array_path_cost;
+mod cxf_node_cost;
 mod cxf_parameter_value_cost;
 mod cxf_pass_through_attribute_cost;
 mod cxf_pass_through_key_cost;

@@ -214,7 +214,7 @@ fn an_array_evaluation_is_kept_only_at_the_count_the_element_budget_charged() {
     let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
-        doc.graph[2].value.as_ref().expect("a value"),
+        doc.graph[2].value.as_deref().expect("a value"),
     );
     let CxfValue::Expr(text) = value else {
         panic!("an expression")
@@ -240,7 +240,7 @@ fn an_array_evaluation_is_kept_only_at_the_count_the_element_budget_charged() {
     let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
-        doc.graph[2].value.as_ref().expect("a value"),
+        doc.graph[2].value.as_deref().expect("a value"),
     );
     let CxfValue::Expr(text) = value else {
         panic!("an expression")
@@ -263,7 +263,7 @@ fn a_kept_string_is_the_literal_and_a_kept_error_quotes_at_most_its_text() {
     let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
-        doc.graph[2].value.as_ref().expect("a value"),
+        doc.graph[2].value.as_deref().expect("a value"),
     );
     let mut groundings = DocumentGroundings::of(&doc.graph, &by_id);
     let first = match &*groundings.ground(node, value, &ParamScope::empty()) {
@@ -288,7 +288,7 @@ fn a_kept_string_is_the_literal_and_a_kept_error_quotes_at_most_its_text() {
     let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
-        doc.graph[2].value.as_ref().expect("a value"),
+        doc.graph[2].value.as_deref().expect("a value"),
     );
     let mut groundings = DocumentGroundings::of(&doc.graph, &by_id);
     let error = match &*groundings.ground(node, value, &ParamScope::empty()) {
@@ -302,7 +302,7 @@ fn a_kept_string_is_the_literal_and_a_kept_error_quotes_at_most_its_text() {
     let by_id: HashMap<&str, &Node> = doc.graph.iter().map(|n| (n.id.as_str(), n)).collect();
     let (node, value) = (
         by_id["urn:q"],
-        doc.graph[1].value.as_ref().expect("a value"),
+        doc.graph[1].value.as_deref().expect("a value"),
     );
     let mut groundings = DocumentGroundings::of(&doc.graph, &by_id);
     assert!(groundings.ground(node, value, &ParamScope::empty()).is_ok());

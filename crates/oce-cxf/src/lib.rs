@@ -51,6 +51,7 @@ mod g36_catalog_tests;
 mod ground;
 mod instance_path_budget;
 mod namespace_near_miss;
+mod node_budget;
 mod parameter_reads;
 mod resolve;
 mod scope_chain;
@@ -62,6 +63,7 @@ mod translation_software;
 mod unit_iri;
 
 pub use dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany, TermAttr};
+pub use node_budget::MAX_DOCUMENT_NODES;
 pub use oce_diag::is_format_or_control;
 pub use resolve::{ImportMode, ResolveOptions, ValidationReport};
 pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, unit_of_iri};
@@ -96,6 +98,9 @@ pub enum CxfError {
 /// This is the low-level entry point for round-trip / inspection / editing. `parse_document`
 /// then serialize reproduces the input losslessly, modulo JSON key ordering / whitespace (RT-1).
 /// It assigns **no** semantics — interpretation happens in the resolver.
+///
+/// It applies no node budget: every `@graph` element becomes a [`Node`] of 672 bytes, so a caller
+/// parsing untrusted bytes bounds them first, as [`import_cxf`] does ([`MAX_DOCUMENT_NODES`]).
 ///
 /// # Errors
 /// Returns [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
@@ -160,16 +165,40 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// boundary input, before anything is built for it, and reserves nothing; an instance whose padded
 /// outputs do not fit ends the read, before lowering.
 ///
+/// The document's `@graph` lists at most [`MAX_DOCUMENT_NODES`] nodes, 65,536 (issue #808, owner
+/// ruling of 2026-12-01): they are counted before the document is parsed, by a pass that builds
+/// no node and checks JSON syntax alone, and a document listing more is refused with one
+/// [`oce_diag::DiagCode::ResourceLimitExceeded`] error, with no subject, before any node is built.
+///
+/// # Memory
+/// The read holds one copy of the document's nodes (issue #808; it held three: the parse, a
+/// working clone for `@context` expansion and another for lowering). A node is 672 bytes whatever
+/// it writes, and the parse grows the node array by doubling, so the nodes cost a read at most
+/// (2^15 + 2^16) × 672 bytes, 66,060,288, at the budget. Measured (debug, a counting allocator):
+/// 1,651 bytes a node for 10,000 to 40,000 `{}` nodes (3,287 before), 1,659 for as many nodes
+/// that are only an `@id` (4,252), 1,765 for `CDL.Reals.AddParameter` blocks with a parameter
+/// node, an input and an output each (4,897). The rest of a document costs the read in proportion
+/// to its bytes, and no budget counts it before the parse (issue #847). Most costly are objects in
+/// a node's pass-through keys: each non-empty map is held as a `BTreeMap` leaf of about 632 bytes,
+/// and until its node is read whole, as serde's buffered copy of it too. Nested maps measure at about 177 bytes a byte of
+/// document, `{"":0}` objects at about 142, and a value list of zeros at up to 128. So the worst
+/// case at the facade's 8 MiB admission is at least about 1.5 GB, from pass-through objects;
+/// that is computed by linear extrapolation, not run (`docs/host-responsibilities.md`).
+///
 /// # Errors
+/// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the `@graph` lists
+///   more than [`MAX_DOCUMENT_NODES`] nodes before any syntax error, whatever the elements hold
+///   (the count checks syntax alone, so an element only the parse refuses does not stop it).
 /// - [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
 /// - [`CxfError::Validation`] if resolution produced at least one error diagnostic.
 pub fn import_cxf(
     bytes: &[u8],
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
+    node_budget::refuse_past_budget(bytes)?;
     let doc = parse_document(bytes)?;
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
-        resolve::resolve(&doc, bytes, opts)
+        resolve::resolve(doc, bytes, opts)
     })
 }
 

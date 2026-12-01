@@ -1,7 +1,8 @@
 //! JSON-LD `@context` expansion of a CXF document's identity and typing tokens (doc 04 R-3).
 //!
-//! One uniform pre-resolve pass, run by `resolve()` on a working clone of the DTO before the
-//! `@id` index is built, so compact and expanded spellings of the same subject IRI key the same
+//! One uniform pre-resolve pass, run by `resolve()` in place on the DTO `import_cxf` parsed (on a
+//! working clone until issue #808) before the `@id` index is built, so compact and expanded
+//! spellings of the same subject IRI key the same
 //! point, block, model, and datatype. The pass transforms the typed DTO slots only, in three
 //! classes:
 //!
@@ -140,24 +141,36 @@ mod vocabulary_terms;
 use expansion_budget::{ExpansionBudget, Site};
 use token_expansion::{Expansion, Iri, PrefixTable, expand_curie, expand_token, is_absolute_iri};
 
-/// Expand `doc`'s identity and typing tokens against its own `@context`.
-///
-/// Returns the expanded working clone the resolver keys on, or every refusal diagnostic when
-/// any identity token cannot be canonicalized, a non-keyword `@context` term is not a simple
-/// string IRI, or a scoped context appears on an `@graph` node, followed reference, or modeled
-/// value/term object. The input document is never mutated — the DTO keeps the raw source (R-3's
-/// "retain the raw string" lives in the Layer-A document, not in the resolved graph).
-///
-/// `raw` is the authored JSON `doc` was parsed from, when the caller has it; property-key
-/// normalization reads it only to see a compact key the DTO cannot represent (an explicit `null`
-/// or `[]`), and only on a node that also spells the same property another way.
+/// Expand a copy of `doc`'s identity and typing tokens against its own `@context`, leaving `doc`
+/// as it was: [`expand_owned`] on a clone, for the tests that read a document after expanding it.
+#[cfg(test)]
 pub(crate) fn expand_document(
     doc: &CxfDocument,
     raw: Option<&[u8]>,
 ) -> Result<CxfDocument, DiagnosticList> {
+    expand_owned(doc.clone(), raw)
+}
+
+/// Expand `doc`'s identity and typing tokens against its own `@context`, in place.
+///
+/// Returns the expanded document the resolver keys on, or every refusal diagnostic when
+/// any identity token cannot be canonicalized, a non-keyword `@context` term is not a simple
+/// string IRI, or a scoped context appears on an `@graph` node, followed reference, or modeled
+/// value/term object. The document is the one [`crate::import_cxf`] parsed and nothing else reads
+/// it, so it is expanded where it is rather than on a working clone (issue #808: the clone was a
+/// second copy of every node for the whole read). R-3's "retain the raw string" lives in the
+/// authored bytes, which the caller keeps, not in the resolved graph.
+///
+/// `raw` is the authored JSON `doc` was parsed from, when the caller has it; property-key
+/// normalization reads it only to see a compact key the DTO cannot represent (an explicit `null`
+/// or `[]`), and only on a node that also spells the same property another way.
+pub(crate) fn expand_owned(
+    doc: CxfDocument,
+    raw: Option<&[u8]>,
+) -> Result<CxfDocument, DiagnosticList> {
     let mut context_diags = DiagnosticList::new();
     let table = prefix_table(&doc.context, &mut context_diags);
-    let mut expanded = doc.clone();
+    let mut expanded = doc;
     // A well-formed `@context` must spell the S231 vocabulary in the one namespace this engine
     // reads (GitHub #527). The check needs the whole prefix table, so a document whose context
     // shape is already refused reports only those refusals.
@@ -662,7 +675,7 @@ fn read_unit_iris(
         if budget.has_ended() {
             return;
         }
-        let Some(term) = slot.as_mut() else {
+        let Some(term) = slot.as_deref_mut() else {
             continue;
         };
         if term_shape::problem(term).is_some() {

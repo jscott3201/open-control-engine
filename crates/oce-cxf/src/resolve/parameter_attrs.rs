@@ -73,7 +73,7 @@ impl CheckedParameters {
             return;
         }
         self.0.insert(subject.to_owned());
-        for (which, bound) in [("min", &node.min), ("max", &node.max)] {
+        for (which, bound) in [("min", node.min.as_deref()), ("max", node.max.as_deref())] {
             let found = match bound {
                 Some(CxfValue::List(_)) => "a list",
                 Some(CxfValue::Bool(_)) => "a boolean",
@@ -96,11 +96,11 @@ impl CheckedParameters {
             ));
         }
         for (which, term) in [
-            ("unit", &node.unit),
-            ("quantity", &node.quantity),
-            ("displayUnit", &node.display_unit),
+            ("unit", node.unit.as_deref()),
+            ("quantity", node.quantity.as_deref()),
+            ("displayUnit", node.display_unit.as_deref()),
         ] {
-            let Some(term) = term.as_ref() else {
+            let Some(term) = term else {
                 continue;
             };
             if let Some(found) = term_shape::problem(term) {
