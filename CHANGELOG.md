@@ -1012,7 +1012,7 @@ so far, and no tag is cut by the bump.
 ### CXF import and export
 
 - **Breaking: a nested composite's input whose every driver outside it is disabled is refused**
-  (GitHub #XXXX, issue #855; the input side of the owner ruling of 2026-12-01 on issue #849). A
+  (GitHub #860, issue #855; the input side of the owner ruling of 2026-12-01 on issue #849). A
   nested composite's input is erased by lowering, so a dropped driver of it was not traced:
   `dis.y → sub.u → sub.y → y` with `dis` disabled outside `sub` loaded, `y` absent from the
   boundary outputs with only an `undriven-boundary-output` warning, and where `sub.u` fed a block
@@ -1035,7 +1035,7 @@ so far, and no tag is cut by the bump.
   any `open-control-library` document, raw or re-stamped to the current namespace (none nests a
   composite, so the library is no evidence about this rule).
 - **Breaking: a disabled node whose side of a nested composite the importer cannot tell within
-  its bound is refused** (GitHub #XXXX, issue #855). The walk through pruned containers that
+  its bound is refused** (GitHub #860, issue #855). The walk through pruned containers that
   tells which side of a nested composite a disabled node sits on stops at 65 parent hops, and the
   nesting-depth refusal counts only active composites, so a disabled driver at the bottom of 65
   or more pruned composites, wired across them to a nested output, was neither counted nor
