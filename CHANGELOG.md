@@ -971,7 +971,7 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
-- **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #NNN,
+- **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #839,
   issue #636; owner ruling of 2026-11-28). A `@type` or `isOfDataType` token is read in the S231
   namespace only as written; anywhere else it is read by its trailing term, and on a composite
   not at all. So a nested composite typed `HTTP://data.ashrae.org/S231#ExtensionBlock` or
@@ -999,7 +999,7 @@ so far, and no tag is cut by the bump.
   - **Corpus.** No tracked document (261, 18,199 typing tokens) and no `open-control-library`
     document (139, also re-stamped to the current namespace) changes outcome.
 - **Breaking: a modeled key in a near miss of a namespace whose path is also in another letter
-  case is refused** (GitHub #NNN, issue #830). Each near-miss edit of the S231 or a QUDT
+  case is refused** (GitHub #839, issue #830). Each near-miss edit of the S231 or a QUDT
   namespace was refused alone and together, but for the path's letter case, the one part RFC
   3986 leaves case-sensitive: `https://data.ashrae.org/s231#unit`, `s:unit` under
   `"s": "https://data.ashrae.org/s231#"`, `http://data.ashrae.org:80/s231#unit` and
@@ -1013,20 +1013,20 @@ so far, and no tag is cut by the bump.
     which the issue listed as a combination of refused edits: the doubled slash alone loads, as
     it did before).
 - **Breaking: `hasUnit` in another letter case in the QUDT unit vocabulary is refused** (GitHub
-  #NNN, issue #830). `http://qudt.org/vocab/unit/hasUnit` was refused (issue #675) and
+  #839, issue #830). `http://qudt.org/vocab/unit/hasUnit` was refused (issue #675) and
   `http://qudt.org/vocab/unit/HasUnit` and `unit:HasUnit` loaded without their unit. `hasUnit` in
   any letter case in the unit vocabulary, or in a near miss of it, is now the
   `vocabulary-namespace-mismatch` it is in a near miss of a schema namespace.
 - **The refusal of a bare modeled name that a `@context` term binds elsewhere names the binding**
-  (GitHub #NNN, issue #830). `label` bound to `rdfs:label` was told to write `S231:label`, the
+  (GitHub #839, issue #830). `label` bound to `rdfs:label` was told to write `S231:label`, the
   wrong fix for an author who meant `rdfs:label`. The message now quotes what the term binds and
   offers both spellings: `S231:label` for the modeled property, a prefix or the full IRI for the
   bound one. The code, the subject and the refusal itself (owner ruling of 2026-11-28) stand.
-- **A key whose expansion does not fit the budget is refused for that alone** (GitHub #NNN,
+- **A key whose expansion does not fit the budget is refused for that alone** (GitHub #839,
   issue #830). A bare modeled name bound to an IRI longer than the 8 MiB expansion budget, under
   `data.ashrae.org` and ending in a modeled name, was refused as `resource-limit-exceeded` and
   again as a bare name. It is now the budget refusal alone.
-- **The subject of the `@context` invisible-character refusal is quoted** (GitHub #NNN, issue
+- **The subject of the `@context` invisible-character refusal is quoted** (GitHub #839, issue
   #830). It was the term's name as written, of any length and with the character raw; it is now
   the excerpt the message quotes, at most 64 bytes with the character written `\u{…}`.
 - **Breaking: a property key carrying a Unicode format or control character is refused**
@@ -1117,7 +1117,7 @@ so far, and no tag is cut by the bump.
     near-miss namespace, `https:` together with a path in another letter case, a path that is
     S231's only under a Unicode case mapping (`…/ſ231#unit`), and `hasUnit` in another letter
     case in the QUDT unit vocabulary. (The path's case with another edit and `hasUnit` in
-    another case in the unit vocabulary are refused since GitHub #NNN, issue #830.)
+    another case in the unit vocabulary are refused since GitHub #839, issue #830.)
   - **Cost.** A key is read whole only when its expansion is under `data.ashrae.org` and ends in
     a modeled name in some letter case, or ends in `hasUnit` in another case, judged on the
     first 24 bytes and the ending without joining it; such a key
