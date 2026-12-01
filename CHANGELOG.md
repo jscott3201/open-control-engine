@@ -51,8 +51,9 @@ so far, and no tag is cut by the bump.
     with no descriptor, an inconsistent reference) is `OcError::ContentId`, carrying the
     `ContentIdError` `Engine::content_id` would return, at stage `Validation`, before any block
     is constructed. A model no durable snapshot can be taken of (a block or connector with no
-    authored identity, two blocks under one IRI, a connector in none of its owner's ports, a
-    stateful block with no registered state contract) is `OcError::State`, carrying the
+    authored identity, two blocks under one IRI, a connector in none of its owner's ports; and,
+    defensively, a stateful block with no registered state contract, which no registry block is)
+    is `OcError::State`, carrying the
     `EngineStateError::IneligibleModel` `Engine::state_snapshot` would return, at stage
     `Projection`, the last refusal before the commit. `TooLarge` and `SnapshotTooLarge` stay the
     budgets' `resource-limit-exceeded`. The engine keeps its prior model.
@@ -73,6 +74,12 @@ so far, and no tag is cut by the bump.
     it can carry and for three causes of `IneligibleModel`, each with its receipt stage, the
     blocks built before it and the prior model kept; `anonymous_hand_built_model_is_not_durable`
     is now `anonymous_hand_built_model_is_refused_at_load`.
+  - **Enum and String signals.** No load holds an Enum or String boundary signal: detached from
+    every port it has no content id, and on a port the validator refuses its type. The facade's
+    detached Enum/String frame probes are therefore gone, and the frame driver's Enum and String
+    type and domain checks are tested in `oce-graph` on a hand-built executable, which needs no
+    load. The facade keeps a test that such a boundary is refused, attached or not, and the
+    output-slot order and `Debug` tests now run on loadable models.
 
 - **Breaking, in place: `Topology` shares every identity instead of copying it** (GitHub #823,
   issue #814). `Engine::topology()` spelled a long endpoint identity once or twice for each

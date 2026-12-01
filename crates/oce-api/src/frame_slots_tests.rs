@@ -2,10 +2,11 @@
 //! fault controls inject (sequence exhaustion, a restored clock beyond the limit, a forged stale
 //! map) refuses the slot entry with the named path's error and preserves every execution bit; the
 //! instrumented core counts one transition per accepted slot frame and none per refusal; the
-//! reused warning records match the named path's and stop allocating once warm; Enum and String
-//! slots, which no public CXF can declare, refuse like the named path on detached probes; and a
-//! hand-built boundary with an output of every value kind is typed by `output_types()` in lexical
-//! slot order, exact Enum class included, with every frame's values agreeing (issue #460).
+//! reused warning records match the named path's and stop allocating once warm; no load holds an
+//! Enum or String boundary signal, detached or attached (issue #817), so the frame driver's checks
+//! for those types are pinned in `oce-graph`; and a boundary whose outputs are declared out of
+//! lexical order is typed by `output_types()` in lexical slot order, with every frame's values
+//! agreeing (issue #460).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +15,7 @@ use allocation_counter::measure;
 use oce_blocks::{Block, BlockKind, BlockSignature, Ctx};
 use oce_model::{
     Attrs, BlockId, BlockInstance, BoundaryOutput, Connector, ConnectorId, Dir, EnumClassId,
-    ModelGraph, ParamTable, Value, ValueType, enum_descriptor,
+    ModelGraph, ParamTable, Value, ValueType,
 };
 
 use crate::frame::transition_count;
@@ -312,10 +313,9 @@ fn reused_warning_records_match_the_named_path_and_stop_allocating_once_warm() {
     assert!(first.count_total > 0, "the counter observes allocations");
 }
 
-/// A detached probe with one boundary input of `value_type` and a constant output. No registry
-/// block has Enum or String signal ports, so no CXF (and no corpus fixture) can declare such an
-/// input; the private model gate accepts this probe, as `frame_tests.rs` does for the named path.
-fn probe(value_type: ValueType) -> Engine {
+/// A constant `urn:probe:constant` whose Real output `urn:probe:y` no boundary declares: the
+/// base the Enum and String boundary refusals change one connector of. Every identity is named.
+fn constant_model() -> ModelGraph {
     let mut model = ModelGraph::new();
     model.blocks.push(BlockInstance {
         id: BlockId(0),
@@ -332,144 +332,172 @@ fn probe(value_type: ValueType) -> Engine {
         Connector::new(ConnectorId(0), BlockId(0), Dir::Out, ValueType::Real, 0)
             .with_iri("urn:probe:y"),
     );
+    model
+}
+
+/// A connector of `value_type` owned by the constant and listed in none of its ports.
+fn detached(model: &mut ModelGraph, dir: Dir, value_type: ValueType, iri: &str) -> ConnectorId {
+    let id = ConnectorId(model.connectors.len() as u32);
     model.connectors.push(
-        Connector::new(ConnectorId(1), BlockId(0), Dir::In, value_type, 1)
-            .with_iri("urn:probe:u")
+        Connector::new(id, BlockId(0), dir, value_type, id.0)
+            .with_iri(iri)
             .with_attrs(Attrs::default_for(value_type))
             .unwrap(),
     );
-    model.external_inputs.push(ConnectorId(1));
-    let mut engine = Engine::new();
-    engine
-        .build_model_in_memory(model, Some("urn:probe:model"))
-        .unwrap();
-    engine
+    id
 }
 
-/// The probe's run image; detached probes have no state-manifest identity, so no snapshot.
-fn run_image(engine: &Engine) -> String {
-    format!(
-        "{:?} {:?} {} {}",
-        engine.state, engine.prev_t, engine.accepted_frame_sequence, engine.durable_restore_ready
-    )
-}
-
-/// Submit `value` to the probe through both entries; both must refuse with `expected` (by
-/// `Debug`) and leave the run image untouched.
-fn refuse_on_probe(engine: &mut Engine, value: Value, expected: &OcError) {
-    let before = run_image(engine);
-    let slots = engine.frame_slots().unwrap();
-    let path = slots.inputs()[0].path.clone();
-    let named = engine
-        .prepare_frame(1.0, &[(path.as_str(), value.clone())])
-        .and_then(|plan| engine.execute_frame(plan))
-        .unwrap_err();
-    let slotted = engine.execute_slots(&slots, 1.0, &[value]).unwrap_err();
-    assert_eq!(format!("{named:?}"), format!("{expected:?}"));
-    assert_eq!(format!("{slotted:?}"), format!("{expected:?}"));
-    assert_eq!(run_image(engine), before);
+/// A boundary that declares one Enum or String signal, in each of the four ways a hand-built model
+/// can: detached from every port, or on a port of a block whose signature is Real.
+fn enum_or_string_boundaries(value_type: ValueType) -> [(&'static str, ModelGraph); 4] {
+    let detached_input = {
+        let mut model = constant_model();
+        let input = detached(&mut model, Dir::In, value_type, "urn:probe:u");
+        model.external_inputs.push(input);
+        model
+    };
+    let detached_output = {
+        let mut model = constant_model();
+        let source = detached(&mut model, Dir::Out, value_type, "urn:probe:driver");
+        model.boundary_outputs.push(BoundaryOutput {
+            iri: Arc::from("urn:probe:out"),
+            source,
+            attrs: Attrs::default_for(value_type),
+        });
+        model
+    };
+    let attached_output = {
+        let mut model = constant_model();
+        model.connectors[0].value_type = value_type;
+        model.connectors[0].attrs = Attrs::default_for(value_type);
+        model.boundary_outputs.push(BoundaryOutput {
+            iri: Arc::from("urn:probe:out"),
+            source: ConnectorId(0),
+            attrs: Attrs::default_for(value_type),
+        });
+        model
+    };
+    // `CDL.Reals.Abs`, whose Real input `u` is the boundary input, retyped.
+    let attached_input = {
+        let mut model = ModelGraph::new();
+        model.blocks.push(BlockInstance {
+            id: BlockId(0),
+            class_iri: Arc::from("CDL.Reals.Abs"),
+            inputs: vec![ConnectorId(0)],
+            outputs: vec![ConnectorId(1)],
+            params: ParamTable::default(),
+            decl_order: 0,
+            instance_iri: Some(Arc::from("urn:probe:abs")),
+        });
+        model.connectors.push(
+            Connector::new(ConnectorId(0), BlockId(0), Dir::In, value_type, 0)
+                .with_iri("urn:probe:u")
+                .with_attrs(Attrs::default_for(value_type))
+                .unwrap(),
+        );
+        model.connectors.push(
+            Connector::new(ConnectorId(1), BlockId(0), Dir::Out, ValueType::Real, 1)
+                .with_iri("urn:probe:y"),
+        );
+        model.external_inputs.push(ConnectorId(0));
+        model
+    };
+    [
+        ("detached input", detached_input),
+        ("detached output", detached_output),
+        ("attached output", attached_output),
+        ("attached input", attached_input),
+    ]
 }
 
 #[test]
-fn enum_and_string_slots_refuse_type_and_domain_like_the_named_path() {
-    let class = EnumClassId::SIMPLE_CONTROLLER;
-    let members = enum_descriptor(class).unwrap().members.len() as u32;
-    let mut engine = probe(ValueType::Enum(class));
-    let path = "urn:probe:u".to_owned();
-    let other_class = Value::Enum {
-        class: EnumClassId::SMOOTHNESS,
-        ordinal: 1,
-    };
-    for wrong in [
-        other_class,
-        Value::Integer(1),
-        Value::Real(1.0),
-        Value::Boolean(true),
-        Value::String("PI".into()),
-    ] {
-        refuse_on_probe(&mut engine, wrong, &OcError::InputType(path.clone()));
-    }
-    for ordinal in [0, members + 1, u32::MAX] {
-        refuse_on_probe(
-            &mut engine,
-            Value::Enum { class, ordinal },
-            &OcError::InputDomain(path.clone()),
-        );
-    }
-    // Every legal ordinal is accepted by both entries alike.
-    let slots = engine.frame_slots().unwrap();
-    for ordinal in 1..=members {
-        let value = Value::Enum { class, ordinal };
-        let sequence = engine
-            .execute_slots(&slots, f64::from(ordinal), &[value])
-            .unwrap()
-            .sequence();
-        assert_eq!(sequence, u64::from(ordinal));
-    }
-
-    let mut engine = probe(ValueType::String);
-    for wrong in [
-        Value::Real(0.0),
-        Value::Integer(0),
-        Value::Boolean(false),
-        Value::Enum { class, ordinal: 1 },
-    ] {
-        refuse_on_probe(&mut engine, wrong, &OcError::InputType(path.clone()));
-    }
-    let slots = engine.frame_slots().unwrap();
-    let frame = engine
-        .execute_slots(&slots, 0.0, &[Value::String("owned".into())])
-        .unwrap();
-    assert_eq!(frame.sequence(), 1);
-}
-
-/// A detached probe whose boundary declares an output of every value kind, in an order that is
-/// not the lexical one. No registry block has an Enum or String output port, so no CXF (and no
-/// corpus fixture) can declare such an output; here they are output connectors no block writes,
-/// which hold whatever the test stages. `first` and `last` share the Enum driver: one driver may
-/// serve several declarations.
-fn output_probe() -> Engine {
-    let kinds = [
-        ValueType::Real,
+fn no_load_holds_an_enum_or_string_boundary_signal() {
+    // No registry block has an Enum or String port. Detached from every port, such a signal
+    // leaves the model with no content id, which a load refuses (issue #817); on a port, the
+    // validator refuses the port's type. So the slot entry never meets an Enum or String slot:
+    // the frame driver's checks for those types are pinned in `oce-graph`
+    // (`tests::frame_driver`), on an executable that needs no load.
+    for value_type in [
         ValueType::Enum(EnumClassId::SIMPLE_CONTROLLER),
         ValueType::String,
-        ValueType::Enum(EnumClassId::SMOOTHNESS),
-        ValueType::Integer,
-        ValueType::Boolean,
+    ] {
+        for (case, model) in enum_or_string_boundaries(value_type) {
+            let mut engine = Engine::new();
+            let error = engine
+                .build_model_in_memory(model, Some("urn:probe:model"))
+                .expect_err(case);
+            if case.starts_with("detached") {
+                assert!(
+                    matches!(
+                        error,
+                        OcError::ContentId(crate::ContentIdError::MalformedModel)
+                    ),
+                    "{value_type:?} {case}: {error:?}"
+                );
+            } else {
+                assert!(
+                    error
+                        .diagnostics()
+                        .iter()
+                        .any(|d| d.code == oce_diag::DiagCode::PortKindMismatch),
+                    "{value_type:?} {case}: {error:?}"
+                );
+            }
+            assert!(!engine.loaded, "{value_type:?} {case}");
+        }
+    }
+}
+
+/// A loadable boundary that declares outputs of the three signal types a load admits, in an order
+/// that is not the lexical one; `first` and `last` share one driver.
+fn output_model() -> Engine {
+    let drivers = [
+        (
+            "CDL.Reals.Sources.Constant",
+            Value::Real(-0.0),
+            ValueType::Real,
+        ),
+        (
+            "CDL.Integers.Sources.Constant",
+            Value::Integer(i64::from(i32::MIN)),
+            ValueType::Integer,
+        ),
+        (
+            "CDL.Logical.Sources.Constant",
+            Value::Boolean(true),
+            ValueType::Boolean,
+        ),
     ];
     let mut model = ModelGraph::new();
-    model.blocks.push(BlockInstance {
-        id: BlockId(0),
-        class_iri: Arc::from("CDL.Reals.Sources.Constant"),
-        inputs: vec![],
-        outputs: vec![ConnectorId(0)],
-        params: ParamTable {
-            values: vec![(Arc::from("k"), Value::Real(-0.0))],
-        },
-        decl_order: 0,
-        instance_iri: Some(Arc::from("urn:probe:constant")),
-    });
-    for (index, value_type) in kinds.into_iter().enumerate() {
-        let id = ConnectorId(index as u32);
+    for (index, (class, k, value_type)) in drivers.iter().enumerate() {
+        let id = index as u32;
+        model.blocks.push(BlockInstance {
+            id: BlockId(id),
+            class_iri: Arc::from(*class),
+            inputs: vec![],
+            outputs: vec![ConnectorId(id)],
+            params: ParamTable {
+                values: vec![(Arc::from("k"), k.clone())],
+            },
+            decl_order: id,
+            instance_iri: Some(Arc::from(format!("urn:probe:constant{index}"))),
+        });
         model.connectors.push(
-            Connector::new(id, BlockId(0), Dir::Out, value_type, index as u32)
+            Connector::new(ConnectorId(id), BlockId(id), Dir::Out, *value_type, id)
                 .with_iri(format!("urn:probe:driver{index}")),
         );
     }
-    // Declaration order: Real, Enum, String, Enum, Integer, Boolean, then the shared Enum driver.
+    // Declaration order: the Real, the Integer, the Boolean, then the Integer's second name.
     for (iri, source) in [
         ("urn:probe:out:zeta", 0_u32),
         ("urn:probe:out:first", 1),
         ("urn:probe:out:mid", 2),
-        ("urn:probe:out:beta", 3),
-        ("urn:probe:out:gamma", 4),
-        ("urn:probe:out:delta", 5),
         ("urn:probe:out:last", 1),
     ] {
         model.boundary_outputs.push(BoundaryOutput {
             iri: Arc::from(iri),
             source: ConnectorId(source),
-            attrs: Attrs::default_for(kinds[source as usize]),
+            attrs: Attrs::default_for(drivers[source as usize].2),
         });
     }
     let mut engine = Engine::new();
@@ -480,66 +508,31 @@ fn output_probe() -> Engine {
 }
 
 #[test]
-fn every_value_kind_is_typed_in_lexical_slot_order_with_the_exact_enum_class() {
-    let controller = EnumClassId::SIMPLE_CONTROLLER;
-    let smoothness = EnumClassId::SMOOTHNESS;
-    assert_ne!(controller, smoothness);
-    let mut engine = output_probe();
+fn output_slots_are_lexical_and_typed_by_their_driver_whatever_the_declaration_order() {
+    let mut engine = output_model();
     let slots = engine.frame_slots().unwrap();
     // Lexical by declared identity, never declaration order or connector index.
     let paths = [
-        "urn:probe:out:beta",
-        "urn:probe:out:delta",
         "urn:probe:out:first",
-        "urn:probe:out:gamma",
         "urn:probe:out:last",
         "urn:probe:out:mid",
         "urn:probe:out:zeta",
     ];
     assert_eq!(slots.outputs(), paths.map(str::to_owned));
-    // An Enum output carries its exact class, not `Integer` and not merely "an enumeration".
     let types = [
-        ValueType::Enum(smoothness),
-        ValueType::Boolean,
-        ValueType::Enum(controller),
         ValueType::Integer,
-        ValueType::Enum(controller),
-        ValueType::String,
+        ValueType::Integer,
+        ValueType::Boolean,
         ValueType::Real,
     ];
     assert_eq!(slots.output_types(), types);
-
-    // Stage values no seed holds into the connectors no block writes, then run both entries: every
-    // accepted frame's outputs carry exactly the map's types, class identity included.
-    let members = enum_descriptor(controller).unwrap().members.len() as u32;
-    assert!(members >= 2);
-    let top = Value::Enum {
-        class: controller,
-        ordinal: members,
-    };
-    let second = Value::Enum {
-        class: smoothness,
-        ordinal: 2,
-    };
-    let staged = [
-        (1, top.clone()),
-        (2, Value::String("held".into())),
-        (3, second.clone()),
-        (4, Value::Integer(i64::from(i32::MIN))),
-        (5, Value::Boolean(true)),
-    ];
-    for (connector, value) in &staged {
-        engine.state.values[*connector] = value.clone();
-    }
     let expected = [
-        second,
-        Value::Boolean(true),
-        top.clone(),
         Value::Integer(i64::from(i32::MIN)),
-        top,
-        Value::String("held".into()),
+        Value::Integer(i64::from(i32::MIN)),
+        Value::Boolean(true),
         Value::Real(-0.0),
     ];
+    // Every accepted frame of both entries carries exactly the map's types and the drivers' bits.
     for k in 0..3_u32 {
         let time = f64::from(k);
         let accepted = engine.execute_slots(&slots, time, &[]).unwrap();
@@ -567,35 +560,10 @@ fn every_value_kind_is_typed_in_lexical_slot_order_with_the_exact_enum_class() {
 }
 
 #[test]
-fn a_superseded_map_keeps_its_types_and_is_still_refused() {
-    let mut engine = output_probe();
+fn the_debug_form_of_a_map_prints_counts_only() {
+    let engine = loaded(DELAY);
     let slots = engine.frame_slots().unwrap();
-    let types = slots.output_types().to_vec();
-    assert_eq!(types.len(), 7);
-    let before = run_image(&engine);
-    // A forged incarnation, as a reload or dirty resume leaves an old map: the types are still
-    // readable, the frame is refused before any mutation, and a fresh map types the same boundary.
-    let mut stale = slots.clone();
-    stale.generation = Arc::new(());
-    assert_eq!(stale.output_types(), types);
-    assert!(matches!(
-        engine.execute_slots(&stale, 0.0, &[]),
-        Err(OcError::StalePreparedFrame)
-    ));
-    assert_eq!(run_image(&engine), before);
-    assert_eq!(engine.frame_slots().unwrap().output_types(), types);
-    assert_eq!(
-        engine.execute_slots(&slots, 0.0, &[]).unwrap().sequence(),
-        1
-    );
-}
-
-#[test]
-fn the_debug_form_of_a_map_still_prints_counts_only() {
-    let engine = output_probe();
-    let slots = engine.frame_slots().unwrap();
-    assert_eq!(
-        format!("{slots:?}"),
-        "FrameSlots { inputs: 0, outputs: 7, .. }"
-    );
+    let debug = format!("{slots:?}");
+    assert_eq!(debug, "FrameSlots { inputs: 2, outputs: 1, .. }");
+    assert!(!debug.contains("urn:"), "{debug}");
 }

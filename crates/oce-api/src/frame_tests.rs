@@ -197,39 +197,30 @@ fn successful_empty_executable_is_not_an_unloaded_engine() {
     );
 }
 
-// No executable registry block has Enum/String signal ports. Detached probes are accepted by the
-// private model gate and cover total schema handling without claiming public CXF signal support.
-fn domain_engine(value_type: ValueType, attrs: Attrs) -> Engine {
+/// `CDL.Integers.Abs` whose input `urn:domain:u` is the one boundary input, declared with
+/// `attrs`.
+fn integer_domain_engine(attrs: IntAttrs) -> Engine {
     let mut model = ModelGraph::new();
     model.blocks.push(BlockInstance {
         id: BlockId(0),
-        class_iri: Arc::from("CDL.Reals.Sources.Constant"),
-        inputs: vec![],
+        class_iri: Arc::from("CDL.Integers.Abs"),
+        inputs: vec![ConnectorId(1)],
         outputs: vec![ConnectorId(0)],
-        params: ParamTable {
-            values: vec![(Arc::from("k"), Value::Real(0.0))],
-        },
+        params: ParamTable::default(),
         decl_order: 0,
-        instance_iri: Some(Arc::from("urn:domain:constant")),
+        instance_iri: Some(Arc::from("urn:domain:abs")),
     });
     model.connectors.push(
-        Connector::new(ConnectorId(0), BlockId(0), Dir::Out, ValueType::Real, 0)
+        Connector::new(ConnectorId(0), BlockId(0), Dir::Out, ValueType::Integer, 0)
             .with_iri("urn:domain:y"),
     );
     model.connectors.push(
-        Connector::new(ConnectorId(1), BlockId(0), Dir::In, value_type, 1)
+        Connector::new(ConnectorId(1), BlockId(0), Dir::In, ValueType::Integer, 1)
             .with_iri("urn:domain:u")
-            .with_attrs(attrs)
+            .with_attrs(Attrs::Integer(attrs))
             .unwrap(),
     );
     model.external_inputs.push(ConnectorId(1));
-    if value_type == ValueType::Integer {
-        model.blocks[0].class_iri = Arc::from("CDL.Integers.Abs");
-        model.blocks[0].inputs.push(ConnectorId(1));
-        model.blocks[0].params.values.clear();
-        model.connectors[0].value_type = ValueType::Integer;
-        model.connectors[0].attrs = Attrs::default_for(ValueType::Integer);
-    }
     let mut engine = Engine::new();
     engine
         .build_model_in_memory(model, Some("urn:domain:model"))
@@ -254,7 +245,7 @@ fn integer_domains_are_exact_at_default_limits_and_above_binary64_precision() {
             },
         ),
     ] {
-        let engine = domain_engine(ValueType::Integer, Attrs::Integer(attrs));
+        let engine = integer_domain_engine(attrs);
         let before = engine.state_snapshot().unwrap();
         let defs = engine.input_definitions().unwrap();
         assert!(defs[0].min.as_ref().unwrap().bit_eq(&Value::Integer(min)));
@@ -281,48 +272,24 @@ fn integer_domains_are_exact_at_default_limits_and_above_binary64_precision() {
 }
 
 #[test]
-fn enum_class_and_ordinal_are_not_integer_carriers_and_strings_remain_owned() {
-    let class = EnumClassId::SIMPLE_CONTROLLER;
-    let engine = domain_engine(
-        ValueType::Enum(class),
-        Attrs::default_for(ValueType::Enum(class)),
-    );
-    // Detached probes deliberately have no state-manifest port identity. Compare the actual
-    // run image here; public executable schemas use snapshot comparisons in the integration suite.
-    let before = format!("{:?} {:?}", engine.state, engine.prev_t);
-    for ordinal in 1..=4 {
-        engine
-            .prepare_frame(0.0, &[("urn:domain:u", Value::Enum { class, ordinal })])
-            .unwrap();
-    }
-    for ordinal in [0, 5, u32::MAX] {
-        assert!(matches!(
-            engine.prepare_frame(0.0, &[("urn:domain:u", Value::Enum { class, ordinal })]),
-            Err(OcError::InputDomain(_))
-        ));
-    }
-    for value in [
-        Value::Integer(1),
-        Value::Enum {
-            class: EnumClassId::SMOOTHNESS,
-            ordinal: 1,
-        },
+fn a_string_connector_is_metadata_and_never_a_point() {
+    // CDL §7.8: a String is metadata, not a control point, so the point inventory and the
+    // resolved model's points, which both take their rows from `point_row`, never list one. No
+    // load holds a String boundary signal (issue #817; `frame_slots_tests.rs`), so the rule is
+    // pinned on the connector itself. The frame driver's String checks are pinned in `oce-graph`.
+    let connector = |value_type| {
+        Connector::new(ConnectorId(0), BlockId(0), Dir::In, value_type, 0).with_iri("urn:domain:u")
+    };
+    assert!(crate::io::point_row(&connector(ValueType::String)).is_none());
+    for value_type in [
+        ValueType::Real,
+        ValueType::Integer,
+        ValueType::Boolean,
+        ValueType::Enum(EnumClassId::SIMPLE_CONTROLLER),
     ] {
-        assert!(matches!(
-            engine.prepare_frame(0.0, &[("urn:domain:u", value)]),
-            Err(OcError::InputType(_))
-        ));
+        let row = crate::io::point_row(&connector(value_type)).expect("a signal is a point");
+        assert_eq!(row.info.path, "urn:domain:u");
     }
-    assert_eq!(format!("{:?} {:?}", engine.state, engine.prev_t), before);
-    let engine = domain_engine(ValueType::String, Attrs::default_for(ValueType::String));
-    let plan = engine
-        .prepare_frame(0.0, &[("urn:domain:u", Value::String(Arc::from("owned")))])
-        .unwrap();
-    assert!(plan.inputs[0].1.bit_eq(&Value::String(Arc::from("owned"))));
-    assert!(
-        engine.io().iter().all(|point| point.path != "urn:domain:u"),
-        "point inventory excludes metadata-only strings"
-    );
 }
 
 #[test]
