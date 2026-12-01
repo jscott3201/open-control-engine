@@ -971,7 +971,7 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
-- **A connection with an inactive conditional end is dropped, not refused** (GitHub #PRNUM).
+- **A connection with an inactive conditional end is dropped, not refused** (GitHub #833).
   Following MLS §4.4.5, which removes a disabled conditional component together with its
   connect-equations, Step 9 skips an `S231:isConnectedTo` edge whose source or target is inactive
   instead of raising `inactive-conditional-node`. modelica-json translations keep such edges on
