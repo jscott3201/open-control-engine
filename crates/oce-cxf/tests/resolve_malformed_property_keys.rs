@@ -1,9 +1,12 @@
-//! A property key with an empty prefix or whitespace inside it, and a key whose namespace has an
-//! empty path segment, are refused (issue #830 item 3; owner ruling of 2026-12-01).
+//! A property key with an empty prefix, a doubled colon after a known prefix or whitespace inside
+//! it, and a key whose namespace has an empty path segment, are refused (issue #830 item 3; owner
+//! rulings of 2026-12-01).
 //!
 //! `":unit"`, `"S231: unit"` and `"S231 :unit"` loaded without the unit they wrote, with no
 //! diagnostic: an empty prefix names nothing, and the whitespace rule trimmed only the ends. Each
-//! is one `malformed-document` refusal now, saying what the key is without the defect. A key in
+//! is one `malformed-document` refusal now, saying what the key is. Every key with an empty prefix
+//! is refused, whatever follows it, and so is a doubled colon after `S231`, `qudt` or a bound
+//! prefix; the spelling to write is offered only where what follows is a modeled name. A key in
 //! the S231 or a QUDT namespace written with an empty path segment
 //! (`http://data.ashrae.org//S231#unit`) is a near miss of the namespace, one
 //! `vocabulary-namespace-mismatch`, as each other near-miss edit is.
@@ -19,18 +22,48 @@ use crate::resolve_unread_modeled_key_expansions::{
 };
 use crate::resolve_unread_modeled_keys::{namespace, padded};
 use crate::unit_documents::{
-    PORT, S231, document, loaded, refusal, rendered, terms, unit_only, upstream, upstream_context,
-    with,
+    PORT, S231, document, loaded, node_mut, refusal, rendered, terms, unit_only, upstream,
+    upstream_context, with,
 };
 
-/// The refusal of `key` on `node`, an empty prefix before the modeled name `name`.
-fn empty_prefix(node: &str, key: &str, name: &str) -> Diagnostic {
+/// What a key with an empty prefix is, `name` the modeled name after its leading colon or colons.
+fn empty_prefix_described(key: &str, name: Option<&str>) -> String {
+    let what = "it has an empty prefix, which names no vocabulary";
+    match name {
+        Some(name) => {
+            let colons = if key.starts_with("::") {
+                "colons"
+            } else {
+                "colon"
+            };
+            format!("{what}; without its leading {colons} it is the modeled term `{name}`")
+        }
+        None => what.to_owned(),
+    }
+}
+
+/// What a key with a doubled colon after `prefix` is.
+fn doubled_described(prefix: &str, name: Option<&str>) -> String {
+    let what = format!(
+        "it has a doubled colon after the prefix `{prefix}`, so what follows names no term"
+    );
+    match name {
+        Some(name) => format!("{what}; without the extra colon it is the modeled term `{name}`"),
+        None => what,
+    }
+}
+
+/// The refusal of `key` on `node`, a colon defect described as `described`; `name` the modeled
+/// name what follows the colons is, where it is one.
+fn colon(node: &str, key: &str, described: &str, name: Option<&str>) -> Diagnostic {
+    let advice = name
+        .map(|name| format!("; write it as `S231:{name}`"))
+        .unwrap_or_default();
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
-            "property key `{key}` has an empty prefix, so it is read as no modeled property and \
-             what it carries would be left unread; it is the modeled term `{name}` with nothing \
-             before its `:`; write it as `S231:{name}`"
+            "property key `{key}` names no property, so what it carries would be left unread: \
+             {described}{advice}"
         ),
     )
     .with_subject(node)
@@ -72,15 +105,78 @@ fn an_empty_prefix_before_a_modeled_name_in_any_letter_case_is_refused_on_every_
         for key in [format!(":{name}"), format!(":{}", first_cased(name))] {
             for node in nodes() {
                 for value in [json!("K"), json!(5), Json::Null] {
+                    let described = empty_prefix_described(&key, Some(name));
                     assert_eq!(
                         refusal(&with(upstream(), node, &key, value.clone())),
-                        [empty_prefix(node, &key, name)],
+                        [colon(node, &key, &described, Some(name))],
                         "{key} on {node} {value}"
                     );
                 }
             }
         }
     }
+}
+
+#[test]
+fn every_key_with_an_empty_prefix_is_refused_whatever_follows_it() {
+    // The owner's ruling of 2026-12-01, "refuse every one": the name behind the prefix need not
+    // be modeled. A spelling is offered only where what follows the colons is a modeled name.
+    for (key, name) in [
+        (":note", None),
+        (":x", None),
+        (":", None),
+        (":unit:", None),
+        (": unit", None),
+        ("::unit", Some("unit")),
+        (":::unit", Some("unit")),
+        ("::Min", Some("min")),
+    ] {
+        for node in nodes() {
+            let described = empty_prefix_described(key, name);
+            assert_eq!(
+                refusal(&with(upstream(), node, key, json!("K"))),
+                [colon(node, key, &described, name)],
+                "{key:?} on {node}"
+            );
+        }
+    }
+    // A `@context` term of exactly that spelling does not read it: the key is not expanded.
+    let mut context = upstream_context();
+    context[":unit"] = json!("http://data.ashrae.org/S231#unit");
+    let described = empty_prefix_described(":unit", Some("unit"));
+    assert_eq!(
+        refusal(&with(document(context), PORT, ":unit", json!("K"))),
+        [colon(PORT, ":unit", &described, Some("unit"))]
+    );
+}
+
+#[test]
+fn a_doubled_colon_after_a_known_or_bound_prefix_is_refused() {
+    let mut context = upstream_context();
+    context["ex"] = json!("http://example.org/v#");
+    for (key, prefix, name) in [
+        ("S231::unit", "S231", Some("unit")),
+        ("S231:::Min", "S231", Some("min")),
+        ("S231::", "S231", None),
+        ("S231::note", "S231", None),
+        ("qudt::hasUnit", "qudt", Some("hasUnit")),
+        ("ex::note", "ex", None),
+        ("ex::unit", "ex", Some("unit")),
+    ] {
+        let described = doubled_described(prefix, name);
+        assert_eq!(
+            refusal(&with(document(context.clone()), PORT, key, json!("K"))),
+            [colon(PORT, key, &described, name)],
+            "{key:?}"
+        );
+    }
+    // `S231` and `qudt` are known whether or not the `@context` binds them.
+    let plain = json!({ "S231": S231 });
+    let described = doubled_described("qudt", Some("hasUnit"));
+    assert_eq!(
+        refusal(&with(document(plain), PORT, "qudt::hasUnit", json!("K"))),
+        [colon(PORT, "qudt::hasUnit", &described, Some("hasUnit"))]
+    );
 }
 
 #[test]
@@ -128,9 +224,8 @@ fn whitespace_inside_a_key_is_refused_naming_what_the_key_is_without_it() {
             s231_unit,
         ),
         (
-            ": unit",
-            "it has an empty prefix and is the modeled term `unit` with nothing before its `:`"
-                .to_owned(),
+            "S231 ::unit",
+            doubled_described("S231", Some("unit")),
             s231_unit,
         ),
         // A bare name the context binds elsewhere: no one key is meant.
@@ -184,7 +279,13 @@ fn a_malformed_key_in_surrounding_whitespace_too_is_one_whitespace_refusal() {
         ),
         (
             " :unit",
-            "it has an empty prefix and is the modeled term `unit` with nothing before its `:`",
+            "it has an empty prefix, which names no vocabulary; without its leading colon it is \
+             the modeled term `unit`",
+        ),
+        (
+            "S231::unit ",
+            "it has a doubled colon after the prefix `S231`, so what follows names no term; \
+             without the extra colon it is the modeled term `unit`",
         ),
     ] {
         assert_eq!(
@@ -196,16 +297,62 @@ fn a_malformed_key_in_surrounding_whitespace_too_is_one_whitespace_refusal() {
 }
 
 #[test]
+fn a_key_with_whitespace_inside_that_is_itself_a_term_names_its_binding_not_the_s231_spelling() {
+    // The review of GitHub #856: the advice read the binding of the key without its whitespace,
+    // so a key the author bound to a vendor property was told to write `S231:displayUnit`.
+    let mut context = upstream_context();
+    context["display Unit"] = json!("http://example.org/v#du");
+    assert_eq!(
+        refusal(&with(document(context), PORT, "display Unit", json!("K"))),
+        [Diagnostic::error(
+            DiagCode::MalformedDocument,
+            "property key `display Unit` holds whitespace inside it, so it is read as no modeled \
+             property and what it carries would be left unread; without that whitespace, it is \
+             the modeled term `displayUnit` without its namespace; the key is the `@context` term \
+             that binds `http://example.org/v#du`, which is no modeled property; write the bound \
+             property with a prefix or as its full IRI"
+        )
+        .with_subject(PORT)]
+    );
+}
+
+#[test]
+fn a_node_with_a_context_of_its_own_is_refused_for_that_alone() {
+    // Neither class is judged on a node that carries a `@context` of its own: the scoped context
+    // is refused, and what the node's keys mean under it is not this engine's to say.
+    let scoped = Diagnostic::error(
+        DiagCode::NonSubsetConstruct,
+        format!(
+            "node `{PORT}` declares a scoped `@context`; node-scoped contexts are not supported; \
+             declare required bindings in the document-level `@context`"
+        ),
+    )
+    .with_subject(PORT);
+    for key in [
+        ":unit",
+        ":note",
+        "S231::unit",
+        "S231: unit",
+        "S231 :unit",
+        " :unit",
+        " S231: unit",
+    ] {
+        let mut doc = with(upstream(), PORT, key, json!("K"));
+        node_mut(&mut doc, PORT).insert("@context".to_owned(), json!({}));
+        assert_eq!(refusal(&doc), std::slice::from_ref(&scoped), "{key:?}");
+    }
+}
+
+#[test]
 fn what_is_no_modeled_key_without_the_defect_still_passes_through() {
     let mut context = upstream_context();
     context["ex"] = json!("http://example.org/v#");
     let plain = rendered(&document(context.clone()));
     for key in [
-        // An empty prefix before a name that is no modeled name, in any case.
-        ":note",
-        ":units",
-        "::unit",
-        ":",
+        // A key with one colon after a prefix that is no vocabulary the engine reads, and a
+        // doubled colon after a prefix the `@context` does not bind (an IRI of that scheme).
+        "ex:note",
+        "vendor::note",
         // Whitespace inside a key that is no modeled key or near miss without it either.
         "ex:my label",
         "S231:translation Software",

@@ -1,7 +1,8 @@
-//! A key one edit from a modeled property is refused by both CXF readers (issue #691; owner
-//! ruling of 2026-11-28). This is the twin of the engine's `resolve_unread_modeled_keys.rs`:
-//! each probe is put to the importer and, through the facade, to the engine, so the two are
-//! held to one verdict.
+//! A key one edit from a modeled property, and a malformed key, are refused by both CXF readers
+//! (issue #691, owner ruling of 2026-11-28; issue #830, owner rulings of 2026-12-01). This is the
+//! twin of the engine's `resolve_unread_modeled_keys.rs` and `resolve_malformed_property_keys.rs`:
+//! each probe is put to the importer and, through the facade, to the engine, so the two are held
+//! to one verdict.
 //!
 //! The importer's `@context` is closed and it reads compact keys only, so it refuses each of
 //! these keys by construction, as `unknown-key` naming the key on the node. The engine reads any
@@ -14,7 +15,11 @@
 //! | one carrying a `Cf` or `Cc` character | `malformed-document` | `unknown-key` |
 //! | a modeled key in another letter case, anywhere in its expansion | `malformed-document` | `unknown-key` |
 //! | a modeled name with no prefix | `malformed-document` | `unknown-key` |
-//! | a modeled term in a near miss of the S231 namespace | `vocabulary-namespace-mismatch` | `unknown-key` |
+//! | a modeled term in a near miss of the S231 namespace, an empty path segment among the edits | `vocabulary-namespace-mismatch` | `unknown-key` |
+//! | `hasUnit` in a near miss of a QUDT namespace, in any letter case | `vocabulary-namespace-mismatch` | `unknown-key` |
+//! | a key with an empty prefix, whatever follows it | `malformed-document` | `unknown-key` |
+//! | a doubled colon after `S231`, `qudt` or a bound prefix | `malformed-document` | `unknown-key` |
+//! | whitespace inside a key that is, without it, one of the above or a modeled key | `malformed-document` | `unknown-key` |
 //!
 //! The codes differ, each reader's own. What is held here is the verdict: neither reader takes
 //! a document the other refuses for this reason.
@@ -90,8 +95,8 @@ fn engine_refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
 }
 
 /// `(the key, the engine's code)`: the issue's repro table and the rows its review added, then
-/// one more of each class, then the combined near misses of issue #830.
-const KEYS: [(&str, DiagCode); 36] = [
+/// one more of each class, then the combined near misses and the malformed keys of issue #830.
+const KEYS: [(&str, DiagCode); 40] = [
     ("qudt:HasUnit", DiagCode::MalformedDocument),
     ("S231:hasunit", DiagCode::MalformedDocument),
     ("S231:Unit", DiagCode::MalformedDocument),
@@ -186,6 +191,10 @@ const KEYS: [(&str, DiagCode); 36] = [
         DiagCode::VocabularyNamespaceMismatch,
     ),
     (":unit", DiagCode::MalformedDocument),
+    (":note", DiagCode::MalformedDocument),
+    ("::unit", DiagCode::MalformedDocument),
+    ("S231::unit", DiagCode::MalformedDocument),
+    ("qudt::hasUnit", DiagCode::MalformedDocument),
     ("S231: unit", DiagCode::MalformedDocument),
     ("S231 :min", DiagCode::MalformedDocument),
 ];

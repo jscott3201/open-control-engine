@@ -1018,8 +1018,9 @@ so far, and no tag is cut by the bump.
   class, and a composite, never reading its `@type`, ran its children whatever the token said (a
   fullwidth `Ｓ` or a Hangul filler before `S231:` among them). Such a token is now refused as an
   identity token is: a bare class path or word (`NotAnIri`), a prefix that is no RFC 3986 scheme
-  and that nothing binds (`2024:Block`, `2024://Block`, `:Block`), an empty remainder (`ab:`),
-  or whitespace anywhere in it, surrounding whitespace included. Subject the node, the token
+  and that nothing binds (`2024:Block`, `:Block`), a first `:` followed by `//` under a prefix
+  that is no scheme, which is never expanded, bound or not (`2024://Block`), an empty remainder
+  (`ab:`), or whitespace anywhere in it, surrounding whitespace included. Subject the node, the token
   quoted in at most 64 bytes with its whitespace shown, built only while the diagnostic list has
   room. A more specific refusal of the same token wins (a format or control character, a
   whitespace near miss, a namespace mismatch, a term the vocabulary does not hold), so each token
@@ -1044,25 +1045,37 @@ so far, and no tag is cut by the bump.
   - **Corpus.** No tracked document changes outcome (compared base against head by the hash of
     each complete outcome). `open-control-library` (139 documents at `d90f63b`) writes no relative
     typing token: none is newly refused, raw or re-stamped to the current namespace.
-- **A padded typing token is judged alike whichever side its whitespace is on** (GitHub #854,
-  issue #636; the delta review of GitHub #839). With `s231` bound to another namespace,
+- **Breaking: a padded typing token is judged alike whichever side its whitespace is on** (GitHub
+  #854, issue #636; the delta review of GitHub #839). With `s231` bound to another namespace,
   `" s231:Block"` and `" s231:Block\t"` loaded while `"s231:Block "` and `"s231:Block\u{a0}"`
   were refused as the S231 prefix in another letter case: a trailing pad kept the token from
   expanding through its binding, so the prefix-case rule read it as written. A token with
   surrounding whitespace that no S231 rule refuses once trimmed is no longer judged as written;
   all four are `relative-iri` now, and the unpadded token, read through its binding, loads.
-- **Breaking: a property key with an empty prefix or whitespace inside it is refused** (GitHub
-  #856, issue #830; owner ruling of 2026-12-01). `":unit"`, `"S231: unit"` and `"S231 :unit"`
-  loaded without the unit they wrote, with no diagnostic: an empty prefix names nothing, and the
-  whitespace rule trimmed only the ends. Each is `malformed-document` now, one per key, subject
-  the node, saying what the key is without the defect: an empty prefix before a modeled name in
-  any letter case that nothing reads, and a key with whitespace inside it that is, with the
-  whitespace removed, a modeled key or one of the refused near misses (`qudt: hasUnit`,
-  `S231:Un it`, `: unit`). A key that is no modeled key without the defect passes through as
-  before (`ex:my label`, `:note`), and a `@context` term of exactly that spelling is read through
-  its binding. The key is copied once without its whitespace, a copy no longer than the key, and
-  read as every key is, through the expansion budget. With surrounding whitespace too it is the
-  whitespace near miss, once. Two pass-through pins moved: `un it` and `qudt:has Unit`.
+- **Breaking: a property key with an empty prefix, a doubled colon after a known prefix, or
+  whitespace inside it is refused** (GitHub #856, issue #830; owner rulings of 2026-12-01).
+  `":unit"`, `"S231: unit"` and `"S231 :unit"` loaded without the unit they wrote, with no
+  diagnostic: an empty prefix names nothing, and the whitespace rule trimmed only the ends. Each
+  of these is `malformed-document` now, one per key, subject the node, saying what the key is:
+  - **every key with an empty prefix**, whatever follows it (`:unit`, `:note`, `:x`, `:`,
+    `::unit`, `:unit:`; the ruling "refuse every one"), judged before the key is expanded, so no
+    `@context` term reads it;
+  - **a doubled colon after `S231`, `qudt` or a prefix the `@context` binds** (`S231::unit`,
+    `qudt::hasUnit`); after any other prefix it is an IRI of that scheme and passes through
+    (`vendor::note`);
+  - **whitespace inside a key** that is, with the whitespace removed, a modeled key or one of the
+    refused near misses (`qudt: hasUnit`, `S231:Un it`, `S231 ::unit`). A foreign key with
+    whitespace that is no modeled key without it passes through (`ex:my label`), and a
+    `@context` term of exactly that spelling is read through its binding; where the key is such
+    a term bound to something else, the message names the binding and does not advise the S231
+    spelling.
+
+  The spelling to write (`S231:<name>`) is offered only where what follows the colons, or the
+  key without its whitespace, is a modeled name. The key is copied once without its whitespace,
+  a copy no longer than the key, and read as every key is, through the expansion budget. With
+  surrounding whitespace too it is the whitespace near miss, once. On a node with a `@context`
+  of its own, which is refused for that, neither is judged. Two pass-through pins moved: `un it`
+  and `qudt:has Unit`.
   - **Corpus.** No tracked document and no `open-control-library` document writes such a key.
 - **Breaking: an empty path segment in a namespace is a near miss** (GitHub #856, issue #830;
   owner ruling of 2026-12-01). `http://data.ashrae.org//S231#unit` loaded without its unit, and a

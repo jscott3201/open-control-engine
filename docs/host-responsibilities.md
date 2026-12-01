@@ -701,8 +701,9 @@ and the message names the IRI found and the IRI expected:
   of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An
   absolute IRI here is what an identity and a `@context` binding are held to: an RFC 3986 scheme,
   a `:`, and a nonempty remainder with no whitespace. So a bare class path (`CDL.Reals.Add`), a
-  word, a prefix that is no scheme and that nothing binds (`2024:Block`, `2024://Block`,
-  `:Block`), an empty remainder (`ab:`) and whitespace anywhere in the token, surrounding
+  word, a prefix that is no scheme and that nothing binds (`2024:Block`, `:Block`), a first `:`
+  followed by `//` under a prefix that is no scheme, which is never expanded, bound or not
+  (`2024://Block`), an empty remainder (`ab:`) and whitespace anywhere in the token, surrounding
   whitespace included, are refused; the document declares no `@base` to resolve such a token
   against. Before, it was kept as written: a leaf typed `CDL.Reals.Add` was looked up by its whole
   text and loaded as that class, and a composite, never reading its type, ran its children
@@ -775,16 +776,20 @@ nothing is normalised (one key keeps one spelling):
   a term binds it elsewhere, the message names what it binds and offers both spellings,
   `S231:label` for the modeled property and a prefix or the full IRI for the bound one (issue
   #830).
-- **A malformed spelling** (issue #830, owner ruling of 2026-12-01). A key with an empty prefix
-  before a modeled name in any letter case (`:unit`, `:Min`), which nothing reads, and a key that
-  holds whitespace inside it once its surrounding whitespace is trimmed and that, with all of its
-  whitespace removed, is a modeled key or one of the refusals above (`S231: unit`, `S231 :unit`,
-  `qudt: hasUnit`, `S231:Un it`). An empty prefix names no term, and no IRI or compact IRI holds
-  whitespace, so either was read as another vocabulary's key. `malformed-document`; the message
-  says what the key is without the defect. A key with whitespace inside that is no modeled key
-  without it either (`ex:my label`), and an empty prefix before a name that is no modeled one
-  (`:note`), still pass through; a `@context` term of exactly that spelling is read through its
-  binding.
+- **A malformed spelling** (issue #830, owner rulings of 2026-12-01). Every key with an empty
+  prefix, whatever follows it (`:unit`, `:note`, `:x`, `:`, `::unit`, `:unit:`; "refuse every
+  one"), judged before the key is expanded, so no `@context` term reads it; a key with a doubled
+  colon after `S231`, `qudt` or a prefix the `@context` binds (`S231::unit`, `qudt::hasUnit`);
+  and a key that holds whitespace inside it once its surrounding whitespace is trimmed and that,
+  with all of its whitespace removed, is a modeled key or one of the refusals above
+  (`S231: unit`, `S231 :unit`, `qudt: hasUnit`, `S231:Un it`). An empty prefix names no
+  vocabulary, a doubled colon leaves no term, and no IRI or compact IRI holds whitespace, so each
+  was read as another vocabulary's key. `malformed-document`; the message says what the key is,
+  and offers `S231:<name>` only where what follows the colons, or the key without its
+  whitespace, is a modeled name. A doubled colon after any other prefix is an IRI of that scheme
+  (`vendor::note`), and a foreign key with whitespace that is no modeled key without it
+  (`ex:my label`), still pass through; a `@context` term of exactly a whitespace key's spelling is
+  read through its binding, and where it binds something else the refusal names the binding.
 
 A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
 context is read (`malformed-document`, subject the term), once and whether or not anything is

@@ -29,8 +29,9 @@
 //! letter, then letters, digits, `+`, `-` or `.`), a `:`, and a nonempty remainder with no
 //! whitespace. A token is one, or expands to one, or is relative: a bare class path
 //! (`CDL.Reals.Add`), a word (`NotAnIri`), a prefix that is no scheme and that nothing binds
-//! (`2024:Block`, `2024://Block`, `:Block`), an empty remainder (`ab:`), or whitespace anywhere in
-//! it (`ex:c d`, `S231 :Real`, `" http://example.org#Block"`). The document declares no `@base` to
+//! (`2024:Block`, `:Block`), a first `:` followed by `//` under a prefix that is no scheme, which is
+//! never expanded, bound or not (`2024://Block`, JSON-LD 1.1 §4.1.5), an empty remainder (`ab:`),
+//! or whitespace anywhere in it (`ex:c d`, `S231 :Real`, `" http://example.org#Block"`). The document declares no `@base` to
 //! resolve such a token against (a `@base` is refused before any slot is read), so it names no
 //! class, data type or term, and the engine refuses it, as it refuses every other relative IRI.
 //! Until issue #636 such a token was kept as written: a leaf's class was then looked up by the

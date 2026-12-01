@@ -1,40 +1,50 @@
-//! A property key whose spelling is malformed: an empty prefix, or whitespace inside it (issue
-//! #830 item 3; owner ruling of 2026-12-01).
+//! A property key whose spelling is malformed: an empty prefix, a doubled colon after a prefix the
+//! engine knows, or whitespace inside it (issue #830 item 3; owner rulings of 2026-12-01).
 //!
 //! JSON-LD reads `:unit` as no compact IRI (no `@context` term may be empty, so the prefix names
-//! nothing), and no IRI and no compact IRI holds whitespace. Each such key was "another
-//! vocabulary's" to every reader: it stayed in the pass-through map, and a document that wrote
-//! `":unit": "K"`, `"S231: unit": "K"` or `"S231 :unit": "K"` loaded without the unit it declared,
-//! with no diagnostic. Each is refused now, `malformed-document`, one refusal a key, and neither is
+//! nothing), `S231::unit` as the term `:unit` of the S231 vocabulary, which it does not have, and
+//! no IRI and no compact IRI holds whitespace. Each such key was "another vocabulary's" to every
+//! reader: it stayed in the pass-through map, and a document that wrote `":unit": "K"`,
+//! `"S231: unit": "K"` or `"S231 :unit": "K"` loaded without the unit it declared, with no
+//! diagnostic. Each is refused now, `malformed-document`, one refusal a key, and none is
 //! normalised: one key keeps one spelling.
 //!
-//! - **An empty prefix** ([`empty_prefix_name`]): a key that is `:` and then a modeled name in any
-//!   letter case (`:unit`, `:Min`, `:hasUnit`). It is the bare modeled name of issue #691 with an
-//!   empty prefix before it, and is refused where that one is: when nothing reads the key, so a
-//!   `@context` term of exactly that spelling bound to the modeled property is that property.
+//! - **An empty prefix** ([`colon_defect`]): every key that begins with `:`, whatever follows
+//!   (`:unit`, `:note`, `:x`, `:`, `::unit`, `:unit:`; the owner's ruling "refuse every one").
+//!   It is judged before the key is expanded, so no `@context` term reads it.
+//! - **A doubled colon after a known prefix** ([`colon_defect`]): a key that is `S231`, `qudt` or a
+//!   prefix the `@context` binds, then `::` (`S231::unit`, `qudt::hasUnit`). A key whose prefix
+//!   is none of these is an IRI of that scheme (`ex::note` with no `ex` binding), and passes
+//!   through as before.
+//!
+//!   The message says what the key is; only where what follows the colons is a modeled name, in
+//!   any letter case, does it offer the spelling to write (`S231:<name>`).
 //! - **Whitespace inside** ([`without_whitespace`]): a key that still holds whitespace once its
 //!   surrounding whitespace is trimmed, and that, read with all of its whitespace removed, is a
 //!   modeled key or a key refused as one edit from a modeled property
-//!   ([`super::unread_modeled_key`], [`super::unread_qudt_has_unit`], the foreign namespaces, an
-//!   empty prefix): `S231: unit`, `S231 :unit`, `qudt: hasUnit`, `S231:Un it` (whitespace and
-//!   letter case), `: unit`. Whitespace is what [`char::is_whitespace`] matches, a no-break space
-//!   and a line separator among them; a tab or a line break inside a key carries a control
-//!   character too, and is refused for that first.
+//!   ([`super::unread_modeled_key`], [`super::unread_qudt_has_unit`], the foreign namespaces, a
+//!   colon defect): `S231: unit`, `S231 :unit`, `qudt: hasUnit`, `S231:Un it` (whitespace and
+//!   letter case). Whitespace is what [`char::is_whitespace`] matches, a no-break space and a line
+//!   separator among them; a tab or a line break inside a key carries a control character too,
+//!   and is refused for that first. Where the key as written is itself a `@context` term, the
+//!   message names what the term binds and does not advise the S231 spelling.
 //!
-//! A key that is none of these passes through as before: an empty-prefix key that names no
-//! modeled property (`:note`), and a key with whitespace that is no modeled key or near miss
-//! without it either (a vendor's `ex:my label`), are another vocabulary's, as a bare `note` is.
-//! A key read as written is never refused here: a `@context` term of exactly that spelling that
-//! binds a modeled property is that property, whitespace and all.
+//! A key with whitespace that is no modeled key or near miss without it either (a vendor's
+//! `ex:my label`) is another vocabulary's and passes through, as does a key with one colon after
+//! a prefix the engine does not read (`ex:note`). A key with whitespace read as written is never
+//! refused here: a `@context` term of exactly that spelling that binds a modeled property is that
+//! property, whitespace and all.
 //!
 //! A key with surrounding whitespace too is the whitespace near miss of [`super::property_keys`]
 //! and is refused once, as such, saying what the trimmed key is.
 //!
-//! Cost: a key is judged here only when no other rule read or refused it. The empty-prefix check
-//! compares the key's name with the 27 modeled names, in work bounded by their lengths. A key
-//! with whitespace inside is copied once without it, a copy of the document's own text no longer
-//! than the key, and the copy is read as every key is: in place, and joined only through the
-//! document's expansion budget where a near-miss check needs it whole.
+//! Cost: the colon check reads the key to its first `:`, looks its prefix up in the `@context`
+//! once, and compares what follows the colons with the 27 modeled names, in work bounded by their
+//! lengths; it allocates only the prefix of a refused key. A key with whitespace inside is judged
+//! only when no other rule read or refused it: it is copied once without its whitespace, a copy
+//! of the document's own text no longer than the key, and the copy is read as every key is: in
+//! place, and joined only through the document's expansion budget where a near-miss check needs
+//! it whole.
 //!
 //! Every message quotes the key as an excerpt of at most 64 bytes with each format or control
 //! character escaped ([`visible`] of [`excerpt`]); the node is the subject and is not repeated.
@@ -48,10 +58,74 @@ fn quoted(text: &str) -> String {
     visible(&excerpt(text)).into_owned()
 }
 
-/// The modeled name that the key `key` is after an empty prefix (`:unit`, `:Min`), as written or
-/// in another letter case; `None` for any other key.
-pub(super) fn empty_prefix_name(key: &str) -> Option<&'static str> {
-    bare_modeled_name(key.strip_prefix(':')?)
+/// A colon that leaves a key no vocabulary to be read in.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ColonDefect {
+    /// The key begins with `:`. Holds the modeled name that what follows its leading colons is,
+    /// in any letter case, where it is one.
+    EmptyPrefix(Option<&'static str>),
+    /// The key is a known prefix and `::`. Holds the prefix, and the modeled name that what
+    /// follows the colons is, where it is one.
+    DoubledColon(String, Option<&'static str>),
+}
+
+/// The colon defect of the key `key`, if it has one: an empty prefix, whatever follows it, or a
+/// doubled colon after `S231`, `qudt` or a prefix `bound` says the `@context` binds. Reads the
+/// key to its first `:` and asks `bound` at most once.
+pub(super) fn colon_defect(key: &str, bound: impl Fn(&str) -> bool) -> Option<ColonDefect> {
+    if key.starts_with(':') {
+        let name = bare_modeled_name(key.trim_start_matches(':'));
+        return Some(ColonDefect::EmptyPrefix(name));
+    }
+    let (prefix, rest) = key.split_once(':')?;
+    let rest = rest.strip_prefix(':')?;
+    (prefix == "S231" || prefix == "qudt" || bound(prefix)).then(|| {
+        let name = bare_modeled_name(rest.trim_start_matches(':'));
+        ColonDefect::DoubledColon(prefix.to_owned(), name)
+    })
+}
+
+impl ColonDefect {
+    /// The modeled name what follows the colons is, where it is one.
+    fn name(&self) -> Option<&'static str> {
+        match self {
+            Self::EmptyPrefix(name) | Self::DoubledColon(_, name) => *name,
+        }
+    }
+
+    /// What a key with this defect is, for a message; `key` is the key it was found in.
+    pub(super) fn described(&self, key: &str) -> String {
+        let (what, without) = match self {
+            Self::EmptyPrefix(_) => {
+                let colons = if key.starts_with("::") {
+                    "its leading colons"
+                } else {
+                    "its leading colon"
+                };
+                (
+                    "it has an empty prefix, which names no vocabulary".to_owned(),
+                    colons,
+                )
+            }
+            Self::DoubledColon(prefix, _) => (
+                format!(
+                    "it has a doubled colon after the prefix `{}`, so what follows names no term",
+                    quoted(prefix)
+                ),
+                "the extra colon",
+            ),
+        };
+        match self.name() {
+            Some(name) => format!("{what}; without {without} it is the modeled term `{name}`"),
+            None => what,
+        }
+    }
+
+    /// The key to write in place of a key with this defect: `S231:<name>` where what follows the
+    /// colons is a modeled name, and none otherwise.
+    pub(super) fn write(&self) -> Option<String> {
+        self.name().map(|name| format!("S231:{name}"))
+    }
 }
 
 /// The key `key` with every whitespace character removed, when it holds one; `None` when it holds
@@ -61,21 +135,20 @@ pub(super) fn without_whitespace(key: &str) -> Option<String> {
         .then(|| key.chars().filter(|c| !c.is_whitespace()).collect())
 }
 
-/// What a key with an empty prefix that is the modeled name `name` is, for a message.
-pub(super) fn empty_prefix_described(name: &str) -> String {
-    format!("it has an empty prefix and is the modeled term `{name}` with nothing before its `:`")
-}
-
-/// The refusal of the key `key` on the node `subject`, an empty prefix before the modeled name
-/// `name`.
-pub(super) fn empty_prefix_refusal(key: &str, name: &str, subject: &str) -> Diagnostic {
+/// The refusal of the key `key` on the node `subject`, which has the colon defect `defect`: what
+/// the key is, and the key to write only where what follows the colons is a modeled name.
+pub(super) fn colon_refusal(key: &str, defect: &ColonDefect, subject: &str) -> Diagnostic {
+    let advice = defect
+        .write()
+        .map(|write| format!("; write it as `{write}`"))
+        .unwrap_or_default();
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
-            "property key `{}` has an empty prefix, so it is read as no modeled property and what \
-             it carries would be left unread; it is the modeled term `{name}` with nothing before \
-             its `:`; write it as `S231:{name}`",
-            quoted(key)
+            "property key `{}` names no property, so what it carries would be left unread: \
+             {}{advice}",
+            quoted(key),
+            defect.described(key)
         ),
     )
     .with_subject(subject.to_owned())
@@ -83,17 +156,25 @@ pub(super) fn empty_prefix_refusal(key: &str, name: &str, subject: &str) -> Diag
 
 /// The refusal of the key `key` on the node `subject`, which holds whitespace inside it and is,
 /// without that whitespace, what `without` says. `write` is the spelling to write, where one key
-/// is meant.
+/// is meant. `binding` is what the `@context` term of exactly the key's spelling binds, where
+/// one does: the message then names it, and offers no S231 spelling, since the author may have
+/// meant the bound property.
 pub(super) fn inner_whitespace_refusal(
     key: &str,
     without: &str,
     write: Option<&str>,
+    binding: Option<&str>,
     subject: &str,
 ) -> Diagnostic {
-    let advice = write.map_or_else(
-        || "write the modeled key exactly, with no whitespace".to_owned(),
-        |key| format!("write it as `{key}`"),
-    );
+    let advice = match (binding, write) {
+        (Some(binding), _) => format!(
+            "the key is the `@context` term that binds `{}`, which is no modeled property; write \
+             the bound property with a prefix or as its full IRI",
+            quoted(binding)
+        ),
+        (None, Some(key)) => format!("write it as `{key}`"),
+        (None, None) => "write the modeled key exactly, with no whitespace".to_owned(),
+    };
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -111,31 +192,80 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_empty_prefix_before_a_modeled_name_in_any_case_is_found() {
-        for (key, name) in [
-            (":unit", "unit"),
-            (":Unit", "unit"),
-            (":MIN", "min"),
-            (":hasUnit", "hasUnit"),
-            (":hasDisplayUnit", "hasDisplayUnit"),
-            (":isOfDataType", "isOfDataType"),
+    fn every_empty_prefix_and_a_doubled_colon_after_a_known_prefix_is_a_colon_defect() {
+        use ColonDefect::{DoubledColon, EmptyPrefix};
+        let bound = |prefix: &str| prefix == "ex";
+        for (key, defect) in [
+            (":unit", EmptyPrefix(Some("unit"))),
+            (":Unit", EmptyPrefix(Some("unit"))),
+            (":hasDisplayUnit", EmptyPrefix(Some("hasDisplayUnit"))),
+            ("::unit", EmptyPrefix(Some("unit"))),
+            (":::MIN", EmptyPrefix(Some("min"))),
+            (":note", EmptyPrefix(None)),
+            (":x", EmptyPrefix(None)),
+            (":", EmptyPrefix(None)),
+            (":unit:", EmptyPrefix(None)),
+            (": unit", EmptyPrefix(None)),
+            ("S231::unit", DoubledColon("S231".to_owned(), Some("unit"))),
+            ("S231:::Min", DoubledColon("S231".to_owned(), Some("min"))),
+            (
+                "qudt::hasUnit",
+                DoubledColon("qudt".to_owned(), Some("hasUnit")),
+            ),
+            ("ex::note", DoubledColon("ex".to_owned(), None)),
+            ("S231::", DoubledColon("S231".to_owned(), None)),
         ] {
-            assert_eq!(empty_prefix_name(key), Some(name), "{key}");
+            assert_eq!(colon_defect(key, bound), Some(defect), "{key:?}");
         }
         for key in [
             "unit",
             "S231:unit",
-            ":note",
-            "::unit",
-            ": unit",
-            ":unit ",
-            ":",
+            "ex:note",
+            "ex:my label",
+            "vendor::note",
+            "s231::unit",
+            "S231:a::b",
+            "http://data.ashrae.org/S231#unit",
             "",
-            "x:unit",
-            ":units",
         ] {
-            assert_eq!(empty_prefix_name(key), None, "{key:?}");
+            assert_eq!(colon_defect(key, bound), None, "{key:?}");
         }
+        // The `@context` is asked once, about the prefix, and only for a doubled colon.
+        let asked = std::cell::Cell::new(0);
+        let counting = |prefix: &str| {
+            asked.set(asked.get() + 1);
+            prefix == "ex"
+        };
+        for key in ["ex:note", ":unit", "S231::unit", "vendor::x", "ex::x"] {
+            let _ = colon_defect(key, counting);
+        }
+        assert_eq!(asked.get(), 2);
+    }
+
+    #[test]
+    fn a_colon_refusal_offers_a_spelling_only_for_a_modeled_name() {
+        let refusal = |key: &str| {
+            let defect = colon_defect(key, |_| false).expect("a colon defect");
+            colon_refusal(key, &defect, "urn:n").message
+        };
+        assert_eq!(
+            refusal(":note"),
+            "property key `:note` names no property, so what it carries would be left unread: it \
+             has an empty prefix, which names no vocabulary"
+        );
+        assert_eq!(
+            refusal("::unit"),
+            "property key `::unit` names no property, so what it carries would be left unread: it \
+             has an empty prefix, which names no vocabulary; without its leading colons it is the \
+             modeled term `unit`; write it as `S231:unit`"
+        );
+        assert_eq!(
+            refusal("qudt::hasUnit"),
+            "property key `qudt::hasUnit` names no property, so what it carries would be left \
+             unread: it has a doubled colon after the prefix `qudt`, so what follows names no \
+             term; without the extra colon it is the modeled term `hasUnit`; write it as \
+             `S231:hasUnit`"
+        );
     }
 
     #[test]
@@ -160,12 +290,13 @@ mod tests {
     #[test]
     fn each_refusal_quotes_the_key_bounded_and_escaped() {
         let long = format!("S231: unit{}", "x".repeat(200));
-        let refused = inner_whitespace_refusal(&long, "it is long", None, "urn:n");
+        let refused = inner_whitespace_refusal(&long, "it is long", None, None, "urn:n");
         assert_eq!(refused.code, DiagCode::MalformedDocument);
         assert_eq!(refused.subject.as_deref(), Some("urn:n"));
         assert!(refused.message.contains(&format!("`{}…`", &long[..64])));
         assert!(!refused.message.contains(&long[..80]));
-        let refused = empty_prefix_refusal(":unit\u{200b}", "unit", "urn:n");
+        let defect = colon_defect(":unit\u{200b}", |_| false).expect("an empty prefix");
+        let refused = colon_refusal(":unit\u{200b}", &defect, "urn:n");
         assert!(
             refused.message.contains("`:unit\\u{200B}`"),
             "{}",

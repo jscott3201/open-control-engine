@@ -131,10 +131,11 @@ neither refused nor counted as a dropped driver.
 > rejects; rule 1 has no DiagCode.
 
 `@type` resolution operates on the `@context`-expanded form: the token is first expanded
-against the document `@context` (a CURIE with a declared prefix becomes its absolute IRI, and an
-absolute IRI stays as written; a token that is neither, a bare class path such as
-`CDL.Reals.Add` among them, is refused at expansion as `relative-iri`, issue #636), then take the
-fragment after
+against the document `@context` (a token that is a `@context` term, whole, becomes the IRI the
+term binds, which wins over every other reading; a CURIE with a declared prefix becomes its
+absolute IRI; and an absolute IRI stays as written; a token that is none of these, a bare class
+path such as `CDL.Reals.Add` among them, is refused at expansion as `relative-iri`, issue #636),
+then take the fragment after
 the last `#` (the whole string when there is no `#`), strip a leading `Buildings.Controls.OBC.`,
 and look the remainder up in the native block registry (published as
 `tools/reference-catalog/oce-blocks.registry-manifest.json`). So

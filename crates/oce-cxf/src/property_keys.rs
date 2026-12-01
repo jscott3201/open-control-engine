@@ -61,9 +61,11 @@
 //!   modeled name with no prefix that nothing reads (each `malformed-document`), and a modeled
 //!   term in a near miss of the S231 namespace, its path in another letter case among the edits
 //!   where another comes with it (`vocabulary-namespace-mismatch`, issue #830).
-//! - **A malformed key** is refused (issue #830 item 3, [`super::malformed_key`]): an empty prefix
-//!   before a modeled name (`:unit`), and whitespace inside a key that is, without it, a modeled
-//!   key or one of the near misses above (`S231: unit`, `S231 :unit`), each `malformed-document`.
+//! - **A malformed key** is refused (issue #830 item 3, owner rulings of 2026-12-01,
+//!   [`super::malformed_key`]): every key with an empty prefix (`:unit`, `:note`, `::unit`), a
+//!   doubled colon after `S231`, `qudt` or a bound prefix (`S231::unit`), and whitespace inside a
+//!   key that is, without it, a modeled key or one of the near misses above (`S231: unit`,
+//!   `S231 :unit`), each `malformed-document`.
 //!
 //! Every other key — unmodeled `S231:` terms (the translation-software label among them), other
 //! vocabularies, keys that do not expand — stays in the pass-through map unchanged. The Layer-A
@@ -79,7 +81,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as Json};
 
 use super::expansion_budget::{ExpansionBudget, Site};
-use super::malformed_key::{self, empty_prefix_name, without_whitespace};
+use super::malformed_key::{self, ColonDefect, colon_defect, without_whitespace};
 use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
 use super::unread_modeled_key::{
     self, NamespaceMiss, bare_modeled_name, case_near_miss, cased_has_unit_near_qudt,
@@ -366,9 +368,9 @@ enum KeyMeaning {
     /// A modeled name, in any letter case, with no prefix, which nothing reads: no `@context`
     /// term of that name exists, or one binds some other IRI.
     Bare(&'static str),
-    /// A modeled name, in any letter case, after an empty prefix (`:unit`), which nothing reads
-    /// (issue #830).
-    EmptyPrefix(&'static str),
+    /// A key with an empty prefix, whatever follows it, or a doubled colon after a prefix the
+    /// engine knows (issue #830, owner ruling of 2026-12-01).
+    Colon(ColonDefect),
     /// A key that holds whitespace inside it and that, with all of its whitespace removed, is a
     /// modeled key or a refused near miss of one (issue #830): that key, and what it means.
     Spaced(String, Box<KeyMeaning>),
@@ -395,25 +397,29 @@ impl KeyScope<'_> {
     /// A key with no prefix that is a modeled name in any letter case, and that nothing else
     /// reads or refuses, is [`KeyMeaning::Bare`]: no `@context` term of that name binds a
     /// modeled property, and this engine reads no `@vocab`. Where a term of that name binds
-    /// something else, the refusal names the binding (issue #830). The same name after an empty
-    /// prefix is [`KeyMeaning::EmptyPrefix`], and a key that holds whitespace inside it and is
-    /// something this reads or refuses once all of it is removed is [`KeyMeaning::Spaced`] (issue
-    /// #830, [`super::malformed_key`]); the key is copied without its whitespace for that, and the
-    /// copy read as any key is. A key whose expansion did not fit the budget is
-    /// [`KeyMeaning::Ended`], refused there and nowhere else.
+    /// something else, the refusal names the binding (issue #830). A key that holds whitespace
+    /// inside it and is something this reads or refuses once all of it is removed is
+    /// [`KeyMeaning::Spaced`] (issue #830, [`super::malformed_key`]); the key is copied without
+    /// its whitespace for that, and the copy read as any key is. A key whose expansion did not fit
+    /// the budget is [`KeyMeaning::Ended`], refused there and nowhere else.
+    ///
+    /// Before any of that, a key with an empty prefix, whatever follows it, or with a doubled colon
+    /// after `S231`, `qudt` or a prefix the `@context` binds is [`KeyMeaning::Colon`] (the owner's
+    /// ruling of 2026-12-01, "refuse every one"): it is not expanded, so no `@context` term reads
+    /// it.
     fn meaning(
         &self,
         key: &str,
         budget: &mut ExpansionBudget,
         diags: &mut DiagnosticList,
     ) -> KeyMeaning {
+        if let Some(defect) = colon_defect(key, |prefix| self.table.contains_key(prefix)) {
+            return KeyMeaning::Colon(defect);
+        }
         match self.expanded_meaning(key, budget, diags) {
             KeyMeaning::Unrelated => {
                 if let Some(name) = bare_modeled_name(key) {
                     return KeyMeaning::Bare(name);
-                }
-                if let Some(name) = empty_prefix_name(key) {
-                    return KeyMeaning::EmptyPrefix(name);
                 }
                 let Some(compact) = without_whitespace(key) else {
                     return KeyMeaning::Unrelated;
@@ -462,10 +468,7 @@ impl KeyScope<'_> {
                 let write = binding.is_none().then(|| format!("S231:{name}"));
                 (unread_modeled_key::bare_described(name, binding), write)
             }
-            KeyMeaning::EmptyPrefix(name) => (
-                malformed_key::empty_prefix_described(name),
-                Some(format!("S231:{name}")),
-            ),
+            KeyMeaning::Colon(defect) => (defect.described(key), defect.write()),
             KeyMeaning::Spaced(compact, inner) => {
                 let (inner, write) = self.described(compact, inner);
                 (
@@ -481,7 +484,8 @@ impl KeyScope<'_> {
     }
 
     /// What the `@context` term named `key` binds, where one is: asked only to word the refusal
-    /// of a bare modeled name ([`KeyMeaning::Bare`]), while the list has room for it.
+    /// of a bare modeled name ([`KeyMeaning::Bare`]) and of a key with whitespace inside it that
+    /// is itself a term ([`KeyMeaning::Spaced`]), while the list has room for it.
     fn binding(&self, key: &str) -> Option<&str> {
         self.table.get(key).map(String::as_str)
     }
@@ -645,7 +649,7 @@ impl KeyScope<'_> {
                         });
                         true
                     }
-                    meaning @ (KeyMeaning::EmptyPrefix(_) | KeyMeaning::Spaced(..)) if !scoped => {
+                    meaning @ (KeyMeaning::Colon(_) | KeyMeaning::Spaced(..)) if !scoped => {
                         diags.raise(|| {
                             let (without, _) = self.described(trimmed, &meaning);
                             unread_modeled_key::whitespace_refusal(key, &without, subject)
@@ -659,7 +663,7 @@ impl KeyScope<'_> {
                     | KeyMeaning::Namespace(_)
                     | KeyMeaning::Expansion(_)
                     | KeyMeaning::Bare(_)
-                    | KeyMeaning::EmptyPrefix(_)
+                    | KeyMeaning::Colon(_)
                     | KeyMeaning::Spaced(..)
                     | KeyMeaning::Ended => true,
                     KeyMeaning::Unrelated => false,
@@ -699,8 +703,8 @@ impl KeyScope<'_> {
                         unread_modeled_key::bare_refusal(key, name, binding, subject)
                     });
                 }
-                KeyMeaning::EmptyPrefix(name) if !scoped => {
-                    diags.raise(|| malformed_key::empty_prefix_refusal(key, name, subject));
+                KeyMeaning::Colon(defect) if !scoped => {
+                    diags.raise(|| malformed_key::colon_refusal(key, &defect, subject));
                 }
                 KeyMeaning::Spaced(compact, inner) if !scoped => {
                     diags.raise(|| {
@@ -709,6 +713,7 @@ impl KeyScope<'_> {
                             key,
                             &without,
                             write.as_deref(),
+                            self.binding(key),
                             subject,
                         )
                     });
@@ -718,7 +723,7 @@ impl KeyScope<'_> {
                 | KeyMeaning::Namespace(_)
                 | KeyMeaning::Expansion(_)
                 | KeyMeaning::Bare(_)
-                | KeyMeaning::EmptyPrefix(_)
+                | KeyMeaning::Colon(_)
                 | KeyMeaning::Spaced(..)
                 | KeyMeaning::Ended
                 | KeyMeaning::Unrelated => {}
