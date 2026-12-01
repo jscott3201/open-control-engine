@@ -26,7 +26,7 @@ fn bank(blocks: usize) -> Vec<u8> {
     ));
     for i in 0..blocks {
         nodes.push(format!(
-            r#"{{"@id":"{r}.h{i}","@type":"CDL.Reals.Hysteresis","S231:hasParameter":[{{"@id":"{r}.h{i}.uLow"}},{{"@id":"{r}.h{i}.uHigh"}}],"S231:hasInput":{{"@id":"{r}.h{i}.u"}},"S231:hasOutput":{{"@id":"{r}.h{i}.y"}}}}"#
+            r#"{{"@id":"{r}.h{i}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Hysteresis","S231:hasParameter":[{{"@id":"{r}.h{i}.uLow"}},{{"@id":"{r}.h{i}.uHigh"}}],"S231:hasInput":{{"@id":"{r}.h{i}.u"}},"S231:hasOutput":{{"@id":"{r}.h{i}.y"}}}}"#
         ));
         for (name, value) in [("uLow", "1.0"), ("uHigh", "2.0")] {
             nodes.push(format!(

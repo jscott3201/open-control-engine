@@ -48,14 +48,17 @@
 //!   The near-miss classes are the closed list the owner ruled on 2026-11-20 (issue #675) and
 //!   extended since (issues #691, #830, #636): past them a namespace is read as written, with no
 //!   RFC 3986 normalisation, and a token in it is read as before, by its trailing term and on a
-//!   composite not at all. So these still load: a percent-encoded octet (`…/%53231#`), a letter
-//!   that is a case of an ASCII one only under Unicode's mappings (`…/ſ231#`), dot segments
-//!   (`…/./S231#`, `…/x/../S231#`), an empty segment (`…//S231#`), a query or a path parameter
-//!   (`…/S231?#`, `…/S231;x#`), another host (`www.`, a trailing dot, a host only an IDNA
-//!   mapping would equate: `data.aſhrae.org`, a fullwidth `ｄ`), another port (`:8080`, `:080`),
+//!   composite not at all. So these still load, written as absolute IRIs: a percent-encoded octet
+//!   (`…/%53231#`), a letter that is a case of an ASCII one only under Unicode's mappings
+//!   (`…/ſ231#`), dot segments (`…/./S231#`, `…/x/../S231#`), an empty segment (`…//S231#`), a
+//!   query or a path parameter (`…/S231?#`, `…/S231;x#`), another host (`www.`, a trailing dot,
+//!   a host only an IDNA mapping would equate: `data.aſhrae.org`, a fullwidth `ｄ`), another
+//!   port (`:8080`, `:080`),
 //!   user information, a near miss of the retired namespace other than its exact `https:`
 //!   spelling (`HTTP://data.ashrae.org/S231P#`, `…/s231p#`), and a token whose prefix is no case
-//!   of `S231` (`S2310:Block`, a fullwidth or Cyrillic letter, a combining mark).
+//!   of `S231` but is an RFC 3986 scheme (`S2310:Block`). One whose prefix is no scheme (a
+//!   fullwidth or Cyrillic letter, a combining mark) and that no binding expands is relative, and
+//!   is refused as such ([`super::typing_tokens`], issue #636).
 //! - **A typing token that carries a Unicode format or control character** (general category
 //!   `Cf` or `Cc`, [`crate::format_controls`]) inside its surrounding whitespace, in any
 //!   namespace, is refused as `malformed-document` (GitHub #641), before any other check on it:
@@ -369,7 +372,8 @@ pub(super) fn check_typing_controls(
 /// token.
 ///
 /// Whitespace is what [`str::trim`] removes. A token with whitespace inside only (`"S231: Real"`)
-/// is not a near miss and is left to the readers, as a key is in [`super::property_keys`]. One
+/// is not a near miss and is left to the later checks of [`super::typing_tokens`]: under a
+/// literal `S231:` it names no term of the vocabulary, and otherwise it is relative. One
 /// with surrounding whitespace and whitespace inside (`" S231: Real"`) is refused, but its message
 /// offers no spelling, since none without the surrounding whitespace names a term (GitHub #602).
 /// The message quotes the token and the term as excerpts ([`crate::excerpt`]).

@@ -534,10 +534,47 @@ fn a_look_alike_with_surrounding_whitespace_is_one_whitespace_refusal() {
             "{token:?}"
         );
     }
-    // What is no look-alike once trimmed still loads with its whitespace, as before.
+    // What is no look-alike once trimmed loaded with its whitespace; as written it is no absolute
+    // IRI, so it is refused as relative (issue #636).
     for token in [" http://example.org#Block", "ex:Block ", " S2310:Block "] {
         let doc = with(base(), SUB, "@type", json!(token));
-        assert_eq!(loads(&doc), 1, "{token:?}");
+        assert_eq!(refusal(&doc), [padded_relative(SUB, token)], "{token:?}");
+    }
+}
+
+/// The `relative-iri` refusal of the `@type` token `token` on `owner`, which carries surrounding
+/// whitespace that no rule of the S231 vocabulary reads past.
+fn padded_relative(owner: &str, token: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::RelativeIri,
+        format!(
+            "@type {token:?} on node `{owner}` carries surrounding whitespace, which no IRI holds, \
+             so it is a relative IRI reference, and the document declares no @base to resolve it \
+             against; write the type as an absolute IRI, or as a compact IRI under a prefix the \
+             @context binds"
+        ),
+    )
+    .with_subject(owner)
+}
+
+#[test]
+fn a_padded_case_variant_prefix_bound_elsewhere_is_judged_alike_whichever_side_the_pad_is_on() {
+    // The delta review of GitHub #839: with `s231` bound to another namespace, the leading pad
+    // and both pads loaded while a trailing space or no-break space was refused as the S231
+    // prefix in another case. Trimmed, each is that namespace's class, which is no look-alike;
+    // as written each is relative, so all four are refused alike, and the unpadded token,
+    // read through its binding, loads.
+    let context = json!({ "S231": S231_NS, "s231": "http://example.org/s#" });
+    let doc = with(document(context.clone()), SUB, "@type", json!("s231:Block"));
+    assert_eq!(loads(&doc), 1);
+    for token in [
+        " s231:Block",
+        " s231:Block\t",
+        "s231:Block ",
+        "s231:Block\u{a0}",
+    ] {
+        let doc = with(document(context.clone()), SUB, "@type", json!(token));
+        assert_eq!(refusal(&doc), [padded_relative(SUB, token)], "{token:?}");
     }
 }
 
@@ -582,7 +619,8 @@ fn a_prefix_in_another_case_that_no_binding_expanded_is_refused_in_words_true_ei
 #[test]
 fn a_padded_token_is_joined_only_where_its_first_bytes_may_be_a_look_alike() {
     // 20,000 padded tokens through a binding of 64 KiB under another host would be 1.3 GB if
-    // joined: none is, so the document loads.
+    // joined: none is. Each is relative as written (issue #636), so each is one refusal that
+    // quotes the token, and none is the budget's.
     let other = format!("http://example.org/{}#", "p".repeat(64 * 1024));
     let mut doc = with(
         document(json!({ "S231": S231_NS, "a": other })),
@@ -595,9 +633,15 @@ fn a_padded_token_is_joined_only_where_its_first_bytes_may_be_a_look_alike() {
                 .collect::<Vec<_>>()
         ),
     );
-    assert_eq!(loads(&doc), 1);
-    // Under the S231 host each is joined, through the 8 MiB expansion budget: 200 tokens of
-    // 64 KiB do not fit, and the one refusal is the budget's.
+    let diags = refusal(&doc);
+    assert_eq!(diags.len(), 20_000);
+    assert_eq!(diags[0], padded_relative(SUB, " a:k00000"));
+    assert!(diags.iter().all(|d| d.code == DiagCode::RelativeIri));
+    // Under the S231 host each is joined, through the 8 MiB expansion budget, to see whether it
+    // is a look-alike: none is (its path is no case of `/S231`), so each that fits is relative as
+    // written. Each join adds 65,561 bytes (the 65,563-byte binding and `k000`, less the trimmed
+    // token's 6), so 127 fit in 8,388,608 and the 128th is the budget's refusal, after which
+    // nothing is read.
     let hosted = format!("http://data.ashrae.org:80/{}#", "p".repeat(64 * 1024));
     doc = with(
         document(json!({ "S231": S231_NS, "a": hosted })),
@@ -605,12 +649,20 @@ fn a_padded_token_is_joined_only_where_its_first_bytes_may_be_a_look_alike() {
         "@type",
         json!((0..200).map(|i| format!(" a:k{i:03}")).collect::<Vec<_>>()),
     );
-    let diags = refusal(&doc);
+    let codes: Vec<DiagCode> = refusal(&doc).iter().map(|d| d.code).collect();
+    assert_eq!(codes.len(), 128, "{codes:?}");
     assert_eq!(
-        diags.len(),
-        1,
-        "{:?}",
-        diags.iter().map(|d| d.code).collect::<Vec<_>>()
+        codes
+            .iter()
+            .filter(|code| **code == DiagCode::RelativeIri)
+            .count(),
+        127
     );
-    assert_eq!(diags[0].code, DiagCode::ResourceLimitExceeded);
+    assert_eq!(
+        codes
+            .iter()
+            .filter(|code| **code == DiagCode::ResourceLimitExceeded)
+            .count(),
+        1
+    );
 }

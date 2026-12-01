@@ -338,7 +338,7 @@ fn bounded_hysteresis(edits: &[(&str, &str)], asserting: bool) -> Vec<u8> {
                     ),
                     &format!(
                         r#"{{"@id": "{ROOT}.y", "@type": "S231:BooleanOutput", "S231:isOfDataType": {{"@id": "S231:Boolean"}}}},
-    {{"@id": "{ROOT}.chk", "@type": "CDL.Utilities.Assert",
+    {{"@id": "{ROOT}.chk", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Utilities.Assert",
      "S231:hasInput": {{"@id": "{ROOT}.chk.u"}}, "S231:hasParameter": {{"@id": "{ROOT}.chk.message"}}}},
     {{"@id": "{ROOT}.chk.message", "@type": "S231:Parameter",
      "S231:isOfDataType": {{"@id": "S231:String"}}, "S231:value": "\"y is false\""}},

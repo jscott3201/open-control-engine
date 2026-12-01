@@ -33,7 +33,7 @@ fn fan_out(outputs: usize) -> Vec<u8> {
     ));
     // One block, so the root is a composite; its output is read by no one.
     graph.push(format!(
-        r#"{{"@id": "{root}.abs", "@type": "CDL.Reals.Abs",
+        r#"{{"@id": "{root}.abs", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
          "S231:hasInput": {{"@id": "{root}.abs.u"}}, "S231:hasOutput": {{"@id": "{root}.abs.y"}}}},
         {{"@id": "{root}.abs.u", "@type": "S231:RealInput", "S231:isOfDataType": {{"@id": "S231:Real"}}}},
         {{"@id": "{root}.abs.y", "@type": "S231:RealOutput", "S231:isOfDataType": {{"@id": "S231:Real"}}}}"#

@@ -163,10 +163,10 @@ pub enum DiagCode {
     /// one IRI listed in both the root's `hasInput` and `hasOutput`. Refused at load: the
     /// identity-level analogue of [`DiagCode::SingleAssignment`]'s value-level refusal.
     BoundaryOutputShadowsConnector,
-    /// An identity token — a node `@id` or a followed structural reference — has no canonical
-    /// absolute form. Three routes refuse: the token carries no declared `@context` prefix
-    /// and no valid RFC 3986 scheme, or a valid scheme whose remainder is empty or
-    /// whitespace-bearing (`ab:`, `ab:c d`); its first `:` is followed by `//` — never
+    /// An identity token — a node `@id` or a followed structural reference — or a typing token
+    /// has no canonical absolute form. Three routes refuse: the token carries no declared
+    /// `@context` prefix and no valid RFC 3986 scheme, or a valid scheme whose remainder is empty
+    /// or whitespace-bearing (`ab:`, `ab:c d`); its first `:` is followed by `//` — never
     /// CURIE-expanded, even under a declared prefix — and it has no valid scheme
     /// (`2024://x` with `2024` bound); or its declared prefix expands to a joined IRI
     /// failing the same remainder rule (a whitespace-bearing suffix, `ex:c d` with `ex`
@@ -174,9 +174,17 @@ pub enum DiagCode {
     /// be expanded to the canonical absolute IRI that keys the model (doc 04 R-3). The
     /// no-`@base` clause holds by construction:
     /// context-shape validation runs before slot expansion, and a document declaring `@base`
-    /// is refused there as [`DiagCode::NonSubsetConstruct`] before this code can fire. Typing
-    /// tokens (`@type`, `isOfDataType`) are never refused with this code: their no-match paths
-    /// ([`DiagCode::ClassNotFound`], [`DiagCode::UnresolvedReference`]) own junk there.
+    /// is refused there as [`DiagCode::NonSubsetConstruct`] before this code can fire.
+    ///
+    /// A typing token (a `@type` value or an `isOfDataType` reference) is refused with this code
+    /// on the same routes (issue #636, owner ruling of 2026-12-01): a bare class path such as
+    /// `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
+    /// `2024://x`, `:x`), or whitespace anywhere in it, surrounding whitespace included. A more
+    /// specific refusal of the same token wins, one diagnostic a token: a format or control
+    /// character in it, an S231 term or look-alike once its surrounding whitespace is trimmed, a
+    /// namespace mismatch ([`DiagCode::VocabularyNamespaceMismatch`]), or a term the S231
+    /// vocabulary does not hold. An absolute typing token that names nothing keeps its no-match
+    /// paths ([`DiagCode::ClassNotFound`], [`DiagCode::UnresolvedReference`]).
     RelativeIri,
     /// The document spells the S231 vocabulary in a namespace other than the one this engine
     /// reads, `http://data.ashrae.org/S231#`: its `@context` binds the `S231` prefix to another

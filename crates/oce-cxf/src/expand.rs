@@ -25,31 +25,27 @@
 //!   a node the document cannot name canonically has no identity to key on. An **empty**
 //!   `@id` is left alone: the resolver's own `MissingConnectorId` arm owns that case.
 //! - **Typing slots** — every `@type` value and the `isOfDataType` reference: the identical
-//!   expansion, **best-effort**. Whatever does not expand stays verbatim and is never refused
-//!   here — the downstream `ClassNotFound` / `UnresolvedReference` no-match diagnostics are the
-//!   pinned behavior for junk typing tokens (`resolve_errors.rs` pins `@type: "NotAnIri"` →
-//!   `ClassNotFound`). Four exceptions, checked in this order and each ending the checks of its
-//!   token: a typing token in any namespace that carries a Unicode format or control character
-//!   inside its surrounding whitespace is refused as `MalformedDocument` (GitHub #641), because no
-//!   reader can see it and it escapes every other check; a typing token that names an S231 term
-//!   only once its surrounding whitespace is trimmed is refused as `MalformedDocument` (GitHub
-//!   #587, [`vocabulary_namespace`]), because it would stay verbatim and be read as no S231 type,
-//!   which a composite, never reading its `@type`, does not notice; a typing token in the namespace
-//!   written through release 0.4.0, in an `https:` spelling or in any other near miss of the S231
-//!   namespace (its scheme, host or path in another letter case, a default port, a wrong
-//!   separator), or written with the prefix `S231` in another letter case that the `@context` does
-//!   not bind, is refused as `VocabularyNamespaceMismatch` (issue #636 for the last two), because a
-//!   type is read by its trailing term and would otherwise be read through that namespace, and a
-//!   composite's not at all; and a typing token in the S231 namespace that names no term of
-//!   the vocabulary the engine reads is refused as `MalformedDocument`, or `ClassNotFound` for a
-//!   CDL block class the registry lacks (GitHub #620, [`vocabulary_terms`]), which also matches an
-//!   enumeration there by its full path.
+//!   expansion, and a check of what it expands to ([`typing_tokens`]). A typing token that
+//!   expands to no absolute IRI is refused with [`DiagCode::RelativeIri`], as an identity token
+//!   is (issue #636, owner rulings of 2026-11-28 and 2026-12-01): a bare class path
+//!   (`CDL.Reals.Add`), a scheme-invalid prefix (`2024:x`, `2024://x`, `:x`), whitespace anywhere.
+//!   Before it, and each ending the checks of its token, come the refusals of a Unicode format or
+//!   control character in it (`MalformedDocument`, GitHub #641), of an S231 term or look-alike
+//!   once its surrounding whitespace is trimmed (`MalformedDocument`, GitHub #587, issue #636), of
+//!   the namespace written through release 0.4.0, an `https:` spelling, any other near miss of
+//!   the S231 namespace or the prefix `S231` in another letter case
+//!   (`VocabularyNamespaceMismatch`, [`vocabulary_namespace`]), and of a term of the S231
+//!   namespace the vocabulary does not hold (`MalformedDocument`, or `ClassNotFound` for a CDL
+//!   block class the registry lacks; GitHub #620, [`vocabulary_terms`]). An absolute IRI in
+//!   another namespace is the readers' to judge: a leaf's class by the text after its last `#`
+//!   (`ClassNotFound` when the registry lacks it), a data type by its trailing term
+//!   (`UnresolvedReference`).
 //!
 //! - **Unit IRI nodes** — a `unit` or `displayUnit` written as an IRI node
 //!   ([`crate::dto::TermAttr::Iri`]), under any key that names the property (issue #631, design
-//!   note `docs/design/unit-spellings.md`, decision 2). Its `@id` is expanded like a typing token,
-//!   best-effort, and the expanded IRI is looked up in the closed unit table
-//!   ([`crate::unit_iri`]). A mapped one becomes the unit string it stands for, so every later
+//!   note `docs/design/unit-spellings.md`, decision 2). Its `@id` is expanded as a typing token
+//!   is, but never refused for its form here, and the expanded IRI is looked up in the closed
+//!   unit table ([`crate::unit_iri`]). A mapped one becomes the unit string it stands for, so every later
 //!   stage reads `K` whether the document wrote `"K"` or `{"@id": "unit:K"}`. An unmapped one
 //!   keeps its IRI node, with the expanded IRI where it has one, and is refused where the node is
 //!   read ([`crate::resolve`]'s term-shape rule, `non-subset-construct`); nothing is refused
@@ -129,6 +125,8 @@ mod expansion_budget;
 mod property_keys;
 #[path = "token_expansion.rs"]
 mod token_expansion;
+#[path = "typing_tokens.rs"]
+mod typing_tokens;
 #[path = "unread_modeled_key.rs"]
 mod unread_modeled_key;
 #[path = "unread_qudt_has_unit.rs"]
@@ -548,29 +546,6 @@ fn expand_identity(
     }
 }
 
-/// Expand a typing token in place — best-effort, never refused for its form (the downstream
-/// no-match diagnostics own junk typing tokens). `slot` and `owner` name the token for the one
-/// refusal there is: an expansion that does not fit `budget`, which leaves the token as written.
-fn expand_typing(
-    token: &mut String,
-    slot: &str,
-    owner: &str,
-    table: &PrefixTable,
-    budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
-) {
-    if let Expansion::Expanded(iri) = expand_token(token, table) {
-        let site = Site {
-            slot,
-            reference: false,
-            node: Some(owner),
-        };
-        if let Some(iri) = budget.expand(iri, token, site, diags) {
-            *token = iri;
-        }
-    }
-}
-
 /// Apply `f` to each value of a [`OneOrMany`] in place.
 fn each_mut<T>(values: &mut OneOrMany<T>, mut f: impl FnMut(&mut T)) {
     match values {
@@ -603,27 +578,7 @@ fn expand_node(
     expand_refs("S231:hasInstance", &mut node.has_instance);
     expand_refs("S231:isConnectedTo", &mut node.is_connected_to);
     let mut expand_type = |slot: &str, value: &mut String| {
-        if budget.has_ended() {
-            return;
-        }
-        if vocabulary_namespace::check_typing_controls(value, slot, &owner, diags) {
-            return;
-        }
-        // A look-alike once trimmed is joined through the budget there, and refused there when it
-        // does not fit.
-        if vocabulary_namespace::check_typing_whitespace(value, slot, &owner, table, budget, diags)
-        {
-            return;
-        }
-        expand_typing(value, slot, &owner, table, budget, diags);
-        if budget.has_ended() {
-            return;
-        }
-        // A token in the retired namespace, a near miss of the published one or under its prefix
-        // in another case is not in the published one, so at most one of these two refuses it.
-        if !vocabulary_namespace::check_typing(value, slot, &owner, diags) {
-            vocabulary_terms::check_term(value, slot, &owner, diags);
-        }
+        typing_tokens::read_typing(value, slot, &owner, table, budget, diags);
     };
     if let Some(types) = &mut node.r#type {
         each_mut(types, |value: &mut String| expand_type("@type", value));
@@ -639,7 +594,8 @@ fn expand_node(
 ///
 /// A term's shape decides how it is read, not its key: a string or typed literal is a unit string
 /// and is not touched here. An IRI node is expanded against the document `@context`
-/// ([`expand_token`], best-effort like a typing token) and looked up with
+/// ([`expand_token`]: kept as written where it does not expand, never refused for its form here)
+/// and looked up with
 /// [`unit_of_iri`]:
 ///
 /// - **mapped**: the term becomes the bare unit string, the spelling the §7.10 unit gate, the

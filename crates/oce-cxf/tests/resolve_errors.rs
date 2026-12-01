@@ -173,7 +173,8 @@ fn unresolved_datatype_is_rejected() {
 fn class_iri_without_hash_fragment_is_class_not_found_not_panic() {
     let mut doc = base();
     // A @type with no '#': the bridge must not panic; the (whole-string) candidate fails lookup.
-    node_mut(&mut doc, "M.c1")["@type"] = json!("NotAnIri");
+    // (A token with no ':' either is relative and refused first: `resolve_relative_typing_tokens`.)
+    node_mut(&mut doc, "M.c1")["@type"] = json!("urn:NotAClass");
     assert_error_code(&doc, DiagCode::ClassNotFound);
 }
 
@@ -312,7 +313,7 @@ fn enum_boundary_input_driving_integer_child_input_is_rejected() {
     child["S231:isOfDataType"] = json!({ "@id": "S231:Integer" });
     add_boundary_input(
         &mut doc,
-        "Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard",
+        "http://example.org#Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard",
     );
     assert_error_detail(
         &doc,
@@ -331,10 +332,10 @@ fn different_enum_classes_across_boundary_elision_are_rejected() {
     let child = node_mut(&mut doc, "M.c2.u");
     child["@type"] = json!("S231:InputConnector");
     child["S231:isOfDataType"] =
-        json!({ "@id": "Buildings.Controls.OBC.ASHRAE.G36.Types.HeatingCoil" });
+        json!({ "@id": "http://example.org#Buildings.Controls.OBC.ASHRAE.G36.Types.HeatingCoil" });
     add_boundary_input(
         &mut doc,
-        "Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard",
+        "http://example.org#Buildings.Controls.OBC.ASHRAE.G36.Types.VentilationStandard",
     );
     assert_error_detail(
         &doc,

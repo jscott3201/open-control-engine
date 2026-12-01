@@ -273,10 +273,10 @@ fn scheme_invalid_structural_reference_is_refused_naming_slot_owner_and_token() 
 }
 
 #[test]
-fn scheme_invalid_class_token_is_class_not_found_not_relative_iri() {
-    // Typing stays best-effort under the symmetric identity guard: the spelling that refuses
-    // as an @id (`2024:` is not an RFC 3986 scheme) passes through verbatim in a @type slot
-    // and fails class lookup downstream instead.
+fn scheme_invalid_class_token_is_refused_as_relative_iri_like_an_identity() {
+    // The spelling that refuses as an @id (`2024:` is not an RFC 3986 scheme) refuses in a
+    // @type slot too, about its node, and alone: no class lookup follows (issue #636, owner
+    // ruling of 2026-12-01; until then typing was best-effort and this was `ClassNotFound`).
     let document = json!({
         "@context": { "S231": "http://data.ashrae.org/S231#" },
         "@graph": [
@@ -288,17 +288,24 @@ fn scheme_invalid_class_token_is_class_not_found_not_relative_iri() {
               "S231:isOfDataType": { "@id": "S231:Real" } }
         ]
     });
-    let diags = import_value(&document).expect_err("junk class token must reject downstream");
-    assert!(
-        diags
-            .iter()
-            .any(|diag| diag.code == DiagCode::ClassNotFound),
-        "expected ClassNotFound, got {diags:?}"
+    let diags = import_value(&document).expect_err("a relative class token must refuse");
+    assert_eq!(
+        diags,
+        [relative_type("2024:NotAnIri", "http://example.org#M.c1")]
     );
-    assert!(
-        diags.iter().all(|diag| diag.code != DiagCode::RelativeIri),
-        "typing must never take the identity refusal: {diags:?}"
-    );
+}
+
+/// The `relative-iri` refusal of the `@type` token `token` on `owner`, stated by hand.
+fn relative_type(token: &str, owner: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::RelativeIri,
+        format!(
+            "@type `{token}` on node `{owner}` is a relative IRI reference, and the document \
+             declares no @base to resolve it against; write the type as an absolute IRI, or as a \
+             compact IRI under a prefix the @context binds"
+        ),
+    )
+    .with_subject(owner.to_owned())
 }
 
 #[test]
@@ -356,9 +363,9 @@ fn double_slash_structural_reference_without_a_valid_scheme_names_slot_owner_and
 }
 
 #[test]
-fn double_slash_class_token_without_a_valid_scheme_is_class_not_found_not_relative_iri() {
-    // Typing stays best-effort under the guarded `//` arm: the spelling that refuses as an
-    // @id passes through verbatim in a @type slot and fails class lookup downstream.
+fn double_slash_class_token_without_a_valid_scheme_is_refused_as_relative_iri() {
+    // The spelling that refuses as an @id under the guarded `//` arm refuses in a @type slot
+    // too, and alone (issue #636).
     let document = json!({
         "@context": { "S231": "http://data.ashrae.org/S231#" },
         "@graph": [
@@ -370,16 +377,10 @@ fn double_slash_class_token_without_a_valid_scheme_is_class_not_found_not_relati
               "S231:isOfDataType": { "@id": "S231:Real" } }
         ]
     });
-    let diags = import_value(&document).expect_err("junk class token must reject downstream");
-    assert!(
-        diags
-            .iter()
-            .any(|diag| diag.code == DiagCode::ClassNotFound),
-        "expected ClassNotFound, got {diags:?}"
-    );
-    assert!(
-        diags.iter().all(|diag| diag.code != DiagCode::RelativeIri),
-        "typing must never take the identity refusal: {diags:?}"
+    let diags = import_value(&document).expect_err("a relative class token must refuse");
+    assert_eq!(
+        diags,
+        [relative_type("2024://NotAnIri", "http://example.org#M.c1")]
     );
 }
 

@@ -89,6 +89,15 @@ other namespace is not judged by these rules; the namespace is read as written p
 list of near-miss classes ([host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids)
 lists what still loads).
 
+**Relative types.** A typing token whose expansion is no absolute IRI is refused as
+`relative-iri`, as a relative `@id` is (issue #636, owner rulings of 2026-11-28 and 2026-12-01):
+a bare class path (`CDL.Reals.Add`), a word, a prefix that is no scheme and that nothing binds
+(`2024:Block`, `:Block`, a fullwidth `Ｓ` before `231:`), or whitespace anywhere in it. It names
+no class: a leaf typed `CDL.Reals.Add` was looked up by its whole text and loaded as that class,
+and a composite typed with any such token ran its children. A more specific refusal of the same
+token wins (an invisible character, a whitespace near miss, a look-alike of the namespace, a term
+the vocabulary does not hold), so each token raises one diagnostic.
+
 **Invisible characters.** A typing token in any namespace that carries a Unicode format (`Cf`) or
 control (`Cc`) character, a zero-width space, a byte-order mark, a soft hyphen, U+2060, U+180E or
 a C0 or C1 control among them, is refused as `malformed-document` (GitHub #641). No reader can

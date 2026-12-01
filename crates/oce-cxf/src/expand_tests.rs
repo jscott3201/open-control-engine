@@ -27,6 +27,33 @@ fn identity(token: &str, table: &PrefixTable) -> Result<String, Vec<Diagnostic>>
     }
 }
 
+/// The typing token `token` read as the slot pass reads it, on the node `urn:n`: the token after
+/// expansion, and what was raised.
+fn typing(token: &str, table: &PrefixTable) -> (String, Vec<Diagnostic>) {
+    let mut token = token.to_owned();
+    let mut diags = DiagnosticList::new();
+    typing_tokens::read_typing(
+        &mut token,
+        "@type",
+        "urn:n",
+        table,
+        &mut ExpansionBudget::new(),
+        &mut diags,
+    );
+    (token, diags.into_iter().collect())
+}
+
+/// Assert that the typing token `token` is kept as written and refused once, as a relative IRI
+/// reference on `urn:n`.
+fn assert_relative_typing(token: &str, table: &PrefixTable) {
+    let (kept, diags) = typing(token, table);
+    assert_eq!(kept, token);
+    assert_eq!(diags.len(), 1, "{token:?}: {diags:?}");
+    assert_eq!(diags[0].code, DiagCode::RelativeIri, "{token:?}");
+    assert_eq!(diags[0].subject.as_deref(), Some("urn:n"), "{token:?}");
+    assert!(diags[0].message.contains("@base"), "{}", diags[0].message);
+}
+
 #[test]
 fn absolute_identity_tokens_pass_through_byte_identical() {
     let table = table(&[("ex", "http://example.org#")]);
@@ -48,16 +75,10 @@ fn curie_with_declared_prefix_expands_to_the_concatenated_iri() {
         identity("ex:MinLoop.con", &table).unwrap(),
         "http://example.org#MinLoop.con"
     );
-    let mut typing = "S231:RealInput".to_owned();
-    expand_typing(
-        &mut typing,
-        "@type",
-        "urn:n",
-        &table,
-        &mut ExpansionBudget::new(),
-        &mut DiagnosticList::new(),
+    assert_eq!(
+        typing("S231:RealInput", &table),
+        ("http://s231#RealInput".to_owned(), Vec::new())
     );
-    assert_eq!(typing, "http://s231#RealInput");
 }
 
 #[test]
@@ -89,16 +110,10 @@ fn unknown_prefix_in_absolute_form_passes_through_as_written() {
     // and survives without a binding. Contrast the scheme-invalid refusals below.
     let table = table(&[("ex", "http://example.org#")]);
     assert_eq!(identity("vendor:Thing", &table).unwrap(), "vendor:Thing");
-    let mut typing = "vendor:Thing".to_owned();
-    expand_typing(
-        &mut typing,
-        "@type",
-        "urn:n",
-        &table,
-        &mut ExpansionBudget::new(),
-        &mut DiagnosticList::new(),
+    assert_eq!(
+        typing("vendor:Thing", &table),
+        ("vendor:Thing".to_owned(), Vec::new())
     );
-    assert_eq!(typing, "vendor:Thing");
 }
 
 #[test]
@@ -106,8 +121,8 @@ fn unknown_prefix_without_absolute_form_is_refused_as_relative_iri() {
     // Before the symmetric guard, ANY colon-containing token passed the verbatim arm:
     // a digit-led scheme and an empty scheme both loaded clean as durable keys. They now
     // refuse exactly like colon-free relatives — same code, same subject, same message
-    // shape. The identical token in a typing slot stays verbatim: typing is best-effort
-    // and the downstream no-match diagnostics own junk there.
+    // shape. The identical token in a typing slot is refused the same way, kept as written
+    // (issue #636).
     let table = table(&[("ex", "http://example.org#")]);
     for token in ["2024:MinLoop.con.y", ":x"] {
         let diags = identity(token, &table).unwrap_err();
@@ -119,16 +134,7 @@ fn unknown_prefix_without_absolute_form_is_refused_as_relative_iri() {
             "{}",
             diags[0].message
         );
-        let mut typing = token.to_owned();
-        expand_typing(
-            &mut typing,
-            "@type",
-            "urn:n",
-            &table,
-            &mut ExpansionBudget::new(),
-            &mut DiagnosticList::new(),
-        );
-        assert_eq!(typing, token);
+        assert_relative_typing(token, &table);
     }
 }
 
@@ -200,9 +206,8 @@ fn a_declared_prefix_never_rescues_a_whitespace_bearing_suffix() {
 fn double_slash_suffix_without_a_valid_scheme_is_refused_as_relative_iri() {
     // The `//` arm runs the same absolute-form guard as the undeclared-prefix arm. A
     // `//`-suffix token is never a CURIE (JSON-LD 1.1 §4.1.5), so with no rescue possible a
-    // scheme-invalid spelling has no canonical form at all. The identical tokens stay
-    // verbatim in a typing slot: typing is best-effort and the downstream no-match
-    // diagnostics own junk there.
+    // scheme-invalid spelling has no canonical form at all. The identical tokens are refused
+    // the same way in a typing slot, kept as written (issue #636).
     let table = table(&[("ex", "http://example.org#")]);
     for token in [
         "1st://x",
@@ -221,16 +226,7 @@ fn double_slash_suffix_without_a_valid_scheme_is_refused_as_relative_iri() {
             "{}",
             diags[0].message
         );
-        let mut typing = token.to_owned();
-        expand_typing(
-            &mut typing,
-            "@type",
-            "urn:n",
-            &table,
-            &mut ExpansionBudget::new(),
-            &mut DiagnosticList::new(),
-        );
-        assert_eq!(typing, token);
+        assert_relative_typing(token, &table);
     }
 }
 
@@ -509,7 +505,7 @@ fn has_instance_references_expand_like_every_other_identity_slot() {
 }
 
 #[test]
-fn relative_identity_token_is_refused_and_relative_typing_token_is_not() {
+fn a_relative_token_is_refused_in_an_identity_slot_and_in_a_typing_slot() {
     let table = table(&[("ex", "http://example.org#")]);
     let diags = identity("MinLoop", &table).unwrap_err();
     assert_eq!(diags.len(), 1);
@@ -520,18 +516,8 @@ fn relative_identity_token_is_refused_and_relative_typing_token_is_not() {
         diags[0].message
     );
     assert_eq!(diags[0].subject.as_deref(), Some("MinLoop"));
-    // The identical token in a typing slot stays verbatim: the pinned downstream
-    // no-match diagnostics own junk there.
-    let mut typing = "MinLoop".to_owned();
-    expand_typing(
-        &mut typing,
-        "@type",
-        "urn:n",
-        &table,
-        &mut ExpansionBudget::new(),
-        &mut DiagnosticList::new(),
-    );
-    assert_eq!(typing, "MinLoop");
+    // The identical token in a typing slot is refused too, about its node (issue #636).
+    assert_relative_typing("MinLoop", &table);
 }
 
 #[test]

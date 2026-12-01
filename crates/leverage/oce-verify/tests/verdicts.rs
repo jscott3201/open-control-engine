@@ -324,7 +324,7 @@ fn unused_inputs(count: usize) -> String {
         r#"{{"@context": {{"S231": "http://data.ashrae.org/S231#"}}, "@graph": [
   {{"@id": "{ns}", "@type": "S231:Block", "S231:containsBlock": [{{"@id": "{ns}.not"}}],
    "S231:hasInput": [{}], "S231:hasOutput": [{{"@id": "{ns}.y"}}]}},
-  {{"@id": "{ns}.not", "@type": "CDL.Logical.Not", "S231:hasInput": {{"@id": "{ns}.not.u"}}, "S231:hasOutput": {{"@id": "{ns}.not.y"}}}},
+  {{"@id": "{ns}.not", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Not", "S231:hasInput": {{"@id": "{ns}.not.u"}}, "S231:hasOutput": {{"@id": "{ns}.not.y"}}}},
   {{"@id": "{ns}.not.u", "@type": "S231:BooleanInput", "S231:isOfDataType": {{"@id": "S231:Boolean"}}}},
   {{"@id": "{ns}.not.y", "@type": "S231:BooleanOutput", "S231:isOfDataType": {{"@id": "S231:Boolean"}}, "S231:isConnectedTo": {{"@id": "{ns}.y"}}}},
   {{"@id": "{ns}.u", "@type": "S231:BooleanInput", "S231:isOfDataType": {{"@id": "S231:Boolean"}}, "S231:isConnectedTo": {{"@id": "{ns}.not.u"}}}},

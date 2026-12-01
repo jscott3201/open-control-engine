@@ -114,6 +114,7 @@ mod resolve_port_binding;
 mod resolve_probe_budget;
 mod resolve_property_keys;
 mod resolve_reference_keys;
+mod resolve_relative_typing_tokens;
 mod resolve_term_controls;
 mod resolve_term_shapes;
 mod resolve_type_near_miss;
