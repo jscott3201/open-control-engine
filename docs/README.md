@@ -7,6 +7,7 @@ front door; these pages are the detail behind it.
 
 | Page | Read it when you want to know |
 | --- | --- |
+| [Status and roadmap](status-and-roadmap.md) | What each release delivered, what `development` carries, what the verification milestone has shipped so far and what each planned milestone covers |
 | [Product contract](product-contract.md) | Versioned executable-CXF/HostTick requirements, domain-owner delegations, limitations, evidence and explicitly future outcomes |
 | [Authority claims and supersession](authority-claims.md) | The generated cross-domain summary, checked versus review-only boundaries, source-owner update procedure, and non-exhaustive supersession map, from the [index](authority-claims.json) |
 | [Architecture](architecture.md) | How the engine is layered, where the metadata seam (§7.17 of the OpenBuildingControl (OBC) specification; ANSI/ASHRAE 231-2026 §5.13) sits, what each of the 12 engine crates, the firmware image and the leverage crates (the `oce` CLI, the block vocabulary, the vector format and the structural diff included) owns, and the platform and MSRV policy |
@@ -59,13 +60,14 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 | [`oce-verify`](../crates/leverage/oce-verify/README.md) | The vector format `oce/vectors/v1` and the run as built: what a load checks and in what order, the bounds, the canonical form and `spec_id`, how a set is bound to a subject and each scenario replayed and compared, mutant mode and its score, the receipt and its `receipt_id`, the error codes and the pinned JSON Schema |
 | [`oce-diff`](../crates/leverage/oce-diff/README.md) | The structural diff as built: block identity and the bounded rename pass, the `oce-diff/1` data with its four sections and their kinds, what an invalid model means to it, the two renderers, how its cost is pinned and how the goldens regenerate |
 | [`CHANGELOG.md`](../CHANGELOG.md) | Notable changes |
+| [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md) | The third-party material in the repository, its licences and where each licence text is kept |
 
 ## Two pages worth reading even if you are only evaluating
 
-**[Verification and evidence](verification-evidence.md)** is the honest accounting. Six evidence
+**[Verification and evidence](verification-evidence.md)** is the honest accounting. Eight evidence
 layers in this repository are called "tests" and they prove different things — one of
 them proves nothing about correctness at all. That page says which is which, names the two global
-report tiers that are not wired, and bounds the separate four-case OpenModelica evidence.
+report tiers that are not wired, and bounds the separate OpenModelica and Dymola comparisons.
 
 **[Host responsibilities](host-responsibilities.md)** is the one to read before anything
 touches a physical output. The engine implements no fail-safe policy of its own, by design,

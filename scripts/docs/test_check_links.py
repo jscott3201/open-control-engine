@@ -69,6 +69,18 @@ class GeneratedNavigationTests(unittest.TestCase):
             self.assertEqual(summary.count("(docs/replay-record.md)"), 1)
             self.assertTrue((staged / "src" / "docs" / "replay-record.md").is_file())
 
+    def test_staged_navigation_includes_status_and_roadmap_exactly_once(self) -> None:
+        """The README's roadmap link lands on a generated chapter, not only a staged copy."""
+
+        with tempfile.TemporaryDirectory() as temporary:
+            staged, _, _ = docs_stage.stage_book(Path(temporary) / "book", "a" * 40)
+
+            summary = (staged / "src" / "SUMMARY.md").read_text(encoding="utf-8")
+            chapter = "- [Status and roadmap](docs/status-and-roadmap.md)"
+            self.assertEqual(summary.splitlines().count(chapter), 1)
+            self.assertEqual(summary.count("(docs/status-and-roadmap.md)"), 1)
+            self.assertTrue((staged / "src" / "docs" / "status-and-roadmap.md").is_file())
+
     def test_authority_projection_navigation_and_inert_history(self):
         """Stage the index byte-exactly; history locators must not become links."""
         with tempfile.TemporaryDirectory() as temporary:
