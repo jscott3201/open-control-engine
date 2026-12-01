@@ -280,16 +280,7 @@ fn every_check_report_keeps_the_notes_tables() {
         assert_eq!(report["command"], "check", "{name}");
         let form = &report["form"];
         assert!(form.is_null() || ["cxf", "text", "wire"].contains(&form.as_str().unwrap()));
-        let load_keys = [
-            "block_count",
-            "content_id",
-            "inputs",
-            "load_warnings",
-            "load_warnings_total",
-            "outputs",
-            "parameters",
-        ];
-        for key in load_keys {
+        for key in support::CHECK_LOAD_KEYS {
             assert_eq!(report.get(key).is_some(), exit == 0, "{name}: {key}");
         }
         // `stages` once a stage of a text or wire file ran, never for a CXF document.

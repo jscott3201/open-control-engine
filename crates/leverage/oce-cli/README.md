@@ -349,6 +349,10 @@ oce check econ_enable.oce --namespace urn:plant:ahu1#   # the paths verify would
   sorted by `path` bytes with a stable sort: `path`, `type`, `enumeration`, `value`, and `min` and
   `max`, the static single-parameter bounds of the class's rules (an `f64`, so a Real value),
   `null` where none. It has no unit or quantity: the facade carries none for a parameter today.
+- **Identifiers are printed verbatim.** Every `path` and `driver_path` is the accepted model's
+  identifier exactly as loaded; the JSON writer escapes only what JSON requires, so a format or
+  bidirectional control character an IRI holds (U+202E, say) is in the report raw. A program that
+  shows these paths to a person escapes them itself, as `--render` does for its own lines.
 - **A value** (`value`, `min`, `max`) is `{ "kind", "value" }` in `oce catalog`'s spelling of a
   default (`real`, `integer`, `boolean`, `string`, `member` with the member's name). A Real that
   is non-finite or negative zero is the string `"0x"` and its 16 lowercase hex digits, as a
@@ -364,7 +368,10 @@ oce check econ_enable.oce --namespace urn:plant:ahu1#   # the paths verify would
   printed bytes added before the next is read; the first row past the bound ends the run with
   `report-too-large` and no load key, before a byte reaches stdout. A report of exactly 32 MiB is
   printed. The largest report of any document in the tree is 52,511 bytes (the G36 cooling-only
-  controller).
+  controller). What the bound holds exactly is the bytes printed. Memory is a small multiple of
+  them, measured and not pinned, because the rows are held as JSON values until the report is
+  written: in a debug build, 110 MB of peak resident memory for a 32 MiB report, 54 MB for the run
+  refused one byte past it.
 
 ## `oce import`
 
@@ -665,7 +672,10 @@ from the facade's catalog; the meanings come from the block vocabulary
 | `links` | object or `null` | `{ "pinned_source", "latest_help" }` |
 
 - A parameter's `default.kind` is one of `real`, `integer`, `boolean`, `string`, `member`,
-  `derived` (value: the formula) or `required` (value `null`).
+  `derived` (value: the formula) or `required` (value `null`). A `real` default is spelled as
+  `check` spells a Real (issue #574): a non-finite or negative-zero default would be the string
+  `"0x"` and its 16 hex digits, where a NaN or an infinity was `null` before. No class has such a
+  default today, so no output changed.
 - **`description`** is what the parameter or port means, **`unit`** and **`quantity`** what the CDL
   source declares, in Modelica spelling (`s`, `K`, `1`; `Time`). `unit` and `quantity` are `""`
   where the source declares none, which is most ports. A port's text is its connector's: `u1`,
@@ -997,15 +1007,20 @@ For `check`:
   renderings, `--help`) and the report of each of the six `oce-author` sequences kept beside the
   emitter's goldens;
 - `tests/check_files.rs` is the oracle: over every tracked CXF document under `crates/`, each key
-  equals its facade accessor in a fresh engine, spelled by a second implementation of the value
-  spelling, and the inputs equal `Engine::input_definitions()`; `check` and `id` agree on every
-  tracked authored fixture, with the counts pinned. It also covers more than 64 load warnings,
-  `block_count` beside a pass-through, a document whose parameter rows would share a path, hostile
-  CXF, determinism (a second run, stdin, two namespaces, a reversed authored order) and the
-  bound: a report of exactly 32 MiB, built from a long IRI under a `@context` prefix, is printed
-  and one byte more is refused with nothing else on stdout;
-- the crate's unit tests hold the bound's count to the bytes printed for every pinned document
-  and at its edge, and `tests/report_shape.rs` holds every `check` report to the note's tables.
+  equals its facade accessor in a fresh engine, each printed value decoded back (a Real to its
+  bits, a member to its ordinal) rather than spelled again, and the inputs equal
+  `Engine::input_definitions()`; `check` and `id` agree on every tracked authored fixture, with
+  the counts pinned. It also covers more than 64 load warnings, `block_count` beside a
+  pass-through, a document whose parameter rows would share a path, hostile CXF, determinism (a
+  second run, stdin, two namespaces, a reversed authored order) and the bound: a report of exactly
+  32 MiB, built from a long IRI under a `@context` prefix, is printed and one byte more is refused
+  with nothing else on stdout;
+- `tests/check_refusals.rs` refuses an over-size file from its metadata in each form (made as a
+  sparse file), an over-size stdin, binary junk as text and as wire, a line too long and nesting
+  too deep, each exit 2 with its code, `form` set and nothing on stderr;
+- the crate's unit tests hold the bound's count to the bytes printed for every pinned document,
+  the warned fixtures and a document of seventy warnings, and at its edge, and the load keys to
+  what the builder adds; `tests/report_shape.rs` holds every `check` report to the note's tables.
 
 For `import`:
 - `tests/import_runs.rs` pins one transcript per outcome class: the text and the wire form of

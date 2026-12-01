@@ -2,9 +2,9 @@
 //! `docs/design/check.md`, "Test plan"; GitHub issue #574).
 //!
 //! - **Oracle.** Over every tracked CXF document under `crates/`, each key of the report equals
-//!   the facade accessor it is read from in a fresh engine, spelled here by a second
-//!   implementation of the value spelling, and the `inputs` table's paths, types and bounds equal
-//!   `Engine::input_definitions()`'s. A document the engine refuses is `not-loadable` with the
+//!   the facade accessor it is read from in a fresh engine, each printed value decoded back (a
+//!   Real to its bits, a member to its ordinal) rather than the facade's value spelled again, and
+//!   the `inputs` table's paths, types and bounds equal `Engine::input_definitions()`'s. A document the engine refuses is `not-loadable` with the
 //!   engine's codes. Over every tracked authored fixture, `check` and `id` agree on the exit and
 //!   `content_id` is the id `id` prints.
 //! - **Edge cases.** More than 64 load warnings; a document whose parameter rows would spell one
@@ -21,22 +21,12 @@ use oce_api::{Engine, Value as EngineValue, ValueType};
 use oce_cli::MAX_CHECK_REPORT_BYTES;
 use serde_json::{Value, json};
 use support::{
-    Run, author_fixture, authored_fixtures, crate_dir, oce, oce_in, scratch, tracked_cxf_documents,
+    CHECK_LOAD_KEYS as LOAD_KEYS, Run, author_fixture, authored_fixtures, crate_dir, oce, oce_in,
+    scratch, tracked_cxf_documents,
 };
 
 /// The repository root as seen from the crate directory every run starts in.
 const REPO: &str = "../../..";
-
-/// The load keys, present exactly when the exit is 0.
-const LOAD_KEYS: [&str; 7] = [
-    "block_count",
-    "content_id",
-    "inputs",
-    "load_warnings",
-    "load_warnings_total",
-    "outputs",
-    "parameters",
-];
 
 fn bytes_of(relative: &str) -> Vec<u8> {
     fs::read(crate_dir().join(relative)).unwrap_or_else(|_| panic!("fixture {relative}"))
@@ -77,28 +67,94 @@ fn enumeration_of(value_type: ValueType) -> Value {
     }
 }
 
-/// A value as `{kind, value}`: a Real that JSON cannot carry exactly (non-finite, or negative
-/// zero) as `"0x"` and its 16 hex digits, an enumeration ordinal as its member's name.
-fn spelled(value: &EngineValue) -> Value {
-    let (kind, value) = match value {
-        EngineValue::Real(x) if x.is_finite() && x.to_bits() != (-0.0_f64).to_bits() => {
-            ("real", json!(x))
-        }
-        EngineValue::Real(x) => ("real", json!(format!("0x{:016x}", x.to_bits()))),
-        EngineValue::Integer(i) => ("integer", json!(i)),
-        EngineValue::Boolean(b) => ("boolean", json!(b)),
-        EngineValue::String(s) => ("string", json!(&**s)),
+/// A facade value as the oracle compares it, never through the report's spelling: a Real by its
+/// 64 bits, an enumeration member by its class path and ordinal.
+fn raw(value: &EngineValue) -> Value {
+    match value {
+        EngineValue::Real(x) => json!({ "real": format!("{:016x}", x.to_bits()) }),
+        EngineValue::Integer(i) => json!({ "integer": i }),
+        EngineValue::Boolean(b) => json!({ "boolean": b }),
+        EngineValue::String(s) => json!({ "string": &**s }),
         EngineValue::Enum { class, ordinal } => {
-            let row = oce_api::enumeration_by_id(*class).expect("a known enumeration");
-            let index = usize::try_from(*ordinal).expect("small") - 1;
-            ("member", json!(row.members[index]))
+            json!({ "member": [oce_api::enumeration_class_path(*class), ordinal] })
         }
-    };
-    json!({ "kind": kind, "value": value })
+    }
 }
 
 fn optional(value: Option<&EngineValue>) -> Value {
-    value.map_or(Value::Null, spelled)
+    value.map_or(Value::Null, raw)
+}
+
+/// A printed `{ "kind", "value" }` decoded back to [`raw`]'s form: a number, or `"0x"` and 16 hex
+/// digits, back to a Real's bits (each spelling only where it belongs: the digits for a
+/// non-finite Real or negative zero, a number for every other), a member's name back to its
+/// ordinal through the facade's table. `null` stays `null`.
+fn decoded(printed: &Value, enumeration: &Value) -> Value {
+    if printed.is_null() {
+        return Value::Null;
+    }
+    let object = printed.as_object().expect("a value is an object");
+    assert_eq!(object.len(), 2, "{printed}");
+    let value = &printed["value"];
+    match printed["kind"].as_str().expect("a kind") {
+        "real" => {
+            let bits = match value {
+                Value::Number(number) => {
+                    let x = number.as_f64().expect("a binary64");
+                    assert!(
+                        x.is_finite() && x.to_bits() != (-0.0_f64).to_bits(),
+                        "{printed}: spelled as a number"
+                    );
+                    x.to_bits()
+                }
+                Value::String(text) => {
+                    let digits = text.strip_prefix("0x").expect("`0x` and its digits");
+                    assert_eq!(digits.len(), 16, "{printed}");
+                    assert!(
+                        digits
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                    );
+                    let bits = u64::from_str_radix(digits, 16).expect("hex");
+                    let x = f64::from_bits(bits);
+                    assert!(
+                        !x.is_finite() || bits == (-0.0_f64).to_bits(),
+                        "{printed}: an ordinary Real spelled as bits"
+                    );
+                    bits
+                }
+                other => panic!("a Real spelled as {other}"),
+            };
+            json!({ "real": format!("{bits:016x}") })
+        }
+        "integer" => json!({ "integer": value.as_i64().expect("an integer") }),
+        "boolean" => json!({ "boolean": value.as_bool().expect("a boolean") }),
+        "string" => json!({ "string": value.as_str().expect("a string") }),
+        "member" => {
+            let class_path = enumeration
+                .as_str()
+                .expect("a member names its enumeration");
+            let row = oce_api::enumeration(class_path).expect("a known enumeration");
+            let name = value.as_str().expect("a member name");
+            let Some(oce_api::MemberValue::Ordinal(ordinal)) = row.member_value(name) else {
+                panic!("`{name}` is no member of {class_path}")
+            };
+            json!({ "member": [class_path, ordinal] })
+        }
+        other => panic!("a kind outside the spelling: {other}"),
+    }
+}
+
+/// A printed row with its `value`, `min` and `max` decoded ([`decoded`]).
+fn decoded_row(row: &Value) -> Value {
+    let mut row = row.clone();
+    let enumeration = row["enumeration"].clone();
+    for key in ["value", "min", "max"] {
+        if let Some(value) = row.get(key).cloned() {
+            row[key] = decoded(&value, &enumeration);
+        }
+    }
+    row
 }
 
 fn label(text: Option<&str>) -> Value {
@@ -163,7 +219,7 @@ fn expected(cxf: &[u8]) -> Result<Value, Vec<String>> {
         .collect();
     let mut parameters = engine.params().to_vec();
     parameters.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
-    let bound = |bound: Option<f64>| bound.map_or(Value::Null, |b| spelled(&EngineValue::Real(b)));
+    let bound = |bound: Option<f64>| bound.map_or(Value::Null, |b| raw(&EngineValue::Real(b)));
     let parameters: Vec<Value> = parameters
         .into_iter()
         .map(|(path, value, attrs)| {
@@ -173,7 +229,7 @@ fn expected(cxf: &[u8]) -> Result<Value, Vec<String>> {
                 "min": bound(attrs.min),
                 "path": path,
                 "type": type_of(attrs.value_type),
-                "value": spelled(&value),
+                "value": raw(&value),
             })
         })
         .collect();
@@ -207,7 +263,13 @@ fn every_key_is_its_facade_accessor_over_every_tracked_cxf_document() {
             Ok(keys) => {
                 assert_eq!(run.code, 0, "{path}\n{}", run.transcript());
                 for key in LOAD_KEYS {
-                    assert_eq!(report[key], keys[key], "{path}: {key}");
+                    let printed = match &report[key] {
+                        Value::Array(rows) if key != "load_warnings" => {
+                            Value::Array(rows.iter().map(decoded_row).collect())
+                        }
+                        other => other.clone(),
+                    };
+                    assert_eq!(printed, keys[key], "{path}: {key}");
                 }
                 elided_with_unit += report["outputs"]
                     .as_array()

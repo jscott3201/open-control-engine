@@ -226,6 +226,18 @@ pub fn tracked_cxf_documents() -> Vec<String> {
     paths
 }
 
+/// The keys only a `check` report of a loaded document carries (exit 0). The crate's unit tests
+/// hold `check.rs`'s own list to what its builder adds.
+pub const CHECK_LOAD_KEYS: [&str; 7] = [
+    "block_count",
+    "content_id",
+    "inputs",
+    "load_warnings",
+    "load_warnings_total",
+    "outputs",
+    "parameters",
+];
+
 /// The text of a sequence `big`: `u` through a chain of `blocks` `MultiplyByParameter` gains to
 /// `y`. A block takes about 60 bytes as text and about 1.2 KB as CXF, so the chain is how a test
 /// reaches the engine's 8 MiB document limit from a text file well under the text form's 4 MiB.

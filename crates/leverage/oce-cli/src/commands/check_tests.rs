@@ -27,6 +27,34 @@ fn pinned_documents() -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+/// Documents that load with warnings: the five warned fixtures of `oce-cxf` (read in place) and
+/// a sequence of 70 unused boundary inputs, one warning each, so more than the 64 listed.
+fn warned_documents() -> Vec<(String, Vec<u8>)> {
+    let mut documents: Vec<(String, Vec<u8>)> = [
+        "composite_contract/warned/analog_coerced_member.jsonld",
+        "composite_contract/warned/conflicting_interface_name.jsonld",
+        "composite_contract/warned/undriven_boundary_output.jsonld",
+        "composite_contract/warned/unused_boundary_input.jsonld",
+        "invalid/display_unit_divergence.jsonld",
+    ]
+    .iter()
+    .map(|name| {
+        let path = format!("crates/oce-cxf/tests/fixtures/{name}");
+        let bytes = std::fs::read(repo().join(&path)).expect("a warned fixture");
+        (path, bytes)
+    })
+    .collect();
+    let mut text = String::from("sequence many\nderived_from none\nin u : Real\nout y : Real\n");
+    for i in 0..70 {
+        text.push_str(&format!("in s{i} : Real\n"));
+    }
+    text.push_str("block g = CDL.Reals.Abs\nu -> g.u\ng.y -> y\n");
+    let sequence = oce_author::parse_text(&text).expect("the text parses");
+    let cxf = oce_author::emit(&sequence, &oce_author::EmitOptions::new()).expect("emits");
+    documents.push(("seventy unused inputs".to_owned(), cxf));
+    documents
+}
+
 /// The report `check` builds for `cxf` under `bound`, with what `collect` answered.
 fn collected(cxf: &[u8], bound: usize) -> (Report, Result<Collected, &'static str>) {
     let (engine, load) = id::load(cxf).unwrap_or_else(|_| panic!("the document loads"));
@@ -42,11 +70,22 @@ fn collected(cxf: &[u8], bound: usize) -> (Report, Result<Collected, &'static st
     (report, result)
 }
 
+/// The top-level keys of a report as printed.
+fn keys_of(report: &Report, ok: bool) -> Vec<String> {
+    let json: Value = serde_json::from_str(&report.to_json(ok)).expect("the report is JSON");
+    json.as_object()
+        .expect("an object")
+        .keys()
+        .cloned()
+        .collect()
+}
+
 #[test]
-fn the_bytes_counted_are_the_bytes_printed_for_every_pinned_document() {
-    let documents = pinned_documents();
+fn the_bytes_counted_are_the_bytes_printed_for_every_pinned_and_warned_document() {
+    let mut documents = pinned_documents();
     assert!(documents.len() >= 47, "{} documents", documents.len());
-    let mut rows = 0;
+    documents.extend(warned_documents());
+    let mut rows = [0_usize; 4];
     for (path, cxf) in &documents {
         let (report, result) = collected(cxf, usize::MAX);
         let counted = result
@@ -55,12 +94,38 @@ fn the_bytes_counted_are_the_bytes_printed_for_every_pinned_document() {
         let printed = report.to_json(true);
         assert_eq!(counted, printed.len(), "{path}");
         let json: Value = serde_json::from_str(&printed).expect("the report is JSON");
-        for table in ["inputs", "outputs", "parameters", "load_warnings"] {
-            rows += json[table].as_array().map_or(0, Vec::len);
+        for (count, table) in
+            rows.iter_mut()
+                .zip(["inputs", "outputs", "parameters", "load_warnings"])
+        {
+            *count += json[table].as_array().map_or(0, Vec::len);
         }
     }
-    // Every table is exercised, first rows and later rows alike.
-    assert!(rows > 1_000, "{rows} rows");
+    // Every table is exercised, first rows and later rows alike: the load warnings by the warned
+    // documents (64 listed of the seventy, and one each of the others).
+    assert!(rows.iter().all(|count| *count > 1), "{rows:?}");
+    assert!(rows[3] >= 64 + 5, "{rows:?}");
+}
+
+#[test]
+fn the_load_keys_are_exactly_what_collect_adds_and_a_refused_report_has_none() {
+    // Derived from the builder, so a key `fill` sets and `LOAD_KEYS` forgets cannot survive a
+    // refusal unseen.
+    for (path, cxf) in pinned_documents().iter().take(3).chain(&warned_documents()) {
+        let mut before = Report::new("check", Some("doc.cxf.json".to_owned()));
+        before.set("form", Value::from("cxf"));
+        let base = keys_of(&before, true);
+        let (after, result) = collected(cxf, usize::MAX);
+        assert!(result.is_ok(), "{path}");
+        let added: Vec<String> = keys_of(&after, true)
+            .into_iter()
+            .filter(|key| !base.contains(key))
+            .collect();
+        assert_eq!(added, LOAD_KEYS, "{path}");
+        let (refused, result) = collected(cxf, 100);
+        assert!(result.is_err(), "{path}");
+        assert_eq!(keys_of(&refused, false), base, "{path}");
+    }
 }
 
 #[test]

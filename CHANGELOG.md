@@ -2410,7 +2410,16 @@ so far, and no tag is cut by the bump.
   - **The bound.** A report is held to `MAX_CHECK_REPORT_BYTES`, 32 MiB, exactly on the bytes
     printed and counted while it is built: a report of 32 MiB is printed, one byte more is
     refused with nothing else on stdout. The largest report of any tracked document is 52,511
-    bytes. `oce vocab` lists the new code.
+    bytes. `oce vocab` lists the new code. The bound holds the bytes printed exactly; memory is
+    a small multiple of them, measured and not pinned (in a debug build, 110 MB of peak resident
+    memory for a 32 MiB report, 54 MB for a run refused one byte past it).
+  - **`oce catalog`'s Real defaults share the spelling.** `default_json` and the new
+    `value_json` spell a Real one way, so a non-finite or negative-zero default would now print
+    as `"0x"` and its 16 hex digits where a NaN or an infinity printed `null`. No class has such a
+    default, and `oce catalog --json` is byte-identical before and after.
+  - **Identifiers are printed verbatim.** A report's paths are the model's identifiers as
+    loaded, with only JSON's own escapes, so a consumer that shows them escapes format and
+    bidirectional controls itself.
   - **Evidence.** Transcripts per outcome class and for the six authored sequences kept beside
     the emitter's goldens; every key held to its facade accessor over all 215 tracked CXF
     documents by a second spelling (138 load, 77 refused); `check` and `id` agreeing over every

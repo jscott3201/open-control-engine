@@ -24,7 +24,11 @@ one path (`array-flatten-collision`), so the stable sort is pinned by a unit tes
 no document can declare an enumeration-typed boundary input, so the `Enum` row is covered through
 parameters and the value spelling; and the engine already holds a document's scalar parameter
 paths to 8 MiB, so the amplification the bound stops is reached through declared outputs sharing
-one long driver port, each row spelling it as `driver_path`.
+one long driver port, each row spelling it as `driver_path`. What the bound holds exactly is the
+bytes printed. The "bound plus one row" of ruling 8 is true of those bytes, not of memory: the
+rows are held as JSON values until the report is written, so a run holds a small multiple of the
+bound, measured and not pinned (in a debug build, 110 MB of peak resident memory for a 32 MiB
+report, 54 MB for a run refused one byte past it).
 
 ## What it is, and is not
 

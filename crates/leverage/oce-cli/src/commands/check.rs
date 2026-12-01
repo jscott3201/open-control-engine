@@ -35,8 +35,14 @@
 //! report without its rows is measured, then each row is spelled and its exact share of the
 //! printed bytes added before the next is read. The first row that passes the bound ends the
 //! collection, everything built is dropped, and the report carries one error,
-//! `report-too-large`, and no load keys. Nothing reaches stdout before that decision, and the
-//! most a refused run holds is the bound and one row.
+//! `report-too-large`, and no load keys. Nothing reaches stdout before that decision.
+//!
+//! What the bound holds exactly is the bytes printed, never more than the bound. Memory is a
+//! small multiple of them and is measured, not pinned: the rows are held as `serde_json` values
+//! while they are collected, and the report is written from those values, so a run holds the
+//! rows, their spelling and the document as printed at once. Measured on the bound test's
+//! document in a debug build: 110 MB of peak resident memory for a report of 32 MiB, and 54 MB
+//! for the run refused one byte past it.
 
 use std::cmp::Ordering;
 
