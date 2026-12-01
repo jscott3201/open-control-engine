@@ -131,7 +131,8 @@ pub enum DiagCode {
     /// A conditional guard uses syntax outside the load-time specialization subset.
     ConditionalGuardUnsupported,
     /// A declared root boundary output whose every connection was dropped because its other end
-    /// is an inactive conditional node; the subject is the output. CDL §7.7.4 removes a disabled
+    /// is an inactive conditional node, or an active output of a nested composite whose every
+    /// interior driver was (issue #849); the subject is the output. CDL §7.7.4 removes a disabled
     /// conditional instance together with its connections and assumes the block upstream of an
     /// output is present, so the output would hold no value. Any other connection with an
     /// inactive end is dropped, not refused, after its active end is checked (issue #837).

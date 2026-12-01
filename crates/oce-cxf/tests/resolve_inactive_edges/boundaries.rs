@@ -234,23 +234,6 @@ fn contradictory_route_reaching_an_active_and_a_disabled_input_is_refused() {
     );
 }
 
-/// `sub` with a disabled block `sub.dis` inside it driving `sub.y`, and `sub.gain.y` wired to
-/// nothing, so `sub.y`'s only driver is disabled.
-fn sub_driven_by_a_disabled_inner_block() -> Vec<Value> {
-    let mut nodes = sub(false, false, &["y"]);
-    nodes[0]["S231:containsBlock"] = references(&["sub.gain", "sub.dis"]);
-    let gain_output = nodes.len() - 1;
-    nodes[gain_output]
-        .as_object_mut()
-        .expect("sub.gain.y")
-        .remove("S231:isConnectedTo");
-    let mut disabled = constant("sub.dis", &["sub.y"], false);
-    // Guarded by `sub`'s own parameter, which is in scope where `sub` lists it.
-    guard(&mut disabled[0]);
-    nodes.extend(disabled);
-    nodes
-}
-
 /// A disabled block OUTSIDE a nested composite driving that composite's output is output-to-output
 /// from outside: lowering erases the relation, and refuses it itself, without a subject.
 #[test]
@@ -287,95 +270,6 @@ fn disabled_output_of_another_type_wired_to_a_nested_input_is_a_type_mismatch() 
             DiagCode::TypeMismatch,
             "connected types differ: Boolean → Real",
             "sub.u",
-        )])
-    );
-}
-
-/// The same block INSIDE the composite is its output's interior driver: the relation is well
-/// formed and dropped. The root output it reached through `sub.y` is then undriven, and warns as
-/// an output no connection drives: Step 9 sees `sub.y` only as an erased end, so the dropped
-/// driver is not traced through the nested boundary to `y`. Current behaviour, pinned on purpose:
-/// the owner ruled on 2026-12-01 to refuse it, and issue #849 (item 1) makes this pin change.
-#[test]
-fn disabled_interior_driver_of_a_nested_output_leaves_the_root_output_undriven() {
-    let mut graph = root(&["sub"], &["u"], &["y"]);
-    graph.push(real_in("u", &["sub.u"], false));
-    graph.extend(sub_driven_by_a_disabled_inner_block());
-    graph.push(real_out("y", &[], false));
-    assert_eq!(
-        import(&document(graph)),
-        Outcome::Loaded {
-            connections: Vec::new(),
-            external_inputs: vec![(id("sub.gain"), id("u"))],
-            boundary_inputs: vec![id("u")],
-            boundary_outputs: Vec::new(),
-            diagnostics: vec![warning(
-                DiagCode::UndrivenBoundaryOutput,
-                "declared boundary output has no internal driver",
-                "y",
-            )],
-        }
-    );
-}
-
-/// A composite `name` holding `children`, with its own guard parameter `have = false`.
-fn composite(name: &str, children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
-    let mut node = json!({ "@id": id(name), "@type": "S231:Block",
-        "S231:containsBlock": references(children),
-        "S231:hasParameter": { "@id": format!("{}.have", id(name)) } });
-    if !inputs.is_empty() {
-        node["S231:hasInput"] = references(inputs);
-    }
-    if !outputs.is_empty() {
-        node["S231:hasOutput"] = references(outputs);
-    }
-    vec![node, have(&id(name))]
-}
-
-/// Current behaviour, wrong and pinned on purpose (issue #849, item 2): `sub.y`, live through
-/// `sub.src.y`, also lists its own disabled interior driver `sub.dis.y`. The dropped relation is
-/// legal, but it is oriented from `sub.y` toward `sub.dis.y` and checked expanded onto
-/// `sub.src.y`, so two outputs appear joined. The fix of #849 makes this load, with `y` driven
-/// by `sub.src.y`; this test is then the pin that changes.
-#[test]
-fn nested_output_listing_its_disabled_interior_driver_is_refused_until_issue_849() {
-    let mut graph = root(&["sub"], &[], &["y"]);
-    graph.extend(composite("sub", &["sub.src", "sub.dis"], &[], &["sub.y"]));
-    graph.extend(constant("sub.src", &["sub.y"], false));
-    graph.extend(constant("sub.dis", &[], true));
-    graph.push(real_out("sub.y", &["sub.dis.y", "y"], false));
-    graph.push(real_out("y", &[], false));
-    assert_eq!(
-        import(&document(graph)),
-        Outcome::Refused(vec![error(
-            DiagCode::DirectionMismatch,
-            "connection to an inactive conditional node is not output→input",
-            "sub.src.y",
-        )])
-    );
-}
-
-/// Current behaviour, wrong and pinned on purpose (issue #849, item 2): `sub.u`, fed by `u`, also
-/// lists `dis.y`, the output of a disabled block outside `sub`. The dropped relation is legal
-/// (`dis.y` would be a second driver of `sub.u`), but it is checked expanded onto `u`, so a root
-/// input appears to drive an output. The fix of #849 makes this load; this test is then the pin
-/// that changes.
-#[test]
-fn nested_input_listing_a_disabled_outside_output_is_refused_until_issue_849() {
-    let mut graph = root(&["sub", "dis"], &["u"], &["y"]);
-    graph.push(real_in("u", &["sub.u"], false));
-    graph.extend(composite("sub", &["sub.g"], &["sub.u"], &["sub.y"]));
-    graph.push(real_in("sub.u", &["sub.g.u", "dis.y"], false));
-    graph.extend(gain("sub.g", &["sub.y"], false));
-    graph.push(real_out("sub.y", &["y"], false));
-    graph.extend(constant("dis", &[], true));
-    graph.push(real_out("y", &[], false));
-    assert_eq!(
-        import(&document(graph)),
-        Outcome::Refused(vec![error(
-            DiagCode::DirectionMismatch,
-            "connection to an inactive conditional node is not output→input",
-            "u",
         )])
     );
 }

@@ -106,6 +106,7 @@ mod resolve_load_bounds;
 mod resolve_malformed_property_keys;
 mod resolve_nested_boundary_bounds;
 mod resolve_nested_boundary_terms;
+mod resolve_nested_boundary_types;
 mod resolve_nominal_attribute;
 mod resolve_ordering;
 mod resolve_param_precedence;

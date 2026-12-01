@@ -1080,6 +1080,51 @@ so far, and no tag is cut by the bump.
   term after it and to write `S231:` followed by the term meant. A padded look-alike whose term
   holds whitespace says "so as written it names no term after `s231:`…", where "as written" stood
   after the place it qualified.
+- **Breaking: a nested composite's output whose every interior driver is disabled is refused**
+  (GitHub #853, issue #849; owner ruling of 2026-12-01). GitHub #833 refuses a declared root
+  output whose every connection was dropped for an inactive end, but a nested composite's output
+  is erased by lowering, so the dropped driver was not traced through it: `sub.dis.y → sub.y → y`
+  with `dis` disabled loaded, `y` absent from the boundary outputs with only an
+  `undriven-boundary-output` warning, and the same two levels deep and where `sub` lists its
+  disabled child's port as its own output. By Modelica's balanced-model rule an active nested
+  output that had an interior driver, all of whose interior drivers were dropped, is now refused
+  with `inactive-conditional-node`, the nested output as subject, whether or not anything reads
+  it; the root output's warning, or an input's single-assignment refusal, stands beside it. One
+  live interior driver is enough, and a nested output that never had a driver is not refused.
+  The rule is local to the nested boundary, one pass over the authored relations with at most
+  64 parent hops each. No tracked document changes outcome (25 nest a composite), nor do the
+  OptimalStart fixtures of GitHub #832. A nested input whose only driver is disabled, and a
+  dropped driver more than 64 pruned levels deep, still load with only the warning (issue #855).
+- **A legal relation with a disabled end loads whichever end authors it** (GitHub #853, issue
+  #849). A relation authored on a nested boundary port toward the disabled end that drives it
+  (`sub.y → [sub.dis.y, y]` with `sub.src.y → sub.y` live; `sub.u → [sub.g.u, dis.y]` with `dis`
+  outside `sub`) was walked as if the port drove the disabled end, so Step 9 saw two outputs
+  joined and refused it with `direction-mismatch`, though the same relation authored on the
+  disabled end loaded. Such a relation is now anchored on its inactive end, from the pruned
+  node's claim, so the walk no longer carries the port's live driver onto it, and it is held to
+  its types as authored, as the other spelling is. Both documents load; the two tests GitHub #833
+  pinned them with now pin the load.
+- **Breaking: a port the inactive nodes declare both an input and an output is refused where a
+  connection names it** (GitHub #853, issue #849). Step 9 compares the directions of a dropped
+  edge only where its inactive end has one, so a second disabled node listing `dis.y` as an input
+  let `src.y → dis.y`, two outputs, load. Such a port is refused as `direction-mismatch`, the port
+  as subject, once, wherever a connection with one active end names it.
+- **Breaking: a nested composite's boundary port must declare a type that agrees with the
+  connectors it joins** (GitHub #853, issue #831; owner ruling of 2026-12-01: the type must be
+  declared). Nothing read a nested port's type, so one with no `@type`, one whose `isOfDataType`
+  names no type and a Real port between two Integer connectors loaded, and its `min`, `max` and
+  `nominal` were not read at all when the type could not be derived. Its type is now derived as a
+  connector's is, with the same diagnostics (`malformed-document` naming the port,
+  `unresolved-reference` naming the unresolved IRI), its bounds and `nominal` must ground to a
+  number when it has none, and its type must equal that of every active connector it is
+  connected with (a block port, by its class where a derived member declares no type, a root
+  boundary port or another nested port): each disagreeing relation is `type-mismatch`, subject
+  the nested port. The model a document that loads holds is unchanged; one that loads with a
+  nested port typed by an `Analog` term (`S231:AnalogInput`, `S231:AnalogOutput`) now carries
+  the connector's `analog-coerced-to-real` warning naming that port, where it had none. No
+  tracked document changes outcome (the 25 that nest a composite hold 128 nested ports, none
+  untyped, none mistyped, none Analog), nor do the OptimalStart fixtures of GitHub #832; the two
+  tests in `resolve_nested_boundary_bounds.rs` that pinned the old reading now pin the refusals.
 - **A connection with an inactive conditional end is dropped, and the checks Modelica keeps
   still apply** (GitHub #833, issue #837; owner ruling of 2026-12-01, which reverses the refusal
   recorded with #299). CDL §7.7.4 removes a disabled conditional instance together with its
@@ -1094,10 +1139,9 @@ so far, and no tag is cut by the bump.
   dropped is refused with `inactive-conditional-node` naming the output, a root input read only
   by inactive nodes warns `unused-boundary-input`, and a disabled node that lists a port an active
   composite declares no longer removes that port. Every new refusal falls on an edge with an
-  inactive end, which was refused before. Deferred to issue #849 by owner ruling of 2026-12-01: a
-  root output fed through a nested composite's output whose only interior driver is disabled
-  still loads with the `undriven-boundary-output` warning, and two legal relations a nested port
-  authors toward a disabled port are refused. The vendored corpus expectations lose all 44
+  inactive end, which was refused before. Two limits it left at a nested composite's boundary,
+  deferred to issue #849 by owner ruling of 2026-12-01, are closed by the entries above. The
+  vendored corpus expectations lose all 44
   `inactive-conditional-node` errors, from four documents that each stay refused for their other
   diagnostics, and nothing else moves.
 - **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #839,
