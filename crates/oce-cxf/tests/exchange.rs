@@ -124,6 +124,7 @@ mod resolve_unread_modeled_key_precedence;
 mod resolve_unread_modeled_keys;
 mod resolve_unread_qudt_has_unit;
 mod resolve_unused_boundary_input;
+mod resolve_utilities_optimal_start;
 mod resolve_vocabulary_namespace;
 mod resolve_vocabulary_terms;
 mod vendored_unit_iris;

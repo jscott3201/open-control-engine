@@ -1,0 +1,346 @@
+blocks: 40
+  B0 decl=0 class=CDL.Reals.AddParameter instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.addPar")
+    inputs=["ConnectorId(0)"] outputs=["ConnectorId(1)"]
+    param p=Real(0xc0c5180000000000)
+  B1 decl=1 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.con1")
+    inputs=[] outputs=["ConnectorId(2)"]
+    param k=Real(0x0000000000000000)
+  B2 decl=2 class=CDL.Logical.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.con3")
+    inputs=[] outputs=["ConnectorId(3)"]
+    param k=Boolean(false)
+  B3 decl=3 class=CDL.Reals.Subtract instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.dTHea")
+    inputs=["ConnectorId(4)", "ConnectorId(5)"] outputs=["ConnectorId(6)"]
+  B4 decl=4 class=CDL.Logical.FallingEdge instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.falEdg")
+    inputs=["ConnectorId(7)"] outputs=["ConnectorId(8)"]
+  B5 decl=5 class=CDL.Reals.GreaterThreshold instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.hysSta")
+    inputs=["ConnectorId(9)"] outputs=["ConnectorId(10)"]
+    param h=Real(0x404e000000000000)
+    param t=Real(0x404e000000000000)
+  B6 decl=6 class=CDL.Reals.Max instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.max")
+    inputs=["ConnectorId(11)", "ConnectorId(12)"] outputs=["ConnectorId(13)"]
+  B7 decl=7 class=CDL.Logical.And instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.and2")
+    inputs=["ConnectorId(14)", "ConnectorId(15)"] outputs=["ConnectorId(16)"]
+  B8 decl=8 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.con")
+    inputs=[] outputs=["ConnectorId(17)"]
+    param k=Real(0x0000000000000000)
+  B9 decl=9 class=CDL.Discrete.TriggeredSampler instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn")
+    inputs=["ConnectorId(19)", "ConnectorId(18)"] outputs=["ConnectorId(20)"]
+  B10 decl=10 class=CDL.Discrete.TriggeredSampler instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn")
+    inputs=["ConnectorId(22)", "ConnectorId(21)"] outputs=["ConnectorId(23)"]
+  B11 decl=11 class=CDL.Reals.Switch instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTUse")
+    inputs=["ConnectorId(24)", "ConnectorId(25)", "ConnectorId(26)"] outputs=["ConnectorId(27)"]
+  B12 decl=12 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.defTemSlo")
+    inputs=[] outputs=["ConnectorId(28)"]
+    param k=Real(0x3f323456789abcdf)
+  B13 decl=13 class=CDL.Logical.Edge instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.edg")
+    inputs=["ConnectorId(29)"] outputs=["ConnectorId(30)"]
+  B14 decl=14 class=CDL.Logical.FallingEdge instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.falEdg")
+    inputs=["ConnectorId(31)"] outputs=["ConnectorId(32)"]
+  B15 decl=15 class=CDL.Reals.GreaterThreshold instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.greThr")
+    inputs=["ConnectorId(33)"] outputs=["ConnectorId(34)"]
+    param t=Real(0x404e000000000000)
+  B16 decl=16 class=CDL.Reals.Hysteresis instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.hys")
+    inputs=["ConnectorId(35)"] outputs=["ConnectorId(36)"]
+    param uHigh=Real(0x3fe0000000000000)
+    param uLow=Real(0x0000000000000000)
+  B17 decl=17 class=CDL.Reals.Hysteresis instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.hysOpt")
+    inputs=["ConnectorId(37)"] outputs=["ConnectorId(38)"]
+    param pre_y_start=Boolean(false)
+    param uHigh=Real(0x0000000000000000)
+    param uLow=Real(0xc04e000000000000)
+  B18 decl=18 class=CDL.Logical.Latch instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.lat")
+    inputs=["ConnectorId(40)", "ConnectorId(39)"] outputs=["ConnectorId(41)"]
+  B19 decl=19 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.maxStaTim")
+    inputs=[] outputs=["ConnectorId(42)"]
+    param k=Real(0x40c5180000000000)
+  B20 decl=20 class=CDL.Reals.Min instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.min")
+    inputs=["ConnectorId(43)", "ConnectorId(44)"] outputs=["ConnectorId(45)"]
+  B21 decl=21 class=CDL.Logical.Not instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.not1")
+    inputs=["ConnectorId(46)"] outputs=["ConnectorId(47)"]
+  B22 decl=22 class=CDL.Logical.Pre instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.pre")
+    inputs=["ConnectorId(48)"] outputs=["ConnectorId(49)"]
+  B23 decl=23 class=CDL.Reals.GreaterThreshold instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.reqStaUp")
+    inputs=["ConnectorId(50)"] outputs=["ConnectorId(51)"]
+    param h=Real(0x0000000000000000)
+    param t=Real(0x0000000000000000)
+  B24 decl=24 class=CDL.Discrete.TriggeredMovingMean instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTemSloAve")
+    inputs=["ConnectorId(53)", "ConnectorId(52)"] outputs=["ConnectorId(54)"]
+    param n=Integer(3)
+  B25 decl=25 class=CDL.Discrete.TriggeredSampler instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt")
+    inputs=["ConnectorId(56)", "ConnectorId(55)"] outputs=["ConnectorId(57)"]
+  B26 decl=26 class=CDL.Logical.Sources.SampleTrigger instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTri")
+    inputs=[] outputs=["ConnectorId(58)"]
+    param period=Real(0x40f5180000000000)
+    param shift=Real(0x0000000000000000)
+  B27 decl=27 class=CDL.Reals.Subtract instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.sub1")
+    inputs=["ConnectorId(59)", "ConnectorId(60)"] outputs=["ConnectorId(61)"]
+  B28 decl=28 class=CDL.Reals.Subtract instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.sub2")
+    inputs=["ConnectorId(62)", "ConnectorId(63)"] outputs=["ConnectorId(64)"]
+  B29 decl=29 class=CDL.Reals.Divide instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal")
+    inputs=["ConnectorId(65)", "ConnectorId(66)"] outputs=["ConnectorId(67)"]
+  B30 decl=30 class=CDL.Reals.Divide instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSlo")
+    inputs=["ConnectorId(68)", "ConnectorId(69)"] outputs=["ConnectorId(70)"]
+  B31 decl=31 class=CDL.Reals.Max instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSloAve")
+    inputs=["ConnectorId(71)", "ConnectorId(72)"] outputs=["ConnectorId(73)"]
+  B32 decl=32 class=CDL.Logical.Timer instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tim")
+    inputs=["ConnectorId(75)"] outputs=["ConnectorId(76)", "ConnectorId(74)"]
+  B33 decl=33 class=CDL.Reals.Max instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.timRea")
+    inputs=["ConnectorId(77)", "ConnectorId(78)"] outputs=["ConnectorId(79)"]
+  B34 decl=34 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.timReaMin")
+    inputs=[] outputs=["ConnectorId(80)"]
+    param k=Real(0x405e000000000000)
+  B35 decl=35 class=CDL.Logical.And instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triAve")
+    inputs=["ConnectorId(81)", "ConnectorId(82)"] outputs=["ConnectorId(83)"]
+  B36 decl=36 class=CDL.Discrete.TriggeredSampler instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam")
+    inputs=["ConnectorId(85)", "ConnectorId(84)"] outputs=["ConnectorId(86)"]
+  B37 decl=37 class=CDL.Discrete.TriggeredSampler instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam1")
+    inputs=["ConnectorId(88)", "ConnectorId(87)"] outputs=["ConnectorId(89)"]
+  B38 decl=38 class=CDL.Logical.TrueFalseHold instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.truHol")
+    inputs=["ConnectorId(90)"] outputs=["ConnectorId(91)"]
+    param falseHoldDuration=Real(0x0000000000000000)
+    param trueHoldDuration=Real(0x40e89c0000000000)
+  B39 decl=39 class=CDL.Logical.Or instance_iri=Some("http://example.org#utilities.source.optimal_start_heating.or2")
+    inputs=["ConnectorId(92)", "ConnectorId(93)"] outputs=["ConnectorId(94)"]
+connectors: 95
+  C0 block=B0 dir=In type=Real decl=0 iri=Some("http://example.org#utilities.source.optimal_start_heating.tNexOcc")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C1 block=B0 dir=Out type=Real decl=1 iri=Some("http://example.org#utilities.source.optimal_start_heating.addPar.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C2 block=B1 dir=Out type=Real decl=2 iri=Some("http://example.org#utilities.source.optimal_start_heating.con1.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C3 block=B2 dir=Out type=Boolean decl=3 iri=Some("http://example.org#utilities.source.optimal_start_heating.con3.y")
+    attrs=Boolean
+  C4 block=B3 dir=In type=Real decl=4 iri=Some("http://example.org#utilities.source.optimal_start_heating.TSetZonHea")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C5 block=B3 dir=In type=Real decl=5 iri=Some("http://example.org#utilities.source.optimal_start_heating.TZon")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C6 block=B3 dir=Out type=Real decl=6 iri=Some("http://example.org#utilities.source.optimal_start_heating.dTHea.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C7 block=B4 dir=In type=Boolean decl=7 iri=Some("http://example.org#utilities.source.optimal_start_heating.falEdg.u")
+    attrs=Boolean
+  C8 block=B4 dir=Out type=Boolean decl=8 iri=Some("http://example.org#utilities.source.optimal_start_heating.falEdg.y")
+    attrs=Boolean
+  C9 block=B5 dir=In type=Real decl=9 iri=Some("http://example.org#utilities.source.optimal_start_heating.hysSta.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C10 block=B5 dir=Out type=Boolean decl=10 iri=Some("http://example.org#utilities.source.optimal_start_heating.hysSta.y")
+    attrs=Boolean
+  C11 block=B6 dir=In type=Real decl=11 iri=Some("http://example.org#utilities.source.optimal_start_heating.max.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C12 block=B6 dir=In type=Real decl=12 iri=Some("http://example.org#utilities.source.optimal_start_heating.max.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C13 block=B6 dir=Out type=Real decl=13 iri=Some("http://example.org#utilities.source.optimal_start_heating.max.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C14 block=B7 dir=In type=Boolean decl=14 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.and2.u1")
+    attrs=Boolean
+  C15 block=B7 dir=In type=Boolean decl=15 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.and2.u2")
+    attrs=Boolean
+  C16 block=B7 dir=Out type=Boolean decl=16 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.and2.y")
+    attrs=Boolean
+  C17 block=B8 dir=Out type=Real decl=17 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.con.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C18 block=B9 dir=In type=Boolean decl=18 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn.trigger")
+    attrs=Boolean
+  C19 block=B9 dir=In type=Real decl=19 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C20 block=B9 dir=Out type=Real decl=20 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTCalOn.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C21 block=B10 dir=In type=Boolean decl=21 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn.trigger")
+    attrs=Boolean
+  C22 block=B10 dir=In type=Real decl=22 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C23 block=B10 dir=Out type=Real decl=23 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTHVACOn.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C24 block=B11 dir=In type=Real decl=24 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTUse.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C25 block=B11 dir=In type=Boolean decl=25 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTUse.u2")
+    attrs=Boolean
+  C26 block=B11 dir=In type=Real decl=26 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTUse.u3")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C27 block=B11 dir=Out type=Real decl=27 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.dTUse.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C28 block=B12 dir=Out type=Real decl=28 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.defTemSlo.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C29 block=B13 dir=In type=Boolean decl=29 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.edg.u")
+    attrs=Boolean
+  C30 block=B13 dir=Out type=Boolean decl=30 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.edg.y")
+    attrs=Boolean
+  C31 block=B14 dir=In type=Boolean decl=31 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.falEdg.u")
+    attrs=Boolean
+  C32 block=B14 dir=Out type=Boolean decl=32 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.falEdg.y")
+    attrs=Boolean
+  C33 block=B15 dir=In type=Real decl=33 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.greThr.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C34 block=B15 dir=Out type=Boolean decl=34 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.greThr.y")
+    attrs=Boolean
+  C35 block=B16 dir=In type=Real decl=35 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.hys.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C36 block=B16 dir=Out type=Boolean decl=36 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.hys.y")
+    attrs=Boolean
+  C37 block=B17 dir=In type=Real decl=37 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.hysOpt.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C38 block=B17 dir=Out type=Boolean decl=38 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.hysOpt.y")
+    attrs=Boolean
+  C39 block=B18 dir=In type=Boolean decl=39 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.lat.clr")
+    attrs=Boolean
+  C40 block=B18 dir=In type=Boolean decl=40 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.lat.u")
+    attrs=Boolean
+  C41 block=B18 dir=Out type=Boolean decl=41 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.lat.y")
+    attrs=Boolean
+  C42 block=B19 dir=Out type=Real decl=42 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.maxStaTim.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C43 block=B20 dir=In type=Real decl=43 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.min.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C44 block=B20 dir=In type=Real decl=44 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.min.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C45 block=B20 dir=Out type=Real decl=45 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.min.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C46 block=B21 dir=In type=Boolean decl=46 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.not1.u")
+    attrs=Boolean
+  C47 block=B21 dir=Out type=Boolean decl=47 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.not1.y")
+    attrs=Boolean
+  C48 block=B22 dir=In type=Boolean decl=48 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.pre.u")
+    attrs=Boolean
+  C49 block=B22 dir=Out type=Boolean decl=49 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.pre.y")
+    attrs=Boolean
+  C50 block=B23 dir=In type=Real decl=50 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.reqStaUp.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C51 block=B23 dir=Out type=Boolean decl=51 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.reqStaUp.y")
+    attrs=Boolean
+  C52 block=B24 dir=In type=Boolean decl=52 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTemSloAve.trigger")
+    attrs=Boolean
+  C53 block=B24 dir=In type=Real decl=53 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTemSloAve.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C54 block=B24 dir=Out type=Real decl=54 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTemSloAve.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C55 block=B25 dir=In type=Boolean decl=55 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt.trigger")
+    attrs=Boolean
+  C56 block=B25 dir=In type=Real decl=56 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C57 block=B25 dir=Out type=Real decl=57 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTimOpt.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C58 block=B26 dir=Out type=Boolean decl=58 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.samTri.y")
+    attrs=Boolean
+  C59 block=B27 dir=In type=Real decl=59 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.sub1.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C60 block=B27 dir=In type=Real decl=60 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.sub1.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C61 block=B27 dir=Out type=Real decl=61 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.sub1.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C62 block=B28 dir=In type=Real decl=62 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.sub2.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C63 block=B28 dir=In type=Real decl=63 iri=Some("http://example.org#utilities.source.optimal_start_heating.tNexOcc")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C64 block=B28 dir=Out type=Real decl=64 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.sub2.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C65 block=B29 dir=In type=Real decl=65 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C66 block=B29 dir=In type=Real decl=66 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C67 block=B29 dir=Out type=Real decl=67 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tOptCal.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C68 block=B30 dir=In type=Real decl=68 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSlo.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C69 block=B30 dir=In type=Real decl=69 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSlo.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C70 block=B30 dir=Out type=Real decl=70 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSlo.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C71 block=B31 dir=In type=Real decl=71 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSloAve.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C72 block=B31 dir=In type=Real decl=72 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSloAve.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C73 block=B31 dir=Out type=Real decl=73 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.temSloAve.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C74 block=B32 dir=Out type=Boolean decl=74 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tim.passed")
+    attrs=Boolean
+  C75 block=B32 dir=In type=Boolean decl=75 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tim.u")
+    attrs=Boolean
+  C76 block=B32 dir=Out type=Real decl=76 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.tim.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C77 block=B33 dir=In type=Real decl=77 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.timRea.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C78 block=B33 dir=In type=Real decl=78 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.timRea.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C79 block=B33 dir=Out type=Real decl=79 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.timRea.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C80 block=B34 dir=Out type=Real decl=80 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.timReaMin.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C81 block=B35 dir=In type=Boolean decl=81 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triAve.u1")
+    attrs=Boolean
+  C82 block=B35 dir=In type=Boolean decl=82 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triAve.u2")
+    attrs=Boolean
+  C83 block=B35 dir=Out type=Boolean decl=83 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triAve.y")
+    attrs=Boolean
+  C84 block=B36 dir=In type=Boolean decl=84 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam.trigger")
+    attrs=Boolean
+  C85 block=B36 dir=In type=Real decl=85 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C86 block=B36 dir=Out type=Real decl=86 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C87 block=B37 dir=In type=Boolean decl=87 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam1.trigger")
+    attrs=Boolean
+  C88 block=B37 dir=In type=Real decl=88 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam1.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C89 block=B37 dir=Out type=Real decl=89 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.triSam1.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C90 block=B38 dir=In type=Boolean decl=90 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.truHol.u")
+    attrs=Boolean
+  C91 block=B38 dir=Out type=Boolean decl=91 iri=Some("http://example.org#utilities.source.optimal_start_heating.optHea.truHol.y")
+    attrs=Boolean
+  C92 block=B39 dir=In type=Boolean decl=92 iri=Some("http://example.org#utilities.source.optimal_start_heating.or2.u1")
+    attrs=Boolean
+  C93 block=B39 dir=In type=Boolean decl=93 iri=Some("http://example.org#utilities.source.optimal_start_heating.or2.u2")
+    attrs=Boolean
+  C94 block=B39 dir=Out type=Boolean decl=94 iri=Some("http://example.org#utilities.source.optimal_start_heating.or2.y")
+    attrs=Boolean
+connections: 50
+  C1 -> C9
+  C2 -> C12
+  C3 -> C93
+  C6 -> C19
+  C6 -> C22
+  C6 -> C35
+  C8 -> C18
+  C8 -> C55
+  C8 -> C90
+  C10 -> C7
+  C16 -> C48
+  C17 -> C26
+  C20 -> C24
+  C20 -> C50
+  C23 -> C68
+  C27 -> C65
+  C28 -> C72
+  C30 -> C87
+  C32 -> C84
+  C34 -> C14
+  C36 -> C46
+  C38 -> C15
+  C41 -> C29
+  C41 -> C31
+  C42 -> C44
+  C45 -> C33
+  C45 -> C62
+  C45 -> C11
+  C47 -> C39
+  C49 -> C21
+  C49 -> C40
+  C49 -> C92
+  C51 -> C81
+  C51 -> C25
+  C54 -> C71
+  C57 -> C43
+  C58 -> C82
+  C61 -> C77
+  C64 -> C37
+  C67 -> C56
+  C70 -> C53
+  C73 -> C66
+  C76 -> C85
+  C76 -> C88
+  C79 -> C69
+  C80 -> C78
+  C83 -> C52
+  C86 -> C59
+  C89 -> C60
+  C91 -> C75
+external_inputs: [4, 5, 0, 63]

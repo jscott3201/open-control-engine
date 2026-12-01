@@ -3476,6 +3476,18 @@ so far, and no tag is cut by the bump.
 
 ### Verification
 
+- **`Utilities.OptimalStart` is replayed against the Buildings reference results** (GitHub #PRNUM).
+  Four flattened specializations of `Buildings.Controls.OBC.Utilities.OptimalStart` (heating
+  only, cooling only, both, neither) import with checked-in ModelGraph snapshots
+  (`oce-cxf`'s `resolve_utilities_optimal_start`). `oce-conformance`'s
+  `utilities_optimal_start_lbnl` closes the loop with the zone plant of three validation models
+  (`OptimalStartCoolingPositiveStartTime`, `OptimalStartCoolingNegativeStartTime`,
+  `OptimalStartHeating`) and matches the vendored Dymola reference results at all 101 recorded
+  instants of `tOpt` and `optOn`. The two models that start at negative model time are replayed
+  on a frame clock moved forward by whole days, because `SampleTrigger` fires no instant before
+  `t = 0`; every time dependence of those models has a one-day period, so the reference trace is
+  unchanged by the shift.
+
 - **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
   (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
   with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with

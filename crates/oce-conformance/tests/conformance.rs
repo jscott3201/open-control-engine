@@ -135,6 +135,7 @@ mod pulse_event_documents;
 mod pulse_event_init_documents;
 mod sample_trigger_event_inputs;
 mod tiers;
+mod utilities_optimal_start_lbnl;
 
 /// The test binaries a workflow, a gate step or a recorded command selects by name. Each stays a
 /// `[[test]]` target of its own: folded into this binary, `--test <name>` would fail, and the
