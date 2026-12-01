@@ -63,19 +63,19 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
             refuse(format!("S231:isOfDataType reference `{}`", reference.id));
         }
         for (slot, value) in [
-            ("S231:value", node.value.as_ref()),
-            ("S231:min", node.min.as_ref()),
-            ("S231:max", node.max.as_ref()),
-            ("S231:nominal", node.nominal.as_ref()),
+            ("S231:value", node.value.as_deref()),
+            ("S231:min", node.min.as_deref()),
+            ("S231:max", node.max.as_deref()),
+            ("S231:nominal", node.nominal.as_deref()),
         ] {
             if let Some(value) = value {
                 collect_value_refusals(value, slot, &mut refuse);
             }
         }
         for (slot, term) in [
-            ("S231:unit", node.unit.as_ref()),
-            ("S231:quantity", node.quantity.as_ref()),
-            ("S231:displayUnit", node.display_unit.as_ref()),
+            ("S231:unit", node.unit.as_deref()),
+            ("S231:quantity", node.quantity.as_deref()),
+            ("S231:displayUnit", node.display_unit.as_deref()),
         ] {
             if term.is_some_and(term_declares_context) {
                 refuse(format!("{slot} term"));

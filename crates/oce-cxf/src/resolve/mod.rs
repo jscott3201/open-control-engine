@@ -165,16 +165,19 @@ fn constructed_too_large(iri: &str, requested: u64) -> Diagnostic {
 
 /// Resolve a CXF document into the flat [`ModelGraph`] (doc 04 §7.1). See the module docs for the
 /// determinism and boundary-elision contracts.
+///
+/// The read holds one copy of the document's nodes (issue #808): `doc` is expanded in place and
+/// lowered in place, and every later step reads that one document.
 pub(crate) fn resolve(
-    doc: &CxfDocument,
+    doc: CxfDocument,
     raw: &[u8],
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
-    // --- Step 0: expand identity and typing tokens against `@context` on a working clone
-    // (doc 04 R-3), BEFORE any `@id` index exists — expansion must precede the by_id build or
+    // --- Step 0: expand identity and typing tokens against `@context`, in place (doc 04 R-3),
+    // BEFORE any `@id` index exists — expansion must precede the by_id build or
     // `ex:A` and its absolute spelling become two nodes instead of a `DuplicateId`. A document
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
-    let expanded = match crate::expand::expand_document(doc, Some(raw)) {
+    let expanded = match crate::expand::expand_owned(doc, Some(raw)) {
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new()))),
     };
@@ -245,6 +248,8 @@ pub(crate) fn resolve(
     // One set for the whole resolve: lowering's declarations and Step 7's leaf parameters both
     // shape-check through it, so a parameter node read twice is reported once (issue #559).
     let mut checked_parameters = parameter_attrs::CheckedParameters::default();
+    // Lowering reads `doc` in place and holds what it changes beside it, so every step below
+    // reads the one document, through the one index (issue #808).
     let lowered = lower(
         doc,
         &by_id,
@@ -253,15 +258,11 @@ pub(crate) fn resolve(
         &mut checked_parameters,
         &mut diags,
     );
-    let doc = &lowered.doc;
-    let mut by_id: HashMap<&str, &Node> = HashMap::with_capacity(doc.graph.len());
-    for node in &doc.graph {
-        by_id.insert(node.id.as_str(), node);
-    }
 
     // --- Step 2: classify — the top composite selected by the pre-lowering pass names the flattened
     // instances and boundary ports. The root may have zero active children after specialization, so it
-    // cannot be inferred from a non-empty `containsBlock` after pruning.
+    // cannot be inferred from a non-empty `containsBlock` after pruning. Its instances are the
+    // leaves lowering collected, never its authored `containsBlock`.
     let top = match lowered
         .root_iri
         .as_deref()
@@ -273,10 +274,10 @@ pub(crate) fn resolve(
             return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
         }
     };
-    let child_iris: Vec<&str> = top
-        .contains_block
+    let child_iris: Vec<&str> = lowered
+        .leaves
         .iter()
-        .map(|r| r.id.as_str())
+        .map(String::as_str)
         .filter(|iri| !specialization.is_inactive(iri))
         .collect();
     let boundary_in: HashSet<&str> = top

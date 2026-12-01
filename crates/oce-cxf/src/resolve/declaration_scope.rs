@@ -312,7 +312,7 @@ pub(super) fn evaluate_declarations<'a>(
         if lowering && pnode.is_array == Some(true) {
             continue;
         }
-        let Some(value @ CxfValue::Expr(text)) = &pnode.value else {
+        let Some(value @ CxfValue::Expr(text)) = pnode.value.as_deref() else {
             continue;
         };
         let mut references: Vec<usize> = groundings

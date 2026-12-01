@@ -62,12 +62,12 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
     let subject = node.id.as_str();
     match vt {
         ValueType::Real => Attrs::Real(RealAttrs {
-            quantity: term_attr(node.quantity.as_ref(), "quantity", subject, diags),
-            unit: unit_attr(node.unit.as_ref(), "unit", subject, diags),
-            display_unit: unit_attr(node.display_unit.as_ref(), "displayUnit", subject, diags),
-            min: real_connector_number(node.min.as_ref(), "min", subject, diags),
-            max: real_connector_number(node.max.as_ref(), "max", subject, diags),
-            nominal: real_connector_number(node.nominal.as_ref(), "nominal", subject, diags),
+            quantity: term_attr(node.quantity.as_deref(), "quantity", subject, diags),
+            unit: unit_attr(node.unit.as_deref(), "unit", subject, diags),
+            display_unit: unit_attr(node.display_unit.as_deref(), "displayUnit", subject, diags),
+            min: real_connector_number(node.min.as_deref(), "min", subject, diags),
+            max: real_connector_number(node.max.as_deref(), "max", subject, diags),
+            nominal: real_connector_number(node.nominal.as_deref(), "nominal", subject, diags),
             unbounded: None,
         }),
         ValueType::Integer => {
@@ -79,8 +79,8 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
             }
             refuse_nominal(node, "an Integer", subject, diags);
             Attrs::Integer(IntAttrs {
-                min: int_connector_bound(node.min.as_ref(), "min", subject, diags),
-                max: int_connector_bound(node.max.as_ref(), "max", subject, diags),
+                min: int_connector_bound(node.min.as_deref(), "min", subject, diags),
+                max: int_connector_bound(node.max.as_deref(), "max", subject, diags),
             })
         }
         // Boolean / String / Enumeration carry no §7.4.1 attributes (CDL §7.4.1.3–.5). A declared
@@ -141,9 +141,9 @@ pub(super) fn untyped_terms(
     diags: &mut impl Findings,
 ) -> (Option<Arc<str>>, Option<Arc<str>>) {
     let subject = node.id.as_str();
-    let quantity = term_attr(node.quantity.as_ref(), "quantity", subject, diags);
-    let unit = unit_attr(node.unit.as_ref(), "unit", subject, diags);
-    unit_attr(node.display_unit.as_ref(), "displayUnit", subject, diags);
+    let quantity = term_attr(node.quantity.as_deref(), "quantity", subject, diags);
+    let unit = unit_attr(node.unit.as_deref(), "unit", subject, diags);
+    unit_attr(node.display_unit.as_deref(), "displayUnit", subject, diags);
     (unit, quantity)
 }
 

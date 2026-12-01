@@ -108,7 +108,7 @@ fn document_built_in_full(plan: &Plan<'_>) -> CxfDocument {
         graph.push(node);
         for (id, (_, value)) in ids.into_iter().zip(b.params) {
             let mut pnode = blank_node(id);
-            pnode.value = Some(param_binding(value).expect("a planned binding"));
+            pnode.value = Some(Box::new(param_binding(value).expect("a planned binding")));
             graph.push(pnode);
         }
     }

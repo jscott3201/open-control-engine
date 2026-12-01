@@ -1091,6 +1091,51 @@ so far, and no tag is cut by the bump.
 - **The subject of the `@context` invisible-character refusal is quoted** (GitHub #839, issue
   #830). It was the term's name as written, of any length and with the character raw; it is now
   the excerpt the message quotes, at most 64 bytes with the character written `\u{…}`.
+- **Breaking, in place: a document's `@graph` lists at most 65,536 nodes** (GitHub #848, issue
+  #808; **the value is proposed and awaits the owner's ruling**). `oce_cxf::import_cxf`, and so
+  both facade load entry points, counts the first top-level `@graph`'s elements before it parses
+  the document, in a pass that builds nothing. A document listing more than `MAX_DOCUMENT_NODES`
+  is refused with one `resource-limit-exceeded` error with no subject.
+  - **Why.** A node is held whole whatever it writes. `{}`, three bytes of document, cost the read
+    3,287 bytes, and the 8 MiB admission let 2.8 million through: about 7.8 GB (computed, not
+    run). With the reader's copies removed (next entry) that would still be about 4.2 GB.
+  - **The value.** 2^16, about 60 times the corpus maximum: 1,082 nodes
+    (`cooling_only_controller.jsonld`); the library's largest lists 114. Every tracked document of
+    200 nodes or more spends 353 to 684 bytes of document a node. The 8 MiB admission therefore
+    holds at most about 59,500 nodes at the densest corpus layout, so only nodes averaging under
+    128 bytes reach the budget. A power of two, so the node array never holds more than
+    (2^15 + 2^16) × 672 bytes, 66,060,288.
+  - **Order.** The count runs before the parse, so a document past the budget is refused for it
+    whatever its elements hold. Malformed JSON before the element past the budget is the exception:
+    the parse reports it, having built at most the nodes counted. A second `@graph` is the parse's
+    duplicate key, refused before its elements, so only the first is counted.
+  - **Measured.** A refusal costs 416 bytes, an 8 MiB document included. A document of exactly
+    65,536 nodes loads, at a 66,381,360-byte peak. No tracked or library document comes near it.
+- **The reader holds one copy of each node, and a node is 672 bytes** (GitHub #848, issue #808).
+  The read held three copies until it returned: the parsed document, a clone for `@context`
+  expansion, and a clone lowering made. Expansion and lowering now work on the parsed document in
+  place, and lowering holds the root's leaves and the lowered edges beside it.
+  - **Breaking, the types.** `oce_cxf::Node`'s `value`, `min`, `max` and `nominal` are now
+    `Option<Box<CxfValue>>`, and its `unit`, `quantity` and `display_unit` are
+    `Option<Box<TermAttr>>`. Each was 72 bytes inline, so a `Node` is now 672 bytes, down from
+    1,120. Read them with `as_deref()`. The wire shape, `parse_document` and `write_document` are
+    unchanged.
+  - **Measured** (debug, `allocation-counter`, 10,000 to 40,000 nodes): the read's peak per node,
+    which the facade's load matches:
+
+    | Shape | Bytes a node | Before |
+    | --- | --- | --- |
+    | `{}` | 1,651 | 3,287 |
+    | the issue's `{"@id":"n<i>"}` | 1,656 | 3,184 |
+    | nodes that are only an `@id` | 1,659 | 4,252 |
+    | `AddParameter` blocks of four nodes | 1,765 | 4,897 |
+
+    The read now peaks where its parse does: the node array, while it grows by doubling. Pinned by
+    `oce-api`'s `tests/cxf_node_cost.rs`.
+  - **Unchanged.** Every import outcome. The outcome golden of the 227 tracked fixtures, the
+    fixture and provenance goldens, and the content ids are byte-identical.
+  - **Not done.** A value list still costs the parse up to 256 bytes an element before the array
+    budgets count it. At the admission that is about 940 MB (computed): issue #847.
 - **Breaking: a property key carrying a Unicode format or control character is refused**
   (GitHub #822, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
   namespace and a `@`-keyword among them, that carries a `Cf` or `Cc` character is

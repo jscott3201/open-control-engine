@@ -476,7 +476,7 @@ fn identities_that_fill_the_budget_cost_no_more_than_their_spelling_in_absolute_
     // it is read (the node, each reference to it, the resolved model's tables), so a document
     // whose identities fill the budget holds a multiple of it. What bounds that multiple is the
     // same document with every identity written out: expansion makes the first into the second
-    // and then costs nothing the second does not.
+    // and then costs nothing the second does not, but the prefix binding the first one writes.
     let written = "\"@id\": \"http://example.org#";
     let identities = MODEL.matches(written).count();
     assert_eq!(identities, 52);
@@ -521,12 +521,18 @@ fn identities_that_fill_the_budget_cost_no_more_than_their_spelling_in_absolute_
     let (through_prefix, compact_model) = read(&compact);
     let (written_out, absolute_model) = read(&absolute);
     assert_eq!(compact_model, absolute_model);
-    // [measured: 30,596,310 held through the prefix, 38,500,413 written out]
+    // The read through the prefix holds what the written-out read holds and the binding its own
+    // `@context` writes, which the written-out document does not. [measured: 22,135,051 held
+    // through the prefix, 21,973,764 written out, 161,287 bytes apart: the 161,309-byte binding
+    // less the 22 of the `base` entry it replaced. Before issue #808, when the read held a working
+    // clone of the expanded document and a second clone for lowering, 30,596,310 and 38,500,413,
+    // the written-out read holding its long identities in all three copies]
     assert!(
-        through_prefix.bytes_max <= written_out.bytes_max,
-        "{} held through the prefix, {} written out",
+        through_prefix.bytes_max <= written_out.bytes_max + binding.len() as u64,
+        "{} held through the prefix, {} written out, a {}-byte binding",
         through_prefix.bytes_max,
-        written_out.bytes_max
+        written_out.bytes_max,
+        binding.len()
     );
 
     // One more byte in the binding and the last identity does not fit.
