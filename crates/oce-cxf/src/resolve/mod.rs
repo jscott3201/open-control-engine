@@ -69,6 +69,7 @@ mod declaration_scope_withheld_tests;
 mod diags;
 mod enumeration_parameters;
 pub(crate) mod extension_blocks;
+mod inactive_edges;
 mod instance_interface;
 mod instance_params;
 mod instance_paths;
@@ -603,6 +604,9 @@ pub(crate) fn resolve(
         &mut diags,
     );
     let connector_dirs: Vec<Dir> = connectors.iter().map(|c| c.dir).collect();
+    // What an edge dropped for an inactive end is checked against (`inactive_edges`).
+    let inactive_dirs = inactive_edges::declared_dirs(&expanded, &top.id, &specialization);
+    let erased_boundaries = lowered.erased_boundaries();
     let connections::CollectedConnections {
         connections,
         mut external_inputs,
@@ -611,6 +615,7 @@ pub(crate) fn resolve(
         boundary_output_drivers,
         boundary_output_sources,
         boundary_inputs_read,
+        boundary_outputs_only_dropped,
     } = connections::collect(
         lowered.connection_edges(),
         EndpointLookups {
@@ -621,6 +626,8 @@ pub(crate) fn resolve(
             connector_dirs: &connector_dirs,
             by_id: &by_id,
             boundary_types: &boundary_types,
+            inactive_dirs: &inactive_dirs,
+            erased_boundaries: &erased_boundaries,
         },
         &mut connectors,
         &mut diags,
@@ -629,15 +636,18 @@ pub(crate) fn resolve(
     boundary_input_assignments.emit_diagnostics(&connections, &connectors, &mut diags);
 
     // Declared-interface checks (`boundary_outputs`): refuse a declared output whose IRI
-    // shadows an existing connector identity, refuse one with multiple distinct drivers, and
-    // warn for one whose node exists but that nothing drives.
+    // shadows an existing connector identity, one with multiple distinct drivers, and one whose
+    // every driver was dropped with an inactive node, and warn for one that nothing drives.
     boundary_outputs::check_declared_interface(
         top,
-        &boundary_in,
-        &boundary_out,
-        &conn_of_iri,
-        &by_id,
-        &boundary_output_drivers,
+        &boundary_outputs::DeclaredOutputs {
+            boundary_in: &boundary_in,
+            boundary_out: &boundary_out,
+            conn_of_iri: &conn_of_iri,
+            by_id: &by_id,
+            drivers: &boundary_output_drivers,
+            only_dropped: &boundary_outputs_only_dropped,
+        },
         &mut diags,
     );
 

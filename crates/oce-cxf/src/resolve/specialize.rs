@@ -59,6 +59,8 @@ pub(super) fn specialize<'a>(
     let mut specialization = Specialization::default();
     let mut withheld = WithheldFindings::default();
     let mut decisions: HashMap<&str, bool> = HashMap::new();
+    // The nodes a false guard of their own pruned, as against those pruned with another node.
+    let mut own_false: HashSet<&str> = HashSet::new();
     let contains_referents = contains_block_referents(doc);
     // A declaration many guard scopes list is grounded once for all of them when it reads no
     // name (issue #749).
@@ -100,11 +102,13 @@ pub(super) fn specialize<'a>(
                 }
             };
             if !active {
+                own_false.insert(child.id.as_str());
                 mark_inactive(child, by_id, &mut specialization.inactive);
             }
         }
     }
 
+    reinstate_declared_ports(doc, &own_false, &mut specialization);
     mark_pruned_instance_members(doc, &contains_referents, &mut specialization);
 
     (specialization, withheld)
@@ -131,6 +135,35 @@ fn valued_member_declarations<'a>(
         .collect();
     members.sort_by_key(|iri| local_name(iri));
     members
+}
+
+/// Reinstate every port an active runtime composite declares (`hasInput`/`hasOutput`) that a
+/// pruned node's own lists marked inactive (issue #837): a declared boundary port leaves the model
+/// only through a false guard of its own. Without this, a disabled block listing the root's `y`
+/// in its own `hasOutput` made `y`, and the connection driving it, vanish with no diagnostic.
+/// Runs after the propagation loop, against the final pruning, and before the member pass reads
+/// the active set; it reinstates ports, never a composite, so it cannot reopen the set.
+fn reinstate_declared_ports(
+    doc: &crate::dto::CxfDocument,
+    own_false: &HashSet<&str>,
+    specialization: &mut Specialization,
+) {
+    let mut reinstated: Vec<&str> = Vec::new();
+    for node in &doc.graph {
+        if specialization.is_inactive(&node.id) || !is_runtime_composite(node) {
+            continue;
+        }
+        reinstated.extend(
+            node.has_input
+                .iter()
+                .chain(node.has_output.iter())
+                .map(|port| port.id.as_str())
+                .filter(|port| specialization.is_inactive(port) && !own_false.contains(port)),
+        );
+    }
+    for port in reinstated {
+        specialization.inactive.remove(port);
+    }
 }
 
 /// Mark a pruned derivation-shaped instance's `hasInstance` members inactive, under reference

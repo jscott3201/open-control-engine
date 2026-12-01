@@ -32,7 +32,7 @@ use super::is_runtime_composite;
 ///
 /// The outermost composite is depth one. Real inputs measured at depth three or less; this cap
 /// bounds the recursive lowering walk well below the measured stack-exhaustion threshold.
-pub(super) const MAX_COMPOSITE_NESTING_DEPTH: usize = 64;
+pub(in crate::resolve) const MAX_COMPOSITE_NESTING_DEPTH: usize = 64;
 
 /// The mutable state of one document's containment walk.
 pub(super) struct Containment<'a, 'd> {

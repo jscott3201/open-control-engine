@@ -1011,6 +1011,26 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **A connection with an inactive conditional end is dropped, and the checks Modelica keeps
+  still apply** (GitHub #833, issue #837; owner ruling of 2026-12-01, which reverses the refusal
+  recorded with #299). CDL §7.7.4 removes a disabled conditional instance together with its
+  connections (MLS §4.4.5 agrees), and modelica-json translations keep such edges on
+  specialized-away children, so an `S231:isConnectedTo` edge whose source or target is inactive is
+  no longer refused with `inactive-conditional-node`: it is dropped after its active end is held
+  to what an end of a surviving edge is held to. A dangling active end is
+  `unresolved-reference`; where both ends have a direction and a type, two outputs or two inputs
+  are `direction-mismatch` and two types `type-mismatch`, at a nested composite's boundary too.
+  An input the dropped edge drove is held to single assignment, so one driven by an active and a
+  disabled source loads with the active one. A declared root output whose every connection was
+  dropped is refused with `inactive-conditional-node` naming the output, a root input read only
+  by inactive nodes warns `unused-boundary-input`, and a disabled node that lists a port an active
+  composite declares no longer removes that port. Every new refusal falls on an edge with an
+  inactive end, which was refused before. Deferred to issue #849 by owner ruling of 2026-12-01: a
+  root output fed through a nested composite's output whose only interior driver is disabled
+  still loads with the `undriven-boundary-output` warning, and two legal relations a nested port
+  authors toward a disabled port are refused. The vendored corpus expectations lose all 44
+  `inactive-conditional-node` errors, from four documents that each stay refused for their other
+  diagnostics, and nothing else moves.
 - **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #839,
   issue #636; owner ruling of 2026-11-28). A `@type` or `isOfDataType` token is read in the S231
   namespace only as written; anywhere else it is read by its trailing term, and on a composite

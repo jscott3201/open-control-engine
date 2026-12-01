@@ -169,7 +169,8 @@ fn codes(error: &OcError) -> Vec<String> {
 }
 
 /// The leaf's guard: its connector kept (the leaf loads), or pruned (the class's interface is
-/// one output short, the only refusal).
+/// one output short, and the root output that connector alone drove is refused as driven only
+/// by inactive conditional nodes, issue #837; no other refusal).
 fn leaf_guard(doc: &str) -> Guard {
     match load(doc) {
         Ok(_) => Guard::Holds,

@@ -33,12 +33,6 @@ impl CompositeOrientation {
             }
             let source_reached = reached_boundaries.contains(&authored_source);
             if target_is_inactive {
-                if source_is_erased && !source_reached {
-                    return Some(Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "connection targets an inactive conditional node",
-                    ));
-                }
                 continue;
             }
             let (source, target, verdict) =
@@ -166,8 +160,10 @@ impl CompositeOrientation {
                 }
             };
             let port = endpoints.get(target);
+            // Step 9 drops an edge to an inactive port without a refusal (issue #837), so
+            // reaching one is not a refusal that would make this relation's own redundant.
             if port.inactive {
-                return true;
+                continue;
             }
             if !port.elided {
                 if self
