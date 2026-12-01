@@ -89,7 +89,7 @@ pub enum EngineStateError {
     /// The model lacks stable state identity or a registered state contract.
     ///
     /// A load refuses a model no durable snapshot can be taken of with it, as
-    /// [`OcError::State`](crate::OcError::State) (issue #817), so a model that loads is eligible
+    /// [`OcError::State`] (issue #817), so a model that loads is eligible
     /// for a durable snapshot.
     #[error("model is ineligible for state capture at '{subject}': {detail}")]
     IneligibleModel {
