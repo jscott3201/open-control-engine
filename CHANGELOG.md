@@ -3486,7 +3486,9 @@ so far, and no tag is cut by the bump.
   instants of `tOpt` and `optOn`. The two models that start at negative model time are replayed
   on a frame clock moved forward by whole days, because `SampleTrigger` fires no instant before
   `t = 0`; every time dependence of those models has a one-day period, so the reference trace is
-  unchanged by the shift.
+  unchanged by the shift. The divergence from the pinned `SampleTrigger.mo` and the options for
+  closing it are in
+  [`docs/design/sample-trigger-negative-start.md`](docs/design/sample-trigger-negative-start.md).
 
 - **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
   (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
