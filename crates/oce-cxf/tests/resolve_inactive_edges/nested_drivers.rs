@@ -18,26 +18,6 @@ const UNREAD: &str = "declared boundary input is read by no connection";
 const NO_DIRECTION: &str = "inactive conditional port is declared both an input and an output, so \
                             a connection to it has no direction";
 
-/// A composite `name` holding `children`, with its own guard parameter `have = false`.
-fn composite(name: &str, children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
-    let mut node = json!({ "@id": id(name), "@type": "S231:Block",
-        "S231:containsBlock": references(children),
-        "S231:hasParameter": { "@id": format!("{}.have", id(name)) } });
-    if !inputs.is_empty() {
-        node["S231:hasInput"] = references(inputs);
-    }
-    if !outputs.is_empty() {
-        node["S231:hasOutput"] = references(outputs);
-    }
-    vec![node, have(&id(name))]
-}
-
-/// `node` with `S231:isConnectedTo` set to `to`.
-fn wired(mut node: Value, to: &[&str]) -> Value {
-    node["S231:isConnectedTo"] = references(to);
-    node
-}
-
 /// The refusal of the nested output `port`, beside the undriven warning of the root output `y`
 /// it fed.
 fn nested_output_refused_and_y_undriven(port: &str) -> Outcome {

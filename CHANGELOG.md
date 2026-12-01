@@ -1011,6 +1011,44 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **Breaking: a nested composite's input whose every driver outside it is disabled is refused**
+  (GitHub #XXXX, issue #855; the input side of the owner ruling of 2026-12-01 on issue #849). A
+  nested composite's input is erased by lowering, so a dropped driver of it was not traced:
+  `dis.y → sub.u → sub.y → y` with `dis` disabled outside `sub` loaded, `y` absent from the
+  boundary outputs with only an `undriven-boundary-output` warning, and where `sub.u` fed a block
+  input only that input's single-assignment refusal named the fault. By Modelica's
+  balanced-model rule, which holds a component's inputs to a connection outside it, an active
+  nested input that had a driver outside its composite, all of whose drivers there were dropped,
+  is now refused with `inactive-conditional-node`, the nested input as subject ("nested composite
+  input is driven only by inactive conditional nodes"), whether or not anything reads it, from
+  either end that authors the relation and at any depth: the only driver a disabled block, a
+  disabled root input, a disabled output of another nested composite, a disabled `hasInstance`
+  member, or a disabled sibling whose port the composite lists as its own input. What the input
+  fed keeps its own findings beside the refusal, as on the output side. One live driver is
+  enough, and a nested input that never had a driver is not refused. A disabled output inside
+  the composite is no driver of its input (it faces the side the input drives, and is refused
+  for its directions, as before), and a nested output whose own driver was dropped is a live
+  driver of the input it feeds, so that chain is refused once, at the output. The output rule
+  of GitHub #853 and this one are one pass (`composite_orientation/dropped_drivers.rs`), which
+  now walks each distinct relation once rather than once per authored copy. No tracked document
+  changes outcome (265 compared; the 25 that nest a composite hold 82 nested inputs), nor does
+  any `open-control-library` document, raw or re-stamped to the current namespace (none nests a
+  composite, so the library is no evidence about this rule).
+- **Breaking: a disabled node whose side of a nested composite the importer cannot tell within
+  its bound is refused** (GitHub #XXXX, issue #855). The walk through pruned containers that
+  tells which side of a nested composite a disabled node sits on stops at 65 parent hops, and the
+  nesting-depth refusal counts only active composites, so a disabled driver at the bottom of 65
+  or more pruned composites, wired across them to a nested output, was neither counted nor
+  checked: the document loaded with only the warning its missing wiring left (the review's
+  probe: depth 64 refused, 65 and 70 loaded). An active nested port related to such a disabled
+  node, or listed as its own output by one, is now refused as `malformed-document` with the
+  `composite/nesting-too-deep` tag, the port as subject, whatever else drives it. The walk stays
+  bounded: a 1 MiB disabled driver 200 pruned levels down, fanned out to 65,535 copies of a
+  nested output, is refused in about the time the same document takes at depth 64 (2.4 s in a
+  debug build, where the base took 3.3 s to load it). No tracked or library document changes
+  outcome. A disabled node that two composites list in `containsBlock`, wired across a nested
+  boundary, still has no side and is neither counted nor refused here
+  (`docs/host-responsibilities.md` says so).
 - **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
   (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
   `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed
@@ -1065,7 +1103,8 @@ so far, and no tag is cut by the bump.
   The rule is local to the nested boundary, one pass over the authored relations with at most
   64 parent hops each. No tracked document changes outcome (25 nest a composite), nor do the
   OptimalStart fixtures of GitHub #832. A nested input whose only driver is disabled, and a
-  dropped driver more than 64 pruned levels deep, still load with only the warning (issue #855).
+  dropped driver more than 64 pruned levels deep, which still loaded with only the warning, are
+  refused by the issue #855 entries above.
 - **A legal relation with a disabled end loads whichever end authors it** (GitHub #853, issue
   #849). A relation authored on a nested boundary port toward the disabled end that drives it
   (`sub.y → [sub.dis.y, y]` with `sub.src.y → sub.y` live; `sub.u → [sub.g.u, dis.y]` with `dis`

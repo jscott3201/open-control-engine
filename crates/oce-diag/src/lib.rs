@@ -131,11 +131,15 @@ pub enum DiagCode {
     /// A conditional guard uses syntax outside the load-time specialization subset.
     ConditionalGuardUnsupported,
     /// A declared root boundary output whose every connection was dropped because its other end
-    /// is an inactive conditional node, or an active output of a nested composite whose every
-    /// interior driver was (issue #849); the subject is the output. CDL §7.7.4 removes a disabled
-    /// conditional instance together with its connections and assumes the block upstream of an
-    /// output is present, so the output would hold no value. Any other connection with an
-    /// inactive end is dropped, not refused, after its active end is checked (issue #837).
+    /// is an inactive conditional node; an active output of a nested composite whose every
+    /// interior driver was (issue #849); or an active input of a nested composite whose every
+    /// driver outside it was (issue #855). The subject is that output or input. CDL §7.7.4
+    /// removes a disabled conditional instance together with its connections and assumes the
+    /// block upstream of an output is present, so the port would hold no value; Modelica's
+    /// balanced-model rule holds a nested component's outputs to an equation inside it and its
+    /// inputs to a connection outside it. A nested port that never had a driver is not refused
+    /// with this code. Any other connection with an inactive end is dropped, not refused, after
+    /// its active end is checked (issue #837).
     InactiveConditionalNode,
     /// A connector/component required by the active conditional variant is missing.
     MissingActiveConditionalNode,
