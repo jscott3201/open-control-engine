@@ -12,7 +12,7 @@ use std::fs::{self, File};
 
 use oce_api::{Engine, MAX_CXF_BYTES};
 use oce_author::MAX_TEXT_BYTES;
-use support::{Run, author_fixture, crate_dir, engine_id, oce, oce_in, scratch};
+use support::{Run, author_fixture, authored_fixtures, crate_dir, engine_id, oce, oce_in, scratch};
 
 /// The repository root as seen from the crate directory every run starts in.
 const REPO: &str = "../../..";
@@ -251,37 +251,12 @@ fn a_sequence_that_emits_more_than_an_engine_loads_is_refused_with_emits_finding
 
 // --- `oce emit` and `oce id` over every tracked authored fixture ---
 
-/// Every file under `dir` (relative to the crate directory), sorted.
-fn files_under(dir: &str, found: &mut Vec<String>) {
-    let mut entries: Vec<_> = fs::read_dir(crate_dir().join(dir))
-        .unwrap_or_else(|_| panic!("directory {dir}"))
-        .map(|entry| entry.expect("entry"))
-        .collect();
-    entries.sort_by_key(std::fs::DirEntry::file_name);
-    for entry in entries {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let path = format!("{dir}/{name}");
-        if entry.file_type().expect("file type").is_dir() {
-            files_under(&path, found);
-        } else if !name.starts_with('.') {
-            found.push(path);
-        }
-    }
-}
-
 #[test]
 fn emit_and_id_agree_over_every_tracked_authored_fixture() {
     // `oce-author`'s text, wire and note fixtures and this crate's inputs, vector files and
     // plain text included: whatever `emit` makes of a file, `id` makes the same of it.
-    let mut fixtures = Vec::new();
-    for dir in [
-        "../oce-author/tests/fixtures/text",
-        "../oce-author/tests/fixtures/wire",
-        "../oce-author/tests/fixtures/note",
-        "tests/fixtures/inputs",
-    ] {
-        files_under(dir, &mut fixtures);
-    }
+    // (`check_files.rs` holds `check` to `id` over the same files.)
+    let fixtures = authored_fixtures();
     // The one difference between the two verbs' name rules: `emit` reads every `.json` as the
     // wire form, `id` reads `.cxf.json` as CXF. Both such fixtures are CXF documents, so `emit`
     // refuses them with a wire code; `id` names the one that loads and refuses the other as

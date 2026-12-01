@@ -2388,6 +2388,36 @@ so far, and no tag is cut by the bump.
 
 ### Leverage
 
+- **`oce check` prints the load report a vector set or a commissioning spec binds to** (GitHub
+  #PR, issue #574; design note `docs/design/check.md`, owner rulings of 2026-11-28, GitHub #818).
+  `oce check <FILE> [--from cxf|text|wire] [--namespace <IRI>]` runs `oce id`'s pipeline through
+  `id`'s own functions (the form rule, the bounded read, an authored file's emission and both
+  validation stages over the bytes emitted, a fresh engine's load) and prints the `oce-report/1`
+  report. `crates/leverage/oce-cli` only; `oce-api` is unchanged.
+  - **The keys**, present at exit 0: `content_id` (the line `oce id` prints), `block_count`
+    (`Topology::blocks.len()`, the authored blocks without a pass-through's lowering block),
+    `inputs` (`Topology::boundary_inputs` in its order: path, type, enumeration, the inclusive
+    domain `min` and `max`, unit, quantity, display unit), `outputs` (`Topology::boundary_outputs`
+    sorted by path bytes: path, driver path, type, enumeration and the unified labels), `parameters`
+    (`Engine::params()` sorted by path bytes, stably: path, type, enumeration, value and the
+    static bounds), `load_warnings` (at most 64 codes) and `load_warnings_total`. A value is
+    `{kind, value}` in `oce catalog`'s spelling, a non-finite or negative-zero Real as `"0x"` and
+    its 16 hex digits, never `null`.
+  - **Exit** 0 when the document loads, warnings included; 1 for a text or wire file with an
+    error finding, with `validate`'s report (`oce id` still answers 2 for the same file, with the
+    same report as before); 2 for every refusal, a CXF document the engine refuses
+    (`not-loadable`, with its codes) and `report-too-large`.
+  - **The bound.** A report is held to `MAX_CHECK_REPORT_BYTES`, 32 MiB, exactly on the bytes
+    printed and counted while it is built: a report of 32 MiB is printed, one byte more is
+    refused with nothing else on stdout. The largest report of any tracked document is 52,511
+    bytes. `oce vocab` lists the new code.
+  - **Evidence.** Transcripts per outcome class and for the six authored sequences kept beside
+    the emitter's goldens; every key held to its facade accessor over all 215 tracked CXF
+    documents by a second spelling (138 load, 77 refused); `check` and `id` agreeing over every
+    tracked authored fixture; the count held to the printed length for every pinned document;
+    the 32 MiB edge through the binary. No golden outside `crates/leverage/oce-cli` moves; there
+    `help_oce`, `usage_no_arguments`, `vocab_text` and `vocab_json` move, and
+    `usage_unknown_subcommand` now names `simulate`, since `check` is a command.
 - **Breaking, in place: an emitter namespace needs a scheme** (GitHub #841, issue #677).
   `oce_author::emit`, and so `oce emit --namespace` and `oce id --namespace`, accepted `#`, `/`,
   `:`, `_:`, `S231#` and `a#b/`, under which every IRI written is relative and the engine refuses

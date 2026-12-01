@@ -8,7 +8,7 @@
 //! decisions 21 and 33 to 37, GitHub issue #664).
 //!
 //! The binary (`src/main.rs`) is a thin shell over [`run`], which parses the arguments with `clap`
-//! and dispatches to one of nine commands over `oce-author`, `oce-vocab`, `oce-verify`, `oce-diff`
+//! and dispatches to one of ten commands over `oce-author`, `oce-vocab`, `oce-verify`, `oce-diff`
 //! and the facade:
 //!
 //! - `emit`: an authored sequence (text or wire) to flat CXF, after both validation stages;
@@ -21,6 +21,9 @@
 //! - `verify`: a vector set replayed against a subject, or (`--commission`) one reference of a
 //!   commissioning spec run against its trends, the receipt on stdout;
 //! - `id`: the canonical content id of a CXF document or an authored sequence, alone on stdout;
+//! - `check`: the load report a binder needs (check note `docs/design/check.md`, GitHub issue
+//!   #574): the content id, block count, boundary inputs and outputs, parameters and load
+//!   warnings of the loaded model;
 //! - `import`: a flat CXF document into the authoring form, canonical text or wire;
 //! - `diff`: the structural diff of two authoring models or two CXF documents.
 //!
@@ -37,8 +40,9 @@
 //! an escape. Nothing here panics on hostile input, and no path the tool prints is one it did not
 //! receive as an argument.
 //!
-//! The `pub` items ([`Exit`], [`Streams`], [`run`], [`REPORT_SCHEMA`]) are exposed for the crate's
-//! own binary and integration tests; they are not a supported library API.
+//! The `pub` items ([`Exit`], [`Streams`], [`run`], [`REPORT_SCHEMA`],
+//! [`MAX_CHECK_REPORT_BYTES`]) are exposed for the crate's own binary and integration tests; they
+//! are not a supported library API.
 //!
 //! The crate sits above the facade: it depends on `oce-api` and the leverage crates `oce-author`,
 //! `oce-vocab`, `oce-verify` and `oce-diff` only, and every engine it loads is a throwaway: the
@@ -57,6 +61,7 @@ use std::io::{IsTerminal, Read, Write};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+pub use commands::check::MAX_CHECK_REPORT_BYTES;
 pub use report::REPORT_SCHEMA;
 
 /// The process exit status of one `oce` run.
@@ -329,6 +334,20 @@ pub(crate) struct IdArgs {
     pub(crate) json: bool,
 }
 
+/// What `check` reads.
+#[derive(Debug, Args)]
+pub(crate) struct CheckArgs {
+    /// The input: CXF (`.jsonld`, `.cxf.json`), text (`.oce`) or wire (`.json`), or `-` for stdin.
+    pub(crate) file: OsString,
+    /// The input form; overrides the name, and is required for stdin.
+    #[arg(long, value_enum)]
+    pub(crate) from: Option<IdForm>,
+    /// The instance namespace a text or wire file is emitted under, as for emit. It moves the
+    /// paths in the report, never content_id.
+    #[arg(long)]
+    pub(crate) namespace: Option<String>,
+}
+
 /// The document `diff` writes on stdout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub(crate) enum DiffFormat {
@@ -453,6 +472,14 @@ enum Command {
     /// first, as emit does. An input that cannot be read, parsed or loaded has no id: exit 2
     /// with the JSON report.
     Id(IdArgs),
+    /// Print the load report a vector set or a commissioning spec binds to.
+    ///
+    /// Stdout is the JSON report: the content id, the block count, the boundary inputs with
+    /// their types, bounds and units, the boundary outputs, the parameters and the load
+    /// warnings, exit 0. A text or wire file is validated and emitted first, as emit does; an
+    /// error finding is exit 1 with the findings. A CXF document the engine refuses, input that
+    /// cannot be read or parsed, or a report larger than 32 MiB is exit 2.
+    Check(CheckArgs),
     /// Read a flat CXF document into the authoring form.
     ///
     /// Stdout is the sequence as canonical text (the wire form with --wire), exit 0. With -o it
@@ -537,6 +564,7 @@ where
             Err(error) => return clap_exit(&error, streams),
         },
         Command::Id(args) => commands::id::run(&args, streams),
+        Command::Check(args) => commands::check::run(&args, streams),
         Command::Import(args) => commands::import::run(&args, streams),
         Command::Diff(args) => commands::diff::run(&args, render, streams),
     };

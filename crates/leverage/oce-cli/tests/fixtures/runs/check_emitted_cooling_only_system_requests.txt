@@ -1,0 +1,402 @@
+exit: 0
+--- stdout
+{
+  "block_count": 33,
+  "command": "check",
+  "content_id": "oce:canon1:3d1e91ca23b49cc2d942055bb8abfbb2721be9975c59eb9c614aed144f08f816",
+  "errors": [],
+  "findings": [],
+  "form": "text",
+  "input": "../oce-author/tests/fixtures/text/cooling_only_system_requests.oce",
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.TCooSet",
+      "quantity": "ThermodynamicTemperature",
+      "type": "Real",
+      "unit": "K"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.TZon",
+      "quantity": "ThermodynamicTemperature",
+      "type": "Real",
+      "unit": "K"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.VDis_flow",
+      "quantity": "VolumeFlowRate",
+      "type": "Real",
+      "unit": "m3/s"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.VSet_flow",
+      "quantity": "VolumeFlowRate",
+      "type": "Real",
+      "unit": "m3/s"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.uAftSup",
+      "quantity": null,
+      "type": "Boolean",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.uCoo",
+      "quantity": null,
+      "type": "Real",
+      "unit": "1"
+    },
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.uDam",
+      "quantity": null,
+      "type": "Real",
+      "unit": "1"
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:cooling_only_system_requests.swi4.y",
+      "enumeration": null,
+      "path": "urn:oce:author:cooling_only_system_requests.yZonPreResReq",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:cooling_only_system_requests.intSwi.y",
+      "enumeration": null,
+      "path": "urn:oce:author:cooling_only_system_requests.yZonTemResReq",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.gai1.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.5
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.gai2.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.7
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greEqu.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.01
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greEqu1.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.01
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.01
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.95
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr1.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.25
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr1.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 3.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr2.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.25
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr2.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 2.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr3.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.01
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr3.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.95
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr4.h",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.005
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.greThr4.t",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.01
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.001
+      },
+      "path": "urn:oce:author:cooling_only_system_requests.sampler.samplePeriod",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.001
+      },
+      "path": "urn:oce:author:cooling_only_system_requests.sampler1.samplePeriod",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.001
+      },
+      "path": "urn:oce:author:cooling_only_system_requests.sampler2.samplePeriod",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.001
+      },
+      "path": "urn:oce:author:cooling_only_system_requests.sampler3.samplePeriod",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.thrCooResReq.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 3
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.thrPreResReq.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 3
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.tim1.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.tim2.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 120.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.tim3.delayTime",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 60.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.twoCooResReq.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:cooling_only_system_requests.twoPreResReq.k",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

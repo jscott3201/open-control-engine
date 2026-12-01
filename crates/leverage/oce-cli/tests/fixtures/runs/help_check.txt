@@ -1,0 +1,33 @@
+exit: 0
+--- stdout
+Print the load report a vector set or a commissioning spec binds to.
+
+Stdout is the JSON report: the content id, the block count, the boundary inputs with their types, bounds and units, the boundary outputs, the parameters and the load warnings, exit 0. A text or wire file is validated and emitted first, as emit does; an error finding is exit 1 with the findings. A CXF document the engine refuses, input that cannot be read or parsed, or a report larger than 32 MiB is exit 2.
+
+Usage: oce check [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>
+          The input: CXF (`.jsonld`, `.cxf.json`), text (`.oce`) or wire (`.json`), or `-` for stdin
+
+Options:
+      --from <FROM>
+          The input form; overrides the name, and is required for stdin
+          
+          [possible values: cxf, text, wire]
+
+      --render <RENDER>
+          When to write a human-readable rendering of the report to stderr
+          
+          [default: auto]
+          [possible values: auto, always, never]
+
+      --namespace <NAMESPACE>
+          The instance namespace a text or wire file is emitted under, as for emit. It moves the paths in the report, never content_id
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+--- stderr
