@@ -103,6 +103,7 @@ mod resolve_g36_ventilation_zones_ashrae62_1_setpoints;
 mod resolve_inactive_edges;
 mod resolve_instance_interface;
 mod resolve_load_bounds;
+mod resolve_malformed_property_keys;
 mod resolve_nested_boundary_bounds;
 mod resolve_nested_boundary_terms;
 mod resolve_nominal_attribute;

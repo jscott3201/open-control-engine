@@ -121,6 +121,8 @@ use oce_diag::DiagnosticList;
 mod context_scope;
 #[path = "expansion_budget.rs"]
 mod expansion_budget;
+#[path = "malformed_key.rs"]
+mod malformed_key;
 #[path = "property_keys.rs"]
 mod property_keys;
 #[path = "token_expansion.rs"]

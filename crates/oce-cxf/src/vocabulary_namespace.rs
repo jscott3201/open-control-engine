@@ -28,10 +28,11 @@
 //! - **A typing token that only resembles the S231 vocabulary** is refused the same way, whatever
 //!   its term (issue #636; owner ruling of 2026-11-28). Two spellings, read after expansion:
 //!   - one in a near miss of [`S231_CONTEXT_IRI`] that [`namespace_near_miss`] reads: the scheme,
-//!     the host or the path in another ASCII letter case, a default or empty port, `https:`, or a
-//!     missing, repeated or wrong separator, alone or together
+//!     the host or the path in another ASCII letter case, a default or empty port, `https:`, a
+//!     missing, repeated or wrong separator, or an empty path segment, alone or together
 //!     (`HTTP://data.ashrae.org/S231#ExtensionBlock`, `http://data.ashrae.org/s231#RealOutput`,
-//!     `http://data.ashrae.org:80/S231/Block`);
+//!     `http://data.ashrae.org:80/S231/Block`, `http://data.ashrae.org//S231#Block`; the last
+//!     since the owner ruling of 2026-12-01, issue #830);
 //!   - one that, as read, begins with `S231:` in another letter case (`s231:ExtensionBlock`, a
 //!     long s for the `S`), compared over Unicode's full case mappings as a key's prefix is
 //!     ([`super::unread_modeled_key`]). A prefix the `@context` binds is read through its binding:
@@ -50,10 +51,9 @@
 //!   RFC 3986 normalisation, and a token in it is read as before, by its trailing term and on a
 //!   composite not at all. So these still load, written as absolute IRIs: a percent-encoded octet
 //!   (`…/%53231#`), a letter that is a case of an ASCII one only under Unicode's mappings
-//!   (`…/ſ231#`), dot segments (`…/./S231#`, `…/x/../S231#`), an empty segment (`…//S231#`), a
-//!   query or a path parameter (`…/S231?#`, `…/S231;x#`), another host (`www.`, a trailing dot,
-//!   a host only an IDNA mapping would equate: `data.aſhrae.org`, a fullwidth `ｄ`), another
-//!   port (`:8080`, `:080`),
+//!   (`…/ſ231#`), dot segments (`…/./S231#`, `…/x/../S231#`), a query or a path parameter
+//!   (`…/S231?#`, `…/S231;x#`), another host (`www.`, a trailing dot, a host only an IDNA
+//!   mapping would equate: `data.aſhrae.org`, a fullwidth `ｄ`), another port (`:8080`, `:080`),
 //!   user information, a near miss of the retired namespace other than its exact `https:`
 //!   spelling (`HTTP://data.ashrae.org/S231P#`, `…/s231p#`), and a token whose prefix is no case
 //!   of `S231` but is an RFC 3986 scheme (`S2310:Block`). One whose prefix is no scheme (a
@@ -186,6 +186,12 @@ pub(super) fn check_typing(
                 "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary is \
                  read only in `{S231_CONTEXT_IRI}`"
             ),
+            // The namespace alone names nothing, so no spelling of a term is offered.
+            Some("") => format!(
+                "{slot} `{quoted}` on node `{owner}` is `{namespace}` with no term after it; the \
+                 S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; write the type as `S231:` \
+                 followed by the term it means"
+            ),
             Some(term) if slot == "@type" && term == EXTENSION_BLOCK_TERM => format!(
                 "{slot} `{quoted}` on node `{owner}` names the class `{EXTENSION_BLOCK_TERM}` in \
                  `{namespace}`; the S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; write \
@@ -249,7 +255,7 @@ fn may_resemble_s231(iri: Iri<'_>) -> bool {
 /// `prefix` and a `:`, `S231:` in another letter case, before `term`. The token is quoted as it
 /// is read: kept as written where no binding expanded it, whether the `@context` binds the prefix
 /// or not, or as another term expanded it; the message says only what holds in each case. A
-/// term that holds whitespace is offered no spelling (GitHub #602).
+/// term that holds whitespace is offered no spelling (GitHub #602), and neither is an empty one.
 fn prefix_case_refusal(
     token: &str,
     prefix: &str,
@@ -262,7 +268,13 @@ fn prefix_case_refusal(
     let subject: &str = if owner.is_empty() { &quoted } else { owner };
     let named = excerpt(term);
     let (prefix, named) = (visible(prefix), visible(&named));
-    let message = if term.contains(char::is_whitespace) {
+    let message = if term.is_empty() {
+        format!(
+            "{slot} `{quoted}` on node `{owner}` is `{prefix}:`, which is `S231:` in another \
+             letter case, with no term after it; the S231 vocabulary is read only in \
+             `{S231_CONTEXT_IRI}`; write the type as `S231:` followed by the term it means"
+        )
+    } else if term.contains(char::is_whitespace) {
         format!(
             "{slot} `{quoted}` on node `{owner}` begins `{prefix}:`, which is `S231:` in another \
              letter case, and is read as no S231 term; the S231 vocabulary is read only in \
@@ -291,7 +303,7 @@ enum LookAlike<'a> {
 /// The refusal of the typing token `token` in `slot` on the node `owner`, which is the look-alike
 /// `found` naming `term` only once its surrounding whitespace is trimmed: `malformed-document`, as
 /// every whitespace near miss of a typing token is, with the spelling to write built from the
-/// trimmed token, and none where the term holds whitespace too.
+/// trimmed token, and none where the term is empty or holds whitespace too.
 fn whitespace_look_alike_refusal(
     token: &str,
     found: &LookAlike<'_>,
@@ -310,10 +322,15 @@ fn whitespace_look_alike_refusal(
             visible(prefix)
         ),
     };
-    let message = if term.contains(char::is_whitespace) {
+    let message = if term.is_empty() {
+        format!(
+            "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace; without it, it \
+             names no term {place}; write the type as `S231:` followed by the term it means"
+        )
+    } else if term.contains(char::is_whitespace) {
         format!(
             "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace, and whitespace \
-             inside it too, so it names no term {place} as written; write the S231 term with no \
+             inside it too, so as written it names no term {place}; write the S231 term with no \
              whitespace"
         )
     } else {

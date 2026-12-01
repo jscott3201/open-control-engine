@@ -91,7 +91,7 @@ fn engine_refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
 
 /// `(the key, the engine's code)`: the issue's repro table and the rows its review added, then
 /// one more of each class, then the combined near misses of issue #830.
-const KEYS: [(&str, DiagCode); 31] = [
+const KEYS: [(&str, DiagCode); 36] = [
     ("qudt:HasUnit", DiagCode::MalformedDocument),
     ("S231:hasunit", DiagCode::MalformedDocument),
     ("S231:Unit", DiagCode::MalformedDocument),
@@ -175,6 +175,19 @@ const KEYS: [(&str, DiagCode); 31] = [
         "http://qudt.org/vocab/unit#hasunit",
         DiagCode::VocabularyNamespaceMismatch,
     ),
+    // An empty path segment in the namespace, an empty prefix, whitespace inside the key (issue
+    // #830, owner ruling of 2026-12-01).
+    (
+        "http://data.ashrae.org//S231#unit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "https://qudt.org//schema/qudt#hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (":unit", DiagCode::MalformedDocument),
+    ("S231: unit", DiagCode::MalformedDocument),
+    ("S231 :min", DiagCode::MalformedDocument),
 ];
 
 #[test]
@@ -223,7 +236,7 @@ fn a_key_that_only_resembles_a_modeled_one_loads_in_the_engine_to_the_same_conte
         "S231:units",
         "S231:Description",
         "https://data.ashrae.org/s231#units",
-        "http://data.ashrae.org//S231#unit",
+        "http://data.ashrae.org/./S231#unit",
         "http://www.data.ashrae.org/S231#unit",
         "http://data.ashrae.org:8080/S231#unit",
         "HTTP://data.ashrae.org/S231#description",

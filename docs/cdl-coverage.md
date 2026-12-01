@@ -79,10 +79,13 @@ spelling; it was `class-not-found` on a leaf before, and a composite typed with 
 **Look-alikes of the namespace.** A typing token that only resembles that namespace is refused
 as `vocabulary-namespace-mismatch`, whatever its term (issue #636): one in a near miss of it (the
 scheme, the host or the path in another letter case, a default port, `https:`, a missing,
-repeated or wrong separator) or written with the prefix `S231` in another letter case that the
-`@context` does not bind (`s231:ExtensionBlock`). It was read by its trailing term, and on a
-composite not at all. With surrounding whitespace it is the whitespace near miss
-(`malformed-document`). So every case variant of an S231 term is refused, under two codes: these
+repeated or wrong separator, an empty path segment) or one that, as read, begins with `S231:` in
+another letter case (`s231:ExtensionBlock`): the prefix unbound, or bound and the token not
+expanded through it (whitespace after the `:`, or `//`). A prefix in another case that the
+`@context` binds and that expands the token is read through its binding. It was read by its
+trailing term, and on a composite not at all. With surrounding whitespace it is the whitespace
+near miss (`malformed-document`). So every case variant of an S231 term is refused, under two
+codes: these
 look-alikes as `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
 (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule above. A type in any
 other namespace is not judged by these rules; the namespace is read as written past the closed

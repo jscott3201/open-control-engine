@@ -1051,6 +1051,35 @@ so far, and no tag is cut by the bump.
   expanding through its binding, so the prefix-case rule read it as written. A token with
   surrounding whitespace that no S231 rule refuses once trimmed is no longer judged as written;
   all four are `relative-iri` now, and the unpadded token, read through its binding, loads.
+- **Breaking: a property key with an empty prefix or whitespace inside it is refused** (GitHub
+  #NNN, issue #830; owner ruling of 2026-12-01). `":unit"`, `"S231: unit"` and `"S231 :unit"`
+  loaded without the unit they wrote, with no diagnostic: an empty prefix names nothing, and the
+  whitespace rule trimmed only the ends. Each is `malformed-document` now, one per key, subject
+  the node, saying what the key is without the defect: an empty prefix before a modeled name in
+  any letter case that nothing reads, and a key with whitespace inside it that is, with the
+  whitespace removed, a modeled key or one of the refused near misses (`qudt: hasUnit`,
+  `S231:Un it`, `: unit`). A key that is no modeled key without the defect passes through as
+  before (`ex:my label`, `:note`), and a `@context` term of exactly that spelling is read through
+  its binding. The key is copied once without its whitespace, a copy no longer than the key, and
+  read as every key is, through the expansion budget. With surrounding whitespace too it is the
+  whitespace near miss, once. Two pass-through pins moved: `un it` and `qudt:has Unit`.
+  - **Corpus.** No tracked document and no `open-control-library` document writes such a key.
+- **Breaking: an empty path segment in a namespace is a near miss** (GitHub #NNN, issue #830;
+  owner ruling of 2026-12-01). `http://data.ashrae.org//S231#unit` loaded without its unit, and a
+  composite typed `http://data.ashrae.org//S231#ExtensionBlock` ran its children: more than one
+  `/` before a segment of the namespace's path was no edit of the near-miss reading. It is one
+  now, alone or with any other (`https://data.ashrae.org//s231#unit`,
+  `http://qudt.org/schema//qudt#hasUnit`), on keys and typing tokens alike, through a prefix as
+  written: `vocabulary-namespace-mismatch`, one diagnostic. Each `/` is read once. Dot segments
+  are still read as written. The pass-through pins of the empty segment in `oce-cxf` and
+  `oce-author` (GitHub #822, #839) moved to refused, deliberately. No tracked or library document
+  writes one.
+- **The refusal of an S231 look-alike with no term says so** (GitHub #NNN, issue #636; the delta
+  review of GitHub #839). `HTTP://data.ashrae.org/S231#`, `s231:` and their padded forms were told
+  to "write it as `S231:`", naming an empty term; each now says the namespace or prefix has no
+  term after it and to write `S231:` followed by the term meant. A padded look-alike whose term
+  holds whitespace says "so as written it names no term after `s231:`…", where "as written" stood
+  after the place it qualified.
 - **A connection with an inactive conditional end is dropped, and the checks Modelica keeps
   still apply** (GitHub #833, issue #837; owner ruling of 2026-12-01, which reverses the refusal
   recorded with #299). CDL §7.7.4 removes a disabled conditional instance together with its
@@ -1097,8 +1126,9 @@ so far, and no tag is cut by the bump.
   - **The message** names the namespace or the prefix as written and the term to write, each
     quoted in at most 64 bytes, offers no spelling for a term that holds whitespace (GitHub
     #602), and is built only while the diagnostic list has room for it. A token costs one
-    near-miss check (counted) and a look for a `:` in its first 13 bytes, and allocates nothing
-    to be judged.
+    near-miss check (counted) and a look for a `:` in its first 13 bytes; an unpadded one
+    allocates nothing to be judged, and a padded one whose first bytes may be a look-alike is
+    joined through the expansion budget to be judged.
   - **Not refused:** a type in any other namespace. The ruling sets no shape rule for a
     composite's own class, so `http://example.org#ExtensonBlock` still loads. The near-miss
     classes are a closed list (the ruling of 2026-11-20, issue #675, and its extensions since);
@@ -1110,7 +1140,7 @@ so far, and no tag is cut by the bump.
     namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
     (`S2310:`, a fullwidth `Ｓ`, a combining mark). (Since GitHub #854 a prefix that is no scheme,
     the fullwidth `Ｓ` and the combining mark among them, leaves the token relative, refused as
-    `relative-iri`.)
+    `relative-iri`, and since GitHub #NNN the empty segment is a near miss.)
   - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
     27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
     documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
@@ -1133,7 +1163,8 @@ so far, and no tag is cut by the bump.
     before the path (`http://data.ashrae.org//s231#unit`, which the issue listed as a combination
     of refused edits: the doubled slash alone loaded too). The owner ruled on 2026-12-01 that an
     empty segment is a near miss, with a key's empty prefix and inner whitespace (the issue's
-    item 3); the change after this one builds them.
+    item 3); the change after this one builds them. (Built in GitHub #NNN: the empty segment
+    alone and with the path in another case is refused now.)
   - **Pins moved.** GitHub #822 pinned `https://data.ashrae.org/s231#unit`,
     `http://qudt.org/vocab/unit#hasunit` and `http://qudt.org/vocab/Unit#hasUnit` as pass-through
     keys; they are refused now, deliberately. Every refusal #822 pinned is unchanged.
