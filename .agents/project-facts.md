@@ -344,8 +344,8 @@ and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 `[workspace.dependencies]`) and `Cargo.lock`, the 46 blob goldens (version bytes
 and CRC) and their 46 summaries under `blob_summary/` (the `engine_version` line), `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
-worked hex in `docs/design/compiled-schedule-blob.md`, the sentence in the root `README.md` that
-names the version `development` carries, and the version literals in
+worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root `README.md` and in
+`docs/status-and-roadmap.md` that name the version `development` carries, and the version literals in
 `blob_goldens.rs`, `compatibility.rs`, `compatibility_tests.rs`, `replay_codec.rs`,
 `scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. It also moves the
 three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
@@ -573,7 +573,8 @@ not declared.
 `crates/leverage/oce-verify/src/funnel/` is a statement-by-statement port of LBNL funnel's C, so
 it is a derived work under funnel's licence (3-clause BSD with LBNL's enhancements clause), not
 only under this repository's. `crates/leverage/oce-verify/LICENSE-funnel` is that licence and
-copyright notice, verbatim; the module header and the root README's licence section point to it.
+copyright notice, verbatim; the module header and the funnel entry of the root
+`THIRD-PARTY-NOTICES.md` (which the root README's licence section points to) point to it.
 Keep the three together when the module moves, and the fourth with them: `oce-verify`'s `license`
 field is `(MIT OR Apache-2.0) AND BSD-3-Clause-LBNL`, stated in the manifest rather than inherited
 from the workspace (issue #703), with no `license-file` beside it, since the expression is
