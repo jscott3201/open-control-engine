@@ -27,22 +27,35 @@
 //!   vocabulary ([`super::vocabulary_terms`]).
 //! - **A typing token that only resembles the S231 vocabulary** is refused the same way, whatever
 //!   its term (issue #636; owner ruling of 2026-11-28). Two spellings, read after expansion:
-//!   - one in a near miss of [`S231_CONTEXT_IRI`] that [`namespace_near_miss`] reads with the
-//!     path in any ASCII letter case: the scheme, the host or the path in another letter case, a
-//!     default or empty port, `https:`, or a missing, repeated or wrong separator, alone or
-//!     together (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
-//!     `http://data.ashrae.org/s231#RealOutput`, `http://data.ashrae.org:80/S231/Block`);
-//!   - one written with the prefix `S231` in another letter case (`s231:ExtensionBlock`, a long s
-//!     for the `S`), which the `@context` does not bind, so the token is kept as written. Bound, the
-//!     prefix is read through its binding: to [`S231_CONTEXT_IRI`] it is that namespace, and to
-//!     any other it is that namespace's. Case is compared over Unicode's full case mappings, as a
-//!     key's prefix is ([`super::unread_modeled_key`]).
+//!   - one in a near miss of [`S231_CONTEXT_IRI`] that [`namespace_near_miss`] reads: the scheme,
+//!     the host or the path in another ASCII letter case, a default or empty port, `https:`, or a
+//!     missing, repeated or wrong separator, alone or together
+//!     (`HTTP://data.ashrae.org/S231#ExtensionBlock`, `http://data.ashrae.org/s231#RealOutput`,
+//!     `http://data.ashrae.org:80/S231/Block`);
+//!   - one that, as read, begins with `S231:` in another letter case (`s231:ExtensionBlock`, a
+//!     long s for the `S`), compared over Unicode's full case mappings as a key's prefix is
+//!     ([`super::unread_modeled_key`]). A prefix the `@context` binds is read through its binding:
+//!     to [`S231_CONTEXT_IRI`] it is that namespace, and to any other it is that namespace's. So
+//!     this is a token no binding expanded (the prefix unbound, or bound and the token not
+//!     expanded: whitespace after the `:`, or `//`), or one another term expands to such a
+//!     spelling.
 //!
-//!   A token in any other namespace is read as before: by its trailing term, and on a composite
-//!   not at all. A namespace one edit from S231 in a way the near-miss reading does not take
-//!   (another host or port, user information, an empty segment before the path) is another
-//!   namespace's, and so is a token whose prefix is no case of `S231` (`S2310:Block`, a fullwidth
-//!   or Cyrillic look-alike letter).
+//!   Every case variant of an S231 term is refused, under two codes: these look-alikes as
+//!   `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
+//!   (`S231:extensionblock`) as `malformed-document` by the vocabulary rule
+//!   ([`super::vocabulary_terms`], GitHub #620).
+//!
+//!   The near-miss classes are the closed list the owner ruled on 2026-11-20 (issue #675) and
+//!   extended since (issues #691, #830, #636): past them a namespace is read as written, with no
+//!   RFC 3986 normalisation, and a token in it is read as before, by its trailing term and on a
+//!   composite not at all. So these still load: a percent-encoded octet (`…/%53231#`), a letter
+//!   that is a case of an ASCII one only under Unicode's mappings (`…/ſ231#`), dot segments
+//!   (`…/./S231#`, `…/x/../S231#`), an empty segment (`…//S231#`), a query or a path parameter
+//!   (`…/S231?#`, `…/S231;x#`), another host (`www.`, a trailing dot, a host only an IDNA
+//!   mapping would equate: `data.aſhrae.org`, a fullwidth `ｄ`), another port (`:8080`, `:080`),
+//!   user information, a near miss of the retired namespace other than its exact `https:`
+//!   spelling (`HTTP://data.ashrae.org/S231P#`, `…/s231p#`), and a token whose prefix is no case
+//!   of `S231` (`S2310:Block`, a fullwidth or Cyrillic letter, a combining mark).
 //! - **A typing token that carries a Unicode format or control character** (general category
 //!   `Cf` or `Cc`, [`crate::format_controls`]) inside its surrounding whitespace, in any
 //!   namespace, is refused as `malformed-document` (GitHub #641), before any other check on it:
@@ -54,7 +67,10 @@
 //!   never reads its `@type`, so a root typed `"S231:ExtensionBlock "` with a child loaded and ran
 //!   the child. The check reads the trimmed token the way the resolver reads an S231 type (a
 //!   literal `S231:` prefix, else the expanded IRI) in [`S231_CONTEXT_IRI`] and in
-//!   [`FOREIGN_NAMESPACES`], and replaces the checks above for that token.
+//!   [`FOREIGN_NAMESPACES`], and replaces the checks above for that token. A trimmed token that is
+//!   one of the look-alikes above is refused the same way (issue #636): `" s231:ExtensionBlock"`,
+//!   `" HTTP://data.ashrae.org/S231#Block "`, one refusal, the spelling it offers built from the
+//!   trimmed token.
 //!
 //! The check reads the effective prefix table: in a list of context maps a later binding replaces
 //! an earlier one (JSON-LD context processing order), so only the binding in force is judged.
@@ -65,11 +81,12 @@
 
 use oce_diag::{DiagCode, Diagnostic};
 
+use super::expansion_budget::{ExpansionBudget, Site};
 use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
-use super::unread_modeled_key::differs_in_case_only;
+use super::unread_modeled_key::{differs_in_case_only, under_s231_host};
 use crate::export::S231_CONTEXT_IRI;
 use crate::format_controls::{describe, first_format_or_control};
-use crate::namespace_near_miss::{PathCase, namespace_near_miss};
+use crate::namespace_near_miss::namespace_near_miss;
 use crate::resolve::extension_blocks::EXTENSION_BLOCK_TERM;
 use oce_diag::DiagnosticList;
 use oce_diag::excerpt;
@@ -142,7 +159,7 @@ pub(super) fn check_typing(
         Some((RETIRED_NAMESPACE, None))
     } else if let Some(term) = token.strip_prefix(HTTPS_RETIRED_NEAR_MISS) {
         Some((HTTPS_RETIRED_NEAR_MISS, Some(term)))
-    } else if let Some(miss) = namespace_near_miss(token, S231_CONTEXT_IRI, PathCase::AnyAscii) {
+    } else if let Some(miss) = namespace_near_miss(token, S231_CONTEXT_IRI) {
         Some((miss.written, Some(miss.local)))
     } else if let Some((prefix, term)) = s231_prefix_in_another_case(token) {
         diags.raise(|| prefix_case_refusal(token, prefix, term, slot, owner));
@@ -170,6 +187,12 @@ pub(super) fn check_typing(
                 "{slot} `{quoted}` on node `{owner}` names the class `{EXTENSION_BLOCK_TERM}` in \
                  `{namespace}`; the S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; write \
                  it as `S231:{EXTENSION_BLOCK_TERM}`"
+            ),
+            // No spelling is offered for a term that holds whitespace: none with it names a term
+            // (GitHub #602).
+            Some(term) if term.contains(char::is_whitespace) => format!(
+                "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary is \
+                 read only in `{S231_CONTEXT_IRI}`; write the S231 term with no whitespace"
             ),
             Some(term) => {
                 let named = excerpt(term);
@@ -203,8 +226,27 @@ fn s231_prefix_in_another_case(token: &str) -> Option<(&str, &str)> {
     differs_in_case_only(prefix.chars(), "S231").then_some((prefix, term))
 }
 
-/// The refusal of the typing token `token` in `slot` on the node `owner`, written with `prefix`,
-/// which is `S231` in another letter case, before `term`.
+/// Whether the expansion `iri` may be a look-alike of the S231 vocabulary, judged on its first
+/// bytes without reading it whole: under the S231 host ([`under_s231_host`]), or beginning with
+/// `S231:` in another letter case. Only such an expansion is joined to be judged.
+fn may_resemble_s231(iri: Iri<'_>) -> bool {
+    if under_s231_host(iri) {
+        return true;
+    }
+    let (lead, held) = iri.lead::<S231_PREFIX_CASE_LEAD>();
+    let Some(colon) = lead[..held].iter().position(|b| *b == b':') else {
+        return false;
+    };
+    // A `:` is one ASCII byte, never inside a character, so what precedes it is whole.
+    std::str::from_utf8(&lead[..colon])
+        .is_ok_and(|prefix| differs_in_case_only(prefix.chars(), "S231"))
+}
+
+/// The refusal of the typing token `token` in `slot` on the node `owner`, which begins with
+/// `prefix` and a `:`, `S231:` in another letter case, before `term`. The token is quoted as it
+/// is read: kept as written where no binding expanded it, whether the `@context` binds the prefix
+/// or not, or as another term expanded it; the message says only what holds in each case. A
+/// term that holds whitespace is offered no spelling (GitHub #602).
 fn prefix_case_refusal(
     token: &str,
     prefix: &str,
@@ -217,15 +259,67 @@ fn prefix_case_refusal(
     let subject: &str = if owner.is_empty() { &quoted } else { owner };
     let named = excerpt(term);
     let (prefix, named) = (visible(prefix), visible(&named));
-    Diagnostic::error(
-        DiagCode::VocabularyNamespaceMismatch,
+    let message = if term.contains(char::is_whitespace) {
         format!(
-            "{slot} `{quoted}` on node `{owner}` is written with the prefix `{prefix}`, which the \
-             `@context` does not bind and which is `S231` in another letter case; the S231 \
-             vocabulary is read only in `{S231_CONTEXT_IRI}`; write it as `S231:{named}`"
+            "{slot} `{quoted}` on node `{owner}` begins `{prefix}:`, which is `S231:` in another \
+             letter case, and is read as no S231 term; the S231 vocabulary is read only in \
+             `{S231_CONTEXT_IRI}`; write the S231 term with no whitespace"
+        )
+    } else {
+        format!(
+            "{slot} `{quoted}` on node `{owner}` begins `{prefix}:`, which is `S231:` in another \
+             letter case, and is read as no S231 term; the S231 vocabulary is read only in \
+             `{S231_CONTEXT_IRI}`; write it as `S231:{named}`"
+        )
+    };
+    Diagnostic::error(DiagCode::VocabularyNamespaceMismatch, message)
+        .with_subject(subject.to_owned())
+}
+
+/// How a typing token resembles the S231 vocabulary once its surrounding whitespace is trimmed:
+/// the namespace as it writes it, or the prefix in another letter case.
+enum LookAlike<'a> {
+    /// A near miss of [`S231_CONTEXT_IRI`], as written.
+    Namespace(&'a str),
+    /// `S231` in another letter case.
+    Prefix(&'a str),
+}
+
+/// The refusal of the typing token `token` in `slot` on the node `owner`, which is the look-alike
+/// `found` naming `term` only once its surrounding whitespace is trimmed: `malformed-document`, as
+/// every whitespace near miss of a typing token is, with the spelling to write built from the
+/// trimmed token, and none where the term holds whitespace too.
+fn whitespace_look_alike_refusal(
+    token: &str,
+    found: &LookAlike<'_>,
+    term: &str,
+    slot: &str,
+    owner: &str,
+) -> Diagnostic {
+    let quoted = excerpt(token);
+    let subject: &str = if owner.is_empty() { &quoted } else { owner };
+    let named = excerpt(term);
+    let named = visible(&named);
+    let place = match found {
+        LookAlike::Namespace(written) => format!("in `{}`", visible(&excerpt(written))),
+        LookAlike::Prefix(prefix) => format!(
+            "after `{}:`, which is `S231:` in another letter case",
+            visible(prefix)
         ),
-    )
-    .with_subject(subject.to_owned())
+    };
+    let message = if term.contains(char::is_whitespace) {
+        format!(
+            "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace, and whitespace \
+             inside it too, so it names no term {place} as written; write the S231 term with no \
+             whitespace"
+        )
+    } else {
+        format!(
+            "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace; without it, it \
+             names `{named}` {place}; write it as `S231:{named}`"
+        )
+    };
+    Diagnostic::error(DiagCode::MalformedDocument, message).with_subject(subject.to_owned())
 }
 
 /// Refuse a typing token (`@type` value or `isOfDataType` reference, as written, in any
@@ -266,27 +360,38 @@ pub(super) fn check_typing_controls(
 
 /// Refuse a typing token (`@type` value or `isOfDataType` reference, as written) that names a
 /// term in the S231 vocabulary's namespace, or in one of [`FOREIGN_NAMESPACES`], only once its
-/// surrounding whitespace is trimmed (GitHub #587). Returns whether it refused, in which case the
-/// caller skips [`check_typing`] for the token. `owner` is the node's expanded `@id`.
+/// surrounding whitespace is trimmed (GitHub #587), or that is a look-alike [`check_typing`]
+/// refuses only once it is trimmed: a near miss of [`S231_CONTEXT_IRI`] or a token beginning with
+/// `S231:` in another letter case (issue #636), read in the trimmed token's expansion where a
+/// binding expands it and in the trimmed token otherwise. Returns whether it refused, in which
+/// case the caller skips [`check_typing`] for the token. `owner` is the node's expanded `@id`.
+/// One refusal for one token, `malformed-document`, the spelling it offers built from the trimmed
+/// token.
 ///
 /// Whitespace is what [`str::trim`] removes. A token with whitespace inside only (`"S231: Real"`)
 /// is not a near miss and is left to the readers, as a key is in [`super::property_keys`]. One
 /// with surrounding whitespace and whitespace inside (`" S231: Real"`) is refused, but its message
 /// offers no spelling, since none without the surrounding whitespace names a term (GitHub #602).
 /// The message quotes the token and the term as excerpts ([`crate::excerpt`]).
+///
+/// Cost: the trimmed token's expansion is read in place, and joined, through `budget`, only where
+/// its first bytes ([`may_resemble_s231`]) say it may be a look-alike: as a typing token with no
+/// whitespace is joined. One that does not fit is refused there, and this returns `true`.
 pub(super) fn check_typing_whitespace(
     token: &str,
     slot: &str,
     owner: &str,
     table: &PrefixTable,
+    budget: &mut ExpansionBudget,
     diags: &mut DiagnosticList,
 ) -> bool {
     let trimmed = token.trim();
     if trimmed == token {
         return false;
     }
-    // The trimmed token's expansion is read in place, never joined: a node may carry any number
-    // of such tokens through a prefix bound to an IRI of any length (GitHub issue #709).
+    // The trimmed token's expansion is read in place here: a node may carry any number of such
+    // tokens through a prefix bound to an IRI of any length (GitHub issue #709). Only a
+    // look-alike is joined, through the budget ([`look_alike_once_trimmed`]).
     // What the `@context` binds holds no whitespace and neither does what is joined to it, so
     // only a term the document wrote out is read for whitespace below: reading a bound one would
     // cost the binding again for every token. (What follows a literal `S231:` is the document's
@@ -303,7 +408,8 @@ pub(super) fn check_typing_whitespace(
             .find_map(|namespace| Some((namespace, iri.strip_prefix(namespace)?))),
     };
     let Some((namespace, term)) = named.filter(|(_, term)| !term.is_empty()) else {
-        return false;
+        let expanded = bound.then_some(iri);
+        return look_alike_once_trimmed(token, trimmed, expanded, slot, owner, budget, diags);
     };
     diags.raise(|| {
         let (quoted, named) = (excerpt(token), term.excerpt());
@@ -324,6 +430,49 @@ pub(super) fn check_typing_whitespace(
         };
         Diagnostic::error(DiagCode::MalformedDocument, message).with_subject(subject.to_owned())
     });
+    true
+}
+
+/// Refuse the typing token `token`, whose surrounding whitespace leaves `trimmed`, where the
+/// trimmed token is a look-alike [`check_typing`] would refuse: what a binding expands it to
+/// (`expanded`), or `trimmed` itself where none does (issue #636). Returns whether it refused,
+/// or the expansion did not fit `budget` and was refused there.
+fn look_alike_once_trimmed(
+    token: &str,
+    trimmed: &str,
+    expanded: Option<Iri<'_>>,
+    slot: &str,
+    owner: &str,
+    budget: &mut ExpansionBudget,
+    diags: &mut DiagnosticList,
+) -> bool {
+    let joined;
+    let read = match expanded {
+        Some(iri) => {
+            if !may_resemble_s231(iri) {
+                return false;
+            }
+            let site = Site {
+                slot,
+                reference: false,
+                node: Some(owner),
+            };
+            let Some(iri) = budget.expand(iri, trimmed, site, diags) else {
+                return true;
+            };
+            joined = iri;
+            joined.as_str()
+        }
+        None => trimmed,
+    };
+    let (found, term) = if let Some(miss) = namespace_near_miss(read, S231_CONTEXT_IRI) {
+        (LookAlike::Namespace(miss.written), miss.local)
+    } else if let Some((prefix, term)) = s231_prefix_in_another_case(read) {
+        (LookAlike::Prefix(prefix), term)
+    } else {
+        return false;
+    };
+    diags.raise(|| whitespace_look_alike_refusal(token, &found, term, slot, owner));
     true
 }
 
@@ -463,6 +612,42 @@ mod tests {
                 "{:?}",
                 token.get(..16)
             );
+        }
+    }
+
+    #[test]
+    fn only_an_expansion_whose_first_bytes_may_resemble_s231_is_joined() {
+        for iri in [
+            "http://data.ashrae.org/S231#Block",
+            "HTTPS://DATA.ASHRAE.ORG",
+            "http://data.ashrae.org:80/p#Block",
+            "http://data.ashrae.org#x",
+            "s231:Block",
+            "\u{17F}231:Real",
+            "s231:",
+        ] {
+            assert!(may_resemble_s231(Iri::whole(iri)), "{iri}");
+        }
+        for iri in [
+            "http://example.org/S231#Block",
+            "http://www.data.ashrae.org/S231#Block",
+            "http://data.ashrae.orgx/S231#Block",
+            "ftp://data.ashrae.org/S231#Block",
+            "S231:Block",
+            "s232:Block",
+            "urn:s231:Block",
+            "s231",
+            "",
+        ] {
+            assert!(!may_resemble_s231(Iri::whole(iri)), "{iri}");
+        }
+        // Read across the two pieces of an expansion, the bound IRI and the token's suffix.
+        let bound = table(&[("p", "http://data.ash"), ("q", "s2")]);
+        for (token, resembles) in [("p:rae.org/S231#X", true), ("q:31:X", true), ("p:x", false)] {
+            let Expansion::Expanded(iri) = expand_token(token, &bound) else {
+                panic!("{token} expands");
+            };
+            assert_eq!(may_resemble_s231(iri), resembles, "{token}");
         }
     }
 

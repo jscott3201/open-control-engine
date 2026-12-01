@@ -651,17 +651,42 @@ and the message names the IRI found and the IRI expected:
   is the scheme, the host or the path in another letter case, a default or empty port, `https:`,
   or a missing, repeated or wrong separator, alone or together
   (`HTTP://data.ashrae.org/S231#ExtensionBlock`, `http://data.ashrae.org/s231#RealOutput`,
-  `http://data.ashrae.org:80/S231/Block`); and one written with the prefix `S231` in another
-  letter case that the `@context` does not bind (`s231:ExtensionBlock`, a long s for the `S`).
-  Such a token was read by its trailing term, and a composite's not at all, so a nested composite
-  typed that way loaded and ran its children as a composite's, and a connector typed
+  `http://data.ashrae.org:80/S231/Block`); and one that, as read, begins with `S231:` in another
+  letter case (`s231:ExtensionBlock`, a long s for the `S`): the prefix unbound, or bound and the
+  token not expanded through it (whitespace after the `:`, or `//`). Such a token was read by
+  its trailing term, and a composite's not at all, so a nested composite typed that way loaded
+  and ran its children as a composite's, and a connector typed
   `http://data.ashrae.org/s231#RealOutput` loaded. The message names the namespace or the prefix
-  as written and the term to write, each quoted in at most 64 bytes. A prefix in another case that
-  the document binds is read through its binding. A type in any other namespace is read as
-  before: no rule holds a composite's own class to a shape or to a node of its document, so
-  `http://example.org#ExtensonBlock` on a composite still loads, as do another host or port, user
-  information, an empty segment before the path (`http://data.ashrae.org//S231#Block`) and a
-  prefix that is no case of `S231` (`S2310:Block`, a fullwidth `Ｓ`).
+  as written and the term to write, each quoted in at most 64 bytes, and offers no spelling for
+  a term that holds whitespace. A prefix in another case that the document binds and that
+  expands the token is read through its binding. With surrounding whitespace such a token is the
+  whitespace near miss below, one `malformed-document` whose spelling is the trimmed token's
+  (`" s231:ExtensionBlock"`, `"HTTP://data.ashrae.org/S231#Block "`).
+
+  Every case variant of an S231 term is refused, under two codes: these look-alikes as
+  `vocabulary-namespace-mismatch`, and a term in another case in the published namespace itself
+  (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule below (GitHub #620).
+
+  The near-miss classes are a closed list: the owner's ruling of 2026-11-20 (issue #675) and its
+  extensions since (issues #691, #830, #636). Past them a namespace is read as written, with no
+  RFC 3986 normalisation, and a type in it is read as before: by its trailing term, on a
+  composite not at all. No rule holds a composite's own class to a shape or to a node of its
+  document, so `http://example.org#ExtensonBlock` on a composite still loads, and so do these:
+  - a percent-encoded octet (`http://data.ashrae.org/%53231#Block`), and a letter that is a case
+    of an ASCII one only under Unicode's mappings (`…/ſ231#Block`);
+  - dot segments (`http://data.ashrae.org/./S231#Block`, `…/x/../S231#Block`), and an empty
+    segment (`http://data.ashrae.org//S231#Block`; ruled a near miss on 2026-12-01, issue #830,
+    and built in the change after this one);
+  - a query or a path parameter after the path (`…/S231?#Block`, `…/S231;x#Block`);
+  - another host: `www.`, a trailing dot (`data.ashrae.org.`), and a host only an IDNA mapping
+    would equate (`data.aſhrae.org`, a fullwidth `ｄ`);
+  - another port (`:8080`, `:080`), and user information (`http://@data.ashrae.org/…`);
+  - a near miss of the retired namespace other than its exact `https:` spelling
+    (`HTTP://data.ashrae.org/S231P#Block`, `…/s231p#Block`);
+  - a token whose prefix is no case of `S231` (`S2310:Block`, a fullwidth `Ｓ`, a Cyrillic `Ѕ`, a
+    combining mark), and one with a character outside `Cf` and `Cc` that no reader sees before
+    it (U+FE0F: issue #828). A token whose expansion is no absolute IRI is refused by #636's
+    second rule, ruled on 2026-12-01 and built in the change after this one.
 
 In a list of context maps only the binding in force is judged (a later map replaces an earlier
 one). Another prefix bound to the published IRI is the same namespace under another name and is
@@ -739,16 +764,19 @@ the last three classes only once its surrounding whitespace is trimmed is one
 for that, only the invisible-character refusal is raised beside it.
 
 What still passes through unread, because it is another vocabulary's or two edits away in a way
-no rule above reads: another host (`www.`), a port that is not the scheme's default
-(`http:` with `:443`, `https:` with `:80`, `:080`), user information, a percent-encoded octet
-(`uni%74`), a versioned path, a case-different key under a prefix the document binds to another
-namespace (`ex:Unit`, `http://example.org/S231#Unit`), an unmodeled term in a near-miss
-namespace, an empty segment before the path (`http://data.ashrae.org//S231#unit`), a path that
-is S231's only under a Unicode case mapping (`…/ſ231#unit`), and a character that is invisible
-without being `Cf` or `Cc` (a variation selector, a Hangul filler: issue #828). So do a key
-with an empty prefix (`:unit`) and one with whitespace inside (`S231: unit`, `S231 :unit`):
-whether to refuse them awaits an owner ruling (issue #830). Keys that name no modeled property
-pass through unchanged. A `@type` value or an
+no rule above reads (the near-miss classes are a closed list, and past them a namespace is read
+as written, with no RFC 3986 normalisation): another host (`www.`, a trailing dot, one only an
+IDNA mapping would equate), a port that is not the scheme's default (`http:` with `:443`,
+`https:` with `:80`, `:080`), user information, a percent-encoded octet (`uni%74`, `%53231`),
+dot segments (`http://data.ashrae.org/./S231#unit`), a versioned path, a case-different key
+under a prefix the document binds to another namespace (`ex:Unit`,
+`http://example.org/S231#Unit`), an unmodeled term in a near-miss namespace, a path that is
+S231's only under a Unicode case mapping (`…/ſ231#unit`), and a character that is invisible
+without being `Cf` or `Cc` (a variation selector, a Hangul filler: issue #828). So, at this
+change, do an empty segment before the path (`http://data.ashrae.org//S231#unit`), a key with an
+empty prefix (`:unit`) and one with whitespace inside (`S231: unit`, `S231 :unit`): the owner
+ruled on 2026-12-01 that each is refused (issue #830), and the change after this one builds it.
+Keys that name no modeled property pass through unchanged. A `@type` value or an
 `isOfDataType` reference that names an S231 term only after trimming surrounding whitespace
 (`"S231:ExtensionBlock "`) is refused the same way (issue #587): it would be kept as written and
 read as no S231 type, and a composite never reads its type, so a root typed that way loaded its

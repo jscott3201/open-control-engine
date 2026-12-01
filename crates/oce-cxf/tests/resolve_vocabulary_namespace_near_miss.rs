@@ -101,17 +101,51 @@ fn near_miss(owner: &str, slot: &str, token: &str, written: &str, term: &str) ->
     Diagnostic::error(DiagCode::VocabularyNamespaceMismatch, message).with_subject(owner)
 }
 
-/// The refusal of `token` in `slot` on `owner`, written with `prefix`, `S231` in another case.
+/// The refusal of `token` in `slot` on `owner`, which begins `prefix:`, `S231:` in another case.
+/// The message holds whether or not the `@context` binds the prefix.
 fn prefix_case(owner: &str, slot: &str, token: &str, prefix: &str, term: &str) -> Diagnostic {
+    let advice = if term.contains(' ') {
+        "write the S231 term with no whitespace".to_owned()
+    } else {
+        format!("write it as `S231:{term}`")
+    };
     Diagnostic::error(
         DiagCode::VocabularyNamespaceMismatch,
         format!(
-            "{slot} `{token}` on node `{owner}` is written with the prefix `{prefix}`, which the \
-             `@context` does not bind and which is `S231` in another letter case; the S231 \
-             vocabulary is read only in `{S231_NS}`; write it as `S231:{term}`"
+            "{slot} `{token}` on node `{owner}` begins `{prefix}:`, which is `S231:` in another \
+             letter case, and is read as no S231 term; the S231 vocabulary is read only in \
+             `{S231_NS}`; {advice}"
         ),
     )
     .with_subject(owner)
+}
+
+/// The refusal of `token`, a look-alike only once its surrounding whitespace is trimmed, naming
+/// `term` at `place` (`in \`<namespace as written>\``, or after the prefix): one
+/// `malformed-document`, the spelling built from the trimmed token.
+fn padded_look_alike(owner: &str, token: &str, term: &str, place: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        format!(
+            "@type {token:?} on node `{owner}` carries surrounding whitespace; without it, it \
+             names `{term}` {place}; write it as `S231:{term}`"
+        ),
+    )
+    .with_subject(owner)
+}
+
+/// Where a token written after `prefix`, `S231` in another case, names its term.
+fn after(prefix: &str) -> String {
+    format!("after `{prefix}:`, which is `S231:` in another letter case")
+}
+
+/// `token` with surrounding whitespace before, after, and on both sides.
+fn padded(token: &str) -> [String; 3] {
+    [
+        format!(" {token}"),
+        format!("{token} "),
+        format!(" {token}\t"),
+    ]
 }
 
 /// Every near-miss spelling of the S231 namespace: each edit alone, then several together.
@@ -415,4 +449,168 @@ fn a_megabyte_of_term_separators_or_prefix_is_quoted_in_64_bytes_or_costs_nothin
     // further than a case variant of `S231:` reaches (counted in the crate's unit tests).
     let long = format!("{}:Block", "s".repeat(1 << 20));
     assert_eq!(loads(&with(base(), SUB, "@type", json!(long))), 1);
+}
+
+#[test]
+fn a_look_alike_with_surrounding_whitespace_is_one_whitespace_refusal() {
+    // Leading whitespace kept these from expanding or being read as an IRI at all, so they
+    // loaded; trailing whitespace was refused with a spelling that kept the space. Each is now
+    // one refusal, and the spelling it offers is the trimmed token's.
+    let context = json!({
+        "S231": S231_NS,
+        "s": "HTTP://data.ashrae.org/S231#",
+        "t": "s231:foo#"
+    });
+    for (written, term, place) in [
+        (
+            "HTTP://data.ashrae.org/S231#ExtensionBlock",
+            "ExtensionBlock",
+            "in `HTTP://data.ashrae.org/S231#`".to_owned(),
+        ),
+        (
+            "http://data.ashrae.org/s231#ExtensionBlock",
+            "ExtensionBlock",
+            "in `http://data.ashrae.org/s231#`".to_owned(),
+        ),
+        (
+            "https://data.ashrae.org:443/s231/Block",
+            "Block",
+            "in `https://data.ashrae.org:443/s231/`".to_owned(),
+        ),
+        ("s231:ExtensionBlock", "ExtensionBlock", after("s231")),
+        ("\u{17F}231:Real", "Real", after("\u{17F}231")),
+        // Through a prefix bound to a near miss, and a term whose binding begins `s231:`.
+        (
+            "s:ExtensionBlock",
+            "ExtensionBlock",
+            "in `HTTP://data.ashrae.org/S231#`".to_owned(),
+        ),
+        ("t:Block", "foo#Block", after("s231")),
+    ] {
+        for token in padded(written) {
+            let doc = with(document(context.clone()), SUB, "@type", json!(token));
+            assert_eq!(
+                refusal(&doc),
+                [padded_look_alike(SUB, &token, term, &place)],
+                "{token:?}"
+            );
+        }
+    }
+    // On a connector's data type too.
+    let doc = with(
+        base(),
+        OUT,
+        "S231:isOfDataType",
+        json!({ "@id": " s231:Real" }),
+    );
+    let diags = refusal(&doc);
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].code, DiagCode::MalformedDocument);
+    assert!(
+        diags[0].message.ends_with("write it as `S231:Real`"),
+        "{}",
+        diags[0].message
+    );
+    // Whitespace inside the term too: no spelling is offered.
+    for (token, place) in [
+        (
+            " HTTP://data.ashrae.org/S231#Ext Block",
+            "in `HTTP://data.ashrae.org/S231#`".to_owned(),
+        ),
+        ("s231:Ext Block ", after("s231")),
+    ] {
+        let doc = with(base(), SUB, "@type", json!(token));
+        assert_eq!(
+            refusal(&doc),
+            [Diagnostic::error(
+                DiagCode::MalformedDocument,
+                format!(
+                    "@type {token:?} on node `{SUB}` carries surrounding whitespace, and \
+                     whitespace inside it too, so it names no term {place} as written; write the \
+                     S231 term with no whitespace"
+                ),
+            )
+            .with_subject(SUB)],
+            "{token:?}"
+        );
+    }
+    // What is no look-alike once trimmed still loads with its whitespace, as before.
+    for token in [" http://example.org#Block", "ex:Block ", " S2310:Block "] {
+        let doc = with(base(), SUB, "@type", json!(token));
+        assert_eq!(loads(&doc), 1, "{token:?}");
+    }
+}
+
+#[test]
+fn a_prefix_in_another_case_that_no_binding_expanded_is_refused_in_words_true_either_way() {
+    // The `@context` binds `s231` here, and still the token is not read through it: whitespace
+    // after the `:` keeps a compact IRI from expanding, and `//` after it is never split.
+    for (token, context, term) in [
+        (
+            "s231:Ext Block",
+            json!({ "S231": S231_NS, "s231": S231_NS }),
+            "Ext Block",
+        ),
+        (
+            "s231://example.org/Block",
+            json!({ "S231": S231_NS, "s231": "http://example.org/s#" }),
+            "//example.org/Block",
+        ),
+    ] {
+        let doc = with(document(context), SUB, "@type", json!(token));
+        assert_eq!(
+            refusal(&doc),
+            [prefix_case(SUB, "@type", token, "s231", term)],
+            "{token}"
+        );
+    }
+    // A near miss whose term holds whitespace is offered no spelling either.
+    let token = "HTTP://data.ashrae.org/S231#Ext Block";
+    assert_eq!(
+        refusal(&with(base(), SUB, "@type", json!(token))),
+        [Diagnostic::error(
+            DiagCode::VocabularyNamespaceMismatch,
+            format!(
+                "@type `{token}` on node `{SUB}` is in `HTTP://data.ashrae.org/S231#`; the S231 \
+                 vocabulary is read only in `{S231_NS}`; write the S231 term with no whitespace"
+            ),
+        )
+        .with_subject(SUB)]
+    );
+}
+
+#[test]
+fn a_padded_token_is_joined_only_where_its_first_bytes_may_be_a_look_alike() {
+    // 20,000 padded tokens through a binding of 64 KiB under another host would be 1.3 GB if
+    // joined: none is, so the document loads.
+    let other = format!("http://example.org/{}#", "p".repeat(64 * 1024));
+    let mut doc = with(
+        document(json!({ "S231": S231_NS, "a": other })),
+        SUB,
+        "@type",
+        json!(
+            (0..20_000)
+                .map(|i| format!(" a:k{i:05}"))
+                .chain(["S231:Block".to_owned()])
+                .collect::<Vec<_>>()
+        ),
+    );
+    assert_eq!(loads(&doc), 1);
+    // Under the S231 host each is joined, through the 8 MiB expansion budget: 200 tokens of
+    // 64 KiB do not fit, and the one refusal is the budget's.
+    let hosted = format!("http://data.ashrae.org:80/{}#", "p".repeat(64 * 1024));
+    doc = with(
+        document(json!({ "S231": S231_NS, "a": hosted })),
+        SUB,
+        "@type",
+        json!((0..200).map(|i| format!(" a:k{i:03}")).collect::<Vec<_>>()),
+    );
+    let diags = refusal(&doc);
+    assert_eq!(
+        diags.len(),
+        1,
+        "{:?}",
+        diags.iter().map(|d| d.code).collect::<Vec<_>>()
+    );
+    assert_eq!(diags[0].code, DiagCode::ResourceLimitExceeded);
 }

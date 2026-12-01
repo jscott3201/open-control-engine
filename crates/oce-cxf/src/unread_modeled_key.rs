@@ -81,7 +81,7 @@ use super::property_keys::{MODELED_TERMS, QUDT_HAS_UNIT, S231_SPELLINGS};
 use super::token_expansion::Iri;
 use crate::export::S231_CONTEXT_IRI;
 use crate::format_controls::{describe, first_format_or_control};
-use crate::namespace_near_miss::{NamespaceNearMiss, PathCase, namespace_near_miss};
+use crate::namespace_near_miss::{NamespaceNearMiss, namespace_near_miss};
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
 
 /// The bytes of an expansion the namespace check reads to judge its scheme and authority:
@@ -300,7 +300,7 @@ pub(super) fn cased_has_unit_near_qudt(iri: &str) -> Option<String> {
     QUDT_SCHEMA_NAMESPACES
         .into_iter()
         .chain(QUDT_UNIT_NAMESPACES)
-        .filter_map(|namespace| namespace_near_miss(iri, namespace, PathCase::AnyAscii))
+        .filter_map(|namespace| namespace_near_miss(iri, namespace))
         .find(|miss| {
             miss.local.len() <= LONGEST_CASE_VARIANT
                 && differs_in_case_only(miss.local.chars(), QUDT_HAS_UNIT)
@@ -399,6 +399,13 @@ pub(super) fn case_refusal(key: &str, modeled: &str, subject: &str) -> Diagnosti
 /// joined for
 /// [`s231_namespace_near_miss`].
 pub(super) fn may_miss_s231_namespace(iri: Iri<'_>) -> bool {
+    under_s231_host(iri) && s231_names().any(|name| ends_in_any_case(iri, name))
+}
+
+/// Whether the expansion `iri` begins with the scheme `http` or `https` and the S231 host, each
+/// in any letter case, judged on its first [`AUTHORITY_LEAD`] bytes without reading it whole: only
+/// such an IRI can be a near miss of the S231 namespace.
+pub(super) fn under_s231_host(iri: Iri<'_>) -> bool {
     let (lead, held) = iri.lead::<AUTHORITY_LEAD>();
     let lead = &lead[..held];
     let after_scheme = [&b"http://"[..], &b"https://"[..]]
@@ -413,9 +420,7 @@ pub(super) fn may_miss_s231_namespace(iri: Iri<'_>) -> bool {
     let Some((host, after)) = rest.split_at_checked(S231_HOST.len()) else {
         return false;
     };
-    host.eq_ignore_ascii_case(S231_HOST)
-        && matches!(after.first(), None | Some(b':' | b'/' | b'#'))
-        && s231_names().any(|name| ends_in_any_case(iri, name))
+    host.eq_ignore_ascii_case(S231_HOST) && matches!(after.first(), None | Some(b':' | b'/' | b'#'))
 }
 
 /// A modeled name keyed in a near miss of the S231 namespace.
@@ -434,7 +439,7 @@ pub(super) struct NamespaceMiss {
 /// modeled name in any letter case, and when it is anywhere else. The namespace's path may be in
 /// another ASCII letter case too, unless that is the only edit ([`left_to_the_case_rule`]).
 pub(super) fn s231_namespace_near_miss(iri: &str) -> Option<NamespaceMiss> {
-    let miss = namespace_near_miss(iri, S231_CONTEXT_IRI, PathCase::AnyAscii)?;
+    let miss = namespace_near_miss(iri, S231_CONTEXT_IRI)?;
     if miss.local.len() > LONGEST_CASE_VARIANT || left_to_the_case_rule(&miss, iri) {
         return None;
     }

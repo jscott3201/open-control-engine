@@ -59,7 +59,7 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::QUDT_HAS_UNIT;
 use super::unread_modeled_key::left_to_the_case_rule;
-use crate::namespace_near_miss::{PathCase, namespace_near_miss};
+use crate::namespace_near_miss::namespace_near_miss;
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
 use oce_diag::excerpt;
 use oce_diag::visible;
@@ -113,7 +113,7 @@ pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
     let miss = QUDT_SCHEMA_NAMESPACES
         .into_iter()
         .chain(QUDT_UNIT_NAMESPACES)
-        .filter_map(|namespace| namespace_near_miss(iri, namespace, PathCase::AnyAscii))
+        .filter_map(|namespace| namespace_near_miss(iri, namespace))
         .find(|miss| miss.local == QUDT_HAS_UNIT)
         .filter(|miss| !left_to_the_case_rule(miss, iri))?;
     Some(UnreadHasUnit::Namespace(quoted(miss.written)))

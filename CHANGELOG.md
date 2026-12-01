@@ -983,19 +983,36 @@ so far, and no tag is cut by the bump.
     case, a default or empty port, `https:`, a missing, repeated or wrong separator, alone or
     together (`http://data.ashrae.org:80/S231/Block`), the rule the `https:` spelling has had
     since GitHub #620;
-  - **the prefix `S231` in another letter case** that the `@context` does not bind (`s231:`, a
-    long s for the `S`); bound, the prefix is read through its binding.
+  - **a token that, as read, begins with `S231:` in another letter case** (`s231:`, a long s for
+    the `S`): the prefix unbound, or bound and the token not expanded through it (whitespace
+    after the `:`, or `//`). A bound prefix that expands the token is read through its binding.
+  - **Every case variant of an S231 term is refused, under two codes:** these look-alikes as
+    `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
+    (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule of GitHub #620, as
+    before.
+  - **With surrounding whitespace** (`" s231:ExtensionBlock"`, `" HTTP://…/S231#Block "`), such a
+    token is the whitespace near miss of GitHub #587: one `malformed-document`, whose spelling is
+    the trimmed token's. A trimmed token read through a binding is joined to be judged only where
+    its first bytes may be a look-alike, through the 8 MiB expansion budget.
   - **The message** names the namespace or the prefix as written and the term to write, each
-    quoted in at most 64 bytes, and is built only while the diagnostic list has room for it. A
-    token costs one near-miss check (counted) and a look for a `:` in its first 13 bytes, and
-    allocates nothing to be judged.
+    quoted in at most 64 bytes, offers no spelling for a term that holds whitespace (GitHub
+    #602), and is built only while the diagnostic list has room for it. A token costs one
+    near-miss check (counted) and a look for a `:` in its first 13 bytes, and allocates nothing
+    to be judged.
   - **Not refused:** a type in any other namespace. The ruling sets no shape rule for a
-    composite's own class, so `http://example.org#ExtensonBlock` still loads, as do another host
-    or port, user information, an empty segment before the path and a prefix that is no case of
-    `S231` (`S2310:`, a fullwidth `Ｓ`).
+    composite's own class, so `http://example.org#ExtensonBlock` still loads. The near-miss
+    classes are a closed list (the ruling of 2026-11-20, issue #675, and its extensions since);
+    past them a namespace is read as written, with no RFC 3986 normalisation, so these load too:
+    a percent-encoded octet (`…/%53231#`) or `ſ231` in the path, dot segments (`…/./S231#`,
+    `…/x/../S231#`), an empty segment (`…//S231#`), a query or a path parameter (`…/S231?#`,
+    `…/S231;x#`), another host (`www.`, a trailing dot, `data.aſhrae.org`, a fullwidth `ｄ`),
+    another port (`:8080`, `:080`), user information, a near miss of the retired `S231P#`
+    namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
+    (`S2310:`, a fullwidth `Ｓ`, a combining mark).
   - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
     27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
-    documents load today; the rule's code is not ruled either. It waits on the owner.
+    documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
+    `relative-iri`, in the change after this one, which also refuses the empty segment.
   - **Corpus.** No tracked document (261, 18,199 typing tokens) and no `open-control-library`
     document (139, also re-stamped to the current namespace) changes outcome.
 - **Breaking: a modeled key in a near miss of a namespace whose path is also in another letter
@@ -1009,9 +1026,14 @@ so far, and no tag is cut by the bump.
   (`malformed-document`). The QUDT unit vocabulary's path in another case
   (`http://qudt.org/vocab/Unit#hasUnit`) is a near miss of it too.
   - **Still passing:** a longer path in any case (`…/s231x#unit`, `…/QUDTx#hasUnit`), a name that
-    is no modeled one, and an empty segment before the path (`http://data.ashrae.org//s231#unit`,
-    which the issue listed as a combination of refused edits: the doubled slash alone loads, as
-    it did before).
+    is no modeled one, dot segments (`http://data.ashrae.org/./S231#unit`), and an empty segment
+    before the path (`http://data.ashrae.org//s231#unit`, which the issue listed as a combination
+    of refused edits: the doubled slash alone loaded too). The owner ruled on 2026-12-01 that an
+    empty segment is a near miss, with a key's empty prefix and inner whitespace (the issue's
+    item 3); the change after this one builds them.
+  - **Pins moved.** GitHub #822 pinned `https://data.ashrae.org/s231#unit`,
+    `http://qudt.org/vocab/unit#hasunit` and `http://qudt.org/vocab/Unit#hasUnit` as pass-through
+    keys; they are refused now, deliberately. Every refusal #822 pinned is unchanged.
 - **Breaking: `hasUnit` in another letter case in the QUDT unit vocabulary is refused** (GitHub
   #839, issue #830). `http://qudt.org/vocab/unit/hasUnit` was refused (issue #675) and
   `http://qudt.org/vocab/unit/HasUnit` and `unit:HasUnit` loaded without their unit. `hasUnit` in

@@ -1,6 +1,7 @@
 //! Which IRIs [`namespace_near_miss`] reads as a near miss of a namespace, class by class, and
-//! which it does not: the exact spelling, another authority, another path. A path in another
-//! letter case is one only where the caller asks for it ([`PathCase::AnyAscii`]).
+//! which it does not: the exact spelling, another authority, another path. The path in another
+//! letter case is one, reported as such ([`NamespaceNearMiss::path_cased`]); most cases below are
+//! read with the path as written, and the last two tests read it in another case.
 
 use super::*;
 
@@ -10,27 +11,19 @@ const QUDT_HASH: &str = "http://qudt.org/schema/qudt#";
 const QUDT_SLASH: &str = "http://qudt.org/schema/qudt/";
 const S231: &str = "http://data.ashrae.org/S231#";
 
-/// `(namespace as written, local name)` of the near miss `iri` is of `namespace`, its path read
-/// byte for byte. Every such near miss is the same one with the path read in any letter case,
-/// and its path is not reported as written in another case.
+/// `(namespace as written, local name)` of the near miss `iri` is of `namespace` with its path
+/// written as the namespace's, letter for letter; `None` for one whose path is in another case,
+/// which [`split_any_case`] reads.
 fn split<'a>(iri: &'a str, namespace: &str) -> Option<(&'a str, &'a str)> {
-    let exact = namespace_near_miss(iri, namespace, PathCase::Exact);
-    if let Some(miss) = exact {
-        assert!(!miss.path_cased, "{iri}");
-        assert_eq!(
-            namespace_near_miss(iri, namespace, PathCase::AnyAscii),
-            exact,
-            "{iri}"
-        );
-    }
-    exact.map(|miss| (miss.written, miss.local))
+    namespace_near_miss(iri, namespace)
+        .filter(|miss| !miss.path_cased)
+        .map(|miss| (miss.written, miss.local))
 }
 
 /// `(namespace as written, local name, path in another case)` of the near miss `iri` is of
 /// `namespace`, its path read in any ASCII letter case.
 fn split_any_case<'a>(iri: &'a str, namespace: &str) -> Option<(&'a str, &'a str, bool)> {
-    namespace_near_miss(iri, namespace, PathCase::AnyAscii)
-        .map(|miss| (miss.written, miss.local, miss.path_cased))
+    namespace_near_miss(iri, namespace).map(|miss| (miss.written, miss.local, miss.path_cased))
 }
 
 /// Assert that `written` followed by each local name is a near miss of `namespace`, split
@@ -56,11 +49,16 @@ fn assert_near(written: &str, namespace: &str) {
     }
 }
 
-/// Assert that `prefix` followed by each local name is no near miss of `namespace`.
+/// Assert that `prefix` followed by each local name is no near miss of `namespace`, its path in
+/// any case.
 fn assert_far(prefix: &str, namespace: &str) {
     for local in ["hasUnit", "unit", ""] {
         let iri = format!("{prefix}{local}");
-        assert_eq!(split(&iri, namespace), None, "{iri} against {namespace}");
+        assert_eq!(
+            split_any_case(&iri, namespace),
+            None,
+            "{iri} against {namespace}"
+        );
     }
 }
 
@@ -278,14 +276,16 @@ fn another_host_user_information_or_path_is_not_a_near_miss() {
         "http://user@qudt.org/schema/qudt#",
         "http://qudt.org@example.org/schema/qudt#",
         "http://qudt.org:80@example.org/schema/qudt#",
-        // Another path: its case, a segment more or less, a percent-encoded octet.
-        "http://qudt.org/Schema/qudt#",
-        "http://qudt.org/schema/QUDT#",
+        // Another path: a segment more or less, an empty or a dot segment, a percent-encoded
+        // octet. (Its letter case is a near miss, read in the last two tests.)
         "http://qudt.org/schema/qud#",
         "http://qudt.org/schema#",
         "http://qudt.org/schema/#qudt#",
         "http://qudt.org//schema/qudt#",
+        "http://qudt.org/./schema/qudt#",
+        "http://qudt.org/x/../schema/qudt#",
         "http://qudt.org/schema/qud%74#",
+        "http://qudt.org/schema/qudt;x#",
         "http://qudt.org/vocab/unit#",
         "http://qudt.org#schema/qudt#",
         "http://qudt.org?/schema/qudt#",
@@ -294,8 +294,9 @@ fn another_host_user_information_or_path_is_not_a_near_miss() {
         assert_far(prefix, QUDT_HASH);
         assert_far(prefix, QUDT_SLASH);
     }
-    assert_far("http://data.ashrae.org/s231#", S231);
     assert_far("http://data.ashrae.org/S23#", S231);
+    assert_far("http://data.ashrae.org/./S231#", S231);
+    assert_far("http://data.ashrae.org/S231?#", S231);
 }
 
 #[test]
@@ -391,7 +392,7 @@ fn the_two_parts_are_the_iri_cut_in_two_whatever_it_holds() {
             "http://qudt.org:80/schema/qudt/#",
         ] {
             let iri = format!("{written}{local}");
-            let miss = namespace_near_miss(&iri, QUDT_HASH, PathCase::Exact).expect("a near miss");
+            let miss = namespace_near_miss(&iri, QUDT_HASH).expect("a near miss");
             assert_eq!((miss.written, miss.local), (written, local));
             assert_eq!(format!("{}{}", miss.written, miss.local), iri);
         }
@@ -403,7 +404,7 @@ fn the_two_parts_are_the_iri_cut_in_two_whatever_it_holds() {
     // A megabyte of separators is a near miss too, read in one pass.
     let separators = "/#".repeat(1 << 19);
     let iri = format!("http://qudt.org/schema/qudt{separators}hasUnit");
-    let miss = namespace_near_miss(&iri, QUDT_HASH, PathCase::Exact).expect("a near miss");
+    let miss = namespace_near_miss(&iri, QUDT_HASH).expect("a near miss");
     assert_eq!(miss.local, "hasUnit");
     assert_eq!(miss.written.len(), iri.len() - "hasUnit".len());
     // Multi-byte text where the scheme, the host and the path are read is no match and no panic.
@@ -419,7 +420,7 @@ fn the_two_parts_are_the_iri_cut_in_two_whatever_it_holds() {
 }
 
 #[test]
-fn a_path_in_another_ascii_case_is_a_near_miss_only_where_the_caller_asks() {
+fn a_path_in_another_ascii_case_is_a_near_miss_reported_as_such() {
     for (iri, namespace, written, local) in [
         (
             "http://data.ashrae.org/s231#unit",

@@ -596,7 +596,10 @@ fn expand_node(
         if vocabulary_namespace::check_typing_controls(value, slot, &owner, diags) {
             return;
         }
-        if vocabulary_namespace::check_typing_whitespace(value, slot, &owner, table, diags) {
+        // A look-alike once trimmed is joined through the budget there, and refused there when it
+        // does not fit.
+        if vocabulary_namespace::check_typing_whitespace(value, slot, &owner, table, budget, diags)
+        {
             return;
         }
         expand_typing(value, slot, &owner, table, budget, diags);
