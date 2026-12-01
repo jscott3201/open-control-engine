@@ -74,9 +74,45 @@ parameter binding is different: an active leaf grounds its ordinary `S231:hasPar
 `S231:hasConstant` declarations, and its node-bearing classified `S231:hasInstance` parameter
 members, without filtering activity. Banned Modelica keys or `S231:isReplaceable` on an inactive
 node are tolerated. Root classification (rule 2) does not consult activity.
-Connections are not exempt: an active connection into or out of an inactive node rejects with
-the generic `inactive-conditional-node` diagnostic — prune conditional structure so inactive
-nodes take their connections with them.
+Connections follow CDL §7.7.4 ("Removing these instances also removes their connections between
+inputs and outputs"; MLS §4.4.5 says the same of a disabled conditional component): an
+`S231:isConnectedTo` edge whose source or target is inactive is dropped at import, and the checks
+Modelica still applies stay (owner ruling of 2026-12-01, issue #837, reversing the refusal
+recorded with #299). modelica-json translations keep such edges on specialized-away children,
+`TrimAndRespond`'s `uHol` under `if have_hol` among them.
+
+- **The active end resolves** as an end of a surviving edge must: a connector, a declared root
+  port, or a boundary port of a nested composite. Anything else is `unresolved-reference`, once
+  per endpoint; inactivity never masks a dangling reference.
+- **Direction and type agree** where both ends have them. An inactive port takes the direction the
+  pruned node that lists it declares (`hasInput` is an input, `hasOutput` an output, a pruned
+  `hasInstance` member its class's port), or the root's for one of the root's own conditional
+  ports, and the type its own node declares. Two outputs or two inputs are `direction-mismatch`
+  and two types `type-mismatch`, naming the active end, once per pair of ends. A relation at a
+  nested composite's boundary, which Rule 6 erases or re-anchors, is oriented from the containment
+  index, pruned nodes included, and refused the deferred way of [Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics),
+  without a subject.
+- **What the edge fed is decided without it.** An input it drove is held to single assignment
+  like any other: an input driven by one active and one disabled source (complementary guards)
+  loads with the active one, and one left with no driver is refused. A declared root output
+  whose every connection was dropped is refused with `inactive-conditional-node`, the output as
+  subject, because §7.7.4 assumes the block upstream of an output is present; one surviving
+  driver is enough, and an output no connection names at all still only warns
+  `undriven-boundary-output`. A root input read only by inactive nodes counts as unread and warns
+  `unused-boundary-input`.
+- **A pruned node removes only what it owns.** A boundary port an active composite declares is
+  inactive only through a false guard of its own, so a disabled block that lists the root's `y` in
+  its own `hasOutput` does not make `y`, or the connection driving it, vanish.
+
+Two limits remain, both issue #849. The attribution of a dropped driver stops at a nested
+composite's boundary: a root output fed through a nested composite's output whose only interior
+driver is disabled has no connection left, and warns `undriven-boundary-output` like any output
+nothing drives (the owner ruled on 2026-12-01 to refuse it). And a dropped relation that a nested
+boundary port authors toward a disabled port on the far side of its driver is oriented as if the
+disabled port were driven, so two legal documents are refused with `direction-mismatch`: a nested
+output that also lists its own disabled interior driver (`sub.y → [sub.dis.y, y]`, live
+`sub.src.y → sub.y`), and a nested input that also lists a disabled output outside its composite
+(`sub.u → [sub.g.u, dis.y]`). The same relations authored from the disabled end load.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 
@@ -184,7 +220,7 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 | `isConnectedTo` | Order-bearing, with orientation normalization | Authored connection sources follow `@graph`; targets follow each source's array. Re-anchored relations follow the orientation rules in Rule 6; node-less derived sources follow authored sources in derived connector order. Direct target permutations can alter export content while leaving executable compatibility unchanged because the state manifest canonicalizes the edge set. |
 | Boundary lowering | Normalized fanout; order-bearing node positions | `external_inputs` re-key by `(boundary input node position, ConnectorId)`; fanout target-array permutation does not reorder them. Pass-through pairs re-key by `(input boundary node position, output boundary node position)`. Declared input/output definitions follow boundary `@graph` order. Boundary hops and composite nodes disappear, while declared boundary IRIs retain their public IO role. A root input read by no connection (including one whose only route ends at a nested input nothing reads) has no definition and warns `unused-boundary-input` with its IRI as subject; several such warnings follow the resolver-diagnostic sort. |
 | `hasInstance` member array | Normalized | Array order is load-bearing for nothing: derived ports use names/class signature, classified parameters append in class-signature order, and synthesized connectors append after authored connectors ordered by `(owner @graph position, class-signature position)`. This does not make owner node order or authored connector node order inert. |
-| Inactive conditionals | Pruned | Inactive children and entire subtrees contribute no leaf or connector positions. Moving an inactive child among active siblings does not move the active order. Active connections referencing inactive nodes still refuse; pruning is not permission to leave dangling wiring. See Active nodes for declaration/guard exceptions. |
+| Inactive conditionals | Pruned | Inactive children and entire subtrees contribute no leaf or connector positions. Moving an inactive child among active siblings does not move the active order. An `S231:isConnectedTo` edge with an inactive end is dropped with the node (CDL §7.7.4) after its active end is checked, and adds no connection, external input or read. See Active nodes for those checks and for declaration/guard exceptions. |
 | Resolver diagnostics | Deterministically finalized | Sort by numeric connector dense ID first (including recognized `connector#N` subjects), then subject, code string and message. Non-connector subjects use the final ID bucket: no subject before named subjects, then lexical subject/code/message order. Early failures with no connector index use that non-connector handling. Severity is not a sort key. Export warnings retain their separate block/cascade order, not this resolver sort. |
 | Export | Derived from `ModelGraph` vectors | Emit the synthetic root, surviving blocks and their parameters, surviving connectors, then boundary nodes in their vector-derived order. Deferral filters the survivor cone without lexically sorting it. Export is flat, not source recovery; a partial export is not the whole model (`ExportReport::complete` says which). See the [round-trip contract](cxf-round-trip.md#the-deferral-trap). |
 | Dense IDs versus authored identity | Derived storage versus stable authored identity | `BlockId`, `ConnectorId`, `decl_order`, schedule/vector positions and synthetic positional port names are **never stable external identities**. Hosts key by authored expanded IRI/name, preserving that identity across producer revisions deliberately. Authored identity does not imply executable compatibility: unchanged names can accompany incompatible storage/order. The [canonical content id](design/content-id.md) (`Engine::content_id`) names the loaded graph by authored names and port indices, so none of these orders reach it; it remains distinct from state compatibility and replay identity. |
@@ -359,8 +395,9 @@ reverse spellings whose canonical driver has neither a node nor a synthesized co
 are left exactly as authored and reject under the existing Rule 6 diagnostics when the relation
 survives lowering. If boundary elision would erase an active relation that cannot be kept or
 swapped, the importer defers a direction diagnostic until the bounded boundary walk succeeds. This
-applies whether the boundary is the authored source or target. An active elided boundary source
-targeting an inactive node similarly retains the ordinary inactive-node refusal. A node-less output
+applies whether the boundary is the authored source or target. A relation between such a boundary
+and an inactive node is dropped ([Active nodes](#active-nodes)); when its two ends both drive or
+are both driven, the importer refuses it the same deferred way. A node-less output
 listed by `hasInstance`, or padded from an omitted declared output, can be a canonical driver; its
 lowered edges follow authored sources in derived connector order. Re-anchoring never invents or
 silently removes a relation: an input driven twice still rejects. Authoring the same relation from
@@ -375,7 +412,8 @@ shallow branching graph from expanding without bound even when every path is sho
 byte budget also charges an authored target that orientation turns into a synthesized canonical
 driver, before the completed target lists are cloned. Resource-limit diagnostics omit the attempted
 target subject to avoid an additional untrusted IRI copy at refusal. Deferred diagnostics,
-including the inactive-target variant, also omit their subject. If bounded expansion repeats one
+including the direction refusal of a dropped relation at a nested boundary, also omit their
+subject. If bounded expansion repeats one
 missing endpoint through ordinary or boundary-specific orientation, the importer emits one
 unresolved-reference diagnostic for that endpoint rather than copying its subject once per edge.
 
@@ -540,9 +578,10 @@ machinery, **deliberately untagged** (no `composite/` prefix, no catalog entry):
   published rule-id set unchanged.
 
 They are not contract rules because they do not describe a composite *shape*; they fire anywhere
-in the import pipeline. Match them by DiagCode, not by message. The conditional-pruning
-rejection `inactive-conditional-node` (see [Active nodes](#active-nodes)) is generic machinery
-in the same sense — untagged, no catalog entry.
+in the import pipeline. Match them by DiagCode, not by message. The `inactive-conditional-node`
+refusal of a declared root output whose every connection was dropped with an inactive node (see
+[Active nodes](#active-nodes)) is generic machinery in the same sense — untagged, no catalog
+entry.
 
 ### Single assignment: the double-driver shapes
 
@@ -666,4 +705,6 @@ inputs driven by both a block output and a root boundary input — one in
 `Limits/SeparateWithDP`, one in `SetPoints/FreezeProtection`, nine in
 `Generic/AirEconomizerHighLimits` — all in documents already refused for unresolvable
 conditional guards, whose unpruned alternative branches carry both drivers. No document changed
-outcome.
+outcome. Dropping a connection with an inactive end instead of refusing it (GitHub #833, issue
+#837) then removed all 44 `inactive-conditional-node` errors, from four documents each still
+refused for its other diagnostics, and moved no other count.

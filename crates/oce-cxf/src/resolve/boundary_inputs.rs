@@ -172,12 +172,14 @@ pub(super) fn refuse_role_aliases<'a>(
 /// Warn for every declared root boundary input whose node exists but that no connection reads.
 ///
 /// `read` holds every boundary input that is an endpoint, in either authored role, of an edge in
-/// the lowered connection list — Step 9 collects it while interning endpoints, so this pass never
-/// walks the edges again. The list is taken after nested-composite boundary hops are rewritten to
-/// their leaf endpoints, so an input reaching a block only through a composite boundary, or
-/// passing through to a boundary output, appears as an endpoint and stays silent. An input whose
-/// only route ends at a nested composite boundary nothing reads loses that edge in lowering and
-/// warns: no block, and no boundary output, observes its value.
+/// the lowered connection list that survives Step 9's inactivity screen — Step 9 marks it while
+/// interning endpoints, so this pass never walks the edges again. The list is taken after
+/// nested-composite boundary hops are rewritten to their leaf endpoints, so an input reaching a
+/// block only through a composite boundary, or passing through to a boundary output, appears as
+/// an endpoint and stays silent. An input whose only route ends at a nested composite boundary
+/// nothing reads loses that edge in lowering and warns: no block, and no boundary output,
+/// observes its value. So does one read only by inactive conditional nodes: the edges to them
+/// are dropped (CDL §7.7.4, issue #837).
 ///
 /// Advisory only: an unread top-composite input is legal CDL, and listing it in the frame
 /// contract would require every frame to supply a value the model never reads. It therefore
@@ -185,8 +187,8 @@ pub(super) fn refuse_role_aliases<'a>(
 /// representation. Declarations other checks already refuse stay silent here: a missing node
 /// (`UnresolvedReference`), an IRI also declared as a boundary output (the shadowing refusal),
 /// and a role alias (`MalformedDocument`). An inactive conditional input is absent from
-/// `boundary_in`. An input whose only edge is itself refused (direction, type, missing target)
-/// counts as read and stays silent: the load refuses anyway. Emitted once per IRI in `hasInput` array order; the resolver's final sort
+/// `boundary_in`. An input whose only surviving edge is itself refused (direction, type, missing
+/// target) counts as read and stays silent: the load refuses anyway. Emitted once per IRI in `hasInput` array order; the resolver's final sort
 /// fixes the reported order.
 pub(super) fn warn_unread(
     top: &Node,

@@ -2,7 +2,8 @@
 //!
 //! Step 9 classifies both ends of every `isConnectedTo` edge against the resolver's lookup
 //! tables: specialization inactivity, the top composite's boundary inputs and outputs, the
-//! connector map, the `@id` index and the derived boundary types. Classifying by string content
+//! connector map, the `@id` index, the derived boundary types, the nested boundaries lowering
+//! erased, and an inactive port's declared direction and type (issue #837). Classifying by string content
 //! hashes the endpoint IRI once per lookup. A re-anchored synthesized source (or any authored
 //! source node) is one string shared by every edge of its fan-out, so per-edge classification
 //! costs fan-out × source length: a 1 MiB source with 65,535 targets took about a minute of
@@ -23,11 +24,13 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use oce_diag::DiagnosticList;
 use oce_model::{ConnectorId, Dir, ValueType};
 
 use crate::dto::Node;
 
 use super::specialize::Specialization;
+use super::value_types::try_derive_value_type;
 
 /// Dense identity of one distinct endpoint IRI within one Step 9 pass.
 ///
@@ -53,6 +56,20 @@ pub(super) struct Endpoint<'a> {
     pub(super) node: Option<&'a Node>,
     /// The derived boundary value type, when one was derived without error.
     pub(super) boundary_type: Option<ValueType>,
+    /// A boundary port of an active nested composite, which lowering erased: it has no
+    /// connector, and an edge Step 9 drops may still name it as its active end.
+    pub(super) erased: bool,
+    /// For an inactive endpoint, the direction its declaration gives it (`Out` drives), when
+    /// its declarations agree on one ([`declared_dirs`](super::inactive_edges::declared_dirs)).
+    pub(super) declared_dir: Option<Dir>,
+    /// For an inactive endpoint or an erased boundary port with a node, the value type that node
+    /// declares, read without a diagnostic: an inactive node's declarations are not checked, and
+    /// an erased port's are reported where lowering reads it.
+    pub(super) declared_type: Option<ValueType>,
+    /// An end of an edge that survived the inactivity screen.
+    survives: bool,
+    /// A declared boundary output that an edge dropped for an inactive end drove.
+    lost_driver: bool,
     subject: OnceCell<Arc<str>>,
 }
 
@@ -72,6 +89,11 @@ pub(super) struct EndpointLookups<'a> {
     pub(super) by_id: &'a HashMap<&'a str, &'a Node>,
     /// Derived boundary types (`None` where the derivation already diagnosed the declaration).
     pub(super) boundary_types: &'a HashMap<&'a str, Option<ValueType>>,
+    /// Each inactive port's declared direction
+    /// ([`declared_dirs`](super::inactive_edges::declared_dirs)).
+    pub(super) inactive_dirs: &'a HashMap<&'a str, Option<Dir>>,
+    /// The boundary ports lowering erased (`LoweredCxf::erased_boundaries`).
+    pub(super) erased_boundaries: &'a HashSet<&'a str>,
 }
 
 /// Interning table from endpoint IRI to [`EndpointId`] and its classification.
@@ -149,12 +171,31 @@ impl<'a> EndpointTable<'a> {
         Arc::clone(endpoint.subject.get_or_init(|| Arc::from(endpoint.iri)))
     }
 
-    /// Every interned endpoint that is a declared boundary input — the boundary inputs some edge
-    /// reads, in either authored role.
+    /// Mark `id` an end of an edge that survived the inactivity screen.
+    pub(super) fn mark_surviving(&mut self, id: EndpointId) {
+        self.endpoints[id.0].survives = true;
+    }
+
+    /// Mark `id`, a declared boundary output, as driven by an edge dropped for an inactive end.
+    pub(super) fn mark_lost_driver(&mut self, id: EndpointId) {
+        self.endpoints[id.0].lost_driver = true;
+    }
+
+    /// Every declared boundary input that is an end, in either authored role, of an edge that
+    /// survived the inactivity screen: an edge dropped for an inactive end reads nothing.
     pub(super) fn boundary_inputs_read(&self) -> HashSet<&'a str> {
         self.endpoints
             .iter()
-            .filter(|endpoint| endpoint.boundary_in)
+            .filter(|endpoint| endpoint.boundary_in && endpoint.survives)
+            .map(|endpoint| endpoint.iri)
+            .collect()
+    }
+
+    /// Every declared boundary output that a dropped edge drove and that no surviving edge names.
+    pub(super) fn boundary_outputs_only_dropped(&self) -> HashSet<&'a str> {
+        self.endpoints
+            .iter()
+            .filter(|endpoint| endpoint.boundary_out && endpoint.lost_driver && !endpoint.survives)
             .map(|endpoint| endpoint.iri)
             .collect()
     }
@@ -162,15 +203,29 @@ impl<'a> EndpointTable<'a> {
     fn classify(&self, iri: &'a str) -> Endpoint<'a> {
         let lookups = &self.lookups;
         let connector = lookups.conn_of_iri.get(iri).copied();
+        let inactive = lookups.specialization.is_inactive(iri);
+        let erased = lookups.erased_boundaries.contains(iri);
+        let node = lookups.by_id.get(iri).copied();
         Endpoint {
             iri,
-            inactive: lookups.specialization.is_inactive(iri),
+            inactive,
             boundary_in: lookups.boundary_in.contains(iri),
             boundary_out: lookups.boundary_out.contains(iri),
             connector,
             dir: connector.map(|id| lookups.connector_dirs[id.0 as usize]),
-            node: lookups.by_id.get(iri).copied(),
+            node,
             boundary_type: lookups.boundary_types.get(iri).copied().flatten(),
+            erased,
+            declared_dir: inactive
+                .then(|| lookups.inactive_dirs.get(iri).copied().flatten())
+                .flatten(),
+            declared_type: (inactive || erased)
+                .then(|| {
+                    node.and_then(|node| try_derive_value_type(node, &mut DiagnosticList::new()))
+                })
+                .flatten(),
+            survives: false,
+            lost_driver: false,
             subject: OnceCell::new(),
         }
     }

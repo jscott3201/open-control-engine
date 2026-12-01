@@ -14,8 +14,9 @@
 //!   polarity pairs are contradictory. Edges with an underivable endpoint (dangling or
 //!   non-connector peer, conflicted ownership, non-tree containment) cannot be oriented. If
 //!   lowering would erase an active unorientable edge, its diagnostic is deferred until after the
-//!   bounded boundary walk. Active boundary-source edges to inactive targets similarly preserve
-//!   the ordinary inactive-node refusal.
+//!   bounded boundary walk. An edge with an inactive end is left as authored: Step 9 drops it
+//!   after checking its active end (CDL §7.7.4, issue #837), so reaching an inactive port never
+//!   stands in for a refusal.
 //! - Duplicate suppression: one forward and one reverse statement of the same relation collapse.
 //!   Two authored copies in the same direction are not collapsed, so a genuine double-drive stays
 //!   visible to the single-assignment check.
@@ -37,6 +38,7 @@ use super::specialize::Specialization;
 
 mod diagnostics;
 mod endpoints;
+mod inactive;
 
 use endpoints::Endpoint;
 pub(super) use endpoints::{CanonicalConnections, EndpointIx, LoweringEndpoints, SharedIris};
@@ -89,6 +91,10 @@ pub(super) struct CompositeOrientation {
     synthesized_order: Vec<String>,
     tree: bool,
     positions: HashMap<String, usize>,
+    /// Port claims of pruned nodes (`inactive`): owner and whether the port is an input.
+    pruned_claims: HashMap<String, Option<(NodeIx, bool)>>,
+    /// The composite listing each pruned node, `None` where two do (`inactive`).
+    pruned_parents: HashMap<NodeIx, Option<NodeIx>>,
 }
 
 impl CompositeOrientation {
@@ -175,6 +181,7 @@ impl CompositeOrientation {
                 }
             }
         }
+        index.index_pruned(doc, specialization, &contains_referents);
         // Only a node can be a location or a parent, so the containment walk runs over node
         // indices; a non-node child is never a parent and so never on a cycle.
         #[expect(
@@ -399,7 +406,9 @@ impl CompositeOrientation {
         self.inputs.contains(iri) || self.outputs.contains(iri)
     }
 
-    fn is_elided_boundary_source(&self, iri: &str) -> bool {
+    /// Whether `iri` is a boundary port of an active composite other than the root: a port
+    /// lowering erases and re-anchors.
+    pub(super) fn is_elided_boundary_source(&self, iri: &str) -> bool {
         (self.inputs.contains(iri) && !self.top_inputs.contains(iri))
             || (self.outputs.contains(iri) && !self.top_outputs.contains(iri))
     }
