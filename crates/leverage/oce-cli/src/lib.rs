@@ -384,8 +384,8 @@ enum Command {
     Emit {
         #[command(flatten)]
         source: Source,
-        /// The instance namespace every IRI starts with: a scheme other than S231, then `:`, and
-        /// ending in `#`, `/` or `:` (`urn:plant:ahu1#`).
+        /// The instance namespace every IRI starts with, such as `urn:plant:ahu1#`. It begins
+        /// with a scheme other than S231 and a `:`, and ends in `#`, `/` or `:`.
         #[arg(long)]
         namespace: Option<String>,
         /// Write the CXF here (atomically) and print the report on stdout; `-` is stdout. It must

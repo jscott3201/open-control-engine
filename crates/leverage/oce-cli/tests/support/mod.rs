@@ -166,6 +166,24 @@ pub fn input(name: &str) -> String {
     format!("tests/fixtures/inputs/{name}")
 }
 
+/// The text of a sequence `big`: `u` through a chain of `blocks` `MultiplyByParameter` gains to
+/// `y`. A block takes about 60 bytes as text and about 1.2 KB as CXF, so the chain is how a test
+/// reaches the engine's 8 MiB document limit from a text file well under the text form's 4 MiB.
+pub fn gain_chain(blocks: usize) -> String {
+    let mut text = String::from("sequence big\nderived_from none\nin u : Real\nout y : Real\n");
+    for i in 0..blocks {
+        text.push_str(&format!(
+            "block g{i} = CDL.Reals.MultiplyByParameter(k = 1.0)\n"
+        ));
+    }
+    text.push_str("u -> g0.u\n");
+    for i in 1..blocks {
+        text.push_str(&format!("g{}.y -> g{i}.u\n", i - 1));
+    }
+    text.push_str(&format!("g{}.y -> y\n", blocks - 1));
+    text
+}
+
 /// The oracle: the content id the facade mints for `cxf` in a fresh engine.
 pub fn engine_id(cxf: &[u8]) -> String {
     let mut engine = oce_api::Engine::new();

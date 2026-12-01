@@ -53,10 +53,17 @@ pub(crate) const S231_PREFIX: &str = "S231";
 /// before the first `:` is a letter, then letters, digits, `+`, `-` or `.` (RFC 3986 §3.1). An
 /// IRI the emitter writes is the namespace followed by a non-empty sequence name, so with such a
 /// scheme every IRI is absolute; without one (`#`, `/`, `:`, `_:`, `S231#`, `a#b/`) every IRI is
-/// relative, a blank node or a compact IRI, and the engine refuses the document. The scheme must
-/// not be `S231` either: the emitted context binds that prefix, so `S231:seq.x` is a compact IRI
-/// the engine expands into the vocabulary's namespace, and the document's IRIs would no longer
-/// start with the namespace stage 2 maps them back by.
+/// relative, a blank node or a compact IRI, and the engine refuses the document.
+///
+/// The scheme must not be `S231` either, the prefix the emitted context binds. Under `S231:` or
+/// `S231:x/` every IRI written is a compact IRI the engine expands into the vocabulary's
+/// namespace (`http://data.ashrae.org/S231#…`), so the document loads but its IRIs no longer
+/// start with the namespace stage 2 maps them back by. `S231://x/` is refused with them although
+/// it is no compact IRI: JSON-LD (and the engine) never splits a token whose suffix begins with
+/// `//`, so its IRIs are absolute and the document loads as written. The rule refuses the scheme
+/// whole on purpose: an author who writes `S231://` means nothing a namespace needs, and a
+/// document whose every node reads like a term of the S231 vocabulary misleads a reader who does
+/// not know that exemption.
 pub(crate) fn namespace_problem(namespace: &str) -> Option<&'static str> {
     if namespace.is_empty() {
         return Some("is empty");
@@ -81,8 +88,8 @@ pub(crate) fn namespace_problem(namespace: &str) -> Option<&'static str> {
     }
     if scheme == S231_PREFIX {
         return Some(
-            "starts with `S231:`, the prefix the document's context binds: its IRIs would be \
-             compact IRIs in the S231 vocabulary",
+            "has the scheme `S231`, the prefix the document's context binds; refused whole, as \
+             `S231:x` is a compact IRI in the S231 vocabulary",
         );
     }
     if !namespace.ends_with(['#', '/', ':']) {

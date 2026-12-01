@@ -2394,11 +2394,13 @@ so far, and no tag is cut by the bump.
   the document as `relative-iri`. A namespace must now start with a scheme by the engine's
   absolute-IRI rule (a letter, then letters, digits, `+`, `-` or `.`, before its first `:`), and
   that scheme must not be `S231`, the prefix the emitted context binds (an `S231:` namespace made
-  compact IRIs the engine expands into the vocabulary's namespace). Refused as
-  `EmitError::InvalidNamespace`, `invalid-namespace` at the command line (exit 2), before anything
-  is emitted; `urn:plant` keeps its old refusal. A sweep of every printable character in four
-  namespace shapes holds the rule to the engine: every namespace it accepts loads, every one it
-  refuses for its scheme does not. `help_emit`, `help_id`, `vocab_text` and `vocab_json` move.
+  compact IRIs the engine expands into the vocabulary's namespace; `S231://…`, which the engine
+  does not split, is refused with it, conservatively). Refused as `EmitError::InvalidNamespace`,
+  `invalid-namespace` at the command line (exit 2), before anything is emitted; `urn:plant` keeps
+  its old refusal. A sweep of every printable character in four namespace shapes holds the rule to
+  the engine: every namespace it accepts loads without a warning, every one it refuses for its
+  scheme is refused as `relative-iri` and nothing else. `help_emit`, `help_id`, `vocab_text` and
+  `vocab_json` move.
 - **`oce emit` loads the bytes it writes: `oce_author::emit_validated`** (GitHub #841, issue
   #677). Stage 2 of `oce emit` and `oce id` judged the document emitted under the default
   namespace, not the one written under `--namespace`, so `emit` exited 0 with a document the

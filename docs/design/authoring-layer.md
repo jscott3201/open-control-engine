@@ -451,7 +451,9 @@ its first `:` is a letter, then letters, digits, `+`, `-` or `.`. Without one (`
 `_:`, `S231#`, `a#b/`) every IRI written is relative and the engine refuses the document. The
 scheme must not be `S231`, the prefix the context binds: `S231:seq.x` is a compact IRI the engine
 expands into the vocabulary's namespace, so the document's IRIs would no longer start with the
-namespace stage 2 maps them back by. Block `@type` is the exporter's class base
+namespace stage 2 maps them back by. `S231://…` is refused with it, though the engine does not
+split a token whose suffix begins with `//`: a namespace that reads like the vocabulary's prefix
+serves no author and misleads a reader. Block `@type` is the exporter's class base
 `http://example.org#Buildings.Controls.OBC.` followed by the catalog class path (decision 10). The
 context is `{"S231": "http://data.ashrae.org/S231#"}`, the namespace the engine's exporter binds
 and the only one either importer reads (GitHub #527). The root node ends with the
