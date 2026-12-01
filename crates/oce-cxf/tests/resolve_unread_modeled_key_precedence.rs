@@ -49,8 +49,10 @@ fn what_only_resembles_a_modeled_key_stays_a_pass_through_key() {
         "http://data.ashrae.org/\u{17F}231#unit",
         "http://example.org/S231#Unit",
         "http://example.org/s231#unit",
-        // Two edits the rules do not reach: `https` and a path in another case.
-        "https://data.ashrae.org/s231#unit",
+        // An empty segment before the path, alone and with the path in another case. (`https`
+        // and a path in another case is a near miss of the namespace since issue #830.)
+        "http://data.ashrae.org//S231#unit",
+        "http://data.ashrae.org//s231#unit",
         // Another host, another port, user information, a percent-encoded octet.
         "http://www.data.ashrae.org/S231#unit",
         "http://data.ashrae.org.example.org/S231#unit",

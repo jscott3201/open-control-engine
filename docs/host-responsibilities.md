@@ -470,21 +470,26 @@ is matched after the same expansion, on every node that carries one:
     `https:` spelling, the scheme or the host in another letter case, a default or empty port,
     and a missing, repeated or wrong separator (`https://qudt.org/schema/qudt#hasUnit`,
     `http://QUDT.org/…`, `http://qudt.org:80/…`, `http://qudt.org/schema/qudthasUnit`,
-    `http://qudt.org/schema/qudt/#hasUnit`);
+    `http://qudt.org/schema/qudt/#hasUnit`), and the path in another letter case together with
+    any of those (`https://qudt.org/schema/QUDT#hasUnit`; issue #830);
   - `hasUnit` in the QUDT unit vocabulary (`http://qudt.org/vocab/unit#` or `…/unit/`), or a near
-    miss of it, is `vocabulary-namespace-mismatch` too: `qudt` bound to the `unit:` IRI, or the
-    key written `unit:hasUnit`.
+    miss of it, its path in another letter case among the edits, is
+    `vocabulary-namespace-mismatch` too: `qudt` bound to the `unit:` IRI, or the key written
+    `unit:hasUnit`. So is `hasUnit` in another letter case there (`unit:HasUnit`,
+    `http://qudt.org/vocab/unit/HasUnit`; issue #830), and in a near miss of a schema namespace
+    (`https://qudt.org/schema/qudt#HasUnit`).
 
   The message names the key and the namespace as written, each in at most 64 bytes with format
   and control characters escaped, and the two namespaces the property is read in. Bind `qudt` to
   one of them, as every modelica-json translation does, or write `S231:unit`. Under a prefix
   bound to a namespace that is no QUDT one and no near miss of one, `hasUnit` is that
   vocabulary's property and passes through unread, as any other vocabulary's key does:
-  `http://example.org/qudt#`, and also another host (`http://www.qudt.org/schema/qudt#`), a path
-  in another letter case and a versioned IRI (`http://qudt.org/2.1/schema/qudt#`), none of which
-  RFC 3986 reads as the same namespace. A key that differs from the read one in its letter case
-  alone (`qudt:HasUnit`, `QUDT:hasUnit` with no such binding) is refused with the other keys one
-  edit from a modeled property (issue #691, below); one that differs in its local name
+  `http://example.org/qudt#`, and also another host (`http://www.qudt.org/schema/qudt#`), a
+  longer path (`http://qudt.org/schema/qudt-extra#`) and a versioned IRI
+  (`http://qudt.org/2.1/schema/qudt#`), none of which RFC 3986 reads as the same namespace. A key
+  that differs from the read one in its letter case alone (`qudt:HasUnit`, `QUDT:hasUnit` with no
+  such binding, the path `http://qudt.org/schema/QUDT#hasUnit`) is refused with the other keys
+  one edit from a modeled property (issue #691, below); one that differs in its local name
   (`qudt:hasUnits`) passes through.
 - **`displayUnit`** is also `S231:hasDisplayUnit`.
 - **`quantity` has no other spelling.** `qudt:hasQuantityKind` is not read: modelica-json writes
@@ -641,6 +646,47 @@ and the message names the IRI found and the IRI expected:
   the published namespace, so such a spelling would otherwise be read by its trailing term, or for
   `ExtensionBlock` as an ordinary class (see
   [what the engine does not execute](cdl-coverage.md#what-the-engine-does-not-execute)).
+- A `@type` or `isOfDataType` value that only resembles the published namespace, whatever the
+  term (issue #636, owner ruling of 2026-11-28), after expansion: one in a near miss of it, which
+  is the scheme, the host or the path in another letter case, a default or empty port, `https:`,
+  or a missing, repeated or wrong separator, alone or together
+  (`HTTP://data.ashrae.org/S231#ExtensionBlock`, `http://data.ashrae.org/s231#RealOutput`,
+  `http://data.ashrae.org:80/S231/Block`); and one that, as read, begins with `S231:` in another
+  letter case (`s231:ExtensionBlock`, a long s for the `S`): the prefix unbound, or bound and the
+  token not expanded through it (whitespace after the `:`, or `//`). Such a token was read by
+  its trailing term, and a composite's not at all, so a nested composite typed that way loaded
+  and ran its children as a composite's, and a connector typed
+  `http://data.ashrae.org/s231#RealOutput` loaded. The message names the namespace or the prefix
+  as written and the term to write, each quoted in at most 64 bytes, and offers no spelling for
+  a term that holds whitespace. A prefix in another case that the document binds and that
+  expands the token is read through its binding. With surrounding whitespace such a token is the
+  whitespace near miss below, one `malformed-document` whose spelling is the trimmed token's
+  (`" s231:ExtensionBlock"`, `"HTTP://data.ashrae.org/S231#Block "`).
+
+  Every case variant of an S231 term is refused, under two codes: these look-alikes as
+  `vocabulary-namespace-mismatch`, and a term in another case in the published namespace itself
+  (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule below (GitHub #620).
+
+  The near-miss classes are a closed list: the owner's ruling of 2026-11-20 (issue #675) and its
+  extensions since (issues #691, #830, #636). Past them a namespace is read as written, with no
+  RFC 3986 normalisation, and a type in it is read as before: by its trailing term, on a
+  composite not at all. No rule holds a composite's own class to a shape or to a node of its
+  document, so `http://example.org#ExtensonBlock` on a composite still loads, and so do these:
+  - a percent-encoded octet (`http://data.ashrae.org/%53231#Block`), and a letter that is a case
+    of an ASCII one only under Unicode's mappings (`…/ſ231#Block`);
+  - dot segments (`http://data.ashrae.org/./S231#Block`, `…/x/../S231#Block`), and an empty
+    segment (`http://data.ashrae.org//S231#Block`; ruled a near miss on 2026-12-01, issue #830,
+    and built in the change after this one);
+  - a query or a path parameter after the path (`…/S231?#Block`, `…/S231;x#Block`);
+  - another host: `www.`, a trailing dot (`data.ashrae.org.`), and a host only an IDNA mapping
+    would equate (`data.aſhrae.org`, a fullwidth `ｄ`);
+  - another port (`:8080`, `:080`), and user information (`http://@data.ashrae.org/…`);
+  - a near miss of the retired namespace other than its exact `https:` spelling
+    (`HTTP://data.ashrae.org/S231P#Block`, `…/s231p#Block`);
+  - a token whose prefix is no case of `S231` (`S2310:Block`, a fullwidth `Ｓ`, a Cyrillic `Ѕ`, a
+    combining mark), and one with a character outside `Cf` and `Cc` that no reader sees before
+    it (U+FE0F: issue #828). A token whose expansion is no absolute IRI is refused by #636's
+    second rule, ruled on 2026-12-01 and built in the change after this one.
 
 In a list of context maps only the binding in force is judged (a later map replaces an earlier
 one). Another prefix bound to the published IRI is the same namespace under another name and is
@@ -683,20 +729,33 @@ nothing is normalised (one key keeps one spelling):
   with any of those, and a missing, repeated or wrong separator
   (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`,
   `http://data.ashrae.org/S231/min`), with the name as written or in another letter case
-  (`HTTP://data.ashrae.org/S231#Unit`: one refusal, which says both).
-  `vocabulary-namespace-mismatch`, as the same term in the `https:` spelling already was. The
-  QUDT schema namespace's variants are refused the same way for `hasUnit` (issue #675, above),
-  in any letter case.
+  (`HTTP://data.ashrae.org/S231#Unit`: one refusal, which says both). The path in another
+  letter case is one more such edit where another comes with it
+  (`https://data.ashrae.org/s231#unit`, `http://data.ashrae.org:80/s231#unit`; issue #830);
+  with none, it is the letter-case refusal above. `vocabulary-namespace-mismatch`, as the same
+  term in the `https:` spelling already was. The QUDT schema namespace's variants are refused
+  the same way for `hasUnit` (issue #675, above), in any letter case, and so is `hasUnit` in
+  another letter case in the QUDT unit vocabulary (issue #830).
 - **No prefix.** A key with no `:` that is a modeled name in any letter case (`unit`, `Unit`,
   `MIN`, `hasUnit`) and that nothing reads. The engine reads no `@vocab`, so such a key has no
   expansion unless the `@context` defines it as a term. A term bound to the modeled property
   (`"unit": "http://data.ashrae.org/S231#unit"`) is that property and is read as before; a
   term of a modeled name bound to anything else (`"label"` bound to `rdfs:label`, `unit` bound
-  as the QUDT unit prefix) leaves the key unread, and it is refused. `malformed-document`.
+  as the QUDT unit prefix) leaves the key unread, and it is refused. `malformed-document`. Where
+  a term binds it elsewhere, the message names what it binds and offers both spellings,
+  `S231:label` for the modeled property and a prefix or the full IRI for the bound one (issue
+  #830).
 
 A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
 context is read (`malformed-document`, subject the term), once and whether or not anything is
 written through it: every key, typing token and `@id` read through it would carry the character.
+The term is quoted in at most 64 bytes with the character written `\u{…}`, in the message and,
+since issue #830, as the subject.
+
+A key whose expansion is read whole to be judged (one under `data.ashrae.org` that ends in a
+modeled name, or one that ends in `hasUnit`) and does not fit the document's 8 MiB expansion
+budget is refused as `resource-limit-exceeded` and nothing else: since issue #830 it is not also
+refused as a modeled name with no prefix.
 
 Each message quotes the key and the namespace as written in at most 64 bytes, with format and
 control characters escaped; the node is the subject and is not repeated. A key that is one of
@@ -705,15 +764,19 @@ the last three classes only once its surrounding whitespace is trimmed is one
 for that, only the invisible-character refusal is raised beside it.
 
 What still passes through unread, because it is another vocabulary's or two edits away in a way
-no rule above reads: another host (`www.`), a port that is not the scheme's default
-(`http:` with `:443`, `https:` with `:80`, `:080`), user information, a percent-encoded octet
-(`uni%74`), a versioned path, a case-different key under a prefix the document binds to another
-namespace (`ex:Unit`, `http://example.org/S231#Unit`), an unmodeled term in a near-miss
-namespace, `https:` together with a path in another letter case, a path that is S231's only
-under a Unicode case mapping (`…/ſ231#unit`), `hasUnit` in another letter case in the QUDT unit
-vocabulary, and a character that is invisible without being `Cf` or `Cc` (a variation selector,
-a Hangul filler: issue #828). Keys that name no modeled property
-pass through unchanged. A `@type` value or an
+no rule above reads (the near-miss classes are a closed list, and past them a namespace is read
+as written, with no RFC 3986 normalisation): another host (`www.`, a trailing dot, one only an
+IDNA mapping would equate), a port that is not the scheme's default (`http:` with `:443`,
+`https:` with `:80`, `:080`), user information, a percent-encoded octet (`uni%74`, `%53231`),
+dot segments (`http://data.ashrae.org/./S231#unit`), a versioned path, a case-different key
+under a prefix the document binds to another namespace (`ex:Unit`,
+`http://example.org/S231#Unit`), an unmodeled term in a near-miss namespace, a path that is
+S231's only under a Unicode case mapping (`…/ſ231#unit`), and a character that is invisible
+without being `Cf` or `Cc` (a variation selector, a Hangul filler: issue #828). So, at this
+change, do an empty segment before the path (`http://data.ashrae.org//S231#unit`), a key with an
+empty prefix (`:unit`) and one with whitespace inside (`S231: unit`, `S231 :unit`): the owner
+ruled on 2026-12-01 that each is refused (issue #830), and the change after this one builds it.
+Keys that name no modeled property pass through unchanged. A `@type` value or an
 `isOfDataType` reference that names an S231 term only after trimming surrounding whitespace
 (`"S231:ExtensionBlock "`) is refused the same way (issue #587): it would be kept as written and
 read as no S231 type, and a composite never reads its type, so a root typed that way loaded its

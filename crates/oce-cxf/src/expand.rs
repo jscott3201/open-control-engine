@@ -34,9 +34,12 @@
 //!   only once its surrounding whitespace is trimmed is refused as `MalformedDocument` (GitHub
 //!   #587, [`vocabulary_namespace`]), because it would stay verbatim and be read as no S231 type,
 //!   which a composite, never reading its `@type`, does not notice; a typing token in the namespace
-//!   written through release 0.4.0 or in an `https:` spelling is refused as
-//!   `VocabularyNamespaceMismatch`, because a type is read by its trailing term and would otherwise
-//!   be read through that namespace; and a typing token in the S231 namespace that names no term of
+//!   written through release 0.4.0, in an `https:` spelling or in any other near miss of the S231
+//!   namespace (its scheme, host or path in another letter case, a default port, a wrong
+//!   separator), or written with the prefix `S231` in another letter case that the `@context` does
+//!   not bind, is refused as `VocabularyNamespaceMismatch` (issue #636 for the last two), because a
+//!   type is read by its trailing term and would otherwise be read through that namespace, and a
+//!   composite's not at all; and a typing token in the S231 namespace that names no term of
 //!   the vocabulary the engine reads is refused as `MalformedDocument`, or `ClassNotFound` for a
 //!   CDL block class the registry lacks (GitHub #620, [`vocabulary_terms`]), which also matches an
 //!   enumeration there by its full path.
@@ -346,18 +349,21 @@ fn merge_context_entries<'a>(
 ///
 /// Every key, typing token and `@id` read through the term would carry a character no reader can
 /// see, and none of them writes it: refused once, where the context is read. Authored text is
-/// quoted as an excerpt of at most 64 bytes with the character escaped.
+/// quoted as an excerpt of at most 64 bytes with the character escaped, and the term is the
+/// subject in the same form (issue #830): a document sets neither the size of the diagnostic nor
+/// the characters in it.
 fn invisible_in_context(term: &str, part: &str, found: char) -> Diagnostic {
+    let quoted = visible(&excerpt(term)).into_owned();
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
-            "@context term `{}` carries {} in {part}, which no reader can see; every token read \
-             through the term would carry it; write the term without format or control characters",
-            visible(&excerpt(term)),
+            "@context term `{quoted}` carries {} in {part}, which no reader can see; every token \
+             read through the term would carry it; write the term without format or control \
+             characters",
             describe(found),
         ),
     )
-    .with_subject(term.to_owned())
+    .with_subject(quoted)
 }
 
 /// Whether a term name has the form of an IRI or a compact IRI in JSON-LD 1.1's sense: it
@@ -590,17 +596,21 @@ fn expand_node(
         if vocabulary_namespace::check_typing_controls(value, slot, &owner, diags) {
             return;
         }
-        if vocabulary_namespace::check_typing_whitespace(value, slot, &owner, table, diags) {
+        // A look-alike once trimmed is joined through the budget there, and refused there when it
+        // does not fit.
+        if vocabulary_namespace::check_typing_whitespace(value, slot, &owner, table, budget, diags)
+        {
             return;
         }
         expand_typing(value, slot, &owner, table, budget, diags);
         if budget.has_ended() {
             return;
         }
-        // A token in the retired or an `https:` namespace never starts with the published one,
-        // so at most one of these two refuses it.
-        vocabulary_namespace::check_typing(value, slot, &owner, diags);
-        vocabulary_terms::check_term(value, slot, &owner, diags);
+        // A token in the retired namespace, a near miss of the published one or under its prefix
+        // in another case is not in the published one, so at most one of these two refuses it.
+        if !vocabulary_namespace::check_typing(value, slot, &owner, diags) {
+            vocabulary_terms::check_term(value, slot, &owner, diags);
+        }
     };
     if let Some(types) = &mut node.r#type {
         each_mut(types, |value: &mut String| expand_type("@type", value));

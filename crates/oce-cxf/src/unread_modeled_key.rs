@@ -23,7 +23,8 @@
 //!     3986 leaves case-sensitive, or any other part of it in another ASCII letter case, with
 //!     the name in any case (`http://data.ashrae.org/s231#unit`,
 //!     `http://qudt.org/schema/QUDT#hasUnit`), written as a full IRI, through a prefix or as a
-//!     `@context` term.
+//!     `@context` term. Letter case is then the only edit: the scheme is `http`, there is no
+//!     port and the one separator is the namespace's.
 //!
 //!   JSON-LD terms are case-sensitive, so this is engine policy, as the whitespace rule is.
 //! - **The namespace** ([`s231_namespace_near_miss`]). A modeled term, or a second spelling of
@@ -32,27 +33,31 @@
 //!   with any of those, or a missing, repeated or wrong separator
 //!   (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`), the name
 //!   as written or in another letter case (`HTTP://data.ashrae.org/S231#Unit`): one refusal
-//!   that says both. `vocabulary-namespace-mismatch`, as the same term in the `https:` spelling
-//!   already is. The QUDT schema namespace's variants are refused by
-//!   [`super::unread_qudt_has_unit`], and with `hasUnit` in another letter case by
-//!   [`cased_has_unit_near_schema`], with the same refusal.
+//!   that says both. The path in another ASCII letter case is one more such edit where another
+//!   comes with it (`https://data.ashrae.org/s231#unit`, `http://data.ashrae.org:80/s231#unit`;
+//!   issue #830); where none does, the expansion is the case rule's above
+//!   ([`left_to_the_case_rule`]). `vocabulary-namespace-mismatch`, as the same term in the
+//!   `https:` spelling already is. The QUDT schema namespace's variants are refused by
+//!   [`super::unread_qudt_has_unit`], and with `hasUnit` in another letter case, in a near miss
+//!   of a schema namespace or in the QUDT unit vocabulary, by [`cased_has_unit_near_qudt`], with
+//!   the same refusal.
 //! - **No prefix** ([`bare_modeled_name`]). A key with no `:` that is a modeled name in any
 //!   letter case (`unit`, `Unit`, `MIN`) and that nothing reads: the `@context` defines no such
-//!   term, and this engine reads no `@vocab`, or a term of that name binds some other IRI. A
-//!   term bound to the modeled property is that property and is read. `malformed-document`.
+//!   term, and this engine reads no `@vocab`, or a term of that name binds some other IRI, which
+//!   the refusal then names (issue #830). A term bound to the modeled property is that property
+//!   and is read. `malformed-document`.
 //!
 //! What stays a pass-through key, because it is another vocabulary's or two edits away in a way
 //! no rule above reads:
 //!
-//! - another host (`www.`), another port, user information and a percent-encoded octet, and
-//!   `https:` together with a path in another letter case;
+//! - another host (`www.`), another port, user information and a percent-encoded octet, and an
+//!   empty path segment before the namespace's path (`http://data.ashrae.org//S231#unit`);
 //! - a namespace whose path is S231's only under a Unicode case mapping
 //!   (`http://data.ashrae.org/\u{17F}231#unit`): the namespace is compared over ASCII letter
 //!   case, a name over Unicode's;
 //! - a case-different key under a prefix the document binds to some other namespace
 //!   (`QUDT:hasUnit` with `QUDT` bound to `http://example.org/q#`), and a case-different local
-//!   name in a namespace no property is read in (`ex:Unit`, `http://example.org/S231#Unit`);
-//! - `hasUnit` in another letter case in the QUDT unit vocabulary.
+//!   name in a namespace no property is read in (`ex:Unit`, `http://example.org/S231#Unit`).
 //!
 //! The letter case of a name is compared over Unicode's full lower and upper mappings
 //! ([`char::to_lowercase`], [`char::to_uppercase`]): `ha\u{17F}Unit` (a long s), a Kelvin sign
@@ -76,8 +81,8 @@ use super::property_keys::{MODELED_TERMS, QUDT_HAS_UNIT, S231_SPELLINGS};
 use super::token_expansion::Iri;
 use crate::export::S231_CONTEXT_IRI;
 use crate::format_controls::{describe, first_format_or_control};
-use crate::namespace_near_miss::namespace_near_miss;
-use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
+use crate::namespace_near_miss::{NamespaceNearMiss, namespace_near_miss};
+use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
 
 /// The bytes of an expansion the namespace check reads to judge its scheme and authority:
 /// `https://data.ashrae.org` and the byte after it.
@@ -129,7 +134,7 @@ pub(super) fn invisible_refusal(key: &str, found: char, subject: &str) -> Diagno
 /// the long s, the Kelvin sign and the dotless i are a cased `s`, `k` and `i`, and the ligature
 /// `ﬁ`, whose uppercase is `FI`, is a cased `fi`. A letter neither mapping takes to the ASCII
 /// one (`İ`, whose lowercase is `i` and a combining dot) is another letter.
-fn differs_in_case_only(found: impl Iterator<Item = char> + Clone, name: &str) -> bool {
+pub(super) fn differs_in_case_only(found: impl Iterator<Item = char> + Clone, name: &str) -> bool {
     if found.clone().eq(name.chars()) {
         return false;
     }
@@ -285,18 +290,33 @@ pub(super) fn expansion_case_refusal(key: &str, modeled: &str, subject: &str) ->
 }
 
 /// The namespace, as written, of the expanded key `iri` when it is `hasUnit` in another letter
-/// case in a near miss of a QUDT schema namespace (`https://qudt.org/schema/qudt#HasUnit`), an
-/// escaped excerpt; `None` otherwise. The caller has found that `iri` is no such key in a schema
-/// namespace as written ([`case_near_miss`]). At most two near-miss checks, each linear in `iri`.
-pub(super) fn cased_has_unit_near_schema(iri: &str) -> Option<String> {
+/// case in a near miss of a QUDT schema namespace (`https://qudt.org/schema/qudt#HasUnit`), or in
+/// the QUDT unit vocabulary or a near miss of it (`http://qudt.org/vocab/unit/HasUnit`, issue
+/// #830), an escaped excerpt; `None` otherwise. The namespace's path may be in another letter case
+/// too, unless that is the only edit ([`left_to_the_case_rule`]). The caller has found that `iri`
+/// is no such key in a schema namespace as written ([`case_near_miss`]). At most four near-miss
+/// checks, each linear in `iri`.
+pub(super) fn cased_has_unit_near_qudt(iri: &str) -> Option<String> {
     QUDT_SCHEMA_NAMESPACES
         .into_iter()
+        .chain(QUDT_UNIT_NAMESPACES)
         .filter_map(|namespace| namespace_near_miss(iri, namespace))
         .find(|miss| {
             miss.local.len() <= LONGEST_CASE_VARIANT
                 && differs_in_case_only(miss.local.chars(), QUDT_HAS_UNIT)
         })
+        .filter(|miss| !left_to_the_case_rule(miss, iri))
         .map(|miss| quoted(miss.written))
+}
+
+/// Whether the near miss `miss` of the expanded key `iri` is the case rule's and not a namespace
+/// rule's: its path is the namespace's in another letter case and no edit but letter case comes
+/// with it, so the whole expansion is a modeled key's in another case ([`whole_case_near_miss`],
+/// `malformed-document`). A path in another case together with another edit (`https:`, a port,
+/// a separator) is a near miss of the namespace (issue #830). One comparison no longer than a
+/// namespace and [`LONGEST_CASE_VARIANT`], made only for a path in another case.
+pub(super) fn left_to_the_case_rule(miss: &NamespaceNearMiss<'_>, iri: &str) -> bool {
+    miss.path_cased && whole_case_near_miss(Iri::whole(iri)).is_some()
 }
 
 /// Whether the expansion `iri` ends in `hasUnit` in another letter case, and not as written.
@@ -319,18 +339,43 @@ pub(super) fn bare_modeled_name(key: &str) -> Option<&'static str> {
 }
 
 /// The refusal of the key `key` on the node `subject`, which has no prefix and is the modeled
-/// name `name` in some letter case.
-pub(super) fn bare_refusal(key: &str, name: &str, subject: &str) -> Diagnostic {
-    Diagnostic::error(
-        DiagCode::MalformedDocument,
-        format!(
-            "property key `{}` has no prefix, and no `@context` term of that name binds a modeled \
-             property, so what it carries would be left unread; it is the modeled term `{name}` \
-             without its namespace; write it as `S231:{name}`",
-            quoted(key)
+/// name `name` in some letter case. `binding` is what the `@context` term of that name binds,
+/// where one does: the refusal then quotes it, in at most 64 bytes, and does not tell the author
+/// only to write the modeled term they may not have meant (issue #830).
+pub(super) fn bare_refusal(
+    key: &str,
+    name: &str,
+    binding: Option<&str>,
+    subject: &str,
+) -> Diagnostic {
+    let key = quoted(key);
+    let message = match binding.map(quoted) {
+        None => format!(
+            "property key `{key}` has no prefix, and no `@context` term of that name binds a \
+             modeled property, so what it carries would be left unread; it is the modeled term \
+             `{name}` without its namespace; write it as `S231:{name}`"
         ),
-    )
-    .with_subject(subject.to_owned())
+        Some(binding) => format!(
+            "property key `{key}` has no prefix and is the `@context` term that binds \
+             `{binding}`, which is no modeled property, while the key is the modeled term \
+             `{name}` in some letter case; such a key is not read, so what it carries would be \
+             left unread; write `S231:{name}` for the modeled property, or the bound one with a \
+             prefix or as its full IRI"
+        ),
+    };
+    Diagnostic::error(DiagCode::MalformedDocument, message).with_subject(subject.to_owned())
+}
+
+/// What a key with no prefix that is the modeled name `name` is, for the message of a key that
+/// is one only once its surrounding whitespace is trimmed; `binding` as for [`bare_refusal`].
+pub(super) fn bare_described(name: &str, binding: Option<&str>) -> String {
+    match binding.map(quoted) {
+        None => format!("it is the modeled term `{name}` without its namespace"),
+        Some(binding) => format!(
+            "it is the `@context` term that binds `{binding}`, and the modeled term `{name}` in \
+             some letter case"
+        ),
+    }
 }
 
 /// The refusal of the key `key` on the node `subject`, which is `modeled` once letter case is
@@ -354,6 +399,13 @@ pub(super) fn case_refusal(key: &str, modeled: &str, subject: &str) -> Diagnosti
 /// joined for
 /// [`s231_namespace_near_miss`].
 pub(super) fn may_miss_s231_namespace(iri: Iri<'_>) -> bool {
+    under_s231_host(iri) && s231_names().any(|name| ends_in_any_case(iri, name))
+}
+
+/// Whether the expansion `iri` begins with the scheme `http` or `https` and the S231 host, each
+/// in any letter case, judged on its first [`AUTHORITY_LEAD`] bytes without reading it whole: only
+/// such an IRI can be a near miss of the S231 namespace.
+pub(super) fn under_s231_host(iri: Iri<'_>) -> bool {
     let (lead, held) = iri.lead::<AUTHORITY_LEAD>();
     let lead = &lead[..held];
     let after_scheme = [&b"http://"[..], &b"https://"[..]]
@@ -368,9 +420,7 @@ pub(super) fn may_miss_s231_namespace(iri: Iri<'_>) -> bool {
     let Some((host, after)) = rest.split_at_checked(S231_HOST.len()) else {
         return false;
     };
-    host.eq_ignore_ascii_case(S231_HOST)
-        && matches!(after.first(), None | Some(b':' | b'/' | b'#'))
-        && s231_names().any(|name| ends_in_any_case(iri, name))
+    host.eq_ignore_ascii_case(S231_HOST) && matches!(after.first(), None | Some(b':' | b'/' | b'#'))
 }
 
 /// A modeled name keyed in a near miss of the S231 namespace.
@@ -386,10 +436,11 @@ pub(super) struct NamespaceMiss {
 
 /// How the expanded key `iri` names a modeled property in a near miss of the S231 namespace, or
 /// `None` when it does not: when it is in the namespace as written, when its local name is no
-/// modeled name in any letter case, and when it is anywhere else.
+/// modeled name in any letter case, and when it is anywhere else. The namespace's path may be in
+/// another ASCII letter case too, unless that is the only edit ([`left_to_the_case_rule`]).
 pub(super) fn s231_namespace_near_miss(iri: &str) -> Option<NamespaceMiss> {
     let miss = namespace_near_miss(iri, S231_CONTEXT_IRI)?;
-    if miss.local.len() > LONGEST_CASE_VARIANT {
+    if miss.local.len() > LONGEST_CASE_VARIANT || left_to_the_case_rule(&miss, iri) {
         return None;
     }
     let name = s231_names().find(|name| is_in_any_case(miss.local.chars(), name))?;

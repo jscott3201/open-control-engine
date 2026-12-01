@@ -20,14 +20,21 @@
 //! - **a default port**: an empty one, `:80` under `http` or `:443` under `https`, which RFC 3986
 //!   §3.2.3 reads as no port;
 //! - **the separator**: the other one, more than one in any mix, or none (`…/qudt/hasUnit` for a
-//!   `#` namespace, `…/qudt/#hasUnit`, `…/qudthasUnit`).
+//!   `#` namespace, `…/qudt/#hasUnit`, `…/qudthasUnit`);
+//! - **the path's ASCII letter case** (`…/s231#`; issue #830 for a modeled key, issue #636 for a
+//!   typing token). RFC 3986 leaves a path case-sensitive, so this is another IRI, one a document
+//!   writes by mistake. The result says whether the path was written in another case
+//!   ([`NamespaceNearMiss::path_cased`]): a caller with a rule of its own for an IRI that differs
+//!   in letter case alone (a modeled key, issue #691) asks it.
 //!
-//! Nothing else is one:
+//! Nothing else is one: past these edits an IRI is read as written, with no RFC 3986
+//! normalisation.
 //!
-//! - **The path up to the separator** is the namespace's, byte for byte and in its case (RFC 3986
-//!   leaves a path case-sensitive). Another path is another namespace, a longer one among them:
-//!   `…/schema/qudt/2.1/` under a `#` namespace is the namespace with the wrong separator and the
-//!   local name `2.1/…`, never a namespace of its own.
+//! - **The path up to the separator** is the namespace's, letter for letter in any ASCII case.
+//!   Another path is another namespace, a longer one among them: `…/schema/qudt/2.1/` under a `#`
+//!   namespace is the namespace with the wrong separator and the local name `2.1/…`, never a
+//!   namespace of its own. A letter outside ASCII is compared as written (`…/ſ231#` is no case of
+//!   `…/S231#`), and so are dot segments and an empty segment (`…/./S231#`, `…//S231#`).
 //! - **With no separator at all, what follows the path must be one name**: it holds no `#`, `/`
 //!   or `?`. Otherwise the path merely begins like the namespace's and is some other namespace
 //!   with a separator of its own: `…/schema/qudt-extra#hasUnit` and `…/S231P#unit` are no near
@@ -55,6 +62,22 @@ pub(crate) struct NamespaceNearMiss<'a> {
     /// `#` or `/`, it is empty when the IRI is a spelling of the namespace alone, and where
     /// `written` ends in no separator it holds no `#`, `/` or `?`.
     pub(crate) local: &'a str,
+    /// Whether the path is the namespace's only once ASCII letter case is ignored.
+    pub(crate) path_cased: bool,
+}
+
+/// `rest` without the namespace's path `stem` at its start, in any ASCII letter case, and whether
+/// the stem is written in another letter case there, or `None` when `rest` does not start with it.
+/// Work is linear in `stem`; nothing is cut off a character boundary.
+fn strip_stem<'a>(rest: &'a str, stem: &str) -> Option<(&'a str, bool)> {
+    if let Some(after) = rest.strip_prefix(stem) {
+        return Some((after, false));
+    }
+    let written = rest.get(..stem.len())?;
+    // A match is the stem in other ASCII letters, so the cut after it is a boundary too.
+    written
+        .eq_ignore_ascii_case(stem)
+        .then(|| (&rest[stem.len()..], true))
 }
 
 /// Whether `iri` is a near miss of `namespace`, and where it splits if it is.
@@ -66,11 +89,10 @@ pub(crate) struct NamespaceNearMiss<'a> {
 ///
 /// Returns `Some` when `iri` is the namespace under one or more of the near-miss spellings the
 /// module documentation lists (scheme case, `http` against `https`, host case, a default port, the
-/// separator), followed by a local name, the empty one included. Where the IRI has one or more
-/// separators after the namespace's path, the local name is everything after them. Where it has
-/// none, the local name is everything after the path and must hold no `#`, `/` or `?`: an IRI
-/// whose path only begins like the namespace's and goes on to a separator of its own is in another
-/// namespace, and is `None`.
+/// separator, the path's case), followed by a local name, the empty one included. Where the IRI has one or more separators after the namespace's path, the local name
+/// is everything after them. Where it has none, the local name is everything after the path and
+/// must hold no `#`, `/` or `?`: an IRI whose path only begins like the namespace's and goes on to
+/// a separator of its own is in another namespace, and is `None`.
 ///
 /// Returns `None` as well when `iri` is in `namespace` exactly as written (the scheme, host and
 /// path byte for byte, no port, and the one separator), when it is anywhere else, and when
@@ -103,7 +125,7 @@ pub(crate) fn namespace_near_miss<'a>(
     {
         return None;
     }
-    let after_stem = found.rest.strip_prefix(stem)?;
+    let (after_stem, path_cased) = strip_stem(found.rest, stem)?;
     let local = after_stem.trim_start_matches(is_separator);
     let separators = &after_stem[..after_stem.len() - local.len()];
     // With no separator, a `local` that holds one of its own (or a query) is the rest of a longer
@@ -111,7 +133,8 @@ pub(crate) fn namespace_near_miss<'a>(
     if separators.is_empty() && local.contains(['#', '/', '?']) {
         return None;
     }
-    let exact = found.scheme == read.scheme
+    let exact = !path_cased
+        && found.scheme == read.scheme
         && found.host == read.host
         && found.port.is_none()
         && separators.chars().eq([separator]);
@@ -121,6 +144,7 @@ pub(crate) fn namespace_near_miss<'a>(
     Some(NamespaceNearMiss {
         written: &iri[..iri.len() - local.len()],
         local,
+        path_cased,
     })
 }
 

@@ -1,5 +1,7 @@
 //! Which IRIs [`namespace_near_miss`] reads as a near miss of a namespace, class by class, and
-//! which it does not: the exact spelling, another authority, another path.
+//! which it does not: the exact spelling, another authority, another path. The path in another
+//! letter case is one, reported as such ([`NamespaceNearMiss::path_cased`]); most cases below are
+//! read with the path as written, and the last two tests read it in another case.
 
 use super::*;
 
@@ -9,9 +11,19 @@ const QUDT_HASH: &str = "http://qudt.org/schema/qudt#";
 const QUDT_SLASH: &str = "http://qudt.org/schema/qudt/";
 const S231: &str = "http://data.ashrae.org/S231#";
 
-/// `(namespace as written, local name)` of the near miss `iri` is of `namespace`.
+/// `(namespace as written, local name)` of the near miss `iri` is of `namespace` with its path
+/// written as the namespace's, letter for letter; `None` for one whose path is in another case,
+/// which [`split_any_case`] reads.
 fn split<'a>(iri: &'a str, namespace: &str) -> Option<(&'a str, &'a str)> {
-    namespace_near_miss(iri, namespace).map(|miss| (miss.written, miss.local))
+    namespace_near_miss(iri, namespace)
+        .filter(|miss| !miss.path_cased)
+        .map(|miss| (miss.written, miss.local))
+}
+
+/// `(namespace as written, local name, path in another case)` of the near miss `iri` is of
+/// `namespace`, its path read in any ASCII letter case.
+fn split_any_case<'a>(iri: &'a str, namespace: &str) -> Option<(&'a str, &'a str, bool)> {
+    namespace_near_miss(iri, namespace).map(|miss| (miss.written, miss.local, miss.path_cased))
 }
 
 /// Assert that `written` followed by each local name is a near miss of `namespace`, split
@@ -37,11 +49,16 @@ fn assert_near(written: &str, namespace: &str) {
     }
 }
 
-/// Assert that `prefix` followed by each local name is no near miss of `namespace`.
+/// Assert that `prefix` followed by each local name is no near miss of `namespace`, its path in
+/// any case.
 fn assert_far(prefix: &str, namespace: &str) {
     for local in ["hasUnit", "unit", ""] {
         let iri = format!("{prefix}{local}");
-        assert_eq!(split(&iri, namespace), None, "{iri} against {namespace}");
+        assert_eq!(
+            split_any_case(&iri, namespace),
+            None,
+            "{iri} against {namespace}"
+        );
     }
 }
 
@@ -259,14 +276,16 @@ fn another_host_user_information_or_path_is_not_a_near_miss() {
         "http://user@qudt.org/schema/qudt#",
         "http://qudt.org@example.org/schema/qudt#",
         "http://qudt.org:80@example.org/schema/qudt#",
-        // Another path: its case, a segment more or less, a percent-encoded octet.
-        "http://qudt.org/Schema/qudt#",
-        "http://qudt.org/schema/QUDT#",
+        // Another path: a segment more or less, an empty or a dot segment, a percent-encoded
+        // octet. (Its letter case is a near miss, read in the last two tests.)
         "http://qudt.org/schema/qud#",
         "http://qudt.org/schema#",
         "http://qudt.org/schema/#qudt#",
         "http://qudt.org//schema/qudt#",
+        "http://qudt.org/./schema/qudt#",
+        "http://qudt.org/x/../schema/qudt#",
         "http://qudt.org/schema/qud%74#",
+        "http://qudt.org/schema/qudt;x#",
         "http://qudt.org/vocab/unit#",
         "http://qudt.org#schema/qudt#",
         "http://qudt.org?/schema/qudt#",
@@ -275,8 +294,9 @@ fn another_host_user_information_or_path_is_not_a_near_miss() {
         assert_far(prefix, QUDT_HASH);
         assert_far(prefix, QUDT_SLASH);
     }
-    assert_far("http://data.ashrae.org/s231#", S231);
     assert_far("http://data.ashrae.org/S23#", S231);
+    assert_far("http://data.ashrae.org/./S231#", S231);
+    assert_far("http://data.ashrae.org/S231?#", S231);
 }
 
 #[test]
@@ -396,5 +416,113 @@ fn the_two_parts_are_the_iri_cut_in_two_whatever_it_holds() {
         "http://qudt.org:８０/schema/qudt#hasUnit",
     ] {
         assert_eq!(split(iri, QUDT_HASH), None, "{iri}");
+    }
+}
+
+#[test]
+fn a_path_in_another_ascii_case_is_a_near_miss_reported_as_such() {
+    for (iri, namespace, written, local) in [
+        (
+            "http://data.ashrae.org/s231#unit",
+            S231,
+            "http://data.ashrae.org/s231#",
+            "unit",
+        ),
+        (
+            "http://qudt.org/schema/QUDT#hasUnit",
+            QUDT_HASH,
+            "http://qudt.org/schema/QUDT#",
+            "hasUnit",
+        ),
+        (
+            "http://qudt.org/Schema/Qudt/hasUnit",
+            QUDT_SLASH,
+            "http://qudt.org/Schema/Qudt/",
+            "hasUnit",
+        ),
+        // Alone above, and with every other edit, together, here.
+        (
+            "https://data.ashrae.org/s231#unit",
+            S231,
+            "https://data.ashrae.org/s231#",
+            "unit",
+        ),
+        (
+            "http://data.ashrae.org:80/s231#unit",
+            S231,
+            "http://data.ashrae.org:80/s231#",
+            "unit",
+        ),
+        (
+            "HTTP://DATA.ASHRAE.ORG/s231/unit",
+            S231,
+            "HTTP://DATA.ASHRAE.ORG/s231/",
+            "unit",
+        ),
+        (
+            "https://qudt.org:443/schema/QUDT##hasUnit",
+            QUDT_HASH,
+            "https://qudt.org:443/schema/QUDT##",
+            "hasUnit",
+        ),
+        (
+            "http://data.ashrae.org/s231unit",
+            S231,
+            "http://data.ashrae.org/s231",
+            "unit",
+        ),
+        (
+            "http://data.ashrae.org/s231#",
+            S231,
+            "http://data.ashrae.org/s231#",
+            "",
+        ),
+    ] {
+        assert_eq!(split(iri, namespace), None, "{iri}");
+        assert_eq!(
+            split_any_case(iri, namespace),
+            Some((written, local, true)),
+            "{iri}"
+        );
+    }
+    // The path as written: the near misses the exact reading finds, reported so.
+    assert_eq!(
+        split_any_case("https://data.ashrae.org/S231#unit", S231),
+        Some(("https://data.ashrae.org/S231#", "unit", false))
+    );
+    // In the namespace exactly: no near miss under either reading.
+    for namespace in [S231, QUDT_HASH, QUDT_SLASH] {
+        assert_eq!(split_any_case(&format!("{namespace}x"), namespace), None);
+    }
+}
+
+#[test]
+fn a_path_in_another_case_is_still_held_to_the_rest_of_the_rules() {
+    for (iri, namespace) in [
+        // A path that only begins like the namespace's, in any case.
+        ("http://data.ashrae.org/s231x#unit", S231),
+        ("https://data.ashrae.org/S231X#unit", S231),
+        ("http://data.ashrae.org/s231p#unit", S231),
+        ("http://qudt.org/schema/QUDTx#hasUnit", QUDT_HASH),
+        ("https://qudt.org/schema/qudt-Extra/hasUnit", QUDT_SLASH),
+        // Another host, another port, another scheme, a segment before the path.
+        ("http://www.data.ashrae.org/s231#unit", S231),
+        ("http://data.ashrae.org:8080/s231#unit", S231),
+        ("ftp://data.ashrae.org/s231#unit", S231),
+        ("http://data.ashrae.org//s231#unit", S231),
+        ("http://data.ashrae.org//S231#unit", S231),
+        ("http://data.ashrae.org/x/s231#unit", S231),
+        // A letter outside ASCII: compared as written, never as a case.
+        ("http://data.ashrae.org/\u{17F}231#unit", S231),
+        ("http://data.ashrae.org/\u{FF33}231#unit", S231),
+        ("http://qudt.org/schema/qud\u{1E6B}#hasUnit", QUDT_HASH),
+        // Too short, and multi-byte text across where the path ends: no panic.
+        ("http://data.ashrae.org/s23", S231),
+        ("http://data.ashrae.org/s23\u{E9}#unit", S231),
+        ("http://data.ashrae.org/\u{1F600}#unit", S231),
+        ("http://data.ashrae.org/", S231),
+        ("http://data.ashrae.org", S231),
+    ] {
+        assert_eq!(split_any_case(iri, namespace), None, "{iri}");
     }
 }
