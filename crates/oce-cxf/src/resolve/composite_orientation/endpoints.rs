@@ -42,6 +42,9 @@ pub(in crate::resolve) struct Endpoint<'a> {
     pub(super) role: Option<Option<Role>>,
     /// The node the endpoint sits in (see `CompositeOrientation::location`).
     pub(super) location: Option<NodeIx>,
+    /// For a port pruned nodes list, the one pruned node that claims it and whether as an input;
+    /// `None` for no claim or claims that disagree (see `CompositeOrientation::index_pruned`).
+    pub(super) pruned: Option<(NodeIx, bool)>,
     /// An `@graph` node carries this `@id`.
     pub(in crate::resolve) node: bool,
     /// A node-less connector identity synthesized from an instance interface.
@@ -78,6 +81,7 @@ impl<'a> LoweringEndpoints<'a> {
             elided: orientation.is_elided_boundary_source(iri),
             role: orientation.roles.get(iri).copied(),
             location: orientation.location(iri),
+            pruned: orientation.pruned_claims.get(iri).copied().flatten(),
             node: by_id.contains_key(iri),
             synthesized: orientation.is_synthesized_source(iri),
             position: orientation.position(iri),
@@ -113,6 +117,9 @@ pub(in crate::resolve) struct CanonicalConnections<'a> {
     adjacency: Vec<Vec<EndpointIx>>,
     /// Canonical drivers with an edge touching a non-root boundary.
     crossed: HashSet<EndpointIx>,
+    /// Per active nested boundary port, the inactive ends it authors relations toward that drive
+    /// it, in authored order: relations anchored on the inactive end, which the walk skips.
+    toward_inactive: HashMap<EndpointIx, Vec<EndpointIx>>,
 }
 
 impl<'a> CanonicalConnections<'a> {
@@ -128,7 +135,24 @@ impl<'a> CanonicalConnections<'a> {
             authored,
             adjacency,
             crossed,
+            toward_inactive: HashMap::new(),
         }
+    }
+
+    /// The same connections with `toward_inactive` recorded (see the field).
+    pub(super) fn with_toward_inactive(
+        mut self,
+        toward_inactive: HashMap<EndpointIx, Vec<EndpointIx>>,
+    ) -> Self {
+        self.toward_inactive = toward_inactive;
+        self
+    }
+
+    /// The inactive ends driving `port` toward which `port` itself authors the relation, in
+    /// authored order; empty for any other endpoint. The walk never reaches these relations, so
+    /// lowering hands each to Step 9 as authored (issue #849).
+    pub(in crate::resolve) fn toward_inactive(&self, port: EndpointIx) -> &[EndpointIx] {
+        self.toward_inactive.get(&port).map_or(&[], Vec::as_slice)
     }
 
     /// The canonical targets of `source`, in canonical order; empty when it drives nothing.
@@ -142,7 +166,7 @@ impl<'a> CanonicalConnections<'a> {
     }
 
     /// The authored edges, in authored order.
-    pub(super) fn authored(&self) -> &[(EndpointIx, EndpointIx)] {
+    pub(in crate::resolve) fn authored(&self) -> &[(EndpointIx, EndpointIx)] {
         &self.authored
     }
 
