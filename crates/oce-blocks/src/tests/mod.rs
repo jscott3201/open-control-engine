@@ -1,8 +1,10 @@
 //! Per-block tests for the native catalog: feedthrough classification, algebraic step semantics,
-//! the loop-breakers' emit-then-latch cycle, and registry resolution.
+//! the loop-breakers' emit-then-latch cycle, registry resolution, and the kind every registered
+//! class emits on each output.
 
 mod common;
 mod contract;
+mod emitted_output_kinds;
 mod mixed_feedthrough_census;
 mod mixed_feedthrough_grid;
 mod primitive_contract;

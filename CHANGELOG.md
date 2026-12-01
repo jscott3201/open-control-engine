@@ -3476,6 +3476,20 @@ so far, and no tag is cut by the bump.
 
 ### Verification
 
+- **Every registered block class is held to the kind its signature declares, on every output at
+  every frame** (GitHub #PRNUM, issue #532). `oce-graph` stores whatever variant a block emits and
+  load validation checks only a connector's type, so `FrameSlots::output_types()` (GitHub #525)
+  and `oce-verify`'s bind-time type check rested on a property nothing tested. `oce-blocks`'
+  `src/tests/emitted_output_kinds.rs` builds all 136 classes from the registry's own list (and
+  fails when the registry and the catalog disagree) at their defaults, at every point of the
+  mixed-feedthrough grid, with matrix and table shapes and with the scalar probes each class's
+  single-parameter rules admit: 1,839 tables. It runs each for 64 frames from three start times
+  over each input kind's edges and then held values, the settled-event `w` and `s` included for
+  the 206 tables whose block declares them, and requires every emission (741,120) to be of its
+  port's resolved kind and every declared output to be written at every frame. Every class
+  complies; no block changed. A `RealToInteger` that emits a Real only for a NaN input, and a
+  `Timer` that emits an Integer on `passed` once it has passed, each fail it; two synthetic blocks
+  are its standing positive controls. About 0.2 s in debug codegen.
 - **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
   (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
   with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with
