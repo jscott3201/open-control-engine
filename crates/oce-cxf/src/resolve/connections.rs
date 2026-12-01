@@ -1,9 +1,10 @@
 //! Resolve Step 9: collect connections with boundary elision.
 //!
 //! Walks the lowered edge list — authored sources in `@graph` order, then node-less derived
-//! sources in block-2 order, targets in array order within each source — screens inactive
-//! endpoints, orients each edge on its driving end, and routes it to one of five elision arms or
-//! the general connector-to-connector arm. Every endpoint is interned once
+//! sources in block-2 order, targets in array order within each source — drops an edge with an
+//! inactive end after checking its active end ([`inactive_edges`](super::inactive_edges), CDL
+//! §7.7.4), orients each surviving edge on its driving end, and routes it to one of five elision
+//! arms or the general connector-to-connector arm. Every endpoint is interned once
 //! ([`connection_endpoints`](super::connection_endpoints)), so the pass costs time linear in the
 //! bytes of the edge list, never fan-out × IRI length (GitHub issue #479).
 //!
@@ -23,6 +24,7 @@ use oce_diag::DiagnosticList;
 use super::boundary_inputs::AssignmentTracker;
 use super::connection_endpoints::{EndpointId, EndpointLookups, EndpointTable};
 use super::connection_orientation::orient_edge;
+use super::inactive_edges::DroppedEdges;
 
 /// A boundary endpoint's IRI as Step 9 hands it on: the endpoint table's own subject, one
 /// allocation shared by every pair and connector that names the endpoint. A boundary input passed
@@ -74,8 +76,11 @@ pub(super) struct CollectedConnections<'a> {
     pub(super) boundary_output_drivers: HashMap<String, HashSet<OutputDriver>>,
     /// The first connector driving each declared boundary output.
     pub(super) boundary_output_sources: HashMap<String, ConnectorId>,
-    /// Declared boundary inputs that appear as an endpoint of any edge, in either role.
+    /// Declared boundary inputs that appear as an endpoint, in either role, of an edge that
+    /// survived the inactivity screen.
     pub(super) boundary_inputs_read: HashSet<&'a str>,
+    /// Declared boundary outputs whose every connection was dropped for an inactive end.
+    pub(super) boundary_outputs_only_dropped: HashSet<&'a str>,
 }
 
 fn is_array_node(node: &Node) -> bool {
@@ -104,18 +109,25 @@ pub(super) fn collect<'a>(
     let mut boundary_output_sources: HashMap<String, ConnectorId> = HashMap::new();
     let mut seen_output_drivers: HashSet<(EndpointId, ConnectorId)> = HashSet::new();
     let mut reported_missing_endpoints: HashSet<EndpointId> = HashSet::new();
+    let mut dropped = DroppedEdges::default();
     for (source, target) in edges {
-        // Intern both ends of every edge, even one an inactivity screen drops below: the set of
-        // boundary inputs read is taken over the whole lowered edge list.
         let source = table.intern_source(source);
         let target = table.intern_target(target);
         if table.get(source).inactive || table.get(target).inactive {
-            // modelica-json translations often leave wires on specialized-away conditional
-            // children; drop them like a flattening emitter would, instead of refusing.
+            dropped.drop_edge(
+                &mut table,
+                (source, target),
+                connectors,
+                &mut reported_missing_endpoints,
+                diags,
+            );
             continue;
         }
         // Both endpoints have now been screened for inactivity in their authored roles; the
-        // orientation swap below only relabels which is the driver.
+        // orientation swap below only relabels which is the driver. An edge that survives the
+        // screen reads its boundary input even when an arm below refuses it: the load refuses.
+        table.mark_surviving(source);
+        table.mark_surviving(target);
         let (source, target) = orient_edge(source, target, &table);
         let (s, t) = (table.get(source), table.get(target));
         if s.boundary_in && t.boundary_in {
@@ -302,5 +314,6 @@ pub(super) fn collect<'a>(
         boundary_output_drivers,
         boundary_output_sources,
         boundary_inputs_read: table.boundary_inputs_read(),
+        boundary_outputs_only_dropped: table.boundary_outputs_only_dropped(),
     }
 }

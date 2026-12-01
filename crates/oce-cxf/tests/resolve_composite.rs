@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use oce_cxf::{CxfError, ResolveOptions, import_cxf};
-use oce_diag::DiagCode;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{EnumClassId, ModelGraph, Value};
 use serde_json::{Value as JsonValue, json};
 
@@ -666,8 +666,10 @@ fn unsupported_replaceable_nested_component_is_rejected() {
     assert!(validation_codes(&doc).contains(&DiagCode::UnresolvedPolymorphism));
 }
 
+/// Disabling the whole nested composite drops its connections (CDL §7.7.4, issue #837): the
+/// block it fed is left undriven, and the root input that only it read warns as unread.
 #[test]
-fn inactive_nested_composite_connections_are_dropped() {
+fn disabled_nested_composite_leaves_its_reader_undriven_and_the_root_input_unread() {
     let mut doc: JsonValue = serde_json::from_str(NESTED).expect("fixture JSON");
     let top = node_mut(&mut doc, "#g36.profile.nested_composite");
     top["S231:hasParameter"]
@@ -684,10 +686,25 @@ fn inactive_nested_composite_connections_are_dropped() {
     sub["S231:isConditionalComponent"] = json!(true);
     sub["S231:conditionalExpression"] = json!("hasFeature");
 
-    assert!(
-        !validation_codes(&doc).contains(&DiagCode::InactiveConditionalNode),
-        "inactive nested composites drop outbound wires instead of refusing"
-    );
+    let bytes = serde_json::to_vec(&doc).expect("serialize fixture");
+    match import_cxf(&bytes, &ResolveOptions::default()) {
+        Err(CxfError::Validation(diagnostics)) => assert_eq!(
+            diagnostics,
+            vec![
+                Diagnostic::error(
+                    DiagCode::SingleAssignment,
+                    "input is undriven (in-degree 0)"
+                )
+                .with_subject(format!("{MODEL}.post.u")),
+                Diagnostic::warning(
+                    DiagCode::UnusedBoundaryInput,
+                    "declared boundary input is read by no connection",
+                )
+                .with_subject(format!("{MODEL}.u")),
+            ]
+        ),
+        other => panic!("the undriven block input must refuse: {other:?}"),
+    }
 }
 
 #[test]

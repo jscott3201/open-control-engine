@@ -1,7 +1,7 @@
 //! G36 enum and load-time conditional specialization tests.
 
 use oce_cxf::{CxfError, CxfValue, ResolveOptions, import_cxf};
-use oce_diag::DiagCode;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{EnumClassId, Value, g36_enum_literals};
 use serde_json::{Value as JsonValue, json};
 
@@ -442,8 +442,10 @@ fn malformed_guards_have_typed_diagnostics() {
     assert!(function.contains(&DiagCode::ConditionalGuardUnsupported));
 }
 
+/// The pruned child's connection to the root output is dropped (CDL §7.7.4), which leaves the
+/// output with no driver it had: refused with the output as subject (issue #837).
 #[test]
-fn inactive_conditional_node_with_active_connection_is_dropped() {
+fn root_output_driven_only_by_a_pruned_child_is_refused() {
     let mut doc = doc_with_children(
         vec![("disabled", Some("!hasFeature".to_owned()))],
         "California_Title_24",
@@ -465,13 +467,19 @@ fn inactive_conditional_node_with_active_connection_is_dropped() {
     }
 
     let bytes = serde_json::to_vec(&doc).expect("serialize fixture");
-    let (_, report) =
-        import_cxf(&bytes, &ResolveOptions::default()).expect("import should succeed");
-    let codes: Vec<_> = report.diagnostics.iter().map(|d| d.code).collect();
-    assert!(
-        !codes.contains(&DiagCode::InactiveConditionalNode),
-        "wires touching inactive conditionals are dropped, not refused: {codes:?}"
-    );
+    match import_cxf(&bytes, &ResolveOptions::default()) {
+        Err(CxfError::Validation(diagnostics)) => assert_eq!(
+            diagnostics,
+            vec![
+                Diagnostic::error(
+                    DiagCode::InactiveConditionalNode,
+                    "declared boundary output is driven only by inactive conditional nodes",
+                )
+                .with_subject(format!("{MODEL}.y"))
+            ]
+        ),
+        other => panic!("the root output must be refused: {other:?}"),
+    }
 }
 
 #[test]

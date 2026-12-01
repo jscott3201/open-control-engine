@@ -160,8 +160,10 @@ impl CompositeOrientation {
                 }
             };
             let port = endpoints.get(target);
+            // Step 9 drops an edge to an inactive port without a refusal (issue #837), so
+            // reaching one is not a refusal that would make this relation's own redundant.
             if port.inactive {
-                return true;
+                continue;
             }
             if !port.elided {
                 if self

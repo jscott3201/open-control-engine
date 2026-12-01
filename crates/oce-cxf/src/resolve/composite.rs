@@ -18,6 +18,7 @@ use super::parameter_attrs::CheckedParameters;
 use super::specialize::Specialization;
 use crate::scope_chain::ScopeFrame;
 use containment::Containment;
+pub(super) use containment::MAX_COMPOSITE_NESTING_DEPTH;
 
 mod containment;
 
@@ -44,6 +45,8 @@ pub(super) struct LoweredCxf {
     pub(super) inherited_scope: HashMap<String, Arc<ScopeFrame>>,
     /// Lowered targets per `@graph` node, aligned with `doc.graph`.
     targets: Vec<Vec<Arc<str>>>,
+    /// Whether each `@graph` node is a boundary port lowering erased, aligned with `doc.graph`.
+    erased: Vec<bool>,
     pub(super) synthesized_connections: Vec<(Arc<str>, Vec<Arc<str>>)>,
     pub(super) boundary_traversal_failed: bool,
 }
@@ -57,14 +60,30 @@ impl LoweredCxf {
         boundary_traversal_failed: bool,
     ) -> Self {
         let targets = doc.graph.iter_mut().map(take_authored_targets).collect();
+        let erased = vec![false; doc.graph.len()];
         Self {
             doc,
             root_iri,
             inherited_scope,
             targets,
+            erased,
             synthesized_connections: Vec::new(),
             boundary_traversal_failed,
         }
+    }
+
+    /// The `@id` of every boundary port of an active nested composite the root reaches: the ports
+    /// lowering erased, which carry no connector. An edge Step 9 drops for an inactive end can
+    /// still name one as its active end (an inactive node keeps its authored targets), and such
+    /// an end resolves like the boundary it is (issue #837). Lookup-only.
+    pub(super) fn erased_boundaries(&self) -> HashSet<&str> {
+        self.doc
+            .graph
+            .iter()
+            .zip(&self.erased)
+            .filter(|(_, erased)| **erased)
+            .map(|(node, _)| node.id.as_str())
+            .collect()
     }
 
     /// Each lowered `@graph` node's `@id` with its lowered targets, in `@graph` order.
@@ -162,13 +181,16 @@ pub(super) fn lower(
         .collect();
     let mut lowered = lowered;
     let mut targets = Vec::with_capacity(lowered.graph.len());
+    let mut erased = Vec::with_capacity(lowered.graph.len());
     for node in &mut lowered.graph {
         if node.id == root {
             node.contains_block = refs(leaf_order.clone());
         } else if boundary.composites.contains(node.id.as_str()) {
             node.contains_block = OneOrMany::None;
         }
-        // An inactive node keeps its authored edges for Step 9's inactive-node refusal.
+        erased.push(boundary.is_elided_boundary_source(&node.id));
+        // An inactive node keeps its authored edges: Step 9 checks their active end and drops
+        // them (issue #837).
         targets.push(if specialization.is_inactive(&node.id) {
             take_authored_targets(node)
         } else {
@@ -185,6 +207,7 @@ pub(super) fn lower(
         root_iri,
         inherited_scope,
         targets,
+        erased,
         synthesized_connections,
         boundary_traversal_failed: false,
     }
@@ -385,11 +408,9 @@ fn rewrite_connections(
             !port.node && !port.synthesized
         })
         .collect();
-    let deferred_diagnostic = boundary.erased_relation_diagnostic(
-        canonical,
-        &reached_boundaries,
-        &preserved_missing_endpoints,
-    );
+    let deferred_diagnostic = boundary
+        .erased_relation_diagnostic(canonical, &reached_boundaries, &preserved_missing_endpoints)
+        .or_else(|| boundary.inactive_relation_diagnostic(canonical, &reached_boundaries));
     Ok((deferred.into_iter().collect(), deferred_diagnostic))
 }
 

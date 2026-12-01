@@ -768,10 +768,14 @@ alias can supply a previously unset driver unit, quantity, or bound. That change
 quantity also reach the durable `PointDto`. `IoSummary` remains a count-only surface and does not
 change when metadata propagates. Hosts that retain point metadata outside the engine must
 refresh it after loading with this rule. An undriven declared output resolves nowhere; its load-time
-`undriven-boundary-output` warning is its only representation. The input side mirrors it: a root
+`undriven-boundary-output` warning is its only representation. A declared output whose every
+connection was dropped because its other end is an inactive conditional node is refused instead,
+with `inactive-conditional-node` naming the output (CDL §7.7.4; issue #837): a load never hands a
+host an output whose driver the specialization removed. The input side mirrors the warning: a root
 `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
-an `unused-boundary-input` load warning whose subject is the declared IRI. A host that drives frames
+an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for
+an inactive end reads nothing, so an input read only by disabled blocks warns the same way. A host that drives frames
 from its own point list should check the load receipt for that code and reject or reconcile the
 model before preparing frames. The check covers the root interface only; an unread input of a
 nested composite's own interface is internal wiring and does not warn.

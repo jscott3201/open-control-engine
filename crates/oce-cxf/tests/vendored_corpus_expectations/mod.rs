@@ -24,8 +24,6 @@ pub(crate) struct CorpusAggregate {
     pub(crate) counts: &'static [(&'static str, &'static str, usize)],
     /// Exact message-class split of `unresolved-reference`.
     pub(crate) unresolved_reference_messages: &'static [(&'static str, usize)],
-    /// Exact message-class split of `inactive-conditional-node`.
-    pub(crate) inactive_conditional_messages: &'static [(&'static str, usize)],
     /// Duplicate-triple occurrences beyond the first, per diag-code.
     pub(crate) duplicates_by_code: &'static [(&'static str, usize)],
     /// Duplicate-triple occurrences beyond the first, corpus-wide.
@@ -352,7 +350,6 @@ pub(crate) const AGGREGATE: CorpusAggregate = CorpusAggregate {
         ("connection source not found", 58),
         ("connection target not found", 51),
     ],
-    inactive_conditional_messages: &[],
     duplicates_by_code: &[("conditional-guard-unknown-parameter", 85)],
     duplicates_total: 85,
 };

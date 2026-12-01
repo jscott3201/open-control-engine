@@ -166,10 +166,10 @@ fn root_list_guard_doc() -> JsonValue {
 fn a_roots_inert_member_list_never_reaches_a_conditional_guard() {
     // Site 3's scope restriction, pinned in the WIDENING direction. The narrowing probe (delete
     // the site) is already covered by the two tests above; nothing pinned the other side, so
-    // widening the site to every parent passed the whole suite. Under the widening this document
-    // stops refusing and instead prunes: InactiveConditionalNode on both child ports plus
-    // UndrivenBoundaryOutput on the root's output — an ACCEPTANCE change caused by a list R19-2
-    // rules inert on every path.
+    // widening the site to every parent passed the whole suite. Under the widening the guard
+    // binds and prunes the child instead: its connections are dropped (CDL §7.7.4, issue #837),
+    // so the root's output is refused as driven only by inactive conditional nodes and its input
+    // warns as unread — a different verdict caused by a list R19-2 rules inert on every path.
     assert_eq!(
         import(&root_list_guard_doc()),
         Err(vec![error_with_subject(
