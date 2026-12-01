@@ -74,6 +74,7 @@ mod instance_interface;
 mod instance_params;
 mod instance_paths;
 mod nested_boundaries;
+mod nested_port_types;
 mod parameter_attrs;
 mod pass_through;
 mod port_binding;
@@ -601,6 +602,15 @@ pub(crate) fn resolve(
         lowered.graph_edge_groups(),
         &boundary_in,
         &boundary_out,
+        &mut diags,
+    );
+    // A nested boundary port's declared type against the connectors it joins, now that each
+    // has its type (issue #831; `nested_port_types`).
+    lowered.nested_port_types.refuse_disagreement(
+        |iri| match conn_of_iri.get(iri) {
+            Some(id) => Some(connectors[id.0 as usize].value_type),
+            None => boundary_types.get(iri).copied().flatten(),
+        },
         &mut diags,
     );
     let connector_dirs: Vec<Dir> = connectors.iter().map(|c| c.dir).collect();

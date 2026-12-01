@@ -245,27 +245,28 @@ fn bounds_are_compared_by_their_bits_and_an_integer_literal_is_the_real_it_groun
 
 #[test]
 fn a_real_bound_is_never_held_against_an_integer_bound() {
-    // Nothing reads a nested port's type, so a Real nested port between Integer connectors
-    // loads. Its `min` of `0.0` and the Integer port's `min` of `1` are two kinds of value, and
-    // are no disagreement of bounds.
+    // A Real nested port between Integer connectors is refused for its type (issue #831; see
+    // `resolve_nested_boundary_types.rs`), once per relation it joins. Its `min` of `0.0` and the
+    // Integer port's `min` of `1` are two kinds of value and no disagreement of bounds: beside
+    // them the refusal is the same two type mismatches, and no `unit-quantity-mismatch`.
     let mut doc = typed("Integer", "Conversions.IntegerToReal");
     node_mut(&mut doc, OUTER_INPUT).insert("@type".to_owned(), json!("S231:RealInput"));
     let leaf = "http://example.org#M.outer.blk.u";
-    let plain = loaded(&doc);
+    let types = [
+        error(
+            DiagCode::TypeMismatch,
+            OUTER_INPUT,
+            "connected types differ: Integer → Real",
+        ),
+        error(
+            DiagCode::TypeMismatch,
+            OUTER_INPUT,
+            "connected types differ: Real → Integer",
+        ),
+    ];
+    assert_eq!(refusal(&doc), types);
     let doc = with(doc, OUTER_INPUT, "min", json!(0.0));
-    let with_leaf = with(doc, leaf, "min", json!(1));
-    assert_ne!(loaded(&with_leaf), plain, "the leaf's own bound is read");
-    let leaf_alone = with(
-        {
-            let mut doc = typed("Integer", "Conversions.IntegerToReal");
-            node_mut(&mut doc, OUTER_INPUT).insert("@type".to_owned(), json!("S231:RealInput"));
-            doc
-        },
-        leaf,
-        "min",
-        json!(1),
-    );
-    assert_eq!(loaded(&with_leaf), loaded(&leaf_alone));
+    assert_eq!(refusal(&with(doc, leaf, "min", json!(1))), types);
 }
 
 #[test]
@@ -367,49 +368,117 @@ fn untyped(node: &str, how: Option<Json>) -> Json {
     doc
 }
 
+/// The refusal of the type of [`untyped`]'s port `node`: the one a connector gets.
+fn type_refusal(node: &str, how: &Option<Json>) -> Diagnostic {
+    match how {
+        None => error(
+            DiagCode::MalformedDocument,
+            node,
+            "connector lacks a recognized data type",
+        ),
+        Some(datatype) => error(
+            DiagCode::UnresolvedReference,
+            datatype["@id"].as_str().expect("@id"),
+            "unresolved isOfDataType",
+        ),
+    }
+}
+
+/// `diags` in the resolver's order for subjects that name no connector: by subject, code and
+/// message.
+fn sorted(mut diags: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    diags.sort_by(|a, b| {
+        (a.subject.as_deref(), a.code.as_str(), &a.message).cmp(&(
+            b.subject.as_deref(),
+            b.code.as_str(),
+            &b.message,
+        ))
+    });
+    diags
+}
+
 #[test]
 fn a_nested_port_whose_type_cannot_be_derived_is_held_to_the_shape_of_its_terms() {
-    // Nothing reads the type of a nested boundary port, so one with no `@type`, or with an
-    // `isOfDataType` that names no type, loads. Its terms are held to their shape and compared
-    // all the same; its bounds, which ground to a number of the port's type, are not read.
+    // A nested boundary port with no `@type`, or with an `isOfDataType` that names no type, is
+    // refused for its type, as a connector is (issue #831; before, nothing read the type and it
+    // loaded). What it declares beside is still read: its terms are held to their shape and
+    // compared, and its `min`, `max` and `nominal` must ground to a number of either type.
     for node in NESTED {
         for how in [
             None,
             Some(json!({ "@id": "http://example.org#NoSuchType" })),
         ] {
             let doc = untyped(node, how.clone());
-            let plain = loaded(&doc);
+            let typeless = type_refusal(node, &how);
             assert_eq!(
-                loaded(&with(doc.clone(), node, "unit", json!("K"))),
-                plain,
+                refusal(&doc),
+                std::slice::from_ref(&typeless),
+                "{node} {how:?}"
+            );
+            assert_eq!(
+                refusal(&with(doc.clone(), node, "unit", json!("K"))),
+                std::slice::from_ref(&typeless),
                 "{node} {how:?}"
             );
             for term in ["unit", "quantity", "displayUnit"] {
+                let malformed = error(
+                    DiagCode::MalformedDocument,
+                    node,
+                    &format!(
+                        "S231:{term} is not a string, typed literal, or IRI node — malformed term"
+                    ),
+                );
                 assert_eq!(
                     refusal(&with(doc.clone(), node, term, json!(5))),
-                    [error(
-                        DiagCode::MalformedDocument,
-                        node,
-                        &format!(
-                            "S231:{term} is not a string, typed literal, or IRI node — malformed \
-                             term"
-                        )
-                    )],
+                    sorted(vec![malformed, typeless.clone()]),
                     "{node} {how:?} {term}"
                 );
             }
             let declaring = with(doc.clone(), node, "unit", json!("K"));
             assert_eq!(
                 refusal(&with(declaring, leaf_of(node), "unit", json!("degC"))),
-                [mismatch(node, "unit", "`K`, `degC`")],
+                sorted(vec![
+                    mismatch(node, "unit", "`K`, `degC`"),
+                    typeless.clone()
+                ]),
                 "{node} {how:?}"
             );
-            for attribute in ["min", "max", "nominal"] {
+            for (attribute, role) in [("min", "bound"), ("max", "bound"), ("nominal", "attribute")]
+            {
+                let ungrounded = error(
+                    DiagCode::GroundingFailed,
+                    node,
+                    &format!(
+                        "S231:{attribute} connector {role} failed to ground: expression binding \
+                         did not ground: unknown identifier: notANumber"
+                    ),
+                );
                 assert_eq!(
-                    loaded(&with(doc.clone(), node, attribute, json!("notANumber"))),
-                    plain,
+                    refusal(&with(doc.clone(), node, attribute, json!("notANumber"))),
+                    sorted(vec![ungrounded, typeless.clone()]),
                     "{node} {how:?} {attribute}"
                 );
+                let no_number = error(
+                    DiagCode::MalformedDocument,
+                    node,
+                    &format!(
+                        "S231:{attribute} on a connector of no derivable type did not ground to \
+                         a number"
+                    ),
+                );
+                assert_eq!(
+                    refusal(&with(doc.clone(), node, attribute, json!(true))),
+                    sorted(vec![no_number, typeless.clone()]),
+                    "{node} {how:?} {attribute}"
+                );
+                // A number, as a Real or as an Integer literal, is no further finding.
+                for value in [json!(1.5), json!(2), json!(-0.0)] {
+                    assert_eq!(
+                        refusal(&with(doc.clone(), node, attribute, value.clone())),
+                        std::slice::from_ref(&typeless),
+                        "{node} {how:?} {attribute} {value}"
+                    );
+                }
             }
         }
     }

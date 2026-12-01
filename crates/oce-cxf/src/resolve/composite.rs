@@ -11,9 +11,11 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::composite_orientation::{
     CanonicalConnections, CompositeOrientation, EndpointIx, SharedIris,
+    refuse_undirected_inactive_ends,
 };
 use super::composite_rules::{BANNED_MODELICA_KEY, REPLACEABLE, ROOT_COUNT};
 use super::declaration_scope::WithheldFindings;
+use super::nested_port_types::NestedPortTypes;
 use super::parameter_attrs::CheckedParameters;
 use super::specialize::Specialization;
 use crate::scope_chain::ScopeFrame;
@@ -59,6 +61,9 @@ pub(super) struct LoweredCxf<'a> {
     /// Whether each `@graph` node is a boundary port lowering erased, aligned with `doc.graph`.
     erased: Vec<bool>,
     pub(super) synthesized_connections: Vec<(Arc<str>, Vec<Arc<str>>)>,
+    /// The declared types of the nested boundary ports lowering erased, and the relations that
+    /// join them, held against the connector types once Step 6 has them (issue #831).
+    pub(super) nested_port_types: NestedPortTypes,
     pub(super) boundary_traversal_failed: bool,
 }
 
@@ -80,6 +85,7 @@ impl<'a> LoweredCxf<'a> {
             targets,
             erased,
             synthesized_connections: Vec::new(),
+            nested_port_types: NestedPortTypes::default(),
             boundary_traversal_failed,
         }
     }
@@ -161,8 +167,18 @@ pub(super) fn lower<'a>(
     let boundary = CompositeOrientation::new(doc, by_id, root, specialization);
     let canonical = boundary.canonical_connections(doc, by_id, specialization);
     // A nested composite's own boundary ports are erased below, so what they declare is read
-    // here.
-    super::nested_boundaries::check(doc, by_id, specialization, &boundary, &canonical, diags);
+    // here, and an output of one whose every interior driver is disabled is refused here
+    // (issue #849).
+    let nested_port_types =
+        super::nested_boundaries::check(doc, by_id, specialization, &boundary, &canonical, diags);
+    boundary.refuse_dropped_interior_drivers(&canonical, diags);
+    // Step 9 checks the directions of an edge with an inactive end where that end has one; a
+    // port the inactive nodes' declarations give two is refused here, wherever its edges go.
+    refuse_undirected_inactive_ends(
+        &canonical,
+        &super::inactive_edges::declared_dirs(doc, root, specialization),
+        diags,
+    );
     let (mut rewritten, deferred_diagnostic) = match rewrite_connections(doc, &boundary, &canonical)
     {
         Ok(rewritten) => rewritten,
@@ -197,13 +213,19 @@ pub(super) fn lower<'a>(
     for node in &doc.graph {
         erased.push(boundary.is_elided_boundary_source(&node.id));
         // An inactive node keeps its authored edges: Step 9 checks their active end and drops
-        // them (issue #837).
+        // them (issue #837). An erased nested port keeps the edges it authors toward an
+        // inactive end driving it, which the walk never carries (issue #849).
         targets.push(if specialization.is_inactive(&node.id) {
             authored_targets(node)
         } else {
             endpoints
                 .lookup(&node.id)
-                .and_then(|source| rewritten.get(&source).cloned())
+                .and_then(|source| {
+                    rewritten.get(&source).cloned().or_else(|| {
+                        let toward_inactive = canonical.toward_inactive(source);
+                        (!toward_inactive.is_empty()).then(|| toward_inactive.to_vec())
+                    })
+                })
                 .map(&mut share)
                 .unwrap_or_default()
         });
@@ -216,6 +238,7 @@ pub(super) fn lower<'a>(
         targets,
         erased,
         synthesized_connections,
+        nested_port_types,
         boundary_traversal_failed: false,
     }
 }

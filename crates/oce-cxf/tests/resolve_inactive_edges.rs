@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 #[path = "resolve_inactive_edges/boundaries.rs"]
 mod boundaries;
+#[path = "resolve_inactive_edges/nested_drivers.rs"]
+mod nested_drivers;
 
 const M: &str = "http://example.org#p";
 const CONSTANT: &str = "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant";
