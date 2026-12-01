@@ -622,8 +622,8 @@ Any count of distinct sequences is smaller, and a public-facing number must say 
 Breadth of fixtures is not the same as correctness against the standard, and this repo separates the
 two deliberately. The evidence layers — engine-self-output determinism goldens, the per-PR structural
 diff against vendored `modelica-json` translations, and the oracle layer generated behind a
-code-dependency firewall — are described in [`../README.md`](../README.md) and
-[`../TESTING.md`](../TESTING.md).
+code-dependency firewall — are described in
+[Verification and evidence](verification-evidence.md) and [`../TESTING.md`](../TESTING.md).
 
 The load-bearing limitation, stated plainly: **no complete G36 sequence here has been executed
 against an external Modelica / Buildings toolchain.** Scoped OpenModelica evidence covers one
