@@ -51,17 +51,49 @@ fn a_refusal_is_one_resource_limit_error_with_no_subject() {
     assert!(refuse_past(&document(&format!("{CONTEXT},"), "{}", 8, ""), 8).is_ok());
 }
 
+/// The backslash, built from its code point so that no editor or tool can turn the escapes below
+/// into the characters they stand for (the first copy of these tests lost every one that way).
+const BACKSLASH: char = '\u{5c}';
+
+/// `key` as a JSON string body with each character `escaped` picks written as a `\u` escape of
+/// four hex digits.
+fn spelled(key: &str, escaped: impl Fn(char) -> bool) -> String {
+    key.chars()
+        .map(|c| {
+            if escaped(c) {
+                format!("{BACKSLASH}u{:04x}", u32::from(c))
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
+}
+
+/// Assert `document` carries an escape, so a test of escapes cannot silently test none.
+fn assert_escaped(document: &[u8]) {
+    assert!(
+        document.contains(&b'\x5c'),
+        "the document holds no backslash: {}",
+        String::from_utf8_lossy(document)
+    );
+}
+
 #[test]
 fn only_the_top_level_graph_array_is_counted() {
-    // Keys before and after `@graph`, a `@graph` nested in a value and an escaped spelling of a
-    // nested key are skipped; nested arrays inside an element are one element.
-    let nested = r#""x":{"@graph":[{},{},{},{},{},{},{},{},{}]},"@graph2":[1,2,3,4,5,6,7,8,9],"#;
+    // Keys before and after `@graph`, a `@graph` nested in a value (written once plainly and once
+    // with its `@` escaped) and a key that is `@graph` and more are skipped; nested arrays inside
+    // an element are one element.
+    let nested_escaped = spelled("@graph", |c| c == '@');
+    let nested = format!(
+        r#""x":{{"@graph":[{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}]}},"z":{{"{nested_escaped}":[{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}]}},"@graph2":[1,2,3,4,5,6,7,8,9],"#
+    );
     let at = document(
         &format!("{CONTEXT},{nested}"),
         "[{},{},{}]",
         8,
         r#","y":[{},{},{}]"#,
     );
+    assert_escaped(&at);
     assert!(!graph_exceeds(&at, 8));
     let past = document(
         &format!("{CONTEXT},{nested}"),
@@ -73,12 +105,61 @@ fn only_the_top_level_graph_array_is_counted() {
 }
 
 #[test]
-fn a_graph_key_spelled_with_an_escape_is_counted_as_the_parse_reads_it() {
-    let past = format!(r#"{{{CONTEXT},"@graph":[{}]}}"#, ["{}"; 9].join(","));
-    assert!(graph_exceeds(past.as_bytes(), 8));
-    // The parse reads that key as `@graph` too.
-    let doc = crate::parse_document(past.as_bytes()).expect("parses");
-    assert_eq!(doc.graph.len(), 9);
+fn a_graph_key_spelled_with_escapes_is_counted_as_the_parse_reads_it() {
+    // `@graph` with its `@` escaped, and with every character escaped.
+    for key in [spelled("@graph", |c| c == '@'), spelled("@graph", |_| true)] {
+        let with = |count: usize| {
+            format!(r#"{{{CONTEXT},"{key}":[{}]}}"#, vec!["{}"; count].join(",")).into_bytes()
+        };
+        let (at, past) = (with(8), with(9));
+        assert_escaped(&past);
+        assert!(!graph_exceeds(&at, 8), "{key}");
+        assert!(graph_exceeds(&past, 8), "{key}");
+        // The parse reads that key as `@graph` too.
+        let doc = crate::parse_document(&past).expect("parses");
+        assert_eq!(doc.graph.len(), 9, "{key}");
+    }
+}
+
+#[test]
+fn the_count_reads_syntax_alone_and_counts_past_what_only_the_parse_refuses() {
+    // The count skips each element by its JSON syntax (serde_json's `ignore_value`): it does not
+    // check a string's UTF-8 or a `\u` escape's code point, a number's range or how deep the
+    // nesting goes. The parse refuses all four; a document past the budget is refused for the
+    // budget whatever its first element holds, and at the budget the parse refuses the element.
+    let lone_surrogate = format!(r#"{{"@id":"{BACKSLASH}ud800"}}"#);
+    let deep = format!(r#"{{"x":{}{}}}"#, "[".repeat(200), "]".repeat(200));
+    let invalid_utf8: Vec<u8> = [&br#"{"@id":""#[..], &[0xff], br#""}"#].concat();
+    let cases: [(&str, Vec<u8>); 4] = [
+        ("invalid UTF-8", invalid_utf8),
+        ("a lone surrogate", lone_surrogate.into_bytes()),
+        ("a number out of range", br#"{"x":1e999}"#.to_vec()),
+        ("nesting 200 deep", deep.into_bytes()),
+    ];
+    for (what, first) in cases {
+        let with = |count: usize| {
+            let mut bytes = format!("{{{CONTEXT},\"@graph\":[").into_bytes();
+            bytes.extend_from_slice(&first);
+            for _ in 1..count {
+                bytes.extend_from_slice(b",{}");
+            }
+            bytes.extend_from_slice(b"]}");
+            bytes
+        };
+        let (at, past) = (with(8), with(9));
+        assert!(!graph_exceeds(&at, 8), "{what}");
+        assert!(graph_exceeds(&past, 8), "{what}");
+        assert!(
+            matches!(crate::parse_document(&at), Err(CxfError::Json(_))),
+            "{what}: the parse refuses it"
+        );
+        let Err(CxfError::Validation(diagnostics)) =
+            refuse_past(&with(MAX_DOCUMENT_NODES + 1), MAX_DOCUMENT_NODES)
+        else {
+            panic!("{what}: past the budget");
+        };
+        assert_eq!(diagnostics[0].code, DiagCode::ResourceLimitExceeded);
+    }
 }
 
 #[test]

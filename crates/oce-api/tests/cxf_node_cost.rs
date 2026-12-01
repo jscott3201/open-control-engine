@@ -255,7 +255,7 @@ fn a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_bui
         reader.bytes_max
     );
     assert!(facade.bytes_max <= reader.bytes_max + 64 * 1_024);
-    // One node more is refused before the document is parsed: the count builds nothing, and the
+    // One node more is refused before the document is parsed: the count builds no node, and the
     // refusal costs its one diagnostic. [measured: 416 for the read and the load]
     let past = orphans(MAX_DOCUMENT_NODES - MODEL_NODES + 1);
     let (reader, outcome) = read(&past);

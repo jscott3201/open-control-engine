@@ -3,22 +3,25 @@
 //! The reader holds every `@graph` element as a [`Node`](crate::dto::Node), a fixed 672 bytes
 //! whatever the element writes, and `{}` is three bytes of document. The parse grows the node
 //! array by doubling, so while it reads the array holds up to three nodes' room for each node
-//! read. A node therefore costs the read 550 to 672 times its bytes when it is `{}`, which no
-//! other content approaches (a value list of zeros, the next most costly, at most 128 times while
-//! it is parsed; issue #847), and the 8 MiB facade admission alone would let 2.8 million of them
-//! through, a read of about 4.2 GB.
+//! read. A node therefore costs the read 550 to 672 times its bytes when it is `{}`, about three
+//! times what any other content costs (nested maps in a node's pass-through keys, the next most
+//! costly, about 177 times; issue #847), and the 8 MiB facade admission alone would let 2.8
+//! million of them through, a read of about 4.2 GB.
 //!
 //! [`MAX_DOCUMENT_NODES`] bounds them. The count is taken before the document is parsed, by a
-//! pass over the bytes that builds nothing (each element is skipped as it is read), so a
-//! document past the budget is refused at the cost of the pass and its one diagnostic, and none
-//! of its nodes is built. Only the first top-level `@graph` is counted: the parse refuses a second
-//! one as a duplicate key before reading any of its elements.
+//! pass over the bytes that builds no node: each element is skipped by its JSON syntax as it is
+//! read, and the pass holds one byte for each level of nesting it is inside. So a document past
+//! the budget is refused at the cost of the pass and its one diagnostic, and none of its nodes is
+//! built. Only the first top-level `@graph` is counted: the parse refuses a second one as a
+//! duplicate key before reading any of its elements.
 //!
-//! The order with the parse's own refusals: a document is refused for the budget exactly when its
-//! first `@graph` lists a node past the budget before any syntax error. Malformed JSON before that
-//! point, or a document that is no JSON object, is left to the parse, which reports it having
-//! built at most the nodes counted; an element of the wrong shape is a refusal only the parse can
-//! see, so a document past the budget is refused for the budget whatever its elements hold.
+//! The order with the parse's own refusals. The count checks JSON syntax alone (serde_json's
+//! `ignore_value`): it reads past invalid UTF-8 in a string, a `\u` escape that is a lone
+//! surrogate, a number out of range, nesting deeper than the parse's 128 levels and an element of
+//! the wrong shape, all of which only the parse refuses. So a document is refused for the budget
+//! exactly when its first `@graph` lists a node past the budget before any syntax error, whatever
+//! its elements hold. A syntax error before that node, or a document that is no JSON object, is
+//! left to the parse, which reports it having built at most the nodes counted.
 
 use std::cell::Cell;
 use std::fmt;
@@ -29,8 +32,8 @@ use serde::de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor
 
 use crate::CxfError;
 
-/// The most `@graph` nodes one [`crate::import_cxf`] reads: 65,536 (2^16; issue #808). **Proposed;
-/// the value awaits the owner's ruling.**
+/// The most `@graph` nodes one [`crate::import_cxf`] reads: 65,536 (2^16; issue #808, owner ruling
+/// of 2026-12-01).
 ///
 /// The measured basis. No tracked or `open-control-library` document lists more than 1,082
 /// nodes (`cooling_only_controller.jsonld`), so the budget is about 60 times that. Every tracked
@@ -63,9 +66,9 @@ fn refuse_past(bytes: &[u8], limit: usize) -> Result<(), CxfError> {
 }
 
 /// Whether the first top-level `@graph` of `bytes` lists more than `limit` elements, counted
-/// without building any. The count stops at the first element past `limit`, and at anything the
-/// pass cannot read (malformed JSON, no object, a `@graph` that is no array), which the parse that
-/// follows reports.
+/// without building any (the pass holds one byte for each level of nesting it is inside). The
+/// count stops at the first element past `limit`, and at anything the pass cannot read (a syntax
+/// error, no object, a `@graph` that is no array), which the parse that follows reports.
 fn graph_exceeds(bytes: &[u8], limit: usize) -> bool {
     let exceeded = Cell::new(false);
     let mut reader = serde_json::Deserializer::from_slice(bytes);

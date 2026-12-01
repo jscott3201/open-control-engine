@@ -165,9 +165,9 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// boundary input, before anything is built for it, and reserves nothing; an instance whose padded
 /// outputs do not fit ends the read, before lowering.
 ///
-/// The document's `@graph` lists at most [`MAX_DOCUMENT_NODES`] nodes, 65,536 (issue #808; the
-/// value awaits the owner's ruling): they are counted before the document is parsed, by a pass
-/// that builds nothing, and a document listing more is refused with one
+/// The document's `@graph` lists at most [`MAX_DOCUMENT_NODES`] nodes, 65,536 (issue #808, owner
+/// ruling of 2026-12-01): they are counted before the document is parsed, by a pass that builds
+/// no node and checks JSON syntax alone, and a document listing more is refused with one
 /// [`oce_diag::DiagCode::ResourceLimitExceeded`] error, with no subject, before any node is built.
 ///
 /// # Memory
@@ -178,13 +178,17 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// 1,651 bytes a node for 10,000 to 40,000 `{}` nodes (3,287 before), 1,659 for as many nodes
 /// that are only an `@id` (4,252), 1,765 for `CDL.Reals.AddParameter` blocks with a parameter
 /// node, an input and an output each (4,897). The rest of a document costs the read in proportion
-/// to its bytes, most of all a value list, up to 256 bytes an element while it is parsed, 128
-/// times its two bytes of document, which no budget counts before the parse (issue #847); see
-/// `docs/host-responsibilities.md` for the worst case at the facade's 8 MiB admission.
+/// to its bytes, and no budget counts it before the parse (issue #847). Most costly are objects in
+/// a node's pass-through keys: each non-empty map is held as a `BTreeMap` leaf of about 632 bytes,
+/// and until its node is read whole, as serde's buffered copy of it too. Nested maps measure at about 177 bytes a byte of
+/// document, `{"":0}` objects at about 142, and a value list of zeros at up to 128. So the worst
+/// case at the facade's 8 MiB admission is at least about 1.5 GB, from pass-through objects;
+/// that is computed by linear extrapolation, not run (`docs/host-responsibilities.md`).
 ///
 /// # Errors
 /// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the `@graph` lists
-///   more than [`MAX_DOCUMENT_NODES`] nodes before any syntax error.
+///   more than [`MAX_DOCUMENT_NODES`] nodes before any syntax error, whatever the elements hold
+///   (the count checks syntax alone, so an element only the parse refuses does not stop it).
 /// - [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
 /// - [`CxfError::Validation`] if resolution produced at least one error diagnostic.
 pub fn import_cxf(

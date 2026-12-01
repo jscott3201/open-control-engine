@@ -495,8 +495,9 @@ fn identities_that_fill_the_budget_cost_no_more_than_their_spelling_in_absolute_
 
     let (through_prefix, outcome) = load(compact.as_bytes());
     assert_eq!(outcome, Ok(Vec::new()), "the budget is not passed");
-    // [measured: 30,596,310 held and 71,861,922 requested, for a document of 165,804 bytes:
-    // 3.6 and 8.6 times the budget]
+    // [measured: 22,135,051 held and 48,720,784 requested, for a document of 165,804 bytes: 2.6
+    // and 5.8 times the budget. Before issue #808 removed the read's two clones of the document,
+    // 30,596,310 and 71,861,922]
     assert!(
         through_prefix.bytes_max <= 4 * bytes(BUDGET),
         "{} held",

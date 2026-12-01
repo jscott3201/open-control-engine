@@ -1092,10 +1092,11 @@ so far, and no tag is cut by the bump.
   #830). It was the term's name as written, of any length and with the character raw; it is now
   the excerpt the message quotes, at most 64 bytes with the character written `\u{…}`.
 - **Breaking, in place: a document's `@graph` lists at most 65,536 nodes** (GitHub #848, issue
-  #808; **the value is proposed and awaits the owner's ruling**). `oce_cxf::import_cxf`, and so
-  both facade load entry points, counts the first top-level `@graph`'s elements before it parses
-  the document, in a pass that builds nothing. A document listing more than `MAX_DOCUMENT_NODES`
-  is refused with one `resource-limit-exceeded` error with no subject.
+  #808; owner ruling of 2026-12-01). `oce_cxf::import_cxf`, and so both facade load entry points,
+  counts the first top-level `@graph`'s elements before it parses the document, in a pass that
+  builds no node (it holds one byte for each level of nesting it is inside). A document listing
+  more than `MAX_DOCUMENT_NODES` is refused with one `resource-limit-exceeded` error with no
+  subject.
   - **Why.** A node is held whole whatever it writes. `{}`, three bytes of document, cost the read
     3,287 bytes, and the 8 MiB admission let 2.8 million through: about 7.8 GB (computed, not
     run). With the reader's copies removed (next entry) that would still be about 4.2 GB.
@@ -1105,9 +1106,12 @@ so far, and no tag is cut by the bump.
     holds at most about 59,500 nodes at the densest corpus layout, so only nodes averaging under
     128 bytes reach the budget. A power of two, so the node array never holds more than
     (2^15 + 2^16) × 672 bytes, 66,060,288.
-  - **Order.** The count runs before the parse, so a document past the budget is refused for it
-    whatever its elements hold. Malformed JSON before the element past the budget is the exception:
-    the parse reports it, having built at most the nodes counted. A second `@graph` is the parse's
+  - **Order.** The count runs before the parse and checks JSON syntax alone (serde_json's
+    `ignore_value`). It reads past invalid UTF-8 in a string, a lone-surrogate `\u` escape, a
+    number out of range, nesting deeper than the parse's 128 levels and an element of the wrong
+    shape, all of which only the parse refuses. So a document past the budget is refused for it
+    whatever its elements hold. A syntax error before the 65,537th node is the exception: the
+    parse reports it, having built at most the nodes counted. A second `@graph` is the parse's
     duplicate key, refused before its elements, so only the first is counted.
   - **Measured.** A refusal costs 416 bytes, an 8 MiB document included. A document of exactly
     65,536 nodes loads, at a 66,381,360-byte peak. No tracked or library document comes near it.
@@ -1134,8 +1138,13 @@ so far, and no tag is cut by the bump.
     `oce-api`'s `tests/cxf_node_cost.rs`.
   - **Unchanged.** Every import outcome. The outcome golden of the 227 tracked fixtures, the
     fixture and provenance goldens, and the content ids are byte-identical.
-  - **Not done.** A value list still costs the parse up to 256 bytes an element before the array
-    budgets count it. At the admission that is about 940 MB (computed): issue #847.
+  - **Not done.** The rest of a document still costs the parse in proportion to its bytes before
+    anything counts it (issue #847). The most costly content is objects in a node's pass-through
+    keys: each non-empty map is a `BTreeMap` leaf of about 632 bytes, plus serde's buffered copy
+    until its node is read whole. Measured per byte of document: 177 for nested maps, 142 for
+    `{"":0}` objects, up to 128 for a value list of zeros. So the worst case at the 8 MiB
+    admission is at least about 1.5 GB, from pass-through objects; that is computed by linear
+    extrapolation, not run.
 - **Breaking: a property key carrying a Unicode format or control character is refused**
   (GitHub #822, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
   namespace and a `@`-keyword among them, that carries a `Cf` or `Cc` character is
