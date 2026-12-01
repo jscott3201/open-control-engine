@@ -3476,7 +3476,7 @@ so far, and no tag is cut by the bump.
 
 ### Verification
 
-- **`Utilities.OptimalStart` is replayed against the Buildings reference results** (GitHub #PRNUM).
+- **`Utilities.OptimalStart` is replayed against the Buildings reference results** (GitHub #832).
   Four flattened specializations of `Buildings.Controls.OBC.Utilities.OptimalStart` (heating
   only, cooling only, both, neither) import with checked-in ModelGraph snapshots
   (`oce-cxf`'s `resolve_utilities_optimal_start`). `oce-conformance`'s
