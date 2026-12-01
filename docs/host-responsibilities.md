@@ -833,8 +833,13 @@ change when metadata propagates. Hosts that retain point metadata outside the en
 refresh it after loading with this rule. An undriven declared output resolves nowhere; its load-time
 `undriven-boundary-output` warning is its only representation. A declared output whose every
 connection was dropped because its other end is an inactive conditional node is refused instead,
-with `inactive-conditional-node` naming the output (CDL §7.7.4; issue #837): a load never hands a
-host an output whose driver the specialization removed. The input side mirrors the warning: a root
+with `inactive-conditional-node` naming the output (CDL §7.7.4; issue #837). One limit remains
+([Active nodes](cxf-composite-subset.md#active-nodes)): a root output fed through a nested
+composite's output whose only interior driver is disabled still loads, with the
+`undriven-boundary-output` warning, and is absent from the boundary outputs, because the dropped
+driver is not traced through the nested boundary. Refusing it is issue #849 (owner ruling of
+2026-12-01); until then a host should treat that warning on a load as it treats the refusal. The
+input side mirrors the warning: a root
 `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
 an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for

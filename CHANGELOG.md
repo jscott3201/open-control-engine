@@ -1025,7 +1025,10 @@ so far, and no tag is cut by the bump.
   dropped is refused with `inactive-conditional-node` naming the output, a root input read only
   by inactive nodes warns `unused-boundary-input`, and a disabled node that lists a port an active
   composite declares no longer removes that port. Every new refusal falls on an edge with an
-  inactive end, which was refused before. The vendored corpus expectations lose all 44
+  inactive end, which was refused before. Deferred to issue #849 by owner ruling of 2026-12-01: a
+  root output fed through a nested composite's output whose only interior driver is disabled
+  still loads with the `undriven-boundary-output` warning, and two legal relations a nested port
+  authors toward a disabled port are refused. The vendored corpus expectations lose all 44
   `inactive-conditional-node` errors, from four documents that each stay refused for their other
   diagnostics, and nothing else moves.
 - **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #839,

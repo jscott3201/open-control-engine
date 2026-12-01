@@ -446,6 +446,54 @@ fn output_wired_to_a_disabled_output_is_a_direction_mismatch() {
     );
 }
 
+/// A disabled derivation-shaped instance `name` (`hasInstance`, no port lists): its members
+/// `u` and `y` are ports only by its class's port names, `k` a parameter.
+fn pruned_instance(name: &str) -> Vec<Value> {
+    let [u, y, k] = ["u", "y", "k"].map(|member| format!("{name}.{member}"));
+    let mut instance = json!({ "@id": id(name), "@type": GAIN,
+        "S231:hasInstance": references(&[u.as_str(), y.as_str(), k.as_str()]) });
+    guard(&mut instance);
+    vec![
+        instance,
+        json!({ "@id": id(&k), "@type": "S231:Parameter", "S231:value": 1 }),
+        real_in(&u, &[], false),
+        real_out(&y, &[], false),
+    ]
+}
+
+/// Probe N9b (second review): an active output wired to a pruned `hasInstance` member that its
+/// class names an output is output-to-output.
+#[test]
+fn output_wired_to_a_pruned_instance_members_output_is_a_direction_mismatch() {
+    let mut graph = root(&["src", "inst", "g"], &[], &["y"]);
+    graph.extend(constant("src", &["g.u", "inst.y"], false));
+    graph.extend(pruned_instance("inst"));
+    graph.extend(gain("g", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![error(
+            DiagCode::DirectionMismatch,
+            "connection to an inactive conditional node is not output→input",
+            "src.y",
+        )])
+    );
+}
+
+/// The same output wired to the pruned instance's member input is well formed and dropped.
+#[test]
+fn output_wired_to_a_pruned_instance_members_input_is_dropped() {
+    let mut graph = root(&["src", "inst", "g"], &[], &["y"]);
+    graph.extend(constant("src", &["g.u", "inst.u"], false));
+    graph.extend(pruned_instance("inst"));
+    graph.extend(gain("g", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        clean_load(vec![edge("src.y", "g.u")], "g.y")
+    );
+}
+
 /// An input wired to a disabled block's input is input-to-input, from either authored end.
 #[test]
 fn input_wired_to_a_disabled_input_is_a_direction_mismatch_from_either_end() {

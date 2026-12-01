@@ -104,9 +104,15 @@ recorded with #299). modelica-json translations keep such edges on specialized-a
   inactive only through a false guard of its own, so a disabled block that lists the root's `y` in
   its own `hasOutput` does not make `y`, or the connection driving it, vanish.
 
-The attribution of a dropped driver stops at a nested composite's boundary: a root output fed
-through a nested composite's output whose only interior driver is disabled has no connection
-left, and warns `undriven-boundary-output` like any output nothing drives.
+Two limits remain, both issue #849. The attribution of a dropped driver stops at a nested
+composite's boundary: a root output fed through a nested composite's output whose only interior
+driver is disabled has no connection left, and warns `undriven-boundary-output` like any output
+nothing drives (the owner ruled on 2026-12-01 to refuse it). And a dropped relation that a nested
+boundary port authors toward a disabled port on the far side of its driver is oriented as if the
+disabled port were driven, so two legal documents are refused with `direction-mismatch`: a nested
+output that also lists its own disabled interior driver (`sub.y → [sub.dis.y, y]`, live
+`sub.src.y → sub.y`), and a nested input that also lists a disabled output outside its composite
+(`sub.u → [sub.g.u, dis.y]`). The same relations authored from the disabled end load.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 
