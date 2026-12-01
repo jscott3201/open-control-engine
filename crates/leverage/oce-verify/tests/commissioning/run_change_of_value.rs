@@ -17,25 +17,34 @@ use oce_verify::{CommissionOptions, CommissionRun, CompareLimits, OutputReport};
 use super::support;
 use super::{body_of, commission, loaded};
 
-/// The cases of the change-of-value fixture, in name order.
-pub(super) const CASES: [&str; 19] = [
+/// The cases of the change-of-value fixture, in name order. A `_far_from_zero` case is the case
+/// of the same name with every time and its window 2^30 or 2^40 s later (issue #795), and
+/// `step_at_its_tolerance_in_epoch_seconds` a step exactly one `atolx` late in decimal epoch
+/// seconds.
+pub(super) const CASES: [&str; 25] = [
     "boolean_switch_on_a_frame",
     "deadband_analogue",
     "exact_steps",
+    "exact_steps_far_from_zero",
     "late_step",
+    "late_step_far_from_zero",
     "ltolx_late_step",
+    "ltolx_late_step_far_from_zero",
     "masked_and_uncovered",
+    "masked_and_uncovered_far_from_zero",
     "never_changes",
     "no_sample_at_start",
     "one_sample_before_start",
     "rtoly_late_step",
     "sparse_mask",
+    "step_at_its_tolerance_in_epoch_seconds",
     "step_beyond_tolerance",
     "step_one_tolerance_late",
     "step_within_tolerance",
     "trend_as_reference",
     "trend_ends_before_stop",
     "unlogged_pulse",
+    "unlogged_pulse_far_from_zero",
     "unlogged_toggle",
     "value_at_stop_only",
 ];
@@ -162,7 +171,13 @@ fn oracle_lines(case: &str, run: &CommissionRun) -> Vec<String> {
 }
 
 /// The cases whose receipts are golden, `change_of_value/<case>.receipt.json`.
-const GOLDEN_CASES: [&str; 3] = ["exact_steps", "late_step", "unlogged_toggle"];
+const GOLDEN_CASES: [&str; 5] = [
+    "exact_steps",
+    "exact_steps_far_from_zero",
+    "late_step",
+    "late_step_far_from_zero",
+    "unlogged_toggle",
+];
 
 #[test]
 fn every_case_matches_the_independent_derivation_bit_for_bit() {
@@ -186,7 +201,7 @@ fn every_case_matches_the_independent_derivation_bit_for_bit() {
 }
 
 #[test]
-fn three_receipts_with_no_sampling_match_their_goldens_byte_for_byte() {
+fn the_golden_receipts_with_no_sampling_match_byte_for_byte() {
     for case in GOLDEN_CASES {
         let run = run_case(case);
         let receipt = run.receipt.to_canonical_json();
@@ -219,6 +234,8 @@ fn two_runs_every_chunk_size_and_every_file_order_give_one_receipt() {
         "masked_and_uncovered",
         "deadband_analogue",
         "unlogged_toggle",
+        "masked_and_uncovered_far_from_zero",
+        "step_at_its_tolerance_in_epoch_seconds",
     ] {
         let first = run_case(case).receipt.to_canonical_json();
         assert_eq!(run_case(case).receipt.to_canonical_json(), first, "{case}");

@@ -50,7 +50,7 @@ records about itself and reports whether this build accepts it, without running 
 | Boundary inputs | Path, exact type, the effective inclusive acceptance domain, and every fan-out target connector |
 | Boundary outputs | The executable boundary identity and its source output connector |
 | `SemanticPoint` payloads | One opaque, length-bounded payload per input and output, empty in v1 |
-| Content id | The 32 SHA-256 digest bytes of the loaded model's [canonical content id](design/content-id.md) (`Engine::content_id`, `oce:canon1:`) at encode time, for every loaded document, partial export or not; 32 zero bytes ("none") only for a hand-built model with no id. Carried verbatim, never interpreted by the decoder |
+| Content id | The 32 SHA-256 digest bytes of the loaded model's [canonical content id](design/content-id.md) (`Engine::content_id`, `oce:canon1:`) at encode time, for every loaded document, partial export or not; 32 zero bytes ("none") only for a model with no id, which no load admits (issue #817), so this build's encoder writes them for no loaded model. Carried verbatim, never interpreted by the decoder |
 | Engine version | The encoder's `major.minor.patch` |
 
 Block and connector ids are the host's own, so the decoded `RunState` compares with the host's word
@@ -146,7 +146,7 @@ for instance in &summary.instances {
 | --- | --- |
 | `format_version` | The header's format version: 1 |
 | `engine_version` | The encoder's `major.minor.patch`: this build's, because any other is refused |
-| `content_id` | The header's 32 digest bytes read back as the canonical content id (`oce:canon1:`), `None` when they are all zero (a hand-built model with no id). Read, never recomputed or checked against the body |
+| `content_id` | The header's 32 digest bytes read back as the canonical content id (`oce:canon1:`), `None` when they are all zero (a model with no id, which no load admits since issue #817; such bytes come from another writer). Read, never recomputed or checked against the body |
 | `classes` | The class table in blob order (strictly increasing by path bytes): `class_path` and the `signature_hash` the encoder recorded |
 | `instances` | One record per block, in block id order: `block`, `class` (an index into `classes`), `stateful`, `state_words` and `initial_state_crc` (CRC-32C of the initial state words, each as eight little-endian bytes), all three as recorded |
 | `inputs`, `outputs` | The boundary I/O paths in slot order |

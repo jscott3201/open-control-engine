@@ -220,6 +220,12 @@ pub enum OcError {
     #[error("input value outside declared domain for '{0}'")]
     InputDomain(String),
     /// A checkpoint, snapshot, or restore failure.
+    ///
+    /// Also a load's refusal of a model no durable snapshot can be taken of (issue #817, owner
+    /// ruling of 2026-11-28), carrying the [`crate::EngineStateError::IneligibleModel`]
+    /// [`crate::Engine::state_snapshot`] would return: the last refusal before the engine commits,
+    /// recorded by a receipt at stage `Projection`. The engine keeps its prior model. Only a
+    /// hand-built model reaches it; no public load path builds one.
     #[error(transparent)]
     State(#[from] crate::state::EngineStateError),
     /// The loaded executable cannot be compiled to a compiled-schedule blob, or the blob it
@@ -227,8 +233,13 @@ pub enum OcError {
     /// [`crate::inspect_blob`] are not a blob this build reads.
     #[error("compiled-schedule blob: {0}")]
     Blob(#[from] crate::BlobError),
-    /// The loaded model has no canonical content id ([`crate::Engine::content_id`]): a hand-built
-    /// model no public load path produces, such as one with an unnamed block.
+    /// A model has no canonical content id ([`crate::ContentIdError`]).
+    ///
+    /// A load refuses such a model with it (issue #817, owner ruling of 2026-11-28), before any
+    /// block is constructed, and a receipt records the refusal at stage `Validation`; the engine
+    /// keeps its prior model. Only a hand-built model reaches it, such as one with an unnamed
+    /// block; no public load path builds one. [`crate::Engine::content_id`] returns it for the
+    /// same reasons.
     #[error("canonical content id: {0}")]
     ContentId(#[from] crate::ContentIdError),
 }

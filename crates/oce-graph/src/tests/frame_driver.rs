@@ -1,7 +1,12 @@
 //! The HostTick v1 frame driver on hand-built executables: the refusal order, that every refusal
-//! precedes mutation, fan-out staging, equal-time transitions, the sequence and time limits, and
-//! the domain rule's edge cases. The facade-level and blob-level equivalence over the G36 corpus
-//! lives in `oce-api` (`blob_dual_path_tests.rs`) and `tests/blob_execution.rs`.
+//! precedes mutation, fan-out staging, equal-time transitions, the sequence and time limits, the
+//! domain rule's edge cases, and the exact typing of Enum and String slots. The facade-level and
+//! blob-level equivalence over the G36 corpus lives in `oce-api` (`blob_dual_path_tests.rs`) and
+//! `tests/blob_execution.rs`.
+//!
+//! No registry block has an Enum or String port, so no load holds an Enum or String boundary
+//! signal: the facade refuses one, detached or attached (issue #817). The driver's checks for
+//! those types are pinned here, on an executable that needs no load.
 
 use super::*;
 use crate::frame::{
@@ -466,6 +471,132 @@ fn the_domain_rule_holds_at_its_edges() {
         Some(&zero),
         Some(&zero)
     ));
+    assert!(accepts_domain(
+        &Value::String(Arc::from("")),
+        Some(&zero),
+        Some(&zero)
+    ));
+}
+
+/// An executable with one input slot: a connector of `value_type` that no block reads, owned by a
+/// constant. The slot is unbounded, as a slot of a type with no comparison is.
+fn typed_rig(value_type: ValueType) -> (Rig, ConnectorId) {
+    let mut b = ModelBuilder::default();
+    let (constant, _, out) = b.block_real(make(
+        "CDL.Reals.Sources.Constant",
+        &[("k", Value::Real(0.0))],
+    ));
+    let input = ConnectorId(b.next_conn);
+    b.model.connectors.push(Connector::new(
+        input,
+        constant,
+        Dir::In,
+        value_type,
+        b.next_conn,
+    ));
+    b.next_conn += 1;
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let state = allocate_state(&b.model, &b.blocks).unwrap();
+    let rig = Rig {
+        model: b.model,
+        schedule,
+        blocks: b.blocks,
+        state,
+        prev_t: None,
+        sequence: 0,
+        slots: vec![(vec![input], None, None)],
+        // No delay and no adder here: both name the constant's output, which no test reads.
+        delay_out: out[0],
+        sum_out: out[0],
+    };
+    (rig, input)
+}
+
+/// `value` is refused with `expected` under either non-finite policy (the policy is about Reals),
+/// before any write and any evaluation.
+fn refused(rig: &mut Rig, value: &Value, expected: FrameRefusal) {
+    let before = rig.image();
+    let sink = CapturingDiagnostics::default();
+    for policy in [ADMIT, REFUSE] {
+        assert_eq!(
+            rig.execute(1.0, core::slice::from_ref(value), policy, &sink),
+            Err(expected),
+            "{value:?} under {policy:?}"
+        );
+    }
+    assert_eq!(rig.image(), before, "{value:?}");
+    assert!(sink.events.borrow().is_empty(), "{value:?}: evaluated");
+}
+
+#[test]
+fn an_enum_slot_accepts_only_its_own_class_and_an_ordinal_inside_it() {
+    let class = EnumClassId::SIMPLE_CONTROLLER;
+    let members = oce_model::enum_descriptor(class).unwrap().members.len() as u32;
+    let (mut rig, input) = typed_rig(ValueType::Enum(class));
+    // Another class with an ordinal that class has is not this slot's type, and an Enum is never
+    // an Integer carrier.
+    let other = EnumClassId::SMOOTHNESS;
+    assert_ne!(other, class);
+    for wrong in [
+        Value::Enum {
+            class: other,
+            ordinal: 1,
+        },
+        Value::Integer(1),
+        real(1.0),
+        Value::Boolean(true),
+        Value::String(Arc::from("PI")),
+    ] {
+        refused(&mut rig, &wrong, FrameRefusal::InputType { slot: 0 });
+    }
+    // Ordinals are 1-based and bounded by the class.
+    for ordinal in [0, members + 1, u32::MAX] {
+        refused(
+            &mut rig,
+            &Value::Enum { class, ordinal },
+            FrameRefusal::InputDomain { slot: 0 },
+        );
+    }
+    // Every ordinal of the class is accepted and staged as given.
+    for ordinal in 1..=members {
+        let value = Value::Enum { class, ordinal };
+        assert_eq!(
+            rig.execute(
+                f64::from(ordinal),
+                core::slice::from_ref(&value),
+                REFUSE,
+                &NoopDiagnostics
+            ),
+            Ok(u64::from(ordinal))
+        );
+        assert!(rig.state.values[input.0 as usize].bit_eq(&value));
+    }
+}
+
+#[test]
+fn a_string_slot_accepts_only_a_string_and_stages_it_whole() {
+    let (mut rig, input) = typed_rig(ValueType::String);
+    for wrong in [
+        real(0.0),
+        Value::Integer(0),
+        Value::Boolean(false),
+        Value::Enum {
+            class: EnumClassId::SIMPLE_CONTROLLER,
+            ordinal: 1,
+        },
+    ] {
+        refused(&mut rig, &wrong, FrameRefusal::InputType { slot: 0 });
+    }
+    // A String has no domain: any text is accepted, the empty one included, and the staged value
+    // is the String given.
+    for (sequence, text) in [(1_u64, "owned"), (2, ""), (3, "Zürich ✓")] {
+        let value = Value::String(Arc::from(text));
+        assert_eq!(
+            rig.execute(0.0, core::slice::from_ref(&value), REFUSE, &NoopDiagnostics),
+            Ok(sequence)
+        );
+        assert!(rig.state.values[input.0 as usize].bit_eq(&value), "{text}");
+    }
 }
 
 #[test]

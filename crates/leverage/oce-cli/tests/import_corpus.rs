@@ -49,7 +49,6 @@
 mod support;
 
 use std::path::Path;
-use std::process::Command;
 
 use oce_author::{EmitOptions, ImportOptions};
 use serde_json::{Value, json};
@@ -59,25 +58,9 @@ use support::{Run, author_fixture, compare_or_bless, crate_dir, oce, scratch};
 /// The repository root as seen from the crate directory every run starts in.
 const REPO: &str = "../../..";
 
-/// Every git-tracked `.jsonld` and `.cxf.json` under `crates/`, as sorted repository-relative
-/// paths. `third_party/` is not walked: the vendored tree moves with a pin advance, which must
-/// not move a leverage test.
+/// Every git-tracked `.jsonld` and `.cxf.json` under `crates/` (`support::tracked_cxf_documents`).
 fn corpus() -> Vec<String> {
-    let output = Command::new("git")
-        .args(["ls-files", "-z", "--", "crates"])
-        .current_dir(crate_dir().join(REPO))
-        .output()
-        .expect("enumerate the tracked files");
-    assert!(output.status.success(), "git ls-files failed");
-    let mut paths: Vec<String> = output
-        .stdout
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(|path| String::from_utf8(path.to_vec()).expect("a tracked path is UTF-8"))
-        .filter(|path| path.ends_with(".jsonld") || path.ends_with(".cxf.json"))
-        .collect();
-    paths.sort();
-    paths
+    support::tracked_cxf_documents()
 }
 
 /// One document's outcome.

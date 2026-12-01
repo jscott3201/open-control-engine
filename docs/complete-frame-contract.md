@@ -222,7 +222,9 @@ aliases**: compact names are expanded at ingest, not at submission, and elided c
 alternate setters. Output aliases are read-only. An injected-resolver-alias control checks that two
 spellings mapped to one logical input cannot defeat duplicate detection. It does not establish a
 public alias namespace. String/enum schema handling is total, but no current registry block offers
-those signal ports; private detached probes do not claim broader CXF support.
+those signal ports, and no load holds an Enum or String boundary signal (issue #817): the frame
+driver's checks for those types are pinned on a hand-built executable in `oce-graph`'s frame-driver
+tests, which claim no broader CXF support.
 
 `Engine::prepare_frame(time, &[(&str, Value)])` returns `PreparedInputFrame`. The plan owns exact
 values and every resolved target; keys are borrowed only during the call. It is opaque and has no
@@ -469,8 +471,11 @@ of the engine allocates.
   ten mixed-type boundaries), and all 21,440 output values of the 160-frame schedule, and the named
   path's first frame, have their slot's type. An empty boundary, pass-through outputs of each
   CXF-reachable type, a reload of identical bytes, a dirty parameter resume, a failed load and an
-  allocation-free read are covered there; an Enum and a String output, which no CXF can declare,
-  on a hand-built boundary in the [private controls](../crates/oce-api/src/frame_slots_tests.rs).
+  allocation-free read are covered there. An Enum or String output cannot be declared at all: no
+  load holds an Enum or String boundary signal, detached or attached (issue #817; the
+  [private controls](../crates/oce-api/src/frame_slots_tests.rs) pin the refusal and the lexical
+  slot order of a boundary declared out of order), so the frame driver's Enum and String checks
+  are pinned in `oce-graph` (`crates/oce-graph/src/tests/frame_driver.rs`).
 
 Compile-fail rustdoc pins nonserialization and single-use preparation. Exact public baselines and
 shape guards cover the frame-only API. Hosted architecture qualification and actual downstream host

@@ -42,6 +42,46 @@ so far, and no tag is cut by the bump.
 
 ### Facade
 
+- **Breaking, in place: a load refuses a model with no content id or no durable snapshot**
+  (GitHub #838, issue #817, owner ruling of 2026-11-28). The load's canonical and snapshot
+  checks bounded size only, so a model could load whose `content_id` or `state_snapshot` was
+  then refused.
+  - **The refusal.** It is in the shared build tail, so every load path has it. A model with no
+    canonical content id (an unnamed non-reserved block, an unregistered class, an enumeration
+    with no descriptor, an inconsistent reference) is `OcError::ContentId`, carrying the
+    `ContentIdError` `Engine::content_id` would return, at stage `Validation`, before any block
+    is constructed. A model no durable snapshot can be taken of (a block or connector with no
+    authored identity, two blocks under one IRI, a connector in none of its owner's ports, a
+    stateful block with no registered state contract; no real load reaches the last, since no
+    registry block is one, and a test-only block that reports no contract tests it) is
+    `OcError::State`, carrying the
+    `EngineStateError::IneligibleModel` `Engine::state_snapshot` would return, at stage
+    `Projection`, the last refusal before the commit. `TooLarge` and `SnapshotTooLarge` stay the
+    budgets' `resource-limit-exceeded`. The engine keeps its prior model.
+  - **What it reaches.** Only a hand-built model, which no public load path builds. An
+    unregistered class on one is now refused by the content id
+    (`ContentIdError::UnregisteredClass`, stage `Validation`) rather than at instantiation
+    (`OcError::Load`); a CXF document naming one is still refused at import (`ClassNotFound`).
+  - **Measured.** Over 1,202 documents (every tracked `.json` and `.jsonld` file and the 164
+    `open-control-library` CXF documents), loaded through both CXF entry points before and after
+    the change: the same 145 load, each with a content id and a snapshot, no document reaches
+    either refusal, and the recorded outcomes are byte-identical.
+  - **So.** A model that loads has a content id and a durable snapshot, and `compile_blob`
+    records the id of every loaded model.
+  - **Tests.** An in-crate test that loads a hand-built graph to test something else names it
+    through one helper, `tests::common::identified`, which gives each unnamed block `b<id>` and
+    each unnamed connector `conn#<id>`: the synthetic names the facade already showed for them, so
+    no parameter, point or topology path moves. The refusal has a case for each `ContentIdError`
+    it can carry and for three causes of `IneligibleModel`, each with its receipt stage, the
+    blocks built before it and the prior model kept; `anonymous_hand_built_model_is_not_durable`
+    is now `anonymous_hand_built_model_is_refused_at_load`.
+  - **Enum and String signals.** No load holds an Enum or String boundary signal: detached from
+    every port it has no content id, and on a port the validator refuses its type. The facade's
+    detached Enum/String frame probes are therefore gone, and the frame driver's Enum and String
+    type and domain checks are tested in `oce-graph` on a hand-built executable, which needs no
+    load. The facade keeps a test that such a boundary is refused, attached or not, and the
+    output-slot order and `Debug` tests now run on loadable models.
+
 - **Breaking, in place: `Topology` shares every identity instead of copying it** (GitHub #823,
   issue #814). `Engine::topology()` spelled a long endpoint identity once or twice for each
   reference on every call, and a wire's long source-port path was counted by no load budget: about
@@ -988,6 +1028,86 @@ so far, and no tag is cut by the bump.
   inactive end, which was refused before. The vendored corpus expectations lose all 44
   `inactive-conditional-node` errors, from four documents that each stay refused for their other
   diagnostics, and nothing else moves.
+- **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #839,
+  issue #636; owner ruling of 2026-11-28). A `@type` or `isOfDataType` token is read in the S231
+  namespace only as written; anywhere else it is read by its trailing term, and on a composite
+  not at all. So a nested composite typed `HTTP://data.ashrae.org/S231#ExtensionBlock` or
+  `s231:ExtensionBlock` loaded and ran its children as a composite's, and a connector typed
+  `http://data.ashrae.org/s231#RealOutput` loaded. Two spellings are now
+  `vocabulary-namespace-mismatch`, after expansion, whatever the term, on any node, subject the
+  node:
+  - **a near miss of the namespace:** the scheme, the host or the path in another ASCII letter
+    case, a default or empty port, `https:`, a missing, repeated or wrong separator, alone or
+    together (`http://data.ashrae.org:80/S231/Block`), the rule the `https:` spelling has had
+    since GitHub #620;
+  - **a token that, as read, begins with `S231:` in another letter case** (`s231:`, a long s for
+    the `S`): the prefix unbound, or bound and the token not expanded through it (whitespace
+    after the `:`, or `//`). A bound prefix that expands the token is read through its binding.
+  - **Every case variant of an S231 term is refused, under two codes:** these look-alikes as
+    `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
+    (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule of GitHub #620, as
+    before.
+  - **With surrounding whitespace** (`" s231:ExtensionBlock"`, `" HTTP://…/S231#Block "`), such a
+    token is the whitespace near miss of GitHub #587: one `malformed-document`, whose spelling is
+    the trimmed token's. A trimmed token read through a binding is joined to be judged only where
+    its first bytes may be a look-alike, through the 8 MiB expansion budget.
+  - **The message** names the namespace or the prefix as written and the term to write, each
+    quoted in at most 64 bytes, offers no spelling for a term that holds whitespace (GitHub
+    #602), and is built only while the diagnostic list has room for it. A token costs one
+    near-miss check (counted) and a look for a `:` in its first 13 bytes, and allocates nothing
+    to be judged.
+  - **Not refused:** a type in any other namespace. The ruling sets no shape rule for a
+    composite's own class, so `http://example.org#ExtensonBlock` still loads. The near-miss
+    classes are a closed list (the ruling of 2026-11-20, issue #675, and its extensions since);
+    past them a namespace is read as written, with no RFC 3986 normalisation, so these load too:
+    a percent-encoded octet (`…/%53231#`) or `ſ231` in the path, dot segments (`…/./S231#`,
+    `…/x/../S231#`), an empty segment (`…//S231#`), a query or a path parameter (`…/S231?#`,
+    `…/S231;x#`), another host (`www.`, a trailing dot, `data.aſhrae.org`, a fullwidth `ｄ`),
+    another port (`:8080`, `:080`), user information, a near miss of the retired `S231P#`
+    namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
+    (`S2310:`, a fullwidth `Ｓ`, a combining mark).
+  - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
+    27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
+    documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
+    `relative-iri`, in the change after this one, which also refuses the empty segment.
+  - **Corpus.** No tracked document (261, 18,199 typing tokens) and no `open-control-library`
+    document (139, also re-stamped to the current namespace) changes outcome.
+- **Breaking: a modeled key in a near miss of a namespace whose path is also in another letter
+  case is refused** (GitHub #839, issue #830). Each near-miss edit of the S231 or a QUDT
+  namespace was refused alone and together, but for the path's letter case, the one part RFC
+  3986 leaves case-sensitive: `https://data.ashrae.org/s231#unit`, `s:unit` under
+  `"s": "https://data.ashrae.org/s231#"`, `http://data.ashrae.org:80/s231#unit` and
+  `https://qudt.org/schema/QUDT#hasUnit` loaded without the unit they wrote. A path in another
+  ASCII letter case is now one more edit of the near-miss class, `vocabulary-namespace-mismatch`
+  as the others, one diagnostic; with no other edit it keeps the letter-case refusal of issue #691
+  (`malformed-document`). The QUDT unit vocabulary's path in another case
+  (`http://qudt.org/vocab/Unit#hasUnit`) is a near miss of it too.
+  - **Still passing:** a longer path in any case (`…/s231x#unit`, `…/QUDTx#hasUnit`), a name that
+    is no modeled one, dot segments (`http://data.ashrae.org/./S231#unit`), and an empty segment
+    before the path (`http://data.ashrae.org//s231#unit`, which the issue listed as a combination
+    of refused edits: the doubled slash alone loaded too). The owner ruled on 2026-12-01 that an
+    empty segment is a near miss, with a key's empty prefix and inner whitespace (the issue's
+    item 3); the change after this one builds them.
+  - **Pins moved.** GitHub #822 pinned `https://data.ashrae.org/s231#unit`,
+    `http://qudt.org/vocab/unit#hasunit` and `http://qudt.org/vocab/Unit#hasUnit` as pass-through
+    keys; they are refused now, deliberately. Every refusal #822 pinned is unchanged.
+- **Breaking: `hasUnit` in another letter case in the QUDT unit vocabulary is refused** (GitHub
+  #839, issue #830). `http://qudt.org/vocab/unit/hasUnit` was refused (issue #675) and
+  `http://qudt.org/vocab/unit/HasUnit` and `unit:HasUnit` loaded without their unit. `hasUnit` in
+  any letter case in the unit vocabulary, or in a near miss of it, is now the
+  `vocabulary-namespace-mismatch` it is in a near miss of a schema namespace.
+- **The refusal of a bare modeled name that a `@context` term binds elsewhere names the binding**
+  (GitHub #839, issue #830). `label` bound to `rdfs:label` was told to write `S231:label`, the
+  wrong fix for an author who meant `rdfs:label`. The message now quotes what the term binds and
+  offers both spellings: `S231:label` for the modeled property, a prefix or the full IRI for the
+  bound one. The code, the subject and the refusal itself (owner ruling of 2026-11-28) stand.
+- **A key whose expansion does not fit the budget is refused for that alone** (GitHub #839,
+  issue #830). A bare modeled name bound to an IRI longer than the 8 MiB expansion budget, under
+  `data.ashrae.org` and ending in a modeled name, was refused as `resource-limit-exceeded` and
+  again as a bare name. It is now the budget refusal alone.
+- **The subject of the `@context` invisible-character refusal is quoted** (GitHub #839, issue
+  #830). It was the term's name as written, of any length and with the character raw; it is now
+  the excerpt the message quotes, at most 64 bytes with the character written `\u{…}`.
 - **Breaking: a property key carrying a Unicode format or control character is refused**
   (GitHub #822, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
   namespace and a `@`-keyword among them, that carries a `Cf` or `Cc` character is
@@ -1075,7 +1195,8 @@ so far, and no tag is cut by the bump.
     information, a percent-encoded octet (`uni%74`), a versioned path, an unmodeled term in a
     near-miss namespace, `https:` together with a path in another letter case, a path that is
     S231's only under a Unicode case mapping (`…/ſ231#unit`), and `hasUnit` in another letter
-    case in the QUDT unit vocabulary.
+    case in the QUDT unit vocabulary. (The path's case with another edit and `hasUnit` in
+    another case in the unit vocabulary are refused since GitHub #839, issue #830.)
   - **Cost.** A key is read whole only when its expansion is under `data.ashrae.org` and ends in
     a modeled name in some letter case, or ends in `hasUnit` in another case, judged on the
     first 24 bytes and the ending without joining it; such a key
@@ -2405,6 +2526,123 @@ so far, and no tag is cut by the bump.
 
 ### Leverage
 
+- **`oce check` prints the load report a vector set or a commissioning spec binds to** (GitHub
+  #842, issue #574; design note `docs/design/check.md`, owner rulings of 2026-11-28, GitHub #818).
+  `oce check <FILE> [--from cxf|text|wire] [--namespace <IRI>]` runs `oce id`'s pipeline through
+  `id`'s own functions (the form rule, the bounded read, an authored file's emission and both
+  validation stages over the bytes emitted, a fresh engine's load) and prints the `oce-report/1`
+  report. `crates/leverage/oce-cli` only; `oce-api` is unchanged.
+  - **The keys**, present at exit 0: `content_id` (the line `oce id` prints), `block_count`
+    (`Topology::blocks.len()`, the authored blocks without a pass-through's lowering block),
+    `inputs` (`Topology::boundary_inputs` in its order: path, type, enumeration, the inclusive
+    domain `min` and `max`, unit, quantity, display unit), `outputs` (`Topology::boundary_outputs`
+    sorted by path bytes: path, driver path, type, enumeration and the unified labels), `parameters`
+    (`Engine::params()` sorted by path bytes, stably: path, type, enumeration, value and the
+    static bounds), `load_warnings` (at most 64 codes) and `load_warnings_total`. A value is
+    `{kind, value}` in `oce catalog`'s spelling, a non-finite or negative-zero Real as `"0x"` and
+    its 16 hex digits, never `null`.
+  - **Exit** 0 when the document loads, warnings included; 1 for a text or wire file with an
+    error finding, with `validate`'s report (`oce id` still answers 2 for the same file, with the
+    same report as before); 2 for every refusal, a CXF document the engine refuses
+    (`not-loadable`, with its codes) and `report-too-large`.
+  - **The bound.** A report is held to `MAX_CHECK_REPORT_BYTES`, 32 MiB, exactly on the bytes
+    printed and counted while it is built: a report of 32 MiB is printed, one byte more is
+    refused with nothing else on stdout. The largest report of any tracked document is 52,511
+    bytes. `oce vocab` lists the new code. The bound holds the bytes printed exactly; memory is
+    a small multiple of them, measured and not pinned (in a debug build, 110 MB of peak resident
+    memory for a 32 MiB report, 54 MB for a run refused one byte past it).
+  - **`oce catalog`'s Real defaults share the spelling.** `default_json` and the new
+    `value_json` spell a Real one way, so a non-finite or negative-zero default would now print
+    as `"0x"` and its 16 hex digits where a NaN or an infinity printed `null`. No class has such a
+    default, and `oce catalog --json` is byte-identical before and after.
+  - **Identifiers are printed verbatim.** A report's paths are the model's identifiers as
+    loaded, with only JSON's own escapes, so a consumer that shows them escapes format and
+    bidirectional controls itself.
+  - **Evidence.** Transcripts per outcome class and for the six authored sequences kept beside
+    the emitter's goldens; every key held to its facade accessor over all 215 tracked CXF
+    documents by a second spelling (138 load, 77 refused); `check` and `id` agreeing over every
+    tracked authored fixture; the count held to the printed length for every pinned document;
+    the 32 MiB edge through the binary. No golden outside `crates/leverage/oce-cli` moves; there
+    `help_oce`, `usage_no_arguments`, `vocab_text` and `vocab_json` move, and
+    `usage_unknown_subcommand` now names `simulate`, since `check` is a command.
+- **Breaking, in place: an emitter namespace needs a scheme** (GitHub #841, issue #677).
+  `oce_author::emit`, and so `oce emit --namespace` and `oce id --namespace`, accepted `#`, `/`,
+  `:`, `_:`, `S231#` and `a#b/`, under which every IRI written is relative and the engine refuses
+  the document as `relative-iri`. A namespace must now start with a scheme by the engine's
+  absolute-IRI rule (a letter, then letters, digits, `+`, `-` or `.`, before its first `:`), and
+  that scheme must not be `S231`, the prefix the emitted context binds (an `S231:` namespace made
+  compact IRIs the engine expands into the vocabulary's namespace; `S231://…`, which the engine
+  does not split, is refused with it, conservatively). Refused as `EmitError::InvalidNamespace`,
+  `invalid-namespace` at the command line (exit 2), before anything is emitted; `urn:plant` keeps
+  its old refusal. A sweep of every printable character in four namespace shapes holds the rule to
+  the engine: every namespace it accepts loads without a warning, every one it refuses for its
+  scheme is refused as `relative-iri` and nothing else. `help_emit`, `help_id`, `vocab_text` and
+  `vocab_json` move.
+- **`oce emit` loads the bytes it writes: `oce_author::emit_validated`** (GitHub #841, issue
+  #677). Stage 2 of `oce emit` and `oce id` judged the document emitted under the default
+  namespace, not the one written under `--namespace`, so `emit` exited 0 with a document the
+  engine refused, and refused, as `document-too-large`, a document a shorter namespace brought
+  under the engine's size limit. `emit_validated(sequence, options)` emits under the caller's
+  options and runs both stages over exactly the bytes it returns, mapping each diagnostic back by
+  the caller's namespace; it refuses as `emit` does, in its order. `oce emit` and `oce id` call it.
+  `validate` is unchanged. Every `emit`, `id` and `validate` run transcript and every
+  `oce-author` golden is byte-identical.
+- **`oce-verify` builds a commissioning comparison on seconds since the window's start**
+  (GitHub #840, issue #795; design note `docs/design/funnel-window-time.md`, ruled by the owner
+  on 2026-11-28). Funnel's equality is `1e-10` relative to the largest time it is handed, so on
+  recorded model seconds its time tolerance grew with the window's distance from model time
+  zero: about 0.17 s at epoch seconds and 100 s at `1e12`. Measured on the code before this
+  change: at `1e12` s a trend equal to the engine failed under the funnel (for 19 s by change of
+  value, 25.5 s on a half-second grid), and at epoch seconds an unlogged pulse of 0.01 or 0.1 s
+  passed. Both paths (`sampling` and change of
+  value) and both envelopes now hand the envelope `x ⊖ start`, so funnel's equality is relative
+  to the window's length wherever it lies; `funnel()` and `aligned_grid()` are unchanged.
+  Every instant a receipt or `errors.csv` names is still the recorded one, read by index; a band
+  corner that becomes an instant is reported as `start ⊕ c'`; `exceedance_time_s` is a
+  difference on the shifted axis. `ltolx` is now a tolerance on the time since `start`. The
+  corner snap radius of a shifted window is `4 ε (L' + w) + 2.5 ε m` (`9.4e-7 s` for a day at
+  epoch seconds, from `1.5e-6 s`), which still snaps a step exactly one tolerance late in decimal
+  epoch seconds. **A window that starts at zero is not shifted**, so every golden receipt,
+  oracle line, bit golden and `oce` transcript is byte-identical; so are the two windows the
+  tests run away from zero (`start: 5`, and `5..42` on a grid). Evidence: a trend equal to the
+  engine passes, a step one second past `atolx` fails for the same time, and an unlogged pulse of
+  0.01 to 0.5 s fails, at 0, 1, 1e6, 1.7e9 and 1e12 s on both paths and both envelopes; six new
+  change-of-value cases and the grid oracle case at `2^40` equal `derive_run.py`'s independent
+  derivation bit for bit, and each power-of-two case equals its case at zero figure for figure
+  with its bound curves byte for byte; two new golden receipts; seven mutants, each caught. The
+  commissioning note now also states a tie the review found, unchanged by the shift: under
+  `aligned-grid` on a decimal grid (`sampling` 0.1 s, `atolx` 0.3, and `3 * 0.1` is
+  `0.30000000000000004`) a step exactly at the time tolerance is decided by rounding and can
+  fail, from zero as well; a false fail only.
+- **A commissioning window whose length is not finite is refused as `invalid-window`** (GitHub
+  #840, issue #795; the window-time note's ruling 9). The comparison is built on
+  `stop - start`, which `-1.7e308` to `1.7e308` overflows; the spec reader now refuses such a
+  window at the window, naming its length, so no replay starts. It is no limit on distance from
+  zero: `-1.7e308` to `-1.6e308` and `1.0e16` windows are read as before.
+- **`oce verify --commission --out --bounds` writes the bound files on seconds since the
+  window's start** (GitHub #840, issue #795; the window-time note's ruling 7).
+  `reference.csv`, `test.csv`, `lowerBound.csv` and `upperBound.csv` hold the envelope's own
+  axis, so pyfunnel run on the first two still draws the other two; `errors.csv` and the
+  receipt stay in model seconds, and a window at zero writes the same bytes as before.
+- **A vector set's `within` windows keep each tick's own time: the vectors note states why**
+  (GitHub #840, issue #827). The follow-up of #795 asked whether a tolerance window shares the
+  commissioning comparison's time-magnitude defect. It cannot reach it: a clock holds at most
+  2^24 ticks, so funnel's equality spans at most `1.68e-3` of a step, and two ticks are never
+  one point. Measured over 5,184 windows at the end of the longest clock against the same
+  windows moved to zero, on both envelopes, every self-enclosure outcome agrees and a verdict
+  differs only at a tie rounding decides on either axis (a value exactly on the band's edge, or
+  an `aligned-grid` `atolx` of exactly one decimal step). So no window is shifted, `ltolx` keeps
+  meaning the time since the clock's zero, and no receipt moves (`docs/design/vectors.md`, "The
+  time axis of a window"; `tests/tolerance_window_time.rs`).
+- **Breaking, in place: a vector receipt is always issued at 16 recorded failures and 16
+  recorded warnings** (GitHub #840, issue #563; owner ruling of 2026-11-28). A caller could lower
+  `VerifyLimits::max_recorded_failures` and `max_recorded_warnings`, which shortened the lists
+  inside the receipt and changed its `receipt_id` with nothing in the receipt saying why. The two
+  fields are gone; the caps are the receipt's constants `MAX_RECORDED_FAILURES` and
+  `MAX_RECORDED_WARNINGS`, 16 each, beside `MAX_LOAD_WARNINGS`, so a receipt's id depends on the
+  subject and the set alone, and a caller that keeps fewer shortens its own copy. Every remaining
+  `VerifyLimits` field refuses a run or leaves its receipt as the defaults issue it (a test
+  lowers eight of them to a set's needs and gets the same bytes). No golden receipt moves.
 - **`oce-verify` compares a commissioning reference with no `sampling` by change of value**
   (GitHub #790, issue #746; design note `docs/design/commissioning.md`, "As landed: the
   change-of-value comparison", ruled by the owner on 2026-11-22). Both series are step functions:

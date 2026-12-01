@@ -82,7 +82,7 @@ catalog/profile/executable/IO/state/target facts refuse at parse or restore as f
 | Different manifest | `IncompatibleExecution`, first named subject in the order below |
 | Wrong fingerprint or connector mapping after matching manifest | `IncompatibleExecution` |
 | Invalid initialized/pre-first-tick words, clock relationship or class-specific state | `InvalidBlockState` |
-| Missing stable authored identities or registered state contract during capture/target construction | `IneligibleModel` |
+| Missing stable authored identities or registered state contract during capture/target construction | `IneligibleModel`; a load refuses such a model with it first (issue #817), so a model that loads is eligible |
 
 Manifest comparison order is portability; referenced enum paths and ordered members; blocks by
 canonical key (key, canonical class, algebraic/stateful kind, state revision/length, raw parameter

@@ -1,6 +1,6 @@
 # The `oce` command-line tool (authoring note docs/design/authoring-layer.md, "CLI", decisions 9 and
-# 20; issue #489): `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `id`, `import` and `diff`
-# over `oce-author`, `oce-verify`, `oce-diff` and the facade. The first binary above the facade:
+# 20; issue #489): `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `id`, `check`, `import` and
+# `diff` over `oce-author`, `oce-verify`, `oce-diff` and the facade. The first binary above the facade:
 # engine crates ship none (docs/architecture.md). It depends on `oce-api` and the leverage crates
 # `oce-author`, `oce-vocab`, `oce-verify` and `oce-diff` only among the `oce-*` packages
 # (crates/leverage/README.md; vocabulary note decision 10, issue #500; vectors note decision 34,
@@ -8,7 +8,7 @@
 # switch (decision 19).
 [package]
 name = "oce-cli"
-description = "The oce command-line tool: emit, validate, fmt, catalog, vocab, verify, id, import and diff over the Open Control Engine authoring layer, vector and commissioning verification and structural diff."
+description = "The oce command-line tool: emit, validate, fmt, catalog, vocab, verify, id, check, import and diff over the Open Control Engine authoring layer, its load report, vector and commissioning verification and structural diff."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

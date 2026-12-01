@@ -98,7 +98,7 @@ fn assert_model(message: &str) -> ModelGraph {
         decl_order: 0,
         instance_iri: None,
     });
-    model
+    crate::tests::common::identified(model)
 }
 
 fn loaded_assert_engine(message: &str) -> Engine {
@@ -207,7 +207,9 @@ fn mixed_native_block_and_assert_warnings_repeat_without_escalation() {
             instance_iri: None,
         });
         let mut engine = Engine::new();
-        engine.build_model_in_memory(model, None).unwrap();
+        engine
+            .build_model_in_memory(crate::tests::common::identified(model), None)
+            .unwrap();
         let mut events = Vec::new();
         for time in [0.0, 0.0, 1.0] {
             let plan = engine

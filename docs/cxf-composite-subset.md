@@ -148,7 +148,12 @@ rule runs, with `extension-block-unsupported` (see
 `S231:containsBlock` children is not lowered as a composite and its children never run in place
 of its FMU. Only the S231 class is one: a vendor class that happens to be named `ExtensionBlock`
 in another namespace (`http://example.org#ExtensionBlock`) is classified by this rule like any
-other unregistered type.
+other unregistered type. A spelling that only resembles the S231 namespace never reaches this
+rule: a near miss of it (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
+`http://data.ashrae.org/s231#ExtensionBlock`) or the prefix `S231` in another letter case that
+the `@context` does not bind (`s231:ExtensionBlock`) is refused at expansion as
+`vocabulary-namespace-mismatch`, whatever the term (issue #636). Before, such a composite loaded
+and ran its children.
 
 ## Rule 2 — Single top root (rejects: `composite/root-count`)
 

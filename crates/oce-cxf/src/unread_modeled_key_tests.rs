@@ -428,26 +428,76 @@ fn an_unbound_prefix_in_another_case_is_named_with_the_key_it_misses() {
 }
 
 #[test]
-fn has_unit_in_another_case_in_a_near_miss_of_a_schema_namespace_names_the_namespace_written() {
+fn has_unit_in_another_case_near_a_qudt_namespace_names_the_namespace_written() {
     for (written, local) in [
         ("https://qudt.org/schema/qudt#", "HasUnit"),
         ("HTTP://qudt.org/schema/qudt/", "hasunit"),
         ("http://QUDT.org/schema/qudt#", "HASUNIT"),
         ("http://qudt.org/schema/qudt", "HasUnit"),
+        // The unit vocabulary, exactly and in a near miss (issue #830).
+        ("http://qudt.org/vocab/unit/", "HasUnit"),
+        ("http://qudt.org/vocab/unit#", "hasunit"),
+        ("https://qudt.org/vocab/unit#", "HasUnit"),
+        ("http://qudt.org:80/vocab/unit/", "ha\u{17F}Unit"),
+        // A path in another case with another edit (issue #830).
+        ("https://qudt.org/schema/QUDT#", "HasUnit"),
+        ("http://qudt.org/Schema/qudt##", "hasunit"),
+        ("http://qudt.org/vocab/Unit#", "HASUNIT"),
     ] {
-        assert_eq!(
-            cased_has_unit_near_schema(&format!("{written}{local}")).as_deref(),
-            Some(written),
-            "{written}{local}"
-        );
+        let iri = format!("{written}{local}");
+        let (checks, found) = checks_made_by(|| cased_has_unit_near_qudt(&iri));
+        assert_eq!(found.as_deref(), Some(written), "{iri}");
+        assert!((1..=4).contains(&checks), "{iri}: {checks}");
     }
     for iri in [
         "https://qudt.org/schema/qudt#hasUnit",
         "https://qudt.org/schema/qudt#HasUnits",
-        "https://qudt.org/vocab/unit#HasUnit",
+        "http://qudt.org/vocab/unit/hasUnit",
+        "http://qudt.org/vocab/units/HasUnit",
         "http://example.org/schema/qudt#HasUnit",
+        "http://example.org/vocab/unit#HasUnit",
+        // Letter case alone, the path's among it: the case rule's.
+        "http://qudt.org/schema/QUDT#HasUnit",
+        "HTTP://QUDT.ORG/SCHEMA/QUDT/HASUNIT",
     ] {
-        assert_eq!(cased_has_unit_near_schema(iri), None, "{iri}");
+        assert_eq!(cased_has_unit_near_qudt(iri), None, "{iri}");
+    }
+}
+
+#[test]
+fn a_namespace_path_in_another_case_is_a_near_miss_only_with_another_edit() {
+    // With another edit: the namespace refusal, the name as written or in another case.
+    for (written, local, cased) in [
+        ("https://data.ashrae.org/s231#", "unit", false),
+        ("http://data.ashrae.org:80/s231#", "hasUnit", false),
+        ("http://data.ashrae.org/s231/", "min", false),
+        ("HTTP://data.ashrae.org/s231", "Unit", true),
+        ("https://DATA.ashrae.org:443/s231", "MAX", true),
+    ] {
+        let name = s231_names()
+            .find(|name| name.eq_ignore_ascii_case(local))
+            .expect("a modeled name");
+        assert_eq!(
+            s231_namespace_near_miss(&format!("{written}{local}")),
+            Some(NamespaceMiss {
+                name,
+                cased,
+                written: written.to_owned()
+            }),
+            "{written}{local}"
+        );
+    }
+    // Letter case alone: the case rule's, so no namespace refusal; and nothing for a name that
+    // is no modeled one or a path that is another namespace's.
+    for iri in [
+        "http://data.ashrae.org/s231#unit",
+        "HTTP://DATA.ASHRAE.ORG/s231#Unit",
+        "https://data.ashrae.org/s231#units",
+        "https://data.ashrae.org/s231x#unit",
+        "http://data.ashrae.org//s231#unit",
+        "https://data.ashrae.org/\u{17F}231#unit",
+    ] {
+        assert_eq!(s231_namespace_near_miss(iri), None, "{iri}");
     }
 }
 

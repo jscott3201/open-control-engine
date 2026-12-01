@@ -120,12 +120,14 @@ mod resolve_type_near_miss;
 mod resolve_typing_controls;
 mod resolve_unit_iris;
 mod resolve_unit_spellings;
+mod resolve_unread_modeled_key_combined_edits;
 mod resolve_unread_modeled_key_expansions;
 mod resolve_unread_modeled_key_precedence;
 mod resolve_unread_modeled_keys;
 mod resolve_unread_qudt_has_unit;
 mod resolve_unused_boundary_input;
 mod resolve_vocabulary_namespace;
+mod resolve_vocabulary_namespace_near_miss;
 mod resolve_vocabulary_terms;
 mod vendored_unit_iris;
 

@@ -478,7 +478,11 @@ content id moves rows the same way. (Until issue #683 an Integer literal on a Re
 a second known reason, with a class of its own; the engine holds such a literal as a Real since
 0.6.0, so both spellings have one id.) The `import_*` transcripts read G36
 corpus fixtures and `oce-cxf` contract fixtures in place, so an edit to one of those moves its
-transcript.
+transcript. So do the `check_*` transcripts (issue #574), which also read `oce-api`'s
+`pass_through.jsonld` and AHU-0016 rule and print every key of the load report, so a change to a
+port's labels, a parameter's value or a load warning of those documents moves them too;
+`tests/check_files.rs` holds `oce check` to the facade over every tracked CXF document, so a new
+fixture is checked there without an edit.
 
 ## The `oce-vocab` data files move with catalog names and the vendored CXF-Core
 

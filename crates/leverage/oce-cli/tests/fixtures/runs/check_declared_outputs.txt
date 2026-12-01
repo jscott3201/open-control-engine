@@ -1,0 +1,62 @@
+exit: 0
+--- stdout
+{
+  "block_count": 1,
+  "command": "check",
+  "content_id": "oce:canon1:4063378937dc47438fdf683153a9e8395ae9d86435c7f3e0c11a918a82e2378e",
+  "errors": [],
+  "findings": [],
+  "form": "cxf",
+  "input": "../../oce-cxf/tests/fixtures/declared_output_attrs.jsonld",
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "http://example.org#DeclaredOutputAttrs.uPass",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "load_warnings": [],
+  "load_warnings_total": 0,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": "degC",
+      "driver_path": "http://example.org#DeclaredOutputAttrs.con.y",
+      "enumeration": null,
+      "path": "http://example.org#DeclaredOutputAttrs.yElided",
+      "quantity": "ThermodynamicTemperature",
+      "type": "Real",
+      "unit": "K"
+    },
+    {
+      "display_unit": null,
+      "driver_path": "http://example.org#DeclaredOutputAttrs.yPass",
+      "enumeration": null,
+      "path": "http://example.org#DeclaredOutputAttrs.yPass",
+      "quantity": "PressureDifference",
+      "type": "Real",
+      "unit": "Pa"
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "http://example.org#DeclaredOutputAttrs.con.k",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 295.15
+      }
+    }
+  ],
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

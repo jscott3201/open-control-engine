@@ -485,7 +485,8 @@ fn a_malformed_iri_node_is_refused_for_its_shape_alone() {
 
 /// The refusal of the `@context` term `term`, quoted `quoted`, for the character `named` in
 /// `part` (issue #691).
-fn invisible_in_context(term: &str, quoted: &str, named: &str, part: &str) -> Diagnostic {
+/// The refusal of a `@context` term quoted as `quoted`, which is the subject too (issue #830).
+fn invisible_in_context(quoted: &str, named: &str, part: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -494,7 +495,7 @@ fn invisible_in_context(term: &str, quoted: &str, named: &str, part: &str) -> Di
              control characters"
         ),
     )
-    .with_subject(term)
+    .with_subject(quoted)
 }
 
 #[test]
@@ -536,7 +537,6 @@ fn a_context_term_cannot_launder_a_blank_or_invisible_identifier_into_a_unit() {
         assert_eq!(
             diags,
             vec![invisible_in_context(
-                "K\u{200B}",
                 "K\\u{200B}",
                 "U+200B, a format character (Cf)",
                 "its name"
@@ -549,7 +549,6 @@ fn a_context_term_cannot_launder_a_blank_or_invisible_identifier_into_a_unit() {
     assert_eq!(
         refusal(&document(invisible)),
         vec![invisible_in_context(
-            "K\u{200B}",
             "K\\u{200B}",
             "U+200B, a format character (Cf)",
             "its name"
@@ -592,12 +591,10 @@ fn a_binding_cannot_put_an_invisible_character_into_a_unit() {
     let expected = vec![
         invisible_in_context(
             "bom",
-            "bom",
             "U+FEFF, a format character (Cf)",
             &format!("the IRI it binds, `{S231}\\u{{FEFF}}`"),
         ),
         invisible_in_context(
-            "kelvin",
             "kelvin",
             "U+200B, a format character (Cf)",
             &format!("the IRI it binds, `{S231}K\\u{{200B}}`"),

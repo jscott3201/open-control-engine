@@ -73,8 +73,8 @@ fn unchanged(dual: &DualEntry, before: &[u8], when: &str) {
 
 /// A value of each other scalar type than `value_type`, String included. The corpus has only
 /// Real, Integer and Boolean inputs (no registry block has String or Enum signal ports), so every
-/// slot is refused a String too; the Enum-slot and String-slot cases run on detached private
-/// probes in `src/frame_slots_tests.rs`.
+/// slot is refused a String too. No load holds an Enum or String slot (issue #817); the frame
+/// driver's Enum and String checks are pinned in `oce-graph`'s `tests::frame_driver`.
 fn wrong_types(value_type: ValueType) -> Vec<Value> {
     [
         Value::Real(0.0),

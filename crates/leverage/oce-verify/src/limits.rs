@@ -2,13 +2,15 @@
 //! work-budget note, `docs/design/vector-work-budget.md`, for the four products a run is held to).
 //!
 //! Three are fixed by the strict profile and shared with the authoring wire form: nesting
-//! ([`MAX_DEPTH`]), list length ([`MAX_LIST_LEN`]) and string length ([`MAX_STRING_BYTES`]); one
-//! more is fixed by the receipt ([`MAX_LOAD_WARNINGS`]). The rest are [`VerifyLimits`]: each field
-//! is a default and a documented maximum at once. A caller may lower any of them, to zero
+//! ([`MAX_DEPTH`]), list length ([`MAX_LIST_LEN`]) and string length ([`MAX_STRING_BYTES`]);
+//! three more are fixed by the receipt, caps on a list rather than refusals, past which the
+//! receipt keeps the total beside the capped list ([`MAX_LOAD_WARNINGS`],
+//! [`MAX_RECORDED_FAILURES`], [`MAX_RECORDED_WARNINGS`]). The rest are [`VerifyLimits`]: each
+//! field is a default and a documented maximum at once. A caller may lower any of them, to zero
 //! included; a value above the maximum is read as the maximum, so no caller can raise one. Every
 //! bound is inclusive: a set *at* a bound loads or runs, one unit past it is refused with its own
-//! code, never truncated. The two record bounds are caps on a list, not refusals: past them the
-//! receipt keeps the total beside the capped list.
+//! code, never truncated. So no field of [`VerifyLimits`] changes a receipt's bytes: a lowered
+//! limit refuses the run or leaves the receipt as the defaults issue it.
 
 use oce_replay::ReplayLimits;
 
@@ -37,6 +39,18 @@ pub const MAX_TIME_INTEGER: i64 = 1 << 53;
 /// count before the cap.
 pub const MAX_LOAD_WARNINGS: usize = 64;
 
+/// The most failure records a scenario's receipt lists (`failures`), by tick then by expectation
+/// index; `failures_total` keeps the count before the cap. Pinned, not a caller's limit (owner
+/// ruling of 2026-11-28, issue #563): every vector receipt is issued at 16, so its `receipt_id`
+/// depends on the subject and the set alone. A caller that wants fewer shortens its own copy,
+/// outside the receipt.
+pub const MAX_RECORDED_FAILURES: usize = 16;
+
+/// The most unmatched run-time warnings a scenario's receipt lists (`warnings`), in row then
+/// emission order; `warnings_total` keeps the count before the cap. Pinned like
+/// [`MAX_RECORDED_FAILURES`] (issue #563).
+pub const MAX_RECORDED_WARNINGS: usize = 16;
+
 /// The bounds on one vector set and its run that the strict profile does not fix.
 ///
 /// `Default` is the documented maxima ([`VerifyLimits::MAX`]).
@@ -62,12 +76,6 @@ pub struct VerifyLimits {
     /// `too-many-mutant-bytes`, at bind, before any mutant is loaded. Each mutant is also held to
     /// the engine's own CXF byte limit (`oce_api::MAX_CXF_BYTES`), as the subject is.
     pub max_mutant_bytes: u64,
-    /// Failure records a scenario's receipt lists. Maximum 16; past it the list stops and
-    /// `failures_total` keeps the count.
-    pub max_recorded_failures: u32,
-    /// Unmatched run-time warnings a scenario's receipt lists. Maximum 16; past it the list stops
-    /// and `warnings_total` keeps the count.
-    pub max_recorded_warnings: u32,
     /// Frames one run may execute, `(N + 1) * scenarios * (1 + mutants)`, every mutant counted as
     /// if it ran every scenario. Maximum 2^24 = 16,777,216; past it the refusal is
     /// `too-many-frames`, decided at bind's budget step (the work-budget note).
@@ -124,8 +132,6 @@ impl VerifyLimits {
         max_parameters: 256,
         max_mutants: 256,
         max_mutant_bytes: 64 * 1024 * 1024,
-        max_recorded_failures: 16,
-        max_recorded_warnings: 16,
         max_total_frames: 1 << 24,
         max_total_instants: 1 << 28,
         max_total_load_bytes: 1 << 30,
@@ -149,8 +155,6 @@ impl VerifyLimits {
             max_parameters: self.max_parameters.min(max.max_parameters),
             max_mutants: self.max_mutants.min(max.max_mutants),
             max_mutant_bytes: self.max_mutant_bytes.min(max.max_mutant_bytes),
-            max_recorded_failures: self.max_recorded_failures.min(max.max_recorded_failures),
-            max_recorded_warnings: self.max_recorded_warnings.min(max.max_recorded_warnings),
             max_total_frames: self.max_total_frames.min(max.max_total_frames),
             max_total_instants: self.max_total_instants.min(max.max_total_instants),
             max_total_load_bytes: self.max_total_load_bytes.min(max.max_total_load_bytes),
@@ -201,8 +205,6 @@ mod tests {
         assert_eq!(limits.max_parameters, 256);
         assert_eq!(limits.max_mutants, 256);
         assert_eq!(limits.max_mutant_bytes, 67_108_864);
-        assert_eq!(limits.max_recorded_failures, 16);
-        assert_eq!(limits.max_recorded_warnings, 16);
         assert_eq!(limits.max_total_frames, 16_777_216);
         assert_eq!(limits.max_total_instants, 268_435_456);
         assert_eq!(limits.max_total_load_bytes, 1_073_741_824);
@@ -212,6 +214,7 @@ mod tests {
         assert_eq!(limits.max_total_aligned_grid_work, 4_294_967_296);
         assert_eq!(limits.replay, ReplayLimits::MAX);
         assert_eq!(MAX_LOAD_WARNINGS, 64);
+        assert_eq!((MAX_RECORDED_FAILURES, MAX_RECORDED_WARNINGS), (16, 16));
         assert_eq!(MAX_DEPTH, 8);
         assert_eq!(MAX_LIST_LEN, 65_536);
         assert_eq!(MAX_STRING_BYTES, 4_096);
@@ -228,8 +231,6 @@ mod tests {
             max_parameters: 3,
             max_mutants: 4,
             max_mutant_bytes: 6,
-            max_recorded_failures: 0,
-            max_recorded_warnings: 1,
             max_total_frames: 5,
             max_total_instants: 8,
             max_total_load_bytes: 9,
@@ -260,8 +261,6 @@ mod tests {
             max_parameters: u32::MAX,
             max_mutants: u32::MAX,
             max_mutant_bytes: u64::MAX,
-            max_recorded_failures: u32::MAX,
-            max_recorded_warnings: u32::MAX,
             max_total_frames: u64::MAX,
             max_total_instants: u64::MAX,
             max_total_load_bytes: u64::MAX,
@@ -295,8 +294,6 @@ mod tests {
             max_parameters: max.max_parameters + 1,
             max_mutants: max.max_mutants + 1,
             max_mutant_bytes: max.max_mutant_bytes + 1,
-            max_recorded_failures: max.max_recorded_failures + 1,
-            max_recorded_warnings: max.max_recorded_warnings + 1,
             max_total_frames: max.max_total_frames + 1,
             max_total_instants: max.max_total_instants + 1,
             max_total_load_bytes: max.max_total_load_bytes + 1,
