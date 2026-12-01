@@ -1012,7 +1012,7 @@ so far, and no tag is cut by the bump.
 ### CXF import and export
 
 - **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
-  (GitHub #NNN, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
+  (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
   `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed
   with the bare class path `CDL.Reals.Add` was looked up by its whole text and loaded as that
   class, and a composite, never reading its `@type`, ran its children whatever the token said (a
@@ -1044,7 +1044,7 @@ so far, and no tag is cut by the bump.
   - **Corpus.** No tracked document changes outcome (compared base against head by the hash of
     each complete outcome). `open-control-library` (139 documents at `d90f63b`) writes no relative
     typing token: none is newly refused, raw or re-stamped to the current namespace.
-- **A padded typing token is judged alike whichever side its whitespace is on** (GitHub #NNN,
+- **A padded typing token is judged alike whichever side its whitespace is on** (GitHub #854,
   issue #636; the delta review of GitHub #839). With `s231` bound to another namespace,
   `" s231:Block"` and `" s231:Block\t"` loaded while `"s231:Block "` and `"s231:Block\u{a0}"`
   were refused as the S231 prefix in another letter case: a trailing pad kept the token from
@@ -1108,14 +1108,14 @@ so far, and no tag is cut by the bump.
     `…/S231;x#`), another host (`www.`, a trailing dot, `data.aſhrae.org`, a fullwidth `ｄ`),
     another port (`:8080`, `:080`), user information, a near miss of the retired `S231P#`
     namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
-    (`S2310:`, a fullwidth `Ｓ`, a combining mark). (Since GitHub #NNN a prefix that is no scheme,
+    (`S2310:`, a fullwidth `Ｓ`, a combining mark). (Since GitHub #854 a prefix that is no scheme,
     the fullwidth `Ｓ` and the combining mark among them, leaves the token relative, refused as
     `relative-iri`.)
   - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
     27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
     documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
     `relative-iri`, in the change after this one, which also refuses the empty segment. (Built in
-    GitHub #NNN.)
+    GitHub #854.)
   - **Corpus.** No tracked document (261, 18,199 typing tokens) and no `open-control-library`
     document (139, also re-stamped to the current namespace) changes outcome.
 - **Breaking: a modeled key in a near miss of a namespace whose path is also in another letter
