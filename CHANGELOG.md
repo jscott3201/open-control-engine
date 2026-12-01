@@ -51,9 +51,10 @@ so far, and no tag is cut by the bump.
     with no descriptor, an inconsistent reference) is `OcError::ContentId`, carrying the
     `ContentIdError` `Engine::content_id` would return, at stage `Validation`, before any block
     is constructed. A model no durable snapshot can be taken of (a block or connector with no
-    authored identity, two blocks under one IRI, a connector in none of its owner's ports; and,
-    defensively, a stateful block with no registered state contract, which no registry block is)
-    is `OcError::State`, carrying the
+    authored identity, two blocks under one IRI, a connector in none of its owner's ports, a
+    stateful block with no registered state contract; no real load reaches the last, since no
+    registry block is one, and a test-only block that reports no contract tests it) is
+    `OcError::State`, carrying the
     `EngineStateError::IneligibleModel` `Engine::state_snapshot` would return, at stage
     `Projection`, the last refusal before the commit. `TooLarge` and `SnapshotTooLarge` stay the
     budgets' `resource-limit-exceeded`. The engine keeps its prior model.

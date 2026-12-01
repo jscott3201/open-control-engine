@@ -11,7 +11,10 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use oce_blocks::Block;
+use oce_blocks::{
+    Block, BlockKind, BlockSignature, Ctx, EventInputRole, EventSignal, ResolvedBlockSignature,
+    Time,
+};
 use oce_graph::BuildError;
 use oce_model::{
     Attrs, BlockId, BlockInstance, BoundaryOutput, Connector, ConnectorId, Dir, EnumClassId,
@@ -32,6 +35,87 @@ thread_local! {
 fn count(_: &BlockInstance, block: Box<dyn Block>) -> Box<dyn Block> {
     CONSTRUCTED.set(CONSTRUCTED.get() + 1);
     block
+}
+
+/// A registry block that reports no registered state contract (revision 0) and is otherwise the
+/// registry's own. No registry class is stateful without a contract (`oce-blocks` holds each one
+/// to revision 1), so only this test-only wrapper reaches that snapshot refusal.
+struct NoStateContract {
+    inner: Box<dyn Block>,
+}
+
+impl Block for NoStateContract {
+    fn signature(&self) -> &'static BlockSignature {
+        self.inner.signature()
+    }
+    fn resolved_signature(&self) -> ResolvedBlockSignature<'_> {
+        self.inner.resolved_signature()
+    }
+    fn kind(&self) -> BlockKind {
+        self.inner.kind()
+    }
+    fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool {
+        self.inner.feeds_through(in_idx, out_idx)
+    }
+    fn event_input_role(&self, in_idx: usize) -> Option<EventInputRole> {
+        self.inner.event_input_role(in_idx)
+    }
+    fn settled_event_inputs(&self) -> &[usize] {
+        self.inner.settled_event_inputs()
+    }
+    fn event_signal(&self) -> EventSignal {
+        self.inner.event_signal()
+    }
+    fn state_len(&self) -> usize {
+        self.inner.state_len()
+    }
+    fn constructed_words(&self) -> usize {
+        self.inner.constructed_words()
+    }
+    fn init_state(&self, region: &mut [u64], params: &ParamTable) {
+        self.inner.init_state(region, params);
+    }
+    fn state_contract_revision(&self) -> u32 {
+        0
+    }
+    fn validate_state(&self, region: &[u64], state_t: Time, prev_t: Time) -> Result<(), String> {
+        self.inner.validate_state(region, state_t, prev_t)
+    }
+    fn time_is_representable(&self, t_now: Time, region: &[u64]) -> bool {
+        self.inner.time_is_representable(t_now, region)
+    }
+    fn simulation_time_is_representable(&self, first: Time, last: Time, region: &[u64]) -> bool {
+        self.inner
+            .simulation_time_is_representable(first, last, region)
+    }
+    fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
+        self.inner.step_algebraic(ctx, inputs, emit);
+    }
+    fn emit_from_state(
+        &self,
+        ctx: &Ctx<'_>,
+        inputs: &[Value],
+        region: &[u64],
+        emit: &mut dyn FnMut(usize, Value),
+    ) {
+        self.inner.emit_from_state(ctx, inputs, region, emit);
+    }
+    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        self.inner.update_state(ctx, inputs, region);
+    }
+}
+
+/// [`count`], with every `CDL.Discrete.UnitDelay` wrapped in [`NoStateContract`].
+fn count_without_delay_contracts(
+    instance: &BlockInstance,
+    block: Box<dyn Block>,
+) -> Box<dyn Block> {
+    let block = count(instance, block);
+    if &*instance.class_iri == "CDL.Discrete.UnitDelay" {
+        Box::new(NoStateContract { inner: block })
+    } else {
+        block
+    }
 }
 
 /// An engine holding the named accumulator graph, and what a refused load must leave as it is.
@@ -78,10 +162,10 @@ struct Refusal {
 
 /// Load `model` through the shared build tail behind every load path, entered as the hand-built
 /// and the CXF paths enter it (at stage `Validation`, the structural gate passed), into an engine
-/// holding a loaded model, which must keep it.
-fn refuse(model: ModelGraph) -> Refusal {
+/// holding a loaded model, which must keep it. Each block is constructed through `construct`.
+fn refuse_with(model: ModelGraph, construct: test_constructor::Wrap) -> Refusal {
     let (mut engine, before) = loaded();
-    let _counted = test_constructor::install(count);
+    let _counted = test_constructor::install(construct);
     CONSTRUCTED.set(0);
     let mut capture = DiagnosticCapture::new(true, DiagnosticStage::Validation);
     let error = engine
@@ -101,6 +185,11 @@ fn refuse(model: ModelGraph) -> Refusal {
         error: failure.into_error(),
         constructed,
     }
+}
+
+/// [`refuse_with`] the registry's blocks, counted.
+fn refuse(model: ModelGraph) -> Refusal {
+    refuse_with(model, count)
 }
 
 #[test]
@@ -217,26 +306,38 @@ fn a_model_with_no_durable_snapshot_is_refused_with_the_state_error_as_the_last_
         detached(&mut model, 0, Dir::Out, "urn:probe:spare");
         model
     };
-    let cases = [
+    // Every identity named, but the delay reports no registered state contract. No registry
+    // class does, so no real load reaches this cause; the wrapper stands in for one that would.
+    let uncontracted_delay = build_accumulator_model().0;
+    let cases: [(&str, ModelGraph, test_constructor::Wrap, &str); 4] = [
         (
             "unnamed connector",
             unnamed_connector,
+            count,
             "durable connector has no authored host-visible path",
         ),
         (
             "two blocks under one IRI",
             shared_block_identity,
+            count,
             "block key is not unique",
         ),
         (
             "connector outside its owner's ports",
             unlisted_connector,
+            count,
             "connector is absent from its owner's ordered ports",
         ),
+        (
+            "stateful block with no registered state contract",
+            uncontracted_delay,
+            count_without_delay_contracts,
+            "stateful block has no registered state-contract revision",
+        ),
     ];
-    for (case, model, expected) in cases {
+    for (case, model, construct, expected) in cases {
         let blocks = model.blocks.len();
-        let refusal = refuse(model);
+        let refusal = refuse_with(model, construct);
         assert!(
             matches!(
                 &refusal.error,

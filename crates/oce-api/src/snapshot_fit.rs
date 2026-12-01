@@ -6,9 +6,9 @@
 //! authored identity, a value no snapshot carries) is refused with the [`EngineStateError`]
 //! `Engine::state_snapshot` would return. No tracked or `open-control-library` CXF document
 //! reaches that refusal (measured, issue #817). The same count also refuses a stateful block
-//! with no registered state contract, defensively: a load builds only registry blocks, and
-//! `oce-blocks` holds every registered stateful class to a contract, so no load reaches that
-//! cause.
+//! with no registered state contract. No real load reaches that cause, since a load builds only
+//! registry blocks and `oce-blocks` holds every registered stateful class to a contract; it is
+//! tested through a test-only block that reports none (`load_identity_refusal_tests.rs`).
 //!
 //! A snapshot spells a block's IRI in every connector key that names the block (its ports, its
 //! wires, the schedule's connector order and drivers) and a boundary input's IRI in every input it
@@ -56,8 +56,8 @@ const PREVIOUS_TIME_BYTES: usize = 8;
 /// The [`EngineStateError`] that makes the model ineligible for a durable snapshot, as
 /// `Engine::state_snapshot` would return it: [`EngineStateError::IneligibleModel`] for a block or
 /// connector with no authored identity, a value no snapshot carries (an enumeration with no
-/// descriptor), or a stateful block with no registered state contract (defensive: no registry
-/// block is one, see the module documentation). Never
+/// descriptor), or a stateful block with no registered state contract (no registry block is
+/// one, see the module documentation). Never
 /// [`EngineStateError::SnapshotTooLarge`]: past the format's fields is `usize::MAX`.
 pub(crate) fn counted_snapshot_bytes(
     source: &ManifestSource<'_>,
