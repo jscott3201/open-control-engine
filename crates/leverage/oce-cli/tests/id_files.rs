@@ -12,7 +12,9 @@ use std::fs::{self, File};
 
 use oce_api::{Engine, MAX_CXF_BYTES};
 use oce_author::MAX_TEXT_BYTES;
-use support::{Run, author_fixture, authored_fixtures, crate_dir, engine_id, oce, oce_in, scratch};
+use support::{
+    Run, author_fixture, authored_fixtures, crate_dir, engine_id, gain_chain, oce, oce_in, scratch,
+};
 
 /// The repository root as seen from the crate directory every run starts in.
 const REPO: &str = "../../..";
@@ -225,17 +227,7 @@ fn stages_is_written_only_once_a_validation_stage_ran() {
 fn a_sequence_that_emits_more_than_an_engine_loads_is_refused_with_emits_finding() {
     // 20,000 blocks: under the text form's limit as written, about 24 MB as CXF.
     let dir = scratch("id_document_too_large");
-    let mut text = String::from("sequence big\nderived_from none\nin u : Real\nout y : Real\n");
-    for i in 0..20_000 {
-        text.push_str(&format!(
-            "block g{i} = CDL.Reals.MultiplyByParameter(k = 1.0)\n"
-        ));
-    }
-    text.push_str("u -> g0.u\n");
-    for i in 1..20_000 {
-        text.push_str(&format!("g{}.y -> g{i}.u\n", i - 1));
-    }
-    text.push_str("g19999.y -> y\n");
+    let text = gain_chain(20_000);
     assert!(text.len() < MAX_TEXT_BYTES);
     fs::write(dir.join("big.oce"), &text).expect("write");
     let id = oce_in(&dir, &["id", "big.oce"], b"");

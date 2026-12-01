@@ -21,6 +21,27 @@ fn options(namespace: &str) -> EmitOptions {
     EmitOptions::new().with_namespace(namespace)
 }
 
+/// The codes of the engine's refusal of `bytes`, or `None` when it loads them.
+fn refusal_codes(bytes: &[u8]) -> Option<Vec<String>> {
+    let mut engine = oce_api::Engine::new();
+    match engine.load_cxf(bytes) {
+        Ok(_) => None,
+        Err(error) => Some(
+            error
+                .all_diagnostics()
+                .map(|d| d.code.as_str().to_owned())
+                .collect(),
+        ),
+    }
+}
+
+/// Load `bytes` and require no warning: stage 2 turns every load warning into an error finding.
+fn load_warning_free(namespace: &str, bytes: &[u8]) {
+    let (_, report) = load(bytes).unwrap_or_else(|e| panic!("{namespace:?} refused: {e}"));
+    let codes: Vec<&str> = report.warnings.iter().map(|w| w.code.as_str()).collect();
+    assert!(codes.is_empty(), "{namespace:?} warned: {codes:?}");
+}
+
 /// The problem the rule states for `namespace`, or `None` when it is accepted.
 fn problem(s: &Sequence, namespace: &str) -> Option<String> {
     match emit(s, &options(namespace)) {
@@ -49,7 +70,10 @@ fn the_issues_namespaces_and_the_s231_scheme_are_refused() {
     }
     for namespace in ["S231:", "S231:x/", "S231://example.org/"] {
         let refused = problem(&s, namespace).unwrap_or_else(|| panic!("{namespace:?} accepted"));
-        assert!(refused.contains("`S231:`"), "{namespace:?}: {refused}");
+        assert!(
+            refused.starts_with("has the scheme `S231`"),
+            "{namespace:?}: {refused}"
+        );
     }
     // A scheme is checked before the ending: `urn:plant` keeps its old refusal.
     assert_eq!(
@@ -81,18 +105,49 @@ fn every_scheme_spelling_is_accepted_and_loads() {
     ] {
         assert_eq!(problem(&s, namespace), None, "{namespace:?}");
         let bytes = emit(&s, &options(namespace)).expect("accepted");
-        let (_, report) = load(&bytes).unwrap_or_else(|e| panic!("{namespace:?}: {e}"));
-        assert!(report.warnings.is_empty(), "{namespace:?}");
+        load_warning_free(namespace, &bytes);
+    }
+}
+
+#[test]
+fn the_s231_scheme_is_refused_whole_though_the_engine_splits_only_some_of_it() {
+    // The rule's conservative side, pinned against the engine. Each namespace below is spelled
+    // into the default emission by hand. `S231:` and `S231:x/` load, but as compact IRIs: the
+    // model's root is in the vocabulary's namespace, not under the namespace written.
+    // `S231://example.org/` is no compact IRI (a suffix that begins with `//` is never split), so
+    // it loads as written; the rule refuses it all the same.
+    let s = econ_enable();
+    let default =
+        String::from_utf8(emit(&s, &EmitOptions::new()).expect("default")).expect("UTF-8");
+    for (namespace, expanded) in [
+        ("S231:", true),
+        ("S231:x/", true),
+        ("S231://example.org/", false),
+    ] {
+        assert!(problem(&s, namespace).is_some(), "{namespace:?} accepted");
+        let replaced = default.replace(DEFAULT_NAMESPACE, namespace);
+        let (_, report) = load(replaced.as_bytes()).unwrap_or_else(|e| panic!("{namespace}: {e}"));
+        let root = report.model_id.as_str();
+        assert_eq!(
+            root.starts_with("http://data.ashrae.org/S231#"),
+            expanded,
+            "{namespace}: {root}"
+        );
+        assert_eq!(
+            root.starts_with(namespace),
+            !expanded,
+            "{namespace}: {root}"
+        );
     }
 }
 
 #[test]
 fn the_rule_agrees_with_the_engine_on_every_printable_character() {
     // Each printable ASCII character first in a scheme, later in a scheme, alone before the
-    // colon and after it. Accepted: the emitted document loads. Refused for its scheme: the
-    // same document with the default namespace replaced by it textually does not load, because
-    // the engine reads its IRIs as relative. (`"` and `\` are refused by the character rule
-    // first, and would make the textual replacement no JSON at all.)
+    // colon and after it. Accepted: the emitted document loads without a warning. Refused for
+    // its scheme: the same document with the default namespace replaced by it textually is
+    // refused, and only as `relative-iri`. (`"` and `\` are refused by the character rule first,
+    // and would make the textual replacement no JSON at all.)
     let s = econ_enable();
     let default =
         String::from_utf8(emit(&s, &EmitOptions::new()).expect("default")).expect("UTF-8");
@@ -108,17 +163,17 @@ fn the_rule_agrees_with_the_engine_on_every_printable_character() {
             match problem(&s, &namespace) {
                 None => {
                     let bytes = emit(&s, &options(&namespace)).expect("accepted");
-                    assert!(
-                        load(&bytes).is_ok(),
-                        "{namespace:?} accepted, refused by the engine"
-                    );
+                    load_warning_free(&namespace, &bytes);
                     accepted += 1;
                 }
                 Some(refused) if refused.starts_with("has no scheme") => {
                     let replaced = default.replace(DEFAULT_NAMESPACE, &namespace);
+                    let codes = refusal_codes(replaced.as_bytes()).unwrap_or_else(|| {
+                        panic!("{namespace:?} refused without a scheme, loaded by the engine")
+                    });
                     assert!(
-                        load(replaced.as_bytes()).is_err(),
-                        "{namespace:?} refused without a scheme, loaded by the engine"
+                        !codes.is_empty() && codes.iter().all(|code| code == "relative-iri"),
+                        "{namespace:?}: {codes:?}"
                     );
                     schemeless += 1;
                 }
