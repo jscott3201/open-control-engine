@@ -4204,7 +4204,7 @@ so far, and no tag is cut by the bump.
 ### Documentation
 
 - **The README is written for users and open-source readers** (GitHub #852, issue #851). The root
-  `README.md` goes from 573 lines to 315, and from an engineering log to a front page: what
+  `README.md` goes from 573 lines to 316, and from an engineering log to a front page: what
   the engine is and how mature it is, who it is for, the Quickstart (its Rust block unchanged), the
   `oce` tool, one-line lists of what works and what does not, a milestone table, the safety
   section, the architecture diagram, how it is verified, the documentation table and how to

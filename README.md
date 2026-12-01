@@ -58,8 +58,8 @@ commit:
 oce-api = { git = "https://github.com/jscott3201/open-control-engine", rev = "<commit-sha>" }
 ```
 
-This loads one of the repository's Guideline 36 fixtures and runs five frames, naming each point
-by its `@id` in the CXF document
+This loads an economizer fixture from the repository's test corpus and runs five frames, naming
+each point by its `@id` in the CXF document
 ([point identities](docs/host-responsibilities.md#cxf-point-identities-are-the-authored-ids)):
 
 ```rust
@@ -233,14 +233,15 @@ workspace, which a CI check forbids from depending on the block library. Of its 
 398 check CDL and Buildings source semantics and 22 the engine's host-tick profile. All compare
 exactly, except that 21 transcendental, psychrometric and solar Real goldens are exact on qualified
 Linux x86_64 and aarch64 and keep a 1e-12 aligned band on unqualified targets
-([strict-bit evidence](docs/strict-bit-evidence.md)). Per-PR, an engine change runs the
-determinism subset natively on both architectures in debug and release codegen, and the scoped
-strict-bit subset of the conformance suite; the remainder of that suite runs in the nightly
-release gate. Outside the engine, a few named cases have run through OpenModelica against the
-pinned Buildings library, and one composite, `Utilities.OptimalStart`, is replayed in closed loop
-against the Dymola results the Buildings repository stores. No complete Guideline 36 sequence has
-been run against an external Modelica tool, and the conformance report's two global
-external-comparison tiers are still skipped.
+([strict-bit evidence](docs/strict-bit-evidence.md)).
+
+Per-PR, an engine change runs the determinism subset natively on both architectures in debug and
+release codegen, and the scoped strict-bit subset of the conformance suite; the remainder of that
+suite runs in the nightly release gate. Outside the engine, a few named cases have run through
+OpenModelica against the pinned Buildings library, and one composite, `Utilities.OptimalStart`, is
+replayed in closed loop against the Dymola results the Buildings repository stores. No complete
+Guideline 36 sequence has been run against an external Modelica tool, and the conformance report's
+two global external-comparison tiers are still skipped.
 
 **[Verification and evidence](docs/verification-evidence.md)** sets out what each layer proves,
 what it cannot, and which checks are not running.
@@ -289,9 +290,9 @@ Bug reports, questions and pull requests are welcome; pull requests go to the `d
 branch. [CONTRIBUTING.md](CONTRIBUTING.md) explains how changes land, and [TESTING.md](TESTING.md)
 sets the bar: this engine drives physical equipment, so a behaviour change comes with edge-case
 tests, exact goldens and oracle checks. Outside contributions are reviewed like any other, and
-AI-assisted work is welcome when the commit discloses it
-([how](CONTRIBUTING.md#commits)). Every pull request runs the CI gate, summarized by one required
-`CI OK` status; which jobs run depends on the paths it changes
+AI-assisted work is welcome when the commit discloses it, as
+[CONTRIBUTING.md](CONTRIBUTING.md#commits) describes. Every pull request runs the CI gate,
+summarized by one required `CI OK` status; which jobs run depends on the paths it changes
 ([CI and the gate](docs/ci-and-the-gate.md#lanes-what-a-pr-runs)). Coding agents start from
 [AGENTS.md](AGENTS.md).
 
