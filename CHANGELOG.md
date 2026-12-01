@@ -1023,8 +1023,9 @@ so far, and no tag is cut by the bump.
   it; the root output's warning, or an input's single-assignment refusal, stands beside it. One
   live interior driver is enough, and a nested output that never had a driver is not refused.
   The rule is local to the nested boundary, one pass over the authored relations with at most
-  64 parent hops each. No tracked document, no library document (re-stamped to the S231
-  namespace) and none of the OptimalStart fixtures of GitHub #832 changes outcome.
+  64 parent hops each. No tracked document changes outcome (25 nest a composite), nor do the
+  OptimalStart fixtures of GitHub #832. A nested input whose only driver is disabled, and a
+  dropped driver more than 64 pruned levels deep, still load with only the warning (issue #855).
 - **A legal relation with a disabled end loads whichever end authors it** (GitHub #853, issue
   #849). A relation authored on a nested boundary port toward the disabled end that drives it
   (`sub.y → [sub.dis.y, y]` with `sub.src.y → sub.y` live; `sub.u → [sub.g.u, dis.y]` with `dis`
@@ -1049,8 +1050,11 @@ so far, and no tag is cut by the bump.
   number when it has none, and its type must equal that of every active connector it is
   connected with (a block port, by its class where a derived member declares no type, a root
   boundary port or another nested port): each disagreeing relation is `type-mismatch`, subject
-  the nested port. The model a document that loads holds is unchanged. No tracked document, no
-  library document and none of the OptimalStart fixtures of GitHub #832 changes outcome; the two
+  the nested port. The model a document that loads holds is unchanged; one that loads with a
+  nested port typed by an `Analog` term (`S231:AnalogInput`, `S231:AnalogOutput`) now carries
+  the connector's `analog-coerced-to-real` warning naming that port, where it had none. No
+  tracked document changes outcome (the 25 that nest a composite hold 128 nested ports, none
+  untyped, none mistyped, none Analog), nor do the OptimalStart fixtures of GitHub #832; the two
   tests in `resolve_nested_boundary_bounds.rs` that pinned the old reading now pin the refusals.
 - **A connection with an inactive conditional end is dropped, and the checks Modelica keeps
   still apply** (GitHub #833, issue #837; owner ruling of 2026-12-01, which reverses the refusal

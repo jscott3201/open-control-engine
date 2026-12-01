@@ -92,6 +92,30 @@ fn a_string_nested_port_is_refused_as_a_connector_is() {
 }
 
 #[test]
+fn an_analog_nested_port_warns_as_a_connector_does_and_loads_as_real() {
+    // Derived as a connector's type is, an `Analog` term is Real with the connector's warning:
+    // new with issue #831, as nothing derived a nested port's type before. The model is the
+    // Real one.
+    let plain = loaded(&base());
+    for node in [OUTER_INPUT, OUTER_OUTPUT] {
+        let doc = retyped(base(), node, "Analog");
+        let bytes = serde_json::to_vec(&doc).expect("serialize");
+        let (graph, report) = oce_cxf::import_cxf(&bytes, &oce_cxf::ResolveOptions::default())
+            .unwrap_or_else(|error| panic!("{node}: expected a load: {error:?}"));
+        assert_eq!(
+            report.diagnostics,
+            [Diagnostic::warning(
+                DiagCode::AnalogCoercedToReal,
+                "Analog connector coerced to Real"
+            )
+            .with_subject(node)],
+            "{node}"
+        );
+        assert_eq!(format!("{graph:?}"), plain, "{node}");
+    }
+}
+
+#[test]
 fn a_declared_type_wins_over_the_type_term_as_on_a_connector() {
     // `isOfDataType` Real on a port whose `@type` reads Integer is Real, and agrees.
     let mut doc = retyped(base(), OUTER_INPUT, "Integer");

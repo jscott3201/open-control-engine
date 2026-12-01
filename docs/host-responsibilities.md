@@ -849,7 +849,11 @@ ruling of 2026-12-01): an active output of a nested composite whose every interi
 disabled is refused with `inactive-conditional-node` naming that nested output, so a root output
 fed through it no longer loads with only the `undriven-boundary-output` warning; that warning
 still stands beside the refusal. A nested output that never had a driver is not refused, and the
-root output it feeds warns as any undriven output does. The input side mirrors the warning: a
+root output it feeds warns as any undriven output does. Two shapes still load with only that
+warning (issue #855): a nested input whose only driver is disabled (`dis.y → sub.u → sub.y → y`,
+`dis` outside `sub`), and a dropped driver more than 64 pruned levels deep; until that issue
+closes, a host should treat the warning on a load as it treats the refusal. The input side
+mirrors the warning: a
 root `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
 an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for

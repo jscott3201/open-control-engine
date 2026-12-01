@@ -359,6 +359,83 @@ fn nested_input_listing_a_disabled_outside_output_loads_from_either_end() {
     }
 }
 
+/// Probe P21 (deep review of GitHub #853): a disabled block INSIDE `sub` whose output is wired to
+/// `sub`'s own input `sub.u`, which `u` drives from outside. The disabled output faces `sub.u`'s
+/// interior side, which `sub.u` drives, so two drivers meet: the relation is no disabled driver of
+/// `sub.u` and is not anchored on its disabled end. Authored on `sub.u` it is expanded onto `u`
+/// and refused by Step 9 naming `u`; authored on the disabled output it is refused by lowering,
+/// without a subject.
+#[test]
+fn interior_disabled_output_wired_to_its_composites_input_is_refused_from_either_end() {
+    for authored_on_disabled in [false, true] {
+        let mut graph = root(&["sub"], &["u"], &["y"]);
+        graph.push(real_in("u", &["sub.u"], false));
+        graph.extend(composite(
+            "sub",
+            &["sub.g", "sub.dis"],
+            &["sub.u"],
+            &["sub.y"],
+        ));
+        let mut disabled = constant("sub.dis", &[], true);
+        if authored_on_disabled {
+            graph.push(real_in("sub.u", &["sub.g.u"], false));
+            disabled[2] = wired(disabled[2].take(), &["sub.u"]);
+        } else {
+            graph.push(real_in("sub.u", &["sub.g.u", "sub.dis.y"], false));
+        }
+        graph.extend(gain("sub.g", &["sub.y"], false));
+        graph.push(real_out("sub.y", &["y"], false));
+        graph.extend(disabled);
+        graph.push(real_out("y", &[], false));
+        let refusal = if authored_on_disabled {
+            Diagnostic::error(
+                DiagCode::DirectionMismatch,
+                "connection to an inactive conditional node is not output→input",
+            )
+        } else {
+            error(
+                DiagCode::DirectionMismatch,
+                "connection to an inactive conditional node is not output→input",
+                "u",
+            )
+        };
+        assert_eq!(
+            import(&document(graph)),
+            Outcome::Refused(vec![refusal]),
+            "authored on the disabled output: {authored_on_disabled}"
+        );
+    }
+}
+
+/// Probe P22 (deep review of GitHub #853): a disabled block inside `sub` lists `sub.y` among its
+/// own INPUTS. It read `sub.y`; it never drove it, so `sub.y`, which nothing drives, is a nested
+/// output that never had a driver: not refused, and `y` warns as an undriven output.
+#[test]
+fn disabled_reader_listing_a_nested_output_as_its_input_is_no_dropped_driver() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.src", "sub.dis"], &[], &["sub.y"]));
+    graph.extend(constant("sub.src", &[], false));
+    let mut reader = gain("sub.dis", &[], true);
+    reader[0]["S231:hasInput"] = references(&["sub.dis.u", "sub.y"]);
+    graph.extend(reader);
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Loaded {
+            connections: Vec::new(),
+            external_inputs: Vec::new(),
+            boundary_inputs: Vec::new(),
+            boundary_outputs: Vec::new(),
+            diagnostics: vec![warning(
+                DiagCode::UndrivenBoundaryOutput,
+                UNDRIVEN_OUTPUT,
+                "y"
+            )],
+        }
+    );
+}
+
 /// The relation anchored on its disabled end is still held to the types of its two ends, from
 /// either end: a Boolean disabled driver of a Real nested output.
 #[test]
