@@ -2389,7 +2389,7 @@ so far, and no tag is cut by the bump.
 ### Leverage
 
 - **`oce-verify` builds a commissioning comparison on seconds since the window's start**
-  (GitHub #PR, issue #795; design note `docs/design/funnel-window-time.md`, ruled by the owner
+  (GitHub #840, issue #795; design note `docs/design/funnel-window-time.md`, ruled by the owner
   on 2026-11-28). Funnel's equality is `1e-10` relative to the largest time it is handed, so on
   recorded model seconds its time tolerance grew with the window's distance from model time
   zero: about 0.17 s at epoch seconds and 100 s at `1e12`. Measured on the code before this
@@ -2412,17 +2412,17 @@ so far, and no tag is cut by the bump.
   derivation bit for bit, and each power-of-two case equals its case at zero figure for figure
   with its bound curves byte for byte; two new golden receipts; seven mutants, each caught.
 - **A commissioning window whose length is not finite is refused as `invalid-window`** (GitHub
-  #PR, issue #795; the window-time note's ruling 9). The comparison is built on
+  #840, issue #795; the window-time note's ruling 9). The comparison is built on
   `stop - start`, which `-1.7e308` to `1.7e308` overflows; the spec reader now refuses such a
   window at the window, naming its length, so no replay starts. It is no limit on distance from
   zero: `-1.7e308` to `-1.6e308` and `1.0e16` windows are read as before.
 - **`oce verify --commission --out --bounds` writes the bound files on seconds since the
-  window's start** (GitHub #PR, issue #795; the window-time note's ruling 7).
+  window's start** (GitHub #840, issue #795; the window-time note's ruling 7).
   `reference.csv`, `test.csv`, `lowerBound.csv` and `upperBound.csv` hold the envelope's own
   axis, so pyfunnel run on the first two still draws the other two; `errors.csv` and the
   receipt stay in model seconds, and a window at zero writes the same bytes as before.
 - **A vector set's `within` windows keep each tick's own time: the vectors note states why**
-  (GitHub #PR, issue #827). The follow-up of #795 asked whether a tolerance window shares the
+  (GitHub #840, issue #827). The follow-up of #795 asked whether a tolerance window shares the
   commissioning comparison's time-magnitude defect. It cannot reach it: a clock holds at most
   2^24 ticks, so funnel's equality spans at most `1.68e-3` of a step, and two ticks are never
   one point. Measured over 5,184 windows at the end of the longest clock against the same
@@ -2432,7 +2432,7 @@ so far, and no tag is cut by the bump.
   meaning the time since the clock's zero, and no receipt moves (`docs/design/vectors.md`, "The
   time axis of a window"; `tests/tolerance_window_time.rs`).
 - **Breaking, in place: a vector receipt is always issued at 16 recorded failures and 16
-  recorded warnings** (GitHub #PR, issue #563; owner ruling of 2026-11-28). A caller could lower
+  recorded warnings** (GitHub #840, issue #563; owner ruling of 2026-11-28). A caller could lower
   `VerifyLimits::max_recorded_failures` and `max_recorded_warnings`, which shortened the lists
   inside the receipt and changed its `receipt_id` with nothing in the receipt saying why. The two
   fields are gone; the caps are the receipt's constants `MAX_RECORDED_FAILURES` and
