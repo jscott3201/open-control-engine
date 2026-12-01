@@ -49,13 +49,15 @@ ids (they enter the root's boundary labels and the inputs' bounds) and nothing i
 
 ## Differences from upstream
 
-1. **One file per specialization.** Upstream drives `or2.u1` from `con.y` and `optHea.optOn`,
-   `or2.u2` from `con3.y` and `optCoo.optOn`, and `max.u1` and `max.u2` likewise, one of each pair
-   active. The CXF subset refuses an active connection to an inactive node
-   (`docs/cxf-composite-subset.md`, "Active nodes"), so each file keeps only the conditional
-   components its two parameters switch on, with their connections. Those keep
-   `S231:isConditionalComponent` and their upstream guard, which the importer evaluates again at
-   load.
+1. **One file per specialization, by choice.** Upstream drives `or2.u1` from `con.y` and
+   `optHea.optOn`, `or2.u2` from `con3.y` and `optCoo.optOn`, and `max.u1` and `max.u2` likewise,
+   one of each pair active. Each file keeps only the conditional components its two parameters
+   switch on, with their connections, so that each specialization is pinned as its own snapshot
+   and replayed on its own. Those components keep `S231:isConditionalComponent` and their upstream
+   guard, which the importer evaluates again at load. The subset does not force the split: since
+   GitHub #833 an edge with an inactive end is dropped at import, so one file holding every
+   conditional component would load too (`docs/cxf-composite-subset.md`, "Active nodes"); none is
+   checked in.
 2. **The calculation instances declare no parameters.** Upstream binds each of
    `OptimalStartCalculation`'s five parameters to the root's of the same name
    (`final tOptMax=tOptMax`, …). In the subset a composite's own binding that names its own

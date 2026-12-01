@@ -3753,7 +3753,10 @@ so far, and no tag is cut by the bump.
   The two models that start at negative model time are replayed on a frame clock moved forward
   by whole days, because `SampleTrigger` fires no instant before `t = 0` where the pinned
   `SampleTrigger.mo` does (issue #835, to be fixed after `v0.6.0`); every time dependence of those
-  models has a one-day period, so the shift leaves the reference trace unchanged.
+  models has a one-day period, so the shift leaves the reference trace unchanged. What these traces
+  cannot see is listed in `docs/verification-evidence.md` ("OptimalStart against the Buildings
+  Dymola reference results"): parameters whose margins they never reach, and `tOpt`'s one value a
+  day, which makes each trace's 101 `tOpt` comparisons 8 to 10 independent values.
 
 - **Every registered block class is held to the kind its signature declares, on every output at
   every frame** (GitHub #834, issue #532). `oce-graph` stores whatever variant a block emits and
@@ -3773,7 +3776,6 @@ so far, and no tag is cut by the bump.
   Integer on `passed` once it has passed; a `Divide` that emits an Integer when finite or infinite
   inputs give NaN (`0 / 0`, `inf / -inf`); and a probe filter that admits nothing (111 parameters
   listed). Two synthetic blocks are its standing positive controls. About 0.5 s in debug codegen.
-
 - **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
   (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
   with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with
