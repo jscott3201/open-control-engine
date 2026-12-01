@@ -13,7 +13,9 @@
 //!   disagreement is `direction-mismatch` or `type-mismatch` naming the active end, once per
 //!   distinct pair of ends. A port of a nested composite has no direction here, because its role
 //!   depends on which side of its composite the peer sits: lowering orients those relations
-//!   (`CompositeOrientation::inactive_relation_diagnostic`) before it erases the port.
+//!   (`CompositeOrientation::inactive_relation_diagnostic`) before it erases the port. An
+//!   inactive end whose declarations disagree has no direction either, and lowering refuses it
+//!   wherever an authored edge names it (`refuse_undirected_inactive_ends`, issue #849).
 //! - **What the edge fed is decided without it.** A block input it drove is left to single
 //!   assignment; a root input it read does not count as read; and a declared root output it
 //!   drove is marked, so that one with no surviving connection is refused
