@@ -42,6 +42,38 @@ so far, and no tag is cut by the bump.
 
 ### Facade
 
+- **Breaking, in place: a load refuses a model with no content id or no durable snapshot**
+  (GitHub #PRNUM, issue #817, owner ruling of 2026-11-28). The load's canonical and snapshot
+  checks bounded size only, so a model could load whose `content_id` or `state_snapshot` was
+  then refused.
+  - **The refusal.** It is in the shared build tail, so every load path has it. A model with no
+    canonical content id (an unnamed non-reserved block, an unregistered class, an enumeration
+    with no descriptor, an inconsistent reference) is `OcError::ContentId`, carrying the
+    `ContentIdError` `Engine::content_id` would return, at stage `Validation`, before any block
+    is constructed. A model no durable snapshot can be taken of (a block or connector with no
+    authored identity, two blocks under one IRI, a connector in none of its owner's ports, a
+    stateful block with no registered state contract) is `OcError::State`, carrying the
+    `EngineStateError::IneligibleModel` `Engine::state_snapshot` would return, at stage
+    `Projection`, the last refusal before the commit. `TooLarge` and `SnapshotTooLarge` stay the
+    budgets' `resource-limit-exceeded`. The engine keeps its prior model.
+  - **What it reaches.** Only a hand-built model, which no public load path builds. An
+    unregistered class on one is now refused by the content id
+    (`ContentIdError::UnregisteredClass`, stage `Validation`) rather than at instantiation
+    (`OcError::Load`); a CXF document naming one is still refused at import (`ClassNotFound`).
+  - **Measured.** Over 1,202 documents (every tracked `.json` and `.jsonld` file and the 164
+    `open-control-library` CXF documents), loaded through both CXF entry points before and after
+    the change: the same 145 load, each with a content id and a snapshot, no document reaches
+    either refusal, and the recorded outcomes are byte-identical.
+  - **So.** A model that loads has a content id and a durable snapshot, and `compile_blob`
+    records the id of every loaded model.
+  - **Tests.** An in-crate test that loads a hand-built graph to test something else names it
+    through one helper, `tests::common::identified`, which gives each unnamed block `b<id>` and
+    each unnamed connector `conn#<id>`: the synthetic names the facade already showed for them, so
+    no parameter, point or topology path moves. The refusal has a case for each `ContentIdError`
+    it can carry and for three causes of `IneligibleModel`, each with its receipt stage, the
+    blocks built before it and the prior model kept; `anonymous_hand_built_model_is_not_durable`
+    is now `anonymous_hand_built_model_is_refused_at_load`.
+
 - **Breaking, in place: `Topology` shares every identity instead of copying it** (GitHub #823,
   issue #814). `Engine::topology()` spelled a long endpoint identity once or twice for each
   reference on every call, and a wire's long source-port path was counted by no load budget: about

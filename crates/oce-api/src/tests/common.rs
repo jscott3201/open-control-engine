@@ -125,12 +125,45 @@ impl Mb {
         self.m.connections.push(Connection { from, to });
     }
 
+    /// The model, given the identities every load requires through [`identified`].
     pub(super) fn finish(self) -> ModelGraph {
-        self.m
+        identified(self.m)
     }
 }
 
-pub(super) fn rp(name: &str, v: f64) -> (Arc<str>, Value) {
+/// Give a hand-built model the identities a load requires of every model, and nothing else: each
+/// non-reserved block with no instance IRI is named `b<id>`, and each connector with no IRI is
+/// named `conn#<id>`.
+///
+/// A load refuses a model with no content id or no durable snapshot (issue #817, owner ruling of
+/// 2026-11-28), and a hand-built model whose blocks or connectors are unnamed has neither. This is
+/// the one helper a test that loads a hand-built model to test something else names it through;
+/// the refusal itself is tested on models with names taken out again
+/// (`load_identity_refusal_tests.rs`, `state_tests.rs`).
+///
+/// The names are the synthetic ones the facade already shows for an unnamed block or connector:
+/// a block's parameter paths (`b<id>.<name>`) and topology name (`b<id>`), and a connector's
+/// point, input and output path (`conn#<id>`), so none of them moves. Reserved lowering blocks
+/// stay unnamed, as a CXF load leaves them: a pass-through is keyed by its two connectors' paths.
+/// An IRI a test set itself is kept.
+pub(crate) fn identified(mut model: ModelGraph) -> ModelGraph {
+    for block in &mut model.blocks {
+        let reserved = oce_blocks::catalog()
+            .iter()
+            .any(|entry| entry.reserved && entry.class_path == &*block.class_iri);
+        if block.instance_iri.is_none() && !reserved {
+            block.instance_iri = Some(Arc::from(format!("b{}", block.id.0)));
+        }
+    }
+    for connector in &mut model.connectors {
+        if connector.iri.is_none() {
+            connector.iri = Some(Arc::from(format!("conn#{}", connector.id.0)));
+        }
+    }
+    model
+}
+
+pub(crate) fn rp(name: &str, v: f64) -> (Arc<str>, Value) {
     (Arc::from(name), Value::Real(v))
 }
 
@@ -138,7 +171,7 @@ pub(super) fn rp(name: &str, v: f64) -> (Arc<str>, Value) {
 /// a one-sample feedback loop by a `UnitDelay` (the accumulator `acc(k) = acc(k-1) + 1`), with a
 /// `Constant(2.5)` + `Greater` comparator and a `Limiter[0,3]` reading the accumulator. Returns the
 /// model plus the `(add_out, greater_out, limiter_out)` connectors to probe.
-pub(super) fn build_accumulator_model() -> (ModelGraph, ConnectorId, ConnectorId, ConnectorId) {
+pub(crate) fn build_accumulator_model() -> (ModelGraph, ConnectorId, ConnectorId, ConnectorId) {
     let mut mb = Mb::new();
     let (_, _, c1) = mb.block(
         "CDL.Reals.Sources.Constant",
@@ -189,7 +222,7 @@ pub(super) fn build_accumulator_model() -> (ModelGraph, ConnectorId, ConnectorId
 
 /// Two `Add` blocks driving each other: a feedthrough cycle with **no** state-holding loop-breaker
 /// — the model an engine must reject (CDL §7.16), not silently solve.
-pub(super) fn build_algebraic_loop_model() -> ModelGraph {
+pub(crate) fn build_algebraic_loop_model() -> ModelGraph {
     let mut mb = Mb::new();
     let (_, a_in, a_out) = mb.block(
         "CDL.Reals.Add",

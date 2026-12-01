@@ -1,5 +1,11 @@
-//! The load-time check that a model's durable state snapshot fits `MAX_SNAPSHOT_BYTES` (issue
-//! #815, owner ruling of 2026-11-23): a model that loads can be snapshotted.
+//! The load-time check that a model has a durable state snapshot (issue #817, owner ruling of
+//! 2026-11-28) and that it fits `MAX_SNAPSHOT_BYTES` (issue #815, owner ruling of 2026-11-23): a
+//! model that loads can be snapshotted.
+//!
+//! **Fail closed.** A model no durable snapshot can be taken of (a block or connector with no
+//! authored identity, a stateful block with no registered state contract, a value no snapshot
+//! carries) is refused with the [`EngineStateError`] `Engine::state_snapshot` would return. No
+//! tracked or `open-control-library` CXF document reaches that refusal (measured, issue #817).
 //!
 //! A snapshot spells a block's IRI in every connector key that names the block (its ports, its
 //! wires, the schedule's connector order and drivers) and a boundary input's IRI in every input it
@@ -29,6 +35,7 @@
 use oce_diag::{DiagCode, Diagnostic};
 use oce_validate::ValidationError;
 
+use crate::OcError;
 use crate::state::{
     EXECUTION_ABI_REVISION, EngineStateError, MAX_SNAPSHOT_BYTES, StateImage, WireValue,
 };
@@ -39,14 +46,22 @@ use crate::state_manifest::{ManifestSource, assemble_manifest};
 const PREVIOUS_TIME_BYTES: usize = 8;
 
 /// The length of the durable snapshot of `source` under `model_id`, as `Engine::state_snapshot`
-/// would write it before the first frame, past the cap too; `usize::MAX` for one whose counts
-/// pass the format's 32-bit fields; or `None` for a model no durable snapshot can be taken of (a
-/// block or connector with no authored identity, a value no snapshot carries).
-pub(crate) fn counted_snapshot_bytes(source: &ManifestSource<'_>, model_id: &str) -> Option<usize> {
+/// would write it before the first frame, past the cap too, or `usize::MAX` for one whose counts
+/// pass the format's 32-bit fields.
+///
+/// # Errors
+/// The [`EngineStateError`] that makes the model ineligible for a durable snapshot, as
+/// `Engine::state_snapshot` would return it: [`EngineStateError::IneligibleModel`] for a block or
+/// connector with no authored identity, a stateful block with no registered state contract, or
+/// a value no snapshot carries (an enumeration with no descriptor). Never
+/// [`EngineStateError::SnapshotTooLarge`]: past the format's fields is `usize::MAX`.
+pub(crate) fn counted_snapshot_bytes(
+    source: &ManifestSource<'_>,
+    model_id: &str,
+) -> Result<usize, EngineStateError> {
     match count(source, model_id) {
-        Ok(length) => Some(length),
-        Err(EngineStateError::SnapshotTooLarge { .. }) => Some(usize::MAX),
-        Err(_) => None,
+        Err(EngineStateError::SnapshotTooLarge { .. }) => Ok(usize::MAX),
+        counted => counted,
     }
 }
 
@@ -80,18 +95,21 @@ fn count(source: &ManifestSource<'_>, model_id: &str) -> Result<usize, EngineSta
     crate::state_codec::counted_snapshot_len(&image, false, manifest_len, source.state.words.len())
 }
 
-/// Refuse a model whose durable snapshot, once a frame has run, would take more than
-/// `MAX_SNAPSHOT_BYTES`, as one `resource-limit-exceeded` error naming the length. A model no
-/// durable snapshot can be taken of is not refused here: its snapshot is refused when asked for,
-/// as before.
-pub(crate) fn check_snapshot_fits(
+/// The load's check of a model's durable state snapshot: refuse a model no durable snapshot can
+/// be taken of, and one whose snapshot, once a frame has run, would take more than
+/// `MAX_SNAPSHOT_BYTES`.
+///
+/// # Errors
+/// [`OcError::State`] carrying the [`EngineStateError`] `Engine::state_snapshot` would return,
+/// for a model no durable snapshot can be taken of (see [`counted_snapshot_bytes`]): the load
+/// fails closed on it (issue #817, owner ruling of 2026-11-28) instead of loading a model whose
+/// state cannot be continued. [`OcError::Validate`] carrying one `resource-limit-exceeded` error
+/// naming the length, for a snapshot past the cap.
+pub(crate) fn check_durable_snapshot(
     source: &ManifestSource<'_>,
     model_id: &str,
-) -> Result<(), ValidationError> {
-    let Some(length) = counted_snapshot_bytes(source, model_id) else {
-        return Ok(());
-    };
-    let length = length.saturating_add(PREVIOUS_TIME_BYTES);
+) -> Result<(), OcError> {
+    let length = counted_snapshot_bytes(source, model_id)?.saturating_add(PREVIOUS_TIME_BYTES);
     if u64::try_from(length).unwrap_or(u64::MAX) <= MAX_SNAPSHOT_BYTES {
         return Ok(());
     }
@@ -100,7 +118,7 @@ pub(crate) fn check_snapshot_fits(
     } else {
         format!("{length} bytes")
     };
-    Err(ValidationError {
+    Err(OcError::Validate(ValidationError {
         diagnostics: vec![Diagnostic::error(
             DiagCode::ResourceLimitExceeded,
             format!(
@@ -110,7 +128,7 @@ pub(crate) fn check_snapshot_fits(
                  drives)"
             ),
         )],
-    })
+    }))
 }
 
 #[cfg(test)]

@@ -48,7 +48,9 @@ the [product contract](product-contract.md) and pre-1.0 change control still app
   id text (`canon1`) and intended for recomputing the SHA-256 or diagnostics; no decoder is provided
   or promised. A minting failure is `OcError::ContentId` with a `ContentIdError` (`UnnamedBlock`,
   `UnregisteredClass`, `UnknownEnumClass`, `MalformedModel`, `TooLarge`), reachable only from a
-  hand-built model.
+  hand-built model. A load refuses a model with no id with that same error, and one no durable
+  snapshot can be taken of with `OcError::State` (`IneligibleModel`) (issue #817), so every
+  loaded model has an id and a snapshot; no public load path builds a hand-built model.
 - **Compatibility descriptor** versions the closed public-fact receipt itself. Equality does not
   establish executable identity, model-specific IO equality, generation, state compatibility or trust.
 
