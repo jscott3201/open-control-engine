@@ -2410,7 +2410,11 @@ so far, and no tag is cut by the bump.
   0.01 to 0.5 s fails, at 0, 1, 1e6, 1.7e9 and 1e12 s on both paths and both envelopes; six new
   change-of-value cases and the grid oracle case at `2^40` equal `derive_run.py`'s independent
   derivation bit for bit, and each power-of-two case equals its case at zero figure for figure
-  with its bound curves byte for byte; two new golden receipts; seven mutants, each caught.
+  with its bound curves byte for byte; two new golden receipts; seven mutants, each caught. The
+  commissioning note now also states a tie the review found, unchanged by the shift: under
+  `aligned-grid` on a decimal grid (`sampling` 0.1 s, `atolx` 0.3, and `3 * 0.1` is
+  `0.30000000000000004`) a step exactly at the time tolerance is decided by rounding and can
+  fail, from zero as well; a false fail only.
 - **A commissioning window whose length is not finite is refused as `invalid-window`** (GitHub
   #840, issue #795; the window-time note's ruling 9). The comparison is built on
   `stop - start`, which `-1.7e308` to `1.7e308` overflows; the spec reader now refuses such a
