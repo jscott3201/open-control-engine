@@ -344,8 +344,8 @@ and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 `[workspace.dependencies]`) and `Cargo.lock`, the 46 blob goldens (version bytes
 and CRC) and their 46 summaries under `blob_summary/` (the `engine_version` line), `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
-worked hex in `docs/design/compiled-schedule-blob.md`, the sentence in the root `README.md` that
-names the version `development` carries, and the version literals in
+worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root `README.md` and in
+`docs/status-and-roadmap.md` that name the version `development` carries, and the version literals in
 `blob_goldens.rs`, `compatibility.rs`, `compatibility_tests.rs`, `replay_codec.rs`,
 `scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. It also moves the
 three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint

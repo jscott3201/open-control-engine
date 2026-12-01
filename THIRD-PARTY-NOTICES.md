@@ -13,6 +13,14 @@ its CXF-Core document verbatim, under their own license — see
 [`third_party/modelica-buildings-cdl/README.md`](third_party/modelica-buildings-cdl/README.md). That
 tree sits outside every crate root, so `cargo package` never ships it.
 
+The Modelica Buildings Library's licence is a revised 3-clause BSD licence with one added paragraph
+covering contributed enhancements, Copyright (c) 1998-2026 Modelica Association, IBPSA, The Regents
+of the University of California through Lawrence Berkeley National Laboratory, and contributors.
+Its full text is vendored verbatim at
+[`third_party/modelica-buildings-cdl/Buildings/legal.html`](third_party/modelica-buildings-cdl/Buildings/legal.html),
+the path it occupies upstream; the modelica-json translations and the CXF-Core document beside the
+sources are derived copies under the same licence.
+
 ## The LBNL funnel port in `oce-verify`
 
 `crates/leverage/oce-verify/src/funnel/` is a Rust port of LBNL

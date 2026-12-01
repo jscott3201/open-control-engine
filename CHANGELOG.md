@@ -4248,11 +4248,15 @@ so far, and no tag is cut by the bump.
 ### Documentation
 
 - **The README is written for users and open-source readers** (GitHub #852, issue #851). The root
-  `README.md` goes from 573 lines to 261, and from an engineering log to a front page: what the
-  engine is and how mature it is, who it is for, the Quickstart (its Rust block unchanged), the
-  `oce` tool, one-line lists of what works and what does not, a milestone table, the safety
-  section, the architecture diagram, a plain account of how it is verified, the eleven pages to
-  read first and how to contribute. The release-by-release narrative moves to a new page,
+  `README.md` goes from 573 lines to 271, and from an engineering log to a front page: what the
+  engine is, how mature it is (pre-1.0: nothing frozen, no release schedule or support commitment)
+  and that it implements no fail-safe policy, who it is for, the Quickstart (its Rust block
+  unchanged, now after the clone-and-run commands, with a release tag to pin), the `oce` tool,
+  one-line lists of what works and what does not, the safety section (now with the non-finite
+  input default), a milestone table, the architecture diagram, a plain account of how it is
+  verified, the eleven pages to read first and how to contribute. Each claim on the first screen
+  carries its scope: exactness is qualified for Linux x86_64 and aarch64, the blob runs under
+  wasmtime per change and in QEMU nightly, and export follows a documented round-trip contract. The release-by-release narrative moves to a new page,
   [`docs/status-and-roadmap.md`](docs/status-and-roadmap.md), listed in the documentation map and
   the book, and the three third-party licence paragraphs move verbatim to a new root
   [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). The verification counts the README used to
@@ -4264,10 +4268,14 @@ so far, and no tag is cut by the bump.
     README's bullets on the removed loaders and on `AssertLevel` byte for byte; it now pins their
     replacements ("It loads CXF only…", "Assertions are warnings…"), and `check.py` still refuses
     the stale placeholder-loader and public-`Error` bullets. `scripts/docs/test_check_links.py`
-    required the README's verification section to carry the strict-bit counts; it now requires that
-    section to link the evidence page, and requires any tolerance or strict-bit detail it gives to
-    carry the qualified/unqualified and per-PR/release boundary, with a control that a partial
-    claim fails. The evidence page's summary is held to the full boundary as before.
+    required the README's verification section to carry the strict-bit counts. It now requires
+    that section to link the evidence page; an exactness or frequency claim there ("bit for bit",
+    "exact", "every pull request", "every engine change", "strict-bit" and the like) to name Linux
+    and say where the rest runs ("nightly" or "release gate"); and a numeric tolerance detail to
+    carry the full qualified/unqualified and per-PR/release boundary. An exactness claim in the
+    README's opening must name Linux and link its evidence. Controls show that the summaries an
+    earlier draft used, and an unscoped determinism point, fail. The evidence page's summary is
+    held to the full boundary as before.
   - **Claims corrected:** the CLI's verbs include `diff`; the external evidence includes the
     closed-loop `Utilities.OptimalStart` replay against Dymola results (GitHub #832);
     `docs/README.md` counted six evidence layers where the verification page counts eight; a
@@ -4275,7 +4283,11 @@ so far, and no tag is cut by the bump.
     described as work in progress; the per-PR determinism check is described as running for pull
     requests that change the engine; the commissioning verifier is described as complete (all
     seven parts); and the README no longer says that only the three-crate determinism subset and
-    the strict-bit subset run per PR, which left out the crate-suite and leverage jobs.
+    the strict-bit subset run per PR, which left out the crate-suite and leverage jobs. Pointers in
+    `docs/cdl-coverage.md` and `docs/architecture.md` to the README's old verification section
+    now point at the evidence page, `THIRD-PARTY-NOTICES.md` names the Modelica Buildings licence
+    and where its text is, and `.agents/project-facts.md` lists the status page's version sentence
+    among what a version bump moves.
 
 - **The gate script's row is batched, and one PR may close several related issues** (owner
   decision of 2026-11-21; process text only, no behaviour, surface or published claim; GitHub #737).

@@ -25,7 +25,7 @@ release, not a current alias.
 | **M2** Authoring layer | `oce-author`: one typed authoring model with strict-JSON and text forms, a validator that runs before the engine sees anything, and a deterministic emitter to CXF | Released as v0.5.0 |
 | **M3** Verification product | Canonical content id, the vector format, an `oce-verify` replayer with receipts and a mutant score, a funnel-style tolerance mode, on the `oce-replay` historical replay crate | In progress ([below](#m3-the-verification-product)) |
 | **M3b** Registry and library integration | A bundle index from the library, `oce fetch`, the library re-stamp and the "ids agree" gate; split from M3 by owner decision of 2026-11-09 | Planned |
-| **API pass** Pre-publish surface | The public surface settled after M3 and before M4 and M5 (owner decision of 2026-11-09): `non_exhaustive` types and private fields, refusing non-finite inputs by default, validation gaps, panic taint, and the authoring gaps that block ten G36 fixtures | Planned |
+| **API stabilization** (the "API pass" milestone) | The public surface settled after M3 and before M4 and M5 (owner decision of 2026-11-09): `non_exhaustive` types and private fields, refusing non-finite inputs by default, validation gaps, panic taint, and the authoring gaps that block ten G36 fixtures | Planned |
 | **M4** WASM | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned, in parallel with M5 |
 | **M5** Python | `oce-py` wheels (PyO3, abi3) over the same surface; replay and receipts from a notebook | Planned, in parallel with M4 |
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | Planned, in parallel with M7 |
@@ -82,8 +82,8 @@ and a state snapshot each carry it and are accepted only by the version that wro
 ### v0.4.0: the portable `no_std` core (M1b)
 
 The execution core builds `no_std + alloc` with its math through `libm` and no hash collections. A
-loaded executable compiles to an `OCEB` blob that runs on a bare-metal target through the facade's
-own frame driver, and one recorded run of the 46 fixtures' blobs replays bit for bit on x86_64,
+loaded executable compiles to an `OCEB` blob that runs on a bare-metal target (in QEMU, nightly)
+through the facade's own frame driver, and one recorded run of the 46 fixtures' blobs replays bit for bit on x86_64,
 arm64 and `wasm32-wasip1` on every engine pull request
 ([compiled-schedule blob](compiled-schedule-blob.md),
 [the core four](architecture.md#no_std--alloc-the-core-four)).

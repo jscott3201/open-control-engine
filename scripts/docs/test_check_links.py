@@ -137,23 +137,48 @@ class VerificationSummaryTests(unittest.TestCase):
         for fact in ("scoped", "strict-bit", "per-pr", "remainder", "release"):
             self.assertIn(fact, text)
 
-    def assert_readme_verification_summary(self, text):
-        """The README's plain summary links the evidence page; exactness detail carries its bounds.
+    # Words that make a README sentence an exactness or a frequency claim.
+    EXACTNESS_WORDS = ("bit for bit", "bit-for-bit", "bit-identical", "bit-exact", "exact")
+    FREQUENCY_WORDS = ("strict-bit", "every pull request", "per pull request", "per-pr",
+                       "every engine change")
+    # Words that make it a numeric tolerance claim, which needs the evidence page's full boundary.
+    NUMERIC_WORDS = ("1e-12", "tolerance", "aligned band")
 
-        The README states no counts. If it ever gives a tolerance or strict-bit detail again, that
-        detail must carry the whole qualified/unqualified and per-PR/release boundary, as the
-        evidence page's summary does, so a partial claim cannot read stronger than the evidence.
+    def assert_readme_verification_summary(self, text):
+        """The README's plain summary links the evidence page and bounds every claim it makes.
+
+        The README states no counts. An exactness or frequency claim must name the qualified
+        platform ("Linux") and say where the rest of the comparison runs ("nightly" or "release
+        gate"), so "every pull request compares every output bit for bit" cannot pass. A numeric
+        tolerance detail must carry the whole qualified/unqualified and per-PR/release boundary, as
+        the evidence page's summary does.
         """
         self.assertIn("docs/verification-evidence.md", text)
         normalized = " ".join(text.lower().split())
-        if any(token in normalized for token in ("1e-12", "strict-bit", "tolerance", "aligned band")):
+        if any(word in normalized for word in self.EXACTNESS_WORDS + self.FREQUENCY_WORDS):
+            self.assertIn("linux", normalized)
+            self.assertTrue("nightly" in normalized or "release gate" in normalized,
+                            "an exactness or frequency claim must say where the rest runs")
+        if any(word in normalized for word in self.NUMERIC_WORDS):
             self.assert_numeric_boundary(text)
             self.assert_ci_boundary(text)
 
+    def assert_readme_opening_claims(self, opening):
+        """Each paragraph or bullet of the opening that claims exactness names Linux and links its evidence."""
+        for chunk in re.split(r"\n(?=- )|\n\n", opening):
+            normalized = " ".join(chunk.lower().split())
+            if any(word in normalized for word in self.EXACTNESS_WORDS):
+                self.assertIn("linux", normalized, chunk[:60])
+                self.assertTrue("strict-bit-evidence.md" in normalized
+                                or "verification-evidence.md" in normalized,
+                                "an exactness claim on the first screen must link its evidence")
+
     def test_public_numeric_and_ci_summaries_distinguish_the_scoped_subset(self):
         root = docs_stage.repository_root()
-        readme = (root / "README.md").read_text().split("## How it is verified\n", 1)[1].split("\n## ", 1)[0]
+        text = (root / "README.md").read_text()
+        readme = text.split("## How it is verified\n", 1)[1].split("\n## ", 1)[0]
         self.assert_readme_verification_summary(readme)
+        self.assert_readme_opening_claims(text.split("\n## ", 1)[0])
         evidence = (root / "docs/verification-evidence.md").read_text()
         summary = evidence.split("## What this adds up to\n", 1)[1]
         self.assert_numeric_boundary(summary)
@@ -183,12 +208,32 @@ class VerificationSummaryTests(unittest.TestCase):
         self.assert_readme_verification_summary("The traces catch drift, not wrongness. " + linked)
         with self.assertRaises(AssertionError):
             self.assert_readme_verification_summary("The traces catch drift, not wrongness.")
+        self.assert_readme_verification_summary(
+            "Every engine change runs the determinism subset in four native Linux cells; the full "
+            "reference comparison runs nightly. " + linked)
         for partial in (
             "The 21 transcendental Real goldens use a documented 1e-12 aligned-tolerance band. " + linked,
             "The scoped strict-bit subset runs per-PR. " + linked,
+            # Two summaries a review accepted before the rule covered exactness and frequency words.
+            "Every pull request compares every output bit for bit with the independent reference "
+            "results on x86_64 and arm64. " + linked,
+            "Every engine change is compared bit for bit with the committed results on x86_64 and "
+            "arm64. " + linked,
+            "Every engine change is compared bit for bit on Linux x86_64 and aarch64. " + linked,
         ):
             with self.subTest(partial=partial), self.assertRaises(AssertionError):
                 self.assert_readme_verification_summary(partial)
+
+    def test_readme_opening_cannot_claim_unscoped_exactness(self):
+        bounded = ("- **Deterministic.** Bit-identical outputs across Linux x86_64 and aarch64 "
+                   "([strict-bit evidence](docs/strict-bit-evidence.md)).")
+        self.assert_readme_opening_claims("# Title\n\nIntro.\n\n" + bounded + "\n- **Other.** No claim.")
+        for unbounded in (
+            "- **Deterministic.** The same inputs give bit-identical outputs on x86_64 and arm64.",
+            "- **Deterministic.** Bit-identical outputs across Linux x86_64 and aarch64.",
+        ):
+            with self.subTest(unbounded=unbounded), self.assertRaises(AssertionError):
+                self.assert_readme_opening_claims("# Title\n\nIntro.\n\n" + unbounded)
 
 
 class SitePrefixAgreementTests(unittest.TestCase):
