@@ -5,7 +5,7 @@
      "S231:containsBlock": [{"@id": "urn:verify:threshold#top.cmp"}],
      "S231:hasInput": [{"@id": "urn:verify:threshold#top.u"}],
      "S231:hasOutput": [{"@id": "urn:verify:threshold#top.y"}]},
-    {"@id": "urn:verify:threshold#top.cmp", "@type": "CDL.Reals.GreaterThreshold",
+    {"@id": "urn:verify:threshold#top.cmp", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.GreaterThreshold",
      "S231:hasParameter": {"@id": "urn:verify:threshold#top.cmp.t"},
      "S231:hasInput": {"@id": "urn:verify:threshold#top.cmp.u"},
      "S231:hasOutput": {"@id": "urn:verify:threshold#top.cmp.y"}},

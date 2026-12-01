@@ -129,15 +129,17 @@ fn an_over_budget_set_is_refused_before_its_parameter_edits_are_tried() {
     let error = run_with(&set, &hysteresis, &VerifyOptions::default()).expect_err("refused");
     assert_eq!(error.code(), "param-refused", "the control");
     let loads = u64::try_from(hysteresis.len() * 3).expect("fits");
+    // `D`, the subject's bytes: each frame budget below is the clock's 31 ticks times `D`.
+    let bytes = u64::try_from(hysteresis.len()).expect("fits");
     for (limits, code) in [
-        (budgets(30, 31, loads, 31 * 1_576), "too-many-frames"),
-        (budgets(31, 30, loads, 31 * 1_576), "too-many-instants"),
+        (budgets(30, 31, loads, 31 * bytes), "too-many-frames"),
+        (budgets(31, 30, loads, 31 * bytes), "too-many-instants"),
         (
-            budgets(31, 31, loads - 1, 31 * 1_576),
+            budgets(31, 31, loads - 1, 31 * bytes),
             "too-many-load-bytes",
         ),
         (
-            budgets(31, 31, loads, 31 * 1_576 - 1),
+            budgets(31, 31, loads, 31 * bytes - 1),
             "too-many-frame-bytes",
         ),
     ] {
@@ -148,7 +150,7 @@ fn an_over_budget_set_is_refused_before_its_parameter_edits_are_tried() {
         run_with(
             &set,
             &hysteresis,
-            &with_limits(budgets(31, 31, loads, 31 * 1_576))
+            &with_limits(budgets(31, 31, loads, 31 * bytes))
         )
         .expect_err("inside every budget")
         .code(),
@@ -200,11 +202,12 @@ fn the_load_bytes_count_each_distinct_edit_list_once() {
     let hysteresis = subject("hysteresis");
     let set = hysteresis_set(&[r#""uHigh": 3.0"#, r#""uHigh": 3.0"#, r#""uLow": 0.5"#]);
     let loads = u64::try_from(hysteresis.len() * 6).expect("fits");
+    let bytes = u64::try_from(hysteresis.len()).expect("fits");
     let at = |load_bytes| {
         run_with(
             &set,
             &hysteresis,
-            &with_limits(budgets(93, 93, load_bytes, 93 * 1_576)),
+            &with_limits(budgets(93, 93, load_bytes, 93 * bytes)),
         )
     };
     assert!(at(loads).is_ok());
