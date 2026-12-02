@@ -102,6 +102,22 @@ use instance_params::{Inst, ground_instance_params};
 use specialize::specialize;
 use value_types::{derive_value_type, first_type};
 
+/// The refusal of the block `child`, whose `@type` `type_iri` names no class: its fragment, after
+/// the last `#`, is empty once the `Buildings.Controls.OBC.` package is taken off (issue #612). It
+/// imported with an empty class path, and only the facade refused it, at the content id.
+/// `class-not-found`, subject the block, the type quoted as an excerpt.
+fn empty_class(type_iri: &str, child: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::ClassNotFound,
+        format!(
+            "`@type` `{}` names no block class: nothing follows its `#` once the \
+             `Buildings.Controls.OBC.` package is taken off",
+            oce_diag::visible(&oce_diag::excerpt(type_iri))
+        ),
+    )
+    .with_subject(child.to_owned())
+}
+
 /// The Ground-mode import mode. Only `Ground` exists today: `oce_model::Value` has no symbolic
 /// variant, so a `Symbolic` mode would have no representable output. `#[non_exhaustive]` reserves
 /// the future `Symbolic`/round-trip mode (OQ-3) without a breaking change.
@@ -335,7 +351,15 @@ pub(crate) fn resolve(
         // IRI → class_path bridge + registry existence (ClassNotFound covers non-subset, e.g. PID;
         // an extension block never reaches here — Step 1b refused it).
         let class_path = match first_type(node) {
-            Some(t) => bridge::class_path_of(t),
+            Some(t) => {
+                let class_path = bridge::class_path_of(t);
+                // A type whose fragment is empty, once the OBC package is taken off, names no class
+                // (issue #612): `http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`.
+                if class_path.is_empty() {
+                    diags.push(empty_class(t, child));
+                }
+                class_path
+            }
             None => {
                 diags.push(
                     Diagnostic::error(DiagCode::ClassNotFound, "instance node has no @type")

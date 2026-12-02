@@ -1,5 +1,6 @@
 //! A disabled node that more than one composite lists in `containsBlock`, at a nested boundary
-//! (owner ruling of 2026-12-01, issue #855; the deep review of GitHub #860, probes Q18 to Q18g).
+//! (owner ruling of 2026-12-01, issue #855; the deep and delta reviews of GitHub #860), and the
+//! walk's bound met through a cycle among disabled composites.
 //!
 //! The containment walk does not enter pruned nodes, so such a listing is refused by nothing
 //! else, and the side of a nested composite the node sits on cannot be derived: it is neither a
@@ -8,11 +9,17 @@
 //! port as subject, whatever else drives it. Where it meets no nested port it is dropped with
 //! its edges as before (GitHub #194).
 
+use super::nested_bounds::TOO_DEEP;
 use super::*;
 
-const LISTED_TWICE: &str = "the side of an inactive conditional node connected to this nested \
-                            composite port cannot be derived: more than one composite lists it, \
-                            or a disabled composite it sits in, in containsBlock";
+const NESTED_INPUT_ONLY_DROPPED: &str =
+    "nested composite input is driven only by inactive conditional nodes";
+const NESTED_OUTPUT_ONLY_DROPPED: &str =
+    "nested composite output is driven only by inactive conditional nodes";
+const LISTED_TWICE: &str = "composite/shared-inactive-instance: the side of an inactive \
+                            conditional node connected to, or listing, this nested composite \
+                            port cannot be derived: more than one composite lists it, or a \
+                            disabled composite it sits in, in containsBlock";
 const UNDRIVEN_OUTPUT: &str = "declared boundary output has no internal driver";
 const ONLY_DROPPED: &str = "declared boundary output is driven only by inactive conditional nodes";
 
@@ -239,4 +246,171 @@ fn active_node_listed_twice_beside_a_disabled_driver_adds_no_refusal_of_its_own(
             warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
         ])
     );
+}
+
+/// A guarded composite `name` holding `children`: pruned, with everything it holds.
+fn disabled_composite(name: &str, children: &[&str]) -> Vec<Value> {
+    let mut nodes = composite(name, children, &[], &[]);
+    guard(&mut nodes[0]);
+    nodes
+}
+
+/// `refusal` at `sub.y`, beside the undriven warning of `y`.
+fn sub_y_refused(message: &str) -> Outcome {
+    Outcome::Refused(vec![
+        error(DiagCode::MalformedDocument, message, "sub.y"),
+        warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+    ])
+}
+
+/// Probe P4 (delta review of GitHub #860): `dis` is listed by the active `sub` and by the
+/// disabled composite `pc`. A pruned composite's listing counts toward "more than one composite"
+/// as an active one's does.
+#[test]
+fn disabled_driver_listed_by_an_active_and_a_disabled_composite_is_refused() {
+    let mut graph = root(&["sub", "pc"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.src", "dis"], &[], &["sub.y"]));
+    graph.extend(constant("sub.src", &[], false));
+    graph.extend(disabled_composite("pc", &["dis"]));
+    graph.extend(constant("dis", &["sub.y"], true));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(import(&document(graph)), sub_y_refused(LISTED_TWICE));
+}
+
+/// Probe P5: `dis` is listed by two disabled composites and by no active one.
+#[test]
+fn disabled_driver_listed_by_two_disabled_composites_is_refused() {
+    let mut graph = root(&["sub", "pa", "pb"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.src"], &[], &["sub.y"]));
+    graph.extend(constant("sub.src", &[], false));
+    graph.extend(disabled_composite("pa", &["dis"]));
+    graph.extend(disabled_composite("pb", &["dis"]));
+    graph.extend(constant("dis", &["sub.y"], true));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(import(&document(graph)), sub_y_refused(LISTED_TWICE));
+}
+
+/// Probe LVin: a disabled node listed by the root and by `sub2` lists the nested INPUT `sub.u`
+/// as its own output, with no connection at all.
+#[test]
+fn disabled_node_listed_by_two_composites_listing_a_nested_input_refuses_it() {
+    let mut graph = root(&["sub", "sub2", "dis"], &[], &["y"]);
+    graph.extend(sub_passing_through(&["sub.y"]));
+    graph.extend(second_parent_of_dis());
+    let mut lister = constant("dis", &[], true);
+    lister[0]["S231:hasOutput"] = references(&["dis.y", "sub.u"]);
+    graph.extend(lister);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        port_refused_and_y_undriven("sub.u")
+    );
+}
+
+/// Probe P6, the reader shape: `sub.y`, driven from inside, also feeds `dis.u`, an input of a
+/// disabled node listed by the root and by `sub2`. Whether `dis.u` faces `sub.y`'s driven side
+/// cannot be told, so neither can whether the relation joins two inputs.
+#[test]
+fn nested_output_feeding_a_disabled_reader_listed_by_two_composites_is_refused() {
+    let mut graph = root(&["sub", "sub2", "dis"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.src"], &[], &["sub.y"]));
+    graph.extend(constant("sub.src", &["sub.y"], false));
+    graph.extend(second_parent_of_dis());
+    graph.extend(gain("dis", &[], true));
+    graph.push(real_out("sub.y", &["y", "dis.u"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![error(
+            DiagCode::MalformedDocument,
+            LISTED_TWICE,
+            "sub.y"
+        )])
+    );
+}
+
+/// Probe P8: `sub.u` is driven by `dis1`, listed once, and by `dis2`, listed by the root and by
+/// `sub2`. Both findings are true of the one port and both are reported: every driver it had
+/// was dropped, and one of them has no side to tell.
+#[test]
+fn nested_input_with_a_dropped_driver_and_one_listed_twice_gets_both_refusals() {
+    let mut graph = root(&["sub", "sub2", "dis1", "dis2"], &[], &["y"]);
+    graph.extend(sub_passing_through(&["sub.y"]));
+    graph.extend(composite("sub2", &["dis2", "sub2.src"], &[], &[]));
+    graph.extend(constant("sub2.src", &[], false));
+    graph.extend(constant("dis1", &["sub.u"], true));
+    graph.extend(constant("dis2", &["sub.u"], true));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![
+            error(
+                DiagCode::InactiveConditionalNode,
+                NESTED_INPUT_ONLY_DROPPED,
+                "sub.u"
+            ),
+            error(DiagCode::MalformedDocument, LISTED_TWICE, "sub.u"),
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+        ])
+    );
+}
+
+/// The lister form of P8: `sub.y` is listed as an output by `sub.d1`, a disabled child listed
+/// once (first in `@graph`), and by `dis`, a disabled node listed by the root and by `sub`.
+/// Every lister is read past the first finding: both refusals are reported.
+#[test]
+fn nested_output_listed_by_a_once_and_a_twice_listed_disabled_node_gets_both_refusals() {
+    let mut graph = root(&["sub", "dis"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.d1", "dis"], &[], &["sub.y"]));
+    for name in ["sub.d1", "dis"] {
+        let mut lister = constant(name, &[], true);
+        lister[0]["S231:hasOutput"] = references(&[&format!("{name}.y"), "sub.y"]);
+        graph.extend(lister);
+    }
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![
+            error(
+                DiagCode::InactiveConditionalNode,
+                NESTED_OUTPUT_ONLY_DROPPED,
+                "sub.y"
+            ),
+            error(DiagCode::MalformedDocument, LISTED_TWICE, "sub.y"),
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+        ])
+    );
+}
+
+/// Probe P2: the disabled composite `pc` lists itself, and no other composite lists it; its
+/// child drives `sub.y`. The walk goes round `pc` until its bound, and the refusal's text names
+/// a containment cycle as well as depth.
+#[test]
+fn child_of_a_disabled_composite_that_lists_itself_is_refused_at_the_walks_bound() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.src"], &[], &["sub.y"]));
+    graph.extend(constant("sub.src", &[], false));
+    graph.extend(disabled_composite("pc", &["pc", "pc.dis"]));
+    graph.extend(constant("pc.dis", &["sub.y"], false));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(import(&document(graph)), sub_y_refused(TOO_DEEP));
+}
+
+/// Probe P3: the disabled composites `pa` and `pb` list each other, and `pa`'s child drives
+/// `sub.y`: the same cycle, two composites long.
+#[test]
+fn child_of_a_cycle_of_disabled_composites_is_refused_at_the_walks_bound() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.src"], &[], &["sub.y"]));
+    graph.extend(constant("sub.src", &[], false));
+    graph.extend(disabled_composite("pa", &["pb", "pa.dis"]));
+    graph.extend(disabled_composite("pb", &["pa"]));
+    graph.extend(constant("pa.dis", &["sub.y"], false));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(import(&document(graph)), sub_y_refused(TOO_DEEP));
 }

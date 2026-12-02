@@ -132,21 +132,27 @@ The containment walk that tells a pruned node's side of a nested boundary takes 
 hops, one more than the composite nesting depth of 64. An inactive end related to an active
 nested port, or a pruned node listing one as its own output, whose side that walk cannot reach is
 neither a driver to count nor an end whose direction can be checked: the port is refused as
-`malformed-document`, message tag `composite/nesting-too-deep`, the port as subject, whatever
-else drives it (issue #855). Only a connection across a chain of pruned composites, which the
+`malformed-document` "composite/nesting-too-deep: the side of an inactive conditional node
+connected to, or listing, this nested composite port cannot be derived: its containsBlock
+containment is a cycle or nests deeper than the supported depth (64)", the port as subject,
+whatever else drives it (issue #855). Only a connection across pruned composites, which the
 nesting bound does not count, makes one: a disabled block at the bottom of 65 pruned composites
 inside the port's composite, or of 64 under the root for a port it drives from outside (the walk
-follows that one to the top). A deep pruned chain that no connection crosses, or one wired only
-to flat ports, is dropped as before.
+follows that one to the top), or inside pruned composites that list one another or themselves,
+which the walk follows round until its bound. A deep pruned chain that no connection crosses, or
+one wired only to flat ports, is dropped as before.
 
 The walk cannot tell the side of a pruned node that more than one composite lists in
 `containsBlock` either, nor of one inside a pruned composite listed so. An active node listed
 twice is refused as `shared-instance` where the containment walk reaches it again, but that walk
 does not enter pruned nodes. Such a node connected to an active nested port, or listing one as
 its own output, is refused the same way at the nested boundary (owner ruling of 2026-12-01,
-issue #855): `malformed-document` "the side of an inactive conditional node connected to this
-nested composite port cannot be derived: more than one composite lists it, or a disabled
-composite it sits in, in containsBlock", the port as subject, whatever else drives it. Only
+issue #855): `malformed-document` "composite/shared-inactive-instance: the side of an inactive
+conditional node connected to, or listing, this nested composite port cannot be derived: more
+than one composite lists it, or a disabled composite it sits in, in containsBlock", the port as
+subject, whatever else drives it. A disabled composite's listing counts as an active one's does.
+Both tags are written into the message, as the containment walk's own
+`composite/nesting-too-deep` is, and neither is a rule of the catalog below. Only
 there: a pruned node listed twice that meets no nested port is dropped with its edges as before
 (GitHub #194), so one wired to a block input leaves it to single assignment and one wired to a
 root output leaves it to the root rule.

@@ -1061,10 +1061,14 @@ so far, and no tag is cut by the bump.
   tells which side of a nested composite a disabled node sits on stops at 65 parent hops, and the
   nesting-depth refusal counts only active composites, so a disabled driver at the bottom of 65
   or more pruned composites, wired across them to a nested output, was neither counted nor
-  checked: the document loaded with only the warning its missing wiring left (the review's
-  probe: depth 64 refused, 65 and 70 loaded). An active nested port related to such a disabled
-  node, or listed as its own output by one, is now refused as `malformed-document` with the
-  `composite/nesting-too-deep` tag, the port as subject, whatever else drives it. The walk stays
+  checked: the document loaded with only the warning its missing wiring left (depth 64 was
+  refused, 65 and 70 loaded). The same held for a disabled node inside pruned composites that
+  list one another or themselves, which the walk follows round until its bound. An active nested
+  port related to such a disabled node, or listed as its own output by one, is now refused as
+  `malformed-document` ("composite/nesting-too-deep: the side of an inactive conditional node
+  connected to, or listing, this nested composite port cannot be derived: its containsBlock
+  containment is a cycle or nests deeper than the supported depth (64)"), the port as subject,
+  whatever else drives it. The walk stays
   bounded: a 1 MiB disabled driver 200 pruned levels down, fanned out to 65,535 copies of a
   nested output, is refused in about the time the same document takes at depth 64 (2.4 s in a
   debug build, where the base took 3.3 s to load it). No tracked or library document changes
@@ -1075,17 +1079,54 @@ so far, and no tag is cut by the bump.
   does not enter pruned nodes, so a disabled one listed twice was refused by nothing, and the walk
   that tells a disabled node's side of a nested composite could not tell its side: wired to a
   nested input or output it was neither counted as a dropped driver nor checked for direction,
-  and the document loaded with only the warning its missing wiring left (the deep review's
-  probes Q18, Q18b, Q18g). A nested port connected to such a node, to a child of a disabled
-  composite listed so, or listed as its own output by one, is now refused as
-  `malformed-document`, the port as subject, whatever else drives it ("the side of an inactive
-  conditional node connected to this nested composite port cannot be derived: more than one
-  composite lists it, or a disabled composite it sits in, in containsBlock"). Only at a nested
+  and the document loaded with only the warning its missing wiring left. A nested port
+  connected to such a node, to a child of a disabled composite listed so, or listed as its own
+  output by one, is now refused as `malformed-document`, the port as subject, whatever else
+  drives it ("composite/shared-inactive-instance: the side of an inactive conditional node
+  connected to, or listing, this nested composite port cannot be derived: more than one
+  composite lists it, or a disabled composite it sits in, in containsBlock"). A disabled
+  composite's listing counts as an active one's does. The tag is written into the message, as
+  `composite/nesting-too-deep` is, and moves no catalog. Only at a nested
   boundary: a disabled node listed twice that meets no nested port is dropped with its edges as
   before (GitHub #194; the three `false_guard_*` totality fixtures still load cleanly), and one
   wired to a block input or a root output keeps that end's own refusal. An active node listed
   twice adds nothing beside its `shared-instance` refusal. No tracked or library document changes
   outcome.
+- **Breaking: an empty `@context` term and the term `_` are refused** (GitHub #859, issue #612,
+  owner ruling of 2026-12-01). JSON-LD 1.1 refuses an empty term as an invalid term definition and
+  reads a `_:` token as a blank node identifier, never through a term; the engine accepted both, so
+  under `"": "http://example.org#"` an `@id` spelled `:R.con` loaded, under `""` bound to the S231
+  namespace the key `:unit` was read as `S231:unit`, and under `"_": "http://example.org#"` the type
+  `_:Buildings.Controls.OBC.CDL.Reals.Sources.Constant` loaded as that class. An empty term is now
+  `malformed-document`, subject the empty term, and `_` is `non-subset-construct`, subject `_`, each
+  raised where the context is read and before any token is. No tracked, vendored or library
+  document binds either.
+- **Breaking: a leaf whose `@type` names no class is refused at import** (GitHub #859, issue
+  #612). A type whose fragment after the last `#` is empty once the `Buildings.Controls.OBC.`
+  package is taken off (`http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`, `ex:` with
+  `ex` bound) imported through `oce_cxf::import_cxf` with an empty class path, and only the facade
+  refused it, later, at the content id (`UnregisteredClass`, with no diagnostic). It is now
+  `class-not-found`, subject the block, the type quoted in at most 64 bytes.
+- **Breaking: a typed literal whose datatype is no absolute IRI is refused as `relative-iri`**
+  (GitHub #859, issue #612, owner ruling of 2026-12-01). A value's datatype was read by its last
+  `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}` loaded as a double with no IRI at
+  all. A typed literal under `S231:value`, `S231:min`, `S231:max` or `S231:nominal` (each element of
+  an array value among them) or under `S231:unit`, `S231:quantity` or `S231:displayUnit` is now held
+  to the absolute form every typing token is, as written, never expanded: `relative-iri`, subject
+  the node, the datatype quoted in at most 64 bytes. Measured first: none of the 1,452 typed
+  literals in the tracked and vendored documents or the 737 in the library is relative.
+- **Breaking: a typed literal's datatype is read only as an exact XML Schema IRI** (GitHub #859,
+  issue #612, owner ruling of 2026-12-01). Grounding read the datatype by its fragment after the
+  last `#` or `/`, so `http://example.org#double`, `urn:x/double`, `xsd:foo/double` and
+  `urn:x:y/boolean` were read as XML Schema types, `7` under `http://evil.example/integer` loaded as
+  the Real 7.0 on a Real parameter, and an XML Schema IRI with a bidi control inside it loaded. A
+  value is now grounded only under `http://www.w3.org/2001/XMLSchema#` followed by `double`,
+  `float`, `decimal`, `integer`, `int`, `long` or `boolean`, written in full, the set the authoring
+  importer already reads; any other absolute datatype (`xsd:double`, bound or not, since a datatype
+  is never expanded) is `grounding-failed`, subject the parameter, as an unknown datatype was. Its
+  message quoted the datatype whole, a megabyte and any bidi control as written; it now quotes it
+  in at most 64 bytes with each format or control character written `\u{…}`. Every one of the
+  2,189 typed literals in the tracked, vendored and library documents is written so.
 - **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
   (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
   `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed

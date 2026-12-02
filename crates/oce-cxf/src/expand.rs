@@ -55,7 +55,8 @@
 //!
 //! Deliberately excluded from expansion: the [`crate::dto::TermAttr::Iri`] arm of `quantity` (a
 //! lexical term consumed verbatim by attribute parsing), the `@type` annotation
-//! inside typed literals (an XSD datatype, not a graph identity), and the lossless passthrough
+//! inside typed literals (an XSD datatype, not a graph identity, held to absolute form as written
+//! and refused as `RelativeIri` otherwise, issue #612), and the lossless passthrough
 //! (`other`) maps. Their enclosing modeled objects are still checked for a direct `@context`, which
 //! is refused rather than applied. The remaining semantic payload body is carried verbatim for
 //! re-emit (`_spec/05` R-SEM-6). A generic JSON walk over `@id` keys would violate all three
@@ -67,7 +68,10 @@
 //! `NonSubsetConstruct`: all change identity semantics this engine does not implement, and
 //! skipping them silently
 //! would reintroduce the exact spelling-dependent-identity hazard this pass exists to close.
-//! Every other `@`-keyword entry (`@version`, `@protected`, …) is skipped; a non-`@` key with
+//! Every other `@`-keyword entry (`@version`, `@protected`, …) is skipped. An empty term is
+//! refused as `MalformedDocument` (JSON-LD 1.1 calls it an invalid term definition) and the term
+//! `_` as `NonSubsetConstruct` (JSON-LD 1.1 reads a `_:` token as a blank node, never through a
+//! term), each before its value is read (issue #612). Otherwise a non-`@` key with
 //! a simple-string value declares a prefix term, and that value must itself be a syntactically
 //! absolute IRI (see [`is_absolute_iri`]) or the binding is refused as `NonSubsetConstruct` —
 //! a prefix bound to a relative value would smuggle relative identities past the per-token
@@ -290,6 +294,15 @@ fn merge_context_entries<'a>(
             // entries that do not affect identity; skipped.
             continue;
         }
+        // An empty term and the term `_` are refused before their value is read (issue #612).
+        if term.is_empty() {
+            diags.raise(empty_term_refusal);
+            continue;
+        }
+        if term == "_" {
+            diags.raise(|| blank_node_term_refusal(value));
+            continue;
+        }
         if let Some(found) = first_format_or_control(term) {
             diags.raise(|| invisible_in_context(term, "its name", found));
             continue;
@@ -377,6 +390,41 @@ fn invisible_in_context(term: &str, part: &str, found: char) -> Diagnostic {
         ),
     )
     .with_subject(quoted)
+}
+
+/// The refusal of an empty `@context` term (issue #612): JSON-LD 1.1 refuses it ("If term is the
+/// empty string (""), an invalid term definition error has been detected", Create Term
+/// Definition, step 2), and through it a token with an empty prefix (`:x`), which no other reading
+/// makes absolute, would expand. `malformed-document`, subject the empty term.
+fn empty_term_refusal() -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        "@context term `` is empty; JSON-LD 1.1 refuses an empty term (Create Term Definition, \
+         step 2: an invalid term definition), and through it a token with an empty prefix (`:x`) \
+         would expand; remove the term",
+    )
+    .with_subject(String::new())
+}
+
+/// The refusal of the `@context` term `_`, bound to `value` (issue #612): JSON-LD 1.1 reads a
+/// value that begins `_:` as a blank node identifier, never through a term (IRI Expansion), and
+/// this engine reads no blank node, so a `_:` token read through the term would mean what no
+/// JSON-LD processor reads it as. `non-subset-construct`, subject `_`; the binding is quoted as an
+/// excerpt.
+fn blank_node_term_refusal(value: &serde_json::Value) -> Diagnostic {
+    let binding = match value {
+        serde_json::Value::String(iri) => format!("binds `{}`", visible(&excerpt(iri))),
+        _ => "is defined".to_owned(),
+    };
+    Diagnostic::error(
+        DiagCode::NonSubsetConstruct,
+        format!(
+            "@context term `_` {binding}; JSON-LD 1.1 reads a `_:` token as a blank node \
+             identifier, never through a term, and blank nodes are outside the subset this engine \
+             reads; remove the term"
+        ),
+    )
+    .with_subject("_".to_owned())
 }
 
 /// Whether a term name has the form of an IRI or a compact IRI in JSON-LD 1.1's sense: it
@@ -589,6 +637,9 @@ fn expand_node(
         expand_type("S231:isOfDataType", &mut datatype.id);
     }
     read_unit_iris(node, &owner, table, budget, diags);
+    if !budget.has_ended() {
+        typing_tokens::read_literal_datatypes(node, &owner, diags);
+    }
 }
 
 /// Read each `unit` and `displayUnit` IRI node of `node` through the closed unit table (issue

@@ -50,6 +50,12 @@
 //! `" s231:Block"` (leading space) passed: the trailing space keeps the token from expanding
 //! through its binding, the leading one hides the prefix (the review of GitHub #839).
 //!
+//! **A typed literal's datatype** ([`read_literal_datatypes`], issue #612) is judged here too,
+//! though it is no typing token and is never expanded: one that is no absolute IRI as written is
+//! `relative-iri`. A value's datatype was read by its last `#` or `/` segment, so `"double"`
+//! grounded as an XML Schema double; an absolute datatype is now read only as an exact XML Schema
+//! IRI, where the value is grounded (`crate::ground`).
+//!
 //! Each refusal quotes the token as an excerpt of at most 64 bytes ([`oce_diag::excerpt`]), and
 //! is raised through the document's bounded diagnostic list, built only while the list has room
 //! for it (GitHub issue #695): a node may carry any number of typing tokens. The subject is the
@@ -58,8 +64,9 @@
 use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, visible};
 
 use super::expansion_budget::{ExpansionBudget, Site};
-use super::token_expansion::{Expansion, PrefixTable, expand_token};
+use super::token_expansion::{Expansion, PrefixTable, expand_token, is_absolute_iri};
 use super::{vocabulary_namespace, vocabulary_terms};
+use crate::dto::{CxfValue, Node, TermAttr};
 
 /// Expand the typing token `value` in place and judge it, raising at most one refusal into
 /// `diags`, in the order the module documentation gives. `slot` names it (`@type`,
@@ -156,6 +163,85 @@ fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
             "{slot} {shown} on node `{owner}` {why} a relative IRI reference, and the document \
              declares no @base to resolve it against; write the type as an absolute IRI, or as a \
              compact IRI under a prefix the @context binds"
+        ),
+    )
+    .with_subject(subject.to_owned())
+}
+
+/// Refuse each typed literal of `node` whose datatype is no absolute IRI, as `relative-iri`
+/// (issue #612): a `{"@value": …, "@type": …}` object under `S231:value`, `S231:min`,
+/// `S231:max` or `S231:nominal` (an array value's elements among them), or under `S231:unit`,
+/// `S231:quantity` or `S231:displayUnit`. A value's datatype was read by its last `#` or `/`
+/// segment, so `"double"` grounded as `xsd:double` with no IRI at all; like a typing token, it is
+/// never expanded against the `@context`, and is held to the same absolute form
+/// ([`is_absolute_iri`]). `owner` is the node's expanded `@id`.
+///
+/// Cost: one absolute-form check, linear in the datatype, for each typed literal; nothing is
+/// allocated but a refusal, built only while the list has room for it. An array value is read
+/// element by element, no deeper than the JSON reader admits.
+pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut DiagnosticList) {
+    for (slot, value) in [
+        ("S231:value", &node.value),
+        ("S231:min", &node.min),
+        ("S231:max", &node.max),
+        ("S231:nominal", &node.nominal),
+    ] {
+        if let Some(value) = value {
+            value_datatypes(value, slot, owner, diags);
+        }
+    }
+    for (slot, term) in [
+        ("S231:unit", &node.unit),
+        ("S231:quantity", &node.quantity),
+        ("S231:displayUnit", &node.display_unit),
+    ] {
+        if let Some(term) = term.as_deref()
+            && let TermAttr::Typed { datatype, .. } = term
+            && !is_absolute_iri(datatype)
+        {
+            diags.raise(|| relative_datatype(datatype, slot, owner));
+        }
+    }
+}
+
+/// [`read_literal_datatypes`] of one value, an array value's elements included.
+fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut DiagnosticList) {
+    match value {
+        CxfValue::Typed { datatype, .. } if !is_absolute_iri(datatype) => {
+            diags.raise(|| relative_datatype(datatype, slot, owner));
+        }
+        CxfValue::List(values) => {
+            for value in values {
+                value_datatypes(value, slot, owner, diags);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The `relative-iri` refusal of a typed literal in `slot` on the node `owner` whose datatype,
+/// `datatype`, is no absolute IRI. The datatype is quoted as an excerpt, its whitespace shown. The
+/// subject is `owner`, or, on a node with no `@id`, the datatype's visible excerpt, bare, as
+/// [`relative_typing`]'s is.
+fn relative_datatype(datatype: &str, slot: &str, owner: &str) -> Diagnostic {
+    let quoted = excerpt(datatype);
+    let visible_datatype = visible(&quoted);
+    let shown = if datatype.contains(char::is_whitespace) || datatype.is_empty() {
+        format!("{quoted:?}")
+    } else {
+        format!("`{visible_datatype}`")
+    };
+    let subject: &str = if owner.is_empty() {
+        &visible_datatype
+    } else {
+        owner
+    };
+    Diagnostic::error(
+        DiagCode::RelativeIri,
+        format!(
+            "{slot} typed literal on node `{owner}` has the datatype {shown}, a relative IRI \
+             reference, and the document declares no @base to resolve it against; write the \
+             datatype as an absolute IRI, such as `http://www.w3.org/2001/XMLSchema#double`"
         ),
     )
     .with_subject(subject.to_owned())
