@@ -40,7 +40,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 ### Release
 
 - **The workspace is 0.7.0, and a blob or a snapshot release 0.6.0 wrote is refused** (GitHub
-  #PRNUM, issue #835). Standing rule 10: the `SampleTrigger` change below moves a class's state
+  #889, issue #835). Standing rule 10: the `SampleTrigger` change below moves a class's state
   layout while every revision stays at 1, so the engine version is what separates the two. A
   compiled-schedule blob or a state snapshot whose header says 0.6.0 is refused with
   `EngineVersionMismatch`, on `BlobError` (`decode`, `Executable::from_blob`, `inspect_blob`)
@@ -56,7 +56,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Block library
 
-- **`SampleTrigger` fires its instants before `t = 0`** (GitHub #PRNUM, issue #835; design note
+- **`SampleTrigger` fires its instants before `t = 0`** (GitHub #889, issue #835; design note
   `docs/design/sample-trigger-negative-start.md`). The block's instants are the lattice
   `mod(shift, period) + k · period` for every integer `k`, as in the pinned `SampleTrigger.mo`.
   Before, its index was clamped at `-1`: a run that started at negative time fired nothing until
@@ -108,7 +108,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 ### Verification
 
 - **`DVG-000014` is resolved, and `OptimalStart` is replayed at its true start times** (GitHub
-  #PRNUM, issue #835). The three OpenModelica runs that start before `t = 0`, registered open in
+  #889, issue #835). The three OpenModelica runs that start before `t = 0`, registered open in
   GitHub #880, now equal the engine in all 32 columns at every frame, with no registered row;
   the register keeps the tables of the engine before the fix
   (`<stem>.clamped_index.engine.csv`), and a test holds each to the frames where it parted.
