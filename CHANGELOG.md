@@ -1013,7 +1013,7 @@ so far, and no tag is cut by the bump.
 
 - **An array parameter written out costs the read about 121 bytes an element, where it cost
   289; the reader's worst case at the 8 MiB admission is about 232 MB, where it was 413 MB**
-  (GitHub #PRNUMBER, issue #864). The resolver held every row of a leaf's parameter table twice:
+  (GitHub #873, issue #864). The resolver held every row of a leaf's parameter table twice:
   once in the table and once as the sibling scope its later members read, an
   `(Arc<str>, EvalResult)` of 72 bytes and a `HashMap` entry whose old and new buckets were held
   at once while it grew. The sibling scope now reads the table itself, through a name index of
