@@ -469,8 +469,11 @@ Otherwise it is refused as `direction-mismatch`, "connection between an input an
 one nested composite cannot be read: it is a pass-through inside the composite or feedback outside
 it, and the composite's other connections do not decide which", the input as subject, once per
 input. That covers active feedback whose output is driven from inside (`sub.src.y → sub.yd`,
-`sub.yd → sub.u`), the same from a disabled `sub.yd`, and a relation that drives a port twice
-either way. A relation with a disabled input is removed with it under either reading and keeps
+`sub.yd → sub.u`), the same from a disabled `sub.yd` (its inside driver active, disabled with it
+under one guard, or a pruned block listing it), and a relation that drives a port twice either
+way. Where the input's only outside driver is disabled, issue #855's `inactive-conditional-node`
+of the same input stays beside the refusal: it is true under the pass-through reading, the reading
+in question. A relation with a disabled input is removed with it under either reading and keeps
 today's outcome. Two inputs, two outputs and a port related to itself stay refused as
 contradictory. The root has no outside, so a root pass-through is outside the rule. Reading
 exterior feedback, and the input–input and output–output shapes, waits for composite lowering

@@ -366,6 +366,28 @@ fn two_inputs_of_one_nested_composite_keep_the_contradiction_refusal() {
     );
 }
 
+/// A nested input related to itself beside a pass-through `src.y → sub.u → sub.y → y`: the
+/// boundary walk meets the cycle and refuses it as it did, and this rule adds nothing.
+#[test]
+fn nested_input_related_to_itself_keeps_the_boundary_cycle_refusal() {
+    let mut graph = root(&["src", "sub"], &[], &["y"]);
+    graph.extend(constant("src", &["sub.u"], false));
+    let mut nested = composite("sub", &["sub.idle"], &["sub.u"], &["sub.y"]);
+    nested.push(real_in("sub.u", &["sub.u", "sub.y"], false));
+    nested.push(real_out("sub.y", &["y"], false));
+    nested.extend(constant("sub.idle", &[], false));
+    graph.extend(nested);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![error(
+            DiagCode::UnresolvedReference,
+            "connection target not found",
+            "sub.u"
+        )])
+    );
+}
+
 /// Two outputs of one nested composite: refused as contradictory, as before.
 #[test]
 fn two_outputs_of_one_nested_composite_keep_the_contradiction_refusal() {

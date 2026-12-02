@@ -5,7 +5,7 @@ M3, before `v0.6.0`, the relation between two ports of one nested composite whos
 ambiguous, or whose interior reading leaves the wrong side undriven, with a typed error and a
 documented limit; reading exterior feedback correctly waits for composite lowering (M7). This
 note enumerates every such relation, says which ones flat CXF determines, and states the rule
-the implementation builds. The [CXF composite subset](../cxf-composite-subset.md#active-nodes)
+the implementation builds. The [CXF composite subset](../cxf-composite-subset.md#rule-6--boundary-elision-rejects-generic-diagnostics)
 and [host responsibilities](../host-responsibilities.md) carry the rule as shipped.
 
 ## The problem
@@ -81,7 +81,7 @@ spellings.
 
 | Relation | Other drivers | Interior reading | Exterior reading | Flat CXF determines it? | Today | Rule |
 | --- | --- | --- | --- | --- | --- | --- |
-| `u` with itself | — | — | — | contradictory either way | refused, `direction-mismatch` | unchanged |
+| `u` with itself | — | — | — | contradictory either way | refused: `direction-mismatch` (contradictory), or the boundary walk's cycle (`unresolved-reference`) when `u` is driven from outside | unchanged |
 | `u`–`u2` | any | two inputs driving `C`'s interior: illegal | both fed by one outside driver: legal | no, only the exterior reading is legal | refused, `direction-mismatch` (contradictory) | unchanged; the exterior reading waits for M7 |
 | `y`–`y2` | any | `y2` follows `y` inside `C`: legal | two outputs driving one net: illegal | no, only the interior reading is legal | refused, `direction-mismatch` (contradictory) | unchanged; the interior reading waits for M7 |
 | `u`–`y`, `u` inactive | any | removed with `u` | removed with `u` | yes: both readings give the same model; today's findings are the safe set (a dropped interior driver of `y`) | as #849 | unchanged |
@@ -92,7 +92,7 @@ spellings.
 | `u`–`y`, both active | `I(y)` live, `E(u)` live | `y` driven twice | `u` driven twice | illegal either way | loads with no diagnostic, `y`'s inside driver silently lost, unless a reader of `y` is refused for two drivers | **refused** |
 | `u`–`y`, `y` inactive | `I(y)` empty | removed with `y` | removed with `y` | yes: an output with no interior driver cannot have been the feedback's driver | as #855 | **loads as today** |
 | `u`–`y`, `y` inactive | `I(y)` non-empty, `E(u)` live | removed | removed, `u` keeps its live driver | yes: both give the same model and findings | loads | **loads as today** |
-| `u`–`y`, `y` inactive | `I(y)` non-empty, `E(u)` empty | removed; `u` never had a driver | the dropped driver of `u`, so #855 refuses `u` (Q14) | no: the readings differ in whether `u` is refused | loads, the root output undriven and only warned (Q14) | **refused** |
+| `u`–`y`, `y` inactive | `I(y)` non-empty (its inside drivers active, or disabled with it, or a pruned lister), `E(u)` empty | removed; `u` never had a driver | the dropped driver of `u`, so #855 refuses `u` (Q14) | no: the readings differ in whether `u` is refused | loads, the root output undriven and only warned (Q14) | **refused** |
 
 The root has no exterior, so a relation between two of the root's own ports is always the
 pass-through it reads today. It is outside this rule.
@@ -102,7 +102,9 @@ pass-through it reads today. It is outside this rule.
 A relation between an active input `u` and an output `y` of one active nested composite, active or
 disabled, authored on either end, is accepted, read as the interior pass-through as today, when:
 
-- **nothing else drives `y` from inside the composite**, live or dropped; or
+- **nothing else drives `y` from inside the composite**, live or dropped (a disabled end, active
+  or disabled with `y`, that drives it from inside, or a pruned node inside listing `y` as its
+  own output, counts as a dropped driver); or
 - **`u` has a live driver outside the composite and nothing else drives `y` live from inside**
   (every other interior driver of `y` is dropped).
 
@@ -114,7 +116,10 @@ Otherwise it is refused. The refusal is `direction-mismatch`, with subject `u`, 
 
 It is the code the importer already gives a boundary relation whose direction cannot be derived,
 and it names the port whose driver is in question. Everything else the document holds is still
-reported beside it. A relation with an inactive input, a relation between two inputs or two
+reported beside it. That includes issue #855's `inactive-conditional-node` on the same `u` when
+`u`'s only outside driver is disabled: that refusal is true under the pass-through reading, the
+reading in question, and the document is refused either way, so both are kept rather than one
+suppressed by the other. A relation with an inactive input, a relation between two inputs or two
 outputs, and a port related to itself keep today's outcome.
 
 The rule is the narrowest that removes every silent miswiring. It refuses exactly the rows where
@@ -134,16 +139,20 @@ and still pins what it was written for: both spellings load the same graph, with
 root input reported.
 
 **Cost.** One pass over the authored relations, each distinct relation classified once (the
-canonical orientation and the dropped-driver classification the importer already runs). Each
-nested port keeps at most two distinct live drivers and one flag for a dropped one, so a port
-driven by 65,535 relations, or by one long IRI authored 65,535 times, costs one entry. Then one
+canonical orientation and the dropped-driver classification the importer already runs), and
+only when an end is a nested boundary port, so a flat document builds no per-relation set. Each
+nested port keeps at most two distinct live drivers, two distinct dropped ones and a flag for a
+pruned lister, so a port driven by 65,535 relations, or by one long IRI authored 65,535 times,
+costs one entry. One bounded walk for each pruned lister of a nested output. Then one
 check for each relation between two ports of one composite, and one refusal for each input,
 whose subject is one copy of its `@id`.
 
 ## The M7 path
 
 The enumeration shows that flat CXF **can** tell one refused case apart: `I(y)` live and `E(u)`
-empty (F1) has only one consistent reading, exterior feedback. The importer could re-orient that
+empty (F1) has only one consistent reading, exterior feedback, as long as `y`'s inside driver
+does not depend directly on `u`: if it does, the feedback closes an algebraic loop, which CDL
+§7.16 forbids, and neither reading is legal. The importer could re-orient that
 relation as `y → u` from the other drivers alone. That would be cheap here, but it changes the
 canonical orientation, every check built on it, and the model a document loads. The owner ruled
 to refuse in M3, so this note does not build it. Composite lowering (M7) gives a connection the
