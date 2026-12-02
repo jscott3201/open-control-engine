@@ -1011,6 +1011,63 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **Breaking: a document's lists and its values held as plain JSON are counted before the parse,
+  and the reader builds each value once** (GitHub #861, issue #847; owner rulings of 2026-12-01
+  on both budgets). The reader's derived serde impls buffered every list in
+  `S231:value`, `min`, `max` and `nominal`, every reference list and every object in a key no field
+  models as serde's `Content` before building it, and nothing counted any of it until the parse had
+  built it: an 8 MiB document projected to at least about 1.5 GB.
+  - **Two budgets**, counted by the pass that counts the `@graph`'s nodes (issue #808), before
+    anything is built, each crossing one `resource-limit-exceeded` error with no subject: the
+    elements of the lists the DTO models (`@type`, `S231:label`, the seven edges, `S231:value`,
+    `min`, `max`, `nominal`, and every list nested in a value's) at most
+    `oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`, 1,048,576 in all, the number of the resolver's array
+    element budget; and the values held as plain JSON (the `@context`'s members, the value of every
+    key no field models, a term's extra keys and a term of no modeled shape, with every value inside
+    each) at most `oce_cxf::MAX_DOCUMENT_JSON_VALUES`, 65,536. No tracked or `open-control-library`
+    document writes more than 1,350 list elements or holds more than 2,198 such values.
+  - **Breaking.** A document past either is refused where it read or loaded: lists that the resolver
+    does not expand (on a `min`, on a node nothing lists) past 2^20 elements, an array written out
+    whose elements and the document's reference lists together pass 2^20 (`import_cxf` read it; the
+    facade refused it later at its own gates), and more than 65,536 plain-JSON values.
+  - **The readers.** `CxfValue`, `TermAttr`, `OneOrMany`, `IriRef`, `Node`, `CxfDocument` and
+    `Context` are read by hand-written `Deserialize` impls that build each value once and hold each
+    list with no spare room; a term read as an IRI node or a typed literal holds no map for keys
+    it does not write. Every input reads to the same value as before, or is refused as
+    before; the tests keep the derived types as the oracle, the tracked corpus included. Two things
+    differ, only for a document that is refused: a parse error's column can name a point inside the
+    value instead of its end, and a malformed element of a reference, label or type list is refused
+    with the element's own message (`missing field @id`, `expected a string`) instead of "data did
+    not match any variant of untagged enum Helper".
+  - **The node budget's order rule moved.** The pass now reads a value it looks inside (a value held
+    as plain JSON, a value's list) as the parse does, so a number out of range, a string that is no
+    UTF-8 or a lone surrogate, or nesting past 127 levels there ends the count exactly where it ends
+    the parse, which refuses the document having built only what was counted. Where it skips a value
+    (an `@id`, a modeled scalar, a reference's `@id`, a typed literal's `@value`) it still checks
+    syntax alone and counts past them, as GitHub #848 pinned.
+  - **Measured** (debug, `allocation-counter`, three sizes each; the read's peak, which the facade's
+    load matches), pinned by `oce-api`'s `tests/cxf_value_content_cost.rs`:
+
+    | Shape | Now | Before |
+    | --- | --- | --- |
+    | a value list of zeros | 215 bytes an element | 256 |
+    | references on an edge | 148 bytes an element | 428 |
+    | a pass-through list of zeros | 95 bytes a value | 160 |
+    | `{"":0}` objects | 664 bytes an object | 994 |
+    | maps nested 100 deep, in one node | 626 bytes a level | 177 a byte of document |
+    | a value list at the list budget | 151,020,239 bytes | about 268 MB, computed |
+    | nested maps at the value budget | 41,039,487 bytes | none counted them |
+
+  - **The worst case at the 8 MiB admission is about 413 MB**, measured once with a document that
+    fills every budget beside a `MatrixGain` whose `K` is written out, 1022 by 1022: most of it is
+    the resolver's expansion of that array, about 290 bytes an element within the existing 2^20
+    element budget, which this change does not touch. The parse alone peaks at 258.6 MB at most.
+    The budget stays (owner ruling: a year of 15-minute multi-column `TimeTable` data is 140,000 to
+    320,000 elements), so bringing the whole under 200 MB is a matter of what the resolver holds for
+    each element (issue #864).
+  - **Unchanged.** Every tracked and `open-control-library` document's import outcome, facade
+    outcome and content id, raw and re-stamped; the fixture, provenance, blob and content-id
+    goldens.
 - **Breaking: an empty `@context` term and the term `_` are refused** (GitHub #859, issue #612,
   owner ruling of 2026-12-01). JSON-LD 1.1 refuses an empty term as an invalid term definition and
   reads a `_:` token as a blank node identifier, never through a term; the engine accepted both, so
