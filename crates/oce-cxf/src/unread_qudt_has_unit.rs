@@ -15,8 +15,9 @@
 //!   scheme `qudt`. It can only be a missing binding. Refused as `malformed-document`.
 //! - **A near miss of a QUDT schema namespace.** The expanded IRI is `hasUnit` in a spelling of
 //!   either schema namespace that [`namespace_near_miss`] reads as one: `https:`, the scheme or the
-//!   host in another letter case, a default port, or a missing, repeated or wrong separator
-//!   (`https://qudt.org/schema/qudt#hasUnit`, `http://qudt.org/schema/qudthasUnit`), and the
+//!   host in another letter case, a default port, a missing, repeated or wrong separator, or an
+//!   empty path segment (`https://qudt.org/schema/qudt#hasUnit`,
+//!   `http://qudt.org/schema/qudthasUnit`, `http://qudt.org//schema/qudt#hasUnit`), and the
 //!   path in another ASCII letter case together with any of those
 //!   (`https://qudt.org/schema/QUDT#hasUnit`, issue #830). Refused as
 //!   `vocabulary-namespace-mismatch`, as a modeled S231 term keyed in a foreign namespace is.
@@ -153,13 +154,10 @@ impl UnreadHasUnit {
         .with_subject(subject.to_owned())
     }
 
-    /// The refusal of the key `key`, as written, on the node `subject`, where `key` is this case
-    /// only once its surrounding whitespace is trimmed: `malformed-document`, as every whitespace
-    /// near miss of a key is.
-    pub(super) fn whitespace_refusal(&self, key: &str, subject: &str) -> Diagnostic {
-        let key = quoted(key);
-        let [hash, slash] = QUDT_SCHEMA_NAMESPACES;
-        let without = match self {
+    /// What the key is, for the message of a key that is this case only once its surrounding
+    /// whitespace is trimmed, or whitespace inside it is removed (issue #830).
+    pub(super) fn described(&self) -> String {
+        match self {
             Self::UnboundPrefix => format!(
                 "it reads as `{UNBOUND_QUDT_HAS_UNIT}` under a `qudt` prefix the document's \
                  `@context` does not bind"
@@ -168,7 +166,16 @@ impl UnreadHasUnit {
                 "it names `{QUDT_HAS_UNIT}` in `{written}`, where the QUDT schema property is \
                  not read"
             ),
-        };
+        }
+    }
+
+    /// The refusal of the key `key`, as written, on the node `subject`, where `key` is this case
+    /// only once its surrounding whitespace is trimmed: `malformed-document`, as every whitespace
+    /// near miss of a key is.
+    pub(super) fn whitespace_refusal(&self, key: &str, subject: &str) -> Diagnostic {
+        let key = quoted(key);
+        let [hash, slash] = QUDT_SCHEMA_NAMESPACES;
+        let without = self.described();
         Diagnostic::error(
             DiagCode::MalformedDocument,
             format!(
@@ -323,6 +330,10 @@ mod tests {
             "http://qudt.org:80/schema/QUDT#",
             "http://qudt.org/schema/QUDT/#",
             "http://qudt.org/SCHEMA/QUDT",
+            // An empty path segment, alone or with another edit (owner ruling of 2026-12-01).
+            "http://qudt.org//schema/qudt#",
+            "http://qudt.org/schema//qudt/",
+            "https://qudt.org///schema//QUDT#",
         ] {
             assert_eq!(
                 unread_has_unit(&format!("{written}hasUnit")),
@@ -412,7 +423,7 @@ mod tests {
             "http://qudt.org/vocab/quantitykind#hasUnit",
             "http://qudt.org/vocab/Units#hasUnit",
             "https://qudt.org/schema/QUDTx#hasUnit",
-            "http://qudt.org//schema/qudt#hasUnit",
+            "http://qudt.org/./schema/qudt#hasUnit",
             "http://qudt.org:8080/schema/qudt#hasUnit",
             "http://user@qudt.org/schema/qudt#hasUnit",
             "ftp://qudt.org/schema/qudt#hasUnit",

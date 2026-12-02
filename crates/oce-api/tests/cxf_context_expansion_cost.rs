@@ -221,6 +221,18 @@ const ROUTES: &[Route] = &[
         outcome: Outcome::RefusedOnceAToken(DiagCode::RelativeIri),
     },
     Route {
+        // Without its whitespace the key is read through the prefix like any other (issue #830):
+        // one that ends in `hasUnit` is joined through the budget.
+        name: "a key with whitespace inside it that ends in hasUnit through a prefix",
+        document: |iri, tokens| with_node(iri, &list(tokens, |i| format!("\"p :k{i}hasUnit\": 0"))),
+        outcome: Outcome::RefusedByTheBudget,
+    },
+    Route {
+        name: "a pass-through key with whitespace inside it through a prefix",
+        document: |iri, tokens| with_node(iri, &list(tokens, |i| format!("\"p: k{i}\": 0"))),
+        outcome: Outcome::Loads,
+    },
+    Route {
         name: "a pass-through key through a prefix",
         document: |iri, tokens| with_node(iri, &list(tokens, |i| format!("\"p:k{i}\": 0"))),
         outcome: Outcome::Loads,

@@ -151,10 +151,11 @@ wiring leaves (an active node listed twice is refused as `shared-instance`; a pr
 > rejects; rule 1 has no DiagCode.
 
 `@type` resolution operates on the `@context`-expanded form: the token is first expanded
-against the document `@context` (a CURIE with a declared prefix becomes its absolute IRI, and an
-absolute IRI stays as written; a token that is neither, a bare class path such as
-`CDL.Reals.Add` among them, is refused at expansion as `relative-iri`, issue #636), then take the
-fragment after
+against the document `@context` (a token that is a `@context` term, whole, becomes the IRI the
+term binds, which wins over every other reading; a CURIE with a declared prefix becomes its
+absolute IRI; and an absolute IRI stays as written; a token that is none of these, a bare class
+path such as `CDL.Reals.Add` among them, is refused at expansion as `relative-iri`, issue #636),
+then take the fragment after
 the last `#` (the whole string when there is no `#`), strip a leading `Buildings.Controls.OBC.`,
 and look the remainder up in the native block registry (published as
 `tools/reference-catalog/oce-blocks.registry-manifest.json`). So
@@ -186,8 +187,9 @@ of its FMU. Only the S231 class is one: a vendor class that happens to be named 
 in another namespace (`http://example.org#ExtensionBlock`) is classified by this rule like any
 other unregistered type. A spelling that only resembles the S231 namespace never reaches this
 rule: a near miss of it (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
-`http://data.ashrae.org/s231#ExtensionBlock`) or the prefix `S231` in another letter case that
-the `@context` does not bind (`s231:ExtensionBlock`) is refused at expansion as
+`http://data.ashrae.org/s231#ExtensionBlock`, `http://data.ashrae.org//S231#ExtensionBlock`) or
+a token that, as read, begins with `S231:` in another letter case (`s231:ExtensionBlock`, the
+prefix unbound or bound and the token not expanded through it) is refused at expansion as
 `vocabulary-namespace-mismatch`, whatever the term (issue #636). Before, such a composite loaded
 and ran its children. A bare `ExtensionBlock` that no `@context` term expands is relative, and is
 refused as `relative-iri`; one a term binds to another namespace is that namespace's class.

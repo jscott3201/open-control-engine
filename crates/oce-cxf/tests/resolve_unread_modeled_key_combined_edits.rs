@@ -257,10 +257,12 @@ fn the_neighbours_still_pass_through() {
         "ex:unit",
         "ex:HasUnit",
         "http://example.org/v#HasUnit",
-        // An empty segment before the path is no edit of the near-miss reading: another path.
-        "http://data.ashrae.org//S231#unit",
-        "http://data.ashrae.org//s231#unit",
-        "https://data.ashrae.org//s231#unit",
+        // A dot segment before the path is no edit of the near-miss reading: another path. (An
+        // empty segment is one since the owner ruling of 2026-12-01,
+        // `resolve_malformed_property_keys.rs`.)
+        "http://data.ashrae.org/./S231#unit",
+        "http://data.ashrae.org/x/../s231#unit",
+        "https://data.ashrae.org/./s231#unit",
     ] {
         let doc = with(document(context.clone()), PORT, key, json!("K"));
         assert_eq!(rendered(&doc), plain, "{key}");

@@ -276,12 +276,11 @@ fn another_host_user_information_or_path_is_not_a_near_miss() {
         "http://user@qudt.org/schema/qudt#",
         "http://qudt.org@example.org/schema/qudt#",
         "http://qudt.org:80@example.org/schema/qudt#",
-        // Another path: a segment more or less, an empty or a dot segment, a percent-encoded
-        // octet. (Its letter case is a near miss, read in the last two tests.)
+        // Another path: a segment more or less, a dot segment, a percent-encoded octet. (Its
+        // letter case and an empty segment are near misses, read in the last four tests.)
         "http://qudt.org/schema/qud#",
         "http://qudt.org/schema#",
         "http://qudt.org/schema/#qudt#",
-        "http://qudt.org//schema/qudt#",
         "http://qudt.org/./schema/qudt#",
         "http://qudt.org/x/../schema/qudt#",
         "http://qudt.org/schema/qud%74#",
@@ -505,13 +504,13 @@ fn a_path_in_another_case_is_still_held_to_the_rest_of_the_rules() {
         ("http://data.ashrae.org/s231p#unit", S231),
         ("http://qudt.org/schema/QUDTx#hasUnit", QUDT_HASH),
         ("https://qudt.org/schema/qudt-Extra/hasUnit", QUDT_SLASH),
-        // Another host, another port, another scheme, a segment before the path.
+        // Another host, another port, another scheme, a segment before the path, a dot segment.
         ("http://www.data.ashrae.org/s231#unit", S231),
         ("http://data.ashrae.org:8080/s231#unit", S231),
         ("ftp://data.ashrae.org/s231#unit", S231),
-        ("http://data.ashrae.org//s231#unit", S231),
-        ("http://data.ashrae.org//S231#unit", S231),
         ("http://data.ashrae.org/x/s231#unit", S231),
+        ("http://data.ashrae.org/./s231#unit", S231),
+        ("http://data.ashrae.org//x/s231#unit", S231),
         // A letter outside ASCII: compared as written, never as a case.
         ("http://data.ashrae.org/\u{17F}231#unit", S231),
         ("http://data.ashrae.org/\u{FF33}231#unit", S231),
@@ -525,4 +524,73 @@ fn a_path_in_another_case_is_still_held_to_the_rest_of_the_rules() {
     ] {
         assert_eq!(split_any_case(iri, namespace), None, "{iri}");
     }
+}
+
+#[test]
+fn an_empty_path_segment_is_a_near_miss_alone_or_with_any_other_edit() {
+    // More than one `/` before a segment of the namespace's path (owner ruling of 2026-12-01,
+    // issue #830): the path as written otherwise, so `split` reads it.
+    for (written, namespace) in [
+        ("http://data.ashrae.org//S231#", S231),
+        ("http://data.ashrae.org///S231#", S231),
+        ("http://qudt.org//schema/qudt#", QUDT_HASH),
+        ("http://qudt.org/schema//qudt#", QUDT_HASH),
+        ("http://qudt.org//schema//qudt/", QUDT_SLASH),
+        // With each other edit: scheme, host, port, `https:`, the separator.
+        ("HTTP://data.ashrae.org//S231#", S231),
+        ("http://DATA.ashrae.org//S231#", S231),
+        ("http://data.ashrae.org:80//S231#", S231),
+        ("https://data.ashrae.org//S231#", S231),
+        ("http://data.ashrae.org//S231/", S231),
+        ("http://data.ashrae.org//S231", S231),
+        ("http://qudt.org//schema/qudt/", QUDT_HASH),
+    ] {
+        assert_near(written, namespace);
+    }
+    // With the path in another letter case too: one near miss, reported as cased.
+    for (iri, namespace, written, local) in [
+        (
+            "http://data.ashrae.org//s231#unit",
+            S231,
+            "http://data.ashrae.org//s231#",
+            "unit",
+        ),
+        (
+            "https://qudt.org/Schema//QUDT#hasUnit",
+            QUDT_HASH,
+            "https://qudt.org/Schema//QUDT#",
+            "hasUnit",
+        ),
+    ] {
+        assert_eq!(
+            split_any_case(iri, namespace),
+            Some((written, local, true)),
+            "{iri}"
+        );
+    }
+    // An empty segment is no licence for anything else: another segment, a dot segment, an
+    // empty authority or a path that only begins like the namespace's is still no near miss.
+    for prefix in [
+        "http://data.ashrae.org//x/S231#",
+        "http://data.ashrae.org//./S231#",
+        "http://data.ashrae.org/.//S231#",
+        "http:////S231#",
+        "http://data.ashrae.org//S231x#",
+        "http://data.ashrae.org//S23#",
+    ] {
+        assert_far(prefix, S231);
+    }
+    assert_far("http://qudt.org//schema/qud#", QUDT_HASH);
+    assert_far("http://qudt.org/schema///#qudt#", QUDT_HASH);
+}
+
+#[test]
+fn a_megabyte_of_empty_segments_is_one_near_miss_read_once() {
+    // Each `/` is read once: a megabyte of them before the path is linear work, and the split
+    // still falls exactly after the namespace as written.
+    let written = format!("http://data.ashrae.org{}S231#", "/".repeat(1 << 20));
+    let iri = format!("{written}unit");
+    assert_eq!(split(&iri, S231), Some((written.as_str(), "unit")));
+    let far = format!("http://data.ashrae.org{}x", "/".repeat(1 << 20));
+    assert_eq!(split_any_case(&far, S231), None);
 }

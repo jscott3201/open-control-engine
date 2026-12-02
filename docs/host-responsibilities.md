@@ -659,9 +659,10 @@ and the message names the IRI found and the IRI expected:
 - A `@type` or `isOfDataType` value that only resembles the published namespace, whatever the
   term (issue #636, owner ruling of 2026-11-28), after expansion: one in a near miss of it, which
   is the scheme, the host or the path in another letter case, a default or empty port, `https:`,
-  or a missing, repeated or wrong separator, alone or together
-  (`HTTP://data.ashrae.org/S231#ExtensionBlock`, `http://data.ashrae.org/s231#RealOutput`,
-  `http://data.ashrae.org:80/S231/Block`); and one that, as read, begins with `S231:` in another
+  a missing, repeated or wrong separator, or an empty path segment (owner ruling of 2026-12-01,
+  issue #830), alone or together (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
+  `http://data.ashrae.org/s231#RealOutput`, `http://data.ashrae.org:80/S231/Block`,
+  `http://data.ashrae.org//S231#Block`); and one that, as read, begins with `S231:` in another
   letter case (`s231:ExtensionBlock`, a long s for the `S`): the prefix unbound, or bound and the
   token not expanded through it (whitespace after the `:`, or `//`). Such a token was read by
   its trailing term, and a composite's not at all, so a nested composite typed that way loaded
@@ -684,9 +685,7 @@ and the message names the IRI found and the IRI expected:
   document, so `http://example.org#ExtensonBlock` on a composite still loads, and so do these:
   - a percent-encoded octet (`http://data.ashrae.org/%53231#Block`), and a letter that is a case
     of an ASCII one only under Unicode's mappings (`…/ſ231#Block`);
-  - dot segments (`http://data.ashrae.org/./S231#Block`, `…/x/../S231#Block`), and an empty
-    segment (`http://data.ashrae.org//S231#Block`; ruled a near miss on 2026-12-01, issue #830,
-    and built in the change after this one);
+  - dot segments (`http://data.ashrae.org/./S231#Block`, `…/x/../S231#Block`);
   - a query or a path parameter after the path (`…/S231?#Block`, `…/S231;x#Block`);
   - another host: `www.`, a trailing dot (`data.ashrae.org.`), and a host only an IDNA mapping
     would equate (`data.aſhrae.org`, a fullwidth `ｄ`);
@@ -702,8 +701,9 @@ and the message names the IRI found and the IRI expected:
   of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An
   absolute IRI here is what an identity and a `@context` binding are held to: an RFC 3986 scheme,
   a `:`, and a nonempty remainder with no whitespace. So a bare class path (`CDL.Reals.Add`), a
-  word, a prefix that is no scheme and that nothing binds (`2024:Block`, `2024://Block`,
-  `:Block`), an empty remainder (`ab:`) and whitespace anywhere in the token, surrounding
+  word, a prefix that is no scheme and that nothing binds (`2024:Block`, `:Block`), a first `:`
+  followed by `//` under a prefix that is no scheme, which is never expanded, bound or not
+  (`2024://Block`), an empty remainder (`ab:`) and whitespace anywhere in the token, surrounding
   whitespace included, are refused; the document declares no `@base` to resolve such a token
   against. Before, it was kept as written: a leaf typed `CDL.Reals.Add` was looked up by its whole
   text and loaded as that class, and a composite, never reading its type, ran its children
@@ -733,7 +733,7 @@ dropped.
 **A key one edit from a modeled property is refused too** (issue #691, owner ruling of
 2026-11-28). Such a key named no modeled property, so it stayed in the pass-through map and the
 document loaded without the unit or the bound it wrote, with no diagnostic and with the content
-id of the document that writes none. Four classes are refused, on every `@graph` node, and
+id of the document that writes none. Five classes are refused, on every `@graph` node, and
 nothing is normalised (one key keeps one spelling):
 
 - **An invisible character.** Any key, in any namespace, a `@`-keyword among them, that carries
@@ -756,9 +756,10 @@ nothing is normalised (one key keeps one spelling):
 - **The namespace.** A modeled term, or `hasUnit` or `hasDisplayUnit`, in a spelling of the
   S231 namespace that RFC 3986 reads as the same IRI or that is one character away: the scheme
   or the host in another letter case (§3.1, §3.2.2), a default or empty port (§3.2.3), `https:`
-  with any of those, and a missing, repeated or wrong separator
-  (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`,
-  `http://data.ashrae.org/S231/min`), with the name as written or in another letter case
+  with any of those, a missing, repeated or wrong separator, and an empty path segment (owner
+  ruling of 2026-12-01, issue #830) (`HTTP://data.ashrae.org/S231#unit`,
+  `http://data.ashrae.org:80/S231#hasUnit`, `http://data.ashrae.org/S231/min`,
+  `http://data.ashrae.org//S231#unit`), with the name as written or in another letter case
   (`HTTP://data.ashrae.org/S231#Unit`: one refusal, which says both). The path in another
   letter case is one more such edit where another comes with it
   (`https://data.ashrae.org/s231#unit`, `http://data.ashrae.org:80/s231#unit`; issue #830);
@@ -775,6 +776,20 @@ nothing is normalised (one key keeps one spelling):
   a term binds it elsewhere, the message names what it binds and offers both spellings,
   `S231:label` for the modeled property and a prefix or the full IRI for the bound one (issue
   #830).
+- **A malformed spelling** (issue #830, owner rulings of 2026-12-01). Every key with an empty
+  prefix, whatever follows it (`:unit`, `:note`, `:x`, `:`, `::unit`, `:unit:`; "refuse every
+  one"), judged before the key is expanded, so no `@context` term reads it; a key with a doubled
+  colon after `S231`, `qudt` or a prefix the `@context` binds (`S231::unit`, `qudt::hasUnit`);
+  and a key that holds whitespace inside it once its surrounding whitespace is trimmed and that,
+  with all of its whitespace removed, is a modeled key or one of the refusals above
+  (`S231: unit`, `S231 :unit`, `qudt: hasUnit`, `S231:Un it`). An empty prefix names no
+  vocabulary, a doubled colon leaves no term, and no IRI or compact IRI holds whitespace, so each
+  was read as another vocabulary's key. `malformed-document`; the message says what the key is,
+  and offers `S231:<name>` only where what follows the colons, or the key without its
+  whitespace, is a modeled name. A doubled colon after any other prefix is an IRI of that scheme
+  (`vendor::note`), and a foreign key with whitespace that is no modeled key without it
+  (`ex:my label`), still pass through; a `@context` term of exactly a whitespace key's spelling is
+  read through its binding, and where it binds something else the refusal names the binding.
 
 A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
 context is read (`malformed-document`, subject the term), once and whether or not anything is
@@ -789,7 +804,7 @@ refused as a modeled name with no prefix.
 
 Each message quotes the key and the namespace as written in at most 64 bytes, with format and
 control characters escaped; the node is the subject and is not repeated. A key that is one of
-the last three classes only once its surrounding whitespace is trimmed is one
+the last four classes only once its surrounding whitespace is trimmed is one
 `malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
 for that, only the invisible-character refusal is raised beside it.
 
@@ -802,15 +817,13 @@ dot segments (`http://data.ashrae.org/./S231#unit`), a versioned path, a case-di
 under a prefix the document binds to another namespace (`ex:Unit`,
 `http://example.org/S231#Unit`), an unmodeled term in a near-miss namespace, a path that is
 S231's only under a Unicode case mapping (`…/ſ231#unit`), and a character that is invisible
-without being `Cf` or `Cc` (a variation selector, a Hangul filler: issue #828). So, at this
-change, do an empty segment before the path (`http://data.ashrae.org//S231#unit`), a key with an
-empty prefix (`:unit`) and one with whitespace inside (`S231: unit`, `S231 :unit`): the owner
-ruled on 2026-12-01 that each is refused (issue #830), and the change after this one builds it.
-Keys that name no modeled property pass through unchanged. A `@type` value or an
-`isOfDataType` reference that names an S231 term only after trimming surrounding whitespace
-(`"S231:ExtensionBlock "`) is refused the same way (issue #587): it would be kept as written and
-read as no S231 type, and a composite never reads its type, so a root typed that way loaded its
-children.
+without being `Cf` or `Cc` (a variation selector, a Hangul filler: issue #828). (An empty path
+segment before the namespace's path, a key's empty prefix and whitespace inside a key are
+refused since issue #830, above.) Keys that name no modeled property pass through unchanged. A
+`@type` value or an `isOfDataType` reference that names an S231 term only after trimming surrounding
+whitespace (`"S231:ExtensionBlock "`) is refused the same way (issue #587): it would be kept as
+written and read as no S231 type, and a composite never reads its type, so a root typed that way
+loaded its children.
 
 A `@type` value or an `isOfDataType` reference in the published namespace must name a term of the
 S231 vocabulary the engine reads, on any node (GitHub #620, owner ruling of 2026-11-12); anything

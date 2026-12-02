@@ -30,8 +30,9 @@
 //! - **The namespace** ([`s231_namespace_near_miss`]). A modeled term, or a second spelling of
 //!   one, in a spelling of the S231 namespace that [`namespace_near_miss`] reads as that
 //!   namespace: the scheme or the host in another letter case, a default or empty port, `https:`
-//!   with any of those, or a missing, repeated or wrong separator
-//!   (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`), the name
+//!   with any of those, a missing, repeated or wrong separator, or an empty path segment
+//!   (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`,
+//!   `http://data.ashrae.org//S231#unit`; the last since the owner ruling of 2026-12-01), the name
 //!   as written or in another letter case (`HTTP://data.ashrae.org/S231#Unit`): one refusal
 //!   that says both. The path in another ASCII letter case is one more such edit where another
 //!   comes with it (`https://data.ashrae.org/s231#unit`, `http://data.ashrae.org:80/s231#unit`;
@@ -50,8 +51,8 @@
 //! What stays a pass-through key, because it is another vocabulary's or two edits away in a way
 //! no rule above reads:
 //!
-//! - another host (`www.`), another port, user information and a percent-encoded octet, and an
-//!   empty path segment before the namespace's path (`http://data.ashrae.org//S231#unit`);
+//! - another host (`www.`), another port, user information, a percent-encoded octet and a dot
+//!   segment (`http://data.ashrae.org/./S231#unit`);
 //! - a namespace whose path is S231's only under a Unicode case mapping
 //!   (`http://data.ashrae.org/\u{17F}231#unit`): the namespace is compared over ASCII letter
 //!   case, a name over Unicode's;

@@ -219,25 +219,67 @@ fn a_whole_token_term_is_read_through_its_binding_whatever_its_spelling() {
 #[test]
 fn a_more_specific_refusal_of_the_same_token_wins_and_is_the_only_one() {
     let context = json!({ "S231": S231_NS, "s231": S231_NS });
-    for (token, code) in [
+    let vocabulary = "which is no term of the S231 vocabulary the engine reads (a CXF-Core class \
+                      or data type, a term the engine writes, a registered CDL block class, or a \
+                      CDL or G36 enumeration type by its full path)";
+    for (token, code, message) in [
         // A format or control character.
-        ("\u{200B}Block", DiagCode::MalformedDocument),
+        (
+            "\u{200B}Block",
+            DiagCode::MalformedDocument,
+            format!(
+                "@type `\\u{{200B}}Block` on node `{SUB}` carries U+200B, a format character \
+                 (Cf), which no reader can see; write the type without format or control \
+                 characters"
+            ),
+        ),
         // An S231 term once its surrounding whitespace is trimmed.
-        (" S231:Block", DiagCode::MalformedDocument),
+        (
+            " S231:Block",
+            DiagCode::MalformedDocument,
+            format!(
+                "@type \" S231:Block\" on node `{SUB}` carries surrounding whitespace; without it, \
+                 it names `Block` in `{S231_NS}`; write it as `S231:Block`"
+            ),
+        ),
         // The S231 prefix in another letter case, its suffix holding whitespace.
-        ("s231:Ext Block", DiagCode::VocabularyNamespaceMismatch),
+        (
+            "s231:Ext Block",
+            DiagCode::VocabularyNamespaceMismatch,
+            format!(
+                "@type `s231:Ext Block` on node `{SUB}` begins `s231:`, which is `S231:` in another \
+                 letter case, and is read as no S231 term; the S231 vocabulary is read only in \
+                 `{S231_NS}`; write the S231 term with no whitespace"
+            ),
+        ),
         // A near miss of the S231 namespace whose term holds whitespace.
         (
             "HTTP://data.ashrae.org/S231#Ext Block",
             DiagCode::VocabularyNamespaceMismatch,
+            format!(
+                "@type `HTTP://data.ashrae.org/S231#Ext Block` on node `{SUB}` is in \
+                 `HTTP://data.ashrae.org/S231#`; the S231 vocabulary is read only in `{S231_NS}`; \
+                 write the S231 term with no whitespace"
+            ),
         ),
-        // A literal `S231:` before a term the vocabulary does not hold.
-        ("S231:Ext Block", DiagCode::MalformedDocument),
-        ("S231:", DiagCode::MalformedDocument),
+        // A literal `S231:` before a term the vocabulary does not hold, and before none (which
+        // expands to the namespace alone).
+        (
+            "S231:Ext Block",
+            DiagCode::MalformedDocument,
+            format!("@type `S231:Ext Block` on node `{SUB}` names `Ext Block`, {vocabulary}"),
+        ),
+        (
+            "S231:",
+            DiagCode::MalformedDocument,
+            format!("@type `{S231_NS}` on node `{SUB}` names ``, {vocabulary}"),
+        ),
     ] {
-        let diags = refusal(&with(document(context.clone()), SUB, "@type", json!(token)));
-        assert_eq!(diags.len(), 1, "{token:?}: {diags:?}");
-        assert_eq!(diags[0].code, code, "{token:?}: {diags:?}");
+        assert_eq!(
+            refusal(&with(document(context.clone()), SUB, "@type", json!(token))),
+            [Diagnostic::error(code, message).with_subject(SUB)],
+            "{token:?}"
+        );
     }
 }
 

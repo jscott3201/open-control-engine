@@ -473,6 +473,10 @@ fn a_namespace_path_in_another_case_is_a_near_miss_only_with_another_edit() {
         ("http://data.ashrae.org/s231/", "min", false),
         ("HTTP://data.ashrae.org/s231", "Unit", true),
         ("https://DATA.ashrae.org:443/s231", "MAX", true),
+        // An empty path segment is one more edit (owner ruling of 2026-12-01).
+        ("http://data.ashrae.org//s231#", "unit", false),
+        ("http://data.ashrae.org//S231#", "unit", false),
+        ("http://data.ashrae.org///s231/", "Min", true),
     ] {
         let name = s231_names()
             .find(|name| name.eq_ignore_ascii_case(local))
@@ -494,7 +498,7 @@ fn a_namespace_path_in_another_case_is_a_near_miss_only_with_another_edit() {
         "HTTP://DATA.ASHRAE.ORG/s231#Unit",
         "https://data.ashrae.org/s231#units",
         "https://data.ashrae.org/s231x#unit",
-        "http://data.ashrae.org//s231#unit",
+        "http://data.ashrae.org/./s231#unit",
         "https://data.ashrae.org/\u{17F}231#unit",
     ] {
         assert_eq!(s231_namespace_near_miss(iri), None, "{iri}");

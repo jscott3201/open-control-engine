@@ -81,22 +81,72 @@ fn a_relative_token_is_kept_as_written_and_refused_once() {
 
 #[test]
 fn each_earlier_refusal_ends_the_checks_of_its_token() {
-    let bindings = [("S231", S231_NS), ("s231", S231_NS)];
-    for (token, code) in [
+    let bindings = table(&[("S231", S231_NS), ("s231", S231_NS)]);
+    for (token, code, message) in [
         // Step 1: a control character, even in a token that is also relative.
-        ("\u{200B}CDL.Reals.Add", DiagCode::MalformedDocument),
+        (
+            "\u{200B}CDL.Reals.Add",
+            DiagCode::MalformedDocument,
+            "@type `\\u{200B}CDL.Reals.Add` on node `urn:n` carries U+200B, a format character \
+             (Cf), which no reader can see; write the type without format or control characters"
+                .to_owned(),
+        ),
         // Step 2: an S231 term once trimmed, which is relative as written.
-        (" S231:Real", DiagCode::MalformedDocument),
+        (
+            " S231:Real",
+            DiagCode::MalformedDocument,
+            format!(
+                "@type \" S231:Real\" on node `urn:n` carries surrounding whitespace; without it, it \
+                 names `Real` in `{S231_NS}`; write it as `S231:Real`"
+            ),
+        ),
         // Step 4: a near miss, and the prefix in another case, both relative as written.
         (
             "HTTP://data.ashrae.org/S231#Ext Block",
             DiagCode::VocabularyNamespaceMismatch,
+            format!(
+                "@type `HTTP://data.ashrae.org/S231#Ext Block` on node `urn:n` is in \
+                 `HTTP://data.ashrae.org/S231#`; the S231 vocabulary is read only in `{S231_NS}`; \
+                 write the S231 term with no whitespace"
+            ),
         ),
-        ("s231:Ext Block", DiagCode::VocabularyNamespaceMismatch),
+        (
+            "s231:Ext Block",
+            DiagCode::VocabularyNamespaceMismatch,
+            format!(
+                "@type `s231:Ext Block` on node `urn:n` begins `s231:`, which is `S231:` in another \
+                 letter case, and is read as no S231 term; the S231 vocabulary is read only in \
+                 `{S231_NS}`; write the S231 term with no whitespace"
+            ),
+        ),
         // Step 5: a term the vocabulary does not hold, relative as written.
-        ("S231:Ext Block", DiagCode::MalformedDocument),
+        (
+            "S231:Ext Block",
+            DiagCode::MalformedDocument,
+            "@type `S231:Ext Block` on node `urn:n` names `Ext Block`, which is no term of the \
+             S231 vocabulary the engine reads (a CXF-Core class or data type, a term the engine \
+             writes, a registered CDL block class, or a CDL or G36 enumeration type by its full \
+             path)"
+                .to_owned(),
+        ),
     ] {
-        assert_eq!(read(token, &bindings).1, [code], "{token:?}");
+        let mut value = token.to_owned();
+        let mut diags = DiagnosticList::new();
+        read_typing(
+            &mut value,
+            "@type",
+            "urn:n",
+            &bindings,
+            &mut ExpansionBudget::new(),
+            &mut diags,
+        );
+        assert_eq!(value, token, "{token:?}");
+        let diags: Vec<Diagnostic> = diags.into_iter().collect();
+        assert_eq!(
+            diags,
+            [Diagnostic::error(code, message).with_subject("urn:n")],
+            "{token:?}"
+        );
     }
 }
 
