@@ -37,6 +37,40 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Verification
+
+- **The declared-kind sweep adds strides of two and three, any two ports on adjacent edges and
+  every Integer edge against every Real one, builds `Stage` at two and three stages, and pins
+  every refusing rule kind of its probe filter** (GitHub #869, issue #844). The sweep of GitHub
+  #834 offset each port by 0, 1, -1 or 5 edges per index, so `inf` against `-inf`, `0` against
+  `-0` and NaN against `-NaN` met on consecutive ports only. An Integer edge met a Real edge only
+  where the two lists lined up. A `Line` that broke its kind for `inf` and `-inf` on ports 0 and 2
+  (or 1 and 3), for `0` and `-0` on the same pairs, or for NaN and `-NaN` on ports 0 and 4, and a
+  `RealExtractor` that broke it for index `i64::MIN` selecting NaN, all passed.
+  - **The program.** Each table now runs 874 frames, not 136. A ramp from zero to one comes
+    first, then fifteen phases. Six put port `p` at `s * p` edges for `s` of 0, 1, -1, 2, 3 and
+    5: the old four, kept, and two added. One holds every port of a kind on one edge through every
+    pair of a Real and an Integer edge. Eight put the ports whose index has one bit set (then
+    clear) one edge ahead, so any two of the first 16 ports meet on adjacent edges both ways
+    round. The widest instance has 9 inputs, and the suite fails if one passes 16.
+  - **No loss.** Every value pair the old program put on two of the first 16 ports, of any two
+    kinds, it still puts there, and every four consecutive Boolean ports still meet all 16
+    combinations. That was checked once, over 241,920 pairs and 1,456 quadruples, with none
+    missing. A pin test now holds every ordered pair of the first 16 ports to each stride, to
+    adjacent edges both ways round and to every Integer edge against every Real one.
+  - **`Stage` and the probe filter.** A product rule's Real is probed at each bound over each
+    Integer probe, so `Stage` is built at `n` of 2 and 3 with `h` at both bounds of
+    `0.001 <= h * n <= 0.5`, and the ramp steps it through every stage. With
+    `holdDuration = 0` the sweep cannot bring a `Stage` down from its top stage (issue #874), so
+    the ramp comes first. The filter is pinned to refuse a probe under each of the 21 `ParamRule`
+    kinds that can refuse one, and to admit anything under the other six: array members, table
+    cells and the three warnings. A declared parameter with a literal default now counts as
+    varied only when some table binds it off that default (two distinct members for an
+    enumeration); every one still is.
+  - **Measured.** The nine breaks above, an Integer `MultiSum` that broke its kind for 1 and 2
+    on ports 0 and 2, the filter ignoring each of the 21 refusing kinds, and the filter refusing
+    under each of the six admitting kinds all fail the suite; each was reverted. 2,418 tables, 7,155,438 frames, 13,157,196 emissions; no block changed.
+    The sweep takes about 4.3 s in debug codegen, from 0.5 s.
 ### CXF import and export
 
 - **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter
