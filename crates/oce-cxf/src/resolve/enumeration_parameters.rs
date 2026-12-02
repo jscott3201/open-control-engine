@@ -185,7 +185,7 @@ fn g36_enum_value_refusal<'a>(
 ) -> Option<(DiagCode, G36Refusal<'a>)> {
     match value {
         CxfValue::Expr(text) => g36_enum_expr_refusal(type_iri, declared, text, scope),
-        CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed { .. } => {
+        CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed(_) => {
             Some((DiagCode::EnumIntegerStandin, G36Refusal::NumericStandIn))
         }
         CxfValue::Bool(_) | CxfValue::List(_) => {

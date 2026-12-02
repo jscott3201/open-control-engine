@@ -162,8 +162,8 @@ fn assert_per_node(shape: &str, (slope, each): (u64, Vec<u64>), ceiling: u64) {
 #[test]
 #[cfg(target_pointer_width = "64")]
 fn a_node_is_held_in_672_bytes() {
-    // The seven value and term members are boxed, 72 bytes each inline. [measured: 672; base:
-    // 1,120]
+    // The seven value and term members are boxed, 32 or 72 bytes each inline. [measured: 672;
+    // base: 1,120]
     assert_eq!(std::mem::size_of::<oce_cxf::Node>(), 672);
 }
 

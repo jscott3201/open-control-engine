@@ -86,7 +86,7 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
 
 fn collect_value_refusals(value: &CxfValue, slot: &str, refuse: &mut impl FnMut(String)) {
     match value {
-        CxfValue::Typed { extra, .. } if extra.contains_key("@context") => {
+        CxfValue::Typed(typed) if typed.extra.contains_key("@context") => {
             refuse(format!("{slot} typed literal"));
         }
         CxfValue::List(values) => {

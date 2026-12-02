@@ -179,7 +179,7 @@ fn literal_held(value: &CxfValue) -> (usize, usize) {
                 let (l, v) = literal_held(item);
                 (lists + l, values + v)
             }),
-        CxfValue::Typed { extra, .. } => (0, map_values(extra)),
+        CxfValue::Typed(typed) => (0, map_values(&typed.extra)),
         _ => (0, 0),
     }
 }

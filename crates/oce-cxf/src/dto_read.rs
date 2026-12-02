@@ -31,7 +31,7 @@ use serde::de::{
 };
 use serde_json::Value as Json;
 
-use crate::dto::{CxfValue, OneOrMany, TermAttr};
+use crate::dto::{CxfValue, OneOrMany, TermAttr, TypedLiteral};
 
 /// The message serde's untagged derive gave a [`CxfValue`] that matched no variant, kept word for
 /// word: a value the derive refused is refused with the same text.
@@ -247,11 +247,11 @@ impl<'de> Visitor<'de> for CxfValueVisitor {
             }
         }
         match (value.once(), datatype.once()) {
-            (Some(value), Some(datatype)) => Ok(CxfValue::Typed {
+            (Some(value), Some(datatype)) => Ok(CxfValue::Typed(Box::new(TypedLiteral {
                 value,
                 datatype,
                 extra,
-            }),
+            }))),
             _ => Err(de::Error::custom(NO_CXF_VALUE)),
         }
     }

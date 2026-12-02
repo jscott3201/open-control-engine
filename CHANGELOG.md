@@ -71,6 +71,31 @@ and a gate that accepted any text would restore exactly the false assurance desc
     on ports 0 and 2, the filter ignoring each of the 21 refusing kinds, and the filter refusing
     under each of the six admitting kinds all fail the suite; each was reverted. 2,418 tables, 7,155,438 frames, 13,157,196 emissions; no block changed.
     The sweep takes about 4.3 s in debug codegen, from 0.5 s.
+### CXF import and export
+
+- **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter
+  written out costs the read about 121 bytes an element, where it cost 289; the reader's worst
+  case at the 8 MiB admission is about 232 MB, where it was 413 MB** (GitHub #873, issue #864).
+  `CxfValue::Typed` was a struct variant and is now `Typed(Box<TypedLiteral>)` (`value`,
+  `datatype`, `extra`), so a downstream `CxfValue::Typed { .. }` pattern or literal no longer
+  compiles: match `CxfValue::Typed(typed)` and read `typed.value`, and build one with the new
+  `CxfValue::typed(value, datatype)`. `Debug` prints it as before. A `CxfValue` is 32 bytes where
+  it was 72, so every list element and boxed value costs less (a value list of zeros 95 bytes an
+  element on the read, where it was 215). The resolver held every row of a leaf's parameter table
+  twice: once in the table and once as the sibling scope its later members read, an
+  `(Arc<str>, EvalResult)` of 72 bytes and a `HashMap` entry whose old and new buckets were held
+  at once while it grew. The sibling scope now reads the table itself, through a name index of
+  4-byte slots at most half full and an 8-byte cell an element that holds its binding once an
+  expression reads it, and the table makes room for a written array once. Measured (debug,
+  `allocation-counter`): a written 1022 × 1022 `MatrixGain` `K` reads at 126,597,696 bytes
+  (301,986,420 before); the same document beside nodes and plain-JSON values that fill their
+  budgets, an 8,388,552-byte document, at 231,683,833 (412,984,877); the costliest parse at
+  166,476,602 (256,652,642). No limit changed (the 1,048,576-element budget stays, owner ruling
+  of 2026-12-01), so the 200 MB target is not reached: the model's own parameter table, 66 bytes
+  an element, and the parse's other budgets, about 105 MB, remain; issue #875 tracks the path
+  under 200 MB. `cxf_written_array_cost.rs` pins the per-element cost at 1x, 2x and 4x;
+  `docs/host-responsibilities.md` restates the worst case term by term. Every diagnostic,
+  refusal, content id and model is unchanged; the goldens are byte-identical.
 
 ## 0.6.0
 

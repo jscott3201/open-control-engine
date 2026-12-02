@@ -22,6 +22,16 @@ use std::sync::Arc;
 use oce_expr::{EvalResult, Scope};
 use oce_model::{EnumClassId, enum_class_id, enum_member_ordinal};
 
+/// A region of grounded bindings a [`ParamScope`] reads: the latest binding of a name wins.
+///
+/// Implemented by [`IndexedEntries`], which holds each binding as an [`EvalResult`], and by
+/// [`SiblingBindings`](crate::sibling_bindings::SiblingBindings), a leaf instance's parameter
+/// table read as its sibling scope.
+pub(crate) trait Bindings: std::fmt::Debug {
+    /// The most recently bound value of `name`, if any.
+    fn lookup(&self, name: &str) -> Option<&EvalResult>;
+}
+
 /// An append-only list of grounded `(name, value)` bindings with a latest-wins name index.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct IndexedEntries {
@@ -43,6 +53,12 @@ impl IndexedEntries {
             .get(name)
             .and_then(|&index| self.entries.get(index))
             .map(|(_, value)| value)
+    }
+}
+
+impl Bindings for IndexedEntries {
+    fn lookup(&self, name: &str) -> Option<&EvalResult> {
+        IndexedEntries::lookup(self, name)
     }
 }
 
@@ -147,7 +163,7 @@ enum Precedence {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ParamScope<'a> {
     enclosing: Option<&'a ScopeFrame>,
-    siblings: Option<&'a IndexedEntries>,
+    siblings: Option<&'a dyn Bindings>,
     precedence: Precedence,
 }
 
@@ -162,7 +178,7 @@ impl<'a> ParamScope<'a> {
     }
 
     /// The split view: an enclosing binding wins over a same-named sibling.
-    pub(crate) fn with_enclosing(enclosing: &'a ScopeFrame, siblings: &'a IndexedEntries) -> Self {
+    pub(crate) fn with_enclosing(enclosing: &'a ScopeFrame, siblings: &'a dyn Bindings) -> Self {
         Self {
             enclosing: Some(enclosing),
             siblings: Some(siblings),
@@ -171,7 +187,7 @@ impl<'a> ParamScope<'a> {
     }
 
     /// The undivided latest-wins view: a sibling binding wins over a same-named enclosing one.
-    pub(crate) fn undivided(enclosing: &'a ScopeFrame, siblings: &'a IndexedEntries) -> Self {
+    pub(crate) fn undivided(enclosing: &'a ScopeFrame, siblings: &'a dyn Bindings) -> Self {
         Self {
             enclosing: Some(enclosing),
             siblings: Some(siblings),
