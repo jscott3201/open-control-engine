@@ -1,0 +1,21 @@
+{
+  "class": "CDL.Integers.Stage",
+  "pilot": "tools/openmodelica-event-reference/events/StagePilot.mo",
+  "pilot_sha256": "adb0a0486f11db77f123ba15acd8d497f89b71605636005e95b468c17678435e",
+  "simulate_template_sha256": "bcc815587014fc9ae6aafc234ae053db9e445819f3942fb13ff68d0472b8f910",
+  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
+  "omc": "OpenModelica 1.25.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_source": "Buildings/Controls/OBC/CDL/Integers/Stage.mo",
+  "class_source_sha256": "aaea76618d8d851bbe2ef955cf8d049cede0ae8f097119434fdddc1ad913a510",
+  "settings": "cvode, tolerance 1e-6, 0 to 20 s, output every 1 s",
+  "projection": "at each frame instant 0 to 19 s, the last row within 1e-6 s of it",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "raw": "stage.raw.csv",
+  "canonical_sha256": "91dd8d622d0a50f3f75bc65a72600025b5f3e13383ac54af0ffab47f77b37fc8",
+  "raw_sha256": "7d57f8043709717bc462d9509e7ef9f1d0e08d756b93d068d8a2a043d180eab8"
+}
