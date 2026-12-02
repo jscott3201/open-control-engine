@@ -22,7 +22,7 @@ import check
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = (
     "product contract: OK\n"
-    "Document revision: 29\n"
+    "Document revision: 30\n"
     "Grounding SHA: e81480b02271456719d55cbe1e5090b0dea6d63c\n"
     "Requirements: 41\n"
     "CURRENT: 36\n"
@@ -203,9 +203,9 @@ class TraceabilityTests(unittest.TestCase):
 
     def test_revision_grounding_and_change_record_are_required(self):
         for old, new, message in (
-            ("Document revision: 29", "Document revision: 0", "metadata:"),
-            ("Document revision: 29", "Document revision: 30", "current revision change record"),
-            ("Document revision: 29", "Document revision: 29\nDocument revision: 29", "metadata:"),
+            ("Document revision: 30", "Document revision: 0", "metadata:"),
+            ("Document revision: 30", "Document revision: 31", "current revision change record"),
+            ("Document revision: 30", "Document revision: 30\nDocument revision: 30", "metadata:"),
             ("Grounding SHA: e81480b02271456719d55cbe1e5090b0dea6d63c", "Grounding SHA: d2111be", "metadata:"),
             ("## Change record", "## History", "change record required"),
         ):
@@ -221,13 +221,20 @@ class TraceabilityTests(unittest.TestCase):
 
     def test_missing_test_wrong_fragment_and_non_test_declaration_refuse(self):
         path = "../crates/oce-api/src/tests/pre_execution_profile_tests.rs"
+        seed = "parameter_seed_is_first_call_output_and_equal_time_calls_advance_memory"
         for value, message in (
-            (f"test [absent_test]({path}#L100-L128)", "test not in range"),
-            (f"test [parameter_seed_is_first_call_output_and_equal_time_calls_advance_memory]({path}#L1)",
-             "test not in range"),
-            (f"test [a_test]({path})", "test needs line anchor"),
-            ("test [load_cxf](../crates/oce-api/src/engine.rs#L221-L257)", "test not in range"),
-            ("test [parse_document](../crates/oce-cxf/src/lib.rs#L81-L83)", "test not in range"),
+            (f"test [absent_test]({path}#absent_test)",
+             f"anchor not found: crates/oce-api/src/tests/pre_execution_profile_tests.rs#absent_test"),
+            (f"test [{seed}]({path}#L100-L128)", "line anchor refused, cite the item by name"),
+            (f"test [{seed}]({path}#snapshot_restores_next_pre_output_at_same_timestamp)",
+             "test anchor must be the test name"),
+            (f"test [a_test]({path})", "test anchor must be the test name"),
+            ("test [load_cxf](../crates/oce-api/src/engine.rs#load_cxf)",
+             "unique test declaration required: crates/oce-api/src/engine.rs#load_cxf"),
+            ("test [parse_document](../crates/oce-cxf/src/lib.rs#parse_document)",
+             "unique test declaration required"),
+            (f"test [{seed}](../crates/oce-api/src/tests/state_tests.rs#{seed})",
+             f"anchor not found: crates/oce-api/src/tests/state_tests.rs#{seed}"),
         ):
             with self.subTest(value=value):
                 self.change_cell("PC-006", 7, value)
@@ -244,7 +251,8 @@ class TraceabilityTests(unittest.TestCase):
                 path.write_text(original.replace(needle, replacement))
                 self.rejects("unique test declaration")
         path.write_text(original + "\n" + needle + " {}\n")
-        self.rejects("unique test declaration")
+        self.rejects("ambiguous anchor, 2 declarations: crates/oce-api/src/tests/"
+                     "pre_execution_profile_tests.rs#parameter_seed_is_first_call_output")
 
     def test_python_test_declaration_is_not_just_a_label(self):
         path = self.root / "scripts/product_contract/test_check.py"
@@ -252,15 +260,149 @@ class TraceabilityTests(unittest.TestCase):
         needle = "    def test_report_is_an_independent_byte_golden(self):"
         self.assertIn(needle, original)
         path.write_text(original.replace(needle, "    def renamed_property(self):"))
-        self.rejects("test not in range")
+        self.rejects("anchor not found: scripts/product_contract/test_check.py"
+                     "#test_report_is_an_independent_byte_golden")
+        path.write_text(original.replace(needle, "    @unittest.skip('hidden')\n" + needle, 1))
+        self.rejects("unique test declaration required")
+
+    def cited_source_paths(self):
+        """Every non-Markdown file the contract cites through a named anchor."""
+        found = set()
+        for match in check.LINK.finditer(self.document):
+            parsed = check.urlsplit(match[2])
+            if (not parsed.scheme and parsed.path and parsed.fragment
+                    and not parsed.path.endswith(".md")):
+                found.add(check.local_path(check.DOCUMENT, parsed.path))
+        return sorted(found)
+
+    def test_every_cited_anchor_is_a_name_never_a_line_number(self):
+        self.assertNotRegex(self.document, r"\]\([^()\s]*#L[0-9]")
+        paths = self.cited_source_paths()
+        self.assertEqual({Path(path).suffix for path in paths}, {".rs", ".py", ".sh"})
+
+    def test_named_anchor_resolves_in_each_supported_source_type(self):
+        for target, expected in (
+            ("../crates/oce-api/src/engine.rs#load_cxf", "pub fn load_cxf("),
+            ("../crates/oce-blocks/src/logical_timing.rs#TrueHoldWithReset", "pub struct TrueHoldWithReset"),
+            ("../scripts/facade_contract/check.py#CASES", "CASES = ("),
+            ("../scripts/product_contract/test_check.py#TraceabilityTests", "class TraceabilityTests("),
+            ("../.github/scripts/check-default-no-db.sh#check_facade_storage_edges",
+             "check_facade_storage_edges() {"),
+            ("../.github/scripts/check-default-no-db.sh#FACADE_STORAGE", "FACADE_STORAGE="),
+        ):
+            with self.subTest(target=target):
+                repository = self.repository()
+                with patch.object(check.subprocess, "run", return_value=SimpleNamespace(returncode=1)):
+                    _, fragment, selected = check.link_target(repository, check.DOCUMENT, target)
+                self.assertEqual(fragment, target.rsplit("#", 1)[1])
+                self.assertIn(expected, selected)
+                self.change_cell("PC-006", 6, f"[source]({target})")
+                self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_missing_anchor_refuses_with_the_citation(self):
+        for target, message in (
+            ("../crates/oce-api/src/engine.rs#load_modelica",
+             "anchor not found: crates/oce-api/src/engine.rs#load_modelica"),
+            ("../scripts/facade_contract/check.py#RETIRED_CASES",
+             "anchor not found: scripts/facade_contract/check.py#RETIRED_CASES"),
+            ("../.github/scripts/check-default-no-db.sh#check_storage",
+             "anchor not found: .github/scripts/check-default-no-db.sh#check_storage"),
+            # A name that appears only in a comment, a call or a string is not a declaration.
+            ("../crates/oce-api/src/engine.rs#OcError", "anchor not found"),
+            ("../.github/scripts/check-default-no-db.sh#tree_for_missing", "anchor not found"),
+        ):
+            with self.subTest(target=target):
+                self.change_cell("PC-006", 6, f"[source]({target})")
+                self.rejects(message)
+
+    def test_renamed_or_deleted_grounding_item_refuses_with_the_citation(self):
+        path = self.root / "crates/oce-graph/src/tick.rs"
+        original = path.read_text()
+        self.assertEqual(original.count("pub fn eval_tick("), 1)
+        path.write_text(original.replace("pub fn eval_tick(", "pub fn evaluate_tick("))
+        self.rejects("anchor not found: crates/oce-graph/src/tick.rs#eval_tick")
+
+    def test_ambiguous_anchor_refuses_with_the_citation(self):
+        for relative, addition, message in (
+            ("crates/oce-graph/src/tick.rs", "\nmod shadow {\n    pub fn eval_tick() {}\n}\n",
+             "ambiguous anchor, 2 declarations: crates/oce-graph/src/tick.rs#eval_tick"),
+            ("scripts/facade_contract/check.py", "\nCASES = ()\n",
+             "ambiguous anchor, 2 declarations: scripts/facade_contract/check.py#CASES"),
+            (".github/scripts/check-default-no-db.sh", "\nFACADE_STORAGE='again'\n",
+             "ambiguous anchor, 2 declarations: .github/scripts/check-default-no-db.sh#FACADE_STORAGE"),
+            (".github/scripts/check-default-no-db.sh", "\ncheck_facade_storage_edges() {\n  :\n}\n",
+             "ambiguous anchor, 2 declarations"),
+            ("crates/oce-api/tests/frame_purity.rs",
+             "\n#[cfg(test)]\nmod again {\n    #[test]\n    fn a_missing_determinant_refuses_and_never_reuses_a_prior_value() {}\n}\n",
+             "ambiguous anchor, 2 declarations: crates/oce-api/tests/frame_purity.rs"
+             "#a_missing_determinant_refuses_and_never_reuses_a_prior_value"),
+        ):
+            with self.subTest(relative=relative, addition=addition):
+                path = self.root / relative
+                original = path.read_text()
+                path.write_text(original + addition)
+                self.rejects(message)
+                path.write_text(original)
+        self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_cited_file_missing_refuses_with_its_path(self):
+        for relative in ("crates/oce-graph/src/tick.rs", "crates/oce-api/tests/frame_purity.rs",
+                         "scripts/facade_contract/check.py", ".github/scripts/check-default-no-db.sh"):
+            with self.subTest(relative=relative):
+                path = self.root / relative
+                original = path.read_bytes()
+                path.unlink()
+                self.rejects(f"target: missing: {relative}")
+                path.write_bytes(original)
+        self.change_cell("PC-006", 6, "[source](../crates/oce-graph/src/absent.rs#eval_tick)")
+        self.rejects("not clone-visible: crates/oce-graph/src/absent.rs")
+
+    def test_edits_above_every_cited_anchor_leave_the_report_unchanged(self):
+        # The failure mode of issue #846: lines added or removed above a cited test moved its pin.
+        self.assertEqual(self.run_fixture(), GOLDEN)
+        paths = self.cited_source_paths()
+        self.assertGreater(len(paths), 40)
+        for relative in paths:
+            path = self.root / relative
+            lines = path.read_text().splitlines(keepends=True)
+            comment = "// " if relative.endswith(".rs") else "# "
+            # Keep a shebang or a crate attribute first; insert a block of comment lines after it.
+            head = 1 if lines and lines[0].startswith(("#!", "#![")) else 0
+            inserted = [f"{comment}unrelated edit {index}\n" for index in range(37)]
+            path.write_text("".join(lines[:head] + inserted + lines[head:]))
+        self.assertEqual(self.run_fixture(), GOLDEN)
+        # Removing lines above moves every anchor again, by a different amount.
+        for relative in paths:
+            path = self.root / relative
+            text = path.read_text()
+            for index in range(0, 37, 3):
+                text = text.replace(("// " if relative.endswith(".rs") else "# ")
+                                    + f"unrelated edit {index}\n", "", 1)
+            path.write_text(text)
+        self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_line_number_and_malformed_fragments_refuse(self):
+        for fragment, message in (("L0", "line anchor refused"), ("L99999", "line anchor refused"),
+                                  ("L50-L20", "line anchor refused"), ("L264-L308", "line anchor refused"),
+                                  ("load-cxf", "expected item anchor"),
+                                  ("Engine::load_cxf", "expected item anchor"),
+                                  ("9load", "expected item anchor")):
+            with self.subTest(fragment=fragment):
+                self.change_cell("PC-006", 6, f"[source](../crates/oce-api/src/engine.rs#{fragment})")
+                self.rejects(message)
+        manifest = "crates/oce-api/Cargo.toml"
+        shutil.copyfile(ROOT / manifest, self.root / manifest)
+        self.tracked.add(manifest)
+        self.change_cell("PC-006", 6, f"[source](../{manifest}#package)")
+        self.rejects(f"item anchors unsupported for this file type: {manifest}#package")
 
     def test_future_rows_require_assignments_not_existing_test_promises(self):
         self.document = self.future_probe()
         self.change_cell("PC-040", 7,
                          "test [test_reintroduced_symbol_cannot_pass_by_compiling]"
-                         "(../scripts/facade_contract/test_check.py#L25)")
+                         "(../scripts/facade_contract/test_check.py#test_reintroduced_symbol_cannot_pass_by_compiling)")
         self.rejects("future outcome assignment required")
-        self.change_cell("PC-006", 7, "source [tick](../crates/oce-api/src/engine.rs#L279-L312)")
+        self.change_cell("PC-006", 7, "source [load_cxf](../crates/oce-api/src/engine.rs#load_cxf)")
         self.rejects("test or future assignment required")
 
     def test_future_assignment_requires_named_local_outcome_and_description(self):
@@ -305,16 +447,15 @@ class TraceabilityTests(unittest.TestCase):
                 self.change_cell("PC-006", 6, value)
                 self.rejects(message)
 
-    def test_broken_paths_fragments_and_line_bounds_refuse(self):
+    def test_broken_paths_and_fragments_refuse(self):
         for target, message in (
             ("absent.md", "not clone-visible"),
             ("execution-profile.md#missing", "missing heading"),
             ("execution-profile.md#", "malformed fragment"),
             ("execution-profile.md#hosttick-v1#other", "malformed fragment"),
-            ("../crates/oce-api/src/engine.rs#L0", "expected line anchor"),
-            ("../crates/oce-api/src/engine.rs#L99999", "line range"),
-            ("../crates/oce-api/src/engine.rs#L50-L20", "line range"),
-            ("../crates/oce-api/src/engine.rs#tick_with", "expected line anchor"),
+            ("../crates/oce-api/src/engine.rs#", "malformed fragment"),
+            ("../crates/oce-api/src/engine.rs#load_cxf#other", "malformed fragment"),
+            ("../crates/oce-api/src/engine.rs#tick_with", "anchor not found"),
         ):
             with self.subTest(target=target):
                 self.change_cell("PC-006", 6, f"[source]({target})")
@@ -532,13 +673,13 @@ class TraceabilityTests(unittest.TestCase):
 
     def test_contraction_evidence_cannot_be_replaced_by_an_existing_unrelated_test(self):
         self.change_cell("PC-035", 7, "test [test_report_is_an_independent_byte_golden]"
-                         "(../scripts/product_contract/test_check.py#L94-L100)")
+                         "(../scripts/product_contract/test_check.py#test_report_is_an_independent_byte_golden)")
         self.rejects("frame-only: contraction evidence")
 
     def test_contraction_is_current_at_the_accepted_document_revision(self):
         self.change_cell("PC-035", 1, "HOST-OBLIGATION")
         self.rejects("frame-only: contraction is current")
-        self.write_document(self.document.replace("Document revision: 29", "Document revision: 28"))
+        self.write_document(self.document.replace("Document revision: 30", "Document revision: 29"))
         self.rejects("frame-only: document revision")
 
     def test_retired_current_claims_are_not_hidden_by_valid_evidence_links(self):
@@ -553,7 +694,7 @@ class TraceabilityTests(unittest.TestCase):
         self.change_cell("PC-040", 5, "No limitations.")
         self.rejects("release: no-N-1 and host-owned limitations")
         self.change_cell("PC-040", 7, "test [test_report_is_an_independent_byte_golden]"
-                         "(../scripts/product_contract/test_check.py#L94-L100)")
+                         "(../scripts/product_contract/test_check.py#test_report_is_an_independent_byte_golden)")
         self.rejects("release: host refusal")
 
     def test_native_exactness_is_current_with_retained_mutation_and_platform_evidence(self):
