@@ -76,21 +76,30 @@ and a gate that accepted any text would restore exactly the false assurance desc
   - **Confirmed as upstream's, and now pinned and documented.** At `holdDuration = 0`
     OpenModelica and the engine agree frame for frame that the output never leaves the top stage
     `n`, never leaves 0 after a negative sample, and stays at `pre_y_start` when `u` starts
-    above `h` (at `n` = 1, 2 and 4); with a hold of 2 to 5 s both follow `u`. `oce-blocks` pins
+    above `h` (at `n` = 1, 2 and 4); on those same traces with a hold of 2 to 5 s both follow
+    `u`. `oce-blocks` pins
     those traces, the block's rustdoc states them, and the vocabulary gains a `pitfall` note on
     `holdDuration` (14 notes over 12 classes), checked against a loaded engine.
   - **Different, open, not registered.** On 5 of the 30 runs the engine does not equal
     OpenModelica. Four have one cause: the tool iterates an event to a fixed point, so after the
-    `when` fires the condition can fall and rise again later, and the engine evaluates once a
-    frame. In the engine a `holdDuration` up to the frame period therefore behaves like 0
+    `when` fires the condition can fall and rise again later, and the engine, under the HostTick
+    v1 profile (`docs/execution-profile.md`: "no hidden same-time evaluation, event queue
+    processing, rollback, or fixed-point search"; `docs/architecture.md`, "The current runtime"),
+    evaluates once a frame. The difference is a consequence of that profile. In the engine,
+    once an event has fired, a `holdDuration` up to the frame period behaves like 0
     (`n = 2`, hold 1 s, `u` crossing 0.5 every frame: OpenModelica follows, the engine stops at
-    the top stage), a zero hold can stop at its first event where OpenModelica goes on to the top
-    stage, and a sample in a hysteresis band right after an event is read from the other side.
-    The pinned equations iterated to a fixed point equal OpenModelica on all 28 NaN-free runs;
-    evaluated once they equal the engine. The fifth is a NaN sample, where a relation's answer
-    is the tool's own. The test holds each run to exactly its differing frames and keeps the
-    engine's outputs in `stage.engine.csv`. **`Stage` is unchanged and no known-divergence
-    entry is registered**: fix or keep is the owner's decision on the issue.
+    the top stage); before any event a nonzero hold still breaks the start-above-`h` latch, at
+    the first frame at or past the hold. A zero hold can stop at its first event where
+    OpenModelica goes on to the top stage, and a sample in a hysteresis band right after an
+    event is read from the other side (hold 2 s, two frames). `oce-blocks` pins the hold
+    boundary per PR. The pinned equations iterated to a fixed point equal OpenModelica on all
+    28 NaN-free runs; evaluated once they equal the engine. The fifth is a NaN sample, where a
+    relation's answer is the tool's own. The test holds each run to exactly its differing frames
+    and keeps the engine's outputs in `stage.engine.csv` (`OCE_BLESS_STAGE=1` rewrites it).
+    **`Stage` is unchanged and no known-divergence entry is registered here**: by the owner's
+    rulings of 2026-12-02 the divergence is registered as `DVG-000015` in a change of its own,
+    the NaN run is outside it (issues #363, #653), a load-time warning for `holdDuration = 0`
+    is issue #879, and whether and how `Stage` changes is decided separately.
   - No block, golden or format changed. The test is in the `conformance` binary (nightly).
 
 - **The declared-kind sweep adds strides of two and three, any two ports on adjacent edges and

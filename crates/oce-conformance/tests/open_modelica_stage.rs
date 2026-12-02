@@ -19,16 +19,28 @@
 //! an event until no discrete variable changes: after the `when` fires it evaluates
 //! `checkUpper`, `checkLower` and `time >= pre(tNext)` again with the new thresholds and the new
 //! `tNext`, so the condition can fall inside the event and rise at a later frame. The engine
-//! evaluates the equations once a frame and keeps the firing evaluation's condition and checks.
-//! So in the engine a `holdDuration` up to the frame period acts like 0 (`alternate`, hold 1 s:
-//! OpenModelica follows `u`, the engine stops at the top stage), at `holdDuration = 0` the
-//! engine stops following after its first event where OpenModelica goes on to the top stage
+//! runs the HostTick v1 profile (`docs/execution-profile.md`: "no hidden same-time evaluation,
+//! event queue processing, rollback, or fixed-point search"): it evaluates the equations once a
+//! frame and keeps the firing evaluation's condition and checks. The difference is a
+//! consequence of that profile. So in the engine, once an event has fired, a `holdDuration` up
+//! to the frame period acts like 0 (`alternate`, hold 1 s: OpenModelica follows `u`, the engine
+//! stops at the top stage; before any event a nonzero hold still breaks the start-above-`h`
+//! latch, at the first frame at or past the hold), at `holdDuration = 0` the engine stops
+//! following after its first event where OpenModelica goes on to the top stage
 //! (`sampled_ramp`, `alternate`), and a sample inside a hysteresis band right after an event
 //! reads the band from the wrong side (`band_two`, hold 2 s, two frames). The recurrence
 //! below, the pinned equations iterated to a fixed point, equals OpenModelica at every frame of
-//! every NaN-free run; evaluated once a frame it equals the engine. The engine's columns are
-//! kept in `stage.engine.csv`. **No known-divergence entry is registered yet**: the fix-or-keep
-//! decision is the owner's (issue #874), and this file pins both sides until then.
+//! every NaN-free run; evaluated once a frame it equals the engine. That recurrence tells the
+//! two readings apart; it is not a proposed remedy. **No known-divergence entry is registered
+//! here**: the owner ruled on 2026-12-02 that this evidence merges alone, that the divergence
+//! is registered as `DVG-000015` in a later change, and that the shape of any fix is decided
+//! separately (issue #874). This file pins both sides until then.
+//!
+//! `stage.engine.csv` is the engine's output over every run, written by this file: run
+//! `OCE_BLESS_STAGE=1 cargo nextest run -p oce-conformance --test conformance -E
+//! 'test(open_modelica_stage)'` to rewrite it from the engine (the pattern of
+//! `open_modelica_pulse_events.rs`), then run again without the variable. A rewrite that moves
+//! a column moves the pinned differing frames too, so it cannot pass unnoticed.
 //!
 //! A NaN sample is expressible in OpenModelica (`log(-1)` on a variable that is not discrete),
 //! but what a relation answers for NaN is the tool's own: OpenModelica's run goes on to the top
@@ -339,6 +351,42 @@ fn openmodelica_gives_one_output_whichever_way_the_input_is_driven() {
     assert_eq!(names.len(), 1 + 14 * 5 + 3);
 }
 
+/// `stage.engine.csv` as the engine writes it: `time`, then `<stem>_e<hold>` per run.
+fn engine_table() -> String {
+    let (names, rows) = reference();
+    let mut header = vec!["time".to_owned()];
+    let mut outputs = Vec::new();
+    for trace in traces() {
+        let u = column(&names, &rows, &format!("{}_u", trace.stem));
+        for run in &trace.runs {
+            header.push(format!("{}_e{}", trace.stem, run.hold));
+            outputs.push(engine_outputs(&run.case, &u));
+        }
+    }
+    let mut text = header.join(",");
+    text.push('\n');
+    for k in 0..FRAMES {
+        text.push_str(&format!("{k}.0"));
+        for run in &outputs {
+            text.push_str(&format!(",{}", run[k]));
+        }
+        text.push('\n');
+    }
+    text
+}
+
+#[test]
+fn the_engine_table_is_what_the_engine_writes() {
+    let table = engine_table();
+    if std::env::var_os("OCE_BLESS_STAGE").is_some() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/open_modelica/integers_stage/stage.engine.csv");
+        std::fs::write(path, &table).expect("bless");
+        return;
+    }
+    assert_eq!(table, ENGINE, "the engine table moved");
+}
+
 #[test]
 fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
     let (names, rows) = reference();
@@ -350,7 +398,8 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
             let label = format!("{} hold {}", trace.stem, run.hold);
             let openmodelica = column(&names, &rows, &format!("{}_s{}", trace.stem, run.hold));
             let engine = engine_outputs(&run.case, &u);
-            // Every run's engine output is the committed table's, and a second run repeats it.
+            // Every run's engine output is the committed table's (held as text too, by
+            // `the_engine_table_is_what_the_engine_writes`), and a second run repeats it.
             let recorded = column(
                 &engine_names,
                 &engine_rows,

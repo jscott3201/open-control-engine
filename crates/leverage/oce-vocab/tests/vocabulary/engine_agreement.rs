@@ -503,8 +503,8 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
         stage_outputs(2, 0.0, 0, &to_the_top),
         [0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
     );
-    // "A value longer than the frame period: the block then looks at u again each time a hold
-    // ends": a 5 s hold at these 1 s frames leaves the top stage.
+    // "Use a holdDuration longer than the frame period": a 5 s hold at these 1 s frames leaves
+    // the top stage.
     assert_eq!(
         stage_outputs(2, 5.0, 0, &to_the_top),
         [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1]
@@ -516,6 +516,17 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
     assert_eq!(
         stage_outputs(2, 3.0, 0, &from_above),
         [0, 0, 0, 2, 2, 2, 1, 1]
+    );
+    // "In this engine a hold up to the frame period also stops following after its first
+    // event": u crosses the stage 2 threshold every frame, and a hold of one frame period
+    // gives the zero hold's output; a 2 s hold follows u.
+    let crossing = [0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6];
+    let stopped = [0, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2];
+    assert_eq!(stage_outputs(2, 0.0, 0, &crossing), stopped);
+    assert_eq!(stage_outputs(2, 1.0, 0, &crossing), stopped);
+    assert_eq!(
+        stage_outputs(2, 2.0, 0, &crossing),
+        [0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2]
     );
     // "Or 0 after a negative u".
     let through_zero = [0.0, -0.1, 0.6, 0.6, 0.2, 1.0, 0.0, 0.6];

@@ -249,4 +249,4 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
 declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 14 notes over
-12 classes and 6 descriptions over 2. Unit conventions for the unit-free connectors are v2.
+12 classes and 4 descriptions over 1. Unit conventions for the unit-free connectors are v2.

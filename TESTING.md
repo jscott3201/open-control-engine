@@ -273,7 +273,14 @@ pilots and `regenerate.sh` under `tools/openmodelica-event-reference/`, provenan
 `open_modelica_integrator_ramp.rs` compares `IntegratorWithReset` on a nonzero input: an exact
 one-frame lag at its uniform frame step with held inputs, the same after a reset as after the start,
 halving on finer frames. `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
-check the settled-value rule (issue #800), the second against the pinned Buildings classes. These
+check the settled-value rule (issue #800), the second against the pinned Buildings classes.
+`open_modelica_stage.rs` compares `Integers.Stage` at `holdDuration = 0` and above with the pinned
+`Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the zero-hold
+latches (top stage, 0, a start above `h`), where the engine equals OpenModelica; on five runs it
+pins a difference frame for frame instead, a consequence of the HostTick v1 profile's single
+evaluation per frame, and there it is evidence of the difference, not an oracle for the engine.
+It says nothing about a hold that is not a whole number of frames, a non-default `h` or `n`
+above 4. These
 runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
 a provenance record binds each one's pilot, simulation script, raw result and canonical tables by
 digest, and the class source OpenModelica ran to the vendored copy. `oce-verify`'s

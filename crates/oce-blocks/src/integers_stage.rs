@@ -64,15 +64,26 @@ fn threshold(stage_idx: i64, n: i64) -> f64 {
 ///
 /// # Known difference from a Modelica tool
 ///
-/// This implementation evaluates the equations once a tick and stores that evaluation's
-/// `checkUpper`, `checkLower` and `when` condition. A Modelica tool iterates the event: after
-/// the `when` fires it evaluates them again with the new thresholds and `tNext`, so the
-/// condition can fall inside the event. On the traces of issue #874 that shows in three ways: a
-/// `holdDuration` up to the tick period behaves like 0 here (OpenModelica follows `u`); at
-/// `holdDuration = 0` this block can stop at its first event where OpenModelica goes on to the
-/// top stage; and a sample inside a hysteresis band right after an event is read from the other
-/// side of the band. The same test pins both sides; whether to change this block is an open
-/// decision of that issue.
+/// The engine runs the HostTick v1 execution profile (`docs/execution-profile.md`): every frame
+/// evaluates the schedule once and advances state once, with "no hidden same-time evaluation,
+/// event queue processing, rollback, or fixed-point search" (`docs/architecture.md`, "The
+/// current runtime"). So this block evaluates the equations once a tick and stores that
+/// evaluation's `checkUpper`, `checkLower` and `when` condition. A Modelica tool iterates the
+/// event: after the `when` fires it evaluates them again with the new thresholds and `tNext`,
+/// so the condition can fall inside the event. The difference is a consequence of the profile.
+/// On the traces of issue #874 it shows in three ways:
+///
+/// - Once an event has fired, a `holdDuration` up to the tick period behaves like 0 here: the
+///   stored condition was true at the firing tick and is true again at the next, so no edge
+///   follows (OpenModelica follows `u`). Before any event a nonzero hold is not like 0: it
+///   breaks the start-above-`h` latch at the first tick at or past the hold.
+/// - At `holdDuration = 0` this block can stop at its first event where OpenModelica goes on to
+///   the top stage.
+/// - A sample inside a hysteresis band right after an event is read from the other side of the
+///   band.
+///
+/// The same test pins both sides. Whether and how this block changes is the owner's open
+/// decision on that issue; `integers_stage_tests.rs` pins the hold boundary as it is today.
 #[derive(Clone, Copy, Debug)]
 pub struct IntegerStage {
     /// Maximum number of stages.

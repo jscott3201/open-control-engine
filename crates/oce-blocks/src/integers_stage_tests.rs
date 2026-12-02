@@ -332,6 +332,72 @@ fn zero_hold_single_stage_turns_on_once_and_a_hold_turns_it_off_again() {
     );
 }
 
+/// `u` crossing the stage 2 threshold on consecutive one-second frames (`alternate` in
+/// `open_modelica_stage.rs`).
+fn input_crossing_a_threshold_every_frame() -> Vec<f64> {
+    let mut inputs = vec![
+        0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6, 0.0,
+    ];
+    inputs.resize(20, 0.6);
+    inputs
+}
+
+/// **Known difference from OpenModelica, issue #874.** Once an event has fired, a hold as long
+/// as the frame period (or shorter) leaves this block where a zero hold leaves it: the `when`
+/// condition stored at the firing frame is true, and it is true again at the next frame, so no
+/// rising edge follows. OpenModelica running the pinned `Stage.mo` follows `u` on this trace
+/// (0 1 2 1 2 1 2 2 1 1 1 2 1 2 ...), because it evaluates the condition again inside the
+/// event, where the new `tNext` makes it false. This test pins the engine as it is under the
+/// HostTick v1 profile; the fix is tracked by that issue and will change these outputs.
+#[test]
+fn a_hold_up_to_the_frame_period_acts_as_a_zero_hold_once_an_event_has_fired() {
+    let inputs = input_crossing_a_threshold_every_frame();
+    let mut stops_at_the_top = vec![0, 1, 1, 1];
+    stops_at_the_top.resize(20, 2);
+    for hold in [0.0, 0.5, 1.0] {
+        let stage = stage_with_default_hysteresis(2, hold, 0);
+        assert_eq!(
+            outputs_at_one_second_frames(&stage, &inputs),
+            stops_at_the_top,
+            "hold {hold}"
+        );
+    }
+}
+
+#[test]
+fn a_hold_up_to_the_frame_period_still_stages_an_input_that_starts_above_the_hysteresis() {
+    // Before any event the hold is not like 0: `tNext` starts at the hold, so the condition is
+    // false at the first frame and rises at the first frame at or past the hold.
+    for hold in [0.5, 1.0] {
+        let stage = stage_with_default_hysteresis(2, hold, 0);
+        let mut staged = vec![0];
+        staged.resize(20, 2);
+        assert_eq!(
+            outputs_at_one_second_frames(&stage, &[0.8; 20]),
+            staged,
+            "hold {hold}"
+        );
+    }
+    let zero_hold = stage_with_default_hysteresis(2, 0.0, 0);
+    assert_eq!(
+        outputs_at_one_second_frames(&zero_hold, &[0.8; 20]),
+        [0; 20]
+    );
+}
+
+#[test]
+fn a_hold_longer_than_the_frame_period_follows_an_input_crossing_a_threshold() {
+    let inputs = input_crossing_a_threshold_every_frame();
+    let stage = stage_with_default_hysteresis(2, 2.0, 0);
+    // An event at most every 2 s, each taking the stage of its frame's `u`: the output leaves
+    // the top stage at 8 s and comes back to it at 11 s. (This run is the engine alone: the
+    // OpenModelica pilot holds this trace at 0 and 1 s.)
+    assert_eq!(
+        outputs_at_one_second_frames(&stage, &inputs),
+        [0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+    );
+}
+
 /// The source equations' literal stage search (the loop `stage_for_u` replaced), kept here as
 /// the oracle for the exact binary search.
 fn literal_source_stage(n: i64, u: f64) -> i64 {

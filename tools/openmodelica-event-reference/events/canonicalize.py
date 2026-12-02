@@ -16,6 +16,11 @@ the single scenario of `OnCounterChangePilot` and `IntegratorWithResetRampPilot`
 writes a Modelica `#1` text table with the engine model's inputs, in port order, then `y`,
 every value as Python's `repr` of OpenModelica's printed number (Booleans as 1.0 and 0.0). The frame instant,
 not the event's time, is the table's time. Nothing here knows an expected output.
+
+The pulse-event pilots (`PULSE_PILOTS`, issue #800) and `StagePilot` (`STAGE_TRACES`, issue #874:
+twenty frames, one table `stage.canonical.csv` with each trace's `u` and OpenModelica's `y` per
+hold duration and per way of driving the input) are projected the same way, but keep the last
+row at frame 0 as at every other frame.
 """
 
 import csv

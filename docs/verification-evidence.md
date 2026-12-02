@@ -538,19 +538,29 @@ equal OpenModelica:
 The first four have one cause. A Modelica tool iterates an event until no discrete variable
 changes: after the `when` fires it evaluates `checkUpper`, `checkLower` and
 `time >= pre(tNext)` again with the new thresholds and `tNext`, so the condition can fall inside
-the event and rise at a later frame. The engine evaluates the equations once a frame and keeps
-the firing evaluation's condition and checks. So in the engine a `holdDuration` up to the frame
-period behaves like 0, at a zero hold it can stop at its first event, and a sample in a
-hysteresis band right after an event is read from the other side of the band. The test carries
-the pinned equations as a recurrence: iterated to a fixed point it equals OpenModelica at every
+the event and rise at a later frame. The engine runs the
+[HostTick v1 execution profile](execution-profile.md), which "performs no hidden same-time
+evaluation, event queue processing, rollback, or fixed-point search": every frame evaluates the
+schedule once and advances state once ([architecture](architecture.md), "The current runtime"),
+so the block keeps the firing evaluation's condition and checks. The difference is a consequence
+of that profile. In the engine, **once an event has fired**, a `holdDuration` up to the frame
+period behaves like 0; before any event it does not, because a nonzero hold already breaks the
+start-above-`h` latch at the first frame at or past the hold (`oce-blocks` pins both, and that a
+hold longer than the frame period follows `u`). At a zero hold the engine can stop at its first
+event, and a sample in a hysteresis band right after an event is read from the other side of the
+band. The test carries the pinned equations as a recurrence, to tell the two readings apart:
+iterated to a fixed point it equals OpenModelica at every
 frame of the 28 NaN-free runs, evaluated once a frame it equals the engine. The fifth is the
 tool's own: what a relation answers for NaN is not the language's, the engine's IEEE comparisons
 are all false and fire to 0, and OpenModelica's run stays put and then stages.
 
-The engine's outputs are kept in `stage.engine.csv` beside OpenModelica's, and the test holds
-each differing run to exactly its frames. **No known-divergence entry exists yet and `Stage` is
-unchanged**: whether to iterate the event as the tool does, or keep and document, is the owner's
-decision on issue #874.
+The engine's outputs are kept in `stage.engine.csv` beside OpenModelica's (the test writes it
+under `OCE_BLESS_STAGE=1`), and the test holds each differing run to exactly its frames.
+**`Stage` is unchanged and this change registers no known-divergence entry.** By the owner's
+rulings of 2026-12-02 the evidence lands alone, the divergence is registered as `DVG-000015` in
+a change of its own, the NaN run is outside that entry (issues #363 and #653), a load-time
+warning for `holdDuration = 0` is issue #879, and whether and how `Stage` changes is decided
+separately on issue #874.
 
 **What this run does not show:** a hold that is not a whole number of frames (an event between
 frames is shown at the next frame, as `DVG-000005`), `h` other than the default `0.02 / n`,
