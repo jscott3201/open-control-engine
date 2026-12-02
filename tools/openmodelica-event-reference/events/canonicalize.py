@@ -149,6 +149,25 @@ PULSE_PILOTS = {
         ("togD", "togD.y"), ("samD", "samD.y"), ("maxD", "maxD.y"), ("meanD", "meanD.y"),
         ("integD", "integD.y"), ("pidD", "pidD.y"),
     ]),
+    # Issue #835: SampleTrigger in runs that start before t = 0, on its grid at the start (from
+    # -6 and -5.5 s) and off it (from -4.25 s).
+    "SampleTriggerNegativeStartPilot": ("pulse_events", "sample_trigger_negative_start", -6.0, [
+        ("uR", "inputs.y[1]"), ("c1", "c1.y"), ("c15", "c15.y"), ("c2", "c2.y"), ("c3", "c3.y"),
+        ("t1", "t1.y"), ("t15", "t15.y"), ("t2", "t2.y"), ("t3", "t3.y"),
+    ]),
+    "SampleTriggerNegativeStartShiftedPilot": (
+        "pulse_events", "sample_trigger_negative_start_shifted", -5.5, [
+            ("uR", "inputs.y[1]"), ("c1h", "c1h.y"), ("c1n", "c1n.y"), ("c2h", "c2h.y"),
+            ("c2a", "c2a.y"), ("t1h", "t1h.y"), ("t1n", "t1n.y"), ("t2h", "t2h.y"),
+            ("t2a", "t2a.y"),
+        ]),
+    "SampleTriggerNegativeStartOffGridPilot": (
+        "pulse_events", "sample_trigger_negative_start_off_grid", -4.25, [
+            ("uR", "inputs.y[1]"), ("c1", "c1.y"), ("c15", "c15.y"), ("c2", "c2.y"), ("c3", "c3.y"),
+            ("c1h", "c1h.y"), ("c1n", "c1n.y"), ("c2h", "c2h.y"), ("c2a", "c2a.y"), ("t1", "t1.y"),
+            ("t15", "t15.y"), ("t2", "t2.y"), ("t3", "t3.y"), ("t1h", "t1h.y"), ("t1n", "t1n.y"),
+            ("t2h", "t2h.y"), ("t2a", "t2a.y"),
+        ]),
 }
 
 
