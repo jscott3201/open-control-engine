@@ -1012,7 +1012,7 @@ so far, and no tag is cut by the bump.
 ### CXF import and export
 
 - **Breaking: a relation between an input and an output of one nested composite that flat CXF
-  does not decide is refused** (GitHub #XXXX, issue #862; owner ruling of 2026-12-01). The
+  does not decide is refused** (GitHub #865, issue #862; owner ruling of 2026-12-01). The
   importer reads a relation between two ports of the same nested composite as the interior
   pass-through `u → y`, but flat CXF writes exterior feedback, `connect(sub.yd, sub.u)` in the
   composite's parent, with the same two IRIs, and CDL §7.10 gives `connect` no argument order.
