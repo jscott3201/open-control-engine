@@ -37,8 +37,86 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
-`development` carries **0.6.0** from GitHub #720 (issue #683) on: the entries below are 0.6.0's
-so far, and no tag is cut by the bump.
+Nothing yet.
+
+## 0.6.0
+
+Prepared 2026-12-01 on `development`; the release date is the date the `v0.6.0` tag is cut from
+`main`. Every workspace member is 0.6.0, since GitHub #720 (issue #683). Nothing is published to
+crates.io.
+
+0.6.0 closes milestone M3: the verification product. One first-party way now says whether a sequence
+does what its tests say. For a reader coming from 0.5.0: a compiled-schedule blob or a state
+snapshot written by 0.5.0 is refused with `EngineVersionMismatch` (GitHub #720, issue #683). The
+receipt names its engine as `oce_api::ENGINE_VERSION` (GitHub #621, issue #593). Tolerance mode adds
+a port of LBNL funnel whose curves print as the pinned `pyfunnel==2.1.1`'s do, byte for byte, with
+the `aligned-grid` envelope beside it (GitHub #687, issue #655), and the vector windows `within`,
+`of`, `when` and the set's `envelope`, with the tolerance receipt (GitHub #682, #741; issues #656,
+#684); commissioning windows compare on seconds since their start, and a vector receipt's record
+caps are pinned (GitHub #840, issues #795, #827, #563, #843). The OBC §12 commissioning verifier
+runs inside `oce-verify`: its note (GitHub #676, issue #657), the spec and point-mapping readers
+(GitHub #704, issue #658), the closed `units/v1` table (GitHub #716, issue #659), the trend sources
+(GitHub #729, issue #660), the vendored Building 33 trends (GitHub #761, issue #661), bind, run,
+comparison and the commissioning receipt (GitHub #744, issues #662, #663), a reference sampled by
+change of value (GitHub #790, issue #746), and `oce verify --commission` with the Building 33 worked
+example (GitHub #757, #765; issues #664, #755). `oce-diff`, a new leverage crate, compares two
+authoring models (GitHub #692, issue #665) or two loaded CXF documents (GitHub #715, issue #666) and
+says whether two compiled blobs are the same (GitHub #723, issue #667), on the facade's
+`inspect_blob` (GitHub #672, issue #448), with `oce diff` at the shell (GitHub #738, issue #668).
+The `oce` tool also gains `id` (GitHub #673, issue #513), `import` (GitHub #688, issue #514) and
+`check` (GitHub #842, issue #574), and `oce-author`'s `WireError` a stable code (GitHub #654, issue
+#495). Event timing was checked against OpenModelica, with the divergences it found pinned (GitHub
+#796, issues #670, #787), and changed where the owner ruled: a reset applies at the frame of its
+event and none fires at frame 0 (GitHub #789, issue #768), an event input fires on every frame a
+pulse upstream is true (GitHub #805, issue #800), and `Latch` and `Toggle` clear on `clr`'s rise
+from its stored previous value (GitHub #821, issue #810). Every registered class is held to the
+output kinds it declares at every frame (GitHub #834, issue #532). The CXF reader and the load were
+hardened against hostile input across the milestone, among them the model-wide constructor budget
+(GitHub #721, issue #700), the parameter kind and name rules (GitHub #754, #766; issues #734, #735,
+#748), the reader's per-node cost (GitHub #848, issue #808) and a load that refuses a model with no
+content id or no durable snapshot (GitHub #838, issue #817); each is an entry below. Against the
+milestone's gate: every vector of the two in-repo library rules replays through the built `oce
+verify` to its golden receipt (GitHub #573); the AHU-0016 reference mutants score as the vectors
+note reads them (GitHub #565); the four OpenModelica exact-bit cases pass exact, a perturbed
+synthetic trend fails at zero tolerance and passes within its stated band (GitHub #744), and the
+funnel differential, the Building 33 day included, is byte-equal to pyfunnel as printed under
+`%.16g` (GitHub #687, #765); and the receipt format is pinned by golden in place of the deferred
+agent harness. The "ids agree" row moved to milestone M3b with the registry, `oce fetch` and the
+library re-stamp (owner decision, 2026-11-09), and so did issues #517 and #569 (owner ruling of
+2026-11-28). Issue #465, Enum columns in replay, left the milestone blocked (owner ruling of
+2026-12-01): no loadable document carries an Enum boundary signal yet. The conformance kit's note is
+in (GitHub #820, issue #669); its build moved out of M3 by the note's ruling. The workspace has 19
+members, 10 publishable and nine private (`oce-diff` is the new one). 43 files of the fixture and
+Tier-A provenance goldens (`tools/golden-gen/goldens`) and seven of the 46 whole-sequence Tier-2
+traces moved since `v0.5.0`, in one pull request only, GitHub #789 (issue #768, owner ruling of
+2026-11-22), which re-derived the references of the five reset- and trigger-timing classes and of
+the seven G36 fixtures holding `PIDWithReset`.
+
+### Release
+
+- **0.6.0 closeout** (GitHub #867, issue #456). No version moves in this change: `development` has
+  carried 0.6.0 since GitHub #720 (issue #683), so every workspace member, the internal path+version
+  table, `Cargo.lock`, the descriptor's `oce-api-version:0.6.0`, the content-id pin's engine-version
+  line, the blob and snapshot headers and every version-bearing golden already name it, and nothing
+  is re-blessed. The changelog's unreleased section becomes this one. Eight references cited an
+  issue as `GitHub #N` and now name the pull request beside it: `oce id`'s `(GitHub #513)` is
+  `(GitHub #673, issue #513)`; the two `GitHub #700` are GitHub #721 with issue #700; "since GitHub
+  #620" and "the vocabulary rule of GitHub #620" are GitHub #641 with issue #620; "the whitespace
+  near miss of GitHub #587" is GitHub #619 with issue #587; and the two citations of the no-spelling
+  message fix, `(GitHub #620)` and `(GitHub #602)`, are `(GitHub #623, issue #620)`, the pull
+  request that made it. Five pull requests carried no entry of their own: GitHub #786, #801, #819
+  and #820, the design notes for reset timing (issue #768), pulse event inputs (issue #800), the
+  funnel on window-relative time (issue #795) and the conformance kit (issue #669), whose builds
+  have entries of their own (the conformance kit's build moved out of M3), and the v0.5.0 sync-back
+  merge GitHub #609, which carried no change. Stale statements the docs sweep corrected: the header
+  table of `docs/design/compiled-schedule-blob.md` read the encoder version as `0, 5, 0` and now
+  reads `0, 6, 0`; `docs/architecture.md`'s `oce-verify` row said no vector file or receipt reached
+  the envelope arithmetic and omitted the commissioning verifier, its `oce-cli` row omitted `diff`,
+  `verify --commission` and the `oce-diff` dependency, and its `oce-diff` row omitted the CXF
+  adapter and `compare_blobs`, each now worded as `crates/leverage/README.md` has it; and
+  `CONTRIBUTING.md` counted 12 publishable and five private members, now 10 and nine. No catalog,
+  contract-schema, state-format, execution-ABI, blob-format, replay-format, vector-format or
+  receipt-format revision changes; every one stays at 1.
 
 ### Facade
 
@@ -290,8 +368,9 @@ so far, and no tag is cut by the bump.
     whose one block owns the whole state budget holds it while it is checked) and what block
     constructors allocate from parameters, which is capped per block (up to about 8 MiB) but not
     across the model, so a 4,003-byte blob of 64 `TimeTable` blocks peaks at 536,903,536 bytes
-    (GitHub #700 adds a model-wide budget). Until then, do not run `inspect` or `inspect_blob` on
-    untrusted bytes without your own memory limit. (That budget has since landed, and the
+    (GitHub #721, issue #700, adds a model-wide budget). Until then, do not run `inspect` or
+    `inspect_blob` on untrusted bytes without your own memory limit. (That budget has since
+    landed, and the
     building pass is bounded: see the constructed budget under Execution core.) Measured, as multiples of the blob length:
     1.55 to 21.59 for the 46 goldens (their lists are 0.17 to 0.41), 26.62 for the densest
     accepted shape measured, 3.33 for 500,000 empty-path outputs (lists 1.33), 5.12 for 100,000
@@ -1345,22 +1424,22 @@ so far, and no tag is cut by the bump.
   - **a near miss of the namespace:** the scheme, the host or the path in another ASCII letter
     case, a default or empty port, `https:`, a missing, repeated or wrong separator, alone or
     together (`http://data.ashrae.org:80/S231/Block`), the rule the `https:` spelling has had
-    since GitHub #620;
+    since GitHub #641, issue #620;
   - **a token that, as read, begins with `S231:` in another letter case** (`s231:`, a long s for
     the `S`): the prefix unbound, or bound and the token not expanded through it (whitespace
     after the `:`, or `//`). A bound prefix that expands the token is read through its binding.
   - **Every case variant of an S231 term is refused, under two codes:** these look-alikes as
     `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
-    (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule of GitHub #620, as
-    before.
+    (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule of GitHub #641
+    (issue #620), as before.
   - **With surrounding whitespace** (`" s231:ExtensionBlock"`, `" HTTP://…/S231#Block "`), such a
-    token is the whitespace near miss of GitHub #587: one `malformed-document`, whose spelling is
-    the trimmed token's. A trimmed token read through a binding is joined to be judged only where
-    its first bytes may be a look-alike, through the 8 MiB expansion budget.
+    token is the whitespace near miss of GitHub #619 (issue #587): one `malformed-document`,
+    whose spelling is the trimmed token's. A trimmed token read through a binding is joined to be
+    judged only where its first bytes may be a look-alike, through the 8 MiB expansion budget.
   - **The message** names the namespace or the prefix as written and the term to write, each
     quoted in at most 64 bytes, offers no spelling for a term that holds whitespace (GitHub
-    #602), and is built only while the diagnostic list has room for it. A token costs one
-    near-miss check (counted) and a look for a `:` in its first 13 bytes; an unpadded one
+    #623, issue #620), and is built only while the diagnostic list has room for it. A token
+    costs one near-miss check (counted) and a look for a `:` in its first 13 bytes; an unpadded one
     allocates nothing to be judged, and a padded one whose first bytes may be a look-alike is
     joined through the expansion budget to be judged.
   - **Not refused:** a type in any other namespace. The ruling sets no shape rule for a
@@ -2357,7 +2436,7 @@ so far, and no tag is cut by the bump.
     #619's near-miss types, and these) quote at most 64 bytes of it, cut on a character boundary
     and marked `…`; a canonical `@id` is never cut. #619's check still refuses a token whose
     trimmed form holds whitespace too (`" S231: ExtensionBlock"`), but no longer suggests a
-    spelling for it, since every one it suggested was still broken (GitHub #620).
+    spelling for it, since every one it suggested was still broken (GitHub #623, issue #620).
   - **Breaking, in place:** such a document loaded before. No tracked or library document carries
     one. Of the 742 terms in 257 tracked documents (457 `unit`, 240 `quantity` and 41
     `displayUnit` strings, one typed literal, two IRI nodes and one integer in a refusal fixture),
@@ -3555,8 +3634,8 @@ so far, and no tag is cut by the bump.
     (`unreadable-blob`) with the side and the facade's refusal; `unexpected-refusal` keeps a facade
     error that is not a blob refusal, which `inspect_blob` documents it never returns.
   - **Cost.** Two summaries, each the decoder's building pass, which is not bounded by the blob
-    length until GitHub #700; the crate README says to compare untrusted bytes only under your
-    own memory limit. The comparison itself is linear, pinned in counted work.
+    length until GitHub #721 (issue #700); the crate README says to compare untrusted bytes only
+    under your own memory limit. The comparison itself is linear, pinned in counted work.
   - **Evidence.** Every ordered pair of the facade's 46 blobs against a second implementation over
     the facade's checked-in summaries; every class hash of an 11-class blob flipped (exactly that
     class `signature-changed`, the side refused with `ClassSignatureMismatch`); a compiled
@@ -3935,8 +4014,8 @@ so far, and no tag is cut by the bump.
     field of the model reported in its section; and the cost at the text form's statement limits
     and at the pair cap held in counted work.
 
-- **`oce id` prints the canonical content id of a CXF or authoring file** (GitHub #513). The
-  id `Engine::content_id` mints (`oce:canon1:`, GitHub #474) had no command-line surface, and
+- **`oce id` prints the canonical content id of a CXF or authoring file** (GitHub #673, issue #513).
+  The id `Engine::content_id` mints (`oce:canon1:`, GitHub #474) had no command-line surface, and
   the library stamps every card with it and compares the stamp with the tool's output.
   `oce id <FILE> [--from cxf|text|wire] [--namespace <NS>] [--json]` prints the id and one line
   feed on stdout and nothing else, exit 0. `crates/leverage/oce-cli` only; the facade is
