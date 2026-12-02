@@ -1011,6 +1011,26 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **An array parameter written out costs the read about 121 bytes an element, where it cost
+  289; the reader's worst case at the 8 MiB admission is about 232 MB, where it was 413 MB**
+  (GitHub #PRNUMBER, issue #864). The resolver held every row of a leaf's parameter table twice:
+  once in the table and once as the sibling scope its later members read, an
+  `(Arc<str>, EvalResult)` of 72 bytes and a `HashMap` entry whose old and new buckets were held
+  at once while it grew. The sibling scope now reads the table itself, through a name index of
+  4-byte slots at most half full and an 8-byte cell an element that holds its binding once an
+  expression reads it, and the table makes room for a written array once. **Public surface:**
+  `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral` (`value`, `datatype`, `extra`), so a
+  `CxfValue` is 32 bytes where it was 72 and every list element and boxed value costs less (a
+  value list of zeros 95 bytes an element on the read, where it was 215); `CxfValue::typed`
+  builds one, and `Debug` prints it as before. Measured (debug, `allocation-counter`): a written
+  1022 × 1022 `MatrixGain` `K` reads at 126,597,696 bytes (301,986,420 before); the same document
+  beside nodes and plain-JSON values that fill their budgets, an 8,388,552-byte document, at
+  231,683,833 (412,984,877); the costliest parse at 166,476,602 (256,652,642). No limit changed
+  (the 1,048,576-element budget stays, owner ruling of 2026-12-01), so the 200 MB target is not
+  reached: the model's own parameter table, 66 bytes an element, and the parse's other budgets,
+  about 105 MB, remain. `cxf_written_array_cost.rs` pins the per-element cost at 1x, 2x and 4x;
+  `docs/host-responsibilities.md` restates the worst case term by term. Every diagnostic, refusal,
+  content id and model is unchanged; the goldens are byte-identical.
 - **Breaking: a relation between an input and an output of one nested composite that flat CXF
   does not decide is refused** (GitHub #865, issue #862; owner ruling of 2026-12-01). The
   importer reads a relation between two ports of the same nested composite as the interior

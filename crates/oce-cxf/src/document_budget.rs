@@ -2,7 +2,7 @@
 //!
 //! The reader holds what a document writes in slots of a fixed size whatever the document spends
 //! on it: a `@graph` element is a [`Node`](crate::dto::Node) of 672 bytes even when it is `{}`, an
-//! element of a list a slot of up to 72 bytes even when it is `0,`, and a non-empty JSON object in
+//! element of a list a slot of up to 48 bytes even when it is `0,`, and a non-empty JSON object in
 //! a key no field models a map node of 632 bytes even when it is `{"":0}`. Each costs the read
 //! tens to hundreds of times its bytes (up to three times that while a list grows by doubling and
 //! is shrunk), so the facade's 8 MiB admission alone let a read reach gigabytes. Three budgets
@@ -71,10 +71,10 @@ pub const MAX_DOCUMENT_NODES: usize = 1 << 16;
 /// `S231:containsBlock`, `S231:hasInstance`, `S231:isConnectedTo`, `S231:value`, `S231:min`,
 /// `S231:max` or `S231:nominal` on a node of the first `@graph`, and each element of an array
 /// nested in a `value`, `min`, `max` or `nominal` array, at any depth. Each element is held in a
-/// slot of its own (a [`CxfValue`](crate::dto::CxfValue) of 72 bytes, a reference of 48, a string
-/// of 24), and a list grows by doubling and is then shrunk to its length, which holds the old room
-/// and the new at once: so the lists cost a read at most room for 2 × 2^20 slots of 72 bytes,
-/// 150,994,944 (144 MiB), while the largest is shrunk, and hold at most 2^20 slots once read.
+/// slot of its own (a [`CxfValue`](crate::dto::CxfValue) of 32 bytes, 72 before issue #864, a
+/// reference of 48, a string of 24), and a list grows by doubling and is then shrunk to its length, which holds the old room
+/// and the new at once: so the lists cost a read at most room for 2 × 2^20 slots of 48 bytes,
+/// 100,663,296 (96 MiB), while the largest is shrunk, and hold at most 2^20 slots once read.
 /// The resolver already refused a document whose array parameters expand past the same number of
 /// elements, but only after the parse had built every list; a list the resolver does not expand (on
 /// a `min`, on a node nothing lists) was bounded by nothing but the admission. One count covers

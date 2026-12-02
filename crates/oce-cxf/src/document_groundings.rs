@@ -113,7 +113,7 @@ impl DocumentGroundings {
 
     /// Whether the document keeps `value`, a value of `node`, for later owners.
     pub(crate) fn shares(&self, node: &Node, value: &CxfValue) -> bool {
-        matches!(value, CxfValue::Expr(_) | CxfValue::Typed { .. })
+        matches!(value, CxfValue::Expr(_) | CxfValue::Typed(_))
             && self.shared.contains(&std::ptr::from_ref(node))
     }
 
