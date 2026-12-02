@@ -56,7 +56,7 @@ the boundary outputs.
 | 0 | 4 | bytes | Magic `OCEB` (`4f 43 45 42`) |
 | 4 | 2 | `u16` | Format version, `1` |
 | 6 | 2 | `u16` | Execution profile, `1` = HostTick v1 ([execution profile](../execution-profile.md)) |
-| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 5, 0` today) |
+| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 6, 0` today) |
 | 14 | 2 | `u16` | Reserved flags, must be 0 |
 | 16 | 4 | `u32` | Total blob length in bytes, header and trailer included |
 | 20 | 32 | bytes | Content id (decision 5) |

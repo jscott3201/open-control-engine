@@ -7,7 +7,7 @@ front door; these pages are the detail behind it.
 
 | Page | Read it when you want to know |
 | --- | --- |
-| [Status and roadmap](status-and-roadmap.md) | What each release delivered, what `development` carries, what the verification milestone has shipped so far and what each planned milestone covers |
+| [Status and roadmap](status-and-roadmap.md) | What each release delivered, what `development` carries, the follow-ups each milestone left open and what each planned milestone covers |
 | [Product contract](product-contract.md) | Versioned executable-CXF/HostTick requirements, domain-owner delegations, limitations, evidence and explicitly future outcomes |
 | [Complete-frame contract](complete-frame-contract.md) | How a complete typed frame is prepared, executed or refused, the slot-indexed entry included, and what each refusal leaves unchanged |
 | [Versioned facade contracts](facade-contracts.md) | The identity glossary, catalog identity and the contract descriptors a host can pin |
