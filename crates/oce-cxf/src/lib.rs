@@ -23,8 +23,11 @@ use oce_model::ModelGraph;
 
 mod arrays;
 mod bridge;
+mod document_budget;
 mod document_groundings;
 pub mod dto;
+mod dto_read;
+mod dto_read_objects;
 mod excerpt;
 mod expand;
 mod export;
@@ -51,7 +54,6 @@ mod g36_catalog_tests;
 mod ground;
 mod instance_path_budget;
 mod namespace_near_miss;
-mod node_budget;
 mod parameter_reads;
 mod resolve;
 mod scope_chain;
@@ -62,8 +64,10 @@ mod tests;
 mod translation_software;
 mod unit_iri;
 
+pub use document_budget::{
+    MAX_DOCUMENT_JSON_VALUES, MAX_DOCUMENT_LIST_ELEMENTS, MAX_DOCUMENT_NODES,
+};
 pub use dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany, TermAttr};
-pub use node_budget::MAX_DOCUMENT_NODES;
 pub use oce_diag::is_format_or_control;
 pub use resolve::{ImportMode, ResolveOptions, ValidationReport};
 pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, unit_of_iri};
@@ -99,8 +103,11 @@ pub enum CxfError {
 /// then serialize reproduces the input losslessly, modulo JSON key ordering / whitespace (RT-1).
 /// It assigns **no** semantics — interpretation happens in the resolver.
 ///
-/// It applies no node budget: every `@graph` element becomes a [`Node`] of 672 bytes, so a caller
-/// parsing untrusted bytes bounds them first, as [`import_cxf`] does ([`MAX_DOCUMENT_NODES`]).
+/// It builds each value once, with no buffered copy, and holds each list with no spare room
+/// (issue #847), but it applies no budget: every `@graph` element becomes a [`Node`] of 672 bytes,
+/// every list element a slot of up to 72 and every non-empty object held as plain JSON a map node
+/// of 632, so a caller parsing untrusted bytes bounds them first, as [`import_cxf`] does
+/// ([`MAX_DOCUMENT_NODES`], [`MAX_DOCUMENT_LIST_ELEMENTS`], [`MAX_DOCUMENT_JSON_VALUES`]).
 ///
 /// # Errors
 /// Returns [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
@@ -165,37 +172,45 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// boundary input, before anything is built for it, and reserves nothing; an instance whose padded
 /// outputs do not fit ends the read, before lowering.
 ///
-/// The document's `@graph` lists at most [`MAX_DOCUMENT_NODES`] nodes, 65,536 (issue #808, owner
-/// ruling of 2026-12-01): they are counted before the document is parsed, by a pass that builds
-/// no node and checks JSON syntax alone, and a document listing more is refused with one
-/// [`oce_diag::DiagCode::ResourceLimitExceeded`] error, with no subject, before any node is built.
+/// Three budgets are counted before the document is parsed, by one pass that builds nothing the
+/// reader holds: the `@graph` lists at most [`MAX_DOCUMENT_NODES`] nodes, 65,536 (issue #808,
+/// owner ruling of 2026-12-01); the lists the DTO models (`@type`, `S231:label`, the seven edges,
+/// `S231:value`, `min`, `max` and `nominal`, with every list nested in a value's) hold at most
+/// [`MAX_DOCUMENT_LIST_ELEMENTS`] elements in all, 1,048,576, the resolver's array element budget
+/// (issue #847); and the document holds at most [`MAX_DOCUMENT_JSON_VALUES`] values as plain JSON,
+/// 65,536 (issue #847; the value awaits the owner's ruling): its `@context`'s members, the value
+/// of every key no field models and a term of no modeled shape, with every value inside each. A
+/// document past one is refused with one [`oce_diag::DiagCode::ResourceLimitExceeded`] error,
+/// with no subject, naming the first crossed, before anything is built.
 ///
 /// # Memory
-/// The read holds one copy of the document's nodes (issue #808; it held three: the parse, a
-/// working clone for `@context` expansion and another for lowering). A node is 672 bytes whatever
-/// it writes, and the parse grows the node array by doubling, so the nodes cost a read at most
-/// (2^15 + 2^16) × 672 bytes, 66,060,288, at the budget. Measured (debug, a counting allocator):
-/// 1,651 bytes a node for 10,000 to 40,000 `{}` nodes (3,287 before), 1,659 for as many nodes
-/// that are only an `@id` (4,252), 1,765 for `CDL.Reals.AddParameter` blocks with a parameter
-/// node, an input and an output each (4,897). The rest of a document costs the read in proportion
-/// to its bytes, and no budget counts it before the parse (issue #847). Most costly are objects in
-/// a node's pass-through keys: each non-empty map is held as a `BTreeMap` leaf of about 632 bytes,
-/// and until its node is read whole, as serde's buffered copy of it too. Nested maps measure at about 177 bytes a byte of
-/// document, `{"":0}` objects at about 142, and a value list of zeros at up to 128. So the worst
-/// case at the facade's 8 MiB admission is at least about 1.5 GB, from pass-through objects;
-/// that is computed by linear extrapolation, not run (`docs/host-responsibilities.md`).
+/// The read holds one copy of the document (issue #808) and builds each of its values once, with
+/// no buffered copy, each list held with no spare room (issue #847). What each budget costs a read
+/// at most, measured (debug, a counting allocator; `docs/host-responsibilities.md` has the
+/// table): the nodes (2^15 + 2^16) × 672 bytes, 66,060,288, while the node array grows; the lists
+/// room for 2 × 2^20 slots of 72 bytes, 150,994,944, while the largest grows and is shrunk to its
+/// length (151,020,239 measured for a list of zeros at the budget, 215 bytes an element at any
+/// size where a list was 256); the values held as plain JSON about 640 bytes each, a map node and
+/// its slot, 41.0 MB for 100-deep maps at the budget (nested maps were 177 bytes a byte of
+/// document, about 1.5 GB at the 8 MiB admission). What the resolver builds comes on top, and the
+/// largest such term is an array parameter written out, which it expands at about 290 bytes an
+/// element within the same 2^20: a document at the facade's 8 MiB admission that writes one
+/// beside the most nodes and plain-JSON values the budgets admit reads at a peak of 413.0 MB
+/// (measured once; the parse alone of the costliest document the budgets admit, 258.6 MB).
 ///
 /// # Errors
-/// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the `@graph` lists
-///   more than [`MAX_DOCUMENT_NODES`] nodes before any syntax error, whatever the elements hold
-///   (the count checks syntax alone, so an element only the parse refuses does not stop it).
+/// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses
+///   [`MAX_DOCUMENT_NODES`], [`MAX_DOCUMENT_LIST_ELEMENTS`] or [`MAX_DOCUMENT_JSON_VALUES`] before
+///   any syntax error and before any value the count reads as the parse does (a number out of
+///   range, a string that is no UTF-8, nesting past 127 levels), which ends the count where it
+///   ends the parse. A value the count skips is checked for syntax alone.
 /// - [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
 /// - [`CxfError::Validation`] if resolution produced at least one error diagnostic.
 pub fn import_cxf(
     bytes: &[u8],
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
-    node_budget::refuse_past_budget(bytes)?;
+    document_budget::refuse_past_budget(bytes)?;
     let doc = parse_document(bytes)?;
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
         resolve::resolve(doc, bytes, opts)

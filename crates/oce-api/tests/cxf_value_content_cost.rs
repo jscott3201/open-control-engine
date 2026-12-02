@@ -1,0 +1,523 @@
+//! What a document's lists and plain-JSON values cost a CXF read, in requested bytes and never in
+//! elapsed time (issue #847; `TESTING.md`: cost is asserted with deterministic measures).
+//!
+//! The reader buffered every list in `S231:value`, `min`, `max` and `nominal` as serde's `Content`
+//! and rebuilt it, every object in a key no field models twice the same way, and counted nothing
+//! before the parse had built them. Measured on the base (`ab9e6ee4`) at three sizes each, peak
+//! per element or per byte of document: a list of zeros 256 bytes an element (128 a byte), a
+//! pass-through list 160 (80), a list of references 428 (26.8), `{"":0}` objects 994 an object
+//! (142 a byte), 100-deep nested maps in one node 177 a byte: an 8 MiB document projected to at
+//! least 1.5 GB. The reader now builds each value once and holds a list with no spare room, and
+//! counts every list element and every value held as plain JSON before the parse
+//! (`oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`, 2^20, and `oce_cxf::MAX_DOCUMENT_JSON_VALUES`, 2^16).
+//!
+//! Each cost below is a ceiling for each size and for the slope from 1x to 4x, so it holds
+//! linearly; the ceilings have headroom over what was measured (in brackets, with the base). The
+//! facade's load peaks where the reader does in every row. Measured with `allocation-counter`,
+//! whose counters are local to the measuring thread; a reallocation counts its old and its new
+//! block at once, as the counter sees a grow or a shrink.
+
+use allocation_counter::{AllocationInfo, measure};
+use oce_api::{Engine, OcError};
+use oce_cxf::{
+    CxfError, MAX_DOCUMENT_JSON_VALUES, MAX_DOCUMENT_LIST_ELEMENTS, ResolveOptions, import_cxf,
+};
+use oce_diag::DiagCode;
+
+use crate::cxf_minted_array_cost::{MODEL, rooted_gain};
+
+/// [`MODEL`] with `nodes` appended to its `@graph`: nodes nothing references, so the document
+/// loads when what they write is admitted.
+fn beside(nodes: &str) -> Vec<u8> {
+    let end = MODEL.rfind(']').expect("the graph ends");
+    format!("{},{nodes}{}", &MODEL[..end], &MODEL[end..]).into_bytes()
+}
+
+/// `n` copies of `item`, comma-separated.
+fn repeat(item: &str, n: usize) -> String {
+    vec![item; n].join(",")
+}
+
+/// A map nested `depth` deep, `{"":{"":…0…}}`: `depth` values held as plain JSON.
+fn nested(depth: usize) -> String {
+    format!("{}0{}", r#"{"":"#.repeat(depth), "}".repeat(depth))
+}
+
+/// The reader's cost of `document`, and whether it read it.
+fn read(document: &[u8]) -> (AllocationInfo, Result<(), CxfError>) {
+    let mut result = None;
+    let info = measure(|| {
+        result = Some(import_cxf(document, &ResolveOptions::default()).map(|_| ()));
+    });
+    (info, result.expect("ran"))
+}
+
+/// The facade's cost of loading `document`, and whether it loaded.
+fn load(document: &[u8]) -> (AllocationInfo, Result<(), OcError>) {
+    let mut engine = Engine::new();
+    let mut result = None;
+    let info = measure(|| result = Some(engine.load_cxf(document).map(|_| ())));
+    (info, result.expect("ran"))
+}
+
+/// Warm the reader's and the facade's one-time allocations up.
+fn warm_up() {
+    import_cxf(MODEL.as_bytes(), &ResolveOptions::default()).expect("reads");
+    Engine::new().load_cxf(MODEL.as_bytes()).expect("loads");
+}
+
+/// The parse's cost of `document` alone, the DTO it builds.
+fn parse(document: &[u8]) -> AllocationInfo {
+    let mut parsed = None;
+    let info = measure(|| parsed = Some(oce_cxf::parse_document(document).map(drop)));
+    parsed.expect("ran").expect("the document parses");
+    info
+}
+
+/// One shape: its name, the document of `n` units, and whether it loads.
+struct Shape {
+    name: &'static str,
+    build: fn(usize) -> Vec<u8>,
+    loads: bool,
+}
+
+/// What a shape's cost is pinned on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Peak {
+    /// The read's peak, the facade's load peaking where it does.
+    Read,
+    /// The parse's peak, for a shape the resolver refuses item by item after the parse: its
+    /// diagnostics come on top, held to the diagnostic list's 8 MiB of text (issue #695).
+    Parse,
+}
+
+/// The peak a unit at `n`, `2n` and `4n` units of `shape`, less the minimal loop's own, and the
+/// slope from 1x to 4x; the facade's load peaks where the reader does, and the shape reads and
+/// loads as `shape.loads` says.
+fn per_unit(shape: &Shape, n: usize, on: Peak) -> (u64, Vec<u64>) {
+    let (model, _) = read(MODEL.as_bytes());
+    let model = match on {
+        Peak::Read => model.bytes_max,
+        Peak::Parse => parse(MODEL.as_bytes()).bytes_max,
+    };
+    let mut peaks = Vec::new();
+    for scale in [1, 2, 4] {
+        let document = (shape.build)(n * scale);
+        let (reader, outcome) = read(&document);
+        assert_eq!(outcome.is_ok(), shape.loads, "{}: {outcome:?}", shape.name);
+        let (facade, loaded) = load(&document);
+        assert_eq!(loaded.is_ok(), shape.loads, "{}: {loaded:?}", shape.name);
+        assert!(
+            facade.bytes_max <= reader.bytes_max + 64 * 1_024,
+            "{}: the load peaked at {}, the reader at {}",
+            shape.name,
+            facade.bytes_max,
+            reader.bytes_max
+        );
+        let peak = match on {
+            Peak::Read => reader.bytes_max,
+            Peak::Parse => parse(&document).bytes_max,
+        };
+        peaks.push(peak.saturating_sub(model));
+    }
+    let units = (n as u64, 4 * n as u64);
+    let slope = (peaks[2] - peaks[0]) / (units.1 - units.0);
+    let each = peaks
+        .iter()
+        .zip([1, 2, 4])
+        .map(|(peak, scale)| peak / (scale * n as u64))
+        .collect();
+    (slope, each)
+}
+
+/// Assert the slope and every peak a unit of `shape` at `n`, `2n` and `4n` are at most
+/// `ceiling` bytes, on the read's peak, or on the parse's for a shape the resolver refuses item
+/// by item.
+fn assert_per_unit(shape: &Shape, n: usize, ceiling: u64) {
+    let on = if shape.loads { Peak::Read } else { Peak::Parse };
+    let (slope, each) = per_unit(shape, n, on);
+    assert!(
+        slope <= ceiling && each.iter().all(|peak| *peak <= ceiling),
+        "{}: {slope} bytes a unit from 1x to 4x, {each:?} at each, past {ceiling}",
+        shape.name
+    );
+}
+
+#[test]
+fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
+    // A unit is one element as the list budget counts it. A list grows by doubling and is then
+    // shrunk to its length, so an element of a list of 2^k + 1, the sizes measured, costs three
+    // slots while the list grows (a `CxfValue` slot is 72 bytes, a reference 48, a string 24),
+    // and less at any other length. One slot more an element fails each ceiling.
+    warm_up();
+    // The issue's shape. [measured: 215 bytes an element at each size; base: 256]
+    let zeros = Shape {
+        name: "a value list of zeros",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","S231:value":[{}]}}"#,
+                repeat("0", n)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&zeros, (1 << 14) + 1, 220);
+    // A `min` reads alike. [measured: 215; base: 256]
+    let min = Shape {
+        name: "a min list of zeros",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","S231:min":[{}]}}"#,
+                repeat("0", n)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&min, (1 << 14) + 1, 220);
+    // Lists nested in a value's list, `[[0],[0],…]`: each inner list is an element of the outer
+    // one and holds one, two elements a unit of two. [measured: 143]
+    let nested_lists = Shape {
+        name: "nested lists",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","S231:value":[{}]}}"#,
+                repeat("[0]", n / 2)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&nested_lists, (1 << 14) + 2, 150);
+    // References on an edge. [measured: 148; base: 428.4 to 429.2 at other sizes]
+    let references = Shape {
+        name: "references",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","S231:hasInput":[{}]}}"#,
+                repeat(r#"{"@id":"urn:a"}"#, n)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&references, (1 << 14) + 1, 155);
+    // Types, on the parse: the resolver refuses each after it. [measured: 72; base: 105.8 to
+    // 166.3 on the read at other sizes]
+    let types = Shape {
+        name: "@type strings",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","@type":[{}]}}"#,
+                repeat(r#""a""#, n)
+            ))
+        },
+        loads: false,
+    };
+    assert_per_unit(&types, (1 << 14) + 1, 80);
+}
+
+#[test]
+fn a_json_value_costs_the_read_at_most_a_map_node() {
+    // A unit is one value as the value budget counts it. A non-empty object held as plain JSON is
+    // a `BTreeMap` leaf of 632 bytes whatever it holds, and a value in a list a 32-byte slot.
+    warm_up();
+    // A pass-through list of zeros. [measured: 92 to 95; base: 160.1 at other sizes]
+    let zeros = Shape {
+        name: "a pass-through list of zeros",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","x":[{}]}}"#,
+                repeat("0", n - 1)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&zeros, (1 << 12) + 2, 100);
+    // `{"":0}` objects in one node's pass-through key, two units each: the object and its
+    // member. [measured: 332, 664 an object; base: 993.5 an object]
+    let objects = Shape {
+        name: "{\"\":0} objects",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","x":[{}]}}"#,
+                repeat(r#"{"":0}"#, n / 2)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&objects, 4_096, 345);
+    // Maps nested 100 deep, all in one node, a unit a level. [measured: 626; base: 177.2 a
+    // byte of document, about 890 a level]
+    let deep = Shape {
+        name: "100-deep maps in one node",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","x":[{}]}}"#,
+                repeat(&nested(100), n / 101)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&deep, 4_040, 650);
+    // One 100-deep map on each of many nodes. [measured: 638 to 643; base: 123.6 a byte of
+    // document, about 642 a level]
+    let per_node = Shape {
+        name: "a 100-deep map a node",
+        build: |n| {
+            let nodes: Vec<String> = (0..n / 101)
+                .map(|i| format!(r#"{{"@id":"urn:n{i}","x":{}}}"#, nested(100)))
+                .collect();
+            beside(&nodes.join(","))
+        },
+        loads: true,
+    };
+    assert_per_unit(&per_node, 4_040, 660);
+    // Lists inside pass-through objects, six units each: the object, its member, four zeros.
+    // [measured: 134]
+    let lists_in_objects = Shape {
+        name: "lists inside pass-through objects",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","x":[{}]}}"#,
+                repeat(r#"{"a":[0,0,0,0]}"#, n / 6)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&lists_in_objects, 4_200, 145);
+    // A reference's extra key, on the parse (the resolver refuses each after it), two units
+    // each. [measured: 656 to 658]
+    let extras = Shape {
+        name: "references with an extra key",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","S231:hasInput":[{}]}}"#,
+                repeat(r#"{"@id":"urn:a","k":{"":0}}"#, n / 2)
+            ))
+        },
+        loads: false,
+    };
+    assert_per_unit(&extras, 4_096, 680);
+}
+
+#[test]
+fn mixed_shapes_cost_what_each_costs_alone() {
+    // Every shape at once, scaled together: the peak is at most the sum of each shape's ceiling
+    // for its units, so no shape costs more beside another. [measured: 1,898,831, 3,793,839
+    // and 7,583,855 against ceilings of 3,555,200, 7,110,400 and 14,220,800]
+    warm_up();
+    let mixed = |n: usize| {
+        beside(
+            &[
+                format!(r#"{{"@id":"urn:a","S231:value":[{}]}}"#, repeat("0", n)),
+                format!(r#"{{"@id":"urn:b","S231:max":[{}]}}"#, repeat("[0]", n / 2)),
+                format!(
+                    r#"{{"@id":"urn:c","S231:hasOutput":[{}]}}"#,
+                    repeat(r#"{"@id":"urn:a"}"#, n)
+                ),
+                format!(r#"{{"@id":"urn:d","x":[{}]}}"#, repeat("0", n)),
+                format!(r#"{{"@id":"urn:e","y":[{}]}}"#, repeat(r#"{"":0}"#, n / 8)),
+                format!(
+                    r#"{{"@id":"urn:f","z":[{}]}}"#,
+                    repeat(&nested(100), n / 404)
+                ),
+            ]
+            .join(","),
+        )
+    };
+    let (model, _) = read(MODEL.as_bytes());
+    for scale in [1, 2, 4] {
+        let n = 4_040 * scale;
+        let document = mixed(n);
+        let (reader, outcome) = read(&document);
+        outcome.expect("every shape here reads");
+        let ceiling =
+            (220 + 150 + 150 + 100) * n as u64 + 360 * (n / 4) as u64 + 680 * n as u64 / 4;
+        let peak = reader.bytes_max - model.bytes_max;
+        assert!(peak <= ceiling, "{n}: a peak of {peak}, past {ceiling}");
+        let (facade, loaded) = load(&document);
+        loaded.expect("and loads");
+        assert!(facade.bytes_max <= reader.bytes_max + 64 * 1_024);
+    }
+}
+
+/// The list elements [`MODEL`] writes, which count against the list budget beside a shape's.
+const MODEL_LIST_ELEMENTS: usize = 13;
+
+/// The values [`MODEL`] holds as plain JSON (its `@context`'s two members and its root's
+/// `cdlLineNumStart`), which count against the value budget beside a shape's.
+const MODEL_JSON_VALUES: usize = 3;
+
+/// The one budget refusal `result` carries, with its full message.
+fn assert_refused(result: Result<(), CxfError>, message: &str) {
+    let Err(CxfError::Validation(diagnostics)) = result else {
+        panic!("past the budget: {result:?}");
+    };
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].code, DiagCode::ResourceLimitExceeded);
+    assert_eq!(diagnostics[0].subject, None);
+    assert_eq!(diagnostics[0].message, message);
+}
+
+/// The one budget refusal the facade's load of `document` carries, at no more than `peak` bytes.
+fn assert_load_refused(document: &[u8], message: &str, peak: u64) {
+    let (facade, loaded) = load(document);
+    let Err(OcError::Cxf(error)) = loaded else {
+        panic!("the facade refuses it at import: {loaded:?}");
+    };
+    assert_refused(Err(error), message);
+    assert!(
+        facade.bytes_max <= peak,
+        "the load peaked at {}",
+        facade.bytes_max
+    );
+}
+
+#[test]
+fn the_list_budget_admits_its_limit_and_refuses_one_more_before_anything_is_built() {
+    // A value list beside the minimal loop, its elements and the loop's together one short of
+    // the budget, at it and one past it. At or under it the document loads, at the peak of a list
+    // that grows to room for 2^20 elements and is shrunk to its length: room for at most
+    // 2 × 2^20 elements of 72 bytes at once. [measured: 151,020,167 and 151,020,239 for the
+    // read and the load; on the base, a list of 2^20 zeros alone would read at about 268 MB]
+    warm_up();
+    let list = |elements: usize| {
+        beside(&format!(
+            r#"{{"@id":"urn:x","S231:value":[{}]}}"#,
+            repeat("0", elements - MODEL_LIST_ELEMENTS)
+        ))
+    };
+    let (model, _) = read(MODEL.as_bytes());
+    let ceiling = model.bytes_max + 2 * (MAX_DOCUMENT_LIST_ELEMENTS as u64) * 72 + 1_024 * 1_024;
+    for elements in [MAX_DOCUMENT_LIST_ELEMENTS - 1, MAX_DOCUMENT_LIST_ELEMENTS] {
+        let document = list(elements);
+        let (reader, outcome) = read(&document);
+        outcome.expect("a document of the budget reads");
+        assert!(
+            reader.bytes_max <= ceiling,
+            "{elements}: {}",
+            reader.bytes_max
+        );
+        let (facade, loaded) = load(&document);
+        loaded.expect("and loads");
+        assert!(facade.bytes_max <= reader.bytes_max + 64 * 1_024);
+    }
+    // One element more is refused before the document is parsed: the count builds nothing, and
+    // the refusal costs its one diagnostic. [measured: 576 for the read, 650 for the load]
+    let past = list(MAX_DOCUMENT_LIST_ELEMENTS + 1);
+    let message = "CXF document's lists hold more than 1048576 elements, the most one document \
+                   may hold in @type, S231:label, the edges and S231:value, min, max and \
+                   nominal: the reader holds each element in a slot of its own, so it counts \
+                   them before it builds any. Remedy: split the model.";
+    let (reader, outcome) = read(&past);
+    assert_refused(outcome, message);
+    assert!(
+        reader.bytes_max <= 1_024,
+        "the refusal peaked at {}",
+        reader.bytes_max
+    );
+    assert_load_refused(&past, message, 1_024);
+}
+
+#[test]
+fn the_value_budget_admits_its_limit_and_refuses_one_more_before_anything_is_built() {
+    warm_up();
+    let message = "CXF document holds more than 65536 values as plain JSON, the most one \
+                   document may hold in its @context, in keys no field models and in terms of \
+                   no modeled shape: the reader holds each in a map or list of its own, so it \
+                   counts them before it builds any. Remedy: remove annotations the engine does \
+                   not read.";
+    // A pass-through list beside the minimal loop: the key, its elements and the loop's values
+    // one short of the budget, at it and one past it. [measured: the refusal 576 and 650]
+    let list = |values: usize| {
+        beside(&format!(
+            r#"{{"@id":"urn:x","x":[{}]}}"#,
+            repeat("0", values - MODEL_JSON_VALUES - 1)
+        ))
+    };
+    for values in [MAX_DOCUMENT_JSON_VALUES - 1, MAX_DOCUMENT_JSON_VALUES] {
+        let document = list(values);
+        read(&document).1.expect("a document of the budget reads");
+        load(&document).1.expect("and loads");
+    }
+    let past = list(MAX_DOCUMENT_JSON_VALUES + 1);
+    let (reader, outcome) = read(&past);
+    assert_refused(outcome, message);
+    assert!(
+        reader.bytes_max <= 1_024,
+        "the refusal peaked at {}",
+        reader.bytes_max
+    );
+    assert_load_refused(&past, message, 1_024);
+    // The costliest values, maps nested 100 deep, fill the budget exactly and load: at most a
+    // map node of 632 bytes and its slot a value. [measured: 41,039,487 above the minimal
+    // loop's read for a 331,136-byte document, 626 a value]
+    let (model, _) = read(MODEL.as_bytes());
+    let chains = (MAX_DOCUMENT_JSON_VALUES - MODEL_JSON_VALUES - 1) / 101;
+    let last = (MAX_DOCUMENT_JSON_VALUES - MODEL_JSON_VALUES - 1) % 101;
+    let mut elements = vec![nested(100); chains];
+    elements.push(nested(last - 1));
+    let maps = beside(&format!(
+        r#"{{"@id":"urn:x","x":[{}]}}"#,
+        elements.join(",")
+    ));
+    let (reader, outcome) = read(&maps);
+    outcome.expect("maps that fill the value budget read");
+    let peak = reader.bytes_max - model.bytes_max;
+    assert!(
+        peak <= MAX_DOCUMENT_JSON_VALUES as u64 * 680,
+        "the maps peaked at {peak}"
+    );
+    let (facade, loaded) = load(&maps);
+    loaded.expect("and load");
+    assert!(facade.bytes_max <= reader.bytes_max + 64 * 1_024);
+    // One level deeper is one value past it.
+    let mut deeper = vec![nested(100); chains];
+    deeper.push(nested(last));
+    let past = beside(&format!(r#"{{"@id":"urn:x","x":[{}]}}"#, deeper.join(",")));
+    assert_refused(read(&past).1, message);
+}
+
+/// A `MatrixGain` of `n` by `n` whose `K` is written out, `n × n` elements of 72 bytes in the
+/// document's list, which the resolver expands into a parameter each.
+fn written_gain(n: usize) -> Vec<u8> {
+    let document = String::from_utf8(rooted_gain("http://example.org#M", n, n)).expect("utf-8");
+    let written = repeat("0.5", n * n);
+    document
+        .replacen(
+            "\"S231:value\":[0.5]",
+            &format!("\"S231:value\":[{written}]"),
+            1,
+        )
+        .into_bytes()
+}
+
+#[test]
+fn a_written_array_parameter_costs_the_resolver_a_fixed_size_an_element() {
+    // Not this issue's term, and the largest one left: an array parameter written out is held as
+    // its list and then expanded by the resolver into a parameter each, both within the list
+    // budget (and the resolver's own element budget, the same 2^20). A `MatrixGain` whose `K` is
+    // 128 by 128, 181 by 181 and 256 by 256 reads at about 300 bytes an element and loads.
+    // [measured: 311, 298 and 298 bytes an element for the read, 488, 484 and 483 for the load;
+    // at 1022 by 1022, 1,044,484 elements in a 4.5 MB document, the read peaks at 301,986,420,
+    // 289 an element, and the facade refuses it after the read at its load gates]
+    warm_up();
+    let mut per_element = Vec::new();
+    for n in [128, 181, 256] {
+        let document = written_gain(n);
+        let (reader, outcome) = read(&document);
+        outcome.expect("the gain reads");
+        let (facade, loaded) = load(&document);
+        loaded.expect("and loads");
+        per_element.push((
+            reader.bytes_max / (n * n) as u64,
+            facade.bytes_max / (n * n) as u64,
+        ));
+    }
+    assert!(
+        per_element.iter().all(|(read, _)| *read <= 330),
+        "{per_element:?} bytes an element"
+    );
+    assert!(
+        per_element.iter().all(|(_, load)| *load <= 520),
+        "{per_element:?} bytes an element"
+    );
+}

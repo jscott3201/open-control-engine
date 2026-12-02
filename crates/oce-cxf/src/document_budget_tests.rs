@@ -1,11 +1,31 @@
 //! The node budget's count, at a small limit (issue #808). What the budget costs a read, and its
 //! edge at [`MAX_DOCUMENT_NODES`] through the facade, are pinned by `oce-api`'s
-//! `tests/cxf_node_cost.rs`.
+//! `tests/cxf_node_cost.rs`. The other two budgets' counts are pinned in
+//! `document_budget_value_tests.rs`.
 
 use oce_diag::DiagCode;
 
-use super::{MAX_DOCUMENT_NODES, graph_exceeds, refuse_past};
+use super::{Budget, Limits, MAX_DOCUMENT_NODES, crossed};
 use crate::{CxfError, ResolveOptions, import_cxf};
+
+/// The node budget alone at `nodes`, the other two out of reach.
+fn nodes(nodes: usize) -> Limits {
+    Limits {
+        nodes,
+        list_elements: usize::MAX,
+        json_values: usize::MAX,
+    }
+}
+
+/// Whether `bytes` lists more than `limit` nodes, by the pass's count.
+fn graph_exceeds(bytes: &[u8], limit: usize) -> bool {
+    crossed(bytes, nodes(limit)) == Some(Budget::Nodes)
+}
+
+/// The pass's refusal of `bytes` at a node budget of `limit`.
+fn refuse_past(bytes: &[u8], limit: usize) -> Result<(), CxfError> {
+    super::refuse_past(bytes, nodes(limit))
+}
 
 const CONTEXT: &str = r#""@context":{"S231":"http://data.ashrae.org/S231#"}"#;
 
@@ -121,32 +141,48 @@ fn a_graph_key_spelled_with_escapes_is_counted_as_the_parse_reads_it() {
     }
 }
 
+/// A document whose first `@graph` element is `first` and whose `count - 1` others are `{}`.
+fn after(first: &[u8], count: usize) -> Vec<u8> {
+    let mut bytes = format!("{{{CONTEXT},\"@graph\":[").into_bytes();
+    bytes.extend_from_slice(first);
+    for _ in 1..count {
+        bytes.extend_from_slice(b",{}");
+    }
+    bytes.extend_from_slice(b"]}");
+    bytes
+}
+
 #[test]
-fn the_count_reads_syntax_alone_and_counts_past_what_only_the_parse_refuses() {
-    // The count skips each element by its JSON syntax (serde_json's `ignore_value`): it does not
-    // check a string's UTF-8 or a `\u` escape's code point, a number's range or how deep the
-    // nesting goes. The parse refuses all four; a document past the budget is refused for the
-    // budget whatever its first element holds, and at the budget the parse refuses the element.
+fn the_count_reads_syntax_alone_where_it_skips_and_counts_past_what_only_the_parse_refuses() {
+    // Where the count skips a value (an `@id`, a modeled scalar, a reference's `@id`, a typed
+    // literal's `@value`), it reads it by its JSON syntax alone (serde_json's `ignore_value`): it
+    // does not check a string's UTF-8 or a `\u` escape's code point, a number's range or how deep
+    // the nesting goes. The parse refuses all four; a document past the budget is refused for the
+    // budget whatever such a value holds, and at the budget the parse refuses the element.
     let lone_surrogate = format!(r#"{{"@id":"{BACKSLASH}ud800"}}"#);
-    let deep = format!(r#"{{"x":{}{}}}"#, "[".repeat(200), "]".repeat(200));
+    let deep = format!(
+        r#"{{"S231:isFinal":{}{}}}"#,
+        "[".repeat(200),
+        "]".repeat(200)
+    );
     let invalid_utf8: Vec<u8> = [&br#"{"@id":""#[..], &[0xff], br#""}"#].concat();
-    let cases: [(&str, Vec<u8>); 4] = [
+    let reference: Vec<u8> = [&br#"{"S231:hasInput":[{"@id":""#[..], &[0xff], br#""}]}"#].concat();
+    let cases: [(&str, Vec<u8>); 6] = [
         ("invalid UTF-8", invalid_utf8),
         ("a lone surrogate", lone_surrogate.into_bytes()),
-        ("a number out of range", br#"{"x":1e999}"#.to_vec()),
+        (
+            "a number out of range",
+            br#"{"S231:numberDimensions":1e999}"#.to_vec(),
+        ),
         ("nesting 200 deep", deep.into_bytes()),
+        ("invalid UTF-8 in a reference's @id", reference),
+        (
+            "a number out of range as a typed literal's @value",
+            br#"{"S231:value":{"@value":1e999,"@type":"t"}}"#.to_vec(),
+        ),
     ];
     for (what, first) in cases {
-        let with = |count: usize| {
-            let mut bytes = format!("{{{CONTEXT},\"@graph\":[").into_bytes();
-            bytes.extend_from_slice(&first);
-            for _ in 1..count {
-                bytes.extend_from_slice(b",{}");
-            }
-            bytes.extend_from_slice(b"]}");
-            bytes
-        };
-        let (at, past) = (with(8), with(9));
+        let (at, past) = (after(&first, 8), after(&first, 9));
         assert!(!graph_exceeds(&at, 8), "{what}");
         assert!(graph_exceeds(&past, 8), "{what}");
         assert!(
@@ -154,12 +190,46 @@ fn the_count_reads_syntax_alone_and_counts_past_what_only_the_parse_refuses() {
             "{what}: the parse refuses it"
         );
         let Err(CxfError::Validation(diagnostics)) =
-            refuse_past(&with(MAX_DOCUMENT_NODES + 1), MAX_DOCUMENT_NODES)
+            refuse_past(&after(&first, MAX_DOCUMENT_NODES + 1), MAX_DOCUMENT_NODES)
         else {
             panic!("{what}: past the budget");
         };
         assert_eq!(diagnostics[0].code, DiagCode::ResourceLimitExceeded);
     }
+}
+
+#[test]
+fn where_the_count_looks_inside_a_value_the_parse_refuses_ends_it_with_the_parse() {
+    // A value held as plain JSON is read as the parse reads it (issue #847), so a number out of
+    // range, a string that is no UTF-8 or a lone surrogate, and nesting past the parse's 127
+    // levels end the count exactly where they end the parse: nothing after them is built, and the
+    // parse refuses the document.
+    let deep = format!(r#"{{"x":{}{}}}"#, "[".repeat(200), "]".repeat(200));
+    let invalid_utf8: Vec<u8> = [&br#"{"x":""#[..], &[0xff], br#""}"#].concat();
+    let cases: [(&str, Vec<u8>); 4] = [
+        ("a number out of range", br#"{"x":1e999}"#.to_vec()),
+        ("nesting 200 deep", deep.into_bytes()),
+        ("invalid UTF-8", invalid_utf8),
+        (
+            "a lone surrogate",
+            format!(r#"{{"x":"{BACKSLASH}ud800"}}"#).into_bytes(),
+        ),
+    ];
+    for (what, first) in cases {
+        let past = after(&first, MAX_DOCUMENT_NODES + 1);
+        assert_eq!(crossed(&past, nodes(MAX_DOCUMENT_NODES)), None, "{what}");
+        assert!(
+            matches!(
+                import_cxf(&past, &ResolveOptions::default()),
+                Err(CxfError::Json(_))
+            ),
+            "{what}: the parse refuses it"
+        );
+    }
+    // Nesting the parse reads, 127 containers in all, is counted past.
+    let deepest = format!(r#"{{"x":{}{}}}"#, "[".repeat(124), "]".repeat(124));
+    assert!(crate::parse_document(&after(deepest.as_bytes(), 1)).is_ok());
+    assert!(graph_exceeds(&after(deepest.as_bytes(), 9), 8));
 }
 
 #[test]
