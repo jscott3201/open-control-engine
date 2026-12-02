@@ -9,6 +9,12 @@
 //! passthrough — see [`Node::unit`] — so the §7.10 deep gate can read them; so are `S231:min`,
 //! `S231:max` and `S231:nominal`.)
 //!
+//! The types here derive `Serialize` and are read by hand-written `Deserialize` impls
+//! (`dto_read.rs`, issue #847) that build each value once, straight from the document: the
+//! derived impls of an untagged enum or a flattened map held a buffered copy of every such value
+//! beside the value built from it. The impls take the same variant for every input the derived
+//! ones took, in the same arm order each type's doc describes.
+//!
 //! Layer A assigns **no meaning** — it is a dumb mirror. All interpretation (classification,
 //! library join, overlay merge, connections, grounding) happens in the resolver (§7).
 //!
@@ -25,11 +31,11 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 
 /// The top-level CXF document: a `@context` and a flat `@graph` of [`Node`]s, plus any other
 /// top-level keys (rare) preserved for lossless round-trip.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct CxfDocument {
     /// The JSON-LD `@context` (prefix → IRI map, an array of maps, or a string IRI).
     #[serde(rename = "@context")]
@@ -44,7 +50,7 @@ pub struct CxfDocument {
 
 /// The JSON-LD `@context`: a single prefix→IRI map, an array of such, or a bare string IRI
 /// (modeled permissively, R-2/R-3).
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum Context {
     /// A single prefix → IRI map.
@@ -66,7 +72,7 @@ pub enum Context {
 /// nodes, are boxed: on a 64-bit target a node is 672 bytes (it was 1,120), and a node that
 /// writes one of them pays its 72 bytes on the heap. Boxing changes neither the wire shape nor the
 /// round trip.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct Node {
     /// The `@id` exactly as authored. The DTO keeps this raw spelling for lossless round-trip;
     /// the resolver expands it against `@context` to canonical absolute form on its own working
@@ -298,7 +304,7 @@ pub struct Node {
 /// resolver reads a reference as its `@id` alone and refuses one that carries any of them: a
 /// direct `@context` before identity expansion, as a scoped context, matching the same rule on
 /// [`Node::other`]; any other key at the `@id` index, as `non-subset-construct` (issue #588).
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct IriRef {
     /// The referenced node's IRI.
     #[serde(rename = "@id")]
@@ -311,8 +317,8 @@ pub struct IriRef {
 
 /// A JSON-LD property that may appear as a single value **or** an array (R: research §11). Custom
 /// serde: deserialize [`OneOrMany::One`] from a scalar/object and [`OneOrMany::Many`] from an
-/// array; serialize `One` as a scalar/object (**not** a 1-element array, to match producer byte
-/// style) and `Many` as an array. [`OneOrMany::None`] is the field default and is skipped on
+/// array, held with no spare room; serialize `One` as a scalar/object (**not** a 1-element array,
+/// to match producer byte style) and `Many` as an array. [`OneOrMany::None`] is the field default and is skipped on
 /// serialization via `skip_serializing_if = "OneOrMany::is_empty"`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OneOrMany<T> {
@@ -375,25 +381,9 @@ impl<T: Serialize> Serialize for OneOrMany<T> {
     }
 }
 
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for OneOrMany<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // Try array → `Many` first, then a single value → `One`. A bare scalar/object is `One`.
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Helper<T> {
-            Many(Vec<T>),
-            One(T),
-        }
-        Ok(match Helper::deserialize(deserializer)? {
-            Helper::Many(v) => OneOrMany::Many(v),
-            Helper::One(t) => OneOrMany::One(t),
-        })
-    }
-}
-
 /// The `S231:value`/`min`/`max` sum type (§3.5, R-5). **Untagged**; the variant order is
-/// load-bearing (serde tries top-down): `false`→`Bool`, `0`→`Int`, `1.5`→`Float`, a
-/// `{@value,@type}` object→`Typed`, and any remaining string→`Expr`. (A JSON integer matches
+/// load-bearing (the reader takes the first that fits): `false`→`Bool`, `0`→`Int`, `1.5`→`Float`,
+/// a `{@value,@type}` object→`Typed`, and any remaining string→`Expr`. (A JSON integer matches
 /// `Int` before `Float`.) The resolver grounds each variant **literal-natural** (a bare `Int`
 /// becomes `Value::Integer`). Each binding is then held in its parameter's type as it is grounded,
 /// before the table or any later binding reads it: an Integer bound to a parameter the block
@@ -401,7 +391,7 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for OneOrMany<T> {
 /// the same value and refused above 2^53 in magnitude (issues #683, #735,
 /// `resolve::real_parameters`), so a resolved model never carries an Integer on a Real parameter
 /// and the scope never shows one.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(untagged)]
 pub enum CxfValue {
     /// A bare boolean literal.
@@ -454,8 +444,8 @@ pub enum CxfValue {
 /// `unit` prefix bound to QUDT's unit namespace reads `K`, and an IRI the table does not map is
 /// refused as `non-subset-construct`. A `quantity` IRI node is still its verbatim `@id`.
 ///
-/// Variant order is load-bearing for `#[serde(untagged)]`: `Bare` (a string) must precede the two
-/// object arms, which are themselves disjoint (`Typed` requires `@value`+`@type`; `Iri` requires
+/// Variant order is load-bearing, for `#[serde(untagged)]` and for the reader: `Bare` (a string)
+/// must precede the two object arms, which are themselves disjoint (`Typed` requires `@value`+`@type`; `Iri` requires
 /// `@id`). Each object arm keeps a flattened `extra` map so unknown JSON-LD keys (`@language`,
 /// `@index`, …) round-trip through [`crate::parse_document`] and [`crate::write_document`] (R-8).
 /// The resolver reads the term alone and refuses an object arm whose `extra` is not empty, an
@@ -470,7 +460,7 @@ pub enum CxfValue {
 /// carrying the connector IRI (the same NO-SILENT-FAILURE discipline as a malformed bound).
 ///
 /// [`as_term`]: TermAttr::as_term
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(untagged)]
 pub enum TermAttr {
     /// A bare string term, e.g. `"K"`.
