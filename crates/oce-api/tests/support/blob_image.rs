@@ -10,7 +10,7 @@
 #![allow(dead_code)]
 
 use oce_api::Value;
-use oce_graph::blob::{Decoded, crc32c};
+use oce_graph::blob::{Decoded, ENGINE_VERSION, crc32c};
 
 /// A `value` as written: any tag, any payload.
 #[derive(Clone, Debug)]
@@ -375,6 +375,23 @@ pub(crate) fn reseal(body: &mut Vec<u8>) {
 pub(crate) fn rechecksum(blob: &mut Vec<u8>) {
     blob.truncate(blob.len() - 4);
     reseal(blob);
+}
+
+/// A blob another engine version wrote, carrying this build's version instead (header offset 8:
+/// major, minor and patch as little-endian `u16`) under a recomputed trailer. Nothing else moves,
+/// so what the decoder then says of it is said of its content, not of its version.
+pub(crate) fn restamped(blob: &[u8]) -> Vec<u8> {
+    let mut bytes = blob.to_vec();
+    let parts = [
+        ENGINE_VERSION.major,
+        ENGINE_VERSION.minor,
+        ENGINE_VERSION.patch,
+    ];
+    for (at, part) in parts.into_iter().enumerate() {
+        bytes[8 + 2 * at..10 + 2 * at].copy_from_slice(&part.to_le_bytes());
+    }
+    rechecksum(&mut bytes);
+    bytes
 }
 
 pub(crate) fn words_crc(words: &[u64]) -> u32 {

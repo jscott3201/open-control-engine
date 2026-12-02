@@ -270,7 +270,9 @@ meaning with no change of layout (issue #683): that release encoded a Real param
 an Integer as an Integer, and this build holds and encodes it as a Real, so the same document's
 blob differs in that one parameter record and in the content id that covers it. With only its
 version bytes and CRC rewritten the 0.5.0 blob would decode, so the version field is what
-refuses it (`tests/engine_0_5_0_artefacts.rs`).
+refuses it (`tests/engine_0_5_0_artefacts.rs`). A blob encoded by release 0.6.0 is refused the
+same way (`tests/engine_0_6_0_artefacts.rs`): the workspace moved to 0.7.0 when
+`SampleTrigger`'s state took a second word (issue #835).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the
@@ -298,11 +300,14 @@ load gate's own predicate (`oce_blocks::element_outside_extent`), once every par
 is read and before the block is built. A value of the right kind outside a class rule's range
 still executes, and so does a complete table of another shape (a wrong value of the right kind).
 `MatrixGain` declares `K` alone: its counts are `K`'s shape, so `nin` and `nout` in a blob are
-`UndeclaredParameter` (issue #773). A 0.6.0 blob written before these checks (GitHub #754, and this
-change) and carrying such a value, for example an ordinal on `zerTim` or `smoothness`, an element
-outside its shape, or a `MatrixGain` (whose class signature hash moved with its parameters, so it
-is `ClassSignatureMismatch` before its `nin`/`nout` are read), is refused rather than read with
-another meaning; no version bump is owed, since no release has been tagged since 0.6.0. An
+`UndeclaredParameter` (issue #773). These checks landed on `development` while it already
+carried 0.6.0 and before that version was tagged, so they owed no version bump of their own: a
+0.6.0 development blob written before them (GitHub #754, and issue #773's change) and carrying
+such a value, for example an ordinal on `zerTim` or `smoothness`, an element outside its shape,
+or a `MatrixGain` (whose class signature hash moved with its parameters, so it is
+`ClassSignatureMismatch` before its `nin`/`nout` are read), was refused by the check rather than
+read with another meaning. Since 0.7.0 every 0.6.0 blob is refused by its version first, and the
+tests that keep such a blob restamp it in memory to reach the check. An
 enumeration value records its durable class path (`CDL.Types.SimpleController`, the full path for
 a G36 one) and is read by exact equality: any other spelling is `UnknownEnumClass`. Authenticate and authorize blobs in your
 host's envelope before decoding them, as you would snapshot bytes.

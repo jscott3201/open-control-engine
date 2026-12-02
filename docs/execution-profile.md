@@ -195,9 +195,10 @@ true. A `clr` that was already true before the frame therefore clears nothing: w
 set while `clr` is true between instants, as OpenModelica keeps it (`DVG-000008`, resolved).
 Where `clr` is a level this is the clear-dominant latch as before, output for output: the
 output is false after any frame `clr` was true at, so reading a held `clr` as no rise changes
-nothing. A state snapshot written by a 0.6.0 build before this change still restores: its event
-word has bit 1 clear, so a `clr` that was true before the snapshot is read as rising at the
-first frame after the restore, as that build read it at every frame.
+nothing. An event word with bit 1 clear, as a 0.6.0 development build before this change
+wrote it, reads a `clr` that was true before the snapshot as rising at the first frame after the
+restore, as that build read it at every frame; a snapshot of engine 0.6.0 itself is refused by
+its version since the workspace moved to 0.7.0 (issue #835).
 
 `SampleTrigger` emits `true` at frame 0 only when the start is one of its instants (within
 `1e-9 · period`, the tolerance of its index; Modelica rounds its first instant to 1e-6 s). It

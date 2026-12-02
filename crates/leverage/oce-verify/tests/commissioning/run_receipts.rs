@@ -393,7 +393,7 @@ fn every_golden_receipt_id_matches_the_independent_derivation_and_its_own_recomp
             "oracle.txt holds `{row}`"
         );
         assert_eq!(header.kind, ReceiptKind::Commissioning);
-        assert_eq!(header.engine_version, "0.6.0");
+        assert_eq!(header.engine_version, "0.7.0");
         assert_eq!(header.passed, golden.name == "pass");
     }
     // The spec's id, as tests/fixtures/commissioning/derive_canonical.py printed it.

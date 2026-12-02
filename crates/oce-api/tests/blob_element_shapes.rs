@@ -250,11 +250,19 @@ fn matrix_gain_nin_and_nout_are_undeclared_in_a_blob() {
 
 #[test]
 fn a_blob_holding_a_matrix_gain_written_before_its_counts_came_from_k_is_refused() {
-    // The relief fan group's blob as this engine version wrote it before issue #773: its
-    // `MatrixGain` carried `nin` and `nout`, and the class's signature hash was the old one.
+    // The relief fan group's blob as engine 0.6.0 wrote it before issue #773: its `MatrixGain`
+    // carried `nin` and `nout`, and the class's signature hash was the old one. The fixture is
+    // never re-blessed, so since the workspace moved to 0.7.0 (issue #835) its version refuses
+    // it first; under this build's version and a recomputed CRC the class hash does.
     let before = include_bytes!("fixtures/blob_matrix_gain_with_counts.oceb");
     assert!(matches!(
         decode(before).err(),
+        Some(BlobError::EngineVersionMismatch { found, expected })
+            if (found.major, found.minor, found.patch) == (0, 6, 0)
+                && expected == oce_graph::blob::ENGINE_VERSION
+    ));
+    assert!(matches!(
+        decode(&crate::blob_image::restamped(before)).err(),
         Some(BlobError::ClassSignatureMismatch { .. })
     ));
 }
