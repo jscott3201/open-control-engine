@@ -1,8 +1,8 @@
 # Status and roadmap
 
 The [README](../README.md) carries the short version of this page, one line per milestone. This
-page says what each release delivered, what `development` carries now, what the verification
-milestone has shipped so far and what each planned milestone is for. It summarizes and links;
+page says what each release delivered, what `development` carries now and what each planned
+milestone is for. It summarizes and links;
 [`CHANGELOG.md`](../CHANGELOG.md) has every change with the pull request that made it, and the
 design notes and crate READMEs linked below hold the detail.
 
@@ -23,7 +23,7 @@ release, not a current alias.
 | **M1a** Portable core: cleanup | Pure `Engine`, dead crates and ledgers removed, two CI lanes, native determinism and strict-bit matrices | Released as v0.3.0 |
 | **M1b** Portable core: `no_std` | Core four build `no_std + alloc`; math through `libm`; hash-free core; the **OCEB** compiled-schedule blob (encoder in `oce-api`, decoder in `oce-graph`, byte-stable across architectures); a `no_std` execution entry that never links `oce-cxf` or `oce-api`; a bare-metal gate cell with a size budget over `thumbv7em`, `riscv32imac` and `wasm32`; QEMU execution nightly | Released as v0.4.0 |
 | **M2** Authoring layer | `oce-author`: one typed authoring model with strict-JSON and text forms, a validator that runs before the engine sees anything, and a deterministic emitter to CXF | Released as v0.5.0 |
-| **M3** Verification product | Canonical content id, the vector format, an `oce-verify` replayer with receipts and a mutant score, a funnel-style tolerance mode, on the `oce-replay` historical replay crate | In progress ([below](#m3-the-verification-product)) |
+| **M3** Verification product | Canonical content id, the vector format, an `oce-verify` replayer with receipts and a mutant score, a funnel-style tolerance mode, on the `oce-replay` historical replay crate | Released as v0.6.0 ([below](#v060-the-verification-product-m3-december-2026)) |
 | **M3b** Registry and library integration | A bundle index from the library, `oce fetch`, the library re-stamp and the "ids agree" gate; split from M3 by owner decision of 2026-11-09 | Planned |
 | **API stabilization** (the "API pass" milestone) | The public surface settled after M3 and before M4 and M5 (owner decision of 2026-11-09): `non_exhaustive` types and private fields, refusing non-finite inputs by default, validation gaps, panic taint, and the authoring gaps that block ten G36 fixtures | Planned |
 | **M4** WASM | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned, in parallel with M5 |
@@ -39,6 +39,69 @@ their test vectors live in the separate
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.6.0: the verification product (M3, December 2026)
+
+M3 gives one first-party way to say whether a sequence does what its tests say. It ran in
+parallel with M2 from v0.4.0 on, and v0.5.0 shipped its first part; v0.6.0 completes it.
+
+- **Historical replay.** `oce-replay` drives the engine frame by frame from recorded or scripted
+  inputs (columnar arrays, a bounded CSV reader, step lists) under an explicit missing-sample policy
+  and records a columnar, bit-exact trace, on the facade's slot-indexed execute entry
+  ([replay note](design/replay.md)).
+- **Canonical content id.** `Engine::content_id` names a loaded sequence by the SHA-256 of a
+  canonical encoding of its flat graph, the same whatever its authored order, JSON spelling or
+  instance namespace, and the blob header carries it ([content-id note](design/content-id.md)).
+- **Vectors, receipts and mutant scores.** `oce-verify` reads a vector set (`oce/vectors/v1`: one
+  clock, constant and step inputs, expectations over windows of ticks or a diagnostic at one tick),
+  binds it to a CXF subject, replays each scenario on a fresh engine, compares exactly (a Real by its
+  bits) and issues a receipt whose id is the same for every run of the same inputs. Mutant mode
+  scores how many deliberately broken copies of the subject a set's vectors catch. Every run is held
+  to four work budgets, checked when the set is bound. `oce verify` runs it all from the command
+  line, and the in-repo replay gate runs that binary over both library rules on every leverage and
+  engine pull request ([vectors note](design/vectors.md), [work budgets](design/vector-work-budget.md),
+  [`oce-verify` README](../crates/leverage/oce-verify/README.md)).
+- **Tolerance mode.** `oce_verify::funnel` is a port of LBNL funnel whose curves print as the
+  pinned `pyfunnel==2.1.1`'s do, byte for byte, on funnel's own test set and a hostile set, with the
+  `aligned-grid` envelope beside it. Vector windows can ask for a tolerance (`within`, `of`, a `when`
+  mask and the set's `envelope`), judged under either envelope.
+- **Commissioning verifier (OBC §12).** All seven parts are in: the test-spec and point-mapping
+  readers, the closed unit table `units/v1`, the trend sources, the vendored Building 33 trends, the
+  bind and run, the comparison and the commissioning receipt, and the `oce verify --commission` verb
+  ([commissioning note](design/commissioning.md)). On a synthetic trend perturbed by 0.1 K, zero
+  tolerances fail and the stated band passes: the M3 gate row "Tolerance mode checked". Its worked
+  example runs one day of LBNL Building 33's trends; the verdict is `fail`, about a transcription
+  of the vendored sequence, and
+  [Verification and evidence](verification-evidence.md#commissioning-on-recorded-data-the-building-33-day)
+  sets out what that does and does not show.
+- **Structural diff.** `oce-diff` compares two authoring models or two loaded CXF documents and
+  returns what changed as sorted data (`oce-diff/1`), with a bounded rename pass and text and
+  Markdown renderings, and says whether two compiled blobs are the same; `oce diff` puts it at the
+  shell
+  ([diff note](design/diff.md), [`oce-diff` README](../crates/leverage/oce-diff/README.md)).
+- **`oce id`, `oce check` and `oce import`.** `id` prints a file's canonical content id, `check` the
+  load report a vector set or a commissioning spec binds to, and `import` turns a flat CXF document
+  into the authoring form ([`oce` README](../crates/leverage/oce-cli/README.md),
+  [check note](design/check.md)).
+
+Each bullet links the design note that decided its part. Two more M3 notes settle a narrower
+question: [the funnel on window-relative time](design/funnel-window-time.md), and the
+[conformance kit for external CXF emitters](design/conformance-kit.md), whose build its last
+ruling moved out of M3.
+
+Against the milestone's gate (tracking issue #456): every vector of the two in-repo library
+rules replays through the built `oce verify` to its golden receipt; the in-repo reference
+mutants of AHU-0016 score as the vectors note reads them; the four OpenModelica exact-bit cases
+pass exact, a perturbed synthetic trend fails at zero tolerance and passes within its stated
+band, and the funnel differential (funnel's own cases, a hostile set and the Building 33 day)
+is byte-equal to pyfunnel. The receipt format is pinned by golden, in place of the agent
+harness the last row deferred. The "ids agree" row moved to M3b with the registry (owner
+decision of 2026-11-09).
+
+Event timing was checked against OpenModelica along the way and changed where the owner ruled
+([reset timing](design/reset-timing.md), [pulse event inputs](design/pulse-event-inputs.md)),
+and the CXF reader and the load were hardened against hostile input throughout: bounded memory
+and work at load, and a typed refusal for each malformed construct found.
 
 ### v0.5.0: the authoring layer (M2, November 2026)
 
@@ -95,66 +158,19 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-`development` carries 0.6.0. The first change after the v0.5.0 tag that moved a format's meaning
-bumped it (issue #683): a Real parameter written as an Integer is held as a Real from load on, so
-the parameter table, the blob and the canonical content id are those of the document that writes it
-as a Real, and an Integer above 2^53 in magnitude on a Real parameter is refused
-(`parameter-out-of-range`). A blob or a snapshot release 0.5.0 wrote is refused with
-`EngineVersionMismatch`. Every reader of such a parameter sees that Real too (issue #735), and a
-parameter holding a value of another kind than its catalog type, which a block used to replace with
-its default, is refused (`parameter-kind-mismatch`, issue #734). The rest of 0.6.0 so far is in the
-changelog's [unreleased section](../CHANGELOG.md#unreleased).
-
-## M3: the verification product
-
-M3 has run in parallel with M2 since v0.4.0. Its features are in on `development`; what remains
-open is hardening of the CXF reader and the release that closes the milestone.
-
-- **Historical replay.** `oce-replay` drives the engine frame by frame from recorded or scripted
-  inputs (columnar arrays, a bounded CSV reader, step lists) under an explicit missing-sample policy
-  and records a columnar, bit-exact trace, on the facade's slot-indexed execute entry
-  ([replay note](design/replay.md)).
-- **Canonical content id.** `Engine::content_id` names a loaded sequence by the SHA-256 of a
-  canonical encoding of its flat graph, the same whatever its authored order, JSON spelling or
-  instance namespace, and the blob header carries it ([content-id note](design/content-id.md)).
-- **Vectors, receipts and mutant scores.** `oce-verify` reads a vector set (`oce/vectors/v1`: one
-  clock, constant and step inputs, expectations over windows of ticks or a diagnostic at one tick),
-  binds it to a CXF subject, replays each scenario on a fresh engine, compares exactly (a Real by its
-  bits) and issues a receipt whose id is the same for every run of the same inputs. Mutant mode
-  scores how many deliberately broken copies of the subject a set's vectors catch. Every run is held
-  to four work budgets, checked when the set is bound. `oce verify` runs it all from the command
-  line, and the in-repo replay gate runs that binary over both library rules on every leverage and
-  engine pull request ([vectors note](design/vectors.md), [work budgets](design/vector-work-budget.md),
-  [`oce-verify` README](../crates/leverage/oce-verify/README.md)).
-- **Tolerance mode.** `oce_verify::funnel` is a port of LBNL funnel whose curves print as the
-  pinned `pyfunnel==2.1.1`'s do, byte for byte, on funnel's own test set and a hostile set, with the
-  `aligned-grid` envelope beside it. Vector windows can ask for a tolerance (`within`, `of`, a `when`
-  mask and the set's `envelope`), judged under either envelope.
-- **Commissioning verifier (OBC §12).** All seven parts are in: the test-spec and point-mapping
-  readers, the closed unit table `units/v1`, the trend sources, the vendored Building 33 trends, the
-  bind and run, the comparison and the commissioning receipt, and the `oce verify --commission` verb
-  ([commissioning note](design/commissioning.md)). On a synthetic trend perturbed by 0.1 K, zero
-  tolerances fail and the stated band passes: the M3 gate row "Tolerance mode checked". Its worked
-  example runs one day of LBNL Building 33's trends; the verdict is `fail`, about a transcription
-  of the vendored sequence, and
-  [Verification and evidence](verification-evidence.md#commissioning-on-recorded-data-the-building-33-day)
-  sets out what that does and does not show.
-- **Structural diff.** `oce-diff` compares two authoring models or two loaded CXF documents and
-  returns what changed as sorted data (`oce-diff/1`), with a bounded rename pass and text and
-  Markdown renderings, and says whether two compiled blobs are the same; `oce diff` puts it at the
-  shell
-  ([diff note](design/diff.md), [`oce-diff` README](../crates/leverage/oce-diff/README.md)).
-- **`oce id`, `oce check` and `oce import`.** `id` prints a file's canonical content id, `check` the
-  load report a vector set or a commissioning spec binds to, and `import` turns a flat CXF document
-  into the authoring form ([`oce` README](../crates/leverage/oce-cli/README.md),
-  [check note](design/check.md)).
-
-Each bullet links the design note that decided its part. Two more M3 notes settle a narrower
-question: [the funnel on window-relative time](design/funnel-window-time.md), and the
-[conformance kit for external CXF emitters](design/conformance-kit.md), whose build its last
-ruling moved out of M3.
+`development` carries 0.6.0, the version of the v0.6.0 tag, until the first change after the
+tag that moves a format's bytes or meaning bumps it to the next milestone's version (standing
+rule 10). The 0.6.0 bump came early in M3 (issue #683): a Real parameter written as an Integer
+is held as a Real from load on, so a blob or a snapshot release 0.5.0 wrote is refused with
+`EngineVersionMismatch`. What has merged since the tag is in the changelog's
+[unreleased section](../CHANGELOG.md#unreleased).
 
 ## Open follow-ups
 
 From M2: the benchmark data the agent-usable gate row needs (#457), and checking a sequence
 parameter's unit suffix against the block parameter it feeds (#590).
+
+From M3: Enum columns in replay (#465), blocked until a registry block has an Enum boundary
+port; file-backed series for a vector's inputs and its `of` (#685); the conformance kit's build
+(#825, #826); and, on milestone M3b, re-vendoring the two library rules (#517) and loading a
+vector document once per set (#569).
