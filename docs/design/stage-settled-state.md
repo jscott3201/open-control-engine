@@ -9,9 +9,11 @@ execution profile; the NaN run is out of scope; the build lands after the 0.7.0 
 #835's build makes. This note designs within those rulings: the rule and why it needs no loop,
 what it yields on input the proof does not cover, why the execution profile's sentence still
 holds, the state words that change meaning, what stays upstream's behaviour, which other classes
-have the same shape, and the test plan. [Six questions](#open-questions-for-the-owner) are left
-for the owner. The [execution profile](../execution-profile.md) stays the authority for shipped
-behaviour until the build PR changes it.
+have the same shape, and the test plan. After the note's independent review the owner ruled on
+its six open questions (2026-12-02, on issue #874); they are folded into the
+[decisions](#decisions), and no question is left open. The
+[execution profile](../execution-profile.md) stays the authority for shipped behaviour until
+the build PR changes it.
 
 Paths are repository-relative. `Stage.mo` is the vendored
 `third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Integers/Stage.mo`; `blocks/`
@@ -229,8 +231,7 @@ event iteration inside the frame, was rejected because it re-evaluates the graph
 still evaluated once. This rule evaluates a block's own equations a second time. A reader could
 call that a same-time evaluation inside the block, and the profile's sentence does not say "of
 the schedule". So the build does not widen the sentence with a general licence. It adds a
-narrow, enumerated one after it, and the owner rules on the wording
-([open question 1](#open-questions-for-the-owner)):
+narrow, enumerated one after it, in the wording the owner ruled ([decision 11](#decisions)):
 
 > A class listed here may store, in its one update, the values its own equations settle to at
 > the instant, by a fixed number of evaluations proven in its design note, reading only its
@@ -263,8 +264,7 @@ After a frame that did not fire the two columns hold the same values. Under the 
 after any frame satisfies `word 6 == (word 7 >= word 1 and (word 4 or not word 5))`, so the
 condition word is derivable. It is kept (a seven-word layout would move the class signature
 hash and every blob with a `Stage`, for no behaviour), and `validate_integer_stage` gains that
-equality for a region whose previous time is set
-([open question 2](#open-questions-for-the-owner)).
+equality for a region whose previous time is set (owner ruling, [decision 5](#decisions)).
 
 **Standing rule 9.** `state_contract_revision` stays 1; the meaning changes in place, with no
 importer and no dual read.
@@ -329,7 +329,7 @@ from settled ones without `u`.
   true from initialisation and never rises: `n = 2`, `pre_y_start = 1`, `u = -0.1, 0.3, 0.6`
   gives `y = 1` throughout under the rule, under iteration to a fixed point and in today's
   single evaluation (the script; no tool run), and with a 2 s hold the same trace stages. It
-  joins the test plan, follow-up A and the cases issue #879's warning text should name. Issue
+  joins the test plan and follow-up A, and is noted on issue #879 for the warning's text. Issue
   #879 adds the load-time warning. What the rule changes at
   hold 0 is how far the output gets before it latches: `sampled_ramp` reaches the top stage, as
   in the tool, where the engine today stays at stage 2 through the whole ramp up.
@@ -363,22 +363,25 @@ the ones with a `when` clause, or built from one, are below.
 | `Logical.Proof`, `Reals.PIDWithReset` | No `when` of their own: built from `TrueDelay`, `Timer`, `Latch` and `Edge`, and from `IntegratorWithReset`; the engine's `Proof` reuses the timer and delay logic above. Do not share. |
 | `Reals.Greater`, `Less`, `GreaterThreshold`, `LessThreshold`, `Hysteresis` | No `when`; an equation on `pre(y)` of the form of `f`. One evaluation is settled by the lemma, for `h >= 0`. |
 
-No other class needs this rule. Proposed follow-up issues, none fixed here:
+No other class needs this rule. The follow-ups, none fixed here, and where each stands after
+the rulings of 2026-12-02:
 
-- **A.** Run `Stage` in the pinned OpenModelica where section 2.3 predicts a difference, and
-  pin or register it: holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames, one of them on a run that
-  stays at the top stage; a nominal three-frame hold at 0.1 s frames; `h` at both bounds
-  (`0.001 / n` and `0.5 / n`); `n = 8`; and a start below `-h` at hold 0 (section 6).
-- **B.** `SunRiseSet`: decide from `computeSunRise` and `computeSunSet` whether the returned
-  instant can be at or before `time` (a `timZon` far from `lon`), where upstream's `when` would
-  never fire again and the engine recomputes at each frame.
-- **C.** No pilot under `tools/openmodelica-event-reference/events/` instantiates `TrueDelay`
-  or `TrueFalseHold`, and the ones with a `TimerAccumulating` reset it with `t = 100`, so
-  `passed` is never set before a reset. A delay or hold at or below the frame period, and a
-  reset after `passed`, are where the source's shape would show. The reading above says the
-  engine agrees; a pilot run would make that evidence.
-- **D.** A relative tolerance on dwell-time expiry for `Stage`, `TrueDelay`, `TrueFalseHold`
-  and `Timer` together ([decision 10](#decisions)); not this build.
+- **A, in progress under issue #874** as its own change, so that section 2.3 is tool-backed
+  before the fix ships. Run `Stage` in the pinned OpenModelica where section 2.3 predicts a
+  difference, and pin or register it: holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames, one of
+  them on a run that stays at the top stage; a nominal three-frame hold at 0.1 s frames; `h` at
+  both bounds (`0.001 / n` and `0.5 / n`); `n = 8`; and a start below `-h` at hold 0
+  (section 6).
+- **B, issue #884.** `SunRiseSet`: decide from `computeSunRise` and `computeSunSet` whether the
+  returned instant can be at or before `time` (a `timZon` far from `lon`), where upstream's
+  `when` would never fire again and the engine recomputes at each frame.
+- **C, issue #885.** No pilot under `tools/openmodelica-event-reference/events/` instantiates
+  `TrueDelay` or `TrueFalseHold`, and the ones with a `TimerAccumulating` reset it with
+  `t = 100`, so `passed` is never set before a reset. A delay or hold at or below the frame
+  period, and a reset after `passed`, are where the source's shape would show. The reading above
+  says the engine agrees; a pilot run would make that evidence.
+- **D, issue #883.** Exact or tolerant expiry comparison for the dwell-time classes (`Stage`,
+  `TrueDelay`, `TrueFalseHold`, `Timer`) together ([decision 10](#decisions)); not this build.
 
 ## 8. Test plan
 
@@ -417,13 +420,16 @@ By the four pillars of `TESTING.md`.
 **2. Goldens.** `tools/golden-gen` gains scenarios for the four runs' shapes (`sampled_ramp` at
 hold 0, `alternate` at hold 0 and at one frame, `band_two` at two frames) and one at `n = 8`,
 compared bit-exactly by `per_block_integers.rs`; the five existing scenarios stay byte-identical.
+The provenance count rises from 422 to 427, and the build PR updates every literal that pins it,
+the one in `AGENTS.md` included (owner ruling, [decision 7](#decisions)).
 
 **3. Oracle cross-checks.** `open_modelica_stage.rs`: the four runs flip from `Differs` to
 `Equal`, so 29 runs are equal and `not_a_number` at hold 0 remains the one pinned difference;
 `stage.engine.csv` is regenerated and its four columns equal OpenModelica's; the test's
 `Evaluation::OnceAFrame` recurrence stays as the record of the engine before the change and the
 assertion that it equals the engine is replaced by one that the iteration to a fixed point does,
-on all 28 NaN-free runs. `DVG-000015`, registered in its own PR before the build, is marked
+on all 28 NaN-free runs. `DVG-000015` (the next free id: `DVG-000014` is registered, GitHub
+#880), registered in its own PR before the build, is marked
 resolved by the build with its earlier engine columns kept. A property test in `oce-blocks`
 compares the block with a literal iterate-until-unchanged reference (test-only, bounded at three
 evaluations, failing if the third changes anything) over a seeded sweep.
@@ -439,78 +445,74 @@ paragraph.
 
 ## Decisions
 
-Decisions 1, 6 and 8 restate the owner rulings of 2026-12-02 on issue #874; the rest are this
-note's, for the owner's review.
+Where a decision is marked **Owner ruling (2026-12-02)** it is a ruling recorded on issue #874:
+the two of that day on the evidence in GitHub #878 (fix to the tool's behaviour; design-note
+first, as a block-level settled-value rule), and the six of that day on this note after its
+independent review. The rest are this note's own. No question is left open.
 
-1. **A block-level settled-value rule, no iteration** (ruling). `Stage` computes the checks and
-   the condition a second time in a firing frame and stores those (section 2).
+1. **A block-level settled-value rule, no iteration.** *Owner ruling (2026-12-02):* "`Stage`
+   stores the values its own equations settle to within its single evaluation, with no graph
+   re-evaluation." `Stage` computes the checks and the condition a second time in a firing frame
+   and stores those (section 2).
 2. **It is a closed form, not a bounded loop.** The proof shows two evaluations suffice, so the
    code has no loop and no bound to reach.
 3. **Outside the proof the same arithmetic runs and its output is pinned**: NaN `u`, and
    parameters only direct construction can hold (section 3).
 4. **The frame's emitted `y` is the first evaluation's.** Only stored words 4, 5 and 6 change.
-5. **The eight-word layout stays; `state_contract_revision` stays 1** (standing rule 9); blob
-   bytes, class signature hash and content ids do not move.
-6. **No version bump here**: the build lands after issue #835's 0.7.0 bump (ruling), with a
-   refusal test of a `v0.6.0` `Stage` snapshot (standing rule 10).
-7. **golden-gen's reference is rewritten in the same PR** and gains scenarios that separate the
-   rule from the single evaluation.
-8. **The NaN run and the zero-hold latches are unchanged** (rulings 3 and 4): one stays pinned
-   as a difference, the other is upstream's and gets issue #879's warning.
-9. **No other class takes this rule** (section 7).
+5. **The eight-word layout is kept, and the snapshot validator gains the equality on the stored
+   condition.** *Owner ruling (2026-12-02):* "add the equality on the stored condition (word 6);
+   the eight-word layout is kept." `state_contract_revision` stays 1 (standing rule 9); blob
+   bytes, class signature hash and content ids do not move (section 5).
+6. **No version bump here.** *Owner ruling (2026-12-02):* the fix lands "after #835's build
+   bumps the workspace to 0.7.0". The build adds a refusal test of a `v0.6.0` `Stage` snapshot
+   (standing rule 10).
+7. **Five new goldens, and the count literals move.** *Owner ruling (2026-12-02):* "the build
+   adds five scenarios that tell the old and new behaviour apart, and updates the literals that
+   pin the provenance count of 422, the one in `AGENTS.md` included." The build PR makes that
+   `AGENTS.md` edit. The note's own part: golden-gen's `stage_y` is rewritten in the same PR,
+   from `Stage.mo` and this note, not from the block (sections 5 and 8).
+8. **The NaN run and the zero-hold latches are unchanged.** *Owner rulings (2026-12-02), 3 and
+   4 on the evidence:* the NaN run "stays pinned as it is and is out of the entry's scope", and
+   `holdDuration = 0` "gets a load-time validation warning: its own issue" (#879, which now
+   also carries the start below `-h`, section 6).
+9. **No other class takes this rule** (section 7). *Owner ruling (2026-12-02):* the two
+   follow-ups from that survey are filed, `SunRiseSet`'s next instant (issue #884) and
+   OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset after
+   `passed` (issue #885).
 10. **The expiry comparison stays exact: `t >= tNext`, with `tNext = t + holdDuration` in
-    `f64`** (recommended; [open question 6](#open-questions-for-the-owner)). The options:
-    - *(a) Exact, as today.* Pre-existing behaviour, untouched by this fix. It is what the
-      dwell-time classes do (`TrueDelay`, `TrueFalseHold` and `Timer` compare an elapsed time
-      with `>=` and no tolerance). It keeps "no two changes of `y` closer than `holdDuration`"
-      exactly, in `f64`. Its cost: at a frame period that is not a power of two, a nominal
-      whole-frame hold lasts one frame longer on a share of events (section 2.3), where the tool
-      fires at the named frame.
+    `f64`.** *Owner ruling (2026-12-02):* "stays exact in this build. A tolerance policy for the
+    dwell-time family (`Stage`, `TrueDelay`, `TrueFalseHold`, `Timer`) is its own issue" (issue
+    #883). The options the ruling chose between:
+    - *(a) Exact, as today* (ruled). Pre-existing behaviour, untouched by this fix. It is what
+      the dwell-time classes do (`TrueDelay`, `TrueFalseHold` and `Timer` compare an elapsed
+      time with `>=` and no tolerance). It keeps "no two changes of `y` closer than
+      `holdDuration`" exactly, in `f64`. Its cost: at a frame period that is not a power of two,
+      a nominal whole-frame hold lasts one frame longer on a share of events (section 2.3),
+      where the tool fires at the named frame.
     - *(b) A relative tolerance*, `t >= tNext - 1e-9 * holdDuration`, after the ratio epsilon
       the periodic classes use (`SAMPLE_INDEX_EPS = 1e-9` in `blocks/discrete_sampled.rs` and
       `blocks/logical.rs`, for `SampleTrigger` and the sampled `Discrete` family). It fires at
       the named frame and matches the tool inside `canonicalize.py`'s window. It weakens the
       property to "never closer than `holdDuration * (1 - 1e-9)`", changes outputs of today's
       `Stage` that this issue did not ask to change, and leaves `Stage` unlike the other
-      dwell-time classes unless they change too.
+      dwell-time classes unless they change too. Issue #883 decides it for the family.
+11. **The execution profile gains the enumerated sentence.** *Owner ruling (2026-12-02):* add
+    to `docs/execution-profile.md`: "A class listed here may store, in its one update, the
+    values its own equations settle to at the instant, by a fixed number of evaluations proven
+    in its design note, reading only its frame inputs and its own state; the schedule is still
+    evaluated once. Classes: `Integers.Stage`." The build adds it after the HostTick v1 sentence
+    on same-time evaluation (section 4); the pulse rule is not on the list.
+12. **A hold that is not a multiple of the frame period is accepted as frame sampling.** *Owner
+    ruling (2026-12-02):* "accepted as frame sampling (the `DVG-000005` kind), on the argument
+    that the engine's effective hold is the authored one rounded up to the frame grid, so `y`
+    never changes faster than authored. Pin the engine's behaviour, and say so in the execution
+    profile and the `holdDuration` vocabulary note. The build is not held." The OpenModelica run
+    of section 2.3's cases (follow-up A) "starts now as its own change, so the claim is
+    tool-backed before the fix ships"; until it lands, section 2.3's figures are models.
 
-    The note takes (a) for this build and proposes follow-up D: decide (b) for the dwell-time
-    family as a whole, with a tool run at 0.1 s frames (follow-up A) as its evidence.
-
-## Open questions for the owner
-
-1. **The profile wording.** Add the enumerated sentence of section 4 after "no hidden same-time
-   evaluation ... or fixed-point search" (a listed class, a fixed number of evaluations proven
-   in its design note, only its frame inputs and its own state, the schedule evaluated once;
-   classes: `Integers.Stage`), or leave the sentence alone and let the new `Stage` section
-   speak, or rule that a second evaluation inside a block is a same-time evaluation and needs
-   another shape. *Recommendation: add the enumerated sentence.* It names the one class and the
-   conditions, so a later block cannot stretch it to a loop without a note and a ruling.
-2. **The validator equality on word 6** (section 5). *Recommendation: add it.* It costs one
-   comparison at restore, refuses a snapshot of the previous meaning taken just after a firing
-   with a hold above 0, and keeps a hostile snapshot from arming or disarming the `when` against
-   its own other words. The alternative, dropping the word, moves the class signature hash and
-   every blob with a `Stage`.
-3. **New goldens raise the provenance count** (422, pinned in `AGENTS.md` and elsewhere).
-   *Recommendation: add the five scenarios of section 8 and update the literals in the build
-   PR.* Without them the determinism goldens cannot tell the rule from today's behaviour.
-4. **A hold that is not a multiple of the frame period** (section 2.3) is not reproduced and
-   cannot be by a block rule: the expiry is seen at the next frame, and at a stage where the
-   condition stays true the tool fires again every hold and drifts against the frames. By the
-   model, matching the tool is then the exception (about 9 in 10 random traces differ at 0.3,
-   1.5 and 2.5 s holds on 1 s frames). *Recommendation: accept it as frame sampling, on the
-   safety argument that the effective hold is the authored hold rounded up to the frame grid and
-   `y` never changes faster than authored; pin the engine's behaviour in the build; state the
-   limit in the execution profile and the `holdDuration` vocabulary note; and file follow-up A*
-   to run the tool and register the difference beside `DVG-000005`. Do not hold the build for
-   it.
-5. **Follow-ups B and C** (section 7). *Recommendation: file both at low priority;* neither
-   blocks this build.
-6. **The expiry comparison in `f64`** ([decision 10](#decisions)): exact as today, or a relative
-   tolerance so a nominal whole-frame hold at a frame period such as 0.1 s fires at the frame it
-   names. *Recommendation: keep it exact in this build* (it is today's behaviour, the dwell-time
-   family's convention, and keeps the hold from ever being cut short), *and file follow-up D* to
-   decide a tolerance for the family as a whole.
+**Order from here**, as the ruling gives it: this note merges; `DVG-000015` is registered in its
+own PR; the off-grid tool run; then the fix, after issue #835's build bumps the workspace to
+0.7.0.
 
 ## Not verified here
 
