@@ -9,22 +9,26 @@
 //! row of the note's table, each asserting every diagnostic and, for a document that loads, the
 //! surviving edges and boundary IO; each relation from both of its ends.
 
-use std::time::{Duration, Instant};
-
 use oce_cxf::{ResolveOptions, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Value, json};
 
 use crate::resolve_inactive_edges::{
-    Outcome, UNDRIVEN, clean_load, composite, constant, document, edge, error, gain, guard, import,
-    real_in, real_out, reference, references, root, warning,
+    Outcome, UNDRIVEN, clean_load, composite, constant, document, edge, error, gain, guard, id,
+    import, real_in, real_out, reference, references, root, warning,
 };
+
+#[path = "resolve_same_composite_relations/cost.rs"]
+mod cost;
 
 const UNREADABLE: &str = "connection between an input and an output of one nested composite \
                           cannot be read: it is a pass-through inside the composite or feedback \
                           outside it, and the composite's other connections do not decide which";
 const UNDRIVEN_OUTPUT: &str = "declared boundary output has no internal driver";
 const UNREAD: &str = "declared boundary input is read by no connection";
+const ONLY_DROPPED: &str = "declared boundary output is driven only by inactive conditional nodes";
+const NESTED_INPUT_ONLY_DROPPED: &str =
+    "nested composite input is driven only by inactive conditional nodes";
 const CONTRADICTORY: &str = "boundary connection has contradictory endpoint directions";
 
 /// `sub`, holding `children`, with input `sub.u` passed to `sub.y → y` and the relation between
@@ -58,24 +62,44 @@ fn refused_at_u_and_y_undriven() -> Outcome {
 
 /// Probe F1: exterior feedback `sub.yd → sub.u`, every node active, `sub.yd` driven from inside
 /// by `sub.src`. Read as a pass-through `sub.yd` had two drivers and `sub.u` none, and the
-/// document loaded with `y` undriven. Refused from either end.
+/// document loaded with `y` undriven. Refused from either end of the relation, and with the
+/// inside driver written on either end too (`sub.src.y → sub.yd` or `sub.yd → sub.src.y`).
 #[test]
 fn exterior_feedback_with_an_inside_driver_is_refused_from_either_end() {
-    for authored_on_output in [false, true] {
+    for (authored_on_output, driver_on_output) in
+        [(false, false), (true, false), (false, true), (true, true)]
+    {
         let mut graph = root(&["sub"], &[], &["y"]);
-        graph.extend(sub_relating(
+        let mut nested = sub_relating(
             &["sub.src"],
             &["sub.y", "sub.yd"],
             "sub.yd",
             false,
             authored_on_output,
-        ));
-        graph.extend(constant("sub.src", &["sub.yd"], false));
+        );
+        let driver_to: &[&str] = if driver_on_output {
+            let output = nested
+                .iter_mut()
+                .find(|node| node["@id"] == json!(id("sub.yd")))
+                .expect("sub.yd");
+            let mut targets = output["S231:isConnectedTo"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            targets.push(reference("sub.src.y"));
+            output["S231:isConnectedTo"] = Value::Array(targets);
+            &[]
+        } else {
+            &["sub.yd"]
+        };
+        graph.extend(nested);
+        graph.extend(constant("sub.src", driver_to, false));
         graph.push(real_out("y", &[], false));
         assert_eq!(
             import(&document(graph)),
             refused_at_u_and_y_undriven(),
-            "authored on the output: {authored_on_output}"
+            "relation on the output: {authored_on_output}, driver on the output: \
+             {driver_on_output}"
         );
     }
 }
@@ -159,19 +183,31 @@ fn pass_through_with_no_other_inside_driver_loads_from_either_end() {
 }
 
 /// Complementary guards on the inside: `sub.y` is also driven by the disabled `sub.dis`, and
-/// `sub.u` has a live driver outside. Read as feedback `sub.u` would have two drivers, so the
-/// pass-through is the reading, and it loads, `y` driven by `src.y`.
+/// `sub.u` has a live driver outside, written on either end (`src.y → sub.u` or
+/// `sub.u → src.y`). Read as feedback `sub.u` would have two drivers, so the pass-through is the
+/// reading, and it loads, `y` driven by `src.y`.
 #[test]
 fn pass_through_beside_a_disabled_inside_driver_loads_with_an_outside_driver() {
-    let mut graph = root(&["src", "sub"], &[], &["y"]);
-    graph.extend(constant("src", &["sub.u"], false));
-    let mut nested = composite("sub", &["sub.dis"], &["sub.u"], &["sub.y"]);
-    nested.push(real_in("sub.u", &["sub.y"], false));
-    nested.push(real_out("sub.y", &["y"], false));
-    nested.extend(constant("sub.dis", &["sub.y"], true));
-    graph.extend(nested);
-    graph.push(real_out("y", &[], false));
-    assert_eq!(import(&document(graph)), clean_load(Vec::new(), "src.y"));
+    for driver_on_input in [false, true] {
+        let mut graph = root(&["src", "sub"], &[], &["y"]);
+        let (src_to, u_to): (&[&str], &[&str]) = if driver_on_input {
+            (&[], &["sub.y", "src.y"])
+        } else {
+            (&["sub.u"], &["sub.y"])
+        };
+        graph.extend(constant("src", src_to, false));
+        let mut nested = composite("sub", &["sub.dis"], &["sub.u"], &["sub.y"]);
+        nested.push(real_in("sub.u", u_to, false));
+        nested.push(real_out("sub.y", &["y"], false));
+        nested.extend(constant("sub.dis", &["sub.y"], true));
+        graph.extend(nested);
+        graph.push(real_out("y", &[], false));
+        assert_eq!(
+            import(&document(graph)),
+            clean_load(Vec::new(), "src.y"),
+            "outside driver authored on the input: {driver_on_input}"
+        );
+    }
 }
 
 /// The same with nothing driving `sub.u` from outside: read as feedback, `sub.y`'s only driver
@@ -364,71 +400,6 @@ fn root_pass_through_is_outside_the_rule() {
     assert_eq!(graph.boundary_outputs.len(), 1);
 }
 
-/// `import`, asserting it took less than 30 seconds.
-fn import_within_budget(graph: Vec<Value>) -> Outcome {
-    let document = document(graph);
-    let started = Instant::now();
-    let outcome = import(&document);
-    assert!(
-        started.elapsed() < Duration::from_secs(30),
-        "took {:?}",
-        started.elapsed()
-    );
-    outcome
-}
-
-/// 5,000 nested composites, each holding F1's feedback: each refused once, in one pass.
-#[test]
-fn many_exterior_feedbacks_are_each_refused_once() {
-    let names: Vec<String> = (0..5_000).map(|index| format!("s{index}")).collect();
-    let children: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut graph = root(&children, &[], &[]);
-    for name in &names {
-        let [src, u, y, yd] = ["src", "u", "y", "yd"].map(|member| format!("{name}.{member}"));
-        graph.extend(composite(
-            name,
-            &[src.as_str()],
-            &[u.as_str()],
-            &[y.as_str(), yd.as_str()],
-        ));
-        graph.extend(constant(&src, &[yd.as_str()], false));
-        graph.push(real_in(&u, &[y.as_str()], false));
-        graph.push(real_out(&yd, &[u.as_str()], false));
-        graph.push(real_out(&y, &[], false));
-    }
-    let Outcome::Refused(diagnostics) = import_within_budget(graph) else {
-        panic!("expected a refusal");
-    };
-    assert_eq!(diagnostics.len(), names.len());
-    assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.message == UNREADABLE)
-    );
-}
-
-/// F1's feedback authored 65,535 times on a `sub.yd` with a one-mebibyte `@id`: each copy is
-/// classified once, in time linear in the document, and `sub.u` is refused once.
-#[test]
-fn long_feedback_output_authored_many_times_is_refused_once() {
-    let long = format!("sub.yd{}", "x".repeat(1024 * 1024));
-    let mut graph = root(&["sub"], &[], &["y"]);
-    graph.extend(composite(
-        "sub",
-        &["sub.src"],
-        &["sub.u"],
-        &["sub.y", long.as_str()],
-    ));
-    graph.extend(constant("sub.src", &[long.as_str()], false));
-    graph.push(real_in("sub.u", &["sub.y"], false));
-    let mut output = real_out(&long, &[], false);
-    output["S231:isConnectedTo"] = Value::Array(vec![reference("sub.u"); usize::from(u16::MAX)]);
-    graph.push(output);
-    graph.push(real_out("sub.y", &["y"], false));
-    graph.push(real_out("y", &[], false));
-    assert_eq!(import_within_budget(graph), refused_at_u_and_y_undriven());
-}
-
 /// A guard on the root's own child composite does not reach this rule: a disabled composite's
 /// ports are no nested boundary, and the feedback is dropped with it.
 #[test]
@@ -444,10 +415,10 @@ fn feedback_on_a_disabled_composite_is_dropped_with_it() {
     assert_eq!(import(&document(graph)), clean_load(Vec::new(), "src.y"));
 }
 
-/// The undriven-input refusal the double-drive rows would otherwise raise downstream stays
-/// beside this one: F1's `sub.u` feeding a block input instead of `sub.y`.
+/// F1's `sub.u` feeding a block input instead of `sub.y`: the block input's single-assignment
+/// refusal stays beside the relation's.
 #[test]
-fn exterior_feedback_into_a_block_input_keeps_the_feedback_refusal_alone() {
+fn exterior_feedback_into_a_block_input_is_refused_beside_the_undriven_block_input() {
     let mut graph = root(&["sub"], &[], &["y"]);
     let mut nested = composite(
         "sub",
@@ -469,4 +440,222 @@ fn exterior_feedback_into_a_block_input_keeps_the_feedback_refusal_alone() {
             error(DiagCode::DirectionMismatch, UNREADABLE, "sub.u"),
         ])
     );
+}
+
+/// Probe P1 (deep review of GitHub #865): the disabled `sub.yd` is driven from inside by
+/// `sub.src`, disabled under the same guard, the common CDL form of a conditional output. Read
+/// as feedback, `sub.u`'s only driver was dropped. Refused from either end.
+#[test]
+fn feedback_from_a_disabled_output_with_a_disabled_inside_driver_is_refused() {
+    for authored_on_output in [false, true] {
+        let mut graph = root(&["sub"], &[], &["y"]);
+        graph.extend(sub_relating(
+            &["sub.src"],
+            &["sub.y", "sub.yd"],
+            "sub.yd",
+            true,
+            authored_on_output,
+        ));
+        graph.extend(constant("sub.src", &["sub.yd"], true));
+        graph.push(real_out("y", &[], false));
+        assert_eq!(
+            import(&document(graph)),
+            refused_at_u_and_y_undriven(),
+            "authored on the output: {authored_on_output}"
+        );
+    }
+}
+
+/// Probe P1c: the disabled `sub.yd` is listed as its own output by a pruned block inside `sub`.
+#[test]
+fn feedback_from_a_disabled_output_a_pruned_block_lists_is_refused() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(sub_relating(
+        &["sub.dis"],
+        &["sub.y", "sub.yd"],
+        "sub.yd",
+        true,
+        true,
+    ));
+    let mut lister = constant("sub.dis", &[], true);
+    lister[0]["S231:hasOutput"] = references(&["sub.dis.y", "sub.yd"]);
+    graph.extend(lister);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(import(&document(graph)), refused_at_u_and_y_undriven());
+}
+
+/// Probe P1b: P1 with `sub.u` feeding a block input; before, only single assignment refused it.
+#[test]
+fn feedback_from_a_disabled_output_into_a_block_input_is_refused_beside_it() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    let mut nested = composite(
+        "sub",
+        &["sub.src", "sub.g"],
+        &["sub.u"],
+        &["sub.y", "sub.yd"],
+    );
+    nested.push(real_in("sub.u", &["sub.g.u"], false));
+    nested.push(real_out("sub.yd", &["sub.u"], true));
+    nested.push(real_out("sub.y", &["y"], false));
+    nested.extend(constant("sub.src", &["sub.yd"], true));
+    nested.extend(gain("sub.g", &["sub.y"], false));
+    graph.extend(nested);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![
+            error(DiagCode::SingleAssignment, UNDRIVEN, "sub.g.u"),
+            error(DiagCode::DirectionMismatch, UNREADABLE, "sub.u"),
+        ])
+    );
+}
+
+/// Probe P08: the F1 relation written from both ends, each copy repeated: one refusal.
+#[test]
+fn relation_written_from_both_ends_and_repeated_is_refused_once() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    let mut nested = composite("sub", &["sub.src"], &["sub.u"], &["sub.y", "sub.yd"]);
+    nested.push(real_in("sub.u", &["sub.y", "sub.yd", "sub.yd"], false));
+    nested.push(real_out("sub.yd", &["sub.u", "sub.u", "sub.u"], false));
+    nested.push(real_out("sub.y", &["y"], false));
+    nested.extend(constant("sub.src", &["sub.yd"], false));
+    graph.extend(nested);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(import(&document(graph)), refused_at_u_and_y_undriven());
+}
+
+/// Probe P19: one input related to two outputs, each driven from inside: one refusal, at the
+/// input.
+#[test]
+fn input_related_to_two_driven_outputs_is_refused_once() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    let mut nested = composite(
+        "sub",
+        &["sub.src"],
+        &["sub.u"],
+        &["sub.y", "sub.yd", "sub.ye"],
+    );
+    nested.push(real_in("sub.u", &["sub.y", "sub.yd", "sub.ye"], false));
+    nested.push(real_out("sub.yd", &[], false));
+    nested.push(real_out("sub.ye", &[], false));
+    nested.push(real_out("sub.y", &["y"], false));
+    nested.extend(constant("sub.src", &["sub.yd", "sub.ye"], false));
+    graph.extend(nested);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(import(&document(graph)), refused_at_u_and_y_undriven());
+}
+
+/// Probe P20: the disabled `sub.yd`, which nothing drives from inside, also feeds the root output
+/// `y2` outside. `y2` is no inside driver of it, so the relation keeps today's outcome: `sub.u`
+/// is not refused, and `y2`, whose only connection was dropped, is.
+#[test]
+fn disabled_output_feeding_a_reader_outside_is_no_inside_driver() {
+    let mut graph = root(&["sub"], &[], &["y", "y2"]);
+    let mut nested = composite("sub", &["sub.idle"], &["sub.u"], &["sub.y", "sub.yd"]);
+    nested.push(real_in("sub.u", &["sub.y"], false));
+    nested.push(real_out("sub.yd", &["sub.u", "y2"], true));
+    nested.push(real_out("sub.y", &["y"], false));
+    nested.extend(constant("sub.idle", &[], false));
+    graph.extend(nested);
+    graph.push(real_out("y", &[], false));
+    graph.push(real_out("y2", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+            error(DiagCode::InactiveConditionalNode, ONLY_DROPPED, "y2"),
+        ])
+    );
+}
+
+/// Probe P2: F1 with `sub.u`'s only outside driver disabled. Both refusals of `sub.u` are kept:
+/// the relation cannot be read, and under the pass-through reading, the reading in question,
+/// every driver `sub.u` had was dropped (issue #855).
+#[test]
+fn feedback_beside_a_disabled_outside_driver_keeps_both_refusals_of_the_input() {
+    let mut graph = root(&["dis", "sub"], &[], &["y"]);
+    graph.extend(constant("dis", &["sub.u"], true));
+    graph.extend(sub_relating(
+        &["sub.src"],
+        &["sub.y", "sub.yd"],
+        "sub.yd",
+        false,
+        true,
+    ));
+    graph.extend(constant("sub.src", &["sub.yd"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        both_refusals_of_u_and_y_undriven()
+    );
+}
+
+/// Probe P3b: a pass-through whose output's only other inside driver and whose input's only
+/// outside driver are both disabled: both refusals of `sub.u`, as in P2.
+#[test]
+fn pass_through_with_only_disabled_drivers_on_both_sides_keeps_both_refusals() {
+    let mut graph = root(&["dis", "sub"], &[], &["y"]);
+    graph.extend(constant("dis", &["sub.u"], true));
+    let mut nested = composite("sub", &["sub.dis"], &["sub.u"], &["sub.y"]);
+    nested.push(real_in("sub.u", &["sub.y"], false));
+    nested.push(real_out("sub.y", &["y"], false));
+    nested.extend(constant("sub.dis", &["sub.y"], true));
+    graph.extend(nested);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        both_refusals_of_u_and_y_undriven()
+    );
+}
+
+/// The two refusals of `sub.u`, beside the undriven warning of `y`.
+fn both_refusals_of_u_and_y_undriven() -> Outcome {
+    Outcome::Refused(vec![
+        error(DiagCode::DirectionMismatch, UNREADABLE, "sub.u"),
+        error(
+            DiagCode::InactiveConditionalNode,
+            NESTED_INPUT_ONLY_DROPPED,
+            "sub.u",
+        ),
+        warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+    ])
+}
+
+/// Disabled ends that are no inside driver of a disabled output: a disabled block OUTSIDE `sub`
+/// driving `sub.yd`, and a disabled reader inside `sub` that `sub.yd` feeds. The relation with
+/// `sub.u` keeps today's outcome: `sub.u` never had a driver, and `y` warns.
+#[test]
+fn disabled_output_with_only_disabled_peers_that_drive_nothing_inside_keeps_todays_outcome() {
+    for outside_driver in [true, false] {
+        let mut graph = root(&["sub", "dis"], &[], &["y"]);
+        let mut nested = composite("sub", &["sub.reader"], &["sub.u"], &["sub.y", "sub.yd"]);
+        nested.push(real_in("sub.u", &["sub.y"], false));
+        let yd_to: &[&str] = if outside_driver {
+            &["sub.u"]
+        } else {
+            &["sub.u", "sub.reader.u"]
+        };
+        nested.push(real_out("sub.yd", yd_to, true));
+        nested.push(real_out("sub.y", &["y"], false));
+        nested.extend(gain("sub.reader", &[], true));
+        graph.extend(nested);
+        let dis_to: &[&str] = if outside_driver { &["sub.yd"] } else { &[] };
+        graph.extend(constant("dis", dis_to, true));
+        graph.push(real_out("y", &[], false));
+        assert_eq!(
+            import(&document(graph)),
+            Outcome::Loaded {
+                connections: Vec::new(),
+                external_inputs: Vec::new(),
+                boundary_inputs: Vec::new(),
+                boundary_outputs: Vec::new(),
+                diagnostics: vec![warning(
+                    DiagCode::UndrivenBoundaryOutput,
+                    UNDRIVEN_OUTPUT,
+                    "y"
+                )],
+            },
+            "disabled driver outside: {outside_driver}"
+        );
+    }
 }

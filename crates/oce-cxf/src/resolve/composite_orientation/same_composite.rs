@@ -23,10 +23,14 @@
 //! Otherwise it is refused as `direction-mismatch`, the input as subject, once per input. A
 //! relation with a disabled input is removed with it under either reading, so it keeps today's
 //! outcome, and so do two inputs, two outputs and a port related to itself, which the
-//! orientation already refuses as contradictory. A disabled output counts: its interior drivers
-//! are dropped with it, and whether `u` is driven from outside decides whether the feedback
-//! reading would leave `u` with only a dropped driver (probe Q14). Composite lowering (M7) is to
-//! read both readings correctly.
+//! orientation already refuses as contradictory. A disabled output counts: its interior drivers,
+//! active or disabled with it (a conditional output driven by a block under the same guard) or a
+//! pruned node listing it, are dropped with it, and whether `u` is driven from outside decides
+//! whether the feedback reading would leave `u` with only a dropped driver (probe Q14). Where
+//! the relation is refused, an `inactive-conditional-node` refusal of `u` beside it (issue #855,
+//! `u`'s only outside driver disabled) is kept: it is true under the pass-through reading, the
+//! reading in question, and the document is refused either way. Composite lowering (M7) is to read
+//! both readings correctly.
 //!
 //! Cost: one pass over the authored relations, each distinct one classified once and only when
 //! an end is a nested boundary port; each port keeps at most two distinct live drivers, two
@@ -64,10 +68,11 @@ impl FirstTwo {
 struct Drivers {
     /// Active ends of oriented relations that drive the port.
     live: FirstTwo,
-    /// Disabled ends that drive the port from the side it is driven from, or, for a disabled
-    /// output, the active ends that drive it from inside its composite.
+    /// Disabled ends that drive the port from the side it is driven from; for a disabled output,
+    /// every end, active or disabled, that drives it from inside its composite.
     dropped: FirstTwo,
-    /// A pruned node inside the composite lists the port, an output, as its own output.
+    /// A pruned node inside the composite lists the port, an output active or disabled, as its
+    /// own output.
     listed: bool,
 }
 
@@ -86,12 +91,9 @@ impl CompositeOrientation {
         // A relation authored again classifies as it did: each distinct one is read once.
         let mut classified: HashSet<(EndpointIx, EndpointIx)> = HashSet::new();
         for &(source, target) in canonical.authored() {
-            if !classified.insert((source, target)) {
-                continue;
-            }
             let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
             let roles = [source_port, target_port].map(|port| self.nested_role(port.role));
-            if roles == [None, None] {
+            if roles == [None, None] || !classified.insert((source, target)) {
                 continue;
             }
             if let [
@@ -142,16 +144,32 @@ impl CompositeOrientation {
                         drivers.entry(inactive).or_default().dropped.add(active);
                     }
                 }
-                (true, true) => {}
+                (true, true) => {
+                    // A disabled end driving a disabled output from inside its composite: the
+                    // output's own drivers are often disabled with it, under one guard.
+                    for (output, other) in [(source, target), (target, source)] {
+                        let (output_port, other_port) =
+                            (endpoints.get(output), endpoints.get(other));
+                        if let Some(boundary @ (_, false)) = self.nested_role(output_port.role)
+                            && let Some((Polarity::Source, location)) =
+                                self.inactive_end(other_port, output_port)
+                            && self.on_driven_side(boundary, location) == Ok(true)
+                        {
+                            drivers.entry(output).or_default().dropped.add(other);
+                        }
+                    }
+                }
             }
         }
         if pairs.is_empty() {
             return;
         }
-        // A pruned node inside the composite listing an output as its own output drove it.
+        // A pruned node inside the composite listing an output, active or disabled, as its own
+        // output drove it.
         for port in self
             .pruned_output_listers
             .iter()
+            .chain(&self.disabled_output_listers)
             .filter_map(|(port, listers)| {
                 let boundary @ (_, false) = self.nested_owner(port)? else {
                     return None;

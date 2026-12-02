@@ -37,8 +37,8 @@ impl CompositeOrientation {
     /// Index each pruned node's port claims (its `hasInput` and `hasOutput`, and a pruned
     /// derivation-shaped instance's listed class ports) and the composite listing each pruned
     /// node in its `containsBlock`. Ports a pruned node lists are claimed only while they are
-    /// inactive: a reinstated declared port keeps its owner's claim, and the pruned nodes that
-    /// list it as their own output are recorded beside it.
+    /// inactive: a reinstated declared port keeps its owner's claim. The pruned nodes that list a
+    /// port as their own output are recorded beside it, active ports and disabled ones apart.
     pub(super) fn index_pruned(
         &mut self,
         doc: &CxfDocument,
@@ -57,6 +57,12 @@ impl CompositeOrientation {
                             self.pruned_claims.entry(port.to_owned()),
                             (position, input),
                         );
+                        if !input {
+                            self.disabled_output_listers
+                                .entry(port.to_owned())
+                                .or_default()
+                                .push(position);
+                        }
                     } else if !input {
                         self.pruned_output_listers
                             .entry(port.to_owned())

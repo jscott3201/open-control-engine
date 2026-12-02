@@ -117,10 +117,13 @@ impl CompositeOrientation {
         // A relation authored again classifies as it did: each distinct one is walked once.
         let mut classified: HashSet<(EndpointIx, EndpointIx)> = HashSet::new();
         for &(source, target) in canonical.authored() {
-            if !classified.insert((source, target)) {
+            let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
+            // A relation with no nested boundary port is no concern here: flat documents build no
+            // per-relation set.
+            let roles = [source_port, target_port].map(|port| self.nested_role(port.role));
+            if roles == [None, None] || !classified.insert((source, target)) {
                 continue;
             }
-            let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
             match (source_port.inactive, target_port.inactive) {
                 (false, false) => {
                     let nested = [source, target]
