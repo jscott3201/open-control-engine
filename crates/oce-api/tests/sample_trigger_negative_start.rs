@@ -104,9 +104,13 @@ fn the_decoded_blob_runs_the_same_frames_before_zero() {
 
 #[test]
 fn a_capture_before_zero_restores_and_continues_bit_for_bit() {
-    // Captured at -3 s, between two instants before zero, and carried as bytes.
+    // Captured at -3.5 s, between two instants before zero, and carried as bytes.
     let mut source = loaded();
-    samples(&mut source, &[-4.5, -3.0]);
+    assert_eq!(
+        samples(&mut source, &[-4.5, -3.5]),
+        [(7.0, 0), (6.5, 0)],
+        "off the grid, then the instant at -4 s"
+    );
     let bytes = source.state_snapshot().expect("captures").into_bytes();
     let snapshot = EngineStateSnapshot::from_bytes(&bytes).expect("decodes");
     let mut restored = loaded();
@@ -116,9 +120,10 @@ fn a_capture_before_zero_restores_and_continues_bit_for_bit() {
         restored.state_snapshot().expect("captures").as_bytes(),
         bytes.as_slice()
     );
-    // The restored run fires the same instants as the source: none again at -3 s' own index
-    // (the frame at -2.5 s reaches no new instant), then -2, -1, 0 and 1 s.
-    for t in [-2.5, -2.0, -1.0, 0.0, 1.0] {
+    // The restored run fires the instants the source fires: none at -3.25 s (no new index),
+    // then -3, -2, -1, 0 and 1 s.
+    let onward = [-3.25, -2.5, -2.0, -1.0, 0.0, 1.0];
+    for t in onward {
         assert_eq!(
             frame(&mut restored, t, false),
             frame(&mut source, t, false),
@@ -129,11 +134,12 @@ fn a_capture_before_zero_restores_and_continues_bit_for_bit() {
     // And they are the instants of a run that was never captured.
     let mut whole = loaded();
     assert_eq!(
-        samples(&mut whole, &[-4.5, -3.0, -2.5, -2.0, -1.0, 0.0, 1.0]),
+        samples(&mut whole, &[-4.5, -3.5, -3.25, -2.5, -2.0, -1.0, 0.0, 1.0]),
         [
             (7.0, 0),
-            (7.0, 0),
-            (7.0, 0),
+            (6.5, 0),
+            (6.5, 0),
+            (7.5, 0),
             (8.0, 0),
             (9.0, 0),
             (10.0, 0),

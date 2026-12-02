@@ -12,6 +12,17 @@ use oce_conformance::CombiTimeTable;
 use super::{EVERY_FRAME, NEGATIVE_START, REGISTER, pilots};
 use crate::open_modelica_event_triggers::{columns, sha256};
 
+/// A kept table's text: the pulse-event fixture `<stem><ext>`, read relative to this file.
+macro_rules! kept {
+    ($stem:literal, $ext:literal) => {
+        include_str!(concat!(
+            "../fixtures/open_modelica/pulse_events/",
+            $stem,
+            $ext
+        ))
+    };
+}
+
 /// An engine table's columns by name: `time,<name>,...` then one row per frame.
 fn engine_columns(table: &str) -> BTreeMap<&str, Vec<f64>> {
     let mut lines = table.lines();
@@ -53,17 +64,17 @@ fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_c
     let kept: [KeptTable; 3] = [
         (
             "latch_clear",
-            fixture!("latch_clear", ".unstored_clear.engine.csv"),
+            kept!("latch_clear", ".unstored_clear.engine.csv"),
             &[("latD", &[1, 3, 5, 7, 9]), ("togD", &[1, 2, 5, 6, 9])],
         ),
         (
             "mixed_fallback",
-            fixture!("mixed_fallback", ".unstored_clear.engine.csv"),
+            kept!("mixed_fallback", ".unstored_clear.engine.csv"),
             &[("togD", &[1, 7])],
         ),
         (
             "clear_rise",
-            fixture!("clear_rise", ".unstored_clear.engine.csv"),
+            kept!("clear_rise", ".unstored_clear.engine.csv"),
             &[
                 ("latS", &[2, 3, 4, 5, 6, 7, 8, 9]),
                 ("togS", &[2, 3, 4, 5, 6, 7, 8, 9]),
@@ -126,7 +137,7 @@ fn the_resolved_negative_start_divergence_keeps_the_tables_of_the_engine_that_cl
     let kept: [KeptTable; 3] = [
         (
             "sample_trigger_negative_start",
-            fixture!("sample_trigger_negative_start", ".clamped_index.engine.csv"),
+            kept!("sample_trigger_negative_start", ".clamped_index.engine.csv"),
             &[
                 ("c1", EVERY_FRAME),
                 ("c15", EVERY_FRAME),
@@ -140,7 +151,7 @@ fn the_resolved_negative_start_divergence_keeps_the_tables_of_the_engine_that_cl
         ),
         (
             "sample_trigger_negative_start_shifted",
-            fixture!(
+            kept!(
                 "sample_trigger_negative_start_shifted",
                 ".clamped_index.engine.csv"
             ),
@@ -157,7 +168,7 @@ fn the_resolved_negative_start_divergence_keeps_the_tables_of_the_engine_that_cl
         ),
         (
             "sample_trigger_negative_start_off_grid",
-            fixture!(
+            kept!(
                 "sample_trigger_negative_start_off_grid",
                 ".clamped_index.engine.csv"
             ),

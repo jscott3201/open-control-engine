@@ -10,7 +10,9 @@ owner ruling of 2026-12-01 on issue #835 settled: a first frame just after an in
 firing rule on both sides of `t = 0`, the edge cases, what moves in the goldens, blobs, snapshots
 and content ids, the test plan, and the [decisions](#decisions). No question is left open. The
 [execution profile](../execution-profile.md) stays the authority for shipped behaviour until the
-build PR changes it. **This note does not merge before the `v0.6.0` tag.**
+build PR changes it. **This note does not merge before the `v0.6.0` tag.** The build has landed
+(issue #835): the execution profile now states this behaviour, `DVG-000014` is resolved, and the
+Tier-A census is 424 provenance records, two more than the 422 this note counts.
 
 Paths are repository-relative. `CDL/` abbreviates the vendored
 `third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/`; `blocks/` abbreviates

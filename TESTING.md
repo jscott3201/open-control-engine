@@ -184,8 +184,8 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   §7.7.2 expression-semantics vectors (R10.x). `compare()` is implemented
   (`crates/oce-conformance/src/funnel.rs`), and the crate carries golden traces and tolerance
   fixtures under `tests/fixtures/golden/`.
-- **The Tier-A layer is `tools/golden-gen`.** It emits **422 Tier-A provenance records — 287 CDL
-  records (285 signal goldens plus two fold-time provenance-only records), plus 135 G36 sequence
+- **The Tier-A layer is `tools/golden-gen`.** It emits **424 Tier-A provenance records — 289 CDL
+  records (287 signal goldens plus two fold-time provenance-only records), plus 135 G36 sequence
   signal goldens spanning all 46 catalog fixtures** (two of them in a 1/16 s FreezeProtection
   scenario that reuses its fixture). The
   sequence side is compared by per-fixture suites in `crates/oce-conformance/tests/`: a shared
@@ -197,7 +197,7 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   f64, 19 exact encoded integer, 12 exact 0.0/1.0). The funnel band is an *additive* Real-only
   layer, never the primary comparison — Boolean and Integer outputs are deliberately kept off it
   because the funnel is type-blind (`g36_funnel_band/policy.rs`).
-  Of the 420 signal goldens, 398 check CDL / Buildings source semantics. The other 22 are exact
+  Of the 422 signal goldens, 400 check CDL / Buildings source semantics. The other 22 are exact
   HostTick v1 profile references: 20 for `Generic.TimeSuppression`, `CoolingOnly.Controller`, and
   `ReliefFanGroup`, whose fixtures contain `CDL.Logical.Pre`, and the two standalone
   `CDL.Logical.Pre` goldens; they do not claim Modelica event-iteration equivalence. The generator is deliberately kept **off the workspace** and
@@ -224,18 +224,19 @@ tier status, goldens, or test results. Its initial revision was empty because no
 discrepancy reproduces; it now holds fifteen entries. `DVG-000001` and `DVG-000002`, the engine and
 OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
-on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. The other ten,
+on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. Ten more,
 `DVG-000003` to `DVG-000013`, are the limits that rule leaves (a cone with a `Pre`, at frame 0
 too; several sample instants in one frame; an event between frames shown at the next; a data
 input carrying a converted pulse; OpenModelica's reinit on a negated sample's fall; and the
 order of a sample and a host level at one instant), open and each pinned by a test that holds
 the engine to its registered evidence. All but `DVG-000013` are limits the owner accepted;
 that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28.
-`DVG-000014` is no limit of that rule: `SampleTrigger` fires no instant before `t = 0`, where the
-pinned `SampleTrigger.mo` does (issue #835). The owner ruled on 2026-12-01 to fix it after
-`v0.6.0` and to register it open first; three OpenModelica runs that start at negative time are
-its evidence, in the same test, until the build of
-[its design note](docs/design/sample-trigger-negative-start.md) resolves it. Nor is
+`DVG-000014` was no limit of that rule: `SampleTrigger` fired no instant before `t = 0`, where
+the pinned `SampleTrigger.mo` does. It is resolved by issue #835, the build of
+[its design note](docs/design/sample-trigger-negative-start.md): three OpenModelica runs that
+start at negative time now compare exactly in the same test, and the entry keeps the tables of
+the engine before the change. That leaves eleven entries open. The eleventh is no limit of the
+rule either,
 `DVG-000015`: `Integers.Stage` evaluates its `when` once per frame, where the pinned `Stage.mo`
 in OpenModelica iterates the event to a fixed point (issue #874). The owner ruled on 2026-12-02 to
 fix it and to register it open first; four NaN-free runs of `open_modelica_stage.rs` are its
@@ -283,7 +284,8 @@ pilots and `regenerate.sh` under `tools/openmodelica-event-reference/`, provenan
 one-frame lag at its uniform frame step with held inputs, the same after a reset as after the start,
 halving on finer frames. `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
 check the settled-value rule (issue #800), the second against the pinned Buildings classes, and
-the second also runs `SampleTrigger` from negative start times (issue #835, `DVG-000014`).
+the second also runs `SampleTrigger` from negative start times (issue #835; exact since that
+issue resolved `DVG-000014`).
 `open_modelica_stage.rs` compares `Integers.Stage` at `holdDuration = 0` and above with the pinned
 `Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the zero-hold
 latches (top stage, 0, a start above `h`), where the engine equals OpenModelica; on five runs it

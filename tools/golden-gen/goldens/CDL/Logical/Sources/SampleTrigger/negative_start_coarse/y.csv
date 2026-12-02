@@ -1,0 +1,7 @@
+#1
+# columns: time y
+double CDL_Logical_Sources_SampleTrigger_negative_start_coarse_y(4,2)
+-4.0 1.0
+-1.5 1.0
+1.0 1.0
+3.5 1.0

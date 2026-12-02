@@ -288,6 +288,8 @@ authorize actuation.
 (`crates/oce-conformance/tests/open_modelica_pulse_events.rs`, thirteen pilot runs): every consumer class
 behind `Change` of a signal that changes on consecutive frames, `Not(Change)`, `Or(Change, level)`,
 `SampleTrigger` at 0.5, 1, 1.4 and 2 s from an instant at the start and from an off-grid start,
+`SampleTrigger` at four periods and four phases from starts before `t = 0`, on an instant and off
+the grid (issue #835),
 `Not(SampleTrigger)`, G36 `TrimAndRespond`'s hold latch (`Latch` with `u` a sample and `clr`
 `And(Not(hold), sample)`), `Latch` and `Toggle` whose `clr` is `Change` of the same or another
 signal or `Not(Edge)`, every consumer at frame 0 behind a negated initialisation pulse

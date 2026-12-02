@@ -152,6 +152,10 @@ CDL.Logical.Sources.SampleTrigger reference -> goldens/CDL/Logical/Sources/Sampl
 CDL.Logical.Sources.SampleTrigger y -> goldens/CDL/Logical/Sources/SampleTrigger/y.csv
 CDL.Logical.Sources.SampleTrigger/negative_shift reference -> goldens/CDL/Logical/Sources/SampleTrigger/negative_shift/reference.csv
 CDL.Logical.Sources.SampleTrigger/negative_shift y -> goldens/CDL/Logical/Sources/SampleTrigger/negative_shift/y.csv
+CDL.Logical.Sources.SampleTrigger/negative_start reference -> goldens/CDL/Logical/Sources/SampleTrigger/negative_start/reference.csv
+CDL.Logical.Sources.SampleTrigger/negative_start y -> goldens/CDL/Logical/Sources/SampleTrigger/negative_start/y.csv
+CDL.Logical.Sources.SampleTrigger/negative_start_coarse reference -> goldens/CDL/Logical/Sources/SampleTrigger/negative_start_coarse/reference.csv
+CDL.Logical.Sources.SampleTrigger/negative_start_coarse y -> goldens/CDL/Logical/Sources/SampleTrigger/negative_start_coarse/y.csv
 CDL.Logical.Sources.SampleTrigger/shift_after_period reference -> goldens/CDL/Logical/Sources/SampleTrigger/shift_after_period/reference.csv
 CDL.Logical.Sources.SampleTrigger/shift_after_period y -> goldens/CDL/Logical/Sources/SampleTrigger/shift_after_period/y.csv
 CDL.Logical.Sources.TimeTable reference -> goldens/CDL/Logical/Sources/TimeTable/reference.csv

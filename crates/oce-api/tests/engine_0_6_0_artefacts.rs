@@ -230,7 +230,10 @@ fn release_0_6_0_snapshot_stamped_with_this_version_is_refused_by_its_state_leng
     let at_load = target.state_snapshot().unwrap().into_bytes();
     match restore_from_bytes(&mut target, &moved) {
         Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. })) => {
-            assert_eq!(subject, "SUBJECT");
+            assert_eq!(
+                subject,
+                "block http://example.org#pulse_snapshot.s1 state length"
+            );
         }
         other => panic!("expected IncompatibleExecution, got {other:?}"),
     }
