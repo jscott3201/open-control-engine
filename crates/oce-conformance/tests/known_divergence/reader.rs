@@ -114,7 +114,7 @@ pub(crate) struct Entry {
     opened_on: String,
     reviewed_on: String,
     reviewed_commit: String,
-    state: State,
+    pub(crate) state: State,
     disposition: String,
     upstream_issue: UpstreamIssue,
     #[serde(deserialize_with = "deserialize_required_option")]
@@ -181,7 +181,7 @@ enum EvidenceKind {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum State {
+pub(crate) enum State {
     Open,
     Resolved,
     Superseded,

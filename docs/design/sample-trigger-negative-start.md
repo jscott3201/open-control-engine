@@ -314,7 +314,7 @@ By [TESTING.md](../../TESTING.md)'s four pillars, in the build PR.
    - from `-6 s`, on the grid: `period` 1, 1.5, 2 and 3 s, `shift = 0`;
    - from `-5.5 s`, on the grid: `period = 1`, `shift` 0.5 and -0.5; `period = 2`, `shift` 0.5
      and 2.5 (a shift above the period);
-   - from `-4.25 s`, off the grid: the same nine triggers.
+   - from `-4.25 s`, off the grid: the same eight triggers.
 
    OpenModelica at the pilots' cvode tolerance of 1e-6 cannot resolve the `1e-9·period`
    tolerance, so decision 5's edge is pinned by the engine's unit tests only. The plumbing, as

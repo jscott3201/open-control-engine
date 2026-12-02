@@ -221,7 +221,7 @@ Detected disagreements may be recorded in
 `crates/oce-conformance/tests/fixtures/known_divergence/register.json` after human adjudication.
 The register is evidence only: membership does not change discrepancies, comparison settings,
 tier status, goldens, or test results. Its initial revision was empty because no clean-room Nand
-discrepancy reproduces; it now holds thirteen entries. `DVG-000001` and `DVG-000002`, the engine and
+discrepancy reproduces; it now holds fourteen entries. `DVG-000001` and `DVG-000002`, the engine and
 OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
 on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. The other ten,
@@ -230,7 +230,12 @@ too; several sample instants in one frame; an event between frames shown at the 
 input carrying a converted pulse; OpenModelica's reinit on a negated sample's fall; and the
 order of a sample and a host level at one instant), open and each pinned by a test that holds
 the engine to its registered evidence. All but `DVG-000013` are limits the owner accepted;
-that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28. The
+that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28.
+`DVG-000014` is no limit of that rule: `SampleTrigger` fires no instant before `t = 0`, where the
+pinned `SampleTrigger.mo` does (issue #835). The owner ruled on 2026-12-01 to fix it after
+`v0.6.0` and to register it open first; three OpenModelica runs that start at negative time are
+its evidence, in the same test, until the build of
+[its design note](docs/design/sample-trigger-negative-start.md) resolves it. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
 (3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
 event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
@@ -273,8 +278,16 @@ pilots and `regenerate.sh` under `tools/openmodelica-event-reference/`, provenan
 `open_modelica_integrator_ramp.rs` compares `IntegratorWithReset` on a nonzero input: an exact
 one-frame lag at its uniform frame step with held inputs, the same after a reset as after the start,
 halving on finer frames. `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
-check the settled-value rule (issue #800), the second against the pinned Buildings classes. These
-runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
+check the settled-value rule (issue #800), the second against the pinned Buildings classes, and
+the second also runs `SampleTrigger` from negative start times (issue #835, `DVG-000014`).
+`open_modelica_stage.rs` compares `Integers.Stage` at `holdDuration = 0` and above with the pinned
+`Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the zero-hold
+latches (top stage, 0, a start above `h`), where the engine equals OpenModelica; on five runs it
+pins a difference frame for frame instead: four are a consequence of the HostTick v1 profile's
+single evaluation per frame, and the fifth, the NaN run, differs for another reason (the tool's
+own relation handling). There it is evidence of the difference, not an oracle for the engine.
+It says nothing about a hold that is not a whole number of frames, a non-default `h` or `n`
+above 4. These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
 a provenance record binds each one's pilot, simulation script, raw result and canonical tables by
 digest, and the class source OpenModelica ran to the vendored copy. `oce-verify`'s
 `building_33_openmodelica_frames.rs` compares upstream's `CoolingCoilValve` on 78 synthetic frames

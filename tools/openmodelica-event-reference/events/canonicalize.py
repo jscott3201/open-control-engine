@@ -16,6 +16,11 @@ the single scenario of `OnCounterChangePilot` and `IntegratorWithResetRampPilot`
 writes a Modelica `#1` text table with the engine model's inputs, in port order, then `y`,
 every value as Python's `repr` of OpenModelica's printed number (Booleans as 1.0 and 0.0). The frame instant,
 not the event's time, is the table's time. Nothing here knows an expected output.
+
+The pulse-event pilots (`PULSE_PILOTS`, issue #800) and `StagePilot` (`STAGE_TRACES`, issue #874:
+twenty frames, one table `stage.canonical.csv` with each trace's `u` and OpenModelica's `y` per
+hold duration and per way of driving the input) are projected the same way, but keep the last
+row at frame 0 as at every other frame.
 """
 
 import csv
@@ -144,6 +149,25 @@ PULSE_PILOTS = {
         ("togD", "togD.y"), ("samD", "samD.y"), ("maxD", "maxD.y"), ("meanD", "meanD.y"),
         ("integD", "integD.y"), ("pidD", "pidD.y"),
     ]),
+    # Issue #835: SampleTrigger in runs that start before t = 0, on its grid at the start (from
+    # -6 and -5.5 s) and off it (from -4.25 s).
+    "SampleTriggerNegativeStartPilot": ("pulse_events", "sample_trigger_negative_start", -6.0, [
+        ("uR", "inputs.y[1]"), ("c1", "c1.y"), ("c15", "c15.y"), ("c2", "c2.y"), ("c3", "c3.y"),
+        ("t1", "t1.y"), ("t15", "t15.y"), ("t2", "t2.y"), ("t3", "t3.y"),
+    ]),
+    "SampleTriggerNegativeStartShiftedPilot": (
+        "pulse_events", "sample_trigger_negative_start_shifted", -5.5, [
+            ("uR", "inputs.y[1]"), ("c1h", "c1h.y"), ("c1n", "c1n.y"), ("c2h", "c2h.y"),
+            ("c2a", "c2a.y"), ("t1h", "t1h.y"), ("t1n", "t1n.y"), ("t2h", "t2h.y"),
+            ("t2a", "t2a.y"),
+        ]),
+    "SampleTriggerNegativeStartOffGridPilot": (
+        "pulse_events", "sample_trigger_negative_start_off_grid", -4.25, [
+            ("uR", "inputs.y[1]"), ("c1", "c1.y"), ("c15", "c15.y"), ("c2", "c2.y"), ("c3", "c3.y"),
+            ("c1h", "c1h.y"), ("c1n", "c1n.y"), ("c2h", "c2h.y"), ("c2a", "c2a.y"), ("t1", "t1.y"),
+            ("t15", "t15.y"), ("t2", "t2.y"), ("t3", "t3.y"), ("t1h", "t1h.y"), ("t1n", "t1n.y"),
+            ("t2h", "t2h.y"), ("t2a", "t2a.y"),
+        ]),
 }
 
 
@@ -170,7 +194,68 @@ def pulse_main(pilot, result, output):
         handle.write(text)
 
 
+# The Stage pilot of issue #874: (trace stem, instance prefix, the two hold durations, whether
+# the held table drives a second copy). Twenty frames at 0 to 19 s. The table gets the trace's
+# `u`, then OpenModelica's `y` per hold duration: `<stem>_s<hold>` for the copy driven inside the
+# frame's sample event and `<stem>_t<hold>` for the copy driven from the held table. Each frame
+# keeps the LAST row at its instant, the values after the frame's event iteration.
+STAGE_FRAMES = 20
+STAGE_TRACES = [
+    ("top_latch", "topLatch", (0, 5), True),
+    ("start_high_one", "startHighOne", (0, 3), True),
+    ("start_high_two", "startHighTwo", (0, 3), True),
+    ("start_high_four", "startHighFour", (0, 3), True),
+    ("start_high_dip", "startHighDip", (0, 3), True),
+    ("negative", "negative", (0, 3), True),
+    ("zero_entry", "zeroEntry", (0, 2), True),
+    ("one_stage", "oneStage", (0, 2), True),
+    ("rise", "rise", (0, 3), True),
+    ("sampled_ramp", "sampledRamp", (0, 2), True),
+    ("ramp_down", "rampDown", (0, 2), True),
+    ("alternate", "alternate", (0, 1), True),
+    ("band_two", "bandTwo", (0, 2), True),
+    ("band_four", "bandFour", (0, 2), True),
+    ("not_a_number", "notANumber", (0, 3), False),
+]
+
+
+def stage_main(pilot, result, output):
+    with open(result, newline="") as handle:
+        rows = list(csv.reader(handle))
+    header = rows[0]
+    data = [(float(row[0]), row) for row in rows[1:]]
+    columns = []
+    for stem, instance, holds, table in STAGE_TRACES:
+        columns.append(("{}_u".format(stem), "{}S{}.u".format(instance, holds[0])))
+        for hold in holds:
+            columns.append(("{}_s{}".format(stem, hold), "{}S{}.y".format(instance, hold)))
+            if table:
+                columns.append(("{}_t{}".format(stem, hold), "{}T{}.y".format(instance, hold)))
+    index = [header.index(source) for _, source in columns]
+    lines = []
+    for k in range(STAGE_FRAMES):
+        near = [row for time, row in data if abs(time - k) <= WINDOW]
+        if not near:
+            raise SystemExit("{}: no row within {} s of t = {}".format(pilot, WINDOW, k))
+        # Every copy of a trace must have been fed the same input at the frame.
+        for stem, instance, holds, table in STAGE_TRACES:
+            fed = {near[-1][header.index("{}{}{}.u".format(instance, source, hold))]
+                   for hold in holds for source in ("ST" if table else "S")}
+            if len(fed) != 1:
+                raise SystemExit("{}: {} is fed {} at t = {}".format(pilot, stem, sorted(fed), k))
+        values = [repr(float(near[-1][i])) for i in index]
+        lines.append(" ".join([repr(float(k))] + values))
+    text = "#1\n# columns: time {}\ndouble openmodelica_integers_stage({},{})\n{}\n".format(
+        " ".join(column for column, _ in columns), STAGE_FRAMES, len(columns) + 1,
+        "\n".join(lines))
+    with open(os.path.join(output, "stage.canonical.csv"), "w", newline="\n") as handle:
+        handle.write(text)
+
+
 def main(pilot, result, output):
+    if pilot == "StagePilot":
+        stage_main(pilot, result, output)
+        return
     if pilot in PULSE_PILOTS:
         pulse_main(pilot, result, output)
         return

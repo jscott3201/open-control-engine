@@ -66,6 +66,42 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to revision 30, traceability only.
 ### Verification
 
+- **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
+  upstream's behaviour, and the engine differs from the tool where an event needs a second
+  evaluation** (GitHub #878, issue #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned
+  OpenModelica 1.25.1 container (`regenerate.sh ... stage`): fifteen traces at twenty 1 s frames,
+  each at `holdDuration = 0` and at a hold above 0, at `n` = 1, 2 and 4, every NaN-free trace
+  driven twice (inside the frame's sample event and from a held table, which agree).
+  `open_modelica_stage.rs` drives the engine with the same parameters and inputs.
+  - **Confirmed as upstream's, and now pinned and documented.** At `holdDuration = 0`
+    OpenModelica and the engine agree frame for frame that the output never leaves the top stage
+    `n`, never leaves 0 after a negative sample, and stays at `pre_y_start` when `u` starts
+    above `h` (at `n` = 1, 2 and 4); on those same traces with a hold of 2 to 5 s both follow
+    `u`. `oce-blocks` pins
+    those traces, the block's rustdoc states them, and the vocabulary gains a `pitfall` note on
+    `holdDuration` (14 notes over 12 classes), checked against a loaded engine.
+  - **Different, open, not registered.** On 5 of the 30 runs the engine does not equal
+    OpenModelica. Four have one cause: the tool iterates an event to a fixed point, so after the
+    `when` fires the condition can fall and rise again later, and the engine, under the HostTick
+    v1 profile (`docs/execution-profile.md`: "no hidden same-time evaluation, event queue
+    processing, rollback, or fixed-point search"; `docs/architecture.md`, "The current runtime"),
+    evaluates once a frame. The difference is a consequence of that profile. In the engine,
+    once an event has fired, a `holdDuration` up to the frame period behaves like 0
+    (`n = 2`, hold 1 s, `u` crossing 0.5 every frame: OpenModelica follows, the engine stops at
+    the top stage); before any event a nonzero hold still breaks the start-above-`h` latch, at
+    the first frame at or past the hold. A zero hold can stop at its first event where
+    OpenModelica goes on to the top stage, and a sample in a hysteresis band right after an
+    event is read from the other side (hold 2 s, two frames). `oce-blocks` pins the hold
+    boundary per PR. The pinned equations iterated to a fixed point equal OpenModelica on all
+    28 NaN-free runs; evaluated once they equal the engine. The fifth is a NaN sample, where a
+    relation's answer is the tool's own. The test holds each run to exactly its differing frames
+    and keeps the engine's outputs in `stage.engine.csv` (`OCE_BLESS_STAGE=1` rewrites it).
+    **`Stage` is unchanged and no known-divergence entry is registered here**: by the owner's
+    rulings of 2026-12-02 the divergence is registered as `DVG-000015` in a change of its own,
+    the NaN run is outside it (issues #363, #653), a load-time warning for `holdDuration = 0`
+    is issue #879, and `Stage` is to change, by a design note first (issue #874).
+  - No block, golden or format changed. The test is in the `conformance` binary (nightly).
+
 - **The declared-kind sweep adds strides of two and three, any two ports on adjacent edges and
   every Integer edge against every Real one, builds `Stage` at two and three stages, and pins
   every refusing rule kind of its probe filter** (GitHub #869, issue #844). The sweep of GitHub
@@ -98,6 +134,24 @@ and a gate that accepted any text would restore exactly the false assurance desc
     on ports 0 and 2, the filter ignoring each of the 21 refusing kinds, and the filter refusing
     under each of the six admitting kinds all fail the suite; each was reverted. 2,418 tables, 7,155,438 frames, 13,157,196 emissions; no block changed.
     The sweep takes about 4.3 s in debug codegen, from 0.5 s.
+- **`DVG-000014` registers, open, that `SampleTrigger` fires no instant before `t = 0`, against
+  OpenModelica** (GitHub #880, issue #835). The pinned `SampleTrigger.mo` anchors its first instant at
+  `integer(start/period)*period + mod(shift, period)`, so a run that starts at negative time fires
+  the negative points of its lattice; the engine fires nothing until `t = mod(shift, period)`.
+  Three pilots in the pinned image (OpenModelica 1.25.1, `tools/openmodelica-event-reference/`)
+  run `SampleTrigger` into `OnCounter` and `TriggeredSampler` from -6 s and -5.5 s, an instant of
+  every trigger (periods 1, 1.5, 2 and 3 s at shift 0; period 1 s shifted by 0.5 and -0.5, period
+  2 s by 0.5 and 2.5), and from -4.25 s, an instant of none, with the held input moving an eighth
+  of a frame after each frame so that frame snapping does not show. Every count is behind
+  OpenModelica's by the instants before zero, and every sampler holds `y_start` until the
+  engine's first instant and equals OpenModelica from there. `open_modelica_pulse_events.rs` (the
+  `conformance` binary, nightly) holds the 32 differing columns to the committed engine tables as
+  `DVG-000014` rows, and a new test there requires every id those rows name to be an open entry
+  and every open entry that names the file as its comparison to have rows. The owner ruled on
+  2026-12-01 to fix it after `v0.6.0` and to register it first, in a PR of its own; the build of
+  `docs/design/sample-trigger-negative-start.md` will resolve the entry. The register holds
+  fourteen entries, eleven of them open. Two regenerations of all thirteen pulse runs, the ten
+  earlier ones included, were byte-identical. No behaviour, version or golden changes.
 ### CXF import and export
 
 - **Breaking: the DTO holds a value no field models as its canonical text
