@@ -76,12 +76,12 @@ fn with_node_in(model: &str, terms: &str, node: &str) -> String {
 }
 
 /// [`MODEL`] with one more node, `@id` `id`, carrying `members` (JSON members, comma separated).
-fn with_long_node(terms: &str, id: &str, members: &str) -> Vec<u8> {
+pub(crate) fn with_long_node(terms: &str, id: &str, members: &str) -> Vec<u8> {
     with_node(terms, &format!("{{ \"@id\": \"{id}\", {members} }}")).into_bytes()
 }
 
 /// `count` strings from `item`, joined with commas.
-fn list(count: usize, item: impl Fn(usize) -> String) -> String {
+pub(crate) fn list(count: usize, item: impl Fn(usize) -> String) -> String {
     (0..count).map(item).collect::<Vec<_>>().join(", ")
 }
 
@@ -164,18 +164,18 @@ fn listed_again(model: &str, id: &str, value: &str, items: usize) -> Vec<u8> {
 }
 
 /// One place the reader raises a diagnostic per item, about one long string.
-struct Route {
+pub(crate) struct Route {
     /// What repeats.
-    name: &'static str,
+    pub(crate) name: &'static str,
     /// The code of the route's own diagnostics.
-    code: DiagCode,
+    pub(crate) code: DiagCode,
     /// The document with `items` items about the `@id` `id`.
-    document: fn(id: &str, items: usize) -> Vec<u8>,
+    pub(crate) document: fn(id: &str, items: usize) -> Vec<u8>,
     /// How many diagnostics of the route `items` items raise.
-    raised: fn(items: usize) -> usize,
+    pub(crate) raised: fn(items: usize) -> usize,
 }
 
-fn every_item(items: usize) -> usize {
+pub(crate) fn every_item(items: usize) -> usize {
     items
 }
 
@@ -569,7 +569,7 @@ fn every_route_whose_items_are_nodes_holds_a_bounded_list_and_builds_nothing_onc
 /// Load every case of `routes` at each of [`ITEMS`] on a long `@id`, and hold it to the bounds
 /// the module documentation states, a further item costing at most `further_bytes` requested
 /// bytes and `further_allocations` allocations.
-fn assert_routes_hold(routes: &[Route], further_bytes: u64, further_allocations: u64) {
+pub(crate) fn assert_routes_hold(routes: &[Route], further_bytes: u64, further_allocations: u64) {
     let id = long_id(ID_BYTES);
     for route in routes {
         let mut costs = Vec::new();

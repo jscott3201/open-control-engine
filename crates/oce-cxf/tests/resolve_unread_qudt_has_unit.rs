@@ -512,7 +512,9 @@ fn what_only_resembles_an_unread_has_unit_stays_a_pass_through_key() {
     // local name are other keys, and so is `hasQuantityKind`, which is never read. (The key in
     // another letter case, `QUDT:hasUnit` or `qudt:HasUnit`, is refused since issue #691, and so
     // are the bare `hasUnit` and a schema namespace whose path is in another case:
-    // `resolve_unread_modeled_keys.rs`, `resolve_unread_modeled_key_expansions.rs`.)
+    // `resolve_unread_modeled_keys.rs`, `resolve_unread_modeled_key_expansions.rs`; and the key
+    // with whitespace inside, `qudt:has Unit`, since issue #830:
+    // `resolve_malformed_property_keys.rs`.)
     let unset = rendered(&document(unbound_context()));
     for key in [
         "q:hasUnit",
@@ -520,7 +522,7 @@ fn what_only_resembles_an_unread_has_unit_stays_a_pass_through_key() {
         "qudt:hasUnits",
         "qudt:unit",
         "qudt:hasQuantityKind",
-        "qudt:has Unit",
+        "qudt:has Units",
     ] {
         for node in nodes() {
             let doc = with(document(unbound_context()), node, key, json!("K"));

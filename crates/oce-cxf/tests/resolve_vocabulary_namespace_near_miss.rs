@@ -87,7 +87,15 @@ fn refusal(doc: &Json) -> Vec<Diagnostic> {
 /// The refusal of `token` in `slot` on `owner`, which names `term` in `written`, a near miss of
 /// the S231 namespace as the token writes it.
 fn near_miss(owner: &str, slot: &str, token: &str, written: &str, term: &str) -> Diagnostic {
-    let message = if slot == "@type" && term == "ExtensionBlock" {
+    let message = if term.is_empty() {
+        // The namespace alone names no term, so no spelling of one is offered (the delta review
+        // of GitHub #839).
+        format!(
+            "{slot} `{token}` on node `{owner}` is `{written}` with no term after it; the S231 \
+             vocabulary is read only in `{S231_NS}`; write the type as `S231:` followed by the \
+             term it means"
+        )
+    } else if slot == "@type" && term == "ExtensionBlock" {
         format!(
             "{slot} `{token}` on node `{owner}` names the class `ExtensionBlock` in `{written}`; \
              the S231 vocabulary is read only in `{S231_NS}`; write it as `S231:ExtensionBlock`"
@@ -104,6 +112,17 @@ fn near_miss(owner: &str, slot: &str, token: &str, written: &str, term: &str) ->
 /// The refusal of `token` in `slot` on `owner`, which begins `prefix:`, `S231:` in another case.
 /// The message holds whether or not the `@context` binds the prefix.
 fn prefix_case(owner: &str, slot: &str, token: &str, prefix: &str, term: &str) -> Diagnostic {
+    if term.is_empty() {
+        return Diagnostic::error(
+            DiagCode::VocabularyNamespaceMismatch,
+            format!(
+                "{slot} `{token}` on node `{owner}` is `{prefix}:`, which is `S231:` in another \
+                 letter case, with no term after it; the S231 vocabulary is read only in \
+                 `{S231_NS}`; write the type as `S231:` followed by the term it means"
+            ),
+        )
+        .with_subject(owner);
+    }
     let advice = if term.contains(' ') {
         "write the S231 term with no whitespace".to_owned()
     } else {
@@ -149,7 +168,7 @@ fn padded(token: &str) -> [String; 3] {
 }
 
 /// Every near-miss spelling of the S231 namespace: each edit alone, then several together.
-const NEAR_MISSES: [&str; 16] = [
+const NEAR_MISSES: [&str; 19] = [
     "HTTP://data.ashrae.org/S231#",
     "Http://data.ashrae.org/S231#",
     "http://DATA.ASHRAE.ORG/S231#",
@@ -166,6 +185,10 @@ const NEAR_MISSES: [&str; 16] = [
     "HTTP://DATA.ashrae.org:80/s231/",
     "HTTPS://data.ashrae.org:/S231/#",
     "http://DATA.ashrae.org/s231",
+    // An empty path segment, alone and with other edits (owner ruling of 2026-12-01).
+    "http://data.ashrae.org//S231#",
+    "http://data.ashrae.org///s231#",
+    "HTTPS://data.ashrae.org:443//S231/",
 ];
 
 #[test]
@@ -371,7 +394,7 @@ fn what_only_resembles_the_s231_namespace_otherwise_still_loads() {
         "https://data.ashrae.org:80/S231#ExtensionBlock",
         "http://user@data.ashrae.org/S231#ExtensionBlock",
         "ftp://data.ashrae.org/S231#ExtensionBlock",
-        "http://data.ashrae.org//S231#ExtensionBlock",
+        "http://data.ashrae.org/./S231#ExtensionBlock",
         "http://data.ashrae.org/S231x#ExtensionBlock",
         "http://data.ashrae.org/s2310/ExtensionBlock",
         "http://data.ashrae.org/%53231#ExtensionBlock",
@@ -526,8 +549,32 @@ fn a_look_alike_with_surrounding_whitespace_is_one_whitespace_refusal() {
                 DiagCode::MalformedDocument,
                 format!(
                     "@type {token:?} on node `{SUB}` carries surrounding whitespace, and \
-                     whitespace inside it too, so it names no term {place} as written; write the \
+                     whitespace inside it too, so as written it names no term {place}; write the \
                      S231 term with no whitespace"
+                ),
+            )
+            .with_subject(SUB)],
+            "{token:?}"
+        );
+    }
+    // A look-alike whose trimmed term is empty names no term, and is offered no spelling (the
+    // delta review of GitHub #839).
+    for (token, place) in [
+        (" s231:", after("s231")),
+        (
+            "HTTP://data.ashrae.org/S231# ",
+            "in `HTTP://data.ashrae.org/S231#`".to_owned(),
+        ),
+    ] {
+        let doc = with(base(), SUB, "@type", json!(token));
+        assert_eq!(
+            refusal(&doc),
+            [Diagnostic::error(
+                DiagCode::MalformedDocument,
+                format!(
+                    "@type {token:?} on node `{SUB}` carries surrounding whitespace; without it, \
+                     it names no term {place}; write the type as `S231:` followed by the term it \
+                     means"
                 ),
             )
             .with_subject(SUB)],
