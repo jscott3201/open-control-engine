@@ -99,7 +99,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
     under each of the six admitting kinds all fail the suite; each was reverted. 2,418 tables, 7,155,438 frames, 13,157,196 emissions; no block changed.
     The sweep takes about 4.3 s in debug codegen, from 0.5 s.
 - **`DVG-000014` registers, open, that `SampleTrigger` fires no instant before `t = 0`, against
-  OpenModelica** (GitHub #879, issue #835). The pinned `SampleTrigger.mo` anchors its first instant at
+  OpenModelica** (GitHub #880, issue #835). The pinned `SampleTrigger.mo` anchors its first instant at
   `integer(start/period)*period + mod(shift, period)`, so a run that starts at negative time fires
   the negative points of its lattice; the engine fires nothing until `t = mod(shift, period)`.
   Three pilots in the pinned image (OpenModelica 1.25.1, `tools/openmodelica-event-reference/`)
