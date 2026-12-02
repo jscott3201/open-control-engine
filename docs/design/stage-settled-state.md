@@ -9,7 +9,7 @@ execution profile; the NaN run is out of scope; the build lands after the 0.7.0 
 #835's build makes. This note designs within those rulings: the rule and why it needs no loop,
 what it yields on input the proof does not cover, why the execution profile's sentence still
 holds, the state words that change meaning, what stays upstream's behaviour, which other classes
-have the same shape, and the test plan. [Five questions](#open-questions-for-the-owner) are left
+have the same shape, and the test plan. [Six questions](#open-questions-for-the-owner) are left
 for the owner. The [execution profile](../execution-profile.md) stays the authority for shipped
 behaviour until the build PR changes it.
 
@@ -17,8 +17,8 @@ Paths are repository-relative. `Stage.mo` is the vendored
 `third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Integers/Stage.mo`; `blocks/`
 abbreviates `crates/oce-blocks/src/`. The evidence files (`open_modelica_stage.rs`,
 `fixtures/open_modelica/integers_stage/stage.canonical.csv` and `stage.engine.csv` under
-`crates/oce-conformance/tests/`, and `StagePilot.mo`) are those of GitHub #878 at head `2dcfebac`,
-not yet on `development`; its fix round left the tables and the pilot as they were at `67f18aee`.
+`crates/oce-conformance/tests/`, and `StagePilot.mo`) are those GitHub #878 merged, on
+`development` at `1962c237`.
 
 ## 1. The cause
 
@@ -93,8 +93,11 @@ computes the same checks (the lemma) and the same condition, and cannot fire: a 
 stored condition false and the new one true, and they are equal. The first evaluation is settled.
 
 **A frame that fires** stores condition `true` in its first evaluation, so its second cannot
-fire, whatever the checks are. The second evaluation's checks are settled against the new
-thresholds (the lemma), and its condition is a function of those checks, `t` and the new `tNext`.
+fire, whatever the checks are. Only a firing assigns the thresholds and `tNext`, so from the
+second evaluation on they are fixed at their new values, and the lemma applies with `θ` the new
+threshold and `p` the first evaluation's check: the second evaluation's checks are settled
+against the new thresholds, and its condition is a function of those checks, `t` and the new
+`tNext`.
 A third evaluation would compute the same checks and the same condition, so it fires nothing
 either: a firing would need the second condition false and the third true.
 
@@ -129,17 +132,55 @@ code was run.
 
 ### 2.3 What the rule does not reproduce
 
+The proof takes `u` as one value for the whole instant, and a tool's `time` as the frame's.
+Three things fall outside it.
+
 - **The NaN run** (section 3).
-- **A hold that ends between two frames.** In continuous time `time >= pre(tNext)` becomes true
-  at `tNext`, and a tool fires there with the input it holds; the engine sees the expiry at the
-  next frame, with that frame's `u`, and counts the next hold from that frame. This is the
-  profile's frame sampling ("an event between frames is shown at the next frame with that
-  frame's values", `DVG-000005`), not the single-evaluation cause, and no block-level rule
-  removes it: the block is not told `u` between frames. Every hold in GitHub #878 is a whole
-  number of frames. By the equations, with `u` held between frames (a model, **not a tool
-  run**): `n = 2`, `holdDuration = 2.5`, `u = 0.6, 0.6, 0.6, 0.2` gives `y = 2` at frame 3 (fired
-  at 2.5 s on 0.6, next hold to 5.0 s) where the engine gives 1 (fires at 3 s on 0.2, next hold
-  to 5.5 s). [Open question 4](#open-questions-for-the-owner).
+- **A `u` that changes inside the instant.** If `u` carries a converted pulse or sample
+  (`BooleanToReal` of a `Change`, the `DVG-000009` kind), or `y` comes back into `u` through a
+  loop cut by a `Pre` (the `DVG-000003` kind), a tool's later iterations read another `u`. The
+  block reads the frame value once. Those shapes keep their registered behaviour; this rule
+  neither fixes nor worsens them.
+- **A hold that ends between two frames.** Every hold in GitHub #878 is a whole number of 1 s
+  frames. Otherwise two mechanisms separate the engine from the equations in continuous time,
+  and they are the profile's frame sampling (`DVG-000005`'s kind), not the single-evaluation
+  cause; no block rule removes them, because the block is not told `u` between frames.
+  1. *The expiry is seen late.* `time >= pre(tNext)` becomes true at `tNext`, where a tool fires
+     with the input it holds. The engine fires at the first frame at or after `tNext`, with that
+     frame's `u`, and counts the next hold from that frame. `n = 2`, `holdDuration = 2.5`,
+     `u = 0.6, 0.6, 0.6, 0.2`: the equations give `y = 2` at frame 3 (fired at 2.5 s on 0.6,
+     next hold to 5.0 s), the engine 1 (fires at 3 s on 0.2, next hold to 5.5 s).
+  2. *The tool fires again between frames, and its phase drifts.* Whenever
+     `checkUpper or not checkLower` stays true on the held `u` (always at the top stage, where
+     both thresholds are `staThr[n]`), the condition falls at each firing and rises again one
+     hold later, so the tool fires every `holdDuration`, each firing moves `tNext`, and the
+     hold's phase walks across the frame grid. The reviewer's counterexample: `n = 2`,
+     `h = 0.01`, `holdDuration = 0.3`, `u = 0, 0.6, 0.2, 0.6`. The rule gives `0 2 1 2`; the
+     equations give `0 2 2 2`, firing at 1.3, 1.6, 1.9 and 2.2 s, so frame 2 falls inside a hold.
+
+  **The scale** (a model of the equations with `u` held between frames, written by the note's
+  author; **not a tool run**). It reproduces the counterexample exactly. On 3000 random 15-frame
+  traces per hold the rule differs from it on 0 at holds of 1.0 and 2.0 s, 92 at 0.5 s, 2764 at
+  0.3 s, 2655 at 1.5 s and 2548 at 2.5 s (the reviewer's own model and traces: 0, 0, 94, 2247,
+  2204, 2189). For a hold that is not a multiple of the frame period, matching the tool is the
+  exception.
+
+  **Why the limit is acceptable.** Under the rule the engine fires only at a frame time `t` with
+  `t >= tNext`, and `tNext` is the previous firing's time plus `holdDuration`. So **two changes
+  of `y` are never closer than `holdDuration`**, and **the effective hold is the first frame
+  time at or after the firing time plus `holdDuration`**: it is the authored hold rounded up to
+  the frame grid, never down. Equipment is not staged faster than authored. What differs from
+  the tool is which sample an event takes and when: the engine's event is less than one frame
+  after the expiry, on a newer sample.
+- **A nominal whole-frame hold that is not one in `f64`** ([decision 10](#decisions)). When the
+  frame period is not a power of two, `t + holdDuration` can land one ulp after the frame it
+  names. At 0.1 s frames and `holdDuration = 0.3`, `t(k) + 0.3 > t(k + 3)` at 350 of 1997 frames
+  with `t(k) = k * 0.1` and at 1478 of 1997 with accumulated time (the reviewer's figures,
+  reproduced exactly; the largest overshoot is 2.8e-14 s). There the engine waits one more
+  frame, where the tool fires inside the 1e-6 s window `canonicalize.py` treats as the frame.
+  At 1 s, 0.5 s and 0.25 s frames it does not happen. **This is today's behaviour too**: the
+  comparison `t >= tNext` and the assignment `tNext = t + holdDuration` are unchanged, and the
+  single evaluation and the rule fire at the same frames on such a trace (the script).
 
 ## 3. Non-finite input, and parameters the validator refuses
 
@@ -183,17 +224,24 @@ evaluation's. Both change what one block writes in its one update. Option (d) of
 event iteration inside the frame, was rejected because it re-evaluates the graph, changes what
 `Pre` means and has a model-dependent cost and a bound; none of that is here.
 
-**Where it differs from the pulse rule, plainly.** The pulse rule settles a block's *inputs*;
-this one evaluates a block's own equations a second time. A reader could call that a same-time
-evaluation inside the block. The note's position is that the profile's sentence is about the
-engine's evaluation of the schedule, and that arithmetic inside one block's update, with a proven
-fixed cost, is not what it forbids. Since the sentence does not say "of the schedule", the build
-adds one sentence after it and the owner rules on the wording
+**Where it differs from the pulse rule, plainly.** The pulse rule settles a block's *inputs*:
+`w` is the upstream cone with every pulse and sample false, and the block's own equations are
+still evaluated once. This rule evaluates a block's own equations a second time. A reader could
+call that a same-time evaluation inside the block, and the profile's sentence does not say "of
+the schedule". So the build does not widen the sentence with a general licence. It adds a
+narrow, enumerated one after it, and the owner rules on the wording
 ([open question 1](#open-questions-for-the-owner)):
 
-> A block may store, in its one update, the values its own equations settle to at the instant
-> where a closed form gives them (the settled-value rule for pulses, and `Integers.Stage`); that
-> is arithmetic inside one block, not a second evaluation of the schedule.
+> A class listed here may store, in its one update, the values its own equations settle to at
+> the instant, by a fixed number of evaluations proven in its design note, reading only its
+> frame inputs and its own state; the schedule is still evaluated once. Classes:
+> `Integers.Stage`.
+
+The three conditions are the ones section 2 relies on: a fixed count with a proof (two, section
+2.1), nothing read but the frame's inputs and the block's own state, and one evaluation of the
+schedule. A class joins the list only through a design note that proves its count. The pulse
+rule is not on the list and is cited apart, as input settling: it changes which value of an
+event input a block compares, not how often a block evaluates.
 
 The build also adds a section "`Integers.Stage`" to the execution profile with the rule of
 section 2 as a boundary table, a paragraph in "Conformance boundary" for the OpenModelica check
@@ -237,10 +285,14 @@ from settled ones without `u`.
 
 **What moves, and what does not.**
 
-- **Blob bytes do not move.** The class signature hash covers the resolved kind, ports,
-  `state_len` and `state_contract_revision`, none of which change, and a blob records an
-  instance's word count and initial-state CRC, not behaviour; `init_state` is unchanged. Content
-  ids do not move. `class_signatures.tsv`'s `Stage` row stays.
+- **Blob bytes do not move.** The class signature hash (`blocks/class_signature.rs`) covers
+  the class path, the resolved kind, `state_len` and `state_contract_revision`, the ports and
+  their names, the naming policy and flags, every parameter rule and every parameter default.
+  This build changes none of them, and a blob records an instance's word count and
+  initial-state CRC, not behaviour; `init_state` is unchanged. Content ids do not move.
+  `class_signatures.tsv`'s `Stage` row stays. **A note for issue #879**: its `holdDuration = 0`
+  warning, if built as a `ParamRule`, would move this hash and every blob and content id with a
+  `Stage`; built as a validator diagnostic outside the rule list it would not.
 - **Frame digests and fixture goldens do not move**: no tracked fixture document contains a
   `Stage` (searched by class path; the class appears only in catalogs, schemas and the
   signature table).
@@ -254,12 +306,13 @@ from settled ones without `u`.
   and every literal that pins it.
 - **Tests that pin the previous behaviour** and are rewritten: in
   `blocks/integers_stage_tests.rs`, `emitted_trace_and_state_words_are_deterministic` (the
-  words) and GitHub #878's
+  words) and
   `a_hold_up_to_the_frame_period_acts_as_a_zero_hold_once_an_event_has_fired`, whose trace at
   a 1 s hold becomes OpenModelica's `0 1 2 1 2 1 2 2 1 1 1 2 1 2 ...` and at hold 0
   OpenModelica's `0 1 2 2 ...`; at 0.5 s the script gives the 1 s trace (a hold that ends
   between frames, so section 2.3 applies and no tool run stands behind it). Its two neighbours
-  (a start above `h`, a 2 s hold) keep their outputs. `stage.engine.csv` is rewritten with `OCE_BLESS_STAGE=1`. The block's rustdoc section
+  (a start above `h`, a 2 s hold) keep their outputs. `stage.engine.csv` is rewritten with
+  `OCE_BLESS_STAGE=1`. The block's rustdoc section
   "Known difference from a Modelica tool", the `pitfall` note on `holdDuration` in `oce-vocab`
   with its `engine_agreement` test, and the `open_modelica_stage.rs` paragraph of `TESTING.md`
   lose the single-evaluation difference. `integer_stage_future_deadline_continues_bit_exactly`
@@ -271,7 +324,13 @@ from settled ones without `u`.
   under the rule: at the top stage both thresholds are `staThr[n]`, so once the two checks are
   equal the condition is `c or not c`, true for good, and with no hold nothing makes it fall;
   likewise after an entry to `y = 0`, and when `u` starts above `h`. The rule does not touch
-  that, and the tool shows it. Issue #879 adds the load-time warning. What the rule changes at
+  that, and the tool shows it. **A fourth latch, which GitHub #878 did not run: a start below
+  `-h`.** At frame 0 `checkLower` is false (`u >= 0 - h` fails), so at hold 0 the condition is
+  true from initialisation and never rises: `n = 2`, `pre_y_start = 1`, `u = -0.1, 0.3, 0.6`
+  gives `y = 1` throughout under the rule, under iteration to a fixed point and in today's
+  single evaluation (the script; no tool run), and with a 2 s hold the same trace stages. It
+  joins the test plan, follow-up A and the cases issue #879's warning text should name. Issue
+  #879 adds the load-time warning. What the rule changes at
   hold 0 is how far the output gets before it latches: `sampled_ramp` reaches the top stage, as
   in the tool, where the engine today stays at stage 2 through the whole ramp up.
 - **"A hold up to the frame period acts like 0"**, as GitHub #878 first put it, is true of the
@@ -306,8 +365,10 @@ the ones with a `when` clause, or built from one, are below.
 
 No other class needs this rule. Proposed follow-up issues, none fixed here:
 
-- **A.** Run `Stage` in the pinned OpenModelica with holds that are not a whole number of frames
-  (0.5, 1.5 and 2.5 s at 1 s frames) and pin or register what section 2.3 predicts.
+- **A.** Run `Stage` in the pinned OpenModelica where section 2.3 predicts a difference, and
+  pin or register it: holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames, one of them on a run that
+  stays at the top stage; a nominal three-frame hold at 0.1 s frames; `h` at both bounds
+  (`0.001 / n` and `0.5 / n`); `n = 8`; and a start below `-h` at hold 0 (section 6).
 - **B.** `SunRiseSet`: decide from `computeSunRise` and `computeSunSet` whether the returned
   instant can be at or before `time` (a `timZon` far from `lon`), where upstream's `when` would
   never fire again and the engine recomputes at each frame.
@@ -316,6 +377,8 @@ No other class needs this rule. Proposed follow-up issues, none fixed here:
   `passed` is never set before a reset. A delay or hold at or below the frame period, and a
   reset after `passed`, are where the source's shape would show. The reading above says the
   engine agrees; a pilot run would make that evidence.
+- **D.** A relative tolerance on dwell-time expiry for `Stage`, `TrueDelay`, `TrueFalseHold`
+  and `Timer` together ([decision 10](#decisions)); not this build.
 
 ## 8. Test plan
 
@@ -325,18 +388,31 @@ By the four pillars of `TESTING.md`.
 
 - `holdDuration` equal to the frame period (the `alternate` trace) and twice it; a hold between 0
   and a frame (0.5 s at 1 s frames: every frame at or after the expiry re-arms); holds that are
-  not a whole number of frames (1.5 and 2.5 s), pinned as the engine's own frame-sampled
+  not a whole number of frames (0.3, 1.5 and 2.5 s, one at the top stage), pinned as the
+  engine's own frame-sampled
   behaviour with section 2.3 stated in the test's comment; `holdDuration = 1e-300` behaving as 0.
-- `n` above 4 (8 and 16, a ramp crossing one and several stages a frame); `n = 1`.
+- A frame period that is not a power of two with a nominal whole-frame hold (0.1 s frames,
+  `holdDuration = 0.3`, times both as `k * 0.1` and accumulated): the frames where the expiry
+  lands an ulp late are pinned, as decision 10 rules.
+- No two changes of `y` closer than `holdDuration`, over a seeded sweep of holds, frame periods
+  and inputs (the property of section 2.3).
+- `n` above 4 (8 and 16, a ramp crossing one and several stages a frame); `n = 1`; a very large
+  `n` (`i64::MAX`, and one near `2^53` where thresholds stop being distinct), with no panic and a
+  bounded tick.
+- The emitted `y` equals the stored word 0 after the update, at every frame of every trace
+  above.
 - `h` other than the default: the bounds `0.001 / n` and `0.5 / n`, and `u` exactly on, one ulp
   below and one ulp above `θ + h` and `θ - h` in the frame after a firing (the `band_two` shape).
-- The zero-hold latches of section 6, unchanged; `pre_y_start` outside `0..=n`.
+- The zero-hold latches of section 6, unchanged, the start below `-h` among them;
+  `pre_y_start` outside `0..=n`.
 - A repeated timestamp with the same `u` leaves all eight words bit-identical, after a firing
   frame and after a quiet one; uneven steps.
 - `u` NaN, `+inf` and `-inf` after a firing; a directly constructed `h < 0` and `h` NaN: the
   pinned outputs of section 3, no panic.
 - The validator: the new equality accepts every state the block writes (a sweep) and refuses
-  each single-word corruption of it; the corruption table's `Stage` row is extended.
+  every state whose word 6 disagrees with words 1, 4, 5 and 7. It cannot see a changed `y` or
+  threshold, or word 4 flipped while word 5 is false, and the tests say so; the corruption
+  table's `Stage` row is extended with a word 6 case.
 
 **2. Goldens.** `tools/golden-gen` gains scenarios for the four runs' shapes (`sampled_ramp` at
 hold 0, `alternate` at hold 0 and at one frame, `band_two` at two frames) and one at `n = 8`,
@@ -382,14 +458,34 @@ note's, for the owner's review.
 8. **The NaN run and the zero-hold latches are unchanged** (rulings 3 and 4): one stays pinned
    as a difference, the other is upstream's and gets issue #879's warning.
 9. **No other class takes this rule** (section 7).
+10. **The expiry comparison stays exact: `t >= tNext`, with `tNext = t + holdDuration` in
+    `f64`** (recommended; [open question 6](#open-questions-for-the-owner)). The options:
+    - *(a) Exact, as today.* Pre-existing behaviour, untouched by this fix. It is what the
+      dwell-time classes do (`TrueDelay`, `TrueFalseHold` and `Timer` compare an elapsed time
+      with `>=` and no tolerance). It keeps "no two changes of `y` closer than `holdDuration`"
+      exactly, in `f64`. Its cost: at a frame period that is not a power of two, a nominal
+      whole-frame hold lasts one frame longer on a share of events (section 2.3), where the tool
+      fires at the named frame.
+    - *(b) A relative tolerance*, `t >= tNext - 1e-9 * holdDuration`, after the ratio epsilon
+      the periodic classes use (`SAMPLE_INDEX_EPS = 1e-9` in `blocks/discrete_sampled.rs` and
+      `blocks/logical.rs`, for `SampleTrigger` and the sampled `Discrete` family). It fires at
+      the named frame and matches the tool inside `canonicalize.py`'s window. It weakens the
+      property to "never closer than `holdDuration * (1 - 1e-9)`", changes outputs of today's
+      `Stage` that this issue did not ask to change, and leaves `Stage` unlike the other
+      dwell-time classes unless they change too.
+
+    The note takes (a) for this build and proposes follow-up D: decide (b) for the dwell-time
+    family as a whole, with a tool run at 0.1 s frames (follow-up A) as its evidence.
 
 ## Open questions for the owner
 
-1. **The profile wording.** Add the clarifying sentence of section 4 after "no hidden same-time
-   evaluation ... or fixed-point search", or leave the sentence alone and let the new `Stage`
-   section speak, or rule that a second evaluation inside a block is a same-time evaluation and
-   needs another shape. *Recommendation: add the sentence.* It states the line the pulse rule
-   already drew and keeps a later block from stretching it to a loop.
+1. **The profile wording.** Add the enumerated sentence of section 4 after "no hidden same-time
+   evaluation ... or fixed-point search" (a listed class, a fixed number of evaluations proven
+   in its design note, only its frame inputs and its own state, the schedule evaluated once;
+   classes: `Integers.Stage`), or leave the sentence alone and let the new `Stage` section
+   speak, or rule that a second evaluation inside a block is a same-time evaluation and needs
+   another shape. *Recommendation: add the enumerated sentence.* It names the one class and the
+   conditions, so a later block cannot stretch it to a loop without a note and a ruling.
 2. **The validator equality on word 6** (section 5). *Recommendation: add it.* It costs one
    comparison at restore, refuses a snapshot of the previous meaning taken just after a firing
    with a hold above 0, and keeps a hostile snapshot from arming or disarming the `when` against
@@ -398,19 +494,32 @@ note's, for the owner's review.
 3. **New goldens raise the provenance count** (422, pinned in `AGENTS.md` and elsewhere).
    *Recommendation: add the five scenarios of section 8 and update the literals in the build
    PR.* Without them the determinism goldens cannot tell the rule from today's behaviour.
-4. **A hold that ends between frames** (section 2.3) is not reproduced and cannot be by a block
-   rule. *Recommendation: accept it as frame sampling, pin the engine's behaviour in the build,
-   and file follow-up A* to run the tool and register the difference beside `DVG-000005`; do
-   not hold the build for it.
+4. **A hold that is not a multiple of the frame period** (section 2.3) is not reproduced and
+   cannot be by a block rule: the expiry is seen at the next frame, and at a stage where the
+   condition stays true the tool fires again every hold and drifts against the frames. By the
+   model, matching the tool is then the exception (about 9 in 10 random traces differ at 0.3,
+   1.5 and 2.5 s holds on 1 s frames). *Recommendation: accept it as frame sampling, on the
+   safety argument that the effective hold is the authored hold rounded up to the frame grid and
+   `y` never changes faster than authored; pin the engine's behaviour in the build; state the
+   limit in the execution profile and the `holdDuration` vocabulary note; and file follow-up A*
+   to run the tool and register the difference beside `DVG-000005`. Do not hold the build for
+   it.
 5. **Follow-ups B and C** (section 7). *Recommendation: file both at low priority;* neither
    blocks this build.
+6. **The expiry comparison in `f64`** ([decision 10](#decisions)): exact as today, or a relative
+   tolerance so a nominal whole-frame hold at a frame period such as 0.1 s fires at the frame it
+   names. *Recommendation: keep it exact in this build* (it is today's behaviour, the dwell-time
+   family's convention, and keeps the hold from ever being cut short), *and file follow-up D* to
+   decide a tolerance for the family as a whole.
 
 ## Not verified here
 
 No engine code was built or run. The rule was checked by a script written from `Stage.mo` by the
-note's author against GitHub #878's tables at head `2dcfebac`, which is still open: the column
-counts, run names and test names are that head's. Section 2.3's example and the three holds of
-follow-up A come from a model of held input in continuous time, not from a tool. Section 7 is a
+note's author against GitHub #878's tables as merged (`1962c237`, byte-identical to the ones
+checked first). The independent review of this note re-derived the rule with its own model and
+reached the same counts; neither is a tool run beyond the tables. Every figure of section 2.3
+(the counterexamples, the per-hold counts, the `f64` landing counts) and the start-below-`-h`
+latch of section 6 come from models of the equations, not from OpenModelica. Section 7 is a
 reading of sources. That the five existing goldens, the frame digests and the blob goldens do
 not move is inferred (the script for the goldens, a class-path search for the rest), and so is
 the refusal sequence of section 5, which depends on what issue #835's build lands. The Modelica
