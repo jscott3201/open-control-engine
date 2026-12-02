@@ -68,7 +68,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
   upstream's behaviour, and the engine differs from the tool where an event needs a second
-  evaluation** (GitHub #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned
+  evaluation** (GitHub #878, issue #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned
   OpenModelica 1.25.1 container (`regenerate.sh ... stage`): fifteen traces at twenty 1 s frames,
   each at `holdDuration = 0` and at a hold above 0, at `n` = 1, 2 and 4, every NaN-free trace
   driven twice (inside the frame's sample event and from a held table, which agree).
