@@ -12,23 +12,30 @@
 //! - with the members of each non-structural Real or Integer array whose length the point sets
 //!   ([`MEMBER_GAINS`]);
 //! - with each scalar probe of one declared parameter that is not a grid axis: the grid's probes
-//!   and the parameter's own inclusive bounds for a Real or Integer, both Booleans, an empty and a
-//!   non-empty String;
+//!   and the parameter's own inclusive bounds for a Real or Integer (and, for the Real of a
+//!   product rule, each bound of the product over each positive probe of its Integer), both
+//!   Booleans, an empty and a non-empty String;
 //! - with each pair probe of the two parameters a two-parameter rule reads (every combination of
 //!   their single probes).
 //!
-//! A probe is kept only if [`admits`] finds no rule of the class that refuses it, judged as far as
-//! the rule reads only probed parameters; one that a rule cannot judge alone (an array length, a
-//! table's scale, half of a pair) is dropped. A declared parameter that no table binds is listed
-//! in [`UNVARIED`], reviewed by hand: a change that stops varying a parameter, or a class added
-//! with a parameter nothing varies, fails `every_declared_parameter_but_the_pinned_ones_is_varied`
-//! until the list is reviewed.
+//! A probe is kept only if `admits` (`emitted_output_probe_filter`) finds no rule of the class
+//! that refuses it, judged as far as the rule reads only probed parameters; one that a rule cannot
+//! judge alone (an array length, a table's scale, half of a pair) is dropped. A declared
+//! parameter is varied when some table binds it, to a value off its default when that default is
+//! a Real, Integer, Boolean or String literal, and to two distinct members when it is an
+//! enumeration member. One that is not is listed in [`UNVARIED`], reviewed by hand: a change that
+//! stops varying a parameter, or a class added with a parameter nothing varies, fails
+//! `every_declared_parameter_but_the_pinned_ones_is_varied` until the list is reviewed.
 
 use std::collections::BTreeSet;
 
 use super::common::*;
+use super::emitted_output_probe_filter::{admits, as_real};
 use super::mixed_feedthrough_grid::{Axis, INTEGER_PROBES, Point, REAL_PROBES, axes, grid};
-use crate::{ParamNameTemplate, ParamRule, RegistryEntry, TimeTableValues, registry};
+use crate::{
+    DefaultLiteral, DefaultSource, ParamNameTemplate, ParamRule, RegistryEntry, TimeTableValues,
+    registry,
+};
 use oce_model::ValueType;
 
 /// `(rows, columns)` of each matrix a `RealMatrixElements` rule lets a table set: a scalar gain, a
@@ -53,116 +60,43 @@ const TABLE_TIME_SCALE: f64 = 0.5;
 /// truncated.
 const MEMBER_GAINS: [f64; 4] = [1.5, -2.0, 0.0, 1.0e6];
 
-/// Declared parameters (`class_parameters`) that no table binds, as `(class, parameter)` sorted,
-/// each reviewed by hand. Empty: every declared parameter of every registered class is bound by at
-/// least one table. With [`admits`] refusing every probe, 111 would be listed here.
+/// Declared parameters (`class_parameters`) that no table varies, as `(class, parameter)` sorted,
+/// each reviewed by hand. Empty: every declared parameter of every registered class is varied by
+/// at least one table. With [`admits`] refusing every probe, 111 would be listed here.
 const UNVARIED: &[(&str, &str)] = &[];
-
-/// The value of `name` among `bound`, if bound.
-fn bound_value<'a>(bound: &[(&str, &'a Value)], name: &str) -> Option<&'a Value> {
-    bound
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, value)| *value)
-}
-
-/// A value as a Real, as CDL widens an Integer to a Real parameter.
-fn as_real(value: &Value) -> Option<f64> {
-    match value {
-        Value::Real(x) => Some(*x),
-        Value::Integer(n) => Some(*n as f64),
-        _ => None,
-    }
-}
-
-/// Whether no rule of a class refuses the probed `bound` parameters. A rule over parameters that
-/// are all bound, or that reads none of them, is judged; one that reads a bound parameter beside
-/// an unbound one (an array's length, a table's scale, half of a pair) refuses rather than guess.
-/// Warning rules never refuse a load. Exhaustive, so a new rule kind does not build until it is
-/// placed here.
-fn admits(rules: &[ParamRule], bound: &[(&str, &Value)]) -> bool {
-    let value = |name: &str| bound_value(bound, name);
-    let real = |name: &str, test: &dyn Fn(f64) -> bool| {
-        value(name).is_none_or(|v| as_real(v).is_some_and(test))
-    };
-    let integer = |name: &str, test: &dyn Fn(i64) -> bool| {
-        value(name).is_none_or(|v| matches!(v, Value::Integer(n) if test(*n)))
-    };
-    let unbound = |names: &[&str]| names.iter().all(|name| value(name).is_none());
-    rules.iter().all(|rule| match *rule {
-        ParamRule::Required { name, kind } => value(name).is_none_or(|v| match kind {
-            ValueType::Real => as_real(v).is_some(),
-            other => v.value_type() == other,
-        }),
-        ParamRule::Boolean { name } => value(name).is_none_or(|v| matches!(v, Value::Boolean(_))),
-        ParamRule::Real { name } => real(name, &|_| true),
-        ParamRule::RealFinite { name } => real(name, &f64::is_finite),
-        ParamRule::RealGreaterThan { name, min } => real(name, &|x| x > min),
-        ParamRule::RealFiniteGreaterThan { name, min } => real(name, &|x| x.is_finite() && x > min),
-        ParamRule::RealGreaterOrEqual { name, min } => real(name, &|x| x >= min),
-        ParamRule::RealLessOrEqualConstant { name, max } => real(name, &|x| x <= max),
-        ParamRule::IntegerGreaterOrEqual { name, min } => integer(name, &|n| n >= min),
-        ParamRule::IntegerLessOrEqualConstant { name, max } => integer(name, &|n| n <= max),
-        ParamRule::Structural { name } | ParamRule::EnumMembers { name, .. } => unbound(&[name]),
-        ParamRule::RealLessOrEqual { lower, upper } => match (value(lower), value(upper)) {
-            (Some(l), Some(u)) => matches!((as_real(l), as_real(u)), (Some(l), Some(u)) if l <= u),
-            (l, u) => l.is_none() && u.is_none(),
-        },
-        ParamRule::RealTimesIntegerInclusiveRange {
-            real: r,
-            integer: i,
-            min,
-            max,
-        } => match (value(r).and_then(as_real), value(i)) {
-            (Some(x), Some(Value::Integer(n))) => (min..=max).contains(&(x * *n as f64)),
-            _ => unbound(&[r, i]),
-        },
-        ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => {
-            match (value(left), value(right)) {
-                (Some(Value::Integer(l)), Some(Value::Integer(r))) => {
-                    l.checked_mul(*r).is_some_and(|product| product <= max)
-                }
-                _ => unbound(&[left, right]),
-            }
-        }
-        ParamRule::IntegerArrayElements { len, .. }
-        | ParamRule::RealArrayElements { len, .. }
-        | ParamRule::BooleanArrayElements { len, .. } => unbound(&[len]),
-        ParamRule::IntegerArrayElementsInRange { len, max, .. } => unbound(&[len, max]),
-        ParamRule::BooleanArrayTrueCountEquals { len, count, .. } => unbound(&[len, count]),
-        ParamRule::TimeTableMatrix {
-            time_scale,
-            period,
-            extrapolation,
-            ..
-        } => {
-            unbound(&[time_scale])
-                && period.is_none_or(|p| unbound(&[p]))
-                && extrapolation.is_none_or(|e| unbound(&[e]))
-        }
-        // Array members and table cells: a probe sets a scalar, never one of these.
-        ParamRule::StructuralArrayElements { .. }
-        | ParamRule::RealMatrixElements { .. }
-        | ParamRule::TimeTableOffset { .. } => true,
-        ParamRule::RealLessOrEqualWarning { .. }
-        | ParamRule::RealGreaterOrEqualScaledWarning { .. }
-        | ParamRule::RealEqualWarning { .. } => true,
-    })
-}
 
 /// The values a declared scalar parameter is probed at, by its declared type: the grid's probes
 /// and each inclusive bound a rule sets on it for a Real or Integer, both Booleans, an empty and a
-/// non-empty String. None for an enumeration (the grid sweeps those it can name).
+/// non-empty String. None for an enumeration (the grid sweeps those it can name). The Real of a
+/// `RealTimesIntegerInclusiveRange` also takes each bound of the product divided by each positive
+/// candidate of its Integer, so the pair probe builds the class at every such Integer.
 fn candidates(entry: &RegistryEntry, name: &str) -> Vec<Value> {
     let rules = entry.param_rules();
     let mut values = Vec::new();
     match crate::parameter_value_type(entry.class_path, name) {
         Some(ValueType::Real) => {
-            let bounds = rules.iter().filter_map(|rule| match *rule {
-                ParamRule::RealGreaterOrEqual { name: n, min } if n == name => Some(min),
-                ParamRule::RealLessOrEqualConstant { name: n, max } if n == name => Some(max),
-                _ => None,
-            });
+            let mut bounds = Vec::new();
+            for rule in rules {
+                match *rule {
+                    ParamRule::RealGreaterOrEqual { name: n, min } if n == name => bounds.push(min),
+                    ParamRule::RealLessOrEqualConstant { name: n, max } if n == name => {
+                        bounds.push(max);
+                    }
+                    ParamRule::RealTimesIntegerInclusiveRange {
+                        real,
+                        integer,
+                        min,
+                        max,
+                    } if real == name => {
+                        for factor in candidates(entry, integer) {
+                            if let Value::Integer(n @ 1..) = factor {
+                                bounds.extend([min / n as f64, max / n as f64]);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
             values.extend(REAL_PROBES.iter().copied().chain(bounds).map(Value::Real));
         }
         Some(ValueType::Integer) => {
@@ -382,18 +316,81 @@ pub(super) fn label(class_path: &str, point: &[(String, Value)]) -> String {
     format!("{class_path} [{}]", params.join(" "))
 }
 
+/// Whether `value` differs from a literal default: numerically for a Real or Integer (so `-0.0`
+/// is not off a `0.0` default, and NaN is off every one), exactly for a Boolean or String. `None`
+/// for an enumeration member, whose ordinal the literal's token does not give.
+fn off_default(literal: DefaultLiteral, value: &Value) -> Option<bool> {
+    Some(match literal {
+        DefaultLiteral::Real(default) => as_real(value).is_none_or(|x| x != default),
+        DefaultLiteral::Integer(default) => as_real(value).is_none_or(|x| x != default as f64),
+        DefaultLiteral::Boolean(default) => !matches!(value, Value::Boolean(b) if *b == default),
+        DefaultLiteral::Str(default) => !matches!(value, Value::String(s) if &**s == default),
+        DefaultLiteral::EnumMember(_) => return None,
+    })
+}
+
+/// Whether the values a parameter is bound to vary it: with a Real, Integer, Boolean or String
+/// literal default, one of them is off it; with an enumeration member default, two of them are
+/// distinct (so at least one is not the default); with a derived or required one, any is.
+fn varies(default: DefaultSource, values: &[&Value]) -> bool {
+    let Some(first) = values.first() else {
+        return false;
+    };
+    match default {
+        DefaultSource::Literal(DefaultLiteral::EnumMember(_)) => {
+            values.iter().any(|value| !value.bit_eq(first))
+        }
+        DefaultSource::Literal(literal) => values
+            .iter()
+            .any(|value| off_default(literal, value) == Some(true)),
+        DefaultSource::Derived { .. } | DefaultSource::Required => true,
+    }
+}
+
+#[test]
+fn a_parameter_bound_only_to_its_literal_default_is_not_varied() {
+    let real = |x| DefaultSource::Literal(DefaultLiteral::Real(x));
+    let (one, minus_zero, two) = (Value::Real(1.0), Value::Real(-0.0), Value::Integer(2));
+    assert!(!varies(real(1.0), &[]));
+    assert!(!varies(real(1.0), &[&one, &Value::Integer(1)]));
+    assert!(
+        !varies(real(0.0), &[&minus_zero]),
+        "-0 is not off a 0 default"
+    );
+    assert!(varies(real(1.0), &[&one, &two]));
+    assert!(varies(real(1.0), &[&Value::Real(f64::NAN)]));
+    let flag = DefaultSource::Literal(DefaultLiteral::Boolean(true));
+    assert!(!varies(flag, &[&Value::Boolean(true)]));
+    assert!(varies(flag, &[&Value::Boolean(false)]));
+    let text = DefaultSource::Literal(DefaultLiteral::Str(""));
+    assert!(!varies(text, &[&Value::String(Arc::from(""))]));
+    assert!(varies(text, &[&Value::String(Arc::from("probe"))]));
+    // An enumeration member default: two distinct members, since one may be the default.
+    let member = DefaultSource::Literal(DefaultLiteral::EnumMember("First"));
+    let enumeration = |ordinal| Value::Enum {
+        class: oce_model::EnumClassId(0),
+        ordinal,
+    };
+    assert!(!varies(member, &[&enumeration(1), &enumeration(1)]));
+    assert!(varies(member, &[&enumeration(1), &enumeration(2)]));
+    // A derived or required parameter has no literal to be off: being bound varies it.
+    assert!(varies(DefaultSource::Required, &[&one]));
+    assert!(!varies(DefaultSource::Required, &[]));
+}
+
 #[test]
 fn every_declared_parameter_but_the_pinned_ones_is_varied() {
     let mut unvaried = Vec::new();
     for entry in registry::all_entries() {
-        let bound: BTreeSet<String> = tables(entry)
-            .into_iter()
-            .flatten()
-            .map(|(name, _)| name)
-            .collect();
+        let bound: Vec<(String, Value)> = tables(entry).into_iter().flatten().collect();
         for parameter in crate::class_parameters(entry.class_path).expect("registered") {
             let template = ParamNameTemplate::parse(parameter.name);
-            if !bound.iter().any(|name| template.names(name)) {
+            let values: Vec<&Value> = bound
+                .iter()
+                .filter(|(name, _)| template.names(name))
+                .map(|(_, value)| value)
+                .collect();
+            if !varies(parameter.default, &values) {
                 unvaried.push((entry.class_path, parameter.name));
             }
         }

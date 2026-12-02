@@ -22,42 +22,26 @@
 //! initial on the first, as the frame driver runs it: `step_algebraic` for an `[A]` instance,
 //! `emit_from_state` then `update_state` for an `[S]` one. Time advances by [`TIME_STEPS`], a
 //! repeated timestamp included, and every frame must be one the block's time state represents.
-//! Each input follows its port's kind: an edge sweep over every value of [`REAL_EDGES`],
-//! [`INTEGER_EDGES`] or [`BOOLEAN_PATTERN`] in one phase per entry of [`STRIDES`] (every port on
-//! the same edge, so `0 / 0`, `inf / inf` and NaN against NaN meet; each port one edge after the
-//! previous port's, and one before it, so `inf` meets `-inf` both ways round; and five apart), then
-//! runs of held values ([`REAL_HOLDS`], [`INTEGER_HOLDS`], [`BOOLEAN_HOLDS`]) so timers, delays
-//! and samplers elapse. A class that declares settled event inputs runs once more with the `w` and
-//! `s` Booleans the graph appends after its inputs, through all four combinations.
+//! Each input follows its port's kind through the program `emitted_output_inputs` defines: a ramp,
+//! an edge sweep in stride, product and split phases, then held values. A class that declares
+//! settled event inputs runs once more with the `w` and `s` Booleans the graph appends after its
+//! inputs, through all four combinations.
 //!
 //! # What is not
 //!
 //! Widths above 3, two probes at once beyond a rule's pair, probes on a shaped table, the
-//! parameters in `emitted_output_tables`' pinned unvaried list, and input sequences other than this
+//! parameters in `emitted_output_tables`' pinned unvaried list, the edge pairs on two ports of one
+//! kind that `emitted_output_inputs` says it does not meet, and input sequences other than this
 //! one program are not covered: a block that emitted a wrong kind only on a path these leave
 //! unvisited would be missed.
 
 use std::collections::BTreeSet;
 
 use super::common::*;
+use super::emitted_output_inputs::{SPLIT_PORTS, STEPS, input_value};
 use super::emitted_output_tables::{label, tables};
 use super::mixed_feedthrough_grid::table;
 use crate::{BlockSignature, PortNaming, RegistryEntry, registry};
-
-/// Per-port offsets of the sweep's phases, in edges: every port on the same edge, each port one
-/// after the previous one, one before it, and five apart.
-const STRIDES: [isize; 4] = [0, 1, -1, 5];
-/// Frames of one sweep phase: one per entry of the longest edge list, so every port takes every
-/// edge value of its kind in each phase.
-const PHASE_STEPS: usize = REAL_EDGES.len();
-/// Frames of the edge sweep.
-const SWEEP_STEPS: usize = STRIDES.len() * PHASE_STEPS;
-/// Frames of held inputs after the sweep.
-const HOLD_STEPS: usize = 24;
-/// Frames each held input value lasts.
-const HOLD_RUN: usize = 6;
-/// Frames per run.
-const STEPS: usize = SWEEP_STEPS + HOLD_STEPS;
 
 /// Time increments between frames, cycled: a repeated timestamp (HostTick v1 advances state at an
 /// equal time), then steps from a quarter second to an hour.
@@ -69,79 +53,6 @@ const TIME_STEPS: [f64; 12] = [
 /// model time as seconds from an epoch).
 const ORIGINS: [f64; 3] = [0.0, -86_400.0, 1.7e9];
 
-/// Real inputs of the sweep: zero of both signs, units, rounding ties, the 32- and 64-bit integer
-/// limits a conversion saturates at, 2^53 (past it `f64` skips integers), the smallest subnormal
-/// and normal, the largest finite of both signs, both infinities and NaN of both signs.
-const REAL_EDGES: [f64; 28] = [
-    0.0,
-    -0.0,
-    1.0,
-    -1.0,
-    0.5,
-    -0.5,
-    1.5,
-    2.5,
-    -2.5,
-    100.0,
-    -100.0,
-    f64::MIN_POSITIVE,
-    -f64::MIN_POSITIVE,
-    f64::from_bits(1),
-    9_007_199_254_740_992.0,
-    -9_007_199_254_740_992.0,
-    2_147_483_647.0,
-    -2_147_483_648.0,
-    9.223_372_036_854_776e18,
-    -9.223_372_036_854_776e18,
-    1.0e300,
-    -1.0e300,
-    f64::MAX,
-    f64::MIN,
-    f64::INFINITY,
-    f64::NEG_INFINITY,
-    f64::NAN,
-    -f64::NAN,
-];
-
-/// Integer inputs of the sweep: small values of both signs (selector indices in and out of range),
-/// the 32-bit limits of CDL's Integer and one past them, and the 64-bit limits of the `i64` a
-/// connector carries.
-const INTEGER_EDGES: [i64; 16] = [
-    0,
-    1,
-    -1,
-    2,
-    3,
-    -2,
-    4,
-    7,
-    100,
-    -100,
-    i32::MAX as i64,
-    i32::MIN as i64,
-    i32::MAX as i64 + 1,
-    i64::MAX,
-    i64::MIN,
-    i64::MIN + 1,
-];
-
-/// Boolean inputs of the sweep: rises and falls one frame apart and held for two and three.
-const BOOLEAN_PATTERN: [bool; 11] = [
-    false, true, true, false, true, false, false, true, true, true, false,
-];
-
-/// Held Real values, each kept for [`HOLD_RUN`] frames.
-const REAL_HOLDS: [f64; 5] = [0.0, 1.0, -1.0, 0.5, 2.0];
-
-/// Held Integer values, each kept for [`HOLD_RUN`] frames.
-const INTEGER_HOLDS: [i64; 5] = [0, 1, 2, 3, -1];
-
-/// Held Boolean values, each kept for [`HOLD_RUN`] frames.
-const BOOLEAN_HOLDS: [bool; 4] = [true, false, true, true];
-
-// Every port takes every edge value of its kind within each phase.
-const _: () = assert!(PHASE_STEPS >= INTEGER_EDGES.len() && PHASE_STEPS >= BOOLEAN_PATTERN.len());
-
 /// The kind a value carries on a port, or `None` for a variant no port carries.
 fn emitted_kind(value: &Value) -> Option<PortKind> {
     match value {
@@ -152,27 +63,8 @@ fn emitted_kind(value: &Value) -> Option<PortKind> {
     }
 }
 
-/// Input `port`'s value at frame `step`: the edge sweep, one phase per stride, then held runs.
-fn input_value(kind: PortKind, port: usize, step: usize) -> Value {
-    if step < SWEEP_STEPS {
-        let stride = STRIDES[step / PHASE_STEPS];
-        let offset = (step % PHASE_STEPS) as isize + stride * port as isize;
-        let at = |len: usize| offset.rem_euclid(len as isize) as usize;
-        return match kind {
-            PortKind::Real => Value::Real(REAL_EDGES[at(REAL_EDGES.len())]),
-            PortKind::Integer => Value::Integer(INTEGER_EDGES[at(INTEGER_EDGES.len())]),
-            PortKind::Boolean => Value::Boolean(BOOLEAN_PATTERN[at(BOOLEAN_PATTERN.len())]),
-        };
-    }
-    let index = (step - SWEEP_STEPS) / HOLD_RUN + port;
-    match kind {
-        PortKind::Real => Value::Real(REAL_HOLDS[index % REAL_HOLDS.len()]),
-        PortKind::Integer => Value::Integer(INTEGER_HOLDS[index % INTEGER_HOLDS.len()]),
-        PortKind::Boolean => Value::Boolean(BOOLEAN_HOLDS[index % BOOLEAN_HOLDS.len()]),
-    }
-}
-
-/// What the runs found: frames run and refused, values emitted, and every breach of the property.
+/// What the runs found: frames run and refused, values emitted, and every breach of the property;
+/// with `integers` set, every Integer value emitted too.
 #[derive(Default)]
 struct Tally {
     frames: usize,
@@ -180,6 +72,7 @@ struct Tally {
     emissions: usize,
     kinds: BTreeSet<&'static str>,
     breaches: Vec<String>,
+    integers: Option<BTreeSet<i64>>,
 }
 
 /// Run `block` for [`STEPS`] frames from `origin` and record each breach: an emitted variant other
@@ -240,6 +133,9 @@ fn drive(
                 return;
             };
             written[port] = true;
+            if let (Some(integers), Value::Integer(n)) = (tally.integers.as_mut(), &value) {
+                integers.insert(*n);
+            }
             match emitted_kind(&value) {
                 Some(emitted) if emitted == *kind => {
                     tally.kinds.insert(match emitted {
@@ -299,7 +195,7 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
     );
 
     let mut tally = Tally::default();
-    let (mut built, mut settled_tables) = (0, 0);
+    let (mut built, mut settled_tables, mut widest) = (0, 0, 0);
     let mut instance_kinds = BTreeSet::new();
     for (entry, published) in entries.iter().zip(catalog) {
         // The catalog publishes the default instance's output kinds; the property is about them.
@@ -313,6 +209,7 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
             let block = (entry.make)(&params);
             let signature = block.resolved_signature();
             arities.insert((signature.inputs.len(), signature.outputs.len()));
+            widest = widest.max(signature.inputs.len());
             drop(signature);
             instance_kinds.insert(block.kind() == BlockKind::Stateful);
             let label = label(entry.class_path, &point);
@@ -339,13 +236,19 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
         }
     }
     println!(
-        "classes={} tables={built} settled_tables={settled_tables} frames={} emissions={}",
+        "classes={} tables={built} settled_tables={settled_tables} widest={widest} frames={} \
+         emissions={}",
         entries.len(),
         tally.frames,
         tally.emissions
     );
     // Not vacuous: every frame ran, both execution classes and all three kinds were exercised.
     assert_eq!(tally.refused, 0, "frames refused for their time");
+    // The split phases pair every two ports only below `SPLIT_PORTS`.
+    assert!(
+        widest <= SPLIT_PORTS,
+        "an instance has {widest} inputs; raise SPLIT_BITS"
+    );
     assert_eq!(instance_kinds.len(), 2, "both [A] and [S] instances");
     assert_eq!(tally.kinds.len(), 3, "emitted kinds {:?}", tally.kinds);
     assert!(settled_tables > 0, "no settled event input");
@@ -357,24 +260,53 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
     );
 }
 
+/// `Stage` is built at two and three stages, with the hysteresis at the bounds of its
+/// `0.001 <= h * n <= 0.5` rule, and the sweep steps it through every stage of each. The steps
+/// come from the ramp the sweep opens with: with `holdDuration = 0`, once a `Stage` reaches its top
+/// stage this program never brings it down again (issue #874), so later edges cannot do it.
 #[test]
-fn the_sweep_meets_equal_and_adjacent_edges_on_two_ports() {
-    let pairs: BTreeSet<(u64, u64)> = (0..SWEEP_STEPS)
-        .map(|step| {
-            let bits = |port| match input_value(PortKind::Real, port, step) {
-                Value::Real(x) => x.to_bits(),
-                other => panic!("{other:?}"),
-            };
-            (bits(0), bits(1))
-        })
-        .collect();
-    let met = |a: f64, b: f64| pairs.contains(&(a.to_bits(), b.to_bits()));
-    let infinity = f64::INFINITY;
-    assert!(met(0.0, 0.0) && met(-0.0, -0.0) && met(infinity, infinity));
-    assert!(met(infinity, -infinity) && met(-infinity, infinity));
-    assert!(met(f64::NAN, f64::NAN) && met(f64::NAN, -f64::NAN));
-    // No phase repeats a pair another phase drove: each adds one pair per edge.
-    assert_eq!(pairs.len(), STRIDES.len() * PHASE_STEPS);
+fn stage_is_driven_through_every_stage_at_two_and_three_stages() {
+    let entry = registry::lookup("CDL.Integers.Stage").expect("registered");
+    let mut reached: std::collections::BTreeMap<i64, BTreeSet<i64>> = Default::default();
+    let mut built = BTreeSet::new();
+    for point in tables(entry) {
+        let n = match point.iter().find(|(name, _)| name == "n") {
+            Some((_, Value::Integer(n))) => *n,
+            Some((_, other)) => panic!("n = {other:?}"),
+            None => continue,
+        };
+        if let Some((_, Value::Real(h))) = point.iter().find(|(name, _)| name == "h") {
+            built.insert((n, h.to_bits()));
+        }
+        let params = table(&point);
+        let block = (entry.make)(&params);
+        let mut tally = Tally {
+            integers: Some(BTreeSet::new()),
+            ..Tally::default()
+        };
+        drive(block.as_ref(), &params, 0.0, false, "Stage", &mut tally);
+        assert!(tally.breaches.is_empty(), "{:?}", tally.breaches);
+        reached
+            .entry(n)
+            .or_default()
+            .extend(tally.integers.expect("recorded"));
+    }
+    for n in [2, 3] {
+        for bound in [0.001, 0.5] {
+            let h = bound / n as f64;
+            assert!(
+                built.contains(&(n, h.to_bits())),
+                "never built at n = {n}, h = {h}"
+            );
+        }
+    }
+    for n in [1, 2, 3] {
+        let stages: BTreeSet<i64> = (0..=n).collect();
+        let at = reached
+            .get(&n)
+            .unwrap_or_else(|| panic!("never built at n = {n}"));
+        assert!(at.is_superset(&stages), "n = {n} reached {at:?}");
+    }
 }
 
 /// A block that breaks the property three ways at every frame: a Real on its Integer port, its
