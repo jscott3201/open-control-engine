@@ -62,7 +62,9 @@ pub const MAX_DOCUMENT_NODES: usize = 1 << 16;
 
 /// The most elements the lists the DTO models may hold in one [`crate::import_cxf`]: 1,048,576
 /// (2^20), the resolver's per-document array element budget, counted before the document is
-/// parsed (issue #847).
+/// parsed over every list the DTO models (issue #847, owner ruling of 2026-12-01: the number
+/// stays, since a year of 15-minute multi-column `TimeTable` data is 140,000 to 320,000
+/// elements, and the wider scope is kept).
 ///
 /// Counted: each element of an array written as the value of `@type`, `S231:label`,
 /// `S231:hasInput`, `S231:hasOutput`, `S231:hasParameter`, `S231:hasConstant`,
@@ -86,8 +88,7 @@ pub const MAX_DOCUMENT_NODES: usize = 1 << 16;
 pub const MAX_DOCUMENT_LIST_ELEMENTS: usize = crate::arrays::MAX_DOCUMENT_ARRAY_ELEMENTS;
 
 /// The most values one [`crate::import_cxf`] may hold as plain JSON (`serde_json::Value`): 65,536
-/// (2^16), counted before the document is parsed (issue #847; the value awaits the owner's
-/// ruling).
+/// (2^16), counted before the document is parsed (issue #847, owner ruling of 2026-12-01).
 ///
 /// Counted, with every value inside each (each element of an array and the value of each member
 /// of an object, at any depth): each member of the `@context` object or element of the
@@ -496,5 +497,5 @@ use values::{Edges, Held, Inside, LiteralCount, ReferenceCount, Strings, TermCou
 mod tests;
 
 #[cfg(test)]
-#[path = "document_budget_value_tests.rs"]
+#[path = "document_budget_values_tests.rs"]
 mod value_tests;

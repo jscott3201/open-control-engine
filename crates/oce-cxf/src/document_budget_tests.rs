@@ -1,7 +1,7 @@
 //! The node budget's count, at a small limit (issue #808). What the budget costs a read, and its
 //! edge at [`MAX_DOCUMENT_NODES`] through the facade, are pinned by `oce-api`'s
 //! `tests/cxf_node_cost.rs`. The other two budgets' counts are pinned in
-//! `document_budget_value_tests.rs`.
+//! `document_budget_values_tests.rs`.
 
 use oce_diag::DiagCode;
 

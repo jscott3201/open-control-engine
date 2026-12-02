@@ -299,6 +299,76 @@ fn a_json_value_costs_the_read_at_most_a_map_node() {
 }
 
 #[test]
+fn a_term_costs_the_read_its_box_and_no_map_node() {
+    // A node writing `unit`, `quantity` and `displayUnit`, each a boxed member of 72 bytes, as
+    // bare strings, as IRI nodes and as typed literals, each term's strings 28 bytes in all: a
+    // unit is one node. A term read as an IRI node or a typed literal with no other key holds no
+    // map for its other keys, so it costs a node what a bare string does; one map node of 632
+    // bytes kept for each term, three a node, fails both comparisons.
+    // [measured: 2,314 to 2,322 bytes a node for each, a slope of 2,325; with the map node kept,
+    // the reviewed form, 4,200 to 4,216 for IRI nodes]
+    warm_up();
+    let bare = Shape {
+        name: "bare-string terms",
+        build: |n| {
+            let nodes: Vec<String> = (0..n)
+                .map(|i| {
+                    let term = r#""http://qudt.org/vocab/unit/K""#;
+                    format!(
+                        r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
+                    )
+                })
+                .collect();
+            beside(&nodes.join(","))
+        },
+        loads: true,
+    };
+    let iri = Shape {
+        name: "IRI-node terms",
+        build: |n| {
+            let nodes: Vec<String> = (0..n)
+                .map(|i| {
+                    let term = r#"{"@id":"http://qudt.org/vocab/unit/K"}"#;
+                    format!(
+                        r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
+                    )
+                })
+                .collect();
+            beside(&nodes.join(","))
+        },
+        loads: true,
+    };
+    let typed = Shape {
+        name: "typed-literal terms",
+        build: |n| {
+            let nodes: Vec<String> = (0..n)
+                .map(|i| {
+                    let term = r#"{"@value":"http://qudt.org/vocab/unit/K","@type":""}"#;
+                    format!(
+                        r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
+                    )
+                })
+                .collect();
+            beside(&nodes.join(","))
+        },
+        loads: true,
+    };
+    assert_per_unit(&bare, 4_096, 2_400);
+    let (_, strings) = per_unit(&bare, 4_096, Peak::Read);
+    for shape in [&iri, &typed] {
+        assert_per_unit(shape, 4_096, 2_400);
+        let (_, each) = per_unit(shape, 4_096, Peak::Read);
+        for (term, string) in each.iter().zip(&strings) {
+            assert!(
+                *term <= string + 64,
+                "{}: {each:?} bytes a node against {strings:?} for bare strings",
+                shape.name
+            );
+        }
+    }
+}
+
+#[test]
 fn mixed_shapes_cost_what_each_costs_alone() {
     // Every shape at once, scaled together: the peak is at most the sum of each shape's ceiling
     // for its units, so no shape costs more beside another. [measured: 1,898,831, 3,793,839

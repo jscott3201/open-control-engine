@@ -1012,8 +1012,8 @@ so far, and no tag is cut by the bump.
 ### CXF import and export
 
 - **Breaking: a document's lists and its values held as plain JSON are counted before the parse,
-  and the reader builds each value once** (GitHub #861, issue #847; the plain-JSON budget's
-  value awaits the owner's ruling). The reader's derived serde impls buffered every list in
+  and the reader builds each value once** (GitHub #861, issue #847; owner rulings of 2026-12-01
+  on both budgets). The reader's derived serde impls buffered every list in
   `S231:value`, `min`, `max` and `nominal`, every reference list and every object in a key no field
   models as serde's `Content` before building it, and nothing counted any of it until the parse had
   built it: an 8 MiB document projected to at least about 1.5 GB.
@@ -1032,7 +1032,8 @@ so far, and no tag is cut by the bump.
     facade refused it later at its own gates), and more than 65,536 plain-JSON values.
   - **The readers.** `CxfValue`, `TermAttr`, `OneOrMany`, `IriRef`, `Node`, `CxfDocument` and
     `Context` are read by hand-written `Deserialize` impls that build each value once and hold each
-    list with no spare room. Every input reads to the same value as before, or is refused as
+    list with no spare room; a term read as an IRI node or a typed literal holds no map for keys
+    it does not write. Every input reads to the same value as before, or is refused as
     before; the tests keep the derived types as the oracle, the tracked corpus included. Two things
     differ, only for a document that is refused: a parse error's column can name a point inside the
     value instead of its end, and a malformed element of a reference, label or type list is refused
@@ -1061,8 +1062,9 @@ so far, and no tag is cut by the bump.
     fills every budget beside a `MatrixGain` whose `K` is written out, 1022 by 1022: most of it is
     the resolver's expansion of that array, about 290 bytes an element within the existing 2^20
     element budget, which this change does not touch. The parse alone peaks at 258.6 MB at most.
-    Bringing the whole under 200 MB needs the array element budget, or what the resolver holds for
-    each element, to fall.
+    The budget stays (owner ruling: a year of 15-minute multi-column `TimeTable` data is 140,000 to
+    320,000 elements), so bringing the whole under 200 MB is a matter of what the resolver holds for
+    each element (issue #864).
   - **Unchanged.** Every tracked and `open-control-library` document's import outcome, facade
     outcome and content id, raw and re-stamped; the fixture, provenance, blob and content-id
     goldens.

@@ -1,7 +1,10 @@
-//! The list-element and JSON-value counts, at small limits and against a second count made from
-//! the parsed `serde_json::Value` (issue #847). What the budgets cost a read, and their edges at
-//! [`MAX_DOCUMENT_LIST_ELEMENTS`] and [`MAX_DOCUMENT_JSON_VALUES`] through the facade, are pinned
-//! by `oce-api`'s `tests/cxf_value_content_cost.rs`.
+//! The list-element and JSON-value counts, at small limits, against a second count made from the
+//! parsed `serde_json::Value`, and against what the parsed DTO holds (issue #847). What the
+//! budgets cost a read, and their edges at [`MAX_DOCUMENT_LIST_ELEMENTS`] and
+//! [`MAX_DOCUMENT_JSON_VALUES`] through the facade, are pinned by `oce-api`'s
+//! `tests/cxf_value_content_cost.rs`.
+
+use std::collections::BTreeMap;
 
 use oce_diag::DiagCode;
 use serde_json::Value;
@@ -9,6 +12,7 @@ use serde_json::Value;
 use super::{
     Budget, Limits, MAX_DOCUMENT_JSON_VALUES, MAX_DOCUMENT_LIST_ELEMENTS, counted, crossed,
 };
+use crate::dto::{Context, CxfDocument, CxfValue, OneOrMany, TermAttr};
 use crate::{CxfError, ResolveOptions, import_cxf};
 
 const CONTEXT: &str = r#""@context":{"S231":"http://data.ashrae.org/S231#"}"#;
@@ -160,6 +164,113 @@ const NODES: &[&str] = &[
     "[1,2,3]",
     "7",
 ];
+
+/// The values held as plain JSON in `map`: each member's value with what it holds.
+fn map_values(map: &BTreeMap<String, Value>) -> usize {
+    map.values().map(|value| 1 + inside(value)).sum()
+}
+
+/// The list elements and plain-JSON values a parsed value holds.
+fn literal_held(value: &CxfValue) -> (usize, usize) {
+    match value {
+        CxfValue::List(items) => items
+            .iter()
+            .fold((items.len(), 0), |(lists, values), item| {
+                let (l, v) = literal_held(item);
+                (lists + l, values + v)
+            }),
+        CxfValue::Typed { extra, .. } => (0, map_values(extra)),
+        _ => (0, 0),
+    }
+}
+
+/// What the parsed DTO holds, counted from the DTO itself rather than from the bytes or a
+/// `serde_json::Value`: its nodes, the elements of its modeled lists and its plain-JSON values.
+/// The DTO keeps one of a repeated key where the pass counts each, so the pass counts at least
+/// this; with no repeated key, exactly this.
+fn held(document: &CxfDocument) -> [usize; 3] {
+    let mut values = match &document.context {
+        Context::Map(map) => map_values(map),
+        Context::List(entries) => entries.iter().map(|entry| 1 + inside(entry)).sum(),
+        Context::Iri(_) => 0,
+    } + map_values(&document.other);
+    let mut lists = 0;
+    for node in &document.graph {
+        values += map_values(&node.other);
+        for strings in [&node.r#type, &node.label].into_iter().flatten() {
+            lists += match strings {
+                OneOrMany::Many(items) => items.len(),
+                OneOrMany::One(_) | OneOrMany::None => 0,
+            };
+        }
+        for edge in [
+            &node.has_input,
+            &node.has_output,
+            &node.has_parameter,
+            &node.has_constant,
+            &node.contains_block,
+            &node.has_instance,
+            &node.is_connected_to,
+        ] {
+            if let OneOrMany::Many(references) = edge {
+                lists += references.len();
+            }
+            values += edge.iter().map(|r| map_values(&r.other)).sum::<usize>();
+        }
+        values += node
+            .is_of_data_type
+            .as_ref()
+            .map_or(0, |r| map_values(&r.other));
+        for value in [&node.value, &node.min, &node.max, &node.nominal]
+            .into_iter()
+            .flatten()
+        {
+            let (l, v) = literal_held(value);
+            lists += l;
+            values += v;
+        }
+        for term in [&node.unit, &node.quantity, &node.display_unit]
+            .into_iter()
+            .flatten()
+        {
+            values += match &**term {
+                TermAttr::Bare(_) => 0,
+                TermAttr::Typed { extra, .. } | TermAttr::Iri { extra, .. } => map_values(extra),
+                TermAttr::Other(value) => 1 + inside(value),
+            };
+        }
+    }
+    [document.graph.len(), lists, values]
+}
+
+/// Assert the pass counts `bytes` at least as holding what its parsed DTO holds, when it parses.
+fn assert_counts_cover_the_dto(bytes: &[u8], what: &str) {
+    if let Ok(document) = crate::parse_document(bytes) {
+        let (pass, dto) = (counted(bytes), held(&document));
+        assert!(
+            pass.iter().zip(dto).all(|(p, d)| *p >= d),
+            "{what}: the pass counted {pass:?}, the DTO holds {dto:?}"
+        );
+    }
+}
+
+#[test]
+fn every_count_covers_what_the_parsed_dto_holds() {
+    // The repeated keys of `a_repeated_key_counts_each_time_it_is_written` included, which the
+    // DTO holds once.
+    for node in NODES {
+        assert_counts_cover_the_dto(&document(&[node, node], ""), node);
+    }
+    let repeated = document(
+        &[r#"{"x":[1,2],"x":[3],"S231:unit":{"@id":"u","@id":"v"}}"#],
+        "",
+    );
+    assert_counts_cover_the_dto(&repeated, "repeated keys");
+    for path in corpus() {
+        let bytes = std::fs::read(&path).expect("the document reads");
+        assert_counts_cover_the_dto(&bytes, &path.display().to_string());
+    }
+}
 
 #[test]
 fn every_count_equals_the_count_made_from_the_parsed_document() {

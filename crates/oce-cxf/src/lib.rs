@@ -178,7 +178,7 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// `S231:value`, `min`, `max` and `nominal`, with every list nested in a value's) hold at most
 /// [`MAX_DOCUMENT_LIST_ELEMENTS`] elements in all, 1,048,576, the resolver's array element budget
 /// (issue #847); and the document holds at most [`MAX_DOCUMENT_JSON_VALUES`] values as plain JSON,
-/// 65,536 (issue #847; the value awaits the owner's ruling): its `@context`'s members, the value
+/// 65,536 (issue #847, owner ruling of 2026-12-01): its `@context`'s members, the value
 /// of every key no field models and a term of no modeled shape, with every value inside each. A
 /// document past one is refused with one [`oce_diag::DiagCode::ResourceLimitExceeded`] error,
 /// with no subject, naming the first crossed, before anything is built.
@@ -192,11 +192,13 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// length (151,020,239 measured for a list of zeros at the budget, 215 bytes an element at any
 /// size where a list was 256); the values held as plain JSON about 640 bytes each, a map node and
 /// its slot, 41.0 MB for 100-deep maps at the budget (nested maps were 177 bytes a byte of
-/// document, about 1.5 GB at the 8 MiB admission). What the resolver builds comes on top, and the
-/// largest such term is an array parameter written out, which it expands at about 290 bytes an
-/// element within the same 2^20: a document at the facade's 8 MiB admission that writes one
-/// beside the most nodes and plain-JSON values the budgets admit reads at a peak of 413.0 MB
-/// (measured once; the parse alone of the costliest document the budgets admit, 258.6 MB).
+/// document, about 1.5 GB at the 8 MiB admission). A term read as an IRI node or a typed literal
+/// holds no map for keys it does not write, so it costs what a bare string does. What the resolver
+/// builds comes on top, and the largest such term is an array parameter written out, which it
+/// expands at about 290 bytes an element within the same 2^20 (issue #864): a document at the
+/// facade's 8 MiB admission that writes one beside the most nodes and plain-JSON values the
+/// budgets admit reads at a peak of 413.0 MB (measured once; the parse alone of the costliest
+/// document the budgets admit, 258.6 MB).
 ///
 /// # Errors
 /// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses

@@ -327,14 +327,31 @@ impl<'de> Visitor<'de> for TermAttrVisitor {
             return Ok(TermAttr::Typed {
                 value,
                 datatype,
-                extra: entries,
+                extra: released(entries),
             });
         }
         if once(&entries, 2, "@id") {
             let id = take_string(&mut entries, "@id");
-            return Ok(TermAttr::Iri { id, extra: entries });
+            return Ok(TermAttr::Iri {
+                id,
+                extra: released(entries),
+            });
         }
+        // Collected into a `serde_json::Map`, a `BTreeMap` in this build, so the keys keep the
+        // sorted order the derived impl gave them; a host that turns on `serde_json`'s
+        // `preserve_order` would see that sorted order here, not the document's.
         Ok(TermAttr::Other(Json::Object(entries.into_iter().collect())))
+    }
+}
+
+/// `entries` once the members an arm takes are removed: an empty map holds no allocation. A
+/// `BTreeMap` emptied by `remove` keeps its root leaf, 632 bytes, which a term held for a typed
+/// literal or an IRI node with no other key would keep for nothing, and which no budget counts.
+fn released(entries: BTreeMap<String, Json>) -> BTreeMap<String, Json> {
+    if entries.is_empty() {
+        BTreeMap::new()
+    } else {
+        entries
     }
 }
 
