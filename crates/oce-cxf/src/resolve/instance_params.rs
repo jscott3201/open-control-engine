@@ -19,7 +19,8 @@
 //!
 //! Bounded on hostile input: each instance reads its enclosing scope through the shared,
 //! hash-indexed [`ScopeFrame`] its parent composite built (never a per-instance copy), siblings
-//! accumulate in a hash-indexed region, and every preserved array parameter in the document draws
+//! are read from the instance's own table through a name index ([`SiblingBindings`], issue #864:
+//! no second copy of a written array beside it), and every preserved array parameter in the document draws
 //! on one [`ArrayElementBudget`]. A value the instance reads more than once (a node it lists
 //! again, a broadcast array's one value) is grounded once ([`InstanceReads`], issues #711 and
 //! #736), a value of a node many leaves list is grounded once for the document when it reads no
@@ -30,15 +31,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use oce_diag::{DiagCode, Diagnostic};
-use oce_expr::EvalResult;
-use oce_model::{BlockId, BlockInstance, ParamTable, Value};
+use oce_model::{BlockId, BlockInstance, ParamTable};
 
 use crate::arrays::{ArrayElementBudget, expand_array_param};
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::Node;
 use crate::instance_path_budget::{InstancePath::Parameter, InstancePathBudget};
 use crate::parameter_reads::{InstanceReads, StringParameterBudget};
-use crate::scope_chain::{IndexedEntries, ParamScope, ScopeFrame};
+use crate::scope_chain::{ParamScope, ScopeFrame};
+use crate::sibling_bindings::SiblingBindings;
 use oce_diag::DiagnosticList;
 
 use super::enumeration_parameters::validate_enumeration_parameter_value;
@@ -81,10 +82,10 @@ pub(super) fn ground_instance_params(
     // A value many leaves list is grounded once for all of them when it reads no name (#749).
     let mut document = DocumentGroundings::of(insts.iter().map(|inst| inst.node), by_id);
     for inst in insts {
-        let mut table: Vec<(Arc<str>, Value)> = Vec::new();
+        // The instance's table, which is also the scope of its own grounded members (issue
+        // #864); the inherited scope stays in its shared frame.
+        let mut table = SiblingBindings::default();
         let class_path = Arc::clone(&blocks[inst.id.0 as usize].class_iri);
-        // The instance's own grounded members; the inherited scope stays in its shared frame.
-        let mut siblings = IndexedEntries::default();
         let enclosing: &ScopeFrame = &inst.inherited_scope;
         // Collected (not lazily iterated) so the array branch can build the sibling-name set
         // for its collision check. Order = hasParameter array order, then hasConstant array
@@ -139,7 +140,7 @@ pub(super) fn ground_instance_params(
             validate_enumeration_parameter_value(
                 pnode,
                 cxf_val,
-                &ParamScope::with_enclosing(enclosing, &siblings),
+                &ParamScope::with_enclosing(enclosing, &table),
                 diags,
             );
             if pnode.is_array == Some(true) {
@@ -155,14 +156,13 @@ pub(super) fn ground_instance_params(
                     enclosing,
                     &mut reads,
                     &mut table,
-                    &mut siblings,
                     &mut array_budget,
                     &mut string_budget,
                     diags,
                 );
             } else {
                 // Scalar parameter: grounded once however often the instance lists it.
-                let scope = ParamScope::with_enclosing(enclosing, &siblings);
+                let scope = ParamScope::with_enclosing(enclosing, &table);
                 let repeated = reads.groundings.is_repeated(piri);
                 match &*reads.groundings.ground(pnode, cxf_val, &scope, repeated) {
                     Ok(v) => match string_budget.take(v) {
@@ -178,8 +178,7 @@ pub(super) fn ground_instance_params(
                                 v.clone(),
                                 diags,
                             );
-                            siblings.push(Arc::clone(&name), EvalResult::Scalar(v.clone()));
-                            table.push((name, v));
+                            table.push(name, v);
                         }
                         Err(refusal) => diags.raise(|| refusal.diagnostic(piri, &inst.node.id)),
                     },
@@ -189,6 +188,8 @@ pub(super) fn ground_instance_params(
                 }
             }
         }
-        blocks[inst.id.0 as usize].params = ParamTable { values: table };
+        blocks[inst.id.0 as usize].params = ParamTable {
+            values: table.into_table(),
+        };
     }
 }

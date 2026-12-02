@@ -68,7 +68,7 @@ fn validate_value(
                 validate_value(value, fixture, enum_literals, constant_packages, errors);
             }
         }
-        CxfValue::Bool(_) | CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed { .. } => {}
+        CxfValue::Bool(_) | CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed(_) => {}
     }
 }
 

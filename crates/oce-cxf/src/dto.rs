@@ -68,10 +68,10 @@ pub enum Context {
 /// **Size.** A node is held whole whatever the document writes on it, so its size is the
 /// reader's cost of every `@graph` element, even `{}` (issue #808). The seven value and term
 /// members ([`Node::value`], [`Node::min`], [`Node::max`], [`Node::nominal`], [`Node::unit`],
-/// [`Node::quantity`] and [`Node::display_unit`]), 72 bytes each inline and absent from most
-/// nodes, are boxed: on a 64-bit target a node is 672 bytes (it was 1,120), and a node that
-/// writes one of them pays its 72 bytes on the heap. Boxing changes neither the wire shape nor the
-/// round trip.
+/// [`Node::quantity`] and [`Node::display_unit`]), 32 bytes (a [`CxfValue`]) or 72 (a
+/// [`TermAttr`]) each inline and absent from most nodes, are boxed: on a 64-bit target a node is
+/// 672 bytes (it was 1,120), and a node that writes one of them pays its 32 or 72 bytes on the
+/// heap. Boxing changes neither the wire shape nor the round trip.
 #[derive(Serialize, Clone, Debug)]
 pub struct Node {
     /// The `@id` exactly as authored. The DTO keeps this raw spelling for lossless round-trip;
@@ -391,7 +391,12 @@ impl<T: Serialize> Serialize for OneOrMany<T> {
 /// the same value and refused above 2^53 in magnitude (issues #683, #735,
 /// `resolve::real_parameters`), so a resolved model never carries an Integer on a Real parameter
 /// and the scope never shows one.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+///
+/// A value is 32 bytes, so a written list costs 32 bytes an element: the typed literal, the one
+/// arm larger than a string, is boxed (issue #864; it was 72 bytes, every arm the size of the
+/// typed literal's two strings and map). `Debug` prints the typed literal as it printed before,
+/// `Typed { value: …, datatype: …, extra: … }`.
+#[derive(Serialize, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum CxfValue {
     /// A bare boolean literal.
@@ -403,18 +408,7 @@ pub enum CxfValue {
     /// A typed literal object `{"@value": "...", "@type": "...XMLSchema#double"}`. Any other keys
     /// on the object (JSON-LD `@language`/`@index`/…) flow through `extra` for losslessness (R-8).
     /// A direct `@context` is retained there but refused before value grounding.
-    Typed {
-        /// The literal lexical form.
-        #[serde(rename = "@value")]
-        value: String,
-        /// The XSD datatype IRI.
-        #[serde(rename = "@type")]
-        datatype: String,
-        /// Any other keys on the typed-literal object, preserved for lossless round-trip (R-8). A
-        /// direct `@context` is preserved here but refused by ingest.
-        #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
-        extra: BTreeMap<String, serde_json::Value>,
-    },
+    Typed(Box<TypedLiteral>),
     /// A JSON array of element value-literals — the **preserved** array-parameter encoding (§3.6.1).
     /// Each element is itself a [`CxfValue`] (typically a bare/typed literal); the resolver
     /// grounds them per-element into the canonical per-element-scalar params (`k_1`, `k_2`, …). A
@@ -426,6 +420,53 @@ pub enum CxfValue {
     List(Vec<CxfValue>),
     /// An unevaluated CDL/Modelica expression string, or a fully-qualified enumeration value.
     Expr(String),
+}
+
+/// The typed literal of [`CxfValue::Typed`]: `{"@value": "...", "@type": "..."}` and any other
+/// keys of the object.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct TypedLiteral {
+    /// The literal lexical form.
+    #[serde(rename = "@value")]
+    pub value: String,
+    /// The XSD datatype IRI.
+    #[serde(rename = "@type")]
+    pub datatype: String,
+    /// Any other keys on the typed-literal object, preserved for lossless round-trip (R-8). A
+    /// direct `@context` is preserved here but refused by ingest.
+    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl CxfValue {
+    /// A typed literal of `value` and `datatype` with no other keys.
+    pub fn typed(value: impl Into<String>, datatype: impl Into<String>) -> Self {
+        Self::Typed(Box::new(TypedLiteral {
+            value: value.into(),
+            datatype: datatype.into(),
+            extra: BTreeMap::new(),
+        }))
+    }
+}
+
+impl std::fmt::Debug for CxfValue {
+    /// The derived form, with the typed literal printed as the struct variant it was before it
+    /// was boxed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
+            Self::Int(i) => f.debug_tuple("Int").field(i).finish(),
+            Self::Float(x) => f.debug_tuple("Float").field(x).finish(),
+            Self::Typed(typed) => f
+                .debug_struct("Typed")
+                .field("value", &typed.value)
+                .field("datatype", &typed.datatype)
+                .field("extra", &typed.extra)
+                .finish(),
+            Self::List(elements) => f.debug_tuple("List").field(elements).finish(),
+            Self::Expr(text) => f.debug_tuple("Expr").field(text).finish(),
+        }
+    }
 }
 
 /// A §7.4.1 **term** attribute (`S231:unit` / `S231:quantity` / `S231:displayUnit`) as it appears on

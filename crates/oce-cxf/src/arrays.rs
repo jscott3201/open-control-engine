@@ -20,7 +20,8 @@ use crate::parameter_reads::{
     InstanceReads, SiblingNames, StringBudgetRefusal, StringParameterBudget,
 };
 use crate::resolve::local_name;
-use crate::scope_chain::{IndexedEntries, ParamScope, ScopeFrame};
+use crate::scope_chain::{ParamScope, ScopeFrame};
+use crate::sibling_bindings::SiblingBindings;
 use oce_diag::DiagnosticList;
 
 /// Strip a trailing array-decoration `[...]` from a local name: `k[2]` → `k`, `k` → `k`. Total —
@@ -152,9 +153,10 @@ pub(crate) const MAX_DOCUMENT_ARRAY_PATH_BYTES: usize = 64 * MAX_DOCUMENT_ARRAY_
 /// spelling: each listing makes all its elements again from values written once. None of these
 /// costs the document a byte per element: `q[1048576]` broadcasting `1.5` is a 5.6 KB document,
 /// and a written `q[1024]` listed 1,024 times about 26 KB, while each element is held at about
-/// 339 bytes (a broadcast) to 611 bytes (a written list) at the reader's peak with a short
-/// instance IRI, more with a long one ([`MAX_DOCUMENT_MINTED_ARRAY_PATH_BYTES`] holds what a
-/// long one adds). A positional JSON list's first listing writes each element out, so it pays for
+/// 160 bytes (a broadcast) or 70 bytes (a further listing of a written list) at the reader's peak
+/// (measured at 16,384 to 65,536 elements; about 339 and 289 before issue #864), and its path is
+/// what the load keys it by ([`MAX_DOCUMENT_MINTED_ARRAY_PATH_BYTES`] holds what a long instance
+/// IRI adds). A positional JSON list's first listing writes each element out, so it pays for
 /// its elements in document bytes and keeps the element budget alone. Every array expression is
 /// counted as minted, a brace literal that spells its elements out (`{a, b}`) included, before it
 /// is parsed (owner ruling of 2026-11-22): a document may hold at most 65,536 elements written as
@@ -183,16 +185,15 @@ pub(crate) const MAX_DOCUMENT_MINTED_ARRAY_ELEMENTS: usize = 1 << 16;
 /// (issue #756; owner ruling of 2026-11-22).
 ///
 /// A minted element's path is counted as the element budget counts it
-/// ([`MAX_DOCUMENT_ARRAY_PATH_BYTES`]): the instance IRI, a `.`, the element's name. Each element
-/// is held at about 339 bytes at the reader's peak with a short instance IRI, and about 1.9 bytes
-/// more for each byte of its path, which the document writes once whatever the number of
-/// elements: a broadcast of 65,536 under a 1,005-byte IRI is a 12 KB document whose paths take
-/// 66 MB, and which would read at about 142 MB (projected from 9.0 MB measured at 4,096). Held to
-/// 8 MiB, the paths a document mints add at most about 16 MB: a document at both minted budgets
-/// reads at a peak of 25.9 MB as one broadcast (65,536 elements whose paths take 8,377,502
-/// bytes) and of 27.5 MB as a written `q[1024]` listed by 65 instances with 120-byte IRIs (the
-/// most of any shape measured), and a `MatrixGain` of 256 by 256 whose `K` is broadcast under a
-/// 116-byte root loads at 49.7 MB.
+/// ([`MAX_DOCUMENT_ARRAY_PATH_BYTES`]): the instance IRI, a `.`, the element's name, which the
+/// document writes once whatever the number of elements: a broadcast of 65,536 under a 1,005-byte
+/// IRI is a 12 KB document whose paths take 66 MB. Before this budget the paths cost a read
+/// about 1.9 bytes for each of their bytes, and that document would have read at about 142 MB
+/// (projected from 9.0 MB measured at 4,096). Held to 8 MiB, a document at both minted budgets
+/// reads at a peak of 10.5 MB as one broadcast (65,536 elements whose paths take 8,377,502 bytes)
+/// and of 4.7 MB as a written `q[1024]` listed by 65 instances with 120-byte IRIs, and a
+/// `MatrixGain` of 256 by 256 whose `K` is broadcast under a 116-byte root loads at 31.8 MB
+/// (measured after issue #864; on its base 22.2 MB, 7.6 MB and 31.8 MB).
 /// Minted path bytes are counted against [`MAX_DOCUMENT_ARRAY_PATH_BYTES`] too, as every element
 /// path is. No tracked or `open-control-library` model mints more than about 1.1 KB of paths (the
 /// vendored `ReliefFanGroup` translation, refused for other reasons). Crossing it is
@@ -518,18 +519,17 @@ struct ElementOwner<'a> {
     piri: &'a str,
 }
 
-/// Append one minted per-element entry to both the param table and the incremental sibling
-/// scope (so a later sibling binding can reference it by its `k_i` name), once its string bytes,
-/// if it is a string, are reserved from the document's `strings` budget (issue #736). The element
-/// is held in its catalog type first (issues #683, #735), so the table and the sibling scope a
-/// later member reads hold the same value. Mints nothing and returns the refusal when the string
-/// bytes do not fit: the caller refuses the array there with one `ResourceLimitExceeded` and mints
-/// none of its later elements.
+/// Append one minted per-element row to the param table, which is also the incremental sibling
+/// scope (so a later sibling binding can reference it by its `k_i` name; issue #864), once its
+/// string bytes, if it is a string, are reserved from the document's `strings` budget (issue
+/// #736). The element is held in its catalog type first (issues #683, #735), so the table and the
+/// scope a later member reads hold the same value. Mints nothing and returns the refusal when the
+/// string bytes do not fit: the caller refuses the array there with one `ResourceLimitExceeded`
+/// and mints none of its later elements.
 fn mint_element(
     ename: &str,
     value: Value,
-    table: &mut Vec<(Arc<str>, Value)>,
-    siblings: &mut IndexedEntries,
+    table: &mut SiblingBindings,
     at: &ElementOwner<'_>,
     strings: &mut StringParameterBudget,
     diags: &mut DiagnosticList,
@@ -537,14 +537,13 @@ fn mint_element(
     strings.take(&value)?;
     let value =
         crate::resolve::hold_in_catalog_type(at.class_path, at.owner, at.piri, ename, value, diags);
-    let key: Arc<str> = Arc::from(ename);
-    siblings.push(Arc::clone(&key), EvalResult::Scalar(value.clone()));
-    table.push((key, value));
+    table.push(Arc::from(ename), value);
     Ok(())
 }
 
 /// Expand one **preserved** array parameter (`isArray=true`) into per-element scalar entries on the
-/// owning instance's `table`/`siblings`, in 1-based row-major order (doc 04 §3.6.1).
+/// owning instance's `table`, which is also its sibling scope, in 1-based row-major order (doc 04
+/// §3.6.1).
 /// The flattened encoding (separate `k_1`/`k_2` scalar nodes) needs no expansion — it is the
 /// convergence target — so both encodings yield the identical ordered `ParamTable`.
 ///
@@ -563,7 +562,7 @@ fn mint_element(
 /// - Any other shape (a bare/typed scalar literal) is `GroundingFailed`.
 ///
 /// Scope split (issue #239): both value paths above ground on the split view — the `enclosing`
-/// frames win over a same-named sibling in `siblings` — while `sizeOfDimensions` parsing keeps
+/// frames win over a same-named sibling in `table` — while `sizeOfDimensions` parsing keeps
 /// the undivided latest-wins view. Corollary
 /// (owner-ruled): a name bound both by a sibling member and the enclosing scope is read twice —
 /// the sibling drives the SHAPE when the sibling is grounded earlier (member array order still
@@ -610,8 +609,7 @@ pub(crate) fn expand_array_param(
     cxf_val: &CxfValue,
     enclosing: &ScopeFrame,
     reads: &mut InstanceReads<'_>,
-    table: &mut Vec<(Arc<str>, Value)>,
-    siblings: &mut IndexedEntries,
+    table: &mut SiblingBindings,
     budget: &mut ArrayElementBudget,
     strings: &mut StringParameterBudget,
     diags: &mut DiagnosticList,
@@ -630,11 +628,7 @@ pub(crate) fn expand_array_param(
     };
     // Dimensions parse on the UNDIVIDED latest-wins view — deliberately not the split view the
     // value paths below use (issue #239 ruling; see `parse_size_dims`).
-    let dims = match parse_size_dims(
-        size,
-        pnode.n_dims,
-        &ParamScope::undivided(enclosing, siblings),
-    ) {
+    let dims = match parse_size_dims(size, pnode.n_dims, &ParamScope::undivided(enclosing, table)) {
         Ok(d) => d,
         Err(msg) => return refuse(diags, DiagCode::MalformedDocument, msg),
     };
@@ -675,7 +669,13 @@ pub(crate) fn expand_array_param(
             }
             // Each element's name is built where it is minted, once the list's length is known
             // to fit (issue #710). A broadcast's one value is grounded once and kept for every
-            // element (issue #736).
+            // element (issue #736). The table makes room at once for the elements a list writes
+            // out (issue #864), which the document has paid for in its bytes; a broadcast's rows
+            // grow as they are minted, so one refused part-way (a string past the budget) has
+            // reserved nothing for its declared size.
+            if m == n {
+                table.reserve(n);
+            }
             let mut names = ElementNames::new(base, &dims);
             for k in 0..n {
                 let ename = names.next_name();
@@ -683,7 +683,7 @@ pub(crate) fn expand_array_param(
                     continue;
                 }
                 let elem = if m == 1 { &elems[0] } else { &elems[k] };
-                let scope = ParamScope::with_enclosing(enclosing, siblings);
+                let scope = ParamScope::with_enclosing(enclosing, table);
                 let grounded = reads
                     .groundings
                     .ground(pnode, elem, &scope, m == 1 || repeated);
@@ -694,9 +694,7 @@ pub(crate) fn expand_array_param(
                         continue;
                     }
                 };
-                if let Err(refusal) =
-                    mint_element(ename, value, table, siblings, &at, strings, diags)
-                {
+                if let Err(refusal) = mint_element(ename, value, table, &at, strings, diags) {
                     return diags.raise(|| refusal.diagnostic(piri, owner));
                 }
             }
@@ -708,7 +706,7 @@ pub(crate) fn expand_array_param(
         // an array expression fails as an unknown identifier (documented asymmetry, tracked
         // separately).
         CxfValue::Expr(text) => {
-            let scope = ParamScope::with_enclosing(enclosing, siblings);
+            let scope = ParamScope::with_enclosing(enclosing, table);
             let evaluated = if dims.len() > 1 {
                 None
             } else {
@@ -723,6 +721,8 @@ pub(crate) fn expand_array_param(
                 Ok(av) => {
                     // av.len() == n (shape-checked above), so one name is read per element;
                     // elements are already canonicalized by oce-expr, so they are pushed as-is.
+                    // Room for the evaluated elements, which are already held (issue #864).
+                    table.reserve(n);
                     let mut names = ElementNames::new(base, &dims);
                     for v in av.as_slice() {
                         let ename = names.next_name();
@@ -730,7 +730,7 @@ pub(crate) fn expand_array_param(
                             continue;
                         }
                         if let Err(refusal) =
-                            mint_element(ename, v.clone(), table, siblings, &at, strings, diags)
+                            mint_element(ename, v.clone(), table, &at, strings, diags)
                         {
                             return diags.raise(|| refusal.diagnostic(piri, owner));
                         }

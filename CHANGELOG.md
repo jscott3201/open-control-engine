@@ -64,6 +64,65 @@ and a gate that accepted any text would restore exactly the false assurance desc
   PC-030's admission range, become the items they meant. The no-DB pass-4 comment header is
   re-targeted to the `FACADE_STORAGE` pattern. No source file gains a marker. The contract moves
   to revision 30, traceability only.
+### Verification
+
+- **The declared-kind sweep adds strides of two and three, any two ports on adjacent edges and
+  every Integer edge against every Real one, builds `Stage` at two and three stages, and pins
+  every refusing rule kind of its probe filter** (GitHub #869, issue #844). The sweep of GitHub
+  #834 offset each port by 0, 1, -1 or 5 edges per index, so `inf` against `-inf`, `0` against
+  `-0` and NaN against `-NaN` met on consecutive ports only. An Integer edge met a Real edge only
+  where the two lists lined up. A `Line` that broke its kind for `inf` and `-inf` on ports 0 and 2
+  (or 1 and 3), for `0` and `-0` on the same pairs, or for NaN and `-NaN` on ports 0 and 4, and a
+  `RealExtractor` that broke it for index `i64::MIN` selecting NaN, all passed.
+  - **The program.** Each table now runs 874 frames, not 136. A ramp from zero to one comes
+    first, then fifteen phases. Six put port `p` at `s * p` edges for `s` of 0, 1, -1, 2, 3 and
+    5: the old four, kept, and two added. One holds every port of a kind on one edge through every
+    pair of a Real and an Integer edge. Eight put the ports whose index has one bit set (then
+    clear) one edge ahead, so any two of the first 16 ports meet on adjacent edges both ways
+    round. The widest instance has 9 inputs, and the suite fails if one passes 16.
+  - **No loss.** Every value pair the old program put on two of the first 16 ports, of any two
+    kinds, it still puts there, and every four consecutive Boolean ports still meet all 16
+    combinations. That was checked once, over 241,920 pairs and 1,456 quadruples, with none
+    missing. A pin test now holds every ordered pair of the first 16 ports to each stride, to
+    adjacent edges both ways round and to every Integer edge against every Real one.
+  - **`Stage` and the probe filter.** A product rule's Real is probed at each bound over each
+    Integer probe, so `Stage` is built at `n` of 2 and 3 with `h` at both bounds of
+    `0.001 <= h * n <= 0.5`, and the ramp steps it through every stage. With
+    `holdDuration = 0` the sweep cannot bring a `Stage` down from its top stage (issue #874), so
+    the ramp comes first. The filter is pinned to refuse a probe under each of the 21 `ParamRule`
+    kinds that can refuse one, and to admit anything under the other six: array members, table
+    cells and the three warnings. A declared parameter with a literal default now counts as
+    varied only when some table binds it off that default (two distinct members for an
+    enumeration); every one still is.
+  - **Measured.** The nine breaks above, an Integer `MultiSum` that broke its kind for 1 and 2
+    on ports 0 and 2, the filter ignoring each of the 21 refusing kinds, and the filter refusing
+    under each of the six admitting kinds all fail the suite; each was reverted. 2,418 tables, 7,155,438 frames, 13,157,196 emissions; no block changed.
+    The sweep takes about 4.3 s in debug codegen, from 0.5 s.
+### CXF import and export
+
+- **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter
+  written out costs the read about 121 bytes an element, where it cost 289; the reader's worst
+  case at the 8 MiB admission is about 232 MB, where it was 413 MB** (GitHub #873, issue #864).
+  `CxfValue::Typed` was a struct variant and is now `Typed(Box<TypedLiteral>)` (`value`,
+  `datatype`, `extra`), so a downstream `CxfValue::Typed { .. }` pattern or literal no longer
+  compiles: match `CxfValue::Typed(typed)` and read `typed.value`, and build one with the new
+  `CxfValue::typed(value, datatype)`. `Debug` prints it as before. A `CxfValue` is 32 bytes where
+  it was 72, so every list element and boxed value costs less (a value list of zeros 95 bytes an
+  element on the read, where it was 215). The resolver held every row of a leaf's parameter table
+  twice: once in the table and once as the sibling scope its later members read, an
+  `(Arc<str>, EvalResult)` of 72 bytes and a `HashMap` entry whose old and new buckets were held
+  at once while it grew. The sibling scope now reads the table itself, through a name index of
+  4-byte slots at most half full and an 8-byte cell an element that holds its binding once an
+  expression reads it, and the table makes room for a written array once. Measured (debug,
+  `allocation-counter`): a written 1022 × 1022 `MatrixGain` `K` reads at 126,597,696 bytes
+  (301,986,420 before); the same document beside nodes and plain-JSON values that fill their
+  budgets, an 8,388,552-byte document, at 231,683,833 (412,984,877); the costliest parse at
+  166,476,602 (256,652,642). No limit changed (the 1,048,576-element budget stays, owner ruling
+  of 2026-12-01), so the 200 MB target is not reached: the model's own parameter table, 66 bytes
+  an element, and the parse's other budgets, about 105 MB, remain; issue #875 tracks the path
+  under 200 MB. `cxf_written_array_cost.rs` pins the per-element cost at 1x, 2x and 4x;
+  `docs/host-responsibilities.md` restates the worst case term by term. Every diagnostic,
+  refusal, content id and model is unchanged; the goldens are byte-identical.
 
 ## 0.6.0
 

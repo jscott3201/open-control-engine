@@ -4,7 +4,9 @@
 
 mod common;
 mod contract;
+mod emitted_output_inputs;
 mod emitted_output_kinds;
+mod emitted_output_probe_filter;
 mod emitted_output_tables;
 mod mixed_feedthrough_census;
 mod mixed_feedthrough_grid;

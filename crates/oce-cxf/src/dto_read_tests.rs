@@ -300,10 +300,10 @@ fn every_value_reads_as_the_derive_read_it() {
         agree::<Option<Box<CxfValue>>, Option<Box<derived::CxfValue>>>(text).ok();
     }
     // An escaped key is the key it spells: `@value` and `@type` make a typed literal.
-    let Ok(CxfValue::Typed { value, .. }) = serde_json::from_str::<CxfValue>(&escaped[1]) else {
+    let Ok(CxfValue::Typed(typed)) = serde_json::from_str::<CxfValue>(&escaped[1]) else {
         panic!("an escaped typed literal");
     };
-    assert_eq!(value, "1");
+    assert_eq!(typed.value, "1");
 }
 
 #[test]

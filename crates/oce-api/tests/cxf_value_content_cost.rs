@@ -24,7 +24,7 @@ use oce_cxf::{
 };
 use oce_diag::DiagCode;
 
-use crate::cxf_minted_array_cost::{MODEL, rooted_gain};
+use crate::cxf_minted_array_cost::MODEL;
 
 /// [`MODEL`] with `nodes` appended to its `@graph`: nodes nothing references, so the document
 /// loads when what they write is admitted.
@@ -147,10 +147,12 @@ fn assert_per_unit(shape: &Shape, n: usize, ceiling: u64) {
 fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
     // A unit is one element as the list budget counts it. A list grows by doubling and is then
     // shrunk to its length, so an element of a list of 2^k + 1, the sizes measured, costs three
-    // slots while the list grows (a `CxfValue` slot is 72 bytes, a reference 48, a string 24),
-    // and less at any other length. One slot more an element fails each ceiling.
+    // slots while the list grows (a `CxfValue` slot is 32 bytes since issue #864, 72 before it;
+    // a reference 48, a string 24), and less at any other length. One slot more an element fails
+    // each ceiling.
     warm_up();
-    // The issue's shape. [measured: 215 bytes an element at each size; base: 256]
+    // The issue's shape. [measured: 95 bytes an element at each size; 215 with a 72-byte slot;
+    // base: 256]
     let zeros = Shape {
         name: "a value list of zeros",
         build: |n| {
@@ -161,8 +163,8 @@ fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
         },
         loads: true,
     };
-    assert_per_unit(&zeros, (1 << 14) + 1, 220);
-    // A `min` reads alike. [measured: 215; base: 256]
+    assert_per_unit(&zeros, (1 << 14) + 1, 100);
+    // A `min` reads alike. [measured: 95; 215 with a 72-byte slot; base: 256]
     let min = Shape {
         name: "a min list of zeros",
         build: |n| {
@@ -173,9 +175,9 @@ fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
         },
         loads: true,
     };
-    assert_per_unit(&min, (1 << 14) + 1, 220);
+    assert_per_unit(&min, (1 << 14) + 1, 100);
     // Lists nested in a value's list, `[[0],[0],…]`: each inner list is an element of the outer
-    // one and holds one, two elements a unit of two. [measured: 143]
+    // one and holds one, two elements a unit of two. [measured: 63; 143 with a 72-byte slot]
     let nested_lists = Shape {
         name: "nested lists",
         build: |n| {
@@ -186,7 +188,7 @@ fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
         },
         loads: true,
     };
-    assert_per_unit(&nested_lists, (1 << 14) + 2, 150);
+    assert_per_unit(&nested_lists, (1 << 14) + 2, 70);
     // References on an edge. [measured: 148; base: 428.4 to 429.2 at other sizes]
     let references = Shape {
         name: "references",
@@ -371,8 +373,9 @@ fn a_term_costs_the_read_its_box_and_no_map_node() {
 #[test]
 fn mixed_shapes_cost_what_each_costs_alone() {
     // Every shape at once, scaled together: the peak is at most the sum of each shape's ceiling
-    // for its units, so no shape costs more beside another. [measured: 1,898,831, 3,793,839
-    // and 7,583,855 against ceilings of 3,555,200, 7,110,400 and 14,220,800]
+    // for its units, so no shape costs more beside another. [measured: 1,575,551, 3,147,359
+    // and 6,290,975 against ceilings of 2,747,200, 5,494,400 and 10,988,800; with a 72-byte
+    // value slot, 1,898,831, 3,793,839 and 7,583,855]
     warm_up();
     let mixed = |n: usize| {
         beside(
@@ -399,8 +402,7 @@ fn mixed_shapes_cost_what_each_costs_alone() {
         let document = mixed(n);
         let (reader, outcome) = read(&document);
         outcome.expect("every shape here reads");
-        let ceiling =
-            (220 + 150 + 150 + 100) * n as u64 + 360 * (n / 4) as u64 + 680 * n as u64 / 4;
+        let ceiling = (100 + 70 + 150 + 100) * n as u64 + 360 * (n / 4) as u64 + 680 * n as u64 / 4;
         let peak = reader.bytes_max - model.bytes_max;
         assert!(peak <= ceiling, "{n}: a peak of {peak}, past {ceiling}");
         let (facade, loaded) = load(&document);
@@ -446,8 +448,9 @@ fn the_list_budget_admits_its_limit_and_refuses_one_more_before_anything_is_buil
     // A value list beside the minimal loop, its elements and the loop's together one short of
     // the budget, at it and one past it. At or under it the document loads, at the peak of a list
     // that grows to room for 2^20 elements and is shrunk to its length: room for at most
-    // 2 × 2^20 elements of 72 bytes at once. [measured: 151,020,167 and 151,020,239 for the
-    // read and the load; on the base, a list of 2^20 zeros alone would read at about 268 MB]
+    // 2 × 2^20 elements of 32 bytes at once. [measured: 67,134,703 and 67,134,735 for the reads
+    // one short of the budget and at it; 151,020,239 with a 72-byte value slot; on the base
+    // before issue #847, a list of 2^20 zeros alone would read at about 268 MB]
     warm_up();
     let list = |elements: usize| {
         beside(&format!(
@@ -456,7 +459,7 @@ fn the_list_budget_admits_its_limit_and_refuses_one_more_before_anything_is_buil
         ))
     };
     let (model, _) = read(MODEL.as_bytes());
-    let ceiling = model.bytes_max + 2 * (MAX_DOCUMENT_LIST_ELEMENTS as u64) * 72 + 1_024 * 1_024;
+    let ceiling = model.bytes_max + 2 * (MAX_DOCUMENT_LIST_ELEMENTS as u64) * 32 + 1_024 * 1_024;
     for elements in [MAX_DOCUMENT_LIST_ELEMENTS - 1, MAX_DOCUMENT_LIST_ELEMENTS] {
         let document = list(elements);
         let (reader, outcome) = read(&document);
@@ -544,50 +547,4 @@ fn the_value_budget_admits_its_limit_and_refuses_one_more_before_anything_is_bui
     deeper.push(nested(last));
     let past = beside(&format!(r#"{{"@id":"urn:x","x":[{}]}}"#, deeper.join(",")));
     assert_refused(read(&past).1, message);
-}
-
-/// A `MatrixGain` of `n` by `n` whose `K` is written out, `n × n` elements of 72 bytes in the
-/// document's list, which the resolver expands into a parameter each.
-fn written_gain(n: usize) -> Vec<u8> {
-    let document = String::from_utf8(rooted_gain("http://example.org#M", n, n)).expect("utf-8");
-    let written = repeat("0.5", n * n);
-    document
-        .replacen(
-            "\"S231:value\":[0.5]",
-            &format!("\"S231:value\":[{written}]"),
-            1,
-        )
-        .into_bytes()
-}
-
-#[test]
-fn a_written_array_parameter_costs_the_resolver_a_fixed_size_an_element() {
-    // Not this issue's term, and the largest one left: an array parameter written out is held as
-    // its list and then expanded by the resolver into a parameter each, both within the list
-    // budget (and the resolver's own element budget, the same 2^20). A `MatrixGain` whose `K` is
-    // 128 by 128, 181 by 181 and 256 by 256 reads at about 300 bytes an element and loads.
-    // [measured: 311, 298 and 298 bytes an element for the read, 488, 484 and 483 for the load;
-    // at 1022 by 1022, 1,044,484 elements in a 4.5 MB document, the read peaks at 301,986,420,
-    // 289 an element, and the facade refuses it after the read at its load gates]
-    warm_up();
-    let mut per_element = Vec::new();
-    for n in [128, 181, 256] {
-        let document = written_gain(n);
-        let (reader, outcome) = read(&document);
-        outcome.expect("the gain reads");
-        let (facade, loaded) = load(&document);
-        loaded.expect("and loads");
-        per_element.push((
-            reader.bytes_max / (n * n) as u64,
-            facade.bytes_max / (n * n) as u64,
-        ));
-    }
-    assert!(
-        per_element.iter().all(|(read, _)| *read <= 330),
-        "{per_element:?} bytes an element"
-    );
-    assert!(
-        per_element.iter().all(|(_, load)| *load <= 520),
-        "{per_element:?} bytes an element"
-    );
 }
