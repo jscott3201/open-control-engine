@@ -4511,7 +4511,7 @@ so far, and no tag is cut by the bump.
 
 ### Documentation
 
-- **The product contract cites its evidence by name, not by line number** (GitHub #PRNUM, issue
+- **The product contract cites its evidence by name, not by line number** (GitHub #870, issue
   #846). `docs/product-contract.md` pinned each test and source citation to a line range, so an
   edit anywhere above a cited test moved the pin and failed the contract check (GitHub #838 hit it
   three times). A source-file fragment is now the name of one item: a test link's fragment is the
