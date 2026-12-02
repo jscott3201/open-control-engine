@@ -23,7 +23,9 @@
 # third argument `pulses` it runs only the pulse-event pilots of issue #800 (PulseConsumersPilot,
 # SampleTriggerPilot, SampleTriggerOffGridPilot, and from the review of GitHub #805
 # InitNegatedPilot, InitMixturesPilot, their off-grid copies, LatchClearPilot and
-# MixedFallbackPilot, and from issue #810 ClearRisePilot) into
+# MixedFallbackPilot, from issue #810 ClearRisePilot, and from issue #835
+# SampleTriggerNegativeStartPilot, SampleTriggerNegativeStartShiftedPilot and
+# SampleTriggerNegativeStartOffGridPilot, which start before t = 0) into
 # pulse_events/, with simulate_pulses.mos. No test runs this script; the tests read those files.
 # Docker images and libraries are left as they are.
 set -eu
@@ -192,6 +194,8 @@ CLEAR="$L/Change.mo $L/Not.mo $L/Edge.mo $L/Sources/SampleTrigger.mo $L/Latch.mo
 MIXED="$L/Change.mo $L/Not.mo $L/Pre.mo $L/Latch.mo $L/Edge.mo $CDL/Integers/OnCounter.mo \
   $L/Sources/SampleTrigger.mo $L/Toggle.mo $L/Nor.mo"
 RISE="$L/Sources/SampleTrigger.mo $L/Not.mo $L/Xor.mo $L/Latch.mo $L/Toggle.mo"
+NEGATIVE="$L/Sources/SampleTrigger.mo $CDL/Integers/OnCounter.mo $CDL/Discrete/TriggeredSampler.mo \
+  $L/Sources/Constant.mo"
 if [ "$ONLY" = pulses ]; then
   # shellcheck disable=SC2086
   run_pulse_pilot PulseConsumersPilot 0.0 consumers $CONSUMERS
@@ -217,6 +221,14 @@ if [ "$ONLY" = pulses ]; then
   # Issue #810: clr's value before a frame, a negated sample beside a level.
   # shellcheck disable=SC2086
   run_pulse_pilot ClearRisePilot 1.5 clear_rise $RISE
+  # Issue #835: runs that start before t = 0, on the grid of every trigger (-6 and -5.5 s) and
+  # off the grid of all of them (-4.25 s).
+  # shellcheck disable=SC2086
+  run_pulse_pilot SampleTriggerNegativeStartPilot -6.0 sample_trigger_negative_start $NEGATIVE
+  # shellcheck disable=SC2086
+  run_pulse_pilot SampleTriggerNegativeStartShiftedPilot -5.5 sample_trigger_negative_start_shifted $NEGATIVE
+  # shellcheck disable=SC2086
+  run_pulse_pilot SampleTriggerNegativeStartOffGridPilot -4.25 sample_trigger_negative_start_off_grid $NEGATIVE
   exit 0
 fi
 TWO='initially_true rising_after_start'

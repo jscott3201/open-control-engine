@@ -746,6 +746,86 @@
       },
       "superseded_by": null,
       "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000014",
+      "summary": "SampleTrigger fires no instant before t = 0. The pinned SampleTrigger.mo anchors its first instant at integer(start/period)*period + mod(shift, period), so a run that starts at negative time fires the negative points of the lattice; the engine clamps its index at -1 and fires nothing until t = mod(shift, period). Seen on OnCounter and TriggeredSampler behind eight SampleTriggers in runs from -6, -5.5 and -4.25 s.",
+      "subject": {
+        "class": "CDL.Logical.Sources.SampleTrigger",
+        "scenario": "SampleTriggerNegativeStartPilot",
+        "signal": "c1",
+        "observation": "SampleTrigger(period = 1 s) into OnCounter, 1 s frames from -6 s, an instant; the same pilot at periods 1.5, 2 and 3 s, SampleTriggerNegativeStartShiftedPilot (phase 0.5 s from -5.5 s, an instant) and SampleTriggerNegativeStartOffGridPilot (all eight from -4.25 s, an instant of none), each into OnCounter and TriggeredSampler"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:sample_trigger_negative_start:c1:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:SampleTriggerNegativeStartPilot:c1"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_negative_start.engine.csv",
+          "sha256": "ea6b273ecc2bb2cb1e02eac6364aa94fbddeecbb75dc995aa2300ed37d711b41",
+          "summary": "The engine's c1, frames -6 to 3 s: 0, 0, 0, 0, 0, 0, 1, 2, 3, 4. Every count of the run is behind at every frame, and every sampler holds y_start = 7 to the frame at -1 s."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_negative_start_off_grid.engine.csv",
+          "sha256": "80d85fca4e50624ce8c658e2134c9e62e335812cf8b49ce9acf42c08202e2467",
+          "summary": "The engine's c1 (sample_trigger_negative_start_off_grid), frames -4.25 to 4.75 s: 0, 0, 0, 0, 0, 1, 2, 3, 4, 5. Every sampler holds y_start = 7 to the frame at -0.25 s."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_negative_start_shifted.engine.csv",
+          "sha256": "3e78f1637aae6687296d3378bbdb4eeb448bd25a62db1cac62abbc737a804dd3",
+          "summary": "The engine's c1h (sample_trigger_negative_start_shifted), frames -5.5 to 3.5 s: 0, 0, 0, 0, 0, 0, 1, 2, 3, 4."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_negative_start.canonical.csv",
+          "sha256": "a04e966088274d6ae97328bee2e4238fdf022418f91c31495417a4cdcba7352e",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes, c1: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 (an instant at every frame from -6 s). Every sampler equals the engine's from the frame at 0 s."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_negative_start_off_grid.canonical.csv",
+          "sha256": "451f662f9a27e1f0b68a991b9070113f6ba5b9a30d6623734b897e722f735913",
+          "summary": "OpenModelica 1.25.1, c1: 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 (its first instant after the start is -4 s, shown at -3.25 s). Every sampler equals the engine's from the frame at 0.75 s."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_negative_start_shifted.canonical.csv",
+          "sha256": "d9fed7ab8cac61d2a4aab549348c7f78ebf46256999f8e81f85bbc3044ffb30f",
+          "summary": "OpenModelica 1.25.1, c1h: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-12-02",
+      "reviewed_on": "2026-12-02",
+      "reviewed_commit": "36a793b4a2c74d94a7af6117e01beaca55ff1cc5",
+      "state": "open",
+      "disposition": "Owner rulings of 2026-12-01 on issue #835 (https://github.com/jscott3201/open-control-engine/issues/835; docs/design/sample-trigger-negative-start.md): a defect, not an accepted limit. It did not hold the v0.6.0 tag, whose changelog and docs/verification-evidence.md disclose it; it is registered open in its own PR, the first after that tag, and the build of the design note (two state words: the last reached index of any sign, and the started and warned flags) resolves it against the same three pilots. Only the instants before t = 0 differ: in every run each sampler equals OpenModelica from the first frame at or after zero, and each count differs by the instants missed before it. A run that starts at t >= 0 is not affected. The Utilities.OptimalStart replays against the Buildings Dymola results run their two negative-start models on a frame clock moved forward by whole days until the fix.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
     }
   ]
 }
