@@ -230,6 +230,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Reset timing at the event](docs/design/reset-timing.md)
 - [Event inputs fed by one-frame pulses](docs/design/pulse-event-inputs.md)
 - [Relations between two ports of one composite](docs/design/same-composite-relations.md)
+- [`SampleTrigger` before `t = 0`](docs/design/sample-trigger-negative-start.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")
 
