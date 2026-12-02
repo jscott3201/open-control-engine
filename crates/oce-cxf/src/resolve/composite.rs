@@ -167,11 +167,11 @@ pub(super) fn lower<'a>(
     let boundary = CompositeOrientation::new(doc, by_id, root, specialization);
     let canonical = boundary.canonical_connections(doc, by_id, specialization);
     // A nested composite's own boundary ports are erased below, so what they declare is read
-    // here, and an output of one whose every interior driver is disabled is refused here
-    // (issue #849).
+    // here, and a port of one whose every driver is disabled is refused here (issues #849 and
+    // #855).
     let nested_port_types =
         super::nested_boundaries::check(doc, by_id, specialization, &boundary, &canonical, diags);
-    boundary.refuse_dropped_interior_drivers(&canonical, diags);
+    boundary.refuse_dropped_nested_drivers(&canonical, diags);
     // Step 9 checks the directions of an edge with an inactive end where that end has one; a
     // port the inactive nodes' declarations give two is refused here, wherever its edges go.
     refuse_undirected_inactive_ends(

@@ -18,26 +18,6 @@ const UNREAD: &str = "declared boundary input is read by no connection";
 const NO_DIRECTION: &str = "inactive conditional port is declared both an input and an output, so \
                             a connection to it has no direction";
 
-/// A composite `name` holding `children`, with its own guard parameter `have = false`.
-fn composite(name: &str, children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
-    let mut node = json!({ "@id": id(name), "@type": "S231:Block",
-        "S231:containsBlock": references(children),
-        "S231:hasParameter": { "@id": format!("{}.have", id(name)) } });
-    if !inputs.is_empty() {
-        node["S231:hasInput"] = references(inputs);
-    }
-    if !outputs.is_empty() {
-        node["S231:hasOutput"] = references(outputs);
-    }
-    vec![node, have(&id(name))]
-}
-
-/// `node` with `S231:isConnectedTo` set to `to`.
-fn wired(mut node: Value, to: &[&str]) -> Value {
-    node["S231:isConnectedTo"] = references(to);
-    node
-}
-
 /// The refusal of the nested output `port`, beside the undriven warning of the root output `y`
 /// it fed.
 fn nested_output_refused_and_y_undriven(port: &str) -> Outcome {
@@ -607,4 +587,23 @@ fn long_disabled_interior_driver_fanned_out_to_a_nested_output_is_refused_once()
         started.elapsed()
     );
     assert_eq!(outcome, nested_output_refused_and_y_undriven("sub.y"));
+}
+
+/// Probe L2 (deep review of GitHub #860): `sub.y` is both listed as an output by the pruned
+/// child `sub.d1` and driven by the disabled child `sub.d2`. Two dropped drivers of one port are
+/// one refusal.
+#[test]
+fn nested_output_listed_and_driven_by_disabled_children_is_refused_once() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.d1", "sub.d2"], &[], &["sub.y"]));
+    let mut lister = constant("sub.d1", &[], true);
+    lister[0]["S231:hasOutput"] = references(&["sub.d1.y", "sub.y"]);
+    graph.extend(lister);
+    graph.extend(constant("sub.d2", &["sub.y"], true));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        nested_output_refused_and_y_undriven("sub.y")
+    );
 }

@@ -17,8 +17,9 @@
 //!
 //! Pruned nodes claim no port in the active index, so their claims and their containment parents
 //! are indexed separately ([`CompositeOrientation::index_pruned`]). A parent walk through pruned
-//! containers takes at most [`MAX_COMPOSITE_NESTING_DEPTH`] hops, so the pass costs a bounded
-//! number of lookups per authored edge; a relation beyond that depth is not oriented.
+//! containers takes at most [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops, so the pass costs a bounded
+//! number of lookups per authored edge. A relation beyond that depth is not oriented here; where
+//! it meets an active nested port, `dropped_drivers` refuses it (issue #855).
 //!
 //! A port the declarations of inactive nodes give two directions has none to check, so a relation
 //! to it would load whatever it joins: such a port is refused where a relation names it
@@ -235,29 +236,58 @@ impl CompositeOrientation {
         }
     }
 
-    /// Whether `item` sits strictly inside `composite`, walking active parents and the parents of
-    /// pruned nodes; `None` for non-tree containment, a pruned node two composites list, or a walk
-    /// past [`MAX_COMPOSITE_NESTING_DEPTH`] hops.
+    /// Whether `item` sits strictly inside `composite` ([`Self::walk_through_pruned`]); `None`
+    /// where the walk cannot tell.
     pub(super) fn inside_through_pruned(&self, item: NodeIx, composite: NodeIx) -> Option<bool> {
+        self.walk_through_pruned(item, composite).ok()
+    }
+
+    /// Whether `item` sits strictly inside `composite`, walking active parents and the parents of
+    /// pruned nodes. [`Sideless::NotATree`] for active containment that is no tree;
+    /// [`Sideless::ListedTwice`] where a pruned node on the way is listed by more than one
+    /// composite; [`Sideless::TooDeep`] for a walk that takes [`MAX_COMPOSITE_NESTING_DEPTH`] + 1
+    /// hops without reaching `composite` or the top, which only a chain of pruned containers can
+    /// make: the containment walk refuses an active chain that deep before this index is built.
+    pub(super) fn walk_through_pruned(
+        &self,
+        item: NodeIx,
+        composite: NodeIx,
+    ) -> Result<bool, Sideless> {
         if !self.tree {
-            return None;
+            return Err(Sideless::NotATree);
         }
         let mut cursor = item;
         for _ in 0..=MAX_COMPOSITE_NESTING_DEPTH {
             let parent = match self.node_parents.get(&cursor) {
                 Some(&parent) => parent,
                 None => match self.pruned_parents.get(&cursor) {
-                    Some(&parent) => parent?,
-                    None => return Some(false),
+                    Some(&parent) => parent.ok_or(Sideless::ListedTwice)?,
+                    None => return Ok(false),
                 },
             };
             if parent == composite {
-                return Some(true);
+                return Ok(true);
             }
             cursor = parent;
         }
-        None
+        Err(Sideless::TooDeep)
     }
+}
+
+/// Why [`CompositeOrientation::walk_through_pruned`] cannot tell which side of a composite a node
+/// sits on.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(super) enum Sideless {
+    /// Active containment is not a tree: a child two composites list, or a cycle, each refused
+    /// where the containment walk meets it (`shared-instance`, `composite/contains-cycle`).
+    NotATree,
+    /// A pruned node on the way is listed by more than one composite (owner ruling of
+    /// 2026-12-01, issue #855). The containment walk does not enter pruned nodes, so nothing
+    /// else refuses that.
+    ListedTwice,
+    /// The walk took [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops through pruned containers without
+    /// reaching the composite or the top (issue #855).
+    TooDeep,
 }
 
 /// Refuse every port that the declarations of inactive nodes give two directions (a pruned node

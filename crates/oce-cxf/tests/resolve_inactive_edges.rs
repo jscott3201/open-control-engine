@@ -13,8 +13,14 @@ use serde_json::{Value, json};
 
 #[path = "resolve_inactive_edges/boundaries.rs"]
 mod boundaries;
+#[path = "resolve_inactive_edges/listed_twice.rs"]
+mod listed_twice;
+#[path = "resolve_inactive_edges/nested_bounds.rs"]
+mod nested_bounds;
 #[path = "resolve_inactive_edges/nested_drivers.rs"]
 mod nested_drivers;
+#[path = "resolve_inactive_edges/nested_inputs.rs"]
+mod nested_inputs;
 
 const M: &str = "http://example.org#p";
 const CONSTANT: &str = "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant";
@@ -125,6 +131,26 @@ fn sub(u_guarded: bool, y_guarded: bool, y_to: &[&str]) -> Vec<Value> {
     ];
     nodes.extend(gain("sub.gain", &["sub.y"], false));
     nodes
+}
+
+/// A composite `name` holding `children`, with its own guard parameter `have = false`.
+fn composite(name: &str, children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
+    let mut node = json!({ "@id": id(name), "@type": "S231:Block",
+        "S231:containsBlock": references(children),
+        "S231:hasParameter": { "@id": format!("{}.have", id(name)) } });
+    if !inputs.is_empty() {
+        node["S231:hasInput"] = references(inputs);
+    }
+    if !outputs.is_empty() {
+        node["S231:hasOutput"] = references(outputs);
+    }
+    vec![node, have(&id(name))]
+}
+
+/// `node` with `S231:isConnectedTo` set to `to`.
+fn wired(mut node: Value, to: &[&str]) -> Value {
+    node["S231:isConnectedTo"] = references(to);
+    node
 }
 
 fn document(graph: Vec<Value>) -> Value {

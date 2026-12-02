@@ -909,12 +909,18 @@ applies one level down ([Active nodes](cxf-composite-subset.md#active-nodes); is
 ruling of 2026-12-01): an active output of a nested composite whose every interior driver was
 disabled is refused with `inactive-conditional-node` naming that nested output, so a root output
 fed through it no longer loads with only the `undriven-boundary-output` warning; that warning
-still stands beside the refusal. A nested output that never had a driver is not refused, and the
-root output it feeds warns as any undriven output does. Two shapes still load with only that
-warning (issue #855): a nested input whose only driver is disabled (`dis.y → sub.u → sub.y → y`,
-`dis` outside `sub`), and a dropped driver more than 64 pruned levels deep; until that issue
-closes, a host should treat the warning on a load as it treats the refusal. The input side
-mirrors the warning: a
+still stands beside the refusal. So is an active input of a nested composite whose every driver
+outside it was disabled (issue #855: `dis.y → sub.u → sub.y → y`, `dis` outside `sub`, or a
+disabled root input as the only driver of `sub.u`), naming that nested input. A nested port that
+never had a driver is not refused, and the root output it feeds warns as any undriven output
+does. A disabled node too deep for the importer to tell which side of a nested composite it sits
+on (beneath a chain of about 64 pruned composites, wired across it; the exact bound is in
+[Active nodes](cxf-composite-subset.md#active-nodes)) is refused too, as `malformed-document`
+with the `composite/nesting-too-deep` tag naming the nested port (issue #855), and so is one
+whose side cannot be told because more than one composite lists it in `containsBlock` (owner
+ruling of 2026-12-01), as `malformed-document` with the `composite/shared-inactive-instance` tag
+naming the nested port. None of these shapes
+loads with only the warning any more. The input side mirrors the warning: a
 root `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
 an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for
@@ -946,6 +952,7 @@ changes.
 | Expression parse and AST nesting | 64 | `crates/oce-expr/src/lib.rs` | typed `NestingTooDeep` error |
 | Expression size | 4096 nodes | `crates/oce-expr/src/lib.rs` | typed `ExpressionTooLarge` error |
 | Composite **nesting** (`containsBlock` lowering) | 64 | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
+| Side of a disabled node at a nested composite's boundary (the walk through pruned containers, which the nesting bound does not cover) | 65 parent hops a connection, one more than the nesting depth (issue #855) | `crates/oce-cxf/src/resolve/composite_orientation/inactive.rs` | `MalformedDocument` diagnostic (`composite/nesting-too-deep`) naming the nested port, for a disabled node connected to it or listing it as an output whose side the walk cannot reach, past depth 64 or round a cycle among pruned composites; every walk stops at the bound, however deep the chain |
 | Composite boundary path | 64 non-top `isConnectedTo` hops | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Composite boundary work | 65,536 target examinations and 8 MiB of aggregate target-IRI bytes per document | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |

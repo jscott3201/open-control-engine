@@ -105,22 +105,57 @@ recorded with #299). modelica-json translations keep such edges on specialized-a
   whose every connection was dropped is refused with `inactive-conditional-node`, the output as
   subject, because §7.7.4 assumes the block upstream of an output is present; one surviving
   driver is enough, and an output no connection names at all still only warns
-  `undriven-boundary-output`. The same holds one level down, at any depth, by Modelica's
-  balanced-model rule (issue #849): an active output of a nested composite that had an interior
-  driver, all of whose interior drivers were dropped, is refused with `inactive-conditional-node`,
-  the nested output as subject, whether or not anything reads it (`sub.dis.y → sub.y → y` with
-  `dis` disabled, two levels deep, and a composite that lists its disabled child's port as its
-  own output). One live interior driver is enough, and a nested output that never had one is
-  not refused: the root output it feeds warns as before. The outputs and inputs it fed keep their
-  own findings beside the refusal. A root input read only by inactive nodes counts as unread and
-  warns `unused-boundary-input`.
+  `undriven-boundary-output`. The same holds one level down, at any depth, on both sides of a
+  nested composite's boundary, by Modelica's balanced-model rule, which holds a component's
+  outputs to an equation inside it and its inputs to a connection outside it. An active output of
+  a nested composite that had an interior driver, all of whose interior drivers were dropped
+  (issue #849), and an active input of one that had a driver outside it, all of whose drivers
+  there were dropped (issue #855), are refused with `inactive-conditional-node`, the nested port
+  as subject, whether or not anything reads them: `sub.dis.y → sub.y → y` and
+  `dis.y → sub.u → sub.y → y` with `dis` disabled, two levels deep, a disabled root input or a
+  disabled output of another nested composite as the only driver, and a composite that lists a
+  disabled node's port as its own (its child's as an output, its sibling's as an input). A driver
+  counts only on the side the port is driven from: a disabled output inside `sub` wired to
+  `sub.u` faces the side `sub.u` drives and is no driver of it, so it is refused for its
+  directions instead. One live driver is enough, and a nested port that never had one is not
+  refused: the root output it feeds warns as before, and a block input it feeds is refused by
+  single assignment. A port that drives another counts as a live driver of it, so a chain (a
+  nested output whose only driver was dropped, feeding `sub.u`) is refused once, where the driver
+  was dropped. The outputs and inputs a refused port fed keep their own findings beside the
+  refusal. A root input read only by inactive nodes counts as unread and warns
+  `unused-boundary-input`.
 - **A pruned node removes only what it owns.** A boundary port an active composite declares is
   inactive only through a false guard of its own, so a disabled block that lists the root's `y` in
   its own `hasOutput` does not make `y`, or the connection driving it, vanish.
 
-The containment walk that tells a pruned node's side of a nested boundary takes at most 64 hops
-through pruned containers: a relation whose inactive end sits deeper is not oriented, and so is
-neither refused nor counted as a dropped driver.
+The containment walk that tells a pruned node's side of a nested boundary takes at most 65 parent
+hops, one more than the composite nesting depth of 64. An inactive end related to an active
+nested port, or a pruned node listing one as its own output, whose side that walk cannot reach is
+neither a driver to count nor an end whose direction can be checked: the port is refused as
+`malformed-document` "composite/nesting-too-deep: the side of an inactive conditional node
+connected to, or listing, this nested composite port cannot be derived: its containsBlock
+containment is a cycle or nests deeper than the supported depth (64)", the port as subject,
+whatever else drives it (issue #855). Only a connection across pruned composites, which the
+nesting bound does not count, makes one: a disabled block at the bottom of 65 pruned composites
+inside the port's composite, or of 64 under the root for a port it drives from outside (the walk
+follows that one to the top), or inside pruned composites that list one another or themselves,
+which the walk follows round until its bound. A deep pruned chain that no connection crosses, or
+one wired only to flat ports, is dropped as before.
+
+The walk cannot tell the side of a pruned node that more than one composite lists in
+`containsBlock` either, nor of one inside a pruned composite listed so. An active node listed
+twice is refused as `shared-instance` where the containment walk reaches it again, but that walk
+does not enter pruned nodes. Such a node connected to an active nested port, or listing one as
+its own output, is refused the same way at the nested boundary (owner ruling of 2026-12-01,
+issue #855): `malformed-document` "composite/shared-inactive-instance: the side of an inactive
+conditional node connected to, or listing, this nested composite port cannot be derived: more
+than one composite lists it, or a disabled composite it sits in, in containsBlock", the port as
+subject, whatever else drives it. A disabled composite's listing counts as an active one's does.
+Both tags are written into the message, as the containment walk's own
+`composite/nesting-too-deep` is, and neither is a rule of the catalog below. Only
+there: a pruned node listed twice that meets no nested port is dropped with its edges as before
+(GitHub #194), so one wired to a block input leaves it to single assignment and one wired to a
+root output leaves it to the root rule.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 
