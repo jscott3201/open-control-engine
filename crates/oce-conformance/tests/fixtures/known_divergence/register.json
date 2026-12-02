@@ -826,6 +826,58 @@
       },
       "superseded_by": null,
       "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000015",
+      "summary": "Integers.Stage evaluates its when once per frame, where OpenModelica iterates the event to a fixed point: after the when fires the tool evaluates checkUpper, checkLower and time >= pre(tNext) again with the new thresholds and tNext, so the condition can fall inside the event and rise at a later frame. In the engine, once an event has fired, a holdDuration up to the frame period behaves like 0. Seen on four of the 28 NaN-free runs of StagePilot.",
+      "subject": {
+        "class": "CDL.Integers.Stage",
+        "scenario": "StagePilot",
+        "signal": "alternate_s1",
+        "observation": "Stage(n = 2, holdDuration = 1 s), u = 0, .2, .6, .2, .6, .2, .6, .6, .2, .2, 0, .6, 0, then .6, twenty 1 s frames with u held, apart at frames 2, 5, 8, 9, 10 and 12; the same trace at holdDuration = 0 (frames 2 and 3), sampled_ramp (n = 4, holdDuration = 0, frames 3 to 19) and band_two (n = 2, holdDuration = 2 s, frames 5 and 7)"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_stage:stage:alternate_e1:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:StagePilot:alternate_s1"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage.engine.csv",
+          "sha256": "4dd555c12d6411e8abb00b576ad0c001d2814d69839131810da0b082fb290c9c",
+          "summary": "The engine's alternate_e1 (n = 2, hold 1 s): 0, 1, 1, 1, then 2 to the end, stopping at the top stage. alternate_e0: the same; sampled_ramp_e0: 0, 2 to frame 12, then 1; band_two_e2: 0, 0, 1, 1, 1, 1, 2, 2, 1, then as OpenModelica. Every other column but not_a_number_e0 (0 at every frame, outside this entry) equals OpenModelica's."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage.canonical.csv",
+          "sha256": "91dd8d622d0a50f3f75bc65a72600025b5f3e13383ac54af0ffab47f77b37fc8",
+          "summary": "OpenModelica 1.25.1 running the pinned Stage.mo, alternate_s1: 0, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2, 1, then 2, following u. alternate_s0: 0, 1, then 2; sampled_ramp_s0: 0, 2, 2, 3, then 4; band_two_s2: 0, 0, 1, 1, 1, 2, 2, 1, then as the engine. The table-driven copy of each run (_t columns) agrees."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_stage.rs",
+      "opened_on": "2026-12-02",
+      "reviewed_on": "2026-12-02",
+      "reviewed_commit": "32c1e12e65df3387c1549ccdba0291e243d2c956",
+      "state": "open",
+      "disposition": "Owner rulings of 2026-12-02 on issue #874 (https://github.com/jscott3201/open-control-engine/issues/874), on the OpenModelica evidence of GitHub #878. Ruling 1, as amended the same day: Stage is to equal the tool on the 28 NaN-free runs, by a block-level settled-value rule with no graph re-evaluation, its design note first (GitHub #881), built after issue #835's build bumps the workspace to 0.7.0. Ruling 2: registered as DVG-000015 in its own PR, after the DVG-000014 PR (GitHub #880); the fix PR marks it resolved. Not an accepted limit, unlike the documented limits DVG-000003 to DVG-000012 (owner ruling 2 of 2026-11-22 on issue #800; DVG-000008 since resolved); the issue is labelled bug. Scope: the four NaN-free runs that differ, at exactly these frames: sampled_ramp at hold 0 (3 to 19), alternate at hold 0 (2 and 3) and at hold 1 s (2, 5, 8, 9, 10 and 12), and band_two at hold 2 s (5 and 7). The other 24 NaN-free runs equal OpenModelica at every frame. Ruling 3: the not_a_number run at hold 0 also differs (frames 2 to 19) and stays pinned by the same test, but it is outside this entry; it differs through the tool's relation handling and is decided with the non-finite policy (issues #363 and #653). A hold that is not a whole number of frames is outside it too: the owner's ruling of the same day on the design note accepts it as frame sampling, the DVG-000005 kind.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
     }
   ]
 }

@@ -298,12 +298,12 @@ at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, Open
 precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
 (`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
 `DVG-000001` and `DVG-000002`, are resolved, and so are `DVG-000008` (issue #810, below) and
-`DVG-000014` (issue #835, below). Ten
+`DVG-000014` (issue #835, below). Eleven
 remain open, registered
 (`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here:
-nine as the owner ruled (decision 2), and `DVG-000013`, which is open and not
-accepted. In each the engine gives what it gave before this rule or differs from OpenModelica at
-fewer frames, but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
+nine as the owner ruled (decision 2), and `DVG-000013` and `DVG-000015`, which are
+open and not accepted. In each the engine gives what it gave before this rule or differs from
+OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
   `Or(Change(u), Pre(b))` counts one event where OpenModelica counts three; behind
@@ -361,6 +361,20 @@ fewer frames, but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` bel
   (`<stem>.clamped_index.engine.csv`): every count was behind OpenModelica's by the instants
   before zero (period 1 s from -6 s: 0, 0, 0, 0, 0, 0, 1, 2, 3, 4 against 1 to 10), and each
   sampler held `y_start` until the first instant at or after zero.
+- `DVG-000015`, **open** (owner rulings of 2026-12-02 on issue #874: fix it, by a block-level
+  settled-value rule whose design note comes first, GitHub #881; registered open in its own PR
+  until the fix; not accepted): `Integers.Stage` evaluates its `when` once per frame, under the
+  single evaluation of HostTick v1 above, where OpenModelica running the pinned `Stage.mo`
+  iterates the event to a fixed point, so that after the `when` fires its condition can fall
+  inside the event and rise again at a later frame. In the engine, once an event has fired, a
+  `holdDuration` up to the frame period behaves like 0. Four of the 28 NaN-free runs of
+  `crates/oce-conformance/tests/open_modelica_stage.rs` show it: `n = 2` with `u` alternating
+  across 0.5, at a 1 s hold (the frame period; OpenModelica follows `u`, the engine stops at the
+  top stage) and at hold 0; `n = 4` on a sampled ramp at hold 0 (the engine can stop at its
+  first event where OpenModelica goes on to the top stage); and `n = 2` at a 2 s hold, a sample
+  in the hysteresis band right after an event read from the other side (two frames). The run
+  with a NaN sample also differs and is pinned by the same test, outside this entry (issues
+  #363 and #653). The fix will resolve the entry against the same runs.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
 `Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a
