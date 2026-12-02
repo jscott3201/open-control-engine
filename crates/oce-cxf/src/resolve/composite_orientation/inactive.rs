@@ -57,7 +57,8 @@ impl CompositeOrientation {
                             self.pruned_claims.entry(port.to_owned()),
                             (position, input),
                         );
-                        if !input {
+                        if !input && self.outputs.contains(port) && !self.top_outputs.contains(port)
+                        {
                             self.disabled_output_listers
                                 .entry(port.to_owned())
                                 .or_default()

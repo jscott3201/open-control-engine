@@ -22,8 +22,10 @@
 //!
 //! Otherwise it is refused as `direction-mismatch`, the input as subject, once per input. A
 //! relation with a disabled input is removed with it under either reading, so it keeps today's
-//! outcome, and so do two inputs, two outputs and a port related to itself, which the
-//! orientation already refuses as contradictory. A disabled output counts: its interior drivers,
+//! outcome, and so do two inputs and two outputs, which the orientation already refuses as
+//! contradictory, and a port related to itself, refused as contradictory when nothing drives it
+//! from outside and as the boundary walk's cycle (`unresolved-reference` on the port) when
+//! something does. A disabled output counts: its interior drivers,
 //! active or disabled with it (a conditional output driven by a block under the same guard) or a
 //! pruned node listing it, are dropped with it, and whether `u` is driven from outside decides
 //! whether the feedback reading would leave `u` with only a dropped driver (probe Q14). Where

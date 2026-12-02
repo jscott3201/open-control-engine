@@ -474,8 +474,9 @@ under one guard, or a pruned block listing it), and a relation that drives a por
 way. Where the input's only outside driver is disabled, issue #855's `inactive-conditional-node`
 of the same input stays beside the refusal: it is true under the pass-through reading, the reading
 in question. A relation with a disabled input is removed with it under either reading and keeps
-today's outcome. Two inputs, two outputs and a port related to itself stay refused as
-contradictory. The root has no outside, so a root pass-through is outside the rule. Reading
+today's outcome. Two inputs and two outputs stay refused as contradictory, and a port related to
+itself keeps its refusal: contradictory when nothing drives it from outside, the boundary walk's
+cycle (`unresolved-reference` on the port) when something does. The root has no outside, so a root pass-through is outside the rule. Reading
 exterior feedback, and the input–input and output–output shapes, waits for composite lowering
 (M7). The [design note](design/same-composite-relations.md) enumerates every case.
 

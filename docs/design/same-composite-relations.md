@@ -120,7 +120,13 @@ reported beside it. That includes issue #855's `inactive-conditional-node` on th
 `u`'s only outside driver is disabled: that refusal is true under the pass-through reading, the
 reading in question, and the document is refused either way, so both are kept rather than one
 suppressed by the other. A relation with an inactive input, a relation between two inputs or two
-outputs, and a port related to itself keep today's outcome.
+outputs, and a port related to itself keep today's outcome (the table's first three rows).
+
+One limit stays, outside this rule: for a **disabled** output, an inside driver or a pruned lister
+whose side the walk cannot derive (a node more than one composite lists, or one past the walk's
+bound) is not counted, so such a document loads with only the warning, as it did before. Issue
+#855's ruling refuses a side that cannot be derived for an **active** nested port only; the
+disabled-output case is tracked as issue #866.
 
 The rule is the narrowest that removes every silent miswiring. It refuses exactly the rows where
 the two readings give different models or different refusals, and where the interior reading is
