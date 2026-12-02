@@ -1,12 +1,14 @@
-//! A typed literal whose datatype is no absolute IRI is refused as `relative-iri` (issue #612,
-//! owner ruling of 2026-12-01).
+//! A typed literal's datatype is read only as an exact XML Schema IRI (issue #612, owner rulings
+//! of 2026-12-01): one that is no absolute IRI is refused as `relative-iri` where the document is
+//! expanded, and any other absolute one as `grounding-failed` where the value is grounded.
 //!
-//! A value's datatype is read by its last `#` or `/` segment, so `{"@value": "1.0", "@type":
+//! A value's datatype was read by its last `#` or `/` segment, so `{"@value": "1.0", "@type":
 //! "double"}` grounded as a double with no IRI at all, past the rule that holds every typing token
-//! and identity to an absolute IRI (issue #636). Measured first: no tracked, vendored or library
-//! document writes such a datatype (1,452 typed literals tracked, 737 in the library, every one
-//! under `http://www.w3.org/2001/XMLSchema#`). The datatype is still never expanded against the
-//! `@context`; it is held to absolute form as written.
+//! and identity to an absolute IRI (issue #636), and `http://example.org#double`, `urn:x/double`
+//! or `http://evil.example/integer` were read as XML Schema types. Measured first: no tracked,
+//! vendored or library document writes such a datatype (1,452 typed literals tracked, 737 in the
+//! library, every one `http://www.w3.org/2001/XMLSchema#` and its name, written in full). The
+//! datatype is still never expanded against the `@context`.
 //!
 //! Every refusal is pinned as the complete diagnostic list, each message stated by hand.
 
@@ -60,6 +62,11 @@ fn refusal(doc: &Json) -> Vec<Diagnostic> {
 
 /// The refusal of a typed literal in `slot` on `owner` whose datatype is shown as `shown`.
 fn relative(owner: &str, slot: &str, shown: &str) -> Diagnostic {
+    relative_about(owner, slot, shown, owner)
+}
+
+/// [`relative`] with the subject `subject`.
+fn relative_about(owner: &str, slot: &str, shown: &str, subject: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::RelativeIri,
         format!(
@@ -68,7 +75,21 @@ fn relative(owner: &str, slot: &str, shown: &str) -> Diagnostic {
              datatype as an absolute IRI, such as `http://www.w3.org/2001/XMLSchema#double`"
         ),
     )
-    .with_subject(owner.to_owned())
+    .with_subject(subject.to_owned())
+}
+
+/// The refusal of `k`'s typed literal whose absolute datatype, quoted as `quoted`, is no XML
+/// Schema datatype the engine reads.
+fn unknown(quoted: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::GroundingFailed,
+        format!(
+            "typed literal datatype `{quoted}` is not an XML Schema datatype the engine reads; \
+             write it in full as `http://www.w3.org/2001/XMLSchema#` followed by `double`, \
+             `float`, `decimal`, `integer`, `int`, `long` or `boolean`"
+        ),
+    )
+    .with_subject(K)
 }
 
 fn typed(value: &str, datatype: &str) -> Json {
@@ -76,21 +97,61 @@ fn typed(value: &str, datatype: &str) -> Json {
 }
 
 #[test]
-fn an_absolute_datatype_loads_as_before() {
-    for datatype in ["http://www.w3.org/2001/XMLSchema#double", "urn:x/double"] {
+fn an_exact_xml_schema_datatype_loads() {
+    for (name, lexical) in [
+        ("double", "1.5"),
+        ("float", "1.5"),
+        ("decimal", "1.5"),
+        ("integer", "7"),
+        ("int", "7"),
+        ("long", "7"),
+    ] {
+        let datatype = format!("http://www.w3.org/2001/XMLSchema#{name}");
         assert_eq!(
-            import(&document(typed("1.0", datatype))).expect("loads"),
+            import(&document(typed(lexical, &datatype))).expect("loads"),
             1,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn any_other_absolute_datatype_is_refused_quoted_as_a_visible_excerpt() {
+    // The old reading took the fragment after the last `#` or `/`, so the numeric ones loaded
+    // (`7` under `http://evil.example/integer` as the Real 7.0); `urn:x/double` was pinned so.
+    for (lexical, datatype) in [
+        ("1.0", "urn:x/double"),
+        ("1.0", "http://example.org#double"),
+        ("7", "http://evil.example/integer"),
+        ("true", "urn:x:y/boolean"),
+        ("1.0", "xsd:foo/double"),
+        ("1.0", "xsd:double"),
+        ("1.0", "https://www.w3.org/2001/XMLSchema#double"),
+        ("1.0", "http://www.w3.org/2001/XMLSchema#Double"),
+        ("1.0", "http://www.w3.org/2001/XMLSchema/double"),
+        ("1.0", "http://www.w3.org/2001/XMLSchema#string"),
+    ] {
+        assert_eq!(
+            refusal(&document(typed(lexical, datatype))),
+            [unknown(datatype)],
             "{datatype}"
         );
     }
-    // An absolute datatype whose last segment is no XML Schema type keeps its own refusal.
+    // `xsd:double` with `xsd` bound is refused alike: a datatype is never expanded.
+    let mut doc = document(typed("1.0", "xsd:double"));
+    doc["@context"]["xsd"] = json!("http://www.w3.org/2001/XMLSchema#");
+    assert_eq!(refusal(&doc), [unknown("xsd:double")]);
+    // A bidi control inside an XML Schema IRI is shown, never written as it is.
+    let bidi = "http://www.w3.org/2001/XML\u{202E}Schema#double";
     assert_eq!(
-        refusal(&document(typed("1.0", "xsd:double"))),
-        [
-            Diagnostic::error(DiagCode::GroundingFailed, "unknown XSD datatype xsd:double")
-                .with_subject(K)
-        ]
+        refusal(&document(typed("1.0", bidi))),
+        [unknown("http://www.w3.org/2001/XML\\u{202E}Schema#double")]
+    );
+    // A 1 MiB datatype is quoted in 64 bytes, never whole.
+    let long = format!("http://example.org/{}#double", "x".repeat(1 << 20));
+    assert_eq!(
+        refusal(&document(typed("1.0", &long))),
+        [unknown(&format!("{}…", &long[..64]))]
     );
 }
 
@@ -109,12 +170,19 @@ fn a_relative_datatype_is_refused_on_a_value_a_bound_and_a_term() {
             "{datatype:?}"
         );
     }
-    // Each element of an array value.
-    let doc = document(json!([
-        typed("1.0", "double"),
-        typed("2.0", "http://www.w3.org/2001/XMLSchema#double")
-    ]));
-    assert_eq!(refusal(&doc), [relative(K, "S231:value", "`double`")]);
+    // Each element of an array value, wherever it stands.
+    let exact = || typed("2.0", "http://www.w3.org/2001/XMLSchema#double");
+    for values in [
+        json!([typed("1.0", "double"), exact()]),
+        json!([exact(), typed("1.0", "double")]),
+        json!([exact(), exact(), typed("1.0", "double")]),
+    ] {
+        assert_eq!(
+            refusal(&document(values.clone())),
+            [relative(K, "S231:value", "`double`")],
+            "{values}"
+        );
+    }
     // A bound and a nominal on a connector, and a term.
     for (key, value, slot) in [
         ("S231:min", typed("0", "double"), "S231:min"),
@@ -150,4 +218,24 @@ fn a_long_datatype_is_quoted_in_64_bytes() {
         refusal(&document(typed("1.0", &long))),
         [relative(K, "S231:value", &shown)]
     );
+}
+
+#[test]
+fn on_a_node_with_no_id_the_subject_is_the_bare_visible_datatype() {
+    for (datatype, shown, subject) in [
+        ("double", "`double`", "double"),
+        ("xsd:dou ble", "\"xsd:dou ble\"", "xsd:dou ble"),
+        ("dou\u{200B}ble", "`dou\\u{200B}ble`", "dou\\u{200B}ble"),
+    ] {
+        let mut doc = document(json!(1.0));
+        doc["@graph"]
+            .as_array_mut()
+            .expect("@graph")
+            .push(json!({ "S231:value": typed("1.0", datatype) }));
+        assert_eq!(
+            refusal(&doc),
+            [relative_about("", "S231:value", shown, subject)],
+            "{datatype:?}"
+        );
+    }
 }

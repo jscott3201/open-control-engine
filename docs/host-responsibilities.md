@@ -706,10 +706,20 @@ and the message names the IRI found and the IRI expected:
   2026-12-01): `relative-iri`, subject the node, the datatype quoted in at most 64 bytes, in a
   value or bound (`S231:value`, `S231:min`, `S231:max`, `S231:nominal`, each element of an array
   value among them) and in a term (`S231:unit`, `S231:quantity`, `S231:displayUnit`). A value's
-  datatype is read by its last `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}`
+  datatype was read by its last `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}`
   loaded as a double with no IRI at all. The datatype is never expanded against the `@context`.
   No tracked, vendored or library document wrote one: every typed literal there is under
   `http://www.w3.org/2001/XMLSchema#`.
+
+- A value's absolute datatype is read only as an exact XML Schema IRI (issue #612, owner ruling of
+  2026-12-01): `http://www.w3.org/2001/XMLSchema#` followed by `double`, `float` or `decimal` (a
+  Real), `integer`, `int` or `long` (an Integer), or `boolean`, written in full, the names the
+  authoring importer reads. Any other is `grounding-failed` where the value is grounded, subject the
+  parameter, the datatype quoted in at most 64 bytes with each `Cf` or `Cc` character written
+  `\u{…}`: `http://example.org#double`, `urn:x/double` and `http://evil.example/integer` were read
+  by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. A term's typed
+  literal (`unit`, `quantity`, `displayUnit`) is read for its lexical form alone; its datatype is
+  held only to the absolute form above.
 
 - A `@type` or `isOfDataType` value whose expansion is no absolute IRI (issue #636, owner rulings
   of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An

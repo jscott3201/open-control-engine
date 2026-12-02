@@ -120,7 +120,9 @@ pub enum DiagCode {
     /// A flattened array name (e.g. `A_1`) collided with an existing instance name (§9.1.7).
     ArrayFlattenCollision,
     /// A parameter binding could not be ground to a literal in `Ground` mode (§9.1.8) — e.g. an
-    /// `oce-expr` evaluation failure or an unresolved symbol.
+    /// `oce-expr` evaluation failure or an unresolved symbol, or a typed literal whose datatype
+    /// is not `http://www.w3.org/2001/XMLSchema#` followed by a name the engine reads (`double`,
+    /// `float`, `decimal`, `integer`, `int`, `long`, `boolean`), written in full (issue #612).
     GroundingFailed,
     /// A declared enumeration type is outside the source-pinned closed-world registry.
     UnknownEnumType,
@@ -193,10 +195,11 @@ pub enum DiagCode {
     /// A typed literal's datatype, the `@type` of a value object under `S231:value`, `S231:min`,
     /// `S231:max`, `S231:nominal`, `S231:unit`, `S231:quantity` or `S231:displayUnit`, is refused
     /// with this code too when it is no absolute IRI (issue #612): `"double"`, `"2024:double"`,
-    /// an empty datatype or one with whitespace in it. A value's datatype is read by its last `#`
-    /// or `/` segment, so such a literal grounded as if it named an XML Schema type. The
+    /// an empty datatype or one with whitespace in it. A value's datatype was read by its last
+    /// `#` or `/` segment, so such a literal grounded as if it named an XML Schema type. The
     /// datatype is never expanded against the `@context`; it is held to absolute form as
-    /// written.
+    /// written, and an absolute one that is no exact XML Schema IRI is
+    /// [`DiagCode::GroundingFailed`].
     RelativeIri,
     /// The document spells the S231 vocabulary in a namespace other than the one this engine
     /// reads, `http://data.ashrae.org/S231#`: its `@context` binds the `S231` prefix to another

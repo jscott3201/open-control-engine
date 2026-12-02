@@ -52,8 +52,9 @@
 //!
 //! **A typed literal's datatype** ([`read_literal_datatypes`], issue #612) is judged here too,
 //! though it is no typing token and is never expanded: one that is no absolute IRI as written is
-//! `relative-iri`. A value's datatype is read by its last `#` or `/` segment, so `"double"`
-//! grounded as an XML Schema double.
+//! `relative-iri`. A value's datatype was read by its last `#` or `/` segment, so `"double"`
+//! grounded as an XML Schema double; an absolute datatype is now read only as an exact XML Schema
+//! IRI, where the value is grounded (`crate::ground`).
 //!
 //! Each refusal quotes the token as an excerpt of at most 64 bytes ([`oce_diag::excerpt`]), and
 //! is raised through the document's bounded diagnostic list, built only while the list has room
@@ -170,7 +171,7 @@ fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
 /// Refuse each typed literal of `node` whose datatype is no absolute IRI, as `relative-iri`
 /// (issue #612): a `{"@value": …, "@type": …}` object under `S231:value`, `S231:min`,
 /// `S231:max` or `S231:nominal` (an array value's elements among them), or under `S231:unit`,
-/// `S231:quantity` or `S231:displayUnit`. A value's datatype is read by its last `#` or `/`
+/// `S231:quantity` or `S231:displayUnit`. A value's datatype was read by its last `#` or `/`
 /// segment, so `"double"` grounded as `xsd:double` with no IRI at all; like a typing token, it is
 /// never expanded against the `@context`, and is held to the same absolute form
 /// ([`is_absolute_iri`]). `owner` is the node's expanded `@id`.
@@ -219,18 +220,21 @@ fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut Diagno
 }
 
 /// The `relative-iri` refusal of a typed literal in `slot` on the node `owner` whose datatype,
-/// `datatype`, is no absolute IRI. The datatype is quoted as an excerpt, its whitespace shown.
+/// `datatype`, is no absolute IRI. The datatype is quoted as an excerpt, its whitespace shown. The
+/// subject is `owner`, or, on a node with no `@id`, the datatype's visible excerpt, bare, as
+/// [`relative_typing`]'s is.
 fn relative_datatype(datatype: &str, slot: &str, owner: &str) -> Diagnostic {
     let quoted = excerpt(datatype);
+    let visible_datatype = visible(&quoted);
     let shown = if datatype.contains(char::is_whitespace) || datatype.is_empty() {
         format!("{quoted:?}")
     } else {
-        format!("`{}`", visible(&quoted))
+        format!("`{visible_datatype}`")
     };
-    let subject = if owner.is_empty() {
-        shown.clone()
+    let subject: &str = if owner.is_empty() {
+        &visible_datatype
     } else {
-        owner.to_owned()
+        owner
     };
     Diagnostic::error(
         DiagCode::RelativeIri,
@@ -240,7 +244,7 @@ fn relative_datatype(datatype: &str, slot: &str, owner: &str) -> Diagnostic {
              datatype as an absolute IRI, such as `http://www.w3.org/2001/XMLSchema#double`"
         ),
     )
-    .with_subject(subject)
+    .with_subject(subject.to_owned())
 }
 
 #[cfg(test)]
