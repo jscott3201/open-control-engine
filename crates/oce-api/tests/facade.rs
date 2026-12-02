@@ -69,6 +69,7 @@ mod context_expansion_identity;
 mod core_crates_hash_free;
 mod crossed_bounds;
 mod cxf_diagnostic_list_bound;
+mod cxf_empty_block_class;
 mod cxf_namespace_and_label;
 mod cxf_nested_boundary_units;
 mod cxf_property_key_spellings;
