@@ -180,8 +180,8 @@ pub enum DiagCode {
     /// is refused there as [`DiagCode::NonSubsetConstruct`] before this code can fire.
     ///
     /// A typing token, a node's `@type` value or its `isOfDataType` reference, is refused with
-    /// this code on the same routes (issue #636, owner ruling of 2026-12-01): a bare class path such as
-    /// `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
+    /// this code on the same routes (issue #636, owner ruling of 2026-12-01): a bare class path
+    /// such as `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
     /// `:x`), a first `:` followed by `//` under a prefix that is no scheme, bound or not
     /// (`2024://x`), or whitespace anywhere in it, surrounding whitespace included. A more
     /// specific refusal of the same token wins, one diagnostic a token: a format or control
