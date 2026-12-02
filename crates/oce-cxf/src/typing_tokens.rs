@@ -207,8 +207,8 @@ pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut Diagn
 /// [`read_literal_datatypes`] of one value, an array value's elements included.
 fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut DiagnosticList) {
     match value {
-        CxfValue::Typed { datatype, .. } if !is_absolute_iri(datatype) => {
-            diags.raise(|| relative_datatype(datatype, slot, owner));
+        CxfValue::Typed(typed) if !is_absolute_iri(&typed.datatype) => {
+            diags.raise(|| relative_datatype(&typed.datatype, slot, owner));
         }
         CxfValue::List(values) => {
             for value in values {

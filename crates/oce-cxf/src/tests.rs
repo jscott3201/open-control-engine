@@ -70,7 +70,7 @@ fn cxf_value_untagged_variant_ordering() {
         r#"{"@value":"1e-37","@type":"http://www.w3.org/2001/XMLSchema#double"}"#,
     )
     .unwrap();
-    assert!(matches!(typed, CxfValue::Typed { .. }));
+    assert!(matches!(typed, CxfValue::Typed(_)));
     assert!(matches!(
         serde_json::from_str::<CxfValue>(r#""kCooCoi""#).unwrap(),
         CxfValue::Expr(_)
@@ -140,7 +140,7 @@ fn minimal_loop_parses_with_expected_shape() {
         .iter()
         .find(|n| n.id.ends_with(".con.k"))
         .expect("con.k");
-    assert!(matches!(k.value.as_deref(), Some(CxfValue::Typed { .. })));
+    assert!(matches!(k.value.as_deref(), Some(CxfValue::Typed(_))));
 }
 
 #[test]
