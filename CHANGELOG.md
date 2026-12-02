@@ -68,7 +68,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - **`Integers.Stage` ran in OpenModelica with holds off the frame grid: the engine never
   changes its output sooner than the hold, and it is not always the later of the two**
-  (GitHub #PRNUM, issues #874 and #883). Evidence only: `Stage` is unchanged and nothing is
+  (GitHub #888, issues #874 and #883). Evidence only: `Stage` is unchanged and nothing is
   registered. Two pilots run the pinned `Stage.mo` in the digest-pinned OpenModelica 1.25.1
   container (`regenerate.sh ... stage-off-grid`): `StageOffGridPilot.mo`, thirty 1 s frames with
   holds of 0.3, 0.5, 1.5 and 2.5 s at `n` = 2, 4 and 8, `h` at both validated bounds, the
