@@ -327,9 +327,13 @@ declaration, located lexically with comments and literals blanked, and a name wi
 declaration or more than one, or a line-number fragment, is refused with the citation in the
 message. It rejects obligation keywords outside Requirement cells. It is not a universal Markdown
 parser, Rust compiler, standards semantic parser, proof of test relevance, human approval or host
-compliance. Named-test lexical existence is only a locator: it does not tell an ignored,
-cfg-gated or body-skipped test from one that runs, and the hostile tests record those cases as
-accepted gaps. Running the existing tests and auditing relevance remain separate requirements of
+compliance. Named-test lexical existence is only a locator. Unterminated literals and comments,
+and a here-document word the lexer cannot parse, blank to the end of the file, so they fail
+closed. The hostile tests record these named gaps as accepted: an ignored, cfg-gated or
+body-skipped test passes as if it ran; a Rust test fn nested inside another fn body passes,
+though libtest would not collect it; a Python test method of a class that is not a TestCase
+passes; and a double-quoted shell string nested inside a command substitution within double
+quotes ends the outer string early, exposing what follows. Running the existing tests and auditing relevance remain separate requirements of
 the contribution process.
 
 Only the explicitly enumerated pending contract/checker and facade-transition evidence paths can

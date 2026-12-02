@@ -296,9 +296,11 @@ class TraceabilityTests(unittest.TestCase):
                 path.write_text(original.replace(self.SEED_NEEDLE, form))
                 self.assertEqual(self.run_fixture(), GOLDEN)
 
-    def test_accepted_gaps_ignored_cfg_gated_and_body_skipped_tests_still_pass(self):
+    def test_accepted_gaps_still_pass(self):
         # Recorded gaps, not endorsements: the locator is lexical and does not tell an ignored or
-        # cfg-gated test, or one skipped from its body, from a running one. PC-037 cites an
+        # cfg-gated test, one skipped from its body, a test_ method of a non-TestCase class or a
+        # test fn nested in another fn from a running one, and its shell lexer ends a double-quoted
+        # string at a quote nested in $(...). PC-037 cites an
         # #[ignore]d test that the strict-bit fan-in runs. Tightening this is a deliberate change.
         path, original = self.rust_seed()
         fn = f"fn {self.SEED}()"
@@ -312,6 +314,61 @@ class TraceabilityTests(unittest.TestCase):
         text = source.read_text()
         source.write_text(text.replace(self.PY_NEEDLE,
                                        self.PY_NEEDLE + "        self.skipTest('body skip')\n", 1))
+        self.assertEqual(self.run_fixture(), GOLDEN)
+        source.write_text(text.replace("\nclass TraceabilityTests(unittest.TestCase):",
+                                       "\nclass TraceabilityTests:", 1))
+        self.assertEqual(self.run_fixture(), GOLDEN)  # a test_ method of a non-TestCase class
+        source.write_text(text)
+        # A #[test] fn nested in another fn's body, which libtest would not collect.
+        renamed = original.replace(f"fn {self.SEED}()", f"fn {self.SEED}_renamed()")
+        path.write_text(renamed + f"\nfn outer() {{\n    #[test]\n    fn {self.SEED}() {{}}\n}}\n")
+        self.assertEqual(self.run_fixture(), GOLDEN)
+        path.write_text(original)
+        # A double-quoted string nested in "$(...)": the inner quote ends the outer string early.
+        shell = self.root / ".github/scripts/check-default-no-db.sh"
+        script = shell.read_text()
+        shell.write_text(script.replace("\nFACADE_STORAGE=", "\nFACADE_STORAGE_RENAMED=")
+                         + 'echo "$(echo "\nFACADE_STORAGE=x\n")"\n')
+        self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_unterminated_rust_literals_comments_and_macro_bodies_fail_closed(self):
+        path, original = self.rust_seed()
+        renamed = original.replace(f"fn {self.SEED}()", f"fn {self.SEED}_renamed()")
+        copy = f"\n#[test]\nfn {self.SEED}() {{}}\n"
+        for opener in ('const S: &str = "', "const S: &str = r" + "#" * 20 + '"', 'const B: &[u8] = br#"',
+                       "/* /* closed once */", "const C: char = '\\", "macro_rules! hidden {"):
+            with self.subTest(opener=opener):
+                path.write_text(renamed + "\n" + opener + copy)
+                self.rejects(f"anchor not found: {self.SEED_PATH}#{self.SEED}")
+                # Below the real test an unterminated tail hides nothing that is cited.
+                path.write_text(original + "\n" + opener + copy)
+                self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_every_macro_rules_header_spelling_blanks_its_body(self):
+        path, original = self.rust_seed()
+        renamed = original.replace(f"fn {self.SEED}()", f"fn {self.SEED}_renamed()")
+        body = f"\n    () => {{\n        #[test]\n        fn {self.SEED}() {{}}\n    }};\n"
+        for header in ("macro_rules! hidden {", "macro_rules ! hidden {", "macro_rules!\nhidden {",
+                       "macro_rules! r#hidden {", "macro_rules! hidden\n(", "macro_rules! hidden ["):
+            closer = {"{": "}", "(": ");", "[": "];"}[header[-1]]
+            with self.subTest(header=header):
+                path.write_text(renamed + "\n" + header + body + closer + "\n")
+                self.rejects(f"anchor not found: {self.SEED_PATH}#{self.SEED}")
+
+    def test_unparsed_heredoc_words_and_ansi_c_quotes_fail_closed(self):
+        path = self.root / ".github/scripts/check-default-no-db.sh"
+        original = path.read_text()
+        renamed = original.replace("\nFACADE_STORAGE=", "\nFACADE_STORAGE_RENAMED=")
+        hidden = "\nFACADE_STORAGE='x'\n"
+        for opener in ("cat <<\\EOF", "cat <<'END OF'", "cat <<'EOF!'", "cat <<EOF!", "cat <<123",
+                       "cat <<$'EOF'", "cat <<\"$word\"", "echo $'\\'", "echo $'it\\'s \\\\"):
+            with self.subTest(opener=opener):
+                path.write_text(renamed + opener + hidden + "EOF\n")
+                self.rejects("anchor not found: .github/scripts/check-default-no-db.sh#FACADE_STORAGE")
+        # A shift inside (( on the same line, and a here-string, are not here-documents.
+        path.write_text(original + "x=$(( 1 << 2 ))\ny=$((x<<1))\ngrep -c x <<< \"$x\"\n"
+                        "form_after() { :; }\n")
+        self.change_cell("PC-006", 6, "[source](../.github/scripts/check-default-no-db.sh#form_after)")
         self.assertEqual(self.run_fixture(), GOLDEN)
 
     def test_python_test_declaration_is_not_just_a_label(self):

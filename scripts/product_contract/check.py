@@ -67,8 +67,10 @@ LINE_ANCHOR = re.compile(r"L[0-9]+(?:-L[0-9]+)?")
 ITEM_ANCHOR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 RUST_RAW = re.compile(r"r(#*)\"")
 RUST_SPECIAL = re.compile(r"[/\"'r]")
-SHELL_SPECIAL = re.compile(r"[\n\\#'\"<]")
-SHELL_HEREDOC = re.compile(r"<<(?!<)(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
+SHELL_SPECIAL = re.compile(r"[\n\\#'\"<$]")
+# Only these here-document words are parsed; any other word after `<<` blanks to the end of file.
+SHELL_HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2(?=[\s;|&)<>]|$)")
+RUST_MACRO = re.compile(r"macro_rules\s*!\s*(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*([{(\[])")
 RETIRED_METHODS = ("tick", "tick_with", "set_input", "simulate", "step_realtime", "outputs",
                    "set_realtime_epoch_unix_nanos", "realtime_epoch_unix_nanos")
 RETIRED_TYPES = ("Outputs", "InputSource", "CollectSpec", "SimSpec", "SimMetrics", "StepReport",
@@ -146,6 +148,7 @@ class Repository:
         return text
 
 
+@lru_cache(maxsize=1024)
 def headings(text: str) -> dict[str, str]:
     """ATX heading slugs for the cited documentation, not a Markdown engine."""
     found: dict[str, str] = {}
@@ -192,7 +195,7 @@ def _blank(chars: list[str], start: int, end: int) -> None:
 
 
 def _close_bracket(text: str, start: int) -> int:
-    """Index just past the bracket matching the opener at `start`, or the end of the text."""
+    """Index of the bracket matching the opener at `start`, or the text's length if unclosed."""
     pairs = {"{": "}", "(": ")", "[": "]"}
     stack = [pairs[text[start]]]
     index = start + 1
@@ -201,8 +204,10 @@ def _close_bracket(text: str, start: int) -> int:
             stack.append(pairs[text[index]])
         elif text[index] == stack[-1]:
             stack.pop()
+            if not stack:
+                return index
         index += 1
-    return index
+    return len(text)
 
 
 @lru_cache(maxsize=256)
@@ -211,7 +216,8 @@ def rust_code(text: str) -> str:
 
     A small lexer, not a parser: line and nested block comments (doc comments included), plain,
     byte and raw strings with any number of hashes, char literals told apart from lifetimes, then
-    the body of every `macro_rules!` (its name stays declarable). Newlines are kept.
+    the body of every `macro_rules!` (its name stays declarable). Anything left unterminated is
+    blanked to the end of the file, so it fails closed. Newlines are kept.
     """
     chars = list(text)
     index, length = 0, len(text)
@@ -239,9 +245,11 @@ def rust_code(text: str) -> str:
                 or (text[index - 1] in "bc" and (index < 2 or not ident.match(text[index - 2])))):
             closing = '"' + raw[1]
             end = text.find(closing, raw.end())
-            end = length if end < 0 else end + len(closing)
-            _blank(chars, raw.end(), end - len(closing))
-            index = end
+            if end < 0:  # unterminated: everything after the opener is literal text
+                _blank(chars, raw.end(), length)
+                break
+            _blank(chars, raw.end(), end)
+            index = end + len(closing)
         elif char == '"':
             end = index + 1
             while end < length and text[end] != '"':
@@ -251,7 +259,9 @@ def rust_code(text: str) -> str:
         elif char == "'":
             if text.startswith("\\", index + 1):
                 end = text.find("'", index + 3)
-                end = index + 1 if end < 0 or "\n" in text[index:end] else end
+                if end < 0 or "\n" in text[index:end]:  # no lifetime starts so: fail closed
+                    _blank(chars, index + 1, length)
+                    break
                 _blank(chars, index + 1, end)
                 index = end + 1
             elif index + 2 < length and text[index + 2] == "'" and text[index + 1] != "\n":
@@ -263,9 +273,8 @@ def rust_code(text: str) -> str:
             found = RUST_SPECIAL.search(text, index + 1)
             index = found.start() if found else length
     code = "".join(chars)
-    for match in re.finditer(r"macro_rules![ \t]*[A-Za-z_][A-Za-z0-9_]*\s*([{(\[])", code):
-        end = _close_bracket(code, match.start(1))
-        _blank(chars, match.start(1) + 1, end - 1)
+    for match in RUST_MACRO.finditer(code):
+        _blank(chars, match.start(1) + 1, _close_bracket(code, match.start(1)))
     return "".join(chars)
 
 
@@ -274,9 +283,12 @@ def shell_code(text: str) -> str:
     """Blank shell comments, quoted string contents and here-document bodies.
 
     A small lexer, not a parser: `#` starts a comment only at the start of a word; single quotes
-    are literal, double quotes honour backslash escapes and may span lines; a `<<WORD` or
-    `<<-WORD` redirection (not a `<<<` here-string) blanks the lines up to its delimiter.
-    Newlines are kept.
+    are literal, `$'...'` and double quotes honour backslash escapes and may span lines; a
+    `<<WORD` or `<<-WORD` redirection, WORD an identifier optionally in matching quotes, blanks
+    the lines up to its delimiter, and any other `<<` word blanks to the end of the file (a `<<<`
+    here-string or a shift inside `((` on the same line is not a redirection). Not handled: a
+    double-quoted string nested inside a `$(...)` within double quotes ends the outer string
+    early. Newlines are kept.
     """
     chars = list(text)
     index, length = 0, len(text)
@@ -303,6 +315,13 @@ def shell_code(text: str) -> str:
             end = length if end < 0 else end
             _blank(chars, index, end)
             index = end
+        elif char == "$" and text.startswith("'", index + 1):
+            # ANSI-C quoting: backslash escapes, including an escaped quote.
+            end = index + 2
+            while end < length and text[end] != "'":
+                end += 2 if text[end] == "\\" else 1
+            _blank(chars, index + 2, end)
+            index = end + 1
         elif char == "'":
             end = text.find("'", index + 1)
             end = length if end < 0 else end
@@ -314,17 +333,32 @@ def shell_code(text: str) -> str:
                 end += 2 if text[end] == "\\" else 1
             _blank(chars, index + 1, end)
             index = end + 1
-        elif (char == "<" and (index == 0 or text[index - 1] != "<")
-              and (here := SHELL_HEREDOC.match(text, index))):
-            heredocs.append((here[3], here[1] == "-"))
-            index = here.end()
+        elif (char == "<" and text.startswith("<", index + 1) and not text.startswith("<<<", index)
+              and (index == 0 or text[index - 1] != "<")):
+            line_start = text.rfind("\n", 0, index) + 1
+            prefix = text[line_start:index]
+            if prefix.count("((") > prefix.count("))"):  # an arithmetic shift, not a redirection
+                index += 2
+            elif here := SHELL_HEREDOC.match(text, index):
+                heredocs.append((here[3], here[1] == "-"))
+                index = here.end()
+            else:  # a here-document word this lexer does not parse: fail closed
+                _blank(chars, index, length)
+                break
         else:
             found = SHELL_SPECIAL.search(text, index + 1)
             index = found.start() if found else length
     return "".join(chars)
 
 
-def item_declarations(path: str, text: str, name: str) -> list[int]:
+@lru_cache(maxsize=4096)
+def parse_python(text: str) -> ast.Module:
+    """Parse Python source once per distinct text; a SyntaxError is not cached."""
+    return ast.parse(text)
+
+
+@lru_cache(maxsize=65536)
+def item_declarations(path: str, text: str, name: str) -> tuple[int, ...]:
     """Return the 1-based lines declaring `name` in one source file, by the file's own syntax.
 
     Lexical for Rust and shell over code with comments, literals (and Rust macro_rules bodies,
@@ -341,7 +375,7 @@ def item_declarations(path: str, text: str, name: str) -> list[int]:
         pattern = (rf"(?m)^[ \t]*(?:pub(?:\([^()\n]*\))?[ \t]+)?"
                    rf"(?:(?:const|async|unsafe|extern[ \t]+\"[^\"\n]*\")[ \t]+)*"
                    rf"(?:fn|struct|enum|union|trait|mod|type|const|static(?:[ \t]+mut)?)[ \t]+"
-                   rf"{escaped}\b|^[ \t]*macro_rules![ \t]*{escaped}\b")
+                   rf"{escaped}\b|^[ \t]*macro_rules[ \t]*![ \t]*(?:r#)?{escaped}\b")
     elif path.endswith(".sh"):
         text = shell_code(text)
         pattern = (rf"(?m)^[ \t]*(?:function[ \t]+{escaped}(?:[ \t]*\(\))?|{escaped}[ \t]*\(\))"
@@ -350,7 +384,7 @@ def item_declarations(path: str, text: str, name: str) -> list[int]:
                    rf"{escaped}=")
     elif path.endswith(".py"):
         try:
-            tree = ast.parse(text)
+            tree = parse_python(text)
         except SyntaxError as error:
             raise ContractError(f"target: invalid Python source: {path}") from error
         found = [node.lineno for node in ast.walk(tree)
@@ -361,10 +395,10 @@ def item_declarations(path: str, text: str, name: str) -> list[int]:
                        else [node.target] if isinstance(node, ast.AnnAssign) else [])
             found += [node.lineno for target in targets
                       if isinstance(target, ast.Name) and target.id == name]
-        return sorted(found)
+        return tuple(sorted(found))
     else:
         raise ContractError(f"target: item anchors unsupported for this file type: {path}#{name}")
-    return [text.count("\n", 0, match.start()) + 1 for match in re.finditer(pattern, text)]
+    return tuple(text.count("\n", 0, match.start()) + 1 for match in re.finditer(pattern, text))
 
 
 def item_declaration(path: str, text: str, fragment: str) -> str:
@@ -428,7 +462,7 @@ def test_locator(repository: Repository, name: str, destination: str) -> None:
                 f"evidence: unique test declaration required: {path}#{name}")
     elif path.endswith(".py"):
         # A method of a module-level, undecorated class, itself undecorated, taking only self.
-        tests = [method for node in ast.parse(text).body if isinstance(node, ast.ClassDef)
+        tests = [method for node in parse_python(text).body if isinstance(node, ast.ClassDef)
                  and not node.decorator_list for method in node.body
                  if isinstance(method, ast.FunctionDef) and method.name == name
                  and name.startswith("test_") and not method.decorator_list
