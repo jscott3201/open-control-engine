@@ -94,9 +94,9 @@ rules replays through the built `oce verify` to its golden receipt; the in-repo 
 mutants of AHU-0016 score as the vectors note reads them; the four OpenModelica exact-bit cases
 pass exact, a perturbed synthetic trend fails at zero tolerance and passes within its stated
 band, and the funnel differential (funnel's own cases, a hostile set and the Building 33 day)
-is byte-equal to pyfunnel. The receipt format is pinned by golden, in place of the agent
-harness the last row deferred. The "ids agree" row moved to M3b with the registry (owner
-decision of 2026-11-09).
+is byte-equal to pyfunnel as printed under `%.16g`. The receipt format is pinned by golden, in
+place of the agent harness the last row deferred. The "ids agree" row moved to M3b with the
+registry (owner decision of 2026-11-09).
 
 Event timing was checked against OpenModelica along the way and changed where the owner ruled
 ([reset timing](design/reset-timing.md), [pulse event inputs](design/pulse-event-inputs.md)),
@@ -161,8 +161,8 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 `development` carries 0.6.0, the version of the v0.6.0 tag, until the first change after the
 tag that moves a format's bytes or meaning bumps it to the next milestone's version (standing
 rule 10). The 0.6.0 bump came early in M3 (issue #683): a Real parameter written as an Integer
-is held as a Real from load on, so a blob or a snapshot release 0.5.0 wrote is refused with
-`EngineVersionMismatch`. What has merged since the tag is in the changelog's
+is held as a Real from load on; the bump to 0.6.0 is why a blob or a snapshot release 0.5.0
+wrote is refused with `EngineVersionMismatch`. What has merged since the tag is in the changelog's
 [unreleased section](../CHANGELOG.md#unreleased).
 
 ## Open follow-ups
