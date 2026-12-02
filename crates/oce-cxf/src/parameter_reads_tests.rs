@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use oce_diag::{DiagCode, Diagnostic, Severity};
-use oce_expr::EvalResult;
 use oce_model::{ModelGraph, Value};
 
 use super::{
@@ -15,7 +14,8 @@ use super::{
 use crate::dto::{CxfValue, Node};
 use crate::ground::{ground_failure, ground_param_value};
 use crate::resolve::local_name;
-use crate::scope_chain::{IndexedEntries, ParamScope, ScopeFrame};
+use crate::scope_chain::{ParamScope, ScopeFrame};
+use crate::sibling_bindings::SiblingBindings;
 use crate::{CxfError, ResolveOptions, import_cxf};
 
 const MODEL: &str = include_str!("../tests/fixtures/minimal_loop.jsonld");
@@ -562,12 +562,13 @@ fn read(parameters: &[Generated]) -> (Option<Table>, Vec<Diagnostic>) {
 
 /// The same leaf read by a reference that shares nothing: every element grounded on its own read,
 /// and the sibling names of each array rebuilt from every other parameter, as the reader did
-/// before. Rows are `k` and then the generated parameters in order.
+/// before. Rows are `k` and then the generated parameters in order. The rows are minted into the
+/// sibling table the resolver reads its later members from ([`SiblingBindings`]), so each
+/// element's expression reads earlier rows through the production scope.
 fn reference(parameters: &[Generated]) -> (Table, Vec<Diagnostic>) {
     let enclosing = ScopeFrame::root();
-    let mut siblings = IndexedEntries::default();
-    let mut table: Vec<(Arc<str>, Value)> = vec![(Arc::from("k"), Value::Real(2.0))];
-    siblings.push(Arc::from("k"), EvalResult::Scalar(Value::Real(2.0)));
+    let mut table = SiblingBindings::default();
+    table.push(Arc::from("k"), Value::Real(2.0));
     let mut diagnostics = Vec::new();
     let ids: Vec<String> = std::iter::once(format!("{CON}.k"))
         .chain(parameters.iter().map(|p| format!("{CON}.{}", p.local)))
@@ -576,21 +577,17 @@ fn reference(parameters: &[Generated]) -> (Table, Vec<Diagnostic>) {
     for (p, id) in parameters.iter().zip(&ids[1..]) {
         let mint = |name: &str,
                     value: &CxfValue,
-                    siblings: &mut IndexedEntries,
-                    table: &mut Vec<(Arc<str>, Value)>,
+                    table: &mut SiblingBindings,
                     diagnostics: &mut Vec<Diagnostic>| {
-            let scope = ParamScope::with_enclosing(&enclosing, siblings);
+            let scope = ParamScope::with_enclosing(&enclosing, table);
             match ground_param_value(value, &scope) {
-                Ok(v) => {
-                    siblings.push(Arc::from(name), EvalResult::Scalar(v.clone()));
-                    table.push((Arc::from(name), v));
-                }
+                Ok(v) => table.push(Arc::from(name), v),
                 Err(e) => diagnostics.push(ground_failure(&e, id, CON)),
             }
         };
         let Some(dims) = &p.dims else {
             let value = parse(&p.values[0]);
-            mint(p.local, &value, &mut siblings, &mut table, &mut diagnostics);
+            mint(p.local, &value, &mut table, &mut diagnostics);
             continue;
         };
         let count: usize = dims.iter().product();
@@ -636,10 +633,10 @@ fn reference(parameters: &[Generated]) -> (Table, Vec<Diagnostic>) {
                 continue;
             }
             let value = parse(&p.values[if m == 1 { 0 } else { k }]);
-            mint(name, &value, &mut siblings, &mut table, &mut diagnostics);
+            mint(name, &value, &mut table, &mut diagnostics);
         }
     }
-    (table, sorted(diagnostics))
+    (table.into_table(), sorted(diagnostics))
 }
 
 #[test]

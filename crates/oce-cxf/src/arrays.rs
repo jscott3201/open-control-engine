@@ -153,9 +153,10 @@ pub(crate) const MAX_DOCUMENT_ARRAY_PATH_BYTES: usize = 64 * MAX_DOCUMENT_ARRAY_
 /// spelling: each listing makes all its elements again from values written once. None of these
 /// costs the document a byte per element: `q[1048576]` broadcasting `1.5` is a 5.6 KB document,
 /// and a written `q[1024]` listed 1,024 times about 26 KB, while each element is held at about
-/// 339 bytes (a broadcast) to 611 bytes (a written list) at the reader's peak with a short
-/// instance IRI, more with a long one ([`MAX_DOCUMENT_MINTED_ARRAY_PATH_BYTES`] holds what a
-/// long one adds). A positional JSON list's first listing writes each element out, so it pays for
+/// 160 bytes (a broadcast) or 70 bytes (a further listing of a written list) at the reader's peak
+/// (measured at 16,384 to 65,536 elements; about 339 and 289 before issue #864), and its path is
+/// what the load keys it by ([`MAX_DOCUMENT_MINTED_ARRAY_PATH_BYTES`] holds what a long instance
+/// IRI adds). A positional JSON list's first listing writes each element out, so it pays for
 /// its elements in document bytes and keeps the element budget alone. Every array expression is
 /// counted as minted, a brace literal that spells its elements out (`{a, b}`) included, before it
 /// is parsed (owner ruling of 2026-11-22): a document may hold at most 65,536 elements written as
@@ -184,16 +185,15 @@ pub(crate) const MAX_DOCUMENT_MINTED_ARRAY_ELEMENTS: usize = 1 << 16;
 /// (issue #756; owner ruling of 2026-11-22).
 ///
 /// A minted element's path is counted as the element budget counts it
-/// ([`MAX_DOCUMENT_ARRAY_PATH_BYTES`]): the instance IRI, a `.`, the element's name. Each element
-/// is held at about 339 bytes at the reader's peak with a short instance IRI, and about 1.9 bytes
-/// more for each byte of its path, which the document writes once whatever the number of
-/// elements: a broadcast of 65,536 under a 1,005-byte IRI is a 12 KB document whose paths take
-/// 66 MB, and which would read at about 142 MB (projected from 9.0 MB measured at 4,096). Held to
-/// 8 MiB, the paths a document mints add at most about 16 MB: a document at both minted budgets
-/// reads at a peak of 25.9 MB as one broadcast (65,536 elements whose paths take 8,377,502
-/// bytes) and of 27.5 MB as a written `q[1024]` listed by 65 instances with 120-byte IRIs (the
-/// most of any shape measured), and a `MatrixGain` of 256 by 256 whose `K` is broadcast under a
-/// 116-byte root loads at 49.7 MB.
+/// ([`MAX_DOCUMENT_ARRAY_PATH_BYTES`]): the instance IRI, a `.`, the element's name, which the
+/// document writes once whatever the number of elements: a broadcast of 65,536 under a 1,005-byte
+/// IRI is a 12 KB document whose paths take 66 MB. Before this budget the paths cost a read
+/// about 1.9 bytes for each of their bytes, and that document would have read at about 142 MB
+/// (projected from 9.0 MB measured at 4,096). Held to 8 MiB, a document at both minted budgets
+/// reads at a peak of 10.5 MB as one broadcast (65,536 elements whose paths take 8,377,502 bytes)
+/// and of 4.7 MB as a written `q[1024]` listed by 65 instances with 120-byte IRIs, and a
+/// `MatrixGain` of 256 by 256 whose `K` is broadcast under a 116-byte root loads at 31.8 MB
+/// (measured after issue #864; on its base 22.2 MB, 7.6 MB and 31.8 MB).
 /// Minted path bytes are counted against [`MAX_DOCUMENT_ARRAY_PATH_BYTES`] too, as every element
 /// path is. No tracked or `open-control-library` model mints more than about 1.1 KB of paths (the
 /// vendored `ReliefFanGroup` translation, refused for other reasons). Crossing it is

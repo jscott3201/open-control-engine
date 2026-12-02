@@ -123,9 +123,14 @@ pub(crate) struct SiblingBindings {
     read: Vec<OnceCell<Box<EvalResult>>>,
     /// The latest row of each name, for rows whose position fits a `u32`.
     index: NameIndex,
-    /// Whether a row was pushed past the `u32` positions the index holds. The resolver's budgets
-    /// keep a table far below that (at most 2^20 array elements and one row a listing), so it is
-    /// never set; if it were, a lookup scans the rows from the latest instead.
+    /// Whether a row was pushed at a position the index cannot hold (`u32::MAX`, its empty slot,
+    /// or past it). The resolver cannot reach it: an instance's rows are its scalar listings,
+    /// each an element of its `hasParameter`, `hasConstant` or `hasInstance` list (every such list
+    /// of the document held to [`crate::MAX_DOCUMENT_LIST_ELEMENTS`], 2^20, before the parse), and
+    /// its array elements, held to the document's array element budget, the same 2^20. So a table
+    /// holds at most 2^21 rows, three orders of magnitude below `u32::MAX`. The flag keeps the type total on its own: when
+    /// it is set a lookup scans the rows from the latest, the same latest-wins answer, slower
+    /// (`sibling_bindings_tests.rs` drives that path directly).
     unindexed: bool,
 }
 
@@ -146,6 +151,17 @@ impl SiblingBindings {
         match u32::try_from(position) {
             Ok(position) if position != EMPTY => self.index.insert(&self.rows, position),
             _ => self.unindexed = true,
+        }
+    }
+
+    /// An empty table whose lookups take the scan the index stands in for, as if a row had been
+    /// pushed past the positions the index holds: for testing that path, which the resolver's
+    /// budgets keep it from reaching.
+    #[cfg(test)]
+    pub(crate) fn unindexed() -> Self {
+        Self {
+            unindexed: true,
+            ..Self::default()
         }
     }
 

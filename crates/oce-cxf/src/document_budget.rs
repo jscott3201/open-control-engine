@@ -2,8 +2,9 @@
 //!
 //! The reader holds what a document writes in slots of a fixed size whatever the document spends
 //! on it: a `@graph` element is a [`Node`](crate::dto::Node) of 672 bytes even when it is `{}`, an
-//! element of a list a slot of up to 48 bytes even when it is `0,`, and a non-empty JSON object in
-//! a key no field models a map node of 632 bytes even when it is `{"":0}`. Each costs the read
+//! element of a value list a slot of 32 bytes even when it is `0,` (a reference 48), and a
+//! non-empty JSON object in a key no field models a map node of 632 bytes even when it is
+//! `{"":0}`. Each costs the read
 //! tens to hundreds of times its bytes (up to three times that while a list grows by doubling and
 //! is shrunk), so the facade's 8 MiB admission alone let a read reach gigabytes. Three budgets
 //! bound them:

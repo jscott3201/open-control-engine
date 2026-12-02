@@ -22,7 +22,15 @@ fn read(bindings: &dyn Bindings, name: &str) -> Option<i64> {
 /// Push `bindings` into a table and into indexed entries alike, checking after each push that
 /// every name pushed so far, and `probes`, read the same from both.
 fn assert_reads_alike(bindings: &[(String, i64)], probes: &[&str]) -> SiblingBindings {
-    let mut table = SiblingBindings::default();
+    assert_reads_alike_from(SiblingBindings::default(), bindings, probes)
+}
+
+/// [`assert_reads_alike`] from the empty table `table`.
+fn assert_reads_alike_from(
+    mut table: SiblingBindings,
+    bindings: &[(String, i64)],
+    probes: &[&str],
+) -> SiblingBindings {
     let mut entries = IndexedEntries::default();
     for (pushed, (name, value)) in bindings.iter().enumerate() {
         table.push(Arc::from(name.as_str()), Value::Integer(*value));
@@ -132,4 +140,18 @@ fn an_empty_table_binds_nothing() {
     assert!(table.lookup("a").is_none());
     assert!(table.lookup("").is_none());
     assert!(table.into_table().is_empty());
+}
+
+#[test]
+fn a_table_past_the_index_reads_alike_by_its_scan() {
+    // The scan a table falls back to when a row lands past the index's positions, which the
+    // resolver's budgets keep it from reaching: the same latest-wins answers, a row read twice
+    // made once.
+    let bindings: Vec<(String, i64)> = (0..300)
+        .map(|i| (format!("s_{}", i % 37), i64::from(i)))
+        .collect();
+    let table = assert_reads_alike_from(SiblingBindings::unindexed(), &bindings, &["s_37", ""]);
+    let first = table.lookup("s_3").expect("bound");
+    assert!(std::ptr::eq(first, table.lookup("s_3").expect("bound")));
+    assert_eq!(table.into_table().len(), 300);
 }

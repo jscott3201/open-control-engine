@@ -120,8 +120,8 @@ fn minted_paths_fill_their_budget_exactly_and_one_byte_more_is_refused() {
     // broadcast is one row, then 64 rows of 129, whose paths carry two indices each: charged as
     // one row of as many elements, its paths would count 9,546 bytes fewer and one byte past
     // would read.
-    // [measured: peaks of 18,081,022 bytes at the one-row edge, from a 12,549-byte document, and
-    // 18,228,799 at the 64-row edge]
+    // [measured: peaks of 1,361,848 bytes at the one-row edge, from a 12,549-byte document, and
+    // 1,409,559 at the 64-row edge; 2,820,136 and 2,867,847 on the base of issue #864]
     for rows in [1, 64] {
         let edge = at_the_path_edge(1_005, rows, 0);
         assert_eq!(edge.used + edge.last, MINTED_PATHS, "{rows}");
@@ -134,7 +134,7 @@ fn minted_paths_fill_their_budget_exactly_and_one_byte_more_is_refused() {
         }
         let (refused, info) = read(&edge.document);
         assert!(
-            info.bytes_max <= 24 * 1024 * 1024,
+            info.bytes_max <= 4 * 1024 * 1024,
             "{rows}: a peak of {}",
             info.bytes_max
         );
@@ -178,7 +178,7 @@ fn a_written_array_listed_again_under_a_long_iri_is_charged_its_paths() {
     };
     let (refused, info) = read(&build(n));
     assert!(
-        info.bytes_max <= 28 * 1024 * 1024,
+        info.bytes_max <= 4 * 1024 * 1024,
         "a peak of {}",
         info.bytes_max
     );
@@ -197,7 +197,8 @@ fn a_written_array_listed_again_under_a_long_iri_is_charged_its_paths() {
 #[test]
 fn long_iri_broadcasts_are_refused_before_a_name_is_built() {
     // Broadcasts of 16,384, 32,768 and 65,536 under a 1,005-byte IRI (paths of 16.5 to 66 MB, a
-    // 12 KB document at most): refused at one flat peak. [measured: 151,779 bytes each; before, about
+    // 12 KB document at most): refused at one flat peak. [measured: 54,246 bytes each (54,310 on
+    // the base of issue #864); before the minted path budget, about
     // 2,170 bytes an element, 35.6 MB at 16,384]
     let mut peaks = Vec::new();
     for n in [16_384, 32_768, 65_536] {
@@ -228,8 +229,9 @@ fn long_iri_broadcasts_are_refused_before_a_name_is_built() {
 #[test]
 fn a_gain_under_a_long_root_is_bounded_by_its_minted_paths() {
     // A `MatrixGain` under a 921-byte root: 90 by 90 (7.5 MB of `K` paths) loads; 128 by 128
-    // (16.4 MB) is refused before `K` is built. [measured: 90 by 90 loads at a peak of 26,511,411
-    // bytes from a 441,038-byte document; 128 by 128 is refused at 5,153,480]
+    // (16.4 MB) is refused before `K` is built. [measured: 90 by 90 loads at a peak of 4,342,653
+    // bytes from a 441,038-byte document; 128 by 128 is refused at 3,955,552; the same on the
+    // base of issue #864]
     let root = iri(921, 'r');
     Engine::new()
         .load_cxf(MODEL.as_bytes())
@@ -239,7 +241,7 @@ fn a_gain_under_a_long_root_is_bounded_by_its_minted_paths() {
     let info = measure(|| loaded = Some(Engine::new().load_cxf(&document).map(|_| ())));
     loaded.expect("ran").expect("90 by 90 loads");
     assert!(
-        info.bytes_max <= 48 * 1024 * 1024,
+        info.bytes_max <= 8 * 1024 * 1024,
         "a peak of {}",
         info.bytes_max
     );
@@ -321,7 +323,8 @@ fn which_listing_of_a_written_node_writes_follows_contains_block_order() {
     // long listing's paths are charged to the 64 MiB path budget, as a separate node's would
     // be). So the outcome depends on that order, deterministically: each order reads the same
     // way twice (owner ruling of 2026-11-22). [measured: short first, refused at a peak of
-    // 4,721,327 bytes; long first, read at 21,719,161]
+    // 983,283 bytes; long first, read at 1,516,962 (3,419,315 and 4,275,434 on the base of issue
+    // #864)]
     let n = 8_322;
     assert_eq!(paths(1_005, 1, n), 8_420_757);
     assert_eq!(paths("urn:c0".len(), 1, n), 107_079);
@@ -357,7 +360,7 @@ fn which_listing_of_a_written_node_writes_follows_contains_block_order() {
         let (refused, info) = read(&build(true));
         assert!(refused.is_none(), "the long leaf first reads: {refused:?}");
         assert!(
-            info.bytes_max <= 28 * 1024 * 1024,
+            info.bytes_max <= 4 * 1024 * 1024,
             "a peak of {}",
             info.bytes_max
         );
@@ -368,8 +371,9 @@ fn which_listing_of_a_written_node_writes_follows_contains_block_order() {
 fn a_document_at_both_minted_budgets_reads_and_loads_within_a_bound() {
     // The worst case at both budgets together: 65,536 minted elements whose paths take nearly the
     // whole 8 MiB (a 120-byte instance IRI), read; and a 256 by 256 `MatrixGain` under a 116-byte
-    // root, loaded. [measured: 8,377,502 bytes of minted paths read at a peak of 25,948,872
-    // bytes from a 6,604-byte document; the gain loads at 49,674,320, 140,301,119 requested]
+    // root, loaded. [measured: 8,377,502 bytes of minted paths read at a peak of 10,526,546
+    // bytes from a 6,604-byte document; the gain loads at 31,795,464, 65,178,169 requested (on
+    // the base of issue #864, 22,192,026, and 31,795,464 with 79,071,845 requested)]
     let owner = 120;
     assert!(paths(owner, 1, 65_536) <= MINTED_PATHS);
     let reader = named_leaves(
@@ -381,13 +385,13 @@ fn a_document_at_both_minted_budgets_reads_and_loads_within_a_bound() {
     let (refused, info) = read(&reader);
     assert!(refused.is_none(), "{refused:?}");
     assert!(
-        info.bytes_max <= 48 * 1024 * 1024,
+        info.bytes_max <= 16 * 1024 * 1024,
         "a peak of {}",
         info.bytes_max
     );
     // The same budgets reached by listing a written `q[1024]` again: 65 leaves whose IRIs are 120
     // bytes each, whose 64 further listings mint 65,536 elements and 8,252,224 bytes of paths.
-    // [measured: a peak of 27,514,325 bytes, the most of any shape at both budgets]
+    // [measured: a peak of 4,677,817 bytes; 7,604,385 on the base of issue #864]
     let id = |i: usize| format!("urn:{i:0>116}");
     assert_eq!(id(64).len(), owner);
     assert_eq!(64 * paths(owner, 1, 1_024), 8_252_224);
@@ -404,7 +408,7 @@ fn a_document_at_both_minted_budgets_reads_and_loads_within_a_bound() {
     let (refused, info) = read(&listed);
     assert!(refused.is_none(), "{refused:?}");
     assert!(
-        info.bytes_max <= 48 * 1024 * 1024,
+        info.bytes_max <= 8 * 1024 * 1024,
         "a peak of {}",
         info.bytes_max
     );
