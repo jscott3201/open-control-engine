@@ -305,7 +305,7 @@ fn a_term_costs_the_read_its_box_and_no_map_node() {
     // unit is one node. A term read as an IRI node or a typed literal with no other key holds no
     // map for its other keys, so it costs a node what a bare string does; one map node of 632
     // bytes kept for each term, three a node, fails both comparisons.
-    // [measured: 2,314 to 2,322 bytes a node for each, a slope of 2,325; with the map node kept,
+    // [measured: 2,311 to 2,322 bytes a node for each, a slope of 2,325; with the map node kept,
     // the reviewed form, 4,200 to 4,216 for IRI nodes]
     warm_up();
     let bare = Shape {
@@ -343,7 +343,7 @@ fn a_term_costs_the_read_its_box_and_no_map_node() {
         build: |n| {
             let nodes: Vec<String> = (0..n)
                 .map(|i| {
-                    let term = r#"{"@value":"http://qudt.org/vocab/unit/K","@type":""}"#;
+                    let term = r#"{"@value":"K","@type":"http://www.w3.org/2001/XML"}"#;
                     format!(
                         r#"{{"@id":"urn:t{i}","S231:unit":{term},"S231:quantity":{term},"S231:displayUnit":{term}}}"#
                     )
