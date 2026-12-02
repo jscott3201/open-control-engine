@@ -677,7 +677,7 @@ impl KeyScope<'_> {
             }
             match self.meaning(key, budget, diags) {
                 KeyMeaning::Own(term) => aliases.push(Alias {
-                    key: key.clone(),
+                    key: key.to_owned(),
                     term,
                 }),
                 KeyMeaning::Foreign(term, namespace) => {

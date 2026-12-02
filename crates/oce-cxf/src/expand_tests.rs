@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// `value` as the text the reader holds it in.
+fn text(value: serde_json::Value) -> JsonText {
+    JsonText::from_value(&value).expect("a shallow value")
+}
+
 fn table(entries: &[(&str, &str)]) -> PrefixTable {
     entries
         .iter()
@@ -146,7 +151,7 @@ fn a_spelling_refused_as_a_binding_is_refused_as_an_identity_when_its_prefix_is_
     for spelling in ["1st:x", "2024:x", ":x"] {
         let mut binding_diags = DiagnosticList::new();
         let context = Context::Map(
-            [("ex".to_owned(), serde_json::json!(spelling))]
+            [("ex".to_owned(), text(serde_json::json!(spelling)))]
                 .into_iter()
                 .collect(),
         );
@@ -271,7 +276,7 @@ fn a_binding_value_with_an_empty_or_whitespace_remainder_is_refused() {
     for value in ["urn:", "ab:c d", "ab:c\nd"] {
         let mut diags = DiagnosticList::new();
         let context = Context::Map(
-            [("ex".to_owned(), serde_json::json!(value))]
+            [("ex".to_owned(), text(serde_json::json!(value)))]
                 .into_iter()
                 .collect(),
         );
@@ -307,7 +312,7 @@ fn binding_acceptance_and_identity_acceptance_agree_when_no_prefix_is_declared()
     ] {
         let mut binding_diags = DiagnosticList::new();
         let context = Context::Map(
-            [("ex".to_owned(), serde_json::json!(token))]
+            [("ex".to_owned(), text(serde_json::json!(token)))]
                 .into_iter()
                 .collect(),
         );
@@ -334,11 +339,11 @@ fn at_keyword_context_entries_are_skipped_not_refused() {
     let mut diags = DiagnosticList::new();
     let context = Context::Map(
         [
-            ("@version".to_owned(), serde_json::json!(1.1)),
-            ("@protected".to_owned(), serde_json::json!(true)),
+            ("@version".to_owned(), text(serde_json::json!(1.1))),
+            ("@protected".to_owned(), text(serde_json::json!(true))),
             (
                 "ex".to_owned(),
-                serde_json::Value::String("http://example.org#".to_owned()),
+                text(serde_json::Value::String("http://example.org#".to_owned())),
             ),
         ]
         .into_iter()
@@ -356,7 +361,7 @@ fn non_string_context_term_is_refused_as_malformed_document() {
     let context = Context::Map(
         [(
             "ex".to_owned(),
-            serde_json::json!({ "@id": "http://example.org#" }),
+            text(serde_json::json!({ "@id": "http://example.org#" })),
         )]
         .into_iter()
         .collect(),
@@ -370,8 +375,8 @@ fn non_string_context_term_is_refused_as_malformed_document() {
 #[test]
 fn list_of_maps_merges_in_order_with_later_bindings_winning() {
     let context = Context::List(vec![
-        serde_json::json!({ "ex": "http://first.example#", "S231": "http://s231#" }),
-        serde_json::json!({ "ex": "http://second.example#" }),
+        text(serde_json::json!({ "ex": "http://first.example#", "S231": "http://s231#" })),
+        text(serde_json::json!({ "ex": "http://second.example#" })),
     ]);
     let mut diags = DiagnosticList::new();
     let table = prefix_table(&context, &mut diags);
@@ -386,8 +391,8 @@ fn remote_context_references_are_refused_in_both_shapes() {
     for context in [
         Context::Iri("http://example.org/context.jsonld".to_owned()),
         Context::List(vec![
-            serde_json::json!({ "ex": "http://example.org#" }),
-            serde_json::json!("http://example.org/context.jsonld"),
+            text(serde_json::json!({ "ex": "http://example.org#" })),
+            text(serde_json::json!("http://example.org/context.jsonld")),
         ]),
     ] {
         let mut diags = DiagnosticList::new();
@@ -408,10 +413,13 @@ fn identity_changing_context_keywords_are_refused_naming_the_keyword() {
         let mut diags = DiagnosticList::new();
         let context = Context::Map(
             [
-                (keyword.to_owned(), serde_json::json!("http://example.org/")),
+                (
+                    keyword.to_owned(),
+                    text(serde_json::json!("http://example.org/")),
+                ),
                 (
                     "ex".to_owned(),
-                    serde_json::Value::String("http://example.org#".to_owned()),
+                    text(serde_json::Value::String("http://example.org#".to_owned())),
                 ),
             ]
             .into_iter()
@@ -433,7 +441,7 @@ fn non_absolute_prefix_bindings_are_refused_naming_the_term() {
     for value in ["", "example.org/", "../up#", "1st:x"] {
         let mut diags = DiagnosticList::new();
         let context = Context::Map(
-            [("ex".to_owned(), serde_json::json!(value))]
+            [("ex".to_owned(), text(serde_json::json!(value)))]
                 .into_iter()
                 .collect(),
         );
@@ -456,7 +464,7 @@ fn absolute_prefix_bindings_pass_the_scheme_predicate() {
     for value in ["http://example.org#", "urn:oce:names#", "S231:x"] {
         let mut diags = DiagnosticList::new();
         let context = Context::Map(
-            [("ex".to_owned(), serde_json::json!(value))]
+            [("ex".to_owned(), text(serde_json::json!(value)))]
                 .into_iter()
                 .collect(),
         );

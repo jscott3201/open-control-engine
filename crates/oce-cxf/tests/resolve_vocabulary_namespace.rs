@@ -9,6 +9,7 @@
 //! refused, and nothing reads it. Every other document here is built from `minimal_loop.jsonld`
 //! by editing its `@context` or one node, with the expected result stated by hand.
 
+use oce_cxf::JsonText;
 use oce_cxf::{
     Context, CxfError, CxfValue, ResolveOptions, export, import_cxf, parse_document, write_document,
 };
@@ -99,7 +100,7 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
         panic!("the 0.4.0 export carries an inline context map");
     };
     assert_eq!(context.len(), 1);
-    assert_eq!(context["S231"], json!(RETIRED));
+    assert_eq!(context.get("S231"), Some(&JsonText::string(RETIRED)));
 
     // Today's export of the same model, with the two label members removed, the binding spelled
     // the old way and one parameter literal written as release 0.4.0 held it, is the 0.4.0 export
@@ -112,11 +113,11 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
     let root = &mut current.graph[0];
     assert_eq!(
         root.other.remove("S231:translationSoftware"),
-        Some(json!("open-control-engine"))
+        Some(JsonText::string("open-control-engine"))
     );
     assert_eq!(
         root.other.remove("S231:translationSoftwareVersion"),
-        Some(json!(env!("CARGO_PKG_VERSION")))
+        Some(JsonText::string(env!("CARGO_PKG_VERSION")))
     );
     let y_start = current
         .graph
@@ -134,8 +135,8 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
         panic!("the export carries an inline context map");
     };
     assert_eq!(
-        context.insert("S231".into(), json!(RETIRED)),
-        Some(json!(PUBLISHED))
+        context.insert("S231", JsonText::string(RETIRED)),
+        Some(JsonText::string(PUBLISHED))
     );
     assert_eq!(
         write_document(&current).expect("serialize"),

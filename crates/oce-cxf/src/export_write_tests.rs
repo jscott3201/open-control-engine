@@ -3,9 +3,10 @@
 //! #803): for every fixture the exporter accepts and for hand-built graphs whose identities and
 //! values need escaping.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+
+use crate::{JsonMembers, JsonText};
 
 use oce_diag::{DiagCode, Severity};
 use oce_model::{
@@ -50,7 +51,7 @@ fn blank_node(id: String) -> Node {
         is_conditional: None,
         cond_expr: None,
         is_replaceable: None,
-        other: BTreeMap::new(),
+        other: JsonMembers::new(),
     }
 }
 
@@ -58,7 +59,7 @@ fn blank_node(id: String) -> Node {
 fn iri_ref(id: String) -> IriRef {
     IriRef {
         id,
-        other: BTreeMap::new(),
+        other: JsonMembers::new(),
     }
 }
 
@@ -132,15 +133,12 @@ fn document_built_in_full(plan: &Plan<'_>) -> CxfDocument {
         emit_port_attrs(&mut node, &output.attrs);
         graph.push(node);
     }
-    let mut context = BTreeMap::new();
-    context.insert(
-        "S231".to_owned(),
-        serde_json::Value::String(S231_CONTEXT_IRI.to_owned()),
-    );
+    let mut context = JsonMembers::new();
+    context.insert("S231", JsonText::string(S231_CONTEXT_IRI));
     CxfDocument {
         context: Context::Map(context),
         graph,
-        other: BTreeMap::new(),
+        other: JsonMembers::new(),
     }
 }
 

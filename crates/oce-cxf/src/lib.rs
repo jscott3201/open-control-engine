@@ -53,6 +53,9 @@ mod g36_catalog_package_guard;
 mod g36_catalog_tests;
 mod ground;
 mod instance_path_budget;
+mod json_members;
+mod json_text;
+mod json_text_read;
 mod namespace_near_miss;
 mod parameter_reads;
 mod resolve;
@@ -69,6 +72,8 @@ pub use document_budget::{
     MAX_DOCUMENT_JSON_VALUES, MAX_DOCUMENT_LIST_ELEMENTS, MAX_DOCUMENT_NODES,
 };
 pub use dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany, TermAttr, TypedLiteral};
+pub use json_members::JsonMembers;
+pub use json_text::JsonText;
 pub use oce_diag::is_format_or_control;
 pub use resolve::{ImportMode, ResolveOptions, ValidationReport};
 pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, unit_of_iri};
@@ -105,9 +110,9 @@ pub enum CxfError {
 /// It assigns **no** semantics — interpretation happens in the resolver.
 ///
 /// It builds each value once, with no buffered copy, and holds each list with no spare room
-/// (issue #847), but it applies no budget: every `@graph` element becomes a [`Node`] of 672 bytes,
-/// every list element a slot of up to 72 and every non-empty object held as plain JSON a map node
-/// of 632, so a caller parsing untrusted bytes bounds them first, as [`import_cxf`] does
+/// (issue #847), but it applies no budget: every `@graph` element becomes a [`Node`] of 496 bytes,
+/// every list element a slot of 32 and every key no field models a member of 32 and its value's
+/// text, so a caller parsing untrusted bytes bounds them first, as [`import_cxf`] does
 /// ([`MAX_DOCUMENT_NODES`], [`MAX_DOCUMENT_LIST_ELEMENTS`], [`MAX_DOCUMENT_JSON_VALUES`]).
 ///
 /// # Errors
@@ -188,20 +193,23 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// The read holds one copy of the document (issue #808) and builds each of its values once, with
 /// no buffered copy, each list held with no spare room (issue #847). What each budget costs a read
 /// at most, measured (debug, a counting allocator; `docs/host-responsibilities.md` has the
-/// table): the nodes (2^15 + 2^16) × 672 bytes, 66,060,288, while the node array grows; the lists
-/// room for 2 × 2^20 slots of at most 48 bytes (a reference; a value is 32 since issue #864),
-/// 100,663,296, while the largest grows and is shrunk to its length (67,134,735 measured for a
-/// list of zeros at the budget, 95 bytes an element at any size where a list was 256 before issue
-/// #847 and 215 before issue #864); the values held as plain JSON about 640 bytes each, a map node and
-/// its slot, 41.0 MB for 100-deep maps at the budget (nested maps were 177 bytes a byte of
-/// document, about 1.5 GB at the 8 MiB admission). A term read as an IRI node or a typed literal
-/// holds no map for keys it does not write, so it costs what a bare string does. What the resolver
-/// builds comes on top, and the largest such term is an array parameter written out, which it
-/// expands at about 121 bytes an element, its list slot included, within the same 2^20 (issue
-/// #864; it was about 289): a document at the facade's 8 MiB admission that writes one beside
-/// the most nodes and plain-JSON values the budgets admit reads at a peak of 231.7 MB (measured
-/// once; 413.0 MB before issue #864; the parse alone of the costliest document the budgets
-/// admit, 166.5 MB).
+/// table): the nodes (2^15 + 2^16) × 496 bytes, 48,758,784, while the node array grows (a node
+/// was 672 bytes before issue #875); the lists room for 2 × 2^20 slots of 32 bytes (a value
+/// since issue #864, a reference since issue #875), 67,108,864, while the largest grows and is
+/// shrunk to its length (67,127,732 measured for a list of zeros at the budget, 95 bytes an
+/// element at any size where a list was 256 before issue #847 and 215 before issue #864); the
+/// values held as plain JSON their canonical text ([`JsonText`]) and 32 bytes a key no field
+/// models ([`JsonMembers`]), 836,159 bytes for 100-deep maps at the budget (issue #875; each
+/// non-empty object was a map node of 632 bytes before it, 41.0 MB at the budget, and before
+/// issue #847 nested maps were 177 bytes a byte of document, about 1.5 GB at the 8 MiB
+/// admission). What the resolver builds comes on top, and the largest such term is an array
+/// parameter written out, which it expands at about 121 bytes an element, its list slot
+/// included, within the same 2^20 (issue #864; it was about 289): the costliest document found
+/// at the facade's 8 MiB admission, one that writes such an array beside a broadcast one,
+/// 12,000 blocks and the most nodes and plain-JSON values the budgets admit, reads at a peak of
+/// 186.0 MB (measured once; 238.4 MB for the costliest found before issue #875, 413.0 MB before
+/// issue #864; the
+/// parse alone of the costliest document the budgets admit, 113.6 MB).
 ///
 /// # Errors
 /// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses

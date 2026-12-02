@@ -8,14 +8,14 @@
 //! `missing field`, and an object of no struct's shape with `expected struct …`, as the derived
 //! impls refused them. [`crate::dto_read`] has the rest of the account.
 
-use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
-use serde_json::Value as Json;
 
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany};
 use crate::dto_read::{Field, Key, exact};
+use crate::json_members::JsonMembers;
+use crate::json_text::JsonText;
 
 /// The message serde's untagged derive gave a [`Context`] of no arm's shape, kept word for word.
 const NO_CONTEXT: &str = "data did not match any variant of untagged enum Context";
@@ -70,12 +70,13 @@ impl<'de> Visitor<'de> for NodeVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Node, A::Error> {
         let mut node = empty_node();
+        let mut other = Vec::new();
         let mut seen: u32 = 0;
         while let Some(key) = map.next_key_seed(Key { names: &NODE_KEYS })? {
             let index = match key {
                 Field::Named(index) => index,
                 Field::Other(key) => {
-                    node.other.insert(key, map.next_value::<Json>()?);
+                    other.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
                     continue;
                 }
             };
@@ -85,6 +86,7 @@ impl<'de> Visitor<'de> for NodeVisitor {
             seen |= 1 << index;
             read_field(&mut node, index, &mut map)?;
         }
+        node.other = JsonMembers::from_written(other);
         Ok(node)
     }
 }
@@ -157,7 +159,7 @@ fn empty_node() -> Node {
         is_conditional: None,
         cond_expr: None,
         is_replaceable: None,
-        other: BTreeMap::new(),
+        other: JsonMembers::new(),
     }
 }
 
@@ -180,7 +182,7 @@ impl<'de> Visitor<'de> for IriRefVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<IriRef, A::Error> {
         let mut id: Option<String> = None;
-        let mut other = BTreeMap::new();
+        let mut other = Vec::new();
         while let Some(key) = map.next_key_seed(Key { names: &["@id"] })? {
             match key {
                 Field::Named(_) => {
@@ -190,12 +192,15 @@ impl<'de> Visitor<'de> for IriRefVisitor {
                     id = Some(map.next_value()?);
                 }
                 Field::Other(key) => {
-                    other.insert(key, map.next_value::<Json>()?);
+                    other.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
                 }
             }
         }
         let id = id.ok_or_else(|| de::Error::missing_field("@id"))?;
-        Ok(IriRef { id, other })
+        Ok(IriRef {
+            id,
+            other: JsonMembers::from_written(other),
+        })
     }
 }
 
@@ -216,16 +221,16 @@ impl<'de> Visitor<'de> for ContextVisitor {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Context, A::Error> {
-        let mut entries = BTreeMap::new();
-        while let Some((key, value)) = map.next_entry::<String, Json>()? {
-            entries.insert(key, value);
+        let mut entries = Vec::new();
+        while let Some((key, value)) = map.next_entry::<String, JsonText>()? {
+            entries.push((key.into_boxed_str(), value));
         }
-        Ok(Context::Map(entries))
+        Ok(Context::Map(JsonMembers::from_written(entries)))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Context, A::Error> {
         let mut entries = Vec::new();
-        while let Some(entry) = seq.next_element::<Json>()? {
+        while let Some(entry) = seq.next_element::<JsonText>()? {
             entries.push(entry);
         }
         Ok(Context::List(exact(entries)))
@@ -281,7 +286,7 @@ impl<'de> Visitor<'de> for DocumentVisitor {
         const NAMES: [&str; 2] = ["@context", "@graph"];
         let mut context: Option<Context> = None;
         let mut graph: Option<Vec<Node>> = None;
-        let mut other = BTreeMap::new();
+        let mut other = Vec::new();
         while let Some(key) = map.next_key_seed(Key { names: &NAMES })? {
             match key {
                 Field::Named(0) => {
@@ -297,7 +302,7 @@ impl<'de> Visitor<'de> for DocumentVisitor {
                     graph = Some(map.next_value()?);
                 }
                 Field::Other(key) => {
-                    other.insert(key, map.next_value::<Json>()?);
+                    other.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
                 }
             }
         }
@@ -306,7 +311,7 @@ impl<'de> Visitor<'de> for DocumentVisitor {
         Ok(CxfDocument {
             context,
             graph,
-            other,
+            other: JsonMembers::from_written(other),
         })
     }
 }

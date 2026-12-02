@@ -119,7 +119,7 @@ fn is_array_marked(node: &Node) -> bool {
         return true;
     }
     node.other.iter().any(|(key, value)| match term_of(key) {
-        "isArray" => value == &serde_json::Value::Bool(true),
+        "isArray" => value.as_str() == "true",
         "sizeOfDimensions" => true,
         _ => false,
     })

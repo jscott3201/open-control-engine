@@ -103,7 +103,9 @@ fn term_declares_context(term: &TermAttr) -> bool {
         TermAttr::Typed { extra, .. } | TermAttr::Iri { extra, .. } => {
             extra.contains_key("@context")
         }
-        TermAttr::Other(serde_json::Value::Object(value)) => value.contains_key("@context"),
-        TermAttr::Bare(_) | TermAttr::Other(_) => false,
+        TermAttr::Other(value) => value
+            .members()
+            .is_some_and(|members| members.contains_key("@context")),
+        TermAttr::Bare(_) => false,
     }
 }

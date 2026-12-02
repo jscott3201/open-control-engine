@@ -117,6 +117,7 @@ use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
 
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany, TermAttr};
 use crate::format_controls::{describe, first_format_or_control};
+use crate::json_text::JsonText;
 use crate::resolve::term_shape;
 use crate::unit_iri::unit_of_iri;
 use oce_diag::DiagnosticList;
@@ -228,17 +229,15 @@ fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
         Context::Map(map) => merge_context_entries(map.iter(), &mut table, diags),
         Context::List(entries) => {
             for entry in entries {
-                match entry {
-                    serde_json::Value::Object(map) => {
-                        merge_context_entries(map.iter(), &mut table, diags);
-                    }
-                    serde_json::Value::String(reference) => {
-                        diags.push(remote_context_refusal(reference));
-                    }
-                    other => diags.push(Diagnostic::error(
+                if let Some(map) = entry.members() {
+                    merge_context_entries(map.iter(), &mut table, diags);
+                } else if let Some(reference) = entry.as_string() {
+                    diags.push(remote_context_refusal(&reference));
+                } else {
+                    diags.push(Diagnostic::error(
                         DiagCode::MalformedDocument,
-                        format!("@context list entry must be an inline map, got `{other}`"),
-                    )),
+                        format!("@context list entry must be an inline map, got `{entry}`"),
+                    ));
                 }
             }
         }
@@ -265,12 +264,12 @@ fn remote_context_refusal(reference: &str) -> Diagnostic {
 /// later binding for the same term overrides an earlier one (JSON-LD context processing
 /// order), which is what gives a list of maps its later-wins semantics.
 fn merge_context_entries<'a>(
-    entries: impl Iterator<Item = (&'a String, &'a serde_json::Value)>,
+    entries: impl Iterator<Item = (&'a str, &'a JsonText)>,
     table: &mut PrefixTable,
     diags: &mut DiagnosticList,
 ) {
     let entries: Vec<_> = entries.collect();
-    let local_terms: BTreeSet<&str> = entries.iter().map(|(term, _)| term.as_str()).collect();
+    let local_terms: BTreeSet<&str> = entries.iter().map(|(term, _)| *term).collect();
     for &(term, value) in &entries {
         if term == "@base" || term == "@import" || term == "@vocab" {
             // These keywords change identity semantics this engine does not implement.
@@ -285,7 +284,7 @@ fn merge_context_entries<'a>(
                          instead"
                     ),
                 )
-                .with_subject(term.clone()),
+                .with_subject(term.to_owned()),
             );
             continue;
         }
@@ -307,8 +306,10 @@ fn merge_context_entries<'a>(
             diags.raise(|| invisible_in_context(term, "its name", found));
             continue;
         }
-        match value {
-            serde_json::Value::String(iri) => {
+        // A string is read out of its text; any other value is quoted as written.
+        let string = value.as_string();
+        match string.as_ref() {
+            Some(iri) => {
                 // Held to an IRI that would otherwise be bound: one that is refused for its form
                 // keeps that refusal alone.
                 let invisible = first_format_or_control(iri).filter(|_| is_absolute_iri(iri));
@@ -327,11 +328,11 @@ fn merge_context_entries<'a>(
                                  are not supported — bind the expanded absolute IRI instead"
                             ),
                         )
-                        .with_subject(term.clone()),
+                        .with_subject(term.to_owned()),
                     );
                 } else if is_absolute_iri(iri) {
                     if binds_own_expansion(term, iri, table) {
-                        table.insert(term.clone(), iri.clone());
+                        table.insert(term.to_owned(), iri.clone());
                     } else {
                         // A context may define any number of such terms through one long
                         // prefix, so the refusal, which names the term's own expansion whole,
@@ -352,19 +353,19 @@ fn merge_context_entries<'a>(
                                  nonempty remainder with no whitespace)"
                             ),
                         )
-                        .with_subject(term.clone()),
+                        .with_subject(term.to_owned()),
                     );
                 }
             }
-            other => diags.push(
+            None => diags.push(
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
                     format!(
                         "@context term `{term}` must map to a simple string IRI, \
-                         got `{other}`"
+                         got `{value}`"
                     ),
                 )
-                .with_subject(term.clone()),
+                .with_subject(term.to_owned()),
             ),
         }
     }
@@ -411,10 +412,10 @@ fn empty_term_refusal() -> Diagnostic {
 /// this engine reads no blank node, so a `_:` token read through the term would mean what no
 /// JSON-LD processor reads it as. `non-subset-construct`, subject `_`; the binding is quoted as an
 /// excerpt.
-fn blank_node_term_refusal(value: &serde_json::Value) -> Diagnostic {
-    let binding = match value {
-        serde_json::Value::String(iri) => format!("binds `{}`", visible(&excerpt(iri))),
-        _ => "is defined".to_owned(),
+fn blank_node_term_refusal(value: &JsonText) -> Diagnostic {
+    let binding = match value.as_string() {
+        Some(iri) => format!("binds `{}`", visible(&excerpt(&iri))),
+        None => "is defined".to_owned(),
     };
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,

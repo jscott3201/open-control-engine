@@ -18,20 +18,19 @@
 //! variant of untagged enum Helper". The derived types they replace are kept as the oracle of the
 //! equivalence tests (`dto_read_tests.rs`).
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::marker::PhantomData;
 
-use serde::de::value::{
-    BorrowedStrDeserializer, MapAccessDeserializer, SeqAccessDeserializer, StrDeserializer,
-};
+use serde::de::value::{BorrowedStrDeserializer, MapAccessDeserializer, StrDeserializer};
 use serde::de::{
     self, Deserialize, DeserializeSeed, Deserializer, IgnoredAny, IntoDeserializer, MapAccess,
     SeqAccess, Visitor,
 };
-use serde_json::Value as Json;
 
 use crate::dto::{CxfValue, OneOrMany, TermAttr, TypedLiteral};
+use crate::json_members::JsonMembers;
+use crate::json_text::JsonText;
+use crate::json_text_read::{text_of, write_scalar, write_seq};
 
 /// The message serde's untagged derive gave a [`CxfValue`] that matched no variant, kept word for
 /// word: a value the derive refused is refused with the same text.
@@ -234,7 +233,7 @@ impl<'de> Visitor<'de> for CxfValueVisitor {
         // The `Typed` arm: `@value` and `@type` each exactly once and a string; every other key
         // kept in `extra`, the last of a repeated one winning. Any other object matched no arm.
         let (mut value, mut datatype) = (Member::Absent, Member::Absent);
-        let mut extra = BTreeMap::new();
+        let mut extra = Vec::new();
         while let Some(key) = map.next_key_seed(Key {
             names: &["@value", "@type"],
         })? {
@@ -242,7 +241,7 @@ impl<'de> Visitor<'de> for CxfValueVisitor {
                 Field::Named(0) => value.see(map.next_value_seed(Text)?),
                 Field::Named(_) => datatype.see(map.next_value_seed(Text)?),
                 Field::Other(key) => {
-                    extra.insert(key, map.next_value::<Json>()?);
+                    extra.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
                 }
             }
         }
@@ -250,7 +249,7 @@ impl<'de> Visitor<'de> for CxfValueVisitor {
             (Some(value), Some(datatype)) => Ok(CxfValue::Typed(Box::new(TypedLiteral {
                 value,
                 datatype,
-                extra,
+                extra: JsonMembers::from_written(extra),
             }))),
             _ => Err(de::Error::custom(NO_CXF_VALUE)),
         }
@@ -283,43 +282,44 @@ impl<'de> Visitor<'de> for TermAttrVisitor {
     }
 
     fn visit_bool<E: de::Error>(self, value: bool) -> Result<TermAttr, E> {
-        Ok(TermAttr::Other(Json::Bool(value)))
+        text_of(|out| write_scalar(out, &value)).map(TermAttr::Other)
     }
 
     fn visit_i64<E: de::Error>(self, value: i64) -> Result<TermAttr, E> {
-        Ok(TermAttr::Other(Json::from(value)))
+        text_of(|out| write_scalar(out, &value)).map(TermAttr::Other)
     }
 
     fn visit_u64<E: de::Error>(self, value: u64) -> Result<TermAttr, E> {
-        Ok(TermAttr::Other(Json::from(value)))
+        text_of(|out| write_scalar(out, &value)).map(TermAttr::Other)
     }
 
     fn visit_f64<E: de::Error>(self, value: f64) -> Result<TermAttr, E> {
-        Ok(TermAttr::Other(Json::from(value)))
+        text_of(|out| write_scalar(out, &value)).map(TermAttr::Other)
     }
 
     fn visit_unit<E: de::Error>(self) -> Result<TermAttr, E> {
-        Ok(TermAttr::Other(Json::Null))
+        Ok(TermAttr::Other(JsonText::null()))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<TermAttr, A::Error> {
-        Json::deserialize(SeqAccessDeserializer::new(seq)).map(TermAttr::Other)
+        text_of(|out| write_seq(out, seq)).map(TermAttr::Other)
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<TermAttr, A::Error> {
         // Every key is held once, the last of a repeated one winning, as each arm held its keys;
         // the arm is chosen when the object ends. A typed literal or IRI node whose member is
         // repeated or no string matched the next arm.
-        let mut entries: BTreeMap<String, Json> = BTreeMap::new();
+        let mut written_members = Vec::new();
         let mut written = [0_u8; 3];
         while let Some(key) = map.next_key::<String>()? {
             if let Some(index) = ["@value", "@type", "@id"].iter().position(|k| *k == key) {
                 written[index] = written[index].saturating_add(1);
             }
-            entries.insert(key, map.next_value::<Json>()?);
+            written_members.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
         }
-        let once = |entries: &BTreeMap<String, Json>, index: usize, key: &str| {
-            written[index] == 1 && entries.get(key).is_some_and(Json::is_string)
+        let mut entries = JsonMembers::from_written(written_members);
+        let once = |entries: &JsonMembers, index: usize, key: &str| {
+            written[index] == 1 && entries.get(key).is_some_and(JsonText::is_string)
         };
         if once(&entries, 0, "@value") && once(&entries, 1, "@type") {
             let value = take_string(&mut entries, "@value");
@@ -327,41 +327,28 @@ impl<'de> Visitor<'de> for TermAttrVisitor {
             return Ok(TermAttr::Typed {
                 value,
                 datatype,
-                extra: released(entries),
+                extra: entries,
             });
         }
         if once(&entries, 2, "@id") {
             let id = take_string(&mut entries, "@id");
-            return Ok(TermAttr::Iri {
-                id,
-                extra: released(entries),
-            });
+            return Ok(TermAttr::Iri { id, extra: entries });
         }
-        // Collected into a `serde_json::Map`, a `BTreeMap` in this build, so the keys keep the
-        // sorted order the derived impl gave them; a host that turns on `serde_json`'s
-        // `preserve_order` would see that sorted order here, not the document's.
-        Ok(TermAttr::Other(Json::Object(entries.into_iter().collect())))
+        // The members in key order, as the derived impl's `serde_json::Map`, a `BTreeMap` in
+        // this build, held them.
+        Ok(TermAttr::Other(entries.to_object()))
     }
 }
 
-/// `entries` once the members an arm takes are removed: an empty map holds no allocation. A
-/// `BTreeMap` emptied by `remove` keeps its root leaf, 632 bytes, which a term held for a typed
-/// literal or an IRI node with no other key would keep for nothing, and which no budget counts.
-fn released(entries: BTreeMap<String, Json>) -> BTreeMap<String, Json> {
-    if entries.is_empty() {
-        BTreeMap::new()
-    } else {
-        entries
-    }
-}
-
-/// Remove `key`, which holds a string, from `entries` and return the string.
-fn take_string(entries: &mut BTreeMap<String, Json>, key: &str) -> String {
-    match entries.remove(key) {
-        Some(Json::String(text)) => text,
+/// Remove `key`, which holds a string, from `entries` and return the string. Members left empty
+/// hold no allocation, so a term read as a typed literal or an IRI node with no other key keeps
+/// nothing for its other keys.
+fn take_string(entries: &mut JsonMembers, key: &str) -> String {
+    entries
+        .remove(key)
+        .and_then(|text| text.as_string())
         // The caller checked the member is a string.
-        _ => String::new(),
-    }
+        .unwrap_or_default()
 }
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for OneOrMany<T> {
