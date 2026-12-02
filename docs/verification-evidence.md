@@ -582,9 +582,9 @@ frame grid, `h` at both bounds and `n = 8`.
 
 ### `Integers.Stage` with a hold off the frame grid against OpenModelica
 
-Every hold of the run above is a whole number of frames. The
-[design note for the `Stage` fix](design/stage-settled-state.md) (section 2.3) says what happens
-otherwise from a model of the equations, and the owner ruled on 2026-12-02 (issue #874) that a
+Every hold of the run above is a whole number of frames. The design note for the `Stage` fix
+(`docs/design/stage-settled-state.md`, in draft GitHub #881 when this ran; section 2.3) says what
+happens otherwise from a model of the equations, and the owner ruled on 2026-12-02 (issue #874) that a
 hold that is not a multiple of the frame period is accepted as frame sampling, on the argument
 that the engine's effective hold is the authored one rounded up to the frame grid, so `y` never
 changes faster than authored. This run puts the tool under that argument. **It is evidence
