@@ -1039,10 +1039,14 @@ so far, and no tag is cut by the bump.
   tells which side of a nested composite a disabled node sits on stops at 65 parent hops, and the
   nesting-depth refusal counts only active composites, so a disabled driver at the bottom of 65
   or more pruned composites, wired across them to a nested output, was neither counted nor
-  checked: the document loaded with only the warning its missing wiring left (the review's
-  probe: depth 64 refused, 65 and 70 loaded). An active nested port related to such a disabled
-  node, or listed as its own output by one, is now refused as `malformed-document` with the
-  `composite/nesting-too-deep` tag, the port as subject, whatever else drives it. The walk stays
+  checked: the document loaded with only the warning its missing wiring left (depth 64 was
+  refused, 65 and 70 loaded). The same held for a disabled node inside pruned composites that
+  list one another or themselves, which the walk follows round until its bound. An active nested
+  port related to such a disabled node, or listed as its own output by one, is now refused as
+  `malformed-document` ("composite/nesting-too-deep: the side of an inactive conditional node
+  connected to, or listing, this nested composite port cannot be derived: its containsBlock
+  containment is a cycle or nests deeper than the supported depth (64)"), the port as subject,
+  whatever else drives it. The walk stays
   bounded: a 1 MiB disabled driver 200 pruned levels down, fanned out to 65,535 copies of a
   nested output, is refused in about the time the same document takes at depth 64 (2.4 s in a
   debug build, where the base took 3.3 s to load it). No tracked or library document changes
@@ -1053,12 +1057,14 @@ so far, and no tag is cut by the bump.
   does not enter pruned nodes, so a disabled one listed twice was refused by nothing, and the walk
   that tells a disabled node's side of a nested composite could not tell its side: wired to a
   nested input or output it was neither counted as a dropped driver nor checked for direction,
-  and the document loaded with only the warning its missing wiring left (the deep review's
-  probes Q18, Q18b, Q18g). A nested port connected to such a node, to a child of a disabled
-  composite listed so, or listed as its own output by one, is now refused as
-  `malformed-document`, the port as subject, whatever else drives it ("the side of an inactive
-  conditional node connected to this nested composite port cannot be derived: more than one
-  composite lists it, or a disabled composite it sits in, in containsBlock"). Only at a nested
+  and the document loaded with only the warning its missing wiring left. A nested port
+  connected to such a node, to a child of a disabled composite listed so, or listed as its own
+  output by one, is now refused as `malformed-document`, the port as subject, whatever else
+  drives it ("composite/shared-inactive-instance: the side of an inactive conditional node
+  connected to, or listing, this nested composite port cannot be derived: more than one
+  composite lists it, or a disabled composite it sits in, in containsBlock"). A disabled
+  composite's listing counts as an active one's does. The tag is written into the message, as
+  `composite/nesting-too-deep` is, and moves no catalog. Only at a nested
   boundary: a disabled node listed twice that meets no nested port is dropped with its edges as
   before (GitHub #194; the three `false_guard_*` totality fixtures still load cleanly), and one
   wired to a block input or a root output keeps that end's own refusal. An active node listed

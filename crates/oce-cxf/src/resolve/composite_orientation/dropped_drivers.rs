@@ -41,13 +41,16 @@
 //! the port is refused as `malformed-document`, the port as subject, whatever else drives it:
 //!
 //! - past the walk's bound of [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops, with the
-//!   `composite/nesting-too-deep` tag (only a connection across about 64 pruned containers
-//!   makes one);
+//!   `composite/nesting-too-deep` tag: a connection across about 64 pruned containers, or across
+//!   a cycle among pruned composites, which the walk follows round until its bound;
 //! - where the node, or a pruned composite it sits in, is listed by more than one composite
-//!   (owner ruling of 2026-12-01). The containment walk does not enter pruned nodes, so nothing
-//!   else refuses such a listing, and it is refused only here, at a nested boundary: a disabled
-//!   node listed twice that meets no nested port is dropped with its edges as before
-//!   (GitHub #194).
+//!   (owner ruling of 2026-12-01), with the `composite/shared-inactive-instance` tag. The
+//!   containment walk does not enter pruned nodes, so nothing else refuses such a listing, and it
+//!   is refused only here, at a nested boundary: a disabled node listed twice that meets no
+//!   nested port is dropped with its edges as before (GitHub #194).
+//!
+//! Both tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
+//! neither is a rule of the published composite-rule catalog.
 //!
 //! Active containment that is no tree is already refused (`shared-instance`,
 //! `composite/contains-cycle`), so it adds nothing here.
@@ -221,16 +224,17 @@ impl CompositeOrientation {
                         DiagCode::MalformedDocument,
                         format!(
                             "composite/nesting-too-deep: the side of an inactive conditional \
-                             node connected to this nested composite port cannot be derived \
-                             within the supported containsBlock nesting depth \
-                             ({MAX_COMPOSITE_NESTING_DEPTH})"
+                             node connected to, or listing, this nested composite port cannot be \
+                             derived: its containsBlock containment is a cycle or nests deeper \
+                             than the supported depth ({MAX_COMPOSITE_NESTING_DEPTH})"
                         ),
                     ),
                     Finding::ListedTwice => Diagnostic::error(
                         DiagCode::MalformedDocument,
-                        "the side of an inactive conditional node connected to this nested \
-                         composite port cannot be derived: more than one composite lists it, or \
-                         a disabled composite it sits in, in containsBlock",
+                        "composite/shared-inactive-instance: the side of an inactive \
+                         conditional node connected to, or listing, this nested composite port \
+                         cannot be derived: more than one composite lists it, or a disabled \
+                         composite it sits in, in containsBlock",
                     ),
                 };
                 diagnostic.with_subject(port.to_owned())

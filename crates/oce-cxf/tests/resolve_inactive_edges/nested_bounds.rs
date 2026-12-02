@@ -11,9 +11,11 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-const TOO_DEEP: &str = "composite/nesting-too-deep: the side of an inactive conditional node \
-                        connected to this nested composite port cannot be derived within the \
-                        supported containsBlock nesting depth (64)";
+pub(super) const TOO_DEEP: &str = "composite/nesting-too-deep: the side of an inactive \
+                                   conditional node connected to, or listing, this nested \
+                                   composite port cannot be derived: its containsBlock \
+                                   containment is a cycle or nests deeper than the supported \
+                                   depth (64)";
 const NESTED_INPUT_ONLY_DROPPED: &str =
     "nested composite input is driven only by inactive conditional nodes";
 const NESTED_OUTPUT_ONLY_DROPPED: &str =
