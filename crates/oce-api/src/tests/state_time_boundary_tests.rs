@@ -67,7 +67,12 @@ fn sample_trigger_accepts_the_lower_bound_and_refuses_the_adjacent_float_below_i
         .build_model_in_memory(sampled_model(class_path, 1.0), None)
         .unwrap();
     advance(&mut accepted, LOWER_ACCEPTED, &[]).unwrap();
-    assert_eq!(accepted.state.words[0].cast_signed(), -1);
+    // The lowest time is the lowest index, held as it is: the index word, then `started`.
+    assert_eq!(accepted.state.words, [i64::MIN.cast_unsigned(), 1]);
+    // From there to the highest accepted time the indices are further apart than an `i64`
+    // holds: the frame is accepted, and the flag word gains `warned` for the span.
+    advance(&mut accepted, UPPER_ACCEPTED, &[]).unwrap();
+    assert_eq!(accepted.state.words, [(i64::MAX - 2047).cast_unsigned(), 3]);
 
     let mut refused = Engine::new();
     refused

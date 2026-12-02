@@ -112,12 +112,31 @@ fn release_0_6_0_blob_is_refused_by_its_engine_version() {
 }
 
 #[test]
-fn release_0_6_0_blob_under_this_version_is_this_builds_blob_of_the_document() {
-    // The version bump on its own moves no layout: with its version bytes and CRC rewritten the
-    // 0.6.0 blob is this build's golden of the same document byte for byte.
+fn release_0_6_0_blob_under_this_version_is_refused_by_the_sample_triggers_signature() {
+    // What the version stands in front of: with its version bytes and CRC rewritten the 0.6.0
+    // blob is refused one check later, by the signature hash of `SampleTrigger`, which covers
+    // the state length. The blob has the length of this build's golden of the same document:
+    // a state word count is a field, and the initial state is a CRC, not the words.
     let moved = restamped(RELEASE_0_6_0);
-    assert_eq!(moved, SAME_DOCUMENT_NOW);
-    assert!(decode(&moved).is_ok());
+    assert_eq!(moved.len(), SAME_DOCUMENT_NOW.len());
+    assert_ne!(moved, SAME_DOCUMENT_NOW);
+    assert!(decode(SAME_DOCUMENT_NOW).is_ok());
+    match decode(&moved).err() {
+        Some(BlobError::ClassSignatureMismatch {
+            expected, found, ..
+        }) => {
+            // The two hashes are the `SampleTrigger` rows of the class-signature golden, at
+            // release 0.6.0 and now.
+            let pinned = include_str!("fixtures/blob/class_signatures.tsv");
+            let row = pinned
+                .lines()
+                .find(|line| line.ends_with("\tCDL.Logical.Sources.SampleTrigger"))
+                .expect("a SampleTrigger row");
+            assert!(row.contains(&format!("{expected:016x}")), "{row}");
+            assert!(!row.contains(&format!("{found:016x}")), "{row}");
+        }
+        other => panic!("expected ClassSignatureMismatch, got {other:?}"),
+    }
 }
 
 #[test]
@@ -198,14 +217,24 @@ fn host_restore_path_stops_at_decode_for_the_release_0_6_0_snapshot() {
 }
 
 #[test]
-fn release_0_6_0_snapshot_differs_from_this_builds_capture_only_where_the_version_reaches() {
-    // The version bump on its own moves no state layout: stamping this build's capture of the
-    // recipe 0.6.0 by hand (version field, fingerprint, trailer; `restamp` shares no code with
-    // the codec) gives the fixture byte for byte.
-    assert_eq!(
-        restamp(&this_builds_capture(), ENGINE_0_6_0),
-        release_0_6_0_snapshot()
-    );
+fn release_0_6_0_snapshot_stamped_with_this_version_is_refused_by_its_state_length() {
+    // What the version stands in front of: stamped with this version by hand (version field,
+    // fingerprint, trailer; `restamp` shares no code with the codec) the 0.6.0 snapshot is a
+    // whole snapshot of another execution. It holds one state word for the `SampleTrigger`
+    // where this build holds two, so this build's capture of the same recipe is longer and the
+    // restore refuses the old one without touching the target.
+    let moved = restamp(&release_0_6_0_snapshot(), ENGINE_VERSION);
+    let captured = this_builds_capture();
+    assert_eq!(moved.len() + 8, captured.len(), "one more state word");
+    let mut target = loaded();
+    let at_load = target.state_snapshot().unwrap().into_bytes();
+    match restore_from_bytes(&mut target, &moved) {
+        Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. })) => {
+            assert_eq!(subject, "SUBJECT");
+        }
+        other => panic!("expected IncompatibleExecution, got {other:?}"),
+    }
+    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
 }
 
 #[test]

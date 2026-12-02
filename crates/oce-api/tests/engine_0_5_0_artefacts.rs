@@ -6,7 +6,8 @@
 //! moved from 0.5.0 to 0.6.0 for a change of meaning with no change of layout: an Integer bound
 //! to a Real parameter is held as a Real from 0.6.0 on, so the parameter table, the blob's
 //! parameter record and the canonical content id of such a document are no longer what 0.5.0
-//! wrote for it. Both fixtures are in this build's layout byte for byte and are refused with
+//! wrote for it. Both fixtures were in the 0.6.0 layout byte for byte (the blob's sequence holds
+//! a `SampleTrigger`, whose state layout moved in 0.7.0) and are refused with
 //! `EngineVersionMismatch`, on `BlobError` and on `EngineStateError`. Neither is ever
 //! re-blessed. `blob_old_layout.rs` and `state_old_layout.rs` hold the artefacts of the layouts
 //! before 0.5.0.
@@ -98,25 +99,24 @@ fn release_0_5_0_blob_is_refused_by_its_engine_version() {
 }
 
 #[test]
-fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_what_covers_it() {
-    // Why the version had to move: the two encodings of one document have the same length and
-    // layout, and outside the version, the content id and the trailer they differ in exactly one
-    // parameter value, an Integer 2 (tag 1, little-endian `i64`) where this build writes the Real
-    // 2.0 (tag 0, the bits of the `f64`).
+fn release_0_5_0_blob_holds_the_integer_where_this_build_writes_the_real() {
+    // Why the version moved to 0.6.0: the two encodings of one document have the same length,
+    // and the 0.5.0 one holds the parameter as an Integer 2 (tag 1, little-endian `i64`) where
+    // this build writes the Real 2.0 (tag 0, the bits of the `f64`). Since 0.7.0 the class
+    // signature of `SampleTrigger` differs too (its state took a second word, issue #835), so
+    // the parameter is no longer the only difference; it is found by its own bytes.
     assert_eq!(RELEASE_0_5_0.len(), SAME_DOCUMENT_NOW.len());
-    let trailer = RELEASE_0_5_0.len() - 4;
-    let differing: Vec<usize> = (0..trailer)
-        .filter(|index| !VERSION_BYTES.contains(index) && !CONTENT_ID_BYTES.contains(index))
-        .filter(|&index| RELEASE_0_5_0[index] != SAME_DOCUMENT_NOW[index])
+    let mut real = vec![0u8];
+    real.extend_from_slice(&2.0f64.to_bits().to_le_bytes());
+    let mut integer = vec![1u8];
+    integer.extend_from_slice(&2i64.to_le_bytes());
+    let moved: Vec<usize> = (52..RELEASE_0_5_0.len() - 13)
+        .filter(|&at| RELEASE_0_5_0[at..at + 9] == integer && SAME_DOCUMENT_NOW[at..at + 9] == real)
         .collect();
-    let tag = *differing.first().expect("the parameter value moved");
-    assert!(differing.iter().all(|index| (tag..tag + 9).contains(index)));
-    assert_eq!(RELEASE_0_5_0[tag], 1);
-    assert_eq!(RELEASE_0_5_0[tag + 1..tag + 9], 2i64.to_le_bytes());
-    assert_eq!(SAME_DOCUMENT_NOW[tag], 0);
     assert_eq!(
-        SAME_DOCUMENT_NOW[tag + 1..tag + 9],
-        2.0f64.to_bits().to_le_bytes()
+        moved.len(),
+        1,
+        "one parameter value moved from Integer to Real"
     );
     // The content id covers the parameter, so it moved with it.
     assert_ne!(
@@ -134,17 +134,17 @@ fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_what_covers_
 }
 
 #[test]
-fn release_0_5_0_blob_restamped_with_this_version_decodes_to_the_integer_this_build_never_writes() {
-    // The control for the refusal: with only the version bytes and the CRC rewritten, the 0.5.0
-    // bytes pass every check this build makes, and carry the Integer on the Real parameter. So
-    // the version field is the one thing between an 0.5.0 blob and a silent second reading.
-    let mut restamped = RELEASE_0_5_0.to_vec();
-    restamped[VERSION_BYTES].copy_from_slice(&SAME_DOCUMENT_NOW[VERSION_BYTES]);
-    let body_end = restamped.len() - 4;
-    let crc = oce_graph::blob::crc32c(&restamped[..body_end]);
-    restamped[body_end..].copy_from_slice(&crc.to_le_bytes());
-    assert!(decode(&restamped).is_ok());
-    assert_ne!(restamped, SAME_DOCUMENT_NOW);
+fn release_0_5_0_blob_restamped_with_this_version_is_refused_by_a_later_layout_change() {
+    // Under 0.6.0 the restamped bytes decoded, carrying the Integer on the Real parameter, so
+    // the version field was the one thing between an 0.5.0 blob and a silent second reading.
+    // Since 0.7.0 a second check stands behind it: the sequence holds a `SampleTrigger`, whose
+    // signature hash moved with its state length (issue #835).
+    let moved = crate::blob_image::restamped(RELEASE_0_5_0);
+    assert!(matches!(
+        decode(&moved).err(),
+        Some(BlobError::ClassSignatureMismatch { .. })
+    ));
+    assert_ne!(moved, SAME_DOCUMENT_NOW);
 }
 
 #[test]

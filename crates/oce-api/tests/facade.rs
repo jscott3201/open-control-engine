@@ -143,6 +143,7 @@ mod prepare_frame_preservation;
 mod real_parameter_literals;
 mod release_fallback;
 mod replay_matrix;
+mod sample_trigger_negative_start;
 mod settled_event_state;
 mod settled_rule_census;
 mod settled_rule_classes;

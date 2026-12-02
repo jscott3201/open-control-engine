@@ -29,13 +29,13 @@
 //! same band; each trace pins how many such samples it has.
 //!
 //! `OptimalStartHeating` and `OptimalStartCoolingNegativeStartTime` start at negative model time
-//! (`-172800 s` and `-660000 s`). The engine's `SampleTrigger` fires no instant before `t = 0`,
-//! where the pinned `SampleTrigger.mo` anchors its first instant at
-//! `integer(time/period)*period + mod(shift, period)` of the start time (issue #835), so those two
-//! traces are replayed on a frame clock moved forward by a whole number of days. Every time
-//! dependence of the validation model is periodic in one day (the midnight trigger inside
-//! `OptimalStart`, the occupancy schedule, the outdoor sine), so the shift leaves the reference
-//! trace unchanged. Issue #835 moves them to their true start times when it lands.
+//! (`-172800 s` and `-660000 s`) and are replayed at those start times. `OptimalStart` samples
+//! its history on a midnight `SampleTrigger`, and the pinned `SampleTrigger.mo` anchors its first
+//! instant at `integer(time/period)*period + mod(shift, period)` of the start time, so it fires
+//! the midnights before `t = 0`. The engine did not until issue #835 (it fired its first instant
+//! at `t = mod(shift, period)`), and at their true start times these two replays then matched
+//! `tOpt` at 67 and 37 of the 101 instants; they ran on a frame clock moved forward by whole
+//! days instead. Both now match at all 101 on the reference's own clock.
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -177,10 +177,9 @@ impl Comparison {
     }
 }
 
-/// Tick `fixture` at 1 s frames over the reference's time span, with the frame clock moved by
-/// `clock_shift` (a whole number of days), and compare at the reference's 101 instants.
-fn replay(fixture: &str, file: &str, prefix: &str, plant: &Plant, clock_shift: f64) -> Comparison {
-    assert_eq!(clock_shift.rem_euclid(DAY), 0.0, "shift by whole days only");
+/// Tick `fixture` at 1 s frames over the reference's time span, on the reference's own clock,
+/// and compare at the reference's 101 instants.
+fn replay(fixture: &str, file: &str, prefix: &str, plant: &Plant) -> Comparison {
     let reference = reference(file);
     let time = &reference["time"];
     let (t0, t1) = (time[0], time[time.len() - 1]);
@@ -223,7 +222,7 @@ fn replay(fixture: &str, file: &str, prefix: &str, plant: &Plant, clock_shift: f
             frame_inputs.push((path.as_str(), Value::Real(297.15)));
         }
         let plan = engine
-            .prepare_frame(t + clock_shift, &frame_inputs)
+            .prepare_frame(t, &frame_inputs)
             .unwrap_or_else(|e| panic!("prepare t={t}: {e:?}"));
         let frame = engine
             .execute_frame(plan)
@@ -319,26 +318,24 @@ fn cooling_from_a_positive_start_time_matches_the_reference_trace() {
         "Buildings_Controls_OBC_Utilities_Validation_OptimalStartCoolingPositiveStartTime.txt",
         "optStaCoo",
         &plant,
-        0.0,
     );
     assert_matches(&comparison, 0);
 }
 
 #[test]
-fn cooling_from_a_negative_start_time_matches_the_reference_trace_eight_days_later() {
+fn cooling_from_a_negative_start_time_matches_the_reference_trace_at_its_own_start() {
     let plant = cooling_plant(|t| 301.15 + 5.0 * (2.0 * PI * (t + 691_200.0) / DAY).sin());
     let comparison = replay(
         COOLING,
         "Buildings_Controls_OBC_Utilities_Validation_OptimalStartCoolingNegativeStartTime.txt",
         "optStaCoo",
         &plant,
-        8.0 * DAY,
     );
     assert_matches(&comparison, 1);
 }
 
 #[test]
-fn heating_matches_the_reference_trace_two_days_later() {
+fn heating_matches_the_reference_trace_at_its_own_negative_start() {
     let plant = Plant {
         t_room_start: 294.15,
         gain: 5e-6,
@@ -356,9 +353,37 @@ fn heating_matches_the_reference_trace_two_days_later() {
         "Buildings_Controls_OBC_Utilities_Validation_OptimalStartHeating.txt",
         "optStaHea",
         &plant,
-        2.0 * DAY,
     );
     assert_matches(&comparison, 0);
+}
+
+#[test]
+fn the_negative_start_traces_begin_before_zero_and_hold_midnights_there() {
+    // The two replays above are evidence for the instants before `t = 0` only if their
+    // references start there and hold midnights before zero: two for heating (its start is one) and
+    // seven for cooling (its start lies between two).
+    for (file, start, midnights_before_zero) in [
+        (
+            "Buildings_Controls_OBC_Utilities_Validation_OptimalStartHeating.txt",
+            -172_800.0,
+            2,
+        ),
+        (
+            "Buildings_Controls_OBC_Utilities_Validation_OptimalStartCoolingNegativeStartTime.txt",
+            -660_000.0,
+            7,
+        ),
+    ] {
+        let time = &reference(file)["time"];
+        assert_eq!(time[0], start, "{file}");
+        let end = time[time.len() - 1];
+        assert!(end >= 0.0, "{file} reaches zero");
+        let midnights = (1..=10)
+            .map(|day| -DAY * f64::from(day))
+            .filter(|midnight| *midnight >= start && *midnight < end)
+            .count();
+        assert_eq!(midnights, midnights_before_zero, "{file}");
+    }
 }
 
 #[test]

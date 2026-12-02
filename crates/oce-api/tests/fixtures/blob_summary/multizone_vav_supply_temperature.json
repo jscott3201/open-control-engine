@@ -1,7 +1,7 @@
 {
   "format_version": 1,
   "engine_version": "0.7.0",
-  "content_id": "oce:canon1:965d5c52d917a52e8315ce7a5f61026e668b7a670f75803cb88f5e64d7a4e028",
+  "content_id": "oce:canon1:0ecdf5f1d9a0f9af39ed5d5c4180f17fbdbd89cd5b334b47c952cfb8ece93f0f",
   "target_bound": false,
   "classes": [
     {"class_path": "CDL.Conversions.IntegerToReal", "signature_hash": "b1e0f5e45f4b4450"},
@@ -15,7 +15,7 @@
     {"class_path": "CDL.Logical.Latch", "signature_hash": "25cb05da1e69944a"},
     {"class_path": "CDL.Logical.Not", "signature_hash": "46cdc733b196cd9b"},
     {"class_path": "CDL.Logical.Sources.Constant", "signature_hash": "980566b789e5ad6f"},
-    {"class_path": "CDL.Logical.Sources.SampleTrigger", "signature_hash": "7e9a42cae1e2f6b9"},
+    {"class_path": "CDL.Logical.Sources.SampleTrigger", "signature_hash": "9fc64b1b7b23d9ca"},
     {"class_path": "CDL.Logical.TrueDelay", "signature_hash": "d321114ffed6027d"},
     {"class_path": "CDL.Reals.Abs", "signature_hash": "986478b84bc974f0"},
     {"class_path": "CDL.Reals.Add", "signature_hash": "16155b3c77c7b918"},
@@ -75,7 +75,7 @@
     {"block": 40, "class": 9, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 41, "class": 8, "stateful": true, "state_words": 2, "initial_state_crc": "42709aea"},
     {"block": 42, "class": 7, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
-    {"block": 43, "class": 11, "stateful": true, "state_words": 1, "initial_state_crc": "48674bc7"},
+    {"block": 43, "class": 11, "stateful": true, "state_words": 2, "initial_state_crc": "42709aea"},
     {"block": 44, "class": 17, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 45, "class": 22, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},
     {"block": 46, "class": 22, "stateful": false, "state_words": 0, "initial_state_crc": "00000000"},

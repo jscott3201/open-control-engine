@@ -268,11 +268,14 @@ id's digest. It is refused with `EngineVersionMismatch` and never becomes an exe
 (`tests/blob_old_layout.rs`). A blob encoded by release 0.5.0 shows the other half, a change of
 meaning with no change of layout (issue #683): that release encoded a Real parameter written as
 an Integer as an Integer, and this build holds and encodes it as a Real, so the same document's
-blob differs in that one parameter record and in the content id that covers it. With only its
-version bytes and CRC rewritten the 0.5.0 blob would decode, so the version field is what
-refuses it (`tests/engine_0_5_0_artefacts.rs`). A blob encoded by release 0.6.0 is refused the
-same way (`tests/engine_0_6_0_artefacts.rs`): the workspace moved to 0.7.0 when
-`SampleTrigger`'s state took a second word (issue #835).
+blob differs in that parameter record and in the content id that covers it. With only its
+version bytes and CRC rewritten the 0.5.0 blob decoded under 0.6.0, so the version field was
+what refused it (`tests/engine_0_5_0_artefacts.rs`). A blob encoded by release 0.6.0 is refused
+the same way (`tests/engine_0_6_0_artefacts.rs`): the workspace moved to 0.7.0 when
+`SampleTrigger`'s state took a second word (issue #835). That change does reach a checked
+field: the class signature hash covers the state length, so the 0.6.0 blob with its version
+rewritten is refused one check later, with `ClassSignatureMismatch`, and so now is the 0.5.0
+one, whose sequence holds a `SampleTrigger`.
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the

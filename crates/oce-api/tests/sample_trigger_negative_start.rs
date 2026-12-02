@@ -1,0 +1,163 @@
+//! `SampleTrigger` from a start before `t = 0`, through the facade, the decoded blob and a state
+//! snapshot (issue #835, `docs/design/sample-trigger-negative-start.md`).
+//!
+//! The model is `fixtures/pulse_snapshot.jsonld`: `SampleTrigger(1 s)` into a `TriggeredSampler`
+//! of `uR`, whose `y_start` is 7, driven here with `uR = 10 + t`. An instant the trigger fires
+//! shows as the sample `10 + t` of its frame, so the sampler's output names the frames that
+//! fired. The block's own rule and its state contract are pinned in `oce-blocks`
+//! (`logical_tests.rs`, `sample_trigger_rule`).
+
+use oce_api::{Engine, EngineStateSnapshot, Value};
+use oce_graph::blob::Executable;
+
+use crate::settled_event_state::{frame, loaded};
+
+/// The sampler's output and the warnings of each frame at `times`.
+fn samples(engine: &mut Engine, times: &[f64]) -> Vec<(f64, usize)> {
+    times
+        .iter()
+        .map(|&t| {
+            let (_, _, sample, warnings) = frame(engine, t, false);
+            (sample, warnings)
+        })
+        .collect()
+}
+
+#[test]
+fn a_run_from_before_zero_samples_at_every_instant_it_reaches() {
+    // From an instant: the first frame fires, and every frame after it.
+    let on = samples(&mut loaded(), &[-4.0, -3.0, -2.0, -1.0, 0.0, 1.0]);
+    assert_eq!(
+        on,
+        [(6.0, 0), (7.0, 0), (8.0, 0), (9.0, 0), (10.0, 0), (11.0, 0)]
+    );
+    // From between instants: the first frame holds `y_start`, then -3, -2, -1 and 0 s are each
+    // reached at the next frame.
+    let off = samples(&mut loaded(), &[-3.5, -2.5, -1.5, -0.5, 0.5]);
+    assert_eq!(off, [(7.0, 0), (7.5, 0), (8.5, 0), (9.5, 0), (10.5, 0)]);
+    // Frames finer than the period: only the frame that reaches an instant samples.
+    let fine = samples(&mut loaded(), &[-1.5, -1.25, -1.0, -0.75, -0.25, 0.0]);
+    assert_eq!(
+        fine,
+        [(7.0, 0), (7.0, 0), (9.0, 0), (9.0, 0), (9.0, 0), (10.0, 0)]
+    );
+    // A frame that spans instants before zero fires once and warns once.
+    let span = samples(&mut loaded(), &[-6.0, -3.5, -2.5, 2.0]);
+    assert_eq!(span, [(4.0, 0), (6.5, 1), (7.5, 0), (12.0, 0)]);
+}
+
+#[test]
+fn a_run_from_before_zero_repeats_bit_for_bit() {
+    let times = [-5.5, -4.5, -3.0, -2.75, -1.0, 0.0, 0.5, 3.0];
+    let (mut a, mut b) = (loaded(), loaded());
+    for (k, &t) in times.iter().enumerate() {
+        let u = k % 2 == 1;
+        let (fa, fb) = (frame(&mut a, t, u), frame(&mut b, t, u));
+        assert_eq!(
+            (fa.0, fa.1, fa.2.to_bits(), fa.3),
+            (fb.0, fb.1, fb.2.to_bits(), fb.3)
+        );
+        assert_eq!(a.state_words(), b.state_words(), "t {t}");
+    }
+}
+
+#[test]
+fn the_decoded_blob_runs_the_same_frames_before_zero() {
+    let mut engine = loaded();
+    let blob = engine.compile_blob().expect("compiles").bytes;
+    let mut executable = Executable::from_blob(&blob).expect("decodes");
+    let inputs = executable.inputs().to_vec();
+    assert_eq!(engine.state_words(), executable.state_words(), "at load");
+    for (t, u) in [
+        (-4.25, false),
+        (-3.25, true),
+        (-2.0, false),
+        (-1.0, true),
+        (0.0, true),
+        (2.5, false),
+    ] {
+        let (count, latch, sample, _) = frame(&mut engine, t, u);
+        let values: Vec<Value> = inputs
+            .iter()
+            .map(|input| {
+                if input.path.ends_with(".uR") {
+                    Value::Real(10.0 + t)
+                } else {
+                    Value::Boolean(u)
+                }
+            })
+            .collect();
+        executable
+            .execute_frame(t, &values, &oce_blocks::NoopDiagnostics)
+            .expect("executes");
+        let outs: Vec<Value> = executable.output_values().cloned().collect();
+        let paths: Vec<&str> = executable.outputs().iter().map(|o| o.path).collect();
+        let at =
+            |name: &str| outs[paths.iter().position(|p| p.ends_with(name)).expect(name)].clone();
+        assert!(at(".y_cnt").bit_eq(&Value::Integer(count)), "t {t}");
+        assert!(at(".y_lat").bit_eq(&Value::Boolean(latch)), "t {t}");
+        assert!(at(".y_ts").bit_eq(&Value::Real(sample)), "t {t}");
+        // The raw state words agree after every frame, the trigger's index and flags among them.
+        assert_eq!(engine.state_words(), executable.state_words(), "t {t}");
+    }
+}
+
+#[test]
+fn a_capture_before_zero_restores_and_continues_bit_for_bit() {
+    // Captured at -3 s, between two instants before zero, and carried as bytes.
+    let mut source = loaded();
+    samples(&mut source, &[-4.5, -3.0]);
+    let bytes = source.state_snapshot().expect("captures").into_bytes();
+    let snapshot = EngineStateSnapshot::from_bytes(&bytes).expect("decodes");
+    let mut restored = loaded();
+    restored.restore_state(&snapshot).expect("restores");
+    assert_eq!(restored.state_words(), source.state_words());
+    assert_eq!(
+        restored.state_snapshot().expect("captures").as_bytes(),
+        bytes.as_slice()
+    );
+    // The restored run fires the same instants as the source: none again at -3 s' own index
+    // (the frame at -2.5 s reaches no new instant), then -2, -1, 0 and 1 s.
+    for t in [-2.5, -2.0, -1.0, 0.0, 1.0] {
+        assert_eq!(
+            frame(&mut restored, t, false),
+            frame(&mut source, t, false),
+            "t {t}"
+        );
+        assert_eq!(restored.state_words(), source.state_words(), "t {t}");
+    }
+    // And they are the instants of a run that was never captured.
+    let mut whole = loaded();
+    assert_eq!(
+        samples(&mut whole, &[-4.5, -3.0, -2.5, -2.0, -1.0, 0.0, 1.0]),
+        [
+            (7.0, 0),
+            (7.0, 0),
+            (7.0, 0),
+            (8.0, 0),
+            (9.0, 0),
+            (10.0, 0),
+            (11.0, 0)
+        ]
+    );
+    assert_eq!(whole.state_words(), source.state_words());
+}
+
+#[test]
+fn the_span_warning_before_zero_survives_capture_and_restore() {
+    // Warned before zero: a restore is "already warned", and a span across zero warns no more.
+    let mut engine = loaded();
+    assert_eq!(samples(&mut engine, &[-6.0, -3.5]), [(4.0, 0), (6.5, 1)]);
+    let warned = engine.state_snapshot().expect("captures");
+    let mut target = loaded();
+    target.restore_state(&warned).expect("restores");
+    assert_eq!(samples(&mut target, &[2.0]), [(12.0, 0)]);
+
+    // Not yet warned: the span across zero warns after the restore.
+    let mut engine = loaded();
+    samples(&mut engine, &[-6.0]);
+    let not_yet = engine.state_snapshot().expect("captures");
+    let mut target = loaded();
+    target.restore_state(&not_yet).expect("restores");
+    assert_eq!(samples(&mut target, &[2.0, 6.0]), [(12.0, 1), (16.0, 0)]);
+}
