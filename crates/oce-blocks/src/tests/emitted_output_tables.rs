@@ -18,18 +18,19 @@
 //! - with each pair probe of the two parameters a two-parameter rule reads (every combination of
 //!   their single probes).
 //!
-//! A probe is kept only if [`admits`] finds no rule of the class that refuses it, judged as far as
-//! the rule reads only probed parameters; one that a rule cannot judge alone (an array length, a
-//! table's scale, half of a pair) is dropped. A declared parameter is varied when some table binds
-//! it, to a value off its default when that default is a Real, Integer, Boolean or String literal,
-//! and to two distinct members when it is an enumeration member. One that is not is listed in
-//! [`UNVARIED`], reviewed by hand: a change that stops varying a parameter, or a class added with a
-//! parameter nothing varies, fails `every_declared_parameter_but_the_pinned_ones_is_varied` until
-//! the list is reviewed.
+//! A probe is kept only if `admits` (`emitted_output_probe_filter`) finds no rule of the class
+//! that refuses it, judged as far as the rule reads only probed parameters; one that a rule cannot
+//! judge alone (an array length, a table's scale, half of a pair) is dropped. A declared
+//! parameter is varied when some table binds it, to a value off its default when that default is
+//! a Real, Integer, Boolean or String literal, and to two distinct members when it is an
+//! enumeration member. One that is not is listed in [`UNVARIED`], reviewed by hand: a change that
+//! stops varying a parameter, or a class added with a parameter nothing varies, fails
+//! `every_declared_parameter_but_the_pinned_ones_is_varied` until the list is reviewed.
 
 use std::collections::BTreeSet;
 
 use super::common::*;
+use super::emitted_output_probe_filter::{admits, as_real};
 use super::mixed_feedthrough_grid::{Axis, INTEGER_PROBES, Point, REAL_PROBES, axes, grid};
 use crate::{
     DefaultLiteral, DefaultSource, ParamNameTemplate, ParamRule, RegistryEntry, TimeTableValues,
@@ -63,98 +64,6 @@ const MEMBER_GAINS: [f64; 4] = [1.5, -2.0, 0.0, 1.0e6];
 /// each reviewed by hand. Empty: every declared parameter of every registered class is varied by
 /// at least one table. With [`admits`] refusing every probe, 111 would be listed here.
 const UNVARIED: &[(&str, &str)] = &[];
-
-/// The value of `name` among `bound`, if bound.
-fn bound_value<'a>(bound: &[(&str, &'a Value)], name: &str) -> Option<&'a Value> {
-    bound
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, value)| *value)
-}
-
-/// A value as a Real, as CDL widens an Integer to a Real parameter.
-fn as_real(value: &Value) -> Option<f64> {
-    match value {
-        Value::Real(x) => Some(*x),
-        Value::Integer(n) => Some(*n as f64),
-        _ => None,
-    }
-}
-
-/// Whether no rule of a class refuses the probed `bound` parameters. A rule over parameters that
-/// are all bound, or that reads none of them, is judged; one that reads a bound parameter beside
-/// an unbound one (an array's length, a table's scale, half of a pair) refuses rather than guess.
-/// Warning rules never refuse a load. Exhaustive, so a new rule kind does not build until it is
-/// placed here.
-fn admits(rules: &[ParamRule], bound: &[(&str, &Value)]) -> bool {
-    let value = |name: &str| bound_value(bound, name);
-    let real = |name: &str, test: &dyn Fn(f64) -> bool| {
-        value(name).is_none_or(|v| as_real(v).is_some_and(test))
-    };
-    let integer = |name: &str, test: &dyn Fn(i64) -> bool| {
-        value(name).is_none_or(|v| matches!(v, Value::Integer(n) if test(*n)))
-    };
-    let unbound = |names: &[&str]| names.iter().all(|name| value(name).is_none());
-    rules.iter().all(|rule| match *rule {
-        ParamRule::Required { name, kind } => value(name).is_none_or(|v| match kind {
-            ValueType::Real => as_real(v).is_some(),
-            other => v.value_type() == other,
-        }),
-        ParamRule::Boolean { name } => value(name).is_none_or(|v| matches!(v, Value::Boolean(_))),
-        ParamRule::Real { name } => real(name, &|_| true),
-        ParamRule::RealFinite { name } => real(name, &f64::is_finite),
-        ParamRule::RealGreaterThan { name, min } => real(name, &|x| x > min),
-        ParamRule::RealFiniteGreaterThan { name, min } => real(name, &|x| x.is_finite() && x > min),
-        ParamRule::RealGreaterOrEqual { name, min } => real(name, &|x| x >= min),
-        ParamRule::RealLessOrEqualConstant { name, max } => real(name, &|x| x <= max),
-        ParamRule::IntegerGreaterOrEqual { name, min } => integer(name, &|n| n >= min),
-        ParamRule::IntegerLessOrEqualConstant { name, max } => integer(name, &|n| n <= max),
-        ParamRule::Structural { name } | ParamRule::EnumMembers { name, .. } => unbound(&[name]),
-        ParamRule::RealLessOrEqual { lower, upper } => match (value(lower), value(upper)) {
-            (Some(l), Some(u)) => matches!((as_real(l), as_real(u)), (Some(l), Some(u)) if l <= u),
-            (l, u) => l.is_none() && u.is_none(),
-        },
-        ParamRule::RealTimesIntegerInclusiveRange {
-            real: r,
-            integer: i,
-            min,
-            max,
-        } => match (value(r).and_then(as_real), value(i)) {
-            (Some(x), Some(Value::Integer(n))) => (min..=max).contains(&(x * *n as f64)),
-            _ => unbound(&[r, i]),
-        },
-        ParamRule::IntegerProductLessOrEqualConstant { left, right, max } => {
-            match (value(left), value(right)) {
-                (Some(Value::Integer(l)), Some(Value::Integer(r))) => {
-                    l.checked_mul(*r).is_some_and(|product| product <= max)
-                }
-                _ => unbound(&[left, right]),
-            }
-        }
-        ParamRule::IntegerArrayElements { len, .. }
-        | ParamRule::RealArrayElements { len, .. }
-        | ParamRule::BooleanArrayElements { len, .. } => unbound(&[len]),
-        ParamRule::IntegerArrayElementsInRange { len, max, .. } => unbound(&[len, max]),
-        ParamRule::BooleanArrayTrueCountEquals { len, count, .. } => unbound(&[len, count]),
-        ParamRule::TimeTableMatrix {
-            time_scale,
-            period,
-            extrapolation,
-            ..
-        } => {
-            unbound(&[time_scale])
-                && period.is_none_or(|p| unbound(&[p]))
-                && extrapolation.is_none_or(|e| unbound(&[e]))
-        }
-        // Array members and table cells: a probe sets a scalar, never one of these.
-        ParamRule::StructuralArrayElements { .. }
-        | ParamRule::RealMatrixElements { .. }
-        | ParamRule::TimeTableOffset { .. } => true,
-        ParamRule::RealLessOrEqualWarning { .. }
-        | ParamRule::RealGreaterOrEqualScaledWarning { .. }
-        | ParamRule::RealEqualWarning { .. } => true,
-    })
-}
 
 /// The values a declared scalar parameter is probed at, by its declared type: the grid's probes
 /// and each inclusive bound a rule sets on it for a Real or Integer, both Booleans, an empty and a
@@ -519,93 +428,4 @@ fn a_probe_is_judged_only_by_rules_it_can_satisfy_alone() {
     let constant = registry::lookup("CDL.Logical.Sources.Constant").expect("registered");
     let k = candidates(constant, "k");
     assert!(k.iter().any(|v| v.bit_eq(&Value::Boolean(true))), "{k:?}");
-}
-
-#[test]
-fn admits_refuses_a_probe_each_rule_kind_refuses() {
-    let (real, integer, boolean) = (Value::Real, Value::Integer, Value::Boolean);
-    let judge = |rule: ParamRule, bound: &[(&str, &Value)]| admits(&[rule], bound);
-    let one = |rule: ParamRule, name: &str, value: Value| judge(rule, &[(name, &value)]);
-
-    // A required parameter of the wrong type; a Real one takes an Integer, as CDL widens it.
-    let required = |kind| ParamRule::Required { name: "p", kind };
-    assert!(one(required(ValueType::Integer), "p", integer(2)));
-    assert!(!one(required(ValueType::Integer), "p", real(2.0)));
-    assert!(!one(required(ValueType::Boolean), "p", integer(1)));
-    assert!(one(required(ValueType::Real), "p", integer(2)));
-    assert!(!one(required(ValueType::Real), "p", boolean(true)));
-
-    let finite = ParamRule::RealFinite { name: "p" };
-    assert!(one(finite, "p", real(f64::MAX)));
-    for refused in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
-        assert!(!one(finite, "p", real(refused)), "{refused}");
-    }
-
-    let greater = ParamRule::RealGreaterThan {
-        name: "p",
-        min: 0.0,
-    };
-    assert!(one(greater, "p", real(f64::from_bits(1))));
-    for refused in [0.0, -0.0, -1.0, f64::NAN] {
-        assert!(!one(greater, "p", real(refused)), "{refused}");
-    }
-
-    let at_least = ParamRule::RealGreaterOrEqual {
-        name: "p",
-        min: 0.0,
-    };
-    assert!(one(at_least, "p", real(0.0)) && one(at_least, "p", integer(0)));
-    for refused in [-f64::from_bits(1), f64::NAN] {
-        assert!(!one(at_least, "p", real(refused)), "{refused}");
-    }
-
-    let at_most = ParamRule::RealLessOrEqualConstant {
-        name: "p",
-        max: 1.0,
-    };
-    assert!(one(at_most, "p", real(1.0)));
-    for refused in [1.0 + f64::EPSILON, f64::NAN] {
-        assert!(!one(at_most, "p", real(refused)), "{refused}");
-    }
-
-    let count = ParamRule::IntegerGreaterOrEqual { name: "p", min: 1 };
-    assert!(one(count, "p", integer(1)));
-    assert!(!one(count, "p", integer(0)));
-    assert!(
-        !one(count, "p", real(2.0)),
-        "an Integer bound reads an Integer"
-    );
-
-    // A product rule: refused alone, or outside its inclusive range; admitted at either bound.
-    let product = ParamRule::RealTimesIntegerInclusiveRange {
-        real: "h",
-        integer: "n",
-        min: 0.25,
-        max: 1.0,
-    };
-    let pair = |h: f64, n: i64| judge(product, &[("h", &real(h)), ("n", &integer(n))]);
-    assert!(pair(0.125, 2) && pair(0.5, 2));
-    assert!(!pair(0.0625, 2) && !pair(0.75, 2) && !pair(0.5, 0));
-    assert!(!one(product, "h", real(0.5)) && !one(product, "n", integer(1)));
-
-    // A table's scale, period and extrapolation are read with its cells, never alone.
-    let table = ParamRule::TimeTableMatrix {
-        base: "table",
-        values: TimeTableValues::Real,
-        time_scale: "timeScale",
-        period: Some("period"),
-        extrapolation: Some("extrapolation"),
-    };
-    for name in ["timeScale", "period", "extrapolation"] {
-        assert!(!one(table, name, real(1.0)), "{name}");
-    }
-    assert!(one(table, "unrelated", real(1.0)));
-
-    // An enumeration is swept by the grid, never probed.
-    let members = ParamRule::EnumMembers {
-        name: "mode",
-        members: &["First", "Second"],
-    };
-    assert!(!one(members, "mode", integer(1)));
-    assert!(one(members, "unrelated", integer(1)));
 }
