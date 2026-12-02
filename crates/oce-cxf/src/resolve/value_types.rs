@@ -4,6 +4,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{ValueType, enum_class_id, is_g36_integer_constant_package};
 
 use crate::dto::Node;
+use oce_diag::DiagnosticList;
 
 /// First `@type` term of a node, if any.
 pub(super) fn first_type(node: &Node) -> Option<&str> {
@@ -18,7 +19,9 @@ pub(super) fn term_of(iri: &str) -> &str {
     iri.rsplit([':', '#', '/']).next().unwrap_or(iri)
 }
 
-/// Map an `isOfDataType` IRI to its executable value type.
+/// Map an `isOfDataType` IRI to its executable value type. An enumeration or constant package is
+/// recognised by its canonical class path only (`oce_model::enumeration_class_by_iri`, issues
+/// #637 and #762).
 fn value_type_of_datatype(iri: &str) -> Option<ValueType> {
     match term_of(iri) {
         "Real" => Some(ValueType::Real),
@@ -30,17 +33,36 @@ fn value_type_of_datatype(iri: &str) -> Option<ValueType> {
     }
 }
 
+/// The value type a parameter node's `S231:isOfDataType` declares, or `None` when it declares
+/// none or one this engine does not recognise (that IRI is reported where connectors read it; a
+/// parameter keeps the value the document wrote). The `@type` fallback connectors use is not
+/// read: a parameter's `@type` is `S231:Parameter`, not a data type.
+pub(super) fn declared_parameter_type(node: &Node) -> Option<ValueType> {
+    node.is_of_data_type
+        .as_ref()
+        .and_then(|datatype| value_type_of_datatype(&datatype.id))
+}
+
 /// Derive a connector type, using `Real` only as dense-storage recovery after a diagnostic.
-pub(super) fn derive_value_type(node: &Node, diags: &mut Vec<Diagnostic>) -> ValueType {
+pub(super) fn derive_value_type(node: &Node, diags: &mut DiagnosticList) -> ValueType {
     try_derive_value_type(node, diags).unwrap_or(ValueType::Real)
 }
 
 /// Derive a connector type without introducing a placeholder-based follow-on mismatch.
-pub(super) fn try_derive_value_type(node: &Node, diags: &mut Vec<Diagnostic>) -> Option<ValueType> {
+pub(super) fn try_derive_value_type(node: &Node, diags: &mut DiagnosticList) -> Option<ValueType> {
     if let Some(datatype) = &node.is_of_data_type {
         return value_type_of_datatype(&datatype.id).or_else(|| {
+            // An enumeration named by another path than its canonical one (issue #762) keeps
+            // this refusal and names the canonical path in it.
+            let message = match oce_model::enumeration_spelling_hint(&datatype.id) {
+                Some(row) => format!(
+                    "unresolved isOfDataType; an enumeration type is written `{}`",
+                    row.qualified_path
+                ),
+                None => "unresolved isOfDataType".to_owned(),
+            };
             diags.push(
-                Diagnostic::error(DiagCode::UnresolvedReference, "unresolved isOfDataType")
+                Diagnostic::error(DiagCode::UnresolvedReference, message)
                     .with_subject(datatype.id.clone()),
             );
             None

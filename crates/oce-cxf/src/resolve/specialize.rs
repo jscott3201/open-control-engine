@@ -6,17 +6,22 @@ use std::sync::Arc;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_expr::{BinOp, EvalResult, ExprAst, Scope, UnOp};
 use oce_model::{
-    EnumClassId, Value, enum_class_id, enum_member_ordinal, g36_enum_class_id,
-    g36_integer_constant, is_g36_integer_constant_package, is_g36_type_path,
+    EnumClassId, Value, enum_class_id, enum_member_ordinal, enumeration_spelling_hint,
+    is_g36_type_path,
 };
 
-use crate::dto::{CxfValue, IriRef, Node};
+use crate::bridge::class_path_of;
+use crate::document_groundings::DocumentGroundings;
+use crate::dto::{IriRef, Node};
+use crate::ground::non_canonical_enumeration_message;
 use crate::scope_chain::ScopeFrame;
+use oce_diag::DiagnosticList;
 
 use super::composite::is_runtime_composite;
 use super::declaration_scope::{Pass, WithheldFindings, evaluate_declarations};
 use super::instance_interface::{contains_block_referents, is_derivation_shaped};
 use super::local_name;
+use super::value_types::first_type;
 
 /// The result of pruning load-time conditional components/connectors.
 #[derive(Clone, Debug, Default)]
@@ -46,15 +51,20 @@ impl Specialization {
 ///   shared declaration chain ([`complete_scope`]);
 /// - a **pruned** derivation-shaped instance's members are marked inactive in a second pass
 ///   after the propagation loop completes ([`mark_pruned_instance_members`]).
-pub(super) fn specialize(
-    doc: &crate::dto::CxfDocument,
-    by_id: &HashMap<&str, &Node>,
-    diags: &mut Vec<Diagnostic>,
-) -> (Specialization, WithheldFindings) {
+pub(super) fn specialize<'a>(
+    doc: &'a crate::dto::CxfDocument,
+    by_id: &HashMap<&str, &'a Node>,
+    diags: &mut DiagnosticList,
+) -> (Specialization, WithheldFindings<'a>) {
     let mut specialization = Specialization::default();
     let mut withheld = WithheldFindings::default();
     let mut decisions: HashMap<&str, bool> = HashMap::new();
+    // The nodes a false guard of their own pruned, as against those pruned with another node.
+    let mut own_false: HashSet<&str> = HashSet::new();
     let contains_referents = contains_block_referents(doc);
+    // A declaration many guard scopes list is grounded once for all of them when it reads no
+    // name (issue #749).
+    let mut groundings = DocumentGroundings::of(&doc.graph, by_id);
 
     for parent in &doc.graph {
         let derivation_shaped = is_derivation_shaped(parent, &contains_referents);
@@ -81,7 +91,7 @@ pub(super) fn specialize(
         } else {
             Vec::new()
         };
-        let scope = complete_scope(parent, &members, by_id, &mut withheld);
+        let scope = complete_scope(parent, &members, by_id, &mut groundings, &mut withheld);
         for child in conditional_children {
             let active = match decisions.get(child.id.as_str()).copied() {
                 Some(active) => active,
@@ -92,11 +102,13 @@ pub(super) fn specialize(
                 }
             };
             if !active {
+                own_false.insert(child.id.as_str());
                 mark_inactive(child, by_id, &mut specialization.inactive);
             }
         }
     }
 
+    reinstate_declared_ports(doc, &own_false, &mut specialization);
     mark_pruned_instance_members(doc, &contains_referents, &mut specialization);
 
     (specialization, withheld)
@@ -123,6 +135,35 @@ fn valued_member_declarations<'a>(
         .collect();
     members.sort_by_key(|iri| local_name(iri));
     members
+}
+
+/// Reinstate every port an active runtime composite declares (`hasInput`/`hasOutput`) that a
+/// pruned node's own lists marked inactive (issue #837): a declared boundary port leaves the model
+/// only through a false guard of its own. Without this, a disabled block listing the root's `y`
+/// in its own `hasOutput` made `y`, and the connection driving it, vanish with no diagnostic.
+/// Runs after the propagation loop, against the final pruning, and before the member pass reads
+/// the active set; it reinstates ports, never a composite, so it cannot reopen the set.
+fn reinstate_declared_ports(
+    doc: &crate::dto::CxfDocument,
+    own_false: &HashSet<&str>,
+    specialization: &mut Specialization,
+) {
+    let mut reinstated: Vec<&str> = Vec::new();
+    for node in &doc.graph {
+        if specialization.is_inactive(&node.id) || !is_runtime_composite(node) {
+            continue;
+        }
+        reinstated.extend(
+            node.has_input
+                .iter()
+                .chain(node.has_output.iter())
+                .map(|port| port.id.as_str())
+                .filter(|port| specialization.is_inactive(port) && !own_false.contains(port)),
+        );
+    }
+    for port in reinstated {
+        specialization.inactive.remove(port);
+    }
 }
 
 /// Mark a pruned derivation-shaped instance's `hasInstance` members inactive, under reference
@@ -204,19 +245,30 @@ fn mark_inactive(node: &Node, by_id: &HashMap<&str, &Node>, inactive: &mut HashS
 /// (`ConditionalGuardUnknownParameter` et al.) are unaffected — they emit from guard
 /// evaluation, not from scope construction. `members` is a derivation-shaped parent's
 /// value-carrying member appendix (R19-15 site 3), empty everywhere else.
-fn complete_scope(
-    parent: &Node,
-    members: &[&str],
-    by_id: &HashMap<&str, &Node>,
-    withheld: &mut WithheldFindings,
+///
+/// A leaf parent's members are held in the types its class's catalog gives them, through the
+/// class its `@type` bridges to (issue #759): the guard reads the Real a Real member holds, as
+/// the parameter table does, and a composite's declared types are applied as before (issue
+/// #735).
+fn complete_scope<'a>(
+    parent: &'a Node,
+    members: &[&'a str],
+    by_id: &HashMap<&str, &'a Node>,
+    groundings: &mut DocumentGroundings,
+    withheld: &mut WithheldFindings<'a>,
 ) -> CompleteScope {
+    let composite_chain = is_runtime_composite(parent);
     let evaluation = evaluate_declarations(
         parent,
         members,
         &ScopeFrame::root(),
         by_id,
+        groundings,
         Pass::Specialize {
-            composite_chain: is_runtime_composite(parent),
+            composite_chain,
+            leaf_class: (!composite_chain)
+                .then(|| first_type(parent).map(class_path_of))
+                .flatten(),
         },
     );
     withheld.record(&parent.id, evaluation.withheld);
@@ -225,135 +277,7 @@ fn complete_scope(
     }
 }
 
-/// Emit source-profile diagnostics for G36 enum parameters before generic grounding.
-pub(super) fn validate_g36_parameter_value(
-    node: &Node,
-    value: &CxfValue,
-    scope: &dyn Scope,
-    diags: &mut Vec<Diagnostic>,
-) {
-    let Some(type_iri) = node.is_of_data_type.as_ref().map(|iri| iri.id.as_str()) else {
-        return;
-    };
-    if let Some(class) = g36_enum_class_id(type_iri) {
-        validate_g36_enum_value(node, type_iri, class, value, scope, diags);
-    } else if is_g36_type_path(type_iri) && !is_g36_integer_constant_package(type_iri) {
-        diags.push(
-            Diagnostic::error(
-                DiagCode::UnknownEnumType,
-                format!("unknown G36 enum type `{type_iri}`"),
-            )
-            .with_subject(node.id.clone()),
-        );
-    }
-}
-
-fn validate_g36_enum_value(
-    node: &Node,
-    type_iri: &str,
-    declared: EnumClassId,
-    value: &CxfValue,
-    scope: &dyn Scope,
-    diags: &mut Vec<Diagnostic>,
-) {
-    match value {
-        CxfValue::Expr(text) => {
-            validate_g36_enum_expr(node, type_iri, declared, text, scope, diags)
-        }
-        CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed { .. } => diags.push(
-            Diagnostic::error(
-                DiagCode::EnumIntegerStandin,
-                "G36 enum parameters require canonical enum literals, not numeric stand-ins",
-            )
-            .with_subject(node.id.clone()),
-        ),
-        CxfValue::Bool(_) | CxfValue::List(_) => diags.push(
-            Diagnostic::error(
-                DiagCode::UnknownEnumLiteral,
-                "G36 enum parameter value is not a canonical enum literal",
-            )
-            .with_subject(node.id.clone()),
-        ),
-    }
-}
-
-fn validate_g36_enum_expr(
-    node: &Node,
-    type_iri: &str,
-    declared: EnumClassId,
-    text: &str,
-    scope: &dyn Scope,
-    diags: &mut Vec<Diagnostic>,
-) {
-    if g36_integer_constant(text).is_some() {
-        diags.push(
-            Diagnostic::error(
-                DiagCode::EnumIntegerStandin,
-                "G36 integer constants cannot stand in for enum literals",
-            )
-            .with_subject(node.id.clone()),
-        );
-        return;
-    }
-    let Some((class_path, literal)) = text.rsplit_once('.') else {
-        if let Some(EvalResult::Scalar(Value::Enum { class, .. })) = scope.lookup(text) {
-            if *class == declared {
-                return;
-            }
-            diags.push(
-                Diagnostic::error(
-                    DiagCode::TypeMismatch,
-                    format!(
-                        "G36 enum parameter reference `{text}` does not match declared type `{type_iri}`"
-                    ),
-                )
-                .with_subject(node.id.clone()),
-            );
-            return;
-        }
-        diags.push(
-            Diagnostic::error(
-                DiagCode::UnknownEnumLiteral,
-                format!("G36 enum literal `{text}` is not fully qualified"),
-            )
-            .with_subject(node.id.clone()),
-        );
-        return;
-    };
-    let Some(actual) = g36_enum_class_id(class_path) else {
-        let code = if is_g36_type_path(class_path) {
-            DiagCode::UnknownEnumType
-        } else {
-            DiagCode::TypeMismatch
-        };
-        diags.push(
-            Diagnostic::error(code, format!("`{text}` is not a literal of `{type_iri}`"))
-                .with_subject(node.id.clone()),
-        );
-        return;
-    };
-    if actual != declared {
-        diags.push(
-            Diagnostic::error(
-                DiagCode::TypeMismatch,
-                format!("G36 enum literal `{text}` does not match declared type `{type_iri}`"),
-            )
-            .with_subject(node.id.clone()),
-        );
-        return;
-    }
-    if enum_member_ordinal(actual, literal).is_none() {
-        diags.push(
-            Diagnostic::error(
-                DiagCode::UnknownEnumLiteral,
-                format!("unknown G36 enum literal `{text}`"),
-            )
-            .with_subject(node.id.clone()),
-        );
-    }
-}
-
-fn evaluate_guard(node: &Node, scope: &CompleteScope, diags: &mut Vec<Diagnostic>) -> Option<bool> {
+fn evaluate_guard(node: &Node, scope: &CompleteScope, diags: &mut DiagnosticList) -> Option<bool> {
     let Some(expr) = node.cond_expr.as_deref() else {
         diags.push(
             Diagnostic::error(
@@ -428,7 +352,7 @@ fn validate_guard_ast(
     ast: &ExprAst,
     scope: &CompleteScope,
     node: &Node,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> bool {
     match ast {
         ExprAst::Ident(name) => validate_boolean_param(name, scope, node, diags),
@@ -466,7 +390,7 @@ fn validate_boolean_param(
     name: &str,
     scope: &CompleteScope,
     node: &Node,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> bool {
     match scope.value(name) {
         Some(Value::Boolean(_)) => true,
@@ -480,7 +404,7 @@ fn validate_enum_comparison(
     right: &ExprAst,
     scope: &CompleteScope,
     node: &Node,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> bool {
     let ExprAst::Ident(param) = left else {
         return unsupported(
@@ -506,35 +430,52 @@ fn validate_enum_comparison(
         );
     };
     let Some((class_path, literal)) = reference.rsplit_once('.') else {
-        diags.push(
+        diags.raise(|| {
             Diagnostic::error(
                 DiagCode::UnknownEnumLiteral,
                 format!("G36 enum literal `{reference}` is not fully qualified"),
             )
-            .with_subject(node.id.clone()),
-        );
+            .with_subject(node.id.clone())
+        });
         return false;
     };
     let Some(reference_class) = enum_class_id(class_path) else {
+        // A guard literal names its enumeration by the canonical class path only (issue #762):
+        // one whose last segment names a known enumeration is refused naming that path.
+        if let Some(row) = enumeration_spelling_hint(class_path) {
+            let expected = format!(
+                "{}.{}",
+                row.qualified_path,
+                oce_expr::expected_member(row.qualified_path, literal)
+            );
+            diags.raise(|| {
+                Diagnostic::error(
+                    DiagCode::UnknownEnumType,
+                    non_canonical_enumeration_message(class_path, &expected),
+                )
+                .with_subject(node.id.clone())
+            });
+            return false;
+        }
         let code = if is_g36_type_path(class_path) {
             DiagCode::UnknownEnumType
         } else {
             DiagCode::ConditionalGuardUnsupported
         };
-        diags.push(
+        diags.raise(|| {
             Diagnostic::error(code, format!("unsupported guard enum type `{class_path}`"))
-                .with_subject(node.id.clone()),
-        );
+                .with_subject(node.id.clone())
+        });
         return false;
     };
     if enum_member_ordinal(reference_class, literal).is_none() {
-        diags.push(
+        diags.raise(|| {
             Diagnostic::error(
                 DiagCode::UnknownEnumLiteral,
                 format!("unknown guard enum literal `{reference}`"),
             )
-            .with_subject(node.id.clone()),
-        );
+            .with_subject(node.id.clone())
+        });
         return false;
     }
     if *param_class != reference_class {
@@ -543,22 +484,27 @@ fn validate_enum_comparison(
     true
 }
 
-fn unknown_param(node: &Node, name: &str, diags: &mut Vec<Diagnostic>) -> bool {
-    diags.push(
+/// Raise the refusal of a guard operand naming no parameter of the parent, on the conditional
+/// node. Raised, so once the list has ended an operand costs a count (issue #711): one guard can
+/// hold thousands of operands, each a few bytes, and each refusal names the node's `@id`.
+fn unknown_param(node: &Node, name: &str, diags: &mut DiagnosticList) -> bool {
+    diags.raise(|| {
         Diagnostic::error(
             DiagCode::ConditionalGuardUnknownParameter,
             format!("conditional guard references unknown parameter `{name}`"),
         )
-        .with_subject(node.id.clone()),
-    );
+        .with_subject(node.id.clone())
+    });
     false
 }
 
-fn unsupported(node: &Node, message: &str, diags: &mut Vec<Diagnostic>) -> bool {
-    diags.push(
+/// Raise the refusal of a guard operand outside the G36 guard profile, on the conditional node;
+/// raised for the reason [`unknown_param`] is.
+fn unsupported(node: &Node, message: &str, diags: &mut DiagnosticList) -> bool {
+    diags.raise(|| {
         Diagnostic::error(DiagCode::ConditionalGuardUnsupported, message)
-            .with_subject(node.id.clone()),
-    );
+            .with_subject(node.id.clone())
+    });
     false
 }
 

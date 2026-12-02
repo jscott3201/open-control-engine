@@ -134,13 +134,13 @@ fn minimal_loop_parses_with_expected_shape() {
         .iter()
         .find(|n| n.id.ends_with(".del.y_start"))
         .expect("y_start");
-    assert!(matches!(y_start.value, Some(CxfValue::Int(0))));
+    assert!(matches!(y_start.value.as_deref(), Some(CxfValue::Int(0))));
     let k = doc
         .graph
         .iter()
         .find(|n| n.id.ends_with(".con.k"))
         .expect("con.k");
-    assert!(matches!(k.value, Some(CxfValue::Typed { .. })));
+    assert!(matches!(k.value.as_deref(), Some(CxfValue::Typed { .. })));
 }
 
 #[test]

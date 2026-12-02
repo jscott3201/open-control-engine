@@ -127,6 +127,79 @@ The id writes them **sorted by name**, not in table order: table order is the au
 `hasParameter` order, which the blob keeps because `make` receives it. Values are the blob's tagged
 values: Real as `f64::to_bits`, Integer `i64`, Boolean, String, Enum as class path plus ordinal.
 
+*Amended 2026-11-21 (issue #683, engine 0.6.0): the tag follows the parameter's type, not the
+literal's spelling, for a Real parameter.* Grounding is literal-natural, so until 0.6.0 a Real
+parameter written `0`, as a typed `xsd:integer`, as an Integer expression or as a reference to an
+Integer sequence parameter was in the table, the blob and the id as an Integer, and the same
+document written `0.0` had another id (`oce import` then `oce emit` moved it, since the emitter
+writes a Real parameter's value as a Real). The resolver now holds an Integer bound to a parameter
+the block catalog types Real as the Real of the same value, scalars and flattened array elements
+alike, once, before anything reads the table; an Integer above 2^53 in magnitude, which a binary64
+does not hold exactly in general, is refused at load with `parameter-out-of-range` on the
+parameter node. So the two spellings are one table, one blob and one id, and the id is the one the
+Real spelling always had. An Integer on an Integer or enumeration parameter is untouched, and
+`-0.0` and `0.0` remain two ids. The ids of documents that wrote such a literal moved (4 of the 47
+pinned documents: `cooling_only_controller`, `multizone_vav_supply_fan`,
+`multizone_vav_supply_temperature`, `trim_and_respond_have_hol_false`), which is a change of
+meaning under the unchanged `oce:canon1:` tag: the workspace version moved to 0.6.0 with it, and
+a 0.5.0 blob or snapshot is refused with `EngineVersionMismatch`.
+
+*Amended 2026-11-21 (issue #735, inside 0.6.0).* The held Real is also what every later binding
+reads: a sibling member's expression or reference, and a block parameter bound to a sequence
+parameter declared `S231:Real`. Before, the scope kept the Integer the document wrote, so a
+document that read an Integer out of a Real parameter (an Integer parameter bound to it, or an
+Integer expression over it) had one table for `2` and another for `2.0`. Now both spellings are
+one table, one blob and one id, or one refusal (an Integer parameter bound to a Real is
+`parameter-kind-mismatch`). No tracked document and no `open-control-library` rule reads one, so
+no pinned id moved; `crates/oce-api/tests/integer_respelling_identity.rs` holds every tracked
+document to one model in both spellings.
+
+*Amended 2026-11-21 (issue #734, the owner's rulings R1 and R2, inside 0.6.0).* A parameter's value
+must be of the kind its catalog type admits: `2.0` on an Integer parameter is refused (R1), and an
+enumeration parameter takes a qualified member of its own enumeration only (R2), so an ordinal, a G36
+integer constant, an Integer expression or parameter, a string and another enumeration's member are
+refused where the engine loaded them before. No content id moves: a document that loads both before
+and after this change has the same parameter table, so the same id and blob, and runs the same
+(every reader decodes an enumeration value of its own class as it did). What changes is which
+documents load: one that wrote such a value loaded and ran a value it did not name (`zerTim = 11`
+ran `NY2017`, `PID.controllerType = OperationModes.occupied` ran the default PI, `controllerType =
+Extrapolation.Periodic` ran PD, an Integer parameter given
+`4.0` ran its default) and is refused now, with no id. A 0.6.0 compiled-schedule blob written before
+the change and carrying such a value is refused by the decoder (`ParameterKindMismatch`), not read
+with another meaning, and a state snapshot can only be restored into an engine that loaded its
+document. No version bump is owed: no release has been tagged since 0.6.0 (standing rule 10), so
+no released artefact of the earlier meaning exists. No tracked document or `open-control-library`
+rule writes such a value.
+
+*Amended 2026-11-22 (issue #748, inside 0.6.0).* A block parameter under a name its class does
+not declare is refused at load (`unknown-parameter`) where it loaded before, ignored by the block
+and carried into the canonical bytes, so a misspelt `amplitud` ran the block on its default and
+still moved the id. No content id of a document that loads both before and after this change
+moves: such a document has no undeclared name, so its table is unchanged. A document that carried
+one is refused now, with no id, rather than given a new one with the name dropped. A 0.6.0 blob
+carrying one is refused by the decoder (`UndeclaredParameter`). No tracked document but four test
+fixtures, no vendored translation that loads and no `open-control-library` rule carries one; the
+fixtures were corrected to parameters their classes declare. No version bump is owed (standing
+rule 10: no release since 0.6.0).
+
+*Amended 2026-11-22 (issues #762, #637, #772, #773, inside 0.6.0).* An enumeration value, guard
+literal, G36 Integer constant or typing IRI names its class by the canonical path only
+(`Buildings.Controls.OBC.CDL.Types.SimpleController`); another prefix that loaded before
+(`SimpleController.PD`, `Foo.SimpleController.PD`, a CDL type under the G36 package, the Modelica
+Standard Library's) is refused (`unknown-enum-type`), so no two spellings share an id any more. No
+content id of a document that loads both before and after moves: every value it holds is the same
+member of the same class. `MatrixGain` declares `K` alone, so its class signature hash moved: every
+document holding a `MatrixGain` moves id (the hash enters the canonical bytes), and one that bound
+`nin`/`nout` is refused. Measured over every tracked document, the vendored translations and the
+`open-control-library` documents: 280 load before and after with byte-identical ids and blobs; the
+five that hold a `MatrixGain` move (three G36 test fixtures and one authoring fixture rewritten
+without `nin`/`nout`, one authoring fixture unchanged in source); none goes from loading to
+refused. No loadable document in those corpora writes another spelling; a translation can, since
+modelica-json copies a source's relative path as written (`CDL.Types.Smoothness.LinearSegments`,
+as `cxf-core/CXF-Core.jsonld` holds for `TimeTable`'s defaults), and such a document is refused
+naming the full canonical member (the owner's ruling of 2026-11-22). No version bump is owed
+(standing rule 10).
+
 Sorting is sound only if no class reads two entries as the same parameter, and today one can.
 Duplicate detection is by exact name, but `TimeTable` walks `params.values` in table order and
 parses `table_<r>_<c>` and `offset_<i>` with `usize::parse` (`source_timetable.rs`
@@ -574,6 +647,13 @@ now names the minting refusals (`UnnamedBlock`, `UnregisteredClass`, `UnknownEnu
 hand-built model's "no id", and `compile_blob` refuses on any other. `ContentId` also has a checked
 `parse`/`FromStr` of its exact text (`ContentIdParseError`), with no string conversion.
 
+*Amended 2026-12-01 (issue #817, owner ruling of 2026-11-28).* A load fails closed on a model with
+no id: the load's canonical-encoding check, which builds the same records `content_id` hashes,
+refuses every minting failure but `TooLarge` (the budget's own refusal) with `OcError::ContentId`,
+before any block is constructed. So every loaded model has an id, `compile_blob`'s "no id" branch
+and the blob's 32 zero bytes are reached by no loaded model, and `content_id` refuses a loaded
+model only with `TooLarge`, after a resume that lengthens a `String` parameter past `u32`.
+
 **Blob.**
 
 - The 32-byte content-id field holds the SHA-256 digest bytes in output order, with no padding,
@@ -664,7 +744,15 @@ column served; they were renamed with issue #531.
 
 **In the library** (track L3) the same format is produced by the library's own tooling: for every
 card, its stored old id and its source path, and the new id from `oce id <file>` (a one-line `oce`
-CLI verb printing `Engine::content_id`, cut with the core PR or after it). The re-stamp replaces a
+CLI verb printing `Engine::content_id`, cut with the core PR or after it). *Amended 2026-11-20
+(issue #513):* the verb is in: `oce id <FILE> [--from cxf|text|wire] [--namespace <NS>] [--json]`
+prints the id and one line feed for a CXF document, or for the CXF a text or wire file emits
+(exit 0), and the `oce-report/1` report when the input has no id (exit 2); the
+[`oce` README](../../crates/leverage/oce-cli/README.md#oce-id) is its contract. An authored file
+whose only findings are engine warnings has no id, because the emitter's validator counts every
+engine warning as an error finding ([authoring note](authoring-layer.md), decision 14), while the
+same graph as a CXF document loads and has one; `oce verify` has the same asymmetry between an
+authored and a CXF subject ([vectors note](vectors.md), "Binding and running", step 1). The re-stamp replaces a
 card's id only where the card's stored id equals the table's old id for that source; a card with
 no row, or whose stored id disagrees, is reported and left alone, never guessed. M3's gate row "ids
 agree" then checks every re-stamped id against the id of the emitter's output for the same
@@ -788,7 +876,8 @@ which is all that survives of the decision.
 
 - **#448 (facade blob accessor).** The accessor reports the blob's content id as an
   `Option<ContentId>`. Built after this PR, it reads the digest directly; built before, it changes
-  with this PR.
+  with this PR. (It was built after: `oce_api::inspect_blob` reads the header's 32 digest bytes
+  back as the id and never recomputes it.)
 - **`oce-diff` (decision 8 of its note).** Equal canonical ids prove the two **loaded graphs** are
   equal, so the CXF adapter and the blob comparison can return graph-empty without matching, and
   the authoring diff can skip its rename pass. They do not prove an empty authoring diff: a

@@ -127,7 +127,7 @@ blob_matrix_artifact() {
   OCE_BLOB_OUT=target/blobs-gate.bin cargo nextest run -p oce-api --locked --profile ci \
     --no-tests=fail -E 'binary(blob_goldens)' &&
     test -s target/blobs-gate.bin &&
-    test "$(wc -c < target/blobs-gate.bin | tr -d ' ')" = 123329
+    test "$(wc -c < target/blobs-gate.bin | tr -d ' ')" = 123098
 }
 
 step_env() {
@@ -202,10 +202,10 @@ round_trip_replay_host() {
 # cache directory outside `target/`, so `cargo clean` does not delete it. The rustup target is
 # still the author's to add.
 round_trip_replay_wasm() {
-  local tools
+  local tools installed
   tools="$(bash scripts/ci/install-wasmtime.sh --print-destination)" || return 1
   bash scripts/ci/install-wasmtime.sh || return 1
-  if ! rustup target list --installed | grep -qx wasm32-wasip1; then
+  if ! installed="$(rustup target list --installed)" || ! grep -qx wasm32-wasip1 <<< "$installed"; then
     echo 'the wasm32-wasip1 target is not installed: rustup target add wasm32-wasip1' >&2
     return 1
   fi
@@ -298,6 +298,7 @@ step 'product contract traceability' python3 scripts/product_contract/check.py
 # these fixtures are what keep that from happening silently.
 step 'no-db gate fixtures' bash .github/scripts/test-check-default-no-db.sh
 step 'golden-gen firewall fixtures' bash .github/scripts/test-check-golden-gen-anti-tautology.sh
+step 'no-secret scan fixtures' bash .github/scripts/test-check-no-secrets.sh
 step 'package-contract hostile controls' python3 scripts/package_policy/test_validate.py
 step 'authority claim hostile controls' python3 scripts/authority_claims/test_check.py
 step 'product contract hostile controls' python3 scripts/product_contract/test_check.py
@@ -435,6 +436,15 @@ if release_codegen; then
       --cargo-profile release --no-tests=fail
 fi
 
+# ── Offline tool workspaces ──────────────────────────────────────────────────
+# oce-cxf's OpenModelica evidence checks (the structural-oracle binary below, and `full`'s
+# workspace suite) build tool workspaces under tools/ with `cargo --offline`. Their crates are in
+# lockfiles of their own, so a cargo home that has only built the root workspace lacks them, and
+# the tests then fail (issue #610). pr-gate.yml, release-gate.yml and release.yml run the same
+# script before the same tests; check-workflow-gates.sh requires this line, whole, before the
+# first oce-cxf or workspace test step of this script.
+step 'prefetch the offline tool workspaces' bash scripts/ci/prefetch-offline-tools.sh
+
 # ── Fixture input hygiene ────────────────────────────────────────────────────
 # NOT engine coverage — it exercises no shipping code path. It checks 46 G36 catalog fixtures and
 # one resolver-contract document for block ports listed in upstream CDL declaration order.
@@ -484,7 +494,7 @@ if [ "$MODE" = full ]; then
   # nextest cannot run doctests; this step is not optional.
   step 'doctests' cargo test --workspace --doc --locked
   # The determinism cells write the 46 compiled-schedule blobs to OCE_BLOB_OUT as a path relative
-  # to the workspace root, and the determinism-compare fan-in requires each file to be 123329 bytes
+  # to the workspace root, and the determinism-compare fan-in requires each file to be 123098 bytes
   # (the goldens' total). Write it the same way here, so a test that resolves the path wrongly fails
   # locally instead of first in CI (it did once, on the PR that added the blobs).
   step 'compiled-schedule blob matrix artifact' blob_matrix_artifact

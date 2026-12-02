@@ -1,0 +1,164 @@
+//! The grouping behind the agreement check of [`super`], and what it costs.
+
+use super::*;
+
+#[test]
+fn joined_indices_share_a_representative_and_others_do_not() {
+    let mut groups = Groups::of(8);
+    for (a, b) in [(0, 1), (2, 3), (1, 3), (5, 6), (6, 5), (4, 4)] {
+        groups.join(a, b);
+    }
+    let representative: Vec<usize> = (0..8).map(|index| groups.representative(index)).collect();
+    assert!(representative[..4].iter().all(|r| *r == representative[0]));
+    assert_eq!(representative[5], representative[6]);
+    let distinct: std::collections::BTreeSet<usize> = representative.iter().copied().collect();
+    assert_eq!(distinct.len(), 4, "{representative:?}");
+    // No index is its own group's representative unless it stands for it.
+    assert_eq!(groups.representative(7), 7);
+    assert_eq!(groups.representative(4), 4);
+}
+
+#[test]
+fn a_chain_joined_in_the_worst_order_stays_shallow() {
+    // Union by size with path halving: joining a chain end to end, in either order, leaves
+    // every index within a few hops of its representative, so the grouping is near linear in
+    // the edge list whatever order a document writes its edges in.
+    const COUNT: usize = 1 << 16;
+    for reversed in [false, true] {
+        let mut groups = Groups::of(COUNT);
+        for index in 1..COUNT {
+            if reversed {
+                groups.join(COUNT - index, COUNT - index - 1);
+            } else {
+                groups.join(index - 1, index);
+            }
+        }
+        let deepest = (0..COUNT)
+            .map(|start| {
+                let (mut hops, mut index) = (0, start);
+                while groups.parent[index] != index {
+                    index = groups.parent[index];
+                    hops += 1;
+                }
+                hops
+            })
+            .max()
+            .expect("an index");
+        assert!(deepest <= 16, "{deepest} hops (reversed: {reversed})");
+        let root = groups.representative(0);
+        assert!((0..COUNT).all(|index| groups.representative(index) == root));
+    }
+}
+
+/// A root whose one input drives `count` nested composites, each passing it to one gain; every
+/// nested input declares the unit `K` when `nested_declares`, every gain's input `K`, and the
+/// last gain's input `leaf_unit`.
+fn fan_out(count: usize, leaf_unit: &str, nested_declares: bool) -> Vec<u8> {
+    use serde_json::json;
+    let id = |local: String| format!("http://example.org#F.{local}");
+    let reference = |local: String| json!({ "@id": id(local) });
+    let mut graph = vec![
+        json!({
+            "@id": "http://example.org#F",
+            "@type": "S231:Block",
+            "S231:containsBlock":
+                (0..count).map(|i| reference(format!("c{i}"))).collect::<Vec<_>>(),
+            "S231:hasInput": reference("u".to_owned())
+        }),
+        json!({
+            "@id": id("u".to_owned()),
+            "@type": "S231:RealInput",
+            "S231:isConnectedTo":
+                (0..count).map(|i| reference(format!("c{i}.u"))).collect::<Vec<_>>()
+        }),
+    ];
+    for i in 0..count {
+        let leaf = if i + 1 == count { leaf_unit } else { "K" };
+        graph.extend([
+            json!({
+                "@id": id(format!("c{i}")),
+                "@type": "http://example.org#Vendor.Stage",
+                "S231:containsBlock": reference(format!("c{i}.g")),
+                "S231:hasInput": reference(format!("c{i}.u"))
+            }),
+            if nested_declares {
+                json!({
+                    "@id": id(format!("c{i}.u")),
+                    "@type": "S231:RealInput",
+                    "S231:unit": "K",
+                    "S231:isConnectedTo": reference(format!("c{i}.g.u"))
+                })
+            } else {
+                json!({
+                    "@id": id(format!("c{i}.u")),
+                    "@type": "S231:RealInput",
+                    "S231:isConnectedTo": reference(format!("c{i}.g.u"))
+                })
+            },
+            json!({
+                "@id": id(format!("c{i}.g")),
+                "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
+                "S231:hasParameter": reference(format!("c{i}.g.k")),
+                "S231:hasInput": reference(format!("c{i}.g.u")),
+                "S231:hasOutput": reference(format!("c{i}.g.y"))
+            }),
+            json!({ "@id": id(format!("c{i}.g.k")), "S231:value": 2.0 }),
+            json!({ "@id": id(format!("c{i}.g.u")), "@type": "S231:RealInput", "S231:unit": leaf }),
+            json!({ "@id": id(format!("c{i}.g.y")), "@type": "S231:RealOutput" }),
+        ]);
+    }
+    serde_json::to_vec(&json!({
+        "@context": { "S231": "http://data.ashrae.org/S231#" },
+        "@graph": graph
+    }))
+    .expect("serialize")
+}
+
+#[test]
+fn a_group_of_thousands_of_nested_ports_is_compared_in_n_log_n_and_refused_once() {
+    // One group holds every nested port and every gain input. Comparing each nested port with
+    // each member would be 2,048 x 4,097 comparisons, 8.4 million; ordering the declarations
+    // once is at most `d log d` for the `d` of them. Counted, never timed.
+    const COUNT: usize = 2_048;
+    let declarations = (2 * COUNT) as u64;
+    let bound = declarations * u64::from(declarations.ilog2() + 1) * 2;
+    let options = crate::ResolveOptions::default();
+
+    let agreeing = fan_out(COUNT, "K", true);
+    let (comparisons, outcome) =
+        declaration_comparisons_counted_by(|| crate::import_cxf(&agreeing, &options));
+    outcome.expect("every declaration agrees");
+    assert!(
+        comparisons <= bound,
+        "{comparisons} comparisons, bound {bound}"
+    );
+    assert!(comparisons >= declarations - 1, "the counter saw the sort");
+
+    let conflicting = fan_out(COUNT, "degC", true);
+    let (comparisons, outcome) =
+        declaration_comparisons_counted_by(|| crate::import_cxf(&conflicting, &options));
+    assert!(
+        comparisons <= bound,
+        "{comparisons} comparisons, bound {bound}"
+    );
+    let Err(crate::CxfError::Validation(diags)) = outcome else {
+        panic!("the conflict is refused");
+    };
+    assert_eq!(diags.len(), 1, "one refusal for the group");
+    assert_eq!(diags[0].code, DiagCode::UnitQuantityMismatch);
+    assert_eq!(
+        diags[0].subject.as_deref(),
+        Some("http://example.org#F.c0.u")
+    );
+}
+
+#[test]
+fn a_document_in_which_no_nested_port_declares_a_term_is_not_grouped() {
+    // The agreement check runs only where a nested port declares a `unit` or a `quantity`.
+    let bytes = fan_out(64, "degC", false);
+    let (comparisons, outcome) = declaration_comparisons_counted_by(|| {
+        crate::import_cxf(&bytes, &crate::ResolveOptions::default())
+    });
+    outcome.expect("no nested port declares a unit, so the reader refuses nothing");
+    assert_eq!(comparisons, 0);
+}

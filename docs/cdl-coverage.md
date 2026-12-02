@@ -42,6 +42,77 @@ namespace, and both importers read the vocabulary in no other (GitHub #527). The
 importer accepts and refuses are listed under
 [host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids).
 
+**CXF vocabulary.** A typing token in that namespace (a `@type` value or an `isOfDataType`
+reference, on any node) must name a term of the vocabulary the engine reads, or the document is
+refused as `malformed-document` (GitHub #620). The vocabulary is one set, built from these sources
+and held in one table with each term's provenance (`crates/oce-cxf/src/vocabulary_terms.rs`):
+
+- **Declared by `CXF-Core.jsonld`** (23 classes): `AnalogDataType`, `AnalogInput`, `AnalogOutput`,
+  `Block`, `BooleanDataType`, `CompositeBlock`, `Connector`, `Constant`, `DataType`,
+  `ElementaryBlock`, `EnumerationDatatype`, `ExtensionBlock`, `InputConnector`, `IntegerDataType`,
+  `IntegerInput`, `IntegerOutput`, `OutputConnector`, `Package`, `Parameter`, `RealDatatype`,
+  `RealInput`, `RealOutput`, `StringDatatype`.
+- **Used by `CXF-Core.jsonld` without being declared there** (8): `BooleanInput`,
+  `BooleanOutput`, `Datatype`, `EnumerationType`, and the data types `Real`, `Integer`, `Boolean`,
+  `String`. CXF-Core types its enumerations `EnumerationType` and its Boolean connectors
+  `BooleanInput` and `BooleanOutput`, though it declares neither.
+- **Written by the engine, absent from CXF-Core** (2): `StringInput`, `StringOutput`.
+- **Spelling tolerances** (6): `AnalogDatatype`, `BooleanDatatype`, `EnumerationDataType`,
+  `IntegerDatatype`, `RealDataType`, `StringDataType`. CXF-Core spells its data-type classes both
+  ways (`IntegerDataType` but `RealDatatype`, and an undeclared `IntegerDatatype` in a shape), so
+  both endings of each are accepted (owner ruling of 2026-11-12).
+- **The registry's 133 CDL block classes**, each written `Buildings.Controls.OBC.CDL.…` (the
+  registry's three internal `urn:oce:lowering#PassThrough.*` identities are never an S231 term).
+  They are CXF-Core's 132 elementary blocks and `CDL.Logical.TrueHoldWithReset`, which CXF-Core
+  does not declare.
+- **The 18 CDL and G36 enumeration and constant-package types**, each by its full path
+  (`Buildings.Controls.OBC.CDL.Types.ZeroTime`), never by its last segment.
+
+A term a newer CXF-Core declares or uses is refused until the table holds it. A test pins the
+table against the vendored `CXF-Core.jsonld`, so a pin advance that adds a class fails it and
+says to update the table. Another ties CXF-Core's elementary blocks to the registry, both ways,
+so a CXF-Core block the engine does not implement fails it. An S231-spelled
+`Buildings.Controls.OBC.CDL.` block class the registry does not implement is refused as
+`class-not-found` (`no registered block class for …`), as the same class is in any other
+spelling; it was `class-not-found` on a leaf before, and a composite typed with it loaded.
+
+**Look-alikes of the namespace.** A typing token that only resembles that namespace is refused
+as `vocabulary-namespace-mismatch`, whatever its term (issue #636): one in a near miss of it (the
+scheme, the host or the path in another letter case, a default port, `https:`, a missing,
+repeated or wrong separator, an empty path segment) or one that, as read, begins with `S231:` in
+another letter case (`s231:ExtensionBlock`): the prefix unbound, or bound and the token not
+expanded through it (whitespace after the `:`, or `//`). A prefix in another case that the
+`@context` binds and that expands the token is read through its binding. It was read by its
+trailing term, and on a composite not at all. With surrounding whitespace it is the whitespace
+near miss (`malformed-document`). So every case variant of an S231 term is refused, under two
+codes: these
+look-alikes as `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
+(`S231:extensionblock`) as `malformed-document`, by the vocabulary rule above. A type in any
+other namespace is not judged by these rules; the namespace is read as written past the closed
+list of near-miss classes ([host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids)
+lists what still loads).
+
+**Relative types.** A typing token whose expansion is no absolute IRI is refused as
+`relative-iri`, as a relative `@id` is (issue #636, owner rulings of 2026-11-28 and 2026-12-01):
+a bare class path (`CDL.Reals.Add`), a word, a prefix that is no scheme and that nothing binds
+(`2024:Block`, `:Block`, a fullwidth `Ｓ` before `231:`), or whitespace anywhere in it. It names
+no class: a leaf typed `CDL.Reals.Add` was looked up by its whole text and loaded as that class,
+and a composite typed with any such token ran its children. A more specific refusal of the same
+token wins (an invisible character, a whitespace near miss, a look-alike of the namespace, a term
+the vocabulary does not hold), so each token raises one diagnostic.
+
+**Invisible characters.** A typing token in any namespace that carries a Unicode format (`Cf`) or
+control (`Cc`) character, a zero-width space, a byte-order mark, a soft hyphen, U+2060, U+180E or
+a C0 or C1 control among them, is refused as `malformed-document` (GitHub #641). No reader can
+see such a character, and before the check a token carrying one before or inside the `S231:`
+prefix was read as no S231 type at all. A `unit`, `quantity` or `displayUnit` term that carries
+one is refused the same way, in both readers (GitHub #646, issue #629;
+[host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids) has
+the precedence), and so is any key of a `@graph` node that carries one (issue #691). `Cc` is what `char::is_control` reports; `Cf` is the 170
+code points Unicode 17.0.0 assigns to the category, held in a table (`crates/oce-diag/src/quoting.rs`)
+that a test checks, code point by code point, against a verbatim excerpt of Unicode's
+`DerivedGeneralCategory.txt` checked in under `crates/oce-cxf/tests/fixtures/unicode/`.
+
 ## What the engine does not execute
 
 CDL has three kinds of block. The engine executes two: **elementary blocks**, the registered
@@ -68,8 +139,8 @@ with `x` bound elsewhere, an unexpanded bare `ExtensionBlock`) is an ordinary cl
 class of any other name does: unknown as a leaf (`class-not-found`), lowered as a composite when it
 lists children, and ignored after a registered class in a type list. The class written in the
 `https:` spelling of either S231 namespace is refused as `vocabulary-namespace-mismatch`, as a
-modeled key in them is; the namespace the engine wrote through release 0.4.0 is refused that way
-for any type, and both refusals come first.
+modeled key in them is, and since GitHub #620 so is any type in them; the namespace the engine
+wrote through release 0.4.0 is refused that way for any type, and both refusals come first.
 
 The refusal covers every active node wherever it sits: the root, a child at any depth, an
 extension block that lists children of its own, and a node no `containsBlock` edge reaches. One
@@ -193,6 +264,66 @@ Array **parameters** keep the older import spelling, with an underscore before e
 catalog lists `k_<i>` and `K_<row>_<col>` once, and `oce_api::param_element_name` expands them to the
 `k_1`, `K_2_1` names the CXF import mints for a preserved array.
 
+An array element must lie inside its array's resolved extent, or the load is refused with
+`parameter-out-of-range`. So no value is dropped for lying outside its extent. A matrix whose cells
+set its shape (`MatrixGain.K`, a `TimeTable`'s `table`) must fill the rectangle its largest row and
+column span, every index from 1, and a `TimeTable` offset must lie inside the table's outputs. The
+compiled-schedule blob decoder applies the same shape rules (`ElementOutsideShape`, issue #772).
+
+`MatrixGain` declares `K` alone (issue #773, owner ruling of 2026-11-22): upstream's
+`nout = size(K, 1)` and `nin = size(K, 2)` are `protected`, so the input and output counts are
+`K`'s shape, and `nin` or `nout` on a `MatrixGain` is `unknown-parameter` (before, both were
+settable and nothing held them to `K`: `nout = 7` on a 2×2 `K` loaded with seven outputs, five of
+them `0.0`). With no cell bound, `K` is upstream's default, the 2×2 identity
+(`parameter Real K[:,:]=[1, 0; 0, 1]`, `Reals/MatrixGain.mo` line 4). A `K` whose cells leave its
+rectangle unfilled is `parameter-out-of-range`, one finding naming the unbound cells.
+Since GitHub #626, a vector element must lie inside its length too, its index from 1 to `n`:
+
+- `k` on both `MultiSum` classes, against `nin`;
+- `extract` on the three `ExtractSignal` classes, against `nout`;
+- `msk` on the three `VectorFilter` classes, against `nin`.
+
+The length comes from one of three places:
+- the block's parameter;
+- a reference to a sequence parameter, folded to its value;
+- when the block omits it, the class's literal default. `MultiSum.nin` defaults to 0, so its gains
+  then lie past the length. `VectorFilter.nin` has no default, so leaving it out is
+  `missing-required-parameter` and no member is judged.
+
+Before #626, `MultiSum(nin = 2)` with gains `[1, 2, 3]` loaded warning-free and ran as `[1, 2]`.
+
+An element inside the length that the document leaves out takes the class's default for it.
+CDL has no spelling for a partial array, so this is an engine extension. For example,
+`MultiSum(nin = 3, k_1 = 10, k_3 = 30)` runs with the gains `[10, 1, 30]`, and an
+`ExtractSignal(nout = 2)` that sets only `extract_2` selects input 1 for its first output.
+
+A name that is not a canonical element spelling of a declared array, or that the class does not
+declare at all, is refused at load as `unknown-parameter` (issue #748; before, it loaded with no
+warning and its value was never read, so a misspelt `amplitud` ran the block on its default
+amplitude). The finding names the block, the parameter and, when one is a few edits away, the
+declared parameter it probably meant (`did you mean `amplitude`?`). It covers:
+- a misspelt or invented name (`amplitud`, `bogus`), and a name another class declares (`nin` on
+  `Logical.Not`);
+- a wrong case (`K_1` on `MultiSum`, which suggests `k_<i>`);
+- a scalar `k` where the class declares the vector `k_<i>`;
+- a non-decimal or non-ASCII index (`k_x`, `k_1e0`, `k_1.0`, the full-width `k_１`);
+- a matrix spelling on a vector (`k_1_2`);
+- a malformed separator (`k_`, `k__1`, `k_1_`);
+- an element on a class with no such array (`k_1` on `Reals.Add`, `k_3` on `MultiMax`).
+
+Three element-shaped names keep the refusal they had, so each is reported once: a signed or
+zero-padded index (`k_01`, `k_+1`) is `non-canonical-element-name` (GitHub #470), an index of zero
+or past the extent is `parameter-out-of-range` (GitHub #635), and any name under a matrix's or a
+`TimeTable` offset's prefix that is no cell of its shape (`K_1`, `table_1_2_3`, `offset_x`) is the
+matrix or offset rule's `parameter-out-of-range`. The authoring validator refuses all of them at
+stage 1 as `unknown-parameter`; the compiled-schedule blob decoder refuses a blob carrying a
+parameter its class does not declare (`UndeclaredParameter`) or an element outside its class's
+shape (`ElementOutsideShape`, issue #772). The catalog lists exactly the public parameters the
+pinned upstream source declares for each class, with no exception since issue #773 removed
+`MatrixGain`'s protected `nin`/`nout`, which `oce-cxf`'s `fixture_port_order` test holds class by
+class, so a parameter CDL defines is never refused as unknown and none it keeps protected is
+settable.
+
 `oce_api::class_metadata()` adds, for every class in catalog order, a one-sentence `description`
 (the upstream Modelica class description string where a vendored source exists, held to it by a
 test; engine-written for `CDL.Logical.TrueHoldWithReset` and the three reserved identities) and the
@@ -312,12 +443,27 @@ propagation, expression folding, conditional-instance removal, `replaceable`/`re
 — is not implemented. If your sequence exists only as `.mo`, something
 upstream has to produce CXF first.
 
-**Upstream modelica-json output does not load today.** The 44 modelica-json CXF translations
-vendored under `third_party/modelica-buildings-cdl/cxf/` all fail to load. They depend on a
-cross-document class library the engine does not have, and they use array connectors and array
+**Most upstream modelica-json output does not load today.** Of the 44 G36 modelica-json CXF
+translations vendored under `third_party/modelica-buildings-cdl/cxf/`, 37 fail to load and 7 load
+with no error (issue #633): `ReliefDamper`, `ReliefFan` and `SupplySignals` under
+`AHUs/MultiZone/VAV/SetPoints/`, `Generic/TimeSuppression`,
+`TerminalUnits/Reheat/Subsequences/Overrides`, and `ControlLoops` and `ZoneStates` under
+`ThermalZones/`. The 45th, the Building 33 sequence
+`CoolingCoilValve` (issue #661), fails for a cause of its own: the translator writes the string
+`undefined` for every parameter binding with a parenthesised sub-expression (issue #760), so the
+Building 33 worked example runs from a transcription authored from the vendored `.mo` instead
+(issue #755). The 37 depend on a
+cross-document class library the engine does not have, or use array connectors and array
 instances, which Rule 7 of the [CXF composite subset](cxf-composite-subset.md) refuses. The test
 header in `crates/oce-cxf/tests/vendored_corpus_delta.rs` states the same limit, and that test pins
-the diagnostic counts per document, not a successful load. A host must pre-flatten each sequence
+the diagnostic counts per document, not a successful load. One more translator dialect gap: the
+translator copies a source's relative enumeration path as written (`CDL.Types.Smoothness.LinearSegments`,
+`CDL.Types.SimpleController.PI`), and the engine names an enumeration by its full path only
+(`Buildings.Controls.OBC.CDL.Types.…`, issue #762, the owner's ruling of 2026-11-22). No loadable
+document in the tracked, vendored or library corpora writes the relative form today (the
+vocabulary document `cxf-core/CXF-Core.jsonld` holds two, as `TimeTable`'s defaults, and is not a
+model); a translation of a sequence that does is refused with `unknown-enum-type` naming the full
+canonical member to write. A host must pre-flatten each sequence
 into a monomorphic, scalar-connector CXF document before import, as every supported sequence in
 the catalog below already is. Support for the cross-document library and vector ports and
 instances is tracked in GitHub #369.
@@ -378,7 +524,7 @@ of the inputs the block reads.
 | `CDL.Routing.RealVectorFilter`, `IntegerVectorFilter`, `BooleanVectorFilter` | each output depends only on the one input that `msk` selects for it | `nin ≥ 2` and `nout ≥ 1` (at least one `msk` element true) |
 | `CDL.Routing.RealVectorReplicator`, `IntegerVectorReplicator`, `BooleanVectorReplicator` | `y[i, j]` depends only on `u[j]` | `nin ≥ 2` and `nout ≥ 1` |
 | `CDL.Reals.MatrixMax`, `CDL.Reals.MatrixMin` | with `rowMax` / `rowMin = true` (the default), `y[i]` depends only on row `i`, `u[i, 1..nCol]`; with `false`, `y[j]` depends only on column `j`, `u[1..nRow, j]` | two or more outputs: `nRow ≥ 2` when reducing rows, `nCol ≥ 2` when reducing columns. For example, `MatrixMin` with `nRow = 2, nCol = 1, rowMin = true` and feedback `y[1] → u[2, 1]` is refused. |
-| `CDL.Reals.PIDWithReset` | `y` depends only on `u_s` and `u_m`, never on `trigger` | `controllerType = P`. With no integrator the controller holds no state, so it reads `trigger` when it fires even though `trigger` affects nothing. For example, `y → GreaterThreshold → trigger` is refused. In the `PI`, `PD` and `PID` modes the controller is stateful, `trigger` is read only by the state update, and the same feedback loads. |
+| `CDL.Reals.PIDWithReset` | in P mode `y` depends only on `u_s` and `u_m`, never on `trigger` | `controllerType = P`. With no integrator the controller holds no state, so it reads `trigger` when it fires even though `trigger` affects nothing. For example, `y → GreaterThreshold → trigger` is refused. In `PD` mode the controller is stateful with no integrator, `trigger` is read by nothing, and the same feedback loads. In the `PI` and `PID` modes the reset applies at the frame where `trigger` rises, so `trigger` feeds through to `y` and the same feedback is a connector-level `algebraic-loop` ([events on a Boolean input](execution-profile.md#events-on-a-boolean-input)), not this refusal. |
 
 The list is pinned by a census test in `oce-blocks` (`src/tests/mixed_feedthrough_census.rs`,
 with its grid in `mixed_feedthrough_grid.rs`). It builds every registered class with its registry
@@ -398,7 +544,8 @@ each listed class refusing feedback of this shape.
 Every other registered class, and every listed class outside its trigger condition, has outputs
 that all depend on every input it reads when it fires. That set includes `MatrixGain`, `Sort`, the
 scalar replicators, `Extractor`, a single-output `MatrixMax` or `MatrixMin`, `CDL.Reals.PID` in
-every mode, `PIDWithReset` in its stateful modes, and the multi-output stateful blocks
+every mode, `PIDWithReset` in its stateful modes, `IntegratorWithReset` and `OnCounter` (whose
+event inputs feed through, issue #768), and the multi-output stateful blocks
 `Logical.Timer`, `Logical.TimerAccumulating`, `Logical.Proof` and `Integers.Change`. Feedback
 through any of them is either a genuine connector-level loop (`algebraic-loop`) or is cut by a
 state-holding block. The scheduler also handles a stateful block that has a state-only output next
@@ -419,6 +566,19 @@ not on the same block:
 - **Insert a delay,** for example `CDL.Discrete.UnitDelay` or `CDL.Logical.Pre`, on the feedback
   path, but only where a one-step delay is acceptable for the sequence. This changes the model's
   behaviour, so it is not equivalent to the original.
+
+**Feedback into an event input is a connector-level loop.** `PIDWithReset` (PI, PID: `trigger`),
+`IntegratorWithReset` (`trigger`, `y_reset_in`) and `OnCounter` (`trigger`, `reset`) apply their
+events at the frame of the event (issue #768), so these inputs feed through, and a model whose
+output reaches one of them (`y → GreaterThreshold → trigger` on a reset PI, a counter that resets
+itself through `GreaterEqualThreshold`, an integrator feeding its own `y_reset_in`) is refused
+with `algebraic-loop`. The record of that input names the remedy: `Logical.Pre` on the path into a
+Boolean event input, or `Discrete.UnitDelay` on the path into `y_reset_in` (a one-frame delay only
+when its `samplePeriod` equals the host frame period and frames land on its grid). It makes the
+model load and delays that input's events by one frame; it does not reproduce the engine's
+output before issue #768 (see the
+[execution profile](execution-profile.md#events-on-a-boolean-input) for exactly what it does
+reproduce). No tracked document has such feedback.
 
 Firing a block's outputs separately, using the per-output feedthrough map, would schedule these
 models without restructuring. That change to scheduling semantics is tracked in GitHub issue #347.
@@ -462,17 +622,24 @@ Any count of distinct sequences is smaller, and a public-facing number must say 
 Breadth of fixtures is not the same as correctness against the standard, and this repo separates the
 two deliberately. The evidence layers — engine-self-output determinism goldens, the per-PR structural
 diff against vendored `modelica-json` translations, and the oracle layer generated behind a
-code-dependency firewall — are described in [`../README.md`](../README.md) and
-[`../TESTING.md`](../TESTING.md).
+code-dependency firewall — are described in
+[Verification and evidence](verification-evidence.md) and [`../TESTING.md`](../TESTING.md).
 
-The load-bearing limitation, stated plainly: **no complete G36 sequence here has been executed against
-an external Modelica / Buildings toolchain.** Scoped OpenModelica evidence covers one exhaustive
-`CDL.Logical.Nand` Boolean case, one stateful `CDL.Logical.Toggle` event schedule, one finite
-`CDL.Reals.Line` matrix with exact binary64 operations, and one seven-state exact-bit case for the
-composed G36 `Reliefs` leaf. The Line and Reliefs results do not cover arbitrary Real inputs,
-general tolerances, solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is explicitly
-excluded from an expected-green OpenModelica differential under HostTick v1. The global Tier-3
-report remains skipped, and no number on this page stands in for that deferred coverage.
+The load-bearing limitation, stated plainly: **no complete G36 sequence here has been executed
+against an external Modelica / Buildings toolchain.** Scoped OpenModelica evidence covers one
+exhaustive `CDL.Logical.Nand` Boolean case, one stateful `CDL.Logical.Toggle` event schedule, one
+finite `CDL.Reals.Line` matrix with exact binary64 operations, and one seven-state exact-bit case
+for the composed G36 `Reliefs` leaf. Beside them, one OpenModelica run per pilot checks the event
+timing of `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `IntegratorWithReset` and `PIDWithReset`
+(PI) exactly over two ten-frame scenarios each, and `IntegratorWithReset`'s integration on a ramp
+(issue #670); runs of upstream's `CoolingCoilValve` check its resets on the 78 synthetic Building 33
+frames (issue #787). Two of them showed the engine and OpenModelica apart where a pulse such as
+`Change` is true on two consecutive frames; the settled-value rule of issue #800 resolved both, and
+eight pilots against the pinned Buildings classes check it, with ten registered differences that
+are documented limits ([execution profile](execution-profile.md#pulses-on-an-event-input)). The Line and Reliefs results do not cover arbitrary Real
+inputs, general tolerances, solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is
+explicitly excluded from an expected-green OpenModelica differential under HostTick v1. The global
+Tier-3 report remains skipped, and no number on this page stands in for that deferred coverage.
 
 For what happens when you export a loaded sequence back out to CXF, see
 [`cxf-round-trip.md`](cxf-round-trip.md).

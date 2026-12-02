@@ -80,7 +80,8 @@ layout and `oce-api`-only dependency rule (`oce-bless` is allowed as a dev-depen
 golden switch; normal and build edges and dev edges are read separately), then fmt, clippy
 `-D warnings`, rustdoc `-D warnings`, nextest and cargo-machete per member
 (`scripts/ci/leverage-members.sh lane`; with no members it prints `no leverage crates yet`). The
-members are `oce-replay`, `oce-author`, `oce-cli` (the `oce` binary), `oce-vocab` and `oce-verify`.
+members are `oce-replay`, `oce-author`, `oce-cli` (the `oce` binary), `oce-vocab`, `oce-verify` and
+`oce-diff`.
 The lane's `oce-cli` suite holds the M3 **"In-repo rules replay"** evidence (vectors note decision
 19; GitHub #573). `crates/leverage/oce-cli/tests/replay_gate.rs` runs the built `oce verify` over
 both in-repo library rules, read in place under `crates/oce-api/tests/fixtures/library_rules/`. It
@@ -125,11 +126,11 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
 
 | Change class | Jobs that run | Jobs skipped | Expected wall-clock |
 | --- | --- | --- | --- |
-| docs-only | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract, `CI OK` | the determinism lane, `leverage lane` | under 3 minutes (2m40s in run 42476084422) |
+| docs-only | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
 | README (the root `README.md`, optionally with docs) | the docs-only set plus `facade contract and Quickstart` | the determinism lane, `leverage lane` | the docs-only time: the README job is shorter than `gate behavior fixtures`. It took 41 s with no rust-cache entry to restore in run 42703119408 (13 s for the facade compiler contract, 11 s to build and run the byte-pin) |
 | leverage-only (`crates/leverage/**`, optionally with docs) | the docs-only set plus `leverage lane` | the determinism lane, `facade contract and Quickstart` | about 1 minute before the first leverage crate (56s in run 42476081207), plus each member's build and tests (`oce-replay` builds the facade and runs its suite) |
 | leverage with the root `README.md` (a landing PR that updates the README's status) | the docs-only set plus `leverage lane` and `facade contract and Quickstart` | the determinism lane | the leverage-only time; the two jobs run side by side |
-| engine (any other path, gate scripts, workflows and tool config included) | every job | none | about 5 minutes: 5 min 11 s in run 42953966045 (2026-11-11), the first with the four-cell determinism matrix back (issue #556), against 2.5 to 4.9 minutes over the seven full-lane runs before it. In that run the release determinism cells took 168 s (aarch64) and 226 s (x86_64), the jobs that wait for the matrix (its fan-in, the wasm32 round-trip leg, the macOS comparison) finished within 41 s of it, and `gate behavior fixtures`, which waits for nothing, took 276 s and finished last. Before issue #502 it was a median of 18.3 minutes over 69 full-lane runs (2026-11-07 to 2026-11-09), and about 26 with `gate (light)` |
+| engine (any other path, gate scripts, workflows and tool config included) | every job | none | about 5 minutes: 5 min 11 s in run 42953966045 (2026-11-11), the first with the four-cell determinism matrix back (issue #556), against 2.5 to 4.9 minutes over the seven full-lane runs before it. In that run the release determinism cells took 168 s (aarch64) and 226 s (x86_64), the jobs that wait for the matrix (its fan-in, the wasm32 round-trip leg, the macOS comparison) finished within 41 s of it, and `gate behavior fixtures`, which waits for nothing, took 276 s and finished last. That job then grew into the long pole as the workflow checker's cases did: 379–393 s on GitHub #619 and #621, 492 s on the head of GitHub #624. Issue #627 runs its cases concurrently: in runs 43167472832 and 43169110914 (2026-11-12) it took 166 s and 240 s, the x86_64 release determinism cell (265 s and 253 s) was again the longest job, and the jobs spanned 5 min 24 s and 5 min 21 s. Before issue #502 it was a median of 18.3 minutes over 69 full-lane runs (2026-11-07 to 2026-11-09), and about 26 with `gate (light)` |
 
 The always-on set runs whatever changed: it compiles nothing (fmt only reads the tree), and the
 package/authority/product contract stays in it because its checks read the documentation as well as
@@ -304,6 +305,59 @@ exact-key miss, so under a shared key the first job to finish writes the entry, 
 dependency set is what that key holds until `Cargo.lock`, the toolchain or the environment changes. `golden-gen-hygiene` keeps its own
 per-job key (it builds the separate `tools/golden-gen` workspace).
 
+**Offline tool workspaces.** No cache may be relied on for a crate the root workspace does not use
+(issue #610). Some oce-cxf tests build a tool workspace with `cargo run --offline --locked`: the
+OpenModelica evidence checks of `fixture_structural_oracle`, which build
+`tools/openmodelica-line-reference`, `tools/openmodelica-reliefs-reference` and
+`tools/openmodelica-toggle-reference`, directly or through the tools' `assemble.sh` and
+`verify_evidence.py`. Each tool has a `Cargo.lock` of its own, and a rust-cache entry holds only
+what the root workspace uses. Its key hashes the root `Cargo.lock` and the members' manifests,
+never a tool's, and its save prunes the registry to the root workspace's crates
+(`cache-all-crates: false`).
+
+After GitHub #605 moved the root to `rustix 1.1.6`, the two tools that pin 1.1.4 kept building only
+while a run restored, through the restore-key fallback, an entry saved before that change. The
+`release.yml` verify of tag `v0.5.0` (run 43129183575) uses no cache and failed 15 of these tests.
+So did pr-gate run 43132109525 of a PR whose own `Cargo.lock` change meant a new key.
+
+`scripts/ci/prefetch-offline-tools.sh` holds the list and runs `cargo fetch --locked --manifest-path`
+for each tool. These run it as a step of their own, before the tests:
+- pr-gate's `crate-tests`;
+- release-gate's `test-suite`;
+- `release.yml`'s verify;
+- `.agents/gate.sh`, before its first oce-cxf step, which covers `gate (full)`.
+
+The Windows cells run none of these tests, which are all `#[cfg(unix)]`, and need no prefetch.
+
+`check-workflow-gates.sh` refuses a job in any workflow but `ci.yml` that runs the oce-cxf suite,
+the workspace's, or a bare `cargo test` from the root without the prefetch before it (its fixtures
+try the spellings and the masks). It also refuses a gate script without it. A new test that builds
+another tool workspace offline adds the tool to the script's list. Without it, the test passes on a
+warm cache and fails on a cold one, as these did. The two tools' lockfiles stay on rustix 1.1.4
+until issue #604 moves them with the OpenModelica evidence their digests are bound into.
+
+**Parallel runs of one tool.** The same tests run in parallel, and about 40 of their `cargo run`s
+go to the Line and Reliefs tools in one run of the binary. Every `cargo run` puts the executable it
+is about to start at `<target-dir>/debug/<bin>` again, even when nothing needs compiling. On macOS
+Cargo deletes that file and clones it afresh from `deps/` each time; on any host a rebuild replaces
+it. Cargo releases its build lock before it starts the program. So while the tests shared each
+tool's `target/`, one run could delete the executable while another was starting it, and a test
+failed with `could not execute process … (never executed)` and `No such file or directory`
+(issues #640 and #642). It was seen in local runs on macOS; Linux CI showed nothing, because there
+a fresh build leaves its hard link alone.
+
+Each test that runs one of those two tools, directly or through `assemble.sh`,
+`candidate_assembly_test.sh` or `verify_evidence.py`, now claims a `ToolArtifactDir`
+(`crates/oce-cxf/tests/open_modelica_tool_artifacts/`) for that run. It sets two variables, which
+the scripts inherit:
+- `CARGO_TARGET_DIR`: a directory of the run's own, which holds the only executable it starts;
+- `CARGO_BUILD_BUILD_DIR`: the tool's `target/`, which holds what Cargo compiled.
+
+The tool is still compiled once, under Cargo's lock, and no run deletes an executable another run
+is starting. This holds under nextest (a process per test) and `cargo test` (a thread per test),
+because each run claims its directory. The scripts keep their own `cargo run`: their bytes are
+bound into the recorded evidence. A new test that runs either tool claims one too.
+
 **mdBook.** The `docs` job and `docs-pages.yml` get mdBook only from `scripts/docs/install-mdbook.sh`,
 which downloads the pinned upstream release archive, checks its SHA-256 against
 `site/mdbook-checksums.txt`, extracts it, and checks the extracted `mdbook` executable against a second
@@ -400,8 +454,22 @@ bash .agents/gate.sh roundtrip    # roundtrip   — the blob round trip: record 
 
 ### The local proof
 
-What an author runs first-hand, on the final head, and pastes the tail of into the pull request
-is matched to the lane the PR runs (issue #545, owner decision of 2026-11-10). Before it, every
+The gate script's row for a PR's paths is **batched** (owner decision of 2026-11-21). The proof a
+PR itself owes is fmt, clippy and rustdoc on the crates it changes, those crates' nextest suites
+and doctests, and the evidence its issue asks for, run first-hand on the final head with the real
+tails pasted, and `CI OK` on the head is the gate. The rows below are run first-hand on
+`development` by whoever is landing the batch, after every few merges and before a release PR, and
+the result is recorded on the milestone's tracking issue; a red batch run is fixed forward or
+reverted before the next merge, like a red merge-gate run. Still owed on the PR itself: the `full`
+row for a pin advance or a change to `.agents/gate.sh`, `.config/nextest.toml` or
+`scripts/ci/install-wasmtime.sh`, and the dispatch of `release-gate.yml` for a workflow change. The
+PR body states which commands ran and that the gate row is batched. The measurements behind it,
+from the owner's review: a warm local `bash .agents/gate.sh` run takes roughly 6 to 8 minutes,
+`pr-gate` reports `CI OK` in about 5.5 minutes per head, and with several PRs open each merge
+forced the others to rebase and re-run the whole local proof. One PR may also close several
+related issues.
+
+The rows are matched to the lane the PR runs (issue #545, owner decision of 2026-11-10). Before it, every
 PR owed `bash .agents/gate.sh full`: 30.1 minutes cold on an idle 10-core arm64 Mac, 21 of them
 building release-codegen test binaries, about three times per PR.
 
@@ -417,9 +485,13 @@ on 2026-11-10 (comment on #545), with the dispatch rule below, after the review 
 proposed it, and ruled on again on 2026-11-10 and 2026-11-11 (issue #555). It exists because
 the script's `full`-only steps run in no lighter mode, which is also why the two files only those
 steps exercise are in it, and because a pin advance has tests that no per-PR job runs:
-`oce-conformance`'s `conformance` binary, three of whose modules read the vendored tree and the
-reference catalog; that crate's `clean_room` unit tests and `open_modelica_nand` binary, which do
-not read the vendored files but pin the vendored `Nand.mo` by path, line and equation; and the
+`oce-conformance`'s `conformance` binary, six of whose modules read vendored files
+(`g36_freeze_protection_heating_coil_continuous_time`, `g36_reference_frame_rate_labels` and
+`g36_reference_provenance_labels`, which also reads the reference catalog;
+`open_modelica_event_triggers`, and `open_modelica_event_pulses` and `open_modelica_integrator_ramp`
+through its `vendored_source`); that crate's `clean_room` unit tests and `open_modelica_nand`
+binary, which do not read the vendored files but pin the vendored `Nand.mo` by path, line and
+equation; and the
 doctests. An earlier reason given here, that the G36 half of the pin guard runs
 only in the workspace suite, was wrong: `oce-cxf`'s `g36_catalog_tests` run per PR in
 `crate tests`, and `oce-blocks`'s `registry::catalog_tests` in the determinism subset.
@@ -466,7 +538,7 @@ nothing more, and `proof-row.sh` never names `determinism`. The mode remains.
   `ci-release-workspace` profile lives in `.config/nextest.toml`, and the default destination of
   `scripts/ci/install-wasmtime.sh` is used only by `full` and `roundtrip`.
 - **A rebase onto `development` with no conflicts** needs `CI OK` reported on the new head, not a
-  local re-run. **A rebase with conflicts, or a fix round,** re-runs the row's proof.
+  local re-run. **A rebase with conflicts, or a fix round,** re-runs the changed crates' suites.
 - **No row runs every crate's suite.** The author still runs the tests of the crates the PR
   changes: `cargo nextest run -p <crate> --locked --profile ci --no-tests=fail`, and
   `cargo test -p <crate> --doc --locked` for its doctests. The engine row runs the `oce-api`,
@@ -488,9 +560,14 @@ measured on 2026-11-10 at the head that introduced them:
 | engine | `bash .agents/gate.sh` | 7.1 min (423 s) | under the same load |
 | full | `bash .agents/gate.sh full` | 16.1 min (966 s) | on 2026-11-11, from an empty `target/` on an otherwise idle machine, at the head of GitHub #557, after GitHub #546, #551, #553 and #554 cut the release test binaries. The same mode took 30.1 min on `fdd70c0` before them, 15.9 min of it the release-codegen workspace suite |
 
-The first three are upper bounds, since the machine was busy. About three minutes of each is the
-gate's own fixture suites, which run in every mode (`test-workflow-gates.sh` alone took 3 min 22 s
-under that load): they are the floor of every row, and the reason the docs row is not seconds.
+The first three are upper bounds, since the machine was busy. About three minutes of each was then
+the gate's own fixture suites, which run in every mode (`test-workflow-gates.sh` alone took 3 min
+22 s under that load): they are the floor of every row, and the reason the docs row is not seconds.
+Since issue #627 that suite runs its cases concurrently, as many at once as the machine has CPUs
+(or `OCE_FIXTURE_JOBS`, a positive number: `0` and `00` are refused, and no more run at once than
+there are cases). A case that ends with status 0 before its checks finish fails. On 2026-11-12 it
+took 1 min 20 s for its then 348 cases on the same 10-core
+Mac, under a load average of 30, so the floor of each row is lower than the table shows.
 
 CI does not merely mirror that script, it **executes** it: `gate (full)` at
 [`.github/workflows/release-gate.yml`](../.github/workflows/release-gate.yml), nightly on the
@@ -621,7 +698,7 @@ parses the **other** architecture's target-bound snapshot and refuses it through
 its own cell built and archived. Each cell also writes the 46 compiled-schedule blobs it
 encodes (`OCE_BLOB_OUT`, after its `blob_goldens` test has compared them with the checked-in
 goldens), and the fan-in requires those bytes identical in all four cells
-and each file 123,329 bytes, the goldens' total, so a truncated
+and each file 123,098 bytes, the goldens' total, so a truncated
 artifact cannot pass ([compiled-schedule blob](compiled-schedule-blob.md), GitHub #400).
 `bash .agents/gate.sh full` writes the artifact the same way and checks its size.
 Nothing is emulated; every test in the subset runs in every cell.
@@ -701,12 +778,103 @@ step-level `if:` may take exactly two shapes:
 
 - a static matrix selector — `matrix.<key> == '<value>'`, optionally joined by `&&` (for example
   `matrix.codegen == 'debug'`) — which picks the work a cell does from its fixed identity, and which a
-  later step of that cell backs by requiring the selected work's outputs;
+  later step of that cell backs by requiring the selected work's outputs. It must pick at least one
+  cell of its job's matrix (issue #566). The checker expands the cells as GitHub does, from the
+  value lists' cross product and the `include` entries. A selector on a job with no matrix, a key
+  or value the matrix lacks, or a combination no cell has would skip its step in every run, so it
+  fails, and so does a matrix the checker cannot read (an `exclude`, or a value from an
+  expression). An unquoted YAML boolean in a matrix (`cached: [true, false]`) never matches a
+  quoted selector (`matrix.cached == 'true'`): GitHub compares the two as numbers. So the checker
+  refuses that pairing; quote the value in the matrix;
 - `${{ !cancelled() }}`, which only lets an evidence upload run after an earlier step failed.
 
 Anything else — a lane output, an event name, `false`, `always()`, `||` — fails
 `check-workflow-gates.sh`, with a failing fixture for each shape. The reason: `CI OK` sees job
 results only, so a step skipped inside a green job would be invisible to it.
+
+**What a step runs, and what it runs with.** For the same reason the checker also reads each
+step's `run:` script whole (issue #566). GitHub runs it as `bash --noprofile --norc -eo pipefail`,
+and errexit does not fire for a command in a `&&` list unless the list is the script's last
+command. So the checker refuses:
+- a `&&` in any command but the last, so `cmd && true` followed by anything ends the step green;
+- an `exit` with no status or a zero status, anywhere, quoted or not (`exit "0"`);
+- a `trap` whose action exits with no or a zero status, on `EXIT`, `ERR` or any signal;
+- an `exec` of a command before the last command (an `exec` of redirections alone is allowed);
+- a background `&`, such as `cmd & wait` or `(cmd &)`. Redirections such as `>&2` are not
+  background jobs.
+
+Like the line-level mask rule beside it, this is a tripwire, not a proof. What passes it is a
+class: any context errexit does not reach. That includes:
+- an `if`, `elif`, `while` or `until` condition (`if cmd; then :; fi`);
+- a command after `!`;
+- a command substitution in an argument (`echo "$(cmd)"`);
+- a heredoc into a `bash` without `-e`;
+- a function that shadows the command;
+- a `&&` that ends a loop body;
+- anything inside a script the step calls.
+
+Below the workflow level, nothing may change what cargo or nextest builds and runs, or how bash
+starts:
+- no `RUST*`, `CARGO_*`, `NEXTEST_*`, `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS` or `PATH` key in
+  a job or step `env:`. The one exception is the rustdoc steps' `RUSTDOCFLAGS: "-D warnings"`,
+  value included;
+- no `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` key either: pointed at an empty repository,
+  tree or index, they make the no-secret scan pass vacuously (issue #596);
+- no inline assignment of any of those names, `PATH=` and `ENV=` included;
+- no write to `$GITHUB_ENV`;
+- no write to `$GITHUB_PATH`, except the wasmtime directory the wasm32 round-trip leg adds.
+
+The workflow-level `env:` is pinned line for line, beside the existing cross-file comparison, so a
+`RUSTFLAGS` added to all three files at once fails too. These rules cover `strict-bit-matrix`,
+which no cross-file comparison reaches. They read `pr-gate.yml`, `merge-gate.yml` and
+`release-gate.yml`. `release.yml` is held byte for byte by the package validator instead, and
+`qemu.yml` and `advisories.yml` are outside every `CI OK`.
+
+The file-and-flag forms of the same knobs are not covered: `cargo --config` on a command, a step
+that writes `.cargo/config.toml`, and the tracked `.cargo/config.toml` and root `Cargo.toml`
+`[profile.*]` tables. They are recorded on #595.
+
+**Edits these rules now turn into checker edits.** Some workflow changes are legitimate but fail
+until the pin in `.github/scripts/check-workflow-gates.sh` changes with them. Each failure names
+the rule or pin and the edit that resolves it:
+- a job-level or step-level `CARGO_TERM_COLOR`, `RUST_BACKTRACE` or any other `RUST*`/`CARGO_*`
+  setting (`require_build_env_untouched`): move it to the workflow-level `env:` of all three gating
+  workflows and to `pinned_workflow_env`;
+- an `exclude` in a job whose steps carry a matrix selector (`require_live_matrix_selectors`):
+  list the cells without it, or teach the rule to read it;
+- a second `$GITHUB_PATH` line (`require_build_env_untouched`): widen the rule's one allowed line;
+- a mid-script `cd x && cmd` (`refuse_masked_step_status`): write `cd x` and `cmd` on lines of
+  their own;
+- any key in `.config/nextest.toml` (`pinned_nextest_config`): change the pin in the same PR;
+- a pipe into a quiet grep or `head` (`refuse_piped_early_exit_reader`, below): give the reader a
+  here-string.
+
+**No script or step pipes into a reader that stops early** (issue #693). Under `pipefail` a
+pipeline fails when any command in it fails. `grep -q` exits at its first match and `head` after
+its last line; a writer that is still writing then gets a broken pipe and fails, so the pipeline
+fails although the reader found what it was asked for. bash writes one line at a time, so
+`printf '%s\n' "$output" | grep -q '^FAIL:'` lost that race whenever the match was not on the last
+line and `grep` won. It reported a correct fixture as a failure three times in two days, each
+passing when re-run. Every gate script, CI script and workflow step now hands such a reader a
+here-string, which bash writes whole before the reader starts:
+
+```bash
+grep -Fq -- "$needle" <<< "$output"        # not: printf '%s\n' "$output" | grep -Fq -- "$needle"
+installed="$(rustup target list --installed)"
+grep -qx wasm32-wasip1 <<< "$installed"    # not: rustup target list --installed | grep -qx …
+head -n 5 <<< "$bad" | sed 's/^/  /'       # not: printf '%s\n' "$bad" | head -n 5 | sed …
+```
+
+The reader gets the same bytes either way (the text and one newline), so `-F`, `-x` and every
+anchor read as before. `check-workflow-gates.sh` refuses the piped spelling in every `*.sh` under
+`.github/scripts/` and `scripts/`, in `.agents/gate.sh` and in every workflow except the frozen
+`ci.yml` and the two OpenModelica evidence workflows, whose bytes are bound into recorded
+evidence and whose steps run without `pipefail`. It is a line scan, not a proof: it reads `grep`,
+`egrep` and `fgrep` with `-q` among their leading options, and `head`, on one line or after a line
+that ends in `|`, and it does not see `grep -m`, `sed q`, `awk` with `exit` or a reader behind a
+variable. `test-workflow-gates.sh` and `test-check-no-secrets.sh` each check their own readers
+first, on an output with its match on the first line and more after it than a pipe holds, where
+the piped spelling fails every time.
 
 A PR with no checks still looks a lot like a PR with no failing checks — confirm `CI OK` actually
 reported, and on a docs-only or leverage-only PR expect the determinism jobs to show as skipped, not
@@ -769,7 +937,11 @@ both required and recommended, so an older local binary exits before testing. Th
 is fail-fast. Automated debug runs use `ci`; release-codegen runs use `ci-release`, which inherits
 the same retries, timeout, leak, and reporter policy instead of copying it, and the one
 release-codegen run of the whole workspace uses `ci-release-workspace`, which inherits it too and
-differs only in where its report goes. Those four are the only profiles.
+differs only in where its report goes. Those four are the only profiles, and `check-workflow-gates.sh`
+pins the file to the line, comment lines and blank lines aside (issue #566). A `default-filter`, a
+`retries` above 0, an override table or a setup script in `default`, `ci` or `ci-release` would
+narrow or soften every per-PR suite while each command and report stayed in place, so a change to
+any key is also a change to the checker's pin.
 
 Retries are zero and a flaky pass is still a failure. Ordinary tests terminate after 120 seconds. A
 run stops
@@ -858,13 +1030,15 @@ registry release.
 
 `release.yml` publishes with the crates.io token held in its `release` GitHub Environment. It is
 decoupled from both gates and from each other's triggers. Pushing a `v*` tag runs verify only —
-tag/version match, fmt, clippy, a workspace `cargo test`, the package validator and a full
+tag/version match, fmt, clippy, the offline tool prefetch (it has no cache; see
+[offline tool workspaces](#what-runs-after-the-merge)), a workspace `cargo test`, the package
+validator and a full
 `cargo publish --workspace --locked --dry-run` — with no token and no publish, so a tag can be
 re-cut safely (see [release.yml](../.github/workflows/release.yml), `verify` job). Publishing is a
 separate manual `workflow_dispatch` into the `release` GitHub Environment. Cargo's workspace
-selection includes the 10 publishable members and skips the eight members with `publish = false`:
+selection includes the 10 publishable members and skips the nine members with `publish = false`:
 `oce-bless`, `oce-conformance`, the firmware image `oce-firmware-link` and the leverage crates
-`oce-replay`, `oce-author`, `oce-cli`, `oce-vocab` and `oce-verify`.
+`oce-replay`, `oce-author`, `oce-cli`, `oce-vocab`, `oce-verify` and `oce-diff`.
 No checked-in record pins those sets any more: the guards are each crate's `publish` flag, the
 byte pin on `release.yml` (whose comment names the split) and review.
 

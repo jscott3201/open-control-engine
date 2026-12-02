@@ -25,12 +25,22 @@ mod blob_corpus;
 mod blob_image;
 #[path = "support/blob_models.rs"]
 mod blob_models;
+#[path = "support/blob_summary_facts.rs"]
+mod blob_summary_facts;
 #[path = "support/content_id_corpus.rs"]
 mod content_id_corpus;
+#[path = "support/event_documents.rs"]
+mod event_documents;
 #[path = "support/frame_trace.rs"]
 mod frame_trace;
+#[path = "support/parameter_documents.rs"]
+mod parameter_documents;
 
+mod array_extent;
 mod authored_point_identity;
+mod blob_constructed_budget;
+mod blob_element_shapes;
+mod blob_event_input_schedule;
 mod blob_fuzz;
 mod blob_hostile_bytes;
 mod blob_hostile_io_schedule;
@@ -38,8 +48,12 @@ mod blob_hostile_model;
 mod blob_old_layout;
 mod blob_refusal_precedence;
 mod blob_semantic_seam;
+mod blob_summary;
+mod blob_summary_acceptance;
+mod blob_summary_hostile;
 mod boundary_output_attrs;
 mod boundary_output_enumeration;
+mod canonical_enumerations;
 mod catalog_contract;
 mod class_ports;
 mod class_ports_import;
@@ -54,14 +68,22 @@ mod content_id_worked_examples;
 mod context_expansion_identity;
 mod core_crates_hash_free;
 mod crossed_bounds;
+mod cxf_diagnostic_list_bound;
+mod cxf_empty_block_class;
 mod cxf_namespace_and_label;
+mod cxf_nested_boundary_units;
 mod cxf_property_key_spellings;
+mod cxf_shared_parameter_identity;
+mod cxf_unit_spellings;
 mod declared_output_lookup;
 mod derived_connector_types;
 mod device_filtered_inventory;
 mod double_driver_refusals;
 mod element_name_spelling;
+mod engine_0_5_0_artefacts;
 mod enumerations;
+mod event_input_feedback;
+mod event_input_ordering;
 mod execute_frame;
 mod execute_frame_preservation;
 mod export_cxf;
@@ -103,6 +125,9 @@ mod g36_trim_and_respond;
 mod g36_ventilation_zones_ashrae62_1_setpoints;
 mod hash_order_independence;
 mod integer_range_bindings;
+mod integer_respelling_identity;
+mod latch_clear_state;
+mod leaf_guard_types;
 mod library_rule_state_continuation;
 mod load_cxf_trace;
 mod native_pass_through;
@@ -110,13 +135,33 @@ mod non_finite_bounds;
 mod non_finite_composite_parameters;
 mod non_finite_input_policy;
 mod non_finite_parameters;
+mod param_schedule_shape;
+mod parameter_kinds;
+mod parameter_scope_kinds;
 mod prepare_frame_preservation;
+mod real_parameter_literals;
 mod release_fallback;
 mod replay_matrix;
+mod settled_event_state;
+mod settled_rule_census;
+mod settled_rule_classes;
+mod settled_rule_differential;
+#[path = "support/settled_rule_documents.rs"]
+mod settled_rule_documents;
+#[path = "support/settled_rule_graphs.rs"]
+mod settled_rule_graphs;
+#[path = "support/settled_rule_modelica.rs"]
+mod settled_rule_modelica;
 mod state_contract;
 mod state_old_layout;
 mod topology;
+mod topology_boundary;
+mod topology_boundary_corpus;
+mod topology_content_bytes;
+mod undeclared_parameters;
 mod unused_boundary_input;
+mod validate_diagnostic_list_bound;
+mod vendored_translation_units;
 
 /// Every file Cargo would have discovered as a test target, keyed by its path under `tests/`
 /// without the `.rs` (`name` for `tests/name.rs`, `name/main` for `tests/name/main.rs`).

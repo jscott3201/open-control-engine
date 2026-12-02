@@ -1,6 +1,7 @@
 //! Stage 2, the engine side (authoring note, "Validator"; decisions 4 and 14).
 //!
-//! Emit the sequence with the default namespace, load the bytes in a throwaway
+//! Emit the sequence with the default namespace ([`crate::validate()`]), or take the bytes
+//! [`crate::emit_validated`] emitted under the caller's namespace, load them in a throwaway
 //! [`oce_api::Engine::new`] — never an engine a host runs — through the receipt path (the only
 //! path that carries every coded diagnostic, the per-member `algebraic-loop` records included),
 //! and map each diagnostic back onto the model:
@@ -32,7 +33,7 @@ use oce_api::{ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubjec
 use crate::emit::{EmitOptions, Scheme, write};
 use crate::identifier::Identifier;
 use crate::model::{Endpoint, Sequence};
-use crate::validate::catalog::{lookup_class, lookup_parameter, match_template};
+use crate::validate::catalog::{element_base, lookup_class};
 
 use super::{Anchor, Finding, Findings, Origin, Severity};
 
@@ -65,17 +66,15 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
         Ok(bytes) => bytes,
         Err(error) => {
             // Stage 1 passed, so the only refusal left is the document size.
-            findings.push(
-                Anchor::Sequence,
-                Finding {
-                    code: DOCUMENT_TOO_LARGE,
-                    severity: Severity::Error,
-                    subject: "sequence".to_owned(),
-                    span: None,
-                    detail: error.to_string(),
-                    origin: Origin::Author,
-                },
-            );
+            findings.push(Finding {
+                code: DOCUMENT_TOO_LARGE,
+                severity: Severity::Error,
+                subject: "sequence".to_owned(),
+                span: None,
+                detail: error.to_string(),
+                origin: Origin::Author,
+                anchor: Anchor::Sequence,
+            });
             return findings.finish();
         }
     };
@@ -100,17 +99,24 @@ pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<F
                 record_finding(sequence, &scheme, record, &mut findings);
             }
             if records.is_empty() {
-                findings.push(
+                findings.push(engine_finding(
                     Anchor::Sequence,
-                    engine_finding(LOAD_FAILED, "sequence", failure.error().to_string()),
-                );
+                    LOAD_FAILED,
+                    "sequence",
+                    failure.error().to_string(),
+                ));
             }
         }
     }
     findings.finish()
 }
 
-fn engine_finding(code: &'static str, subject: impl Into<String>, detail: String) -> Finding {
+fn engine_finding(
+    anchor: Anchor,
+    code: &'static str,
+    subject: impl Into<String>,
+    detail: String,
+) -> Finding {
     Finding {
         code,
         severity: Severity::Error,
@@ -118,6 +124,7 @@ fn engine_finding(code: &'static str, subject: impl Into<String>, detail: String
         span: None,
         detail,
         origin: Origin::Engine,
+        anchor,
     }
 }
 
@@ -138,7 +145,7 @@ fn record_finding(
         _ => None,
     };
     let (anchor, subject, detail) = map_subject(sequence, scheme, raw, message);
-    findings.push(anchor, engine_finding(code, subject, detail));
+    findings.push(engine_finding(anchor, code, subject, detail));
 }
 
 /// The anchor, subject and detail of an engine diagnostic with subject `raw` and `message`: a
@@ -272,16 +279,16 @@ fn assignment_of(block: &crate::model::Block, member: &str) -> Option<usize> {
         return Some(j);
     }
     let class = lookup_class(&block.class_path)?;
-    block.assignments.iter().position(|a| {
-        lookup_parameter(class.metadata, a.name.as_str()).is_some_and(|p| {
-            p.name
-                .split_once("_<")
-                .is_some_and(|(base, _)| base == member)
-                && match_template(p.name, a.name.as_str()).is_some()
-        })
-    })
+    block
+        .assignments
+        .iter()
+        .position(|a| element_base(class.metadata, a.name.as_str()) == Some(member))
 }
 
 #[cfg(test)]
 #[path = "engine_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "engine_extent_tests.rs"]
+mod extent_tests;

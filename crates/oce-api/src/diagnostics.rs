@@ -162,11 +162,21 @@ impl DiagnosticRecord {
     }
 }
 
-/// Immutable complete diagnostic stream from one load/export attempt, sorted by machine key.
+/// Immutable diagnostic stream from one load/export attempt, sorted by machine key: every
+/// diagnostic each stage returned.
 ///
 /// Equal machine records keep multiplicity and producer-relative tie order, without using prose
-/// as a tie-breaker. There is no truncation, deduplication, or host-target remapping. An empty
-/// failure receipt is valid: inspect [`OperationFailure::stage`] and its error/source context.
+/// as a tie-breaker. The receipt itself drops, merges and remaps nothing. An empty failure
+/// receipt is valid: inspect [`OperationFailure::stage`] and its error/source context.
+///
+/// One stage returns a bounded list. The CXF reader lists its diagnostics while their messages
+/// and subjects fit 8 MiB (8,388,608 bytes), a subject counted for every diagnostic that carries
+/// it, and ends a longer list with one `resource-limit-exceeded` error that counts the
+/// diagnostics it left out (GitHub issue #695). So the [`DiagnosticStage::Import`] records of a
+/// receipt hold at most that much text beside that one record, and are complete exactly when it
+/// is absent. It has no subject, and [`DiagnosticSubject::Absent`] sorts before every present
+/// subject, so in a receipt it is the first `Import` record, where in
+/// [`OcError::diagnostics`] it is the last diagnostic.
 #[derive(Clone, Debug)]
 pub struct DiagnosticReceipt {
     records: Vec<DiagnosticRecord>,
@@ -354,6 +364,10 @@ impl DiagnosticCapture {
     /// member count and the **next** member's identity, never the whole member list — so total
     /// record bytes grow linearly with the cycle. See [`cycle_member_message`] for the exact form.
     ///
+    /// A resource refusal (`StateTooLarge`, or `ConstructedTooLarge` from block instantiation)
+    /// records one `resource-limit-exceeded` error whose subject is the block at which the budget
+    /// was crossed and whose message carries the words requested and the limit.
+    ///
     /// Receipts sort records by subject, not by loop position; the loop is the chain
     /// `subject → next member`, starting anywhere. Nothing is recorded or allocated when capture is
     /// disabled, and a future refusal kind without a reviewed code records nothing rather than an
@@ -361,11 +375,16 @@ impl DiagnosticCapture {
     pub(crate) fn build_refusal(&mut self, error: oce_graph::BuildError) -> OcError {
         if let Some(records) = &mut self.records {
             let coded = match &error {
-                oce_graph::BuildError::AlgebraicLoop { members } => {
-                    Some((oce_diag::DiagCode::AlgebraicLoop, members))
-                }
+                oce_graph::BuildError::AlgebraicLoop {
+                    members,
+                    event_inputs,
+                } => Some((
+                    oce_diag::DiagCode::AlgebraicLoop,
+                    members,
+                    event_inputs.as_slice(),
+                )),
                 oce_graph::BuildError::BlockAlgebraicLoop { members } => {
-                    Some((oce_diag::DiagCode::BlockAlgebraicLoop, members))
+                    Some((oce_diag::DiagCode::BlockAlgebraicLoop, members, &[][..]))
                 }
                 oce_graph::BuildError::StateTooLarge {
                     block,
@@ -388,12 +407,38 @@ impl DiagnosticCapture {
                     });
                     None
                 }
+                oce_graph::BuildError::ConstructedTooLarge {
+                    block,
+                    requested,
+                    limit,
+                } => {
+                    let code = oce_diag::DiagCode::ResourceLimitExceeded;
+                    records.push(DiagnosticRecord {
+                        key: DiagnosticKey {
+                            stage: self.stage,
+                            subject: DiagnosticSubject::Opaque(block.0.clone()),
+                            code: code.as_str().to_owned(),
+                            severity: DiagnosticSeverity::Error,
+                        },
+                        message: format!(
+                            "constructed blocks too large: {requested} word(s) held by the \
+                             blocks through this block exceed the supported maximum ({limit} \
+                             words). Remedy: reduce table, matrix or vector sizes, or split the \
+                             model."
+                        ),
+                    });
+                    None
+                }
                 _ => None,
             };
-            if let Some((code, members)) = coded {
+            if let Some((code, members, event_inputs)) = coded {
                 records.reserve(members.len());
                 for (index, member) in members.iter().enumerate() {
                     let next = &members[(index + 1) % members.len()];
+                    let role = event_inputs
+                        .iter()
+                        .find(|(path, _)| path == member)
+                        .map(|(_, role)| *role);
                     records.push(DiagnosticRecord {
                         key: DiagnosticKey {
                             stage: self.stage,
@@ -401,7 +446,13 @@ impl DiagnosticCapture {
                             code: code.as_str().to_owned(),
                             severity: DiagnosticSeverity::Error,
                         },
-                        message: cycle_member_message(code, index + 1, members.len(), &next.0),
+                        message: cycle_member_message(
+                            code,
+                            index + 1,
+                            members.len(),
+                            &next.0,
+                            role,
+                        ),
                     });
                 }
             }
@@ -427,11 +478,16 @@ impl DiagnosticCapture {
 /// cycle is not: no connector-level cycle exists, so the model may be CDL-legal and the refusal is
 /// an engine coverage limit of atomic block firing (GitHub issue #347). Its text says so, and leads
 /// with splitting the block before the delay remedy.
+///
+/// A member that is an event input of its block (`role`) appends the fixed remedy for that role
+/// ([`oce_graph::event_input_remedy`]): `CDL.Logical.Pre` for a Boolean event input,
+/// `CDL.Discrete.UnitDelay` for a reset value. The message stays bounded.
 fn cycle_member_message(
     code: oce_diag::DiagCode,
     position: usize,
     count: usize,
     next: &str,
+    role: Option<oce_blocks::EventInputRole>,
 ) -> String {
     let (kind, cause_and_remedy) = match code {
         oce_diag::DiagCode::BlockAlgebraicLoop => (
@@ -447,7 +503,15 @@ fn cycle_member_message(
              CDL.Discrete.UnitDelay) or an integrator into the loop.",
         ),
     };
-    format!("{kind} member {position} of {count}; next member: {next}. {cause_and_remedy}")
+    match role {
+        Some(role) => format!(
+            "{kind} member {position} of {count}; next member: {next}. {cause_and_remedy} {}",
+            oce_graph::event_input_remedy(role)
+        ),
+        None => {
+            format!("{kind} member {position} of {count}; next member: {next}. {cause_and_remedy}")
+        }
+    }
 }
 
 #[cfg(test)]

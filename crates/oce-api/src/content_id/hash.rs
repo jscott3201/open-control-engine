@@ -4,26 +4,29 @@
 use std::fmt;
 use std::str::FromStr;
 
-use sha2::{Digest, Sha256};
-
 /// The text every canonical content id starts with. `canon1` names the `OCECANON` encoding
 /// version 1 and SHA-256 together. The tag stays `oce:canon1:` before 1.0.0: a change to either
 /// re-stamps ids in place, and the engine version tells the layouts apart.
 pub(crate) const PREFIX: &str = "oce:canon1:";
 
 /// SHA-256 of `bytes`, in digest output order. A pure function: the `sha2` backend choice
-/// (portable code or a CPU SHA extension) cannot change the output.
+/// (portable code or a CPU SHA extension) cannot change the output. The id itself hashes the
+/// encoding as it is written (`encode::digest`); this whole-buffer form is the tests' reference.
+#[cfg(test)]
 pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
     Sha256::digest(bytes).into()
 }
 
 /// One canonical content id: the SHA-256 of the `OCECANON` v1 encoding of a loaded flat graph,
 /// written `oce:canon1:<64 lowercase hex digits>` (`docs/design/content-id.md`).
 ///
-/// Minted only by [`crate::Engine::content_id`]. Re-serializing a document, permuting its arrays
-/// or moving it to another instance namespace leaves the id unchanged; any change that reaches
-/// execution or the boundary I/O definitions moves it. It is not [`crate::LoadReport::model_id`]
-/// (the authored root `@id`), not an export-bytes tag, not a build identity and not a signature.
+/// Minted only by [`crate::Engine::content_id`]; [`crate::inspect_blob`] reads back the id a
+/// compiled-schedule blob's header records and mints nothing. Re-serializing a document,
+/// permuting its arrays or moving it to another instance namespace leaves the id unchanged; any
+/// change that reaches execution or the boundary I/O definitions moves it. It is not
+/// [`crate::LoadReport::model_id`] (the authored root `@id`), not an export-bytes tag, not a
+/// build identity and not a signature.
 ///
 /// [`ContentId::parse`] is a checked parser of the exact text form, for hosts that stored an id
 /// and compare it later; it never accepts upper case, whitespace, another prefix or a digest of

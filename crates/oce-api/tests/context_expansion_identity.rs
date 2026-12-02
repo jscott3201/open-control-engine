@@ -8,7 +8,7 @@ use oce_api::{Engine, PointDirection, PointInfo};
 
 /// The canonical content id of `minimal_loop.jsonld`, pinned in `export_cxf.rs` too.
 const MINIMAL_LOOP_CONTENT_ID: &str =
-    "oce:canon1:0cef94f71eddaea00a23797d1e5844ed2e6ca41a0be9a2e938fc587c5d31e6c8";
+    "oce:canon1:9cc5f3e2e97c2af2cda6a67fe223022fdecf53fb0e0bf445889f11bc22db21d3";
 const ORIGINAL: &[u8] = include_bytes!("../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
 const COMPACT_TWIN: &[u8] =
     include_bytes!("../../oce-cxf/tests/fixtures/minimal_loop_compact.jsonld");
@@ -78,5 +78,18 @@ fn modelica_json_style_document_loads_clean_with_expanded_point_paths() {
         point_paths(&engine, PointDirection::Out),
         BTreeSet::from([format!("{prefix}.gai.y")]),
         "block output point must carry the expanded authored @id"
+    );
+    // The fixture writes `gai.y`'s unit as the IRI node `unit:K` under `S231:unit`, with `unit`
+    // bound to QUDT's unit namespace. The host reads the unit string it stands for (issue #631);
+    // before, the row read the verbatim CURIE `unit:K`, and the content id covered that text.
+    let rows = engine.point_list(None).expect("point inventory");
+    let gai_y = rows
+        .iter()
+        .find(|point| point.path == format!("{prefix}.gai.y"))
+        .expect("gai.y has a row");
+    assert_eq!(gai_y.unit.as_deref(), Some("K"));
+    assert_eq!(
+        engine.content_id().expect("content id").as_str(),
+        "oce:canon1:4e4b755dd43d528a524f336b10db58e288a8649c6f10f436d83e28dfbf600f48"
     );
 }

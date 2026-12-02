@@ -36,6 +36,7 @@ use std::fmt;
 use oce_api::ClassPorts;
 
 use crate::counted::compared;
+use crate::emit::{EmitError, EmitOptions, check_namespace, write};
 use crate::location::Location;
 use crate::model::Sequence;
 
@@ -54,7 +55,8 @@ mod codes {
     pub const CLASS_NOT_FOUND: &str = "class-not-found";
     /// A block's class is an engine-reserved lowering identity.
     pub const CLASS_NOT_AUTHORABLE: &str = "class-not-authorable";
-    /// An assignment names no parameter of the block's class.
+    /// An assignment names no parameter of the block's class (the engine's load gate refuses such
+    /// a name under the same code, issue #748).
     pub const UNKNOWN_PARAMETER: &str = "unknown-parameter";
     /// An assignment names a parameter no author may set (reserved classes only).
     pub const PARAMETER_NOT_SETTABLE: &str = "parameter-not-settable";
@@ -172,6 +174,11 @@ pub enum Origin {
 }
 
 /// One validation finding.
+///
+/// Equality compares every field, including one callers cannot read: the position in the
+/// authored model the validator reported the finding at (the element [`crate::SourceMap::apply`]
+/// places it on). So two findings that print and serialise alike, about two declarations of one
+/// name, are not equal.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
@@ -193,6 +200,11 @@ pub struct Finding {
     pub detail: String,
     /// Who found it.
     pub origin: Origin,
+    /// Where the subject sits in the authored model: the first key of the list's order and, with
+    /// the subject, the element [`crate::SourceMap::apply`] places the finding on. A subject can
+    /// name several elements (a declaration named like a header word, `sequence` or
+    /// `derived_from`, or a name declared twice); the anchor says which one the finding is about.
+    pub(crate) anchor: Anchor,
 }
 
 impl fmt::Display for Finding {
@@ -217,7 +229,7 @@ pub(crate) enum Anchor {
 /// The findings of one run, before ordering.
 #[derive(Default)]
 pub(crate) struct Findings {
-    items: Vec<(Anchor, Finding)>,
+    items: Vec<Finding>,
 }
 
 impl Findings {
@@ -229,31 +241,30 @@ impl Findings {
         subject: impl Into<String>,
         detail: impl Into<String>,
     ) {
-        self.items.push((
-            position,
-            Finding {
-                code,
-                severity: Severity::Error,
-                subject: subject.into(),
-                span: None,
-                detail: detail.into(),
-                origin: Origin::Author,
-            },
-        ));
+        self.items.push(Finding {
+            code,
+            severity: Severity::Error,
+            subject: subject.into(),
+            span: None,
+            detail: detail.into(),
+            origin: Origin::Author,
+            anchor: position,
+        });
     }
 
-    /// Record a finding as it is.
-    pub(crate) fn push(&mut self, position: Anchor, finding: Finding) {
-        self.items.push((position, finding));
+    /// Record a finding as it is, its anchor included.
+    pub(crate) fn push(&mut self, finding: Finding) {
+        self.items.push(finding);
     }
 
     fn finish(mut self) -> Vec<Finding> {
-        self.items.sort_by(|(pa, fa), (pb, fb)| {
+        self.items.sort_by(|a, b| {
             compared();
-            (pa, fa.code, &fa.detail, &fa.subject).cmp(&(pb, fb.code, &fb.detail, &fb.subject))
+            (a.anchor, a.code, &a.detail, &a.subject)
+                .cmp(&(b.anchor, b.code, &b.detail, &b.subject))
         });
         self.items.dedup();
-        self.items.into_iter().map(|(_, finding)| finding).collect()
+        self.items
     }
 }
 
@@ -270,6 +281,49 @@ pub fn validate(sequence: &Sequence) -> Vec<Finding> {
     let mut all = findings;
     all.extend(engine::check(sequence, &ports));
     all
+}
+
+/// What [`emit_validated`] wrote, and what both stages found in exactly those bytes.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Validated {
+    /// The flat CXF document, emitted under the caller's [`EmitOptions`]: the bytes stage 2
+    /// loaded, byte for byte.
+    pub bytes: Vec<u8>,
+    /// Every finding of both stages, in [`validate()`]'s order. Stage 1 found no error (the
+    /// emitter refuses otherwise), so an error finding here is stage 2's: the engine refused the
+    /// bytes or warned about them, and they must not be used as an accepted document.
+    pub findings: Vec<Finding>,
+}
+
+/// Emit `sequence` under `options` and run both validation stages over the document written:
+/// stage 1, then stage 2 loading **exactly the returned bytes** in a throwaway engine and mapping
+/// each diagnostic back by the namespace of `options` (issue #677).
+///
+/// [`validate()`] judges the emission under [`EmitOptions::default`]; this judges the caller's.
+/// The two agree wherever the namespace does not change what the engine makes of the document,
+/// which is every namespace [`emit`](fn@crate::emit) accepts, except near the size bound: a
+/// namespace longer or shorter than the default moves the document's size. A caller that writes
+/// the bytes it emits (the `oce emit` verb) uses this, so it never writes a document stage 2 did
+/// not load.
+///
+/// # Errors
+///
+/// What [`emit`](fn@crate::emit) refuses, in its order: [`EmitError::InvalidNamespace`],
+/// [`EmitError::Invalid`] with every stage-1 finding, and [`EmitError::TooLarge`]. Never panics.
+pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Validated, EmitError> {
+    check_namespace(options)?;
+    let (findings, ports) = author_side_with_ports(sequence);
+    if findings.iter().any(|f| f.severity == Severity::Error) {
+        return Err(EmitError::Invalid(findings));
+    }
+    let bytes = write(sequence, options, &ports)?;
+    let mut all = findings;
+    all.extend(engine::judge(sequence, &bytes, &options.namespace));
+    Ok(Validated {
+        bytes,
+        findings: all,
+    })
 }
 
 /// Stage 1: judge the model against the catalog alone. Pure, deterministic and panic-free; the

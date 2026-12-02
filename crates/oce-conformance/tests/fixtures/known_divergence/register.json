@@ -1,4 +1,751 @@
 {
   "format": "oce-known-divergence-register-v1",
-  "entries": []
+  "entries": [
+    {
+      "id": "DVG-000001",
+      "summary": "At a re-enable one frame after a disable, OpenModelica resets the PIDWithReset integrator (Change fires again) and the engine does not (Change held true on two consecutive frames is one rising edge).",
+      "subject": {
+        "class": "CDL.Reals.PIDWithReset",
+        "scenario": "building_33_coolingcoilvalve_reenable_probe",
+        "signal": "yCooVal",
+        "observation": "t=382 s, enable false at 377 s and true at 382 s, TSup 290 K from 382 s"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-verify:building_33_openmodelica_reenable:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:CoolingCoilValveReenableProbe"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/leverage/oce-verify/tests/fixtures/commissioning/building33/openmodelica/yCooVal_reenable_probe.engine.csv",
+          "sha256": "cc411251803318c976e9c5514795625e299eedd07fccd18bffef9e979e69bffe",
+          "summary": "The engine's valve signal over the probe frames, as bits: 0.036, 0.051 and 0.066 at 382, 387 and 392 s."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/leverage/oce-verify/tests/fixtures/commissioning/building33/openmodelica/yCooVal_reenable_probe.csv",
+          "sha256": "bf9fed6a92497210174b08e1965346a543f4190ba7777aa235694cc2b3ca55d0",
+          "summary": "OpenModelica 1.25.1 running upstream CoolingCoilValve on the probe frames: reset at 382 s, then 0, 0.015 and 0.030."
+        }
+      ],
+      "comparison_reference": "crates/leverage/oce-verify/tests/commissioning/building_33_openmodelica_reenable.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
+      "state": "resolved",
+      "disposition": "Resolved by the settled-value rule of issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; design note docs/design/pulse-event-inputs.md, option (g)): Change(enable) is a primitive pulse, so PIDWithReset.trigger fires on every frame it is true and the engine resets at 382 s as OpenModelica does. The evidence files are kept as the record of the engine before the rule; building_33_openmodelica_reenable.rs now checks the agreement.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000002",
+      "summary": "OnCounter fed by Change of a signal that changes on consecutive frames: OpenModelica counts every change, the engine one per run of consecutive changes.",
+      "subject": {
+        "class": "CDL.Integers.OnCounter",
+        "scenario": "change_pulses",
+        "signal": "y",
+        "observation": "u changes at 2, 3, 5, 7, 8 and 9 s at 1 s frames; counts part from 3 s"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_event_pulses:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:OnCounterChangePilot"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/integers_on_counter/change_pulses.engine.csv",
+          "sha256": "5d4ecddb4166c652a88874939cc8246691a13103421ff33111c16d960229e830",
+          "summary": "The engine's count over the ten frames: 3, 3, 4, 4, 4, 5, 5, 6, 6, 6."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/integers_on_counter/change_pulses.canonical.csv",
+          "sha256": "233761d4f02bdaac8e2e0a98840de829049e536cac20ec235a1975b829f6b52c",
+          "summary": "OpenModelica 1.25.1 running OnCounterChangePilot: 3, 3, 4, 5, 5, 6, 6, 7, 8, 9."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_event_pulses.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
+      "state": "resolved",
+      "disposition": "Resolved by the settled-value rule of issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; design note docs/design/pulse-event-inputs.md, option (g)): OnCounter counts every consecutive Change pulse, 3, 3, 4, 5, 5, 6, 6, 7, 8, 9 as OpenModelica does. The evidence files are kept as the record of the engine before the rule; open_modelica_event_pulses.rs now checks the agreement.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000003",
+      "summary": "A cone with a Pre falls back to the rising edge: OnCounter behind Or(Change(u), Pre(b)) counts one event where OpenModelica counts three.",
+      "subject": {
+        "class": "CDL.Integers.OnCounter",
+        "scenario": "PulseConsumersPilot",
+        "signal": "cntPre",
+        "observation": "u changes at 2, 3, 5, 7, 8 and 9 s, b true on [2, 7) s, 1 s frames; counts part from 8 s"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:consumers:cntPre:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:PulseConsumersPilot:cntPre"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/consumers.engine.csv",
+          "sha256": "e65b4a5537df8a6e241a98c3dff96fc5dfefdfd9fdc6ca991350e9afb822a1d4",
+          "summary": "The engine's counts: 3, 3, 4, 4, 4, 4, 4, 4, 4, 4 (the column cntPre)."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/consumers.canonical.csv",
+          "sha256": "2eeeab92b20089375c4e4e2763cbdf40de5dae2cddfc624dcf33661f329328f0",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 3, 3, 4, 4, 4, 4, 4, 4, 5, 6."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
+      "state": "open",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): a cone that reads a Pre keeps the rising edge (decision 5), because OpenModelica's Pre settles in the second event iteration of an instant and the engine's a frame later. Nothing is refused.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000004",
+      "summary": "Several sample instants in one frame fire once: OnCounter behind SampleTrigger(0.5 s) at 1 s frames counts 10 where OpenModelica counts 19.",
+      "subject": {
+        "class": "CDL.Integers.OnCounter",
+        "scenario": "SampleTriggerPilot",
+        "signal": "c05",
+        "observation": "SampleTrigger(period = 0.5 s) from an instant at t = 0, 1 s frames"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:sample_triggers:c05:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:SampleTriggerPilot:c05"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_triggers.engine.csv",
+          "sha256": "3901110baffda59abcfbd9207d3968b41b307a1ea2fb62584ac07e03bae54b93",
+          "summary": "The engine's counts: 1, 2, ..., 10 (the column c05)."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_triggers.canonical.csv",
+          "sha256": "9c6157f4e7e053835efb5879abfb08263720759f0019364db6c9c4915c54bf62",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 1, 3, 5, ..., 19."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
+      "state": "open",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): the engine evaluates once per frame and shows every event of the frame interval at its end; a frame that spans several instants of a SampleTrigger fires once, and the block warns once (decision 2). The host obligation is a frame step at or below the sample period.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000005",
+      "summary": "An instant between frames is shown at the next frame with that frame's values: TriggeredSampler behind SampleTrigger(1.4 s) at 1 s frames samples the frame's input, OpenModelica the input at the instant.",
+      "subject": {
+        "class": "CDL.Discrete.TriggeredSampler",
+        "scenario": "SampleTriggerPilot",
+        "signal": "t14",
+        "observation": "SampleTrigger(period = 1.4 s), instants at 0, 1.4, 2.8, ... s, 1 s frames, input held from half a frame before each frame"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:sample_triggers:t14:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:SampleTriggerPilot:t14"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_triggers.engine.csv",
+          "sha256": "3901110baffda59abcfbd9207d3968b41b307a1ea2fb62584ac07e03bae54b93",
+          "summary": "The engine's samples: 2.5, 2.5, -1.25, 4.75, 4.75, 8.0, -9.25, 10.5, 10.5, 13.0 (the column t14)."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_triggers.canonical.csv",
+          "sha256": "9c6157f4e7e053835efb5879abfb08263720759f0019364db6c9c4915c54bf62",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 2.5, 2.5, 3.5, 4.75, 4.75, -6.5, -9.25, 10.5, 10.5, -11.75."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
+      "state": "open",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): HostTick v1 snaps every event of the frame interval to the frame's time and evaluates it with the frame's inputs (section 6, snapping); the count of samples agrees, the sampled value is the frame's.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000006",
+      "summary": "A cone with a Pre falls back to the rising edge: OnCounter behind Pre(SampleTrigger(1 s)) counts one event where OpenModelica counts one per instant.",
+      "subject": {
+        "class": "CDL.Integers.OnCounter",
+        "scenario": "SampleTriggerOffGridPilot",
+        "signal": "cPre",
+        "observation": "SampleTrigger(period = 1 s), frames at 0.25 + k s, so the start is not an instant"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:sample_trigger_off_grid:cPre:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:SampleTriggerOffGridPilot:cPre"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_off_grid.engine.csv",
+          "sha256": "ba867a92256cd91258878b0f0af98c7cb51e4708e16faa067dba450d2c7e62d5",
+          "summary": "The engine's counts: 0, 0, 1, 1, 1, 1, 1, 1, 1, 1 (the column cPre)."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/sample_trigger_off_grid.canonical.csv",
+          "sha256": "5ad53000311e8d1bd110d3b959412b207ddb0dfe2460305b6a89bc7c08abfcb4",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 0, 1, 2, ..., 9."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "56f932479a4d77f647cf0b62d503d37f6cfd66dd",
+      "state": "open",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): a cone that reads a Pre keeps the rising edge (decision 5); a sample true on every frame is one rising edge through it. Nothing is refused.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000007",
+      "summary": "A fallback cone at the initial frame: Or(Not(Change(x1)), Pre(false)) with x1 true from the start fires in OpenModelica at t = 0 and keeps the engine's rising edge, which never fires at frame 0 (decision 5).",
+      "subject": {
+        "class": "CDL.Integers.OnCounter",
+        "scenario": "InitMixturesPilot",
+        "signal": "cntNotPre",
+        "observation": "Or(Not(Change(x1)), Pre(false)) into OnCounter, Latch and Toggle; x1 true throughout, pre_u_start = false; 1 s frames from t = 0 (and InitMixturesOffGridPilot from t = 0.25)"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:init_mixtures:cntNotPre:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:InitMixturesPilot:cntNotPre"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_mixtures.engine.csv",
+          "sha256": "d198bab62c3a9bee6004931ce74cf48b6f540d47c74ea3d1b577e415e8a355fd",
+          "summary": "The engine's cntNotPre: 0, 1, 1, 1, 1, 1, 1, 1, 1, 1."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_mixtures_off_grid.engine.csv",
+          "sha256": "d45fc9c344a4e1fbb940e09d083a35fc0590eac37b8f1ed1537d345aa28f4c48",
+          "summary": "The engine's cntNotPre (init_mixtures_off_grid): 0, 1, 1, 1, 1, 1, 1, 1, 1, 1."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_mixtures.canonical.csv",
+          "sha256": "c70dea9f3e5d31fd30770f69d5c40246d5196299a44cd6f1d84f60c9d2b3669a",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 1, 1, 1, 1, 1, 1, 1, 1, 1, 1."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_mixtures_off_grid.canonical.csv",
+          "sha256": "e4c03d64b3831697e5227f41bf087e239332e4ade6736e63efa1666dfc9562b8",
+          "summary": "OpenModelica 1.25.1, the same shape: 1, 1, 1, 1, 1, 1, 1, 1, 1, 1."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
+      "state": "open",
+      "disposition": "Documented limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md), decision 5: a cone with a Pre keeps the rising edge, frame 0 included, where no event fires; OpenModelica's initialisation pulse fires there. The latch and toggle columns (latNotPre, togNotPre) and the off-grid run show the same frame.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000008",
+      "summary": "Latch and Toggle whose clr cone holds a negated sample: OpenModelica does not fire `when clr` when the sample falls after its instant, so a latch set at the instant stays set while clr is true; the engine did not store clr's previous value and read clr true at the next frame as a rise, clearing it. Resolved: both blocks now store it (issue #810).",
+      "subject": {
+        "class": "CDL.Logical.Latch",
+        "scenario": "LatchClearPilot",
+        "signal": "latD",
+        "observation": "u = SampleTrigger(2 s), clr = Not(SampleTrigger(2 s)), 1 s frames from t = 0"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:latch_clear:latD:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:LatchClearPilot:latD"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.unstored_clear.engine.csv",
+          "sha256": "639d4c45373bef9c0b040bc60939b58e37fb6d0d0bb08deef79ef77ad7af531d",
+          "summary": "The engine before issue #810 on ClearRisePilot (clr's stored bit ignored, which reproduces the two tables above byte for byte), latS and togS: 1, 1, 0, 0, 0, 0, 0, 0, 0, 0."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.unstored_clear.engine.csv",
+          "sha256": "18a6bfbc263f3415e22b607bd94b9e5a92bb9ce73ef46ec40f3e7ccade48beba",
+          "summary": "The engine before issue #810, latD: 1, 0, 1, 0, 1, 0, 1, 0, 1, 0; togD: 1, 0, 1, 0, 1, 0, 1, 0, 1, 0."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.unstored_clear.engine.csv",
+          "sha256": "163b060bcc8e9639a9a1d12f359404ec78e8d5c6d3b1ce26ff22d85c895b362d",
+          "summary": "The engine before issue #810, togD (mixed_fallback): 1, 0, 1, 0, 0, 0, 1, 0, 1, 0."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.canonical.csv",
+          "sha256": "b20b87b6193d3b2a1baf928e5d2fe7016651bb72ac701bd7fd7c0f5b5156ae7f",
+          "summary": "OpenModelica 1.25.1 on ClearRisePilot, latS and togS (a changing inside the sample's event): 1 at every frame."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.canonical.csv",
+          "sha256": "dc8b5e366626cc1b27eb74fd1e93609eca247d40a20c115c39b01817e1b8156e",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes, latD: 1, 1, 1, 1, 1, 1, 1, 1, 1, 1; togD: 1, 1, 0, 0, 1, 1, 0, 0, 1, 1."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.canonical.csv",
+          "sha256": "98aad7e848d17ad035addd576ce7f3150e8b21d101e6d78dc387216cb0de1f86",
+          "summary": "OpenModelica 1.25.1, the same shape (togD): 1, 1, 1, 0, 0, 0, 1, 1, 1, 0."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-28",
+      "reviewed_commit": "b671c82540b5d60ae88d455f0cb46d9059a112bc",
+      "state": "resolved",
+      "disposition": "Resolved by issue #810 (https://github.com/jscott3201/open-control-engine/issues/810): Latch and Toggle store clr's previous settled-rule value w beside u's (bit 1 of the event word, state word 1; state_len and state_contract_revision unchanged) and evaluate `when clr` on its rise, as Latch.mo's `when {clr, u}` and Toggle.mo's `elsewhen clr` do. LatchClearPilot's latD and togD (u = SampleTrigger(2 s), clr = Not(SampleTrigger(2 s))) and ClearRisePilot's latS and togS (u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a), a = F,T,T,F,F,T,F,T,T,F changing inside the sample's event) now equal OpenModelica at every frame, and open_modelica_pulse_events.rs checks the agreement; oce-api's settled_rule_differential.rs holds the acceptance bar of the reviews of GitHub #805 with no exempt column. The evidence files are kept as the record of the engine before the change. MixedFallbackPilot's togD (a SampleTrigger(1.5 s) instant between frames: frame snapping) and ClearRisePilot's latT and togT (the same shape with a from a held table, whose change OpenModelica takes in an event of its own just after the sample's: the order at the instant) still differ, no longer by clr: DVG-000013.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000009",
+      "summary": "A data input that carries a converted pulse: TriggeredSampler, IntegratorWithReset and PIDWithReset whose data input reads BooleanToReal(Change(a)) and whose trigger is Not(Change(a)) keep the rising edge (their data input is tainted), so they act a frame after OpenModelica's second event iteration, which reads the pulse already false.",
+      "subject": {
+        "class": "CDL.Discrete.TriggeredSampler",
+        "scenario": "LatchClearPilot",
+        "signal": "samD",
+        "observation": "u = BooleanToReal(Change(a)), trigger = Not(Change(a)), a changing at 2 and 5 s, 1 s frames"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:latch_clear:samD:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:LatchClearPilot:samD"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.engine.csv",
+          "sha256": "efd495f1623648cb6bebd8da8ba9e3a168a8839ae0015bbb708300cc845bffb8",
+          "summary": "The engine's samD: 7, 7, 7, 0, 0, 0, 0, 0, 0, 0."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/latch_clear.canonical.csv",
+          "sha256": "dc8b5e366626cc1b27eb74fd1e93609eca247d40a20c115c39b01817e1b8156e",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 7, 7, 0, 0, 0, 0, 0, 0, 0, 0."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
+      "state": "open",
+      "disposition": "Documented limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md), the review of GitHub #805: data cones are not traced; a block whose data input a pulse, sample or Pre reaches keeps the rising edge, exactly as before this change, so TriggeredMax and TriggeredMovingMean agree (they apply max(pre(y), 0) and a sample of 0 a frame later) and integD and pidD show the same frame as samD.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000010",
+      "summary": "OpenModelica reinitialises IntegratorWithReset and PIDWithReset just after each instant of a negated sample (Not(SampleTrigger(1 s))), when sample() falls in continuous time, though OnCounter, TriggeredSampler and TimerAccumulating behind the same signal never fire; the engine fires none of them.",
+      "subject": {
+        "class": "CDL.Reals.IntegratorWithReset",
+        "scenario": "InitNegatedPilot",
+        "signal": "integS",
+        "observation": "trigger = Not(SampleTrigger(1 s)), 1 s frames from t = 0 (and InitNegatedOffGridPilot from t = 0.25)"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:init_negated:integS:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:InitNegatedPilot:integS"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_negated.engine.csv",
+          "sha256": "bdd320caa2a72c027b2f3b90f216e1c9b202f9ff16b6a71f2bf67a6e9024b46a",
+          "summary": "The engine's integS: 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_negated_off_grid.engine.csv",
+          "sha256": "d15c6542ccdf4bac95f3014d9295967d069549786bba49b527673d2343e64602",
+          "summary": "The engine's integS (init_negated_off_grid): 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_negated.canonical.csv",
+          "sha256": "81b0535dd5287211c3a051dfc32ccefc6c2b5a0ef1681b816eaaacc1cb19e863",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 0.5, 2.5, -3.5, 4.25, -5.5, 6.75, -7.25, 8.5, -9.75, 10.5."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_negated_off_grid.canonical.csv",
+          "sha256": "d540b5ff69100d10035cc3eabb4b7abc634ee32c88d499475a1140c3e64298a2",
+          "summary": "OpenModelica 1.25.1, the same shape: 0.5, 2.5, -3.5, 4.25, -5.5, 6.75, -7.25, 8.5, -9.75, 10.5."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
+      "state": "open",
+      "disposition": "Documented limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): the settled-value rule takes a sample to fall without an event, as OpenModelica does for every when-only class it ran here; its reinit of a continuous state on that fall is not modelled. The engine gave the same values before this change. pidS shows the same.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000011",
+      "summary": "An event between frames shown at the next frame: TimerAccumulating reset by Not(Change(x)) with x changing at 3 and 6 s, on frames at 0.25 + k s, restarts at the frame, OpenModelica at the change, 0.25 s earlier.",
+      "subject": {
+        "class": "CDL.Logical.TimerAccumulating",
+        "scenario": "InitNegatedOffGridPilot",
+        "signal": "timC1",
+        "observation": "reset = Not(Change(x1)), x1 falling at 3 s and rising at 6 s, frames at 0.25 + k s"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:init_negated_off_grid:timC1:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:InitNegatedOffGridPilot:timC1"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_negated_off_grid.engine.csv",
+          "sha256": "d15c6542ccdf4bac95f3014d9295967d069549786bba49b527673d2343e64602",
+          "summary": "The engine's timC1: 0, 1, 2, 0, 1, 2, 0, 1, 2, 3."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/init_negated_off_grid.canonical.csv",
+          "sha256": "d540b5ff69100d10035cc3eabb4b7abc634ee32c88d499475a1140c3e64298a2",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 0, 1, 2, 0.25, 1.25, 2.25, 0.25, 1.25, 2.25, 3.25."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
+      "state": "open",
+      "disposition": "Documented HostTick v1 limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md): every event of the frame interval is snapped to the frame's time (section 6, snapping), as DVG-000005; timC0 shows the same.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000012",
+      "summary": "A Pre on one event input of a two-input consumer: Toggle(u = Not(SampleTrigger(3 s, shift 0.5)), clr = Pre(b)) with b rising at 1 s; OpenModelica's pre(b) settles inside the instant and clears the toggle at 1 s, HostTick v1's Pre a frame later. The consumer keeps the rising edge on both inputs (decision 5, the per-consumer fallback of the second review of GitHub #805).",
+      "subject": {
+        "class": "CDL.Logical.Toggle",
+        "scenario": "MixedFallbackPilot",
+        "signal": "togC",
+        "observation": "u = Not(SampleTrigger(3 s, shift 0.5)), clr = Pre(b), b = F,T,F,T,T,..., 1 s frames from t = 0"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:mixed_fallback:togC:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:MixedFallbackPilot:togC"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.engine.csv",
+          "sha256": "29d3afdc5dc7290d82aa9654a0e574a5aba8f9427b9adde786662fe632af3a2e",
+          "summary": "The engine's togC: 1, 1, 0, 0, 0, 0, 0, 0, 0, 0."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.canonical.csv",
+          "sha256": "98aad7e848d17ad035addd576ce7f3150e8b21d101e6d78dc387216cb0de1f86",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes: 1, 0, 0, 0, 0, 0, 0, 0, 0, 0."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-22",
+      "reviewed_on": "2026-11-22",
+      "reviewed_commit": "7a11a240373c574b940068961bd2e998ca34b3f7",
+      "state": "open",
+      "disposition": "Documented limit, owner ruling 2 of 2026-11-22 on issue #800 (https://github.com/jscott3201/open-control-engine/issues/800; docs/design/pulse-event-inputs.md), decision 5: a cone with a Pre keeps the rising edge, here on one input, which puts every event input of the block on the rising edge; the engine before this change gave the same values, and so did this change before the per-consumer fallback.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    },
+    {
+      "id": "DVG-000013",
+      "summary": "Order at the instant: a host level the engine reads at frame k is in effect in the same event iteration as frame k's sample, while OpenModelica's CombiTimeTable changes in a time event of its own just after the sample, so OpenModelica's sample sees the old level. Seen on a Latch and Toggle whose clr is Xor(sample, level). Also here: a Toggle whose u has a sample instant between frames (frame snapping, as DVG-000005).",
+      "subject": {
+        "class": "CDL.Logical.Latch",
+        "scenario": "ClearRisePilot",
+        "signal": "latT",
+        "observation": "u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a), frames at 1.5 + k s, a from a held table whose change OpenModelica takes 3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s (after the frame instant, inside the canonicaliser's 1e-6 s window)"
+      },
+      "producer_cases": [
+        {
+          "producer": "engine",
+          "case_id": "oce-conformance:open_modelica_pulse_events:clear_rise:latT:engine"
+        },
+        {
+          "producer": "open_modelica",
+          "case_id": "openmodelica-1.25.1:ClearRisePilot:latT"
+        }
+      ],
+      "parties": [
+        "engine",
+        "open_modelica"
+      ],
+      "evidence": [
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.engine.csv",
+          "sha256": "e174644f71feba53fc6aeae015ce2f11eef41f5ae90c0af44408cc8379407fab",
+          "summary": "The engine's latT and togT: 1 at every frame, the same as latS and togS (aS and aT are the same input values at every frame)."
+        },
+        {
+          "party": "engine",
+          "kind": "engine_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.engine.csv",
+          "sha256": "29d3afdc5dc7290d82aa9654a0e574a5aba8f9427b9adde786662fe632af3a2e",
+          "summary": "The engine's togD (mixed_fallback): 1, 1, 0, 1, 1, 1, 0, 0, 1, 0."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/clear_rise.canonical.csv",
+          "sha256": "b20b87b6193d3b2a1baf928e5d2fe7016651bb72ac701bd7fd7c0f5b5156ae7f",
+          "summary": "OpenModelica 1.25.1 running the pinned Buildings classes, latT and togT: 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 (at 2.5 s the sample fires with a still false, clr = Xor(true, false) rises and clears; the table's change follows 3.5e-10 s later in its own event). latS and togS, a changing in the sample's event: 1 at every frame."
+        },
+        {
+          "party": "open_modelica",
+          "kind": "external_run",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/pulse_events/mixed_fallback.canonical.csv",
+          "sha256": "98aad7e848d17ad035addd576ce7f3150e8b21d101e6d78dc387216cb0de1f86",
+          "summary": "OpenModelica 1.25.1, togD: 1, 1, 1, 0, 0, 0, 1, 1, 1, 0 (at 1.5 s u rises while clr is true between instants, so the toggle is blocked; the engine shows that instant at 2 s, where clr is false)."
+        }
+      ],
+      "comparison_reference": "crates/oce-conformance/tests/open_modelica_pulse_events.rs",
+      "opened_on": "2026-11-28",
+      "reviewed_on": "2026-11-28",
+      "reviewed_commit": "b671c82540b5d60ae88d455f0cb46d9059a112bc",
+      "state": "open",
+      "disposition": "Owner ruling, 2026-11-28: merged with this entry open. It is not accepted and not resolved. Registered by issue #810 (https://github.com/jscott3201/open-control-engine/issues/810). Two causes. ClearRisePilot's latT and togT are an ordering convention at the instant, not frame snapping: the table's change is after the frame instant (3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s), not inside the frame interval. No rule can match latS and latT together: the engine receives identical inputs for aS and aT, and OpenModelica gives different outputs (1 throughout; 1, 0, 0, ...). The engine takes the level and the sample in one event iteration, which is latS. MixedFallbackPilot's togD is frame snapping in the sense of DVG-000005 (owner ruling 2 of 2026-11-22 on issue #800, docs/design/pulse-event-inputs.md section 6): its SampleTrigger(1.5 s) instant is between frames. These columns differ from OpenModelica at more frames than the engine before issue #810: togD at frames 2 to 7 (before: 1 and 7), latT and togT at frames 1 to 9 (before: 1). The earlier engine reached OpenModelica's togD only because a spurious clear at frame 1 (clr true read as a rise, DVG-000008) offset the parity of the off-grid toggle at frame 2; on latT and togT the same spurious clear, a frame late, gave OpenModelica's 0 from frame 2.",
+      "upstream_issue": {
+        "status": "not_applicable",
+        "url": null
+      },
+      "superseded_by": null,
+      "conformance_effect": "evidence_only"
+    }
+  ]
 }

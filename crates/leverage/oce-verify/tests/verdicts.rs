@@ -6,7 +6,8 @@ mod support;
 
 use oce_replay::EngineRefusal;
 use oce_verify::{
-    Failure, MAX_LOAD_WARNINGS, ReceiptValue, ScenarioStatus, VerifyLimits, VerifyOptions,
+    Failure, MAX_LOAD_WARNINGS, MAX_RECORDED_FAILURES, MAX_RECORDED_WARNINGS, ReceiptValue,
+    ScenarioStatus, VerifyLimits, VerifyOptions,
 };
 
 use support::{
@@ -105,23 +106,45 @@ fn unmatched_warnings_never_change_a_verdict_and_keep_their_total_past_the_cap()
     #[expect(clippy::cast_precision_loss, reason = "small tick indexes")]
     let expected: Vec<u64> = (0..16_u64).map(|k| (k as f64 * 60.0).to_bits()).collect();
     assert_eq!(times, expected);
-    // A lowered cap lists fewer and counts the same.
+    assert_eq!(scenario.warnings.len(), MAX_RECORDED_WARNINGS);
+}
+
+#[test]
+fn a_receipt_lists_sixteen_failures_and_warnings_whatever_limits_admit_its_run() {
+    // Owner ruling of 2026-11-28 (issue #563): the record caps are pinned, so a receipt's bytes
+    // and `receipt_id` depend on the subject and the set alone. Every limit a caller can lower
+    // either refuses the run or leaves the receipt as the defaults issue it: here each is
+    // lowered to what this set needs, 31 frames of one scenario and one expectation.
+    let text = one(B_FALSE, &window("bOut", 0, 1800, "true"));
+    let at_default = receipt(&text, &signals());
+    let scenario = only_scenario(&at_default);
+    assert_eq!(
+        (scenario.failures.len(), scenario.failures_total),
+        (MAX_RECORDED_FAILURES, 31)
+    );
+    assert_eq!(
+        (scenario.warnings.len(), scenario.warnings_total),
+        (MAX_RECORDED_WARNINGS, 31)
+    );
     let options = VerifyOptions {
         limits: VerifyLimits {
-            max_recorded_warnings: 2,
+            max_ticks: 31,
+            max_scenarios: 1,
+            max_expectations: 1,
+            max_parameters: 0,
+            max_mutants: 0,
+            max_total_frames: 31,
+            max_total_instants: 31,
+            max_when_signals: 0,
             ..VerifyLimits::MAX
         },
         ..VerifyOptions::default()
     };
-    let lowered = run_with(
-        &one(B_FALSE, &window("bOut", 0, 1800, "false")),
-        &signals(),
-        &options,
-    )
-    .expect("a receipt")
-    .receipt;
-    let scenario = only_scenario(&lowered);
-    assert_eq!((scenario.warnings.len(), scenario.warnings_total), (2, 31));
+    let lowered = run_with(&text, &signals(), &options)
+        .expect("a receipt")
+        .receipt;
+    assert_eq!(lowered.to_canonical_json(), at_default.to_canonical_json());
+    assert_eq!(lowered.header.receipt_id, at_default.header.receipt_id);
 }
 
 #[test]
@@ -301,7 +324,7 @@ fn unused_inputs(count: usize) -> String {
         r#"{{"@context": {{"S231": "http://data.ashrae.org/S231#"}}, "@graph": [
   {{"@id": "{ns}", "@type": "S231:Block", "S231:containsBlock": [{{"@id": "{ns}.not"}}],
    "S231:hasInput": [{}], "S231:hasOutput": [{{"@id": "{ns}.y"}}]}},
-  {{"@id": "{ns}.not", "@type": "CDL.Logical.Not", "S231:hasInput": {{"@id": "{ns}.not.u"}}, "S231:hasOutput": {{"@id": "{ns}.not.y"}}}},
+  {{"@id": "{ns}.not", "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Not", "S231:hasInput": {{"@id": "{ns}.not.u"}}, "S231:hasOutput": {{"@id": "{ns}.not.y"}}}},
   {{"@id": "{ns}.not.u", "@type": "S231:BooleanInput", "S231:isOfDataType": {{"@id": "S231:Boolean"}}}},
   {{"@id": "{ns}.not.y", "@type": "S231:BooleanOutput", "S231:isOfDataType": {{"@id": "S231:Boolean"}}, "S231:isConnectedTo": {{"@id": "{ns}.y"}}}},
   {{"@id": "{ns}.u", "@type": "S231:BooleanInput", "S231:isOfDataType": {{"@id": "S231:Boolean"}}, "S231:isConnectedTo": {{"@id": "{ns}.not.u"}}}},
@@ -490,26 +513,9 @@ fn a_refused_frame_keeps_its_record_when_earlier_mismatches_fill_the_list() {
         Failure::FrameRefused { t, refusal: EngineRefusal::InputDomain } if t.to_bits() == 1200.0_f64.to_bits()
     ));
     assert_eq!(scenario.frames.refused, 1);
-    // A cap of one lists the refusal alone; a cap of zero lists nothing; the total never moves.
-    for (cap, listed) in [(1, 1), (0, 0)] {
-        let options = VerifyOptions {
-            limits: VerifyLimits {
-                max_recorded_failures: cap,
-                ..VerifyLimits::MAX
-            },
-            ..VerifyOptions::default()
-        };
-        let receipt = run_with(&set, &signals(), &options)
-            .expect("a receipt")
-            .receipt;
-        let scenario = only_scenario(&receipt);
-        assert_eq!(scenario.failures.len(), listed, "cap {cap}");
-        assert_eq!(scenario.failures_total, 21, "cap {cap}");
-        if listed == 1 {
-            assert!(matches!(scenario.failures[0], Failure::FrameRefused { .. }));
-        }
-    }
-    // Without a refusal every slot goes to the earliest failures.
+    // The cap is the receipt's own, 16, whatever the caller's limits (issue #563); a caller that
+    // keeps fewer shortens its own copy. Without a refusal every slot goes to the earliest
+    // failures.
     let receipt = support::receipt(
         &one(SIGNALS_INPUTS, &window("bOut", 0, 1800, "false")),
         &signals(),

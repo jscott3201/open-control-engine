@@ -42,7 +42,9 @@ use oce_diag::{DiagCode, Diagnostic, has_errors};
 use oce_model::{BlockId, BlockInstance, Connector, ConnectorId, Dir, ModelGraph, ParamTable};
 
 use crate::dto::{CxfDocument, Node};
+use crate::instance_path_budget::InstancePathBudget;
 use crate::{CxfError, bridge};
+use oce_diag::DiagnosticList;
 
 mod array_nodes;
 mod attrs;
@@ -57,20 +59,37 @@ mod connection_endpoints;
 mod connection_orientation;
 mod connections;
 mod declaration_scope;
+pub(crate) use declaration_scope::identifier_heads;
+#[cfg(test)]
+mod declaration_scope_leaf_types_tests;
 #[cfg(test)]
 mod declaration_scope_tests;
+#[cfg(test)]
+mod declaration_scope_withheld_tests;
 mod diags;
+mod enumeration_parameters;
 pub(crate) mod extension_blocks;
+mod inactive_edges;
 mod instance_interface;
 mod instance_params;
+mod instance_paths;
+mod nested_boundaries;
+mod nested_port_types;
 mod parameter_attrs;
 mod pass_through;
 mod port_binding;
 #[cfg(test)]
 mod port_binding_tests;
+mod real_parameters;
+pub(crate) use real_parameters::hold_in_catalog_type;
+#[cfg(test)]
+mod real_parameters_tests;
+mod reference_keys;
 mod report;
+mod shared_iris;
 mod single_assignment;
 mod specialize;
+pub(crate) mod term_shape;
 mod value_types;
 
 pub use report::ValidationReport;
@@ -82,6 +101,22 @@ use diags::{finalize_diags, subject_of};
 use instance_params::{Inst, ground_instance_params};
 use specialize::specialize;
 use value_types::{derive_value_type, first_type};
+
+/// The refusal of the block `child`, whose `@type` `type_iri` names no class: its fragment, after
+/// the last `#`, is empty once the `Buildings.Controls.OBC.` package is taken off (issue #612). It
+/// imported with an empty class path, and only the facade refused it, at the content id.
+/// `class-not-found`, subject the block, the type quoted as an excerpt.
+fn empty_class(type_iri: &str, child: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::ClassNotFound,
+        format!(
+            "`@type` `{}` names no block class: nothing follows its `#` once the \
+             `Buildings.Controls.OBC.` package is taken off",
+            oce_diag::visible(&oce_diag::excerpt(type_iri))
+        ),
+    )
+    .with_subject(child.to_owned())
+}
 
 /// The Ground-mode import mode. Only `Ground` exists today: `oce_model::Value` has no symbolic
 /// variant, so a `Symbolic` mode would have no representable output. `#[non_exhaustive]` reserves
@@ -129,26 +164,48 @@ fn port_views<'a>(
         None => (inst.input_iris.clone(), inst.output_iris.clone()),
     }
 }
+
+/// The refusal of the instance `iri` whose signature probe takes the probes' constructed total
+/// to `requested` words, past [`oce_blocks::MAX_CONSTRUCTED_WORDS`] (issue #722). The message
+/// is the one the facade records for the same budget at instantiation.
+fn constructed_too_large(iri: &str, requested: u64) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::ResourceLimitExceeded,
+        format!(
+            "constructed blocks too large: {requested} word(s) held by the blocks through this \
+             block exceed the supported maximum ({} words). Remedy: reduce table, matrix or \
+             vector sizes, or split the model.",
+            oce_blocks::MAX_CONSTRUCTED_WORDS
+        ),
+    )
+    .with_subject(iri.to_owned())
+}
+
 /// Resolve a CXF document into the flat [`ModelGraph`] (doc 04 §7.1). See the module docs for the
 /// determinism and boundary-elision contracts.
+///
+/// The read holds one copy of the document's nodes (issue #808): `doc` is expanded in place and
+/// lowered in place, and every later step reads that one document.
 pub(crate) fn resolve(
-    doc: &CxfDocument,
+    doc: CxfDocument,
     raw: &[u8],
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
-    // --- Step 0: expand identity and typing tokens against `@context` on a working clone
-    // (doc 04 R-3), BEFORE any `@id` index exists — expansion must precede the by_id build or
+    // --- Step 0: expand identity and typing tokens against `@context`, in place (doc 04 R-3),
+    // BEFORE any `@id` index exists — expansion must precede the by_id build or
     // `ex:A` and its absolute spelling become two nodes instead of a `DuplicateId`. A document
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
-    let expanded = match crate::expand::expand_document(doc, Some(raw)) {
+    let expanded = match crate::expand::expand_owned(doc, Some(raw)) {
         Ok(expanded) => expanded,
         Err(diags) => return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new()))),
     };
     let doc = &expanded;
-    let mut diags: Vec<Diagnostic> = Vec::new();
+    let mut diags = DiagnosticList::new();
 
-    // --- Step 1: @graph presence + index by @id (DuplicateId / MalformedDocument). by_id is
-    // lookup-only. A poisoned index (empty graph, duplicate ids) is fatal — return immediately.
+    // --- Step 1: @graph presence + index by @id (DuplicateId / MalformedDocument), and every
+    // reference read as its `@id` alone (`reference_keys`). by_id is lookup-only. A poisoned index
+    // (empty graph, duplicate ids) or a reference carrying other keys is fatal — return
+    // immediately.
     if doc.graph.is_empty() {
         return Err(CxfError::Validation(vec![Diagnostic::error(
             DiagCode::MalformedDocument,
@@ -181,6 +238,7 @@ pub(crate) fn resolve(
             );
         }
     }
+    reference_keys::refuse(doc, &mut diags);
     if has_errors(&diags) {
         return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
     }
@@ -197,9 +255,19 @@ pub(crate) fn resolve(
         return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
     }
     array_nodes::reject_unsupported(doc, &specialization, &mut diags);
+    // The identities held under instance IRIs (issue #807): padded outputs now, before lowering
+    // builds them; parameter listings in Step 7; boundary-driven inputs after Step 9.
+    let mut instance_paths = InstancePathBudget::per_document();
+    if !instance_paths::charge_padded_outputs(doc, &specialization, &mut instance_paths, &mut diags)
+    {
+        withheld.emit_unvisited(&HashSet::new(), &mut diags);
+        return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
+    }
     // One set for the whole resolve: lowering's declarations and Step 7's leaf parameters both
     // shape-check through it, so a parameter node read twice is reported once (issue #559).
     let mut checked_parameters = parameter_attrs::CheckedParameters::default();
+    // Lowering reads `doc` in place and holds what it changes beside it, so every step below
+    // reads the one document, through the one index (issue #808).
     let lowered = lower(
         doc,
         &by_id,
@@ -208,15 +276,11 @@ pub(crate) fn resolve(
         &mut checked_parameters,
         &mut diags,
     );
-    let doc = &lowered.doc;
-    let mut by_id: HashMap<&str, &Node> = HashMap::with_capacity(doc.graph.len());
-    for node in &doc.graph {
-        by_id.insert(node.id.as_str(), node);
-    }
 
     // --- Step 2: classify — the top composite selected by the pre-lowering pass names the flattened
     // instances and boundary ports. The root may have zero active children after specialization, so it
-    // cannot be inferred from a non-empty `containsBlock` after pruning.
+    // cannot be inferred from a non-empty `containsBlock` after pruning. Its instances are the
+    // leaves lowering collected, never its authored `containsBlock`.
     let top = match lowered
         .root_iri
         .as_deref()
@@ -228,10 +292,10 @@ pub(crate) fn resolve(
             return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new())));
         }
     };
-    let child_iris: Vec<&str> = top
-        .contains_block
+    let child_iris: Vec<&str> = lowered
+        .leaves
         .iter()
-        .map(|r| r.id.as_str())
+        .map(String::as_str)
         .filter(|iri| !specialization.is_inactive(iri))
         .collect();
     let boundary_in: HashSet<&str> = top
@@ -287,7 +351,15 @@ pub(crate) fn resolve(
         // IRI → class_path bridge + registry existence (ClassNotFound covers non-subset, e.g. PID;
         // an extension block never reaches here — Step 1b refused it).
         let class_path = match first_type(node) {
-            Some(t) => bridge::class_path_of(t),
+            Some(t) => {
+                let class_path = bridge::class_path_of(t);
+                // A type whose fragment is empty, once the OBC package is taken off, names no class
+                // (issue #612): `http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`.
+                if class_path.is_empty() {
+                    diags.push(empty_class(t, child));
+                }
+                class_path
+            }
             None => {
                 diags.push(
                     Diagnostic::error(DiagCode::ClassNotFound, "instance node has no @type")
@@ -492,6 +564,7 @@ pub(crate) fn resolve(
         &by_id,
         &mut blocks,
         &mut checked_parameters,
+        &mut instance_paths,
         &mut diags,
     );
 
@@ -501,6 +574,11 @@ pub(crate) fn resolve(
     // names its ports after the class's declared ports is permuted into signature order rather than
     // read positionally, because the reference toolchain orders connectors alphabetically and a
     // same-kind transposition is invisible to every other guard. See `port_binding`.
+    //
+    // Each probe is charged to the constructed budget before the next is built (issue #722): a
+    // document whose probes cross it is refused here, and no later block is constructed, so the
+    // work a hostile document costs is bounded by the budget and not by its block count.
+    let mut probes = oce_blocks::ConstructedBudget::new();
     for inst in &insts {
         let idx = inst.id.0 as usize;
         // A derivation-refused instance never reaches the agreement check: its tagged refusal
@@ -516,11 +594,16 @@ pub(crate) fn resolve(
         let Some(entry) = oce_blocks::lookup(&class_path) else {
             continue;
         };
+        let probe = (entry.make)(&blocks[idx].params);
+        if let Err(requested) = probes.charge(probe.as_ref()) {
+            diags.raise(|| constructed_too_large(&inst.node.id, requested));
+            break;
+        }
         let want = {
-            let probe = (entry.make)(&blocks[idx].params);
             let sig = probe.resolved_signature();
             (sig.inputs.len(), sig.outputs.len())
         };
+        drop(probe);
         let (derived_in, derived_out) = port_views(&derivation, inst);
         port_binding::check_and_bind(
             &mut blocks[idx],
@@ -545,7 +628,19 @@ pub(crate) fn resolve(
         &boundary_out,
         &mut diags,
     );
+    // A nested boundary port's declared type against the connectors it joins, now that each
+    // has its type (issue #831; `nested_port_types`).
+    lowered.nested_port_types.refuse_disagreement(
+        |iri| match conn_of_iri.get(iri) {
+            Some(id) => Some(connectors[id.0 as usize].value_type),
+            None => boundary_types.get(iri).copied().flatten(),
+        },
+        &mut diags,
+    );
     let connector_dirs: Vec<Dir> = connectors.iter().map(|c| c.dir).collect();
+    // What an edge dropped for an inactive end is checked against (`inactive_edges`).
+    let inactive_dirs = inactive_edges::declared_dirs(&expanded, &top.id, &specialization);
+    let erased_boundaries = lowered.erased_boundaries();
     let connections::CollectedConnections {
         connections,
         mut external_inputs,
@@ -554,6 +649,7 @@ pub(crate) fn resolve(
         boundary_output_drivers,
         boundary_output_sources,
         boundary_inputs_read,
+        boundary_outputs_only_dropped,
     } = connections::collect(
         lowered.connection_edges(),
         EndpointLookups {
@@ -564,6 +660,8 @@ pub(crate) fn resolve(
             connector_dirs: &connector_dirs,
             by_id: &by_id,
             boundary_types: &boundary_types,
+            inactive_dirs: &inactive_dirs,
+            erased_boundaries: &erased_boundaries,
         },
         &mut connectors,
         &mut diags,
@@ -572,15 +670,18 @@ pub(crate) fn resolve(
     boundary_input_assignments.emit_diagnostics(&connections, &connectors, &mut diags);
 
     // Declared-interface checks (`boundary_outputs`): refuse a declared output whose IRI
-    // shadows an existing connector identity, refuse one with multiple distinct drivers, and
-    // warn for one whose node exists but that nothing drives.
+    // shadows an existing connector identity, one with multiple distinct drivers, and one whose
+    // every driver was dropped with an inactive node, and warn for one that nothing drives.
     boundary_outputs::check_declared_interface(
         top,
-        &boundary_in,
-        &boundary_out,
-        &conn_of_iri,
-        &by_id,
-        &boundary_output_drivers,
+        &boundary_outputs::DeclaredOutputs {
+            boundary_in: &boundary_in,
+            boundary_out: &boundary_out,
+            conn_of_iri: &conn_of_iri,
+            by_id: &by_id,
+            drivers: &boundary_output_drivers,
+            only_dropped: &boundary_outputs_only_dropped,
+        },
         &mut diags,
     );
 
@@ -601,13 +702,13 @@ pub(crate) fn resolve(
     // here exactly as `resolve_golden` already records for the rest of the resolver.
     let boundary_outputs =
         boundary_outputs::materialize(doc, &boundary_output_sources, &boundary_types, &mut diags);
-    pass_through_pairs.sort_by_key(|(input, output)| {
+    // Each key once per pair (`sort_by_cached_key`, stable like `sort_by_key`), and each IRI's
+    // position once per allocation: a boundary input passed to `n` outputs is looked up once.
+    let mut positions = shared_iris::PositionsByView::new(&graph_pos);
+    pass_through_pairs.sort_by_cached_key(|(input, output)| {
         (
-            graph_pos.get(input.as_str()).copied().unwrap_or(usize::MAX),
-            graph_pos
-                .get(output.as_str())
-                .copied()
-                .unwrap_or(usize::MAX),
+            positions.get(input.as_str()).unwrap_or(usize::MAX),
+            positions.get(output.as_str()).unwrap_or(usize::MAX),
         )
     });
     pass_through::materialize(
@@ -627,6 +728,7 @@ pub(crate) fn resolve(
         boundary_inputs: Vec::new(),
         boundary_outputs,
     };
+    instance_paths::charge_boundary_inputs(&graph, &mut instance_paths, &mut diags);
     let boundary_inputs =
         boundary_inputs::materialize(doc, &graph, &role_aliases, &boundary_types, &mut diags);
     graph.boundary_inputs = boundary_inputs;
@@ -645,11 +747,14 @@ pub(crate) fn resolve(
     // each other, and `ConnectorId` alone orders within a group. That second component is what
     // moved all fifteen goldens. It is assigned in Step 5a from `@graph` order over instance port
     // nodes, so it does not follow the boundary port's array spelling.
-    graph.external_inputs.sort_by_key(|id| {
+    // The same keys as before, each computed once per input and each boundary's position looked
+    // up once per allocation, where the key used to hash the IRI on every comparison (issue #815).
+    let mut positions = shared_iris::PositionsByView::new(&graph_pos);
+    graph.external_inputs.sort_by_cached_key(|id| {
         let pos = graph.connectors[id.0 as usize]
             .iri
             .as_deref()
-            .and_then(|iri| graph_pos.get(iri).copied())
+            .and_then(|iri| positions.get(iri))
             .unwrap_or(usize::MAX);
         (pos, id.0)
     });

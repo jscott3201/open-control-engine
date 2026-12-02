@@ -9,8 +9,6 @@
 //! never this table (perf §6). `resume` re-folds any edits back into the model and re-instantiates
 //! the affected blocks.
 
-use std::collections::HashMap;
-
 use oce_blocks::{ParamRule, lookup};
 use oce_graph::allocate_state;
 use oce_model::{BlockId, ModelGraph, Value, ValueType, enum_descriptor};
@@ -19,6 +17,11 @@ use crate::engine::{Engine, instantiate_blocks};
 use crate::error::OcError;
 
 mod class_rules;
+mod emit_order;
+mod path_index;
+mod schedule_shape;
+
+use path_index::{PathBase, PathIndex};
 
 /// The engine's coarse lifecycle gate for tuning (`08` §4). `Running` is the post-load default;
 /// `set_param` is permitted only in `Halted` (CDL §7.4.2 — params never change while advancing).
@@ -55,7 +58,8 @@ pub struct ParamAttrs {
 /// kept internal and never yielded by `iter`).
 #[derive(Clone, Debug)]
 struct ParamEntry {
-    path: String,
+    /// What the row's path starts with; the path is this, `.` and `name`.
+    base: PathBase,
     block: BlockId,
     name: std::sync::Arc<str>,
     value: Value,
@@ -64,10 +68,24 @@ struct ParamEntry {
 
 /// Addressable, typed, store-free view of every `parameter` in the loaded model (`08` §4). Keyed by
 /// dotted instance path. A **mirror**: the at-rest source of truth is each `BlockInstance.params`.
-#[derive(Clone, Debug, Default)]
+///
+/// Each row holds its block's instance IRI shared with the model and its name, never its path
+/// spelled: a path is spelled when [`Self::iter`] hands it out, and found by its hash
+/// (`path_index`), so the table holds a fixed size for each parameter whatever the IRI's length
+/// (issue #807).
+#[derive(Clone, Default)]
 pub struct ParamTable {
     entries: Vec<ParamEntry>,
-    index: HashMap<String, usize>,
+    index: PathIndex,
+}
+
+/// The rows, in their order; the index, a function of them, is left out.
+impl std::fmt::Debug for ParamTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ParamTable")
+            .field("entries", &self.entries)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ParamTable {
@@ -76,15 +94,9 @@ impl ParamTable {
     /// block). First-wins on a duplicate path (a well-formed model has unique instance paths).
     pub(crate) fn build_at_load(model: &ModelGraph) -> ParamTable {
         let mut entries = Vec::new();
-        let mut index = HashMap::new();
         for blk in &model.blocks {
-            let base = blk
-                .instance_iri
-                .as_deref()
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("b{}", blk.id.0));
+            let base = PathBase::of(blk.instance_iri.as_ref(), blk.id);
             for (name, value) in &blk.params.values {
-                let path = format!("{base}.{name}");
                 let (min, max) = static_param_bounds(&blk.class_iri, name);
                 let declared = ParamAttrs {
                     value_type: value.value_type(),
@@ -93,10 +105,8 @@ impl ParamTable {
                     unit: None,
                     quantity: None,
                 };
-                let idx = entries.len();
-                index.entry(path.clone()).or_insert(idx);
                 entries.push(ParamEntry {
-                    path,
+                    base: base.clone(),
                     block: blk.id,
                     name: name.clone(),
                     value: value.clone(),
@@ -104,7 +114,16 @@ impl ParamTable {
                 });
             }
         }
+        let index = PathIndex::of(entries.iter().map(|e| (&e.base, &*e.name)));
         ParamTable { entries, index }
+    }
+
+    /// The row whose path is `path`, the first such row when two spell one path.
+    fn find(&self, path: &str) -> Option<usize> {
+        self.index.find(path, |row| {
+            let entry = &self.entries[row];
+            (&entry.base, &*entry.name)
+        })
     }
 
     /// Owned enumeration yielding `(path, value, declared attributes)` (R-PUB-6; satisfies `08`
@@ -113,7 +132,7 @@ impl ParamTable {
     pub fn iter(&self) -> impl Iterator<Item = (String, Value, ParamAttrs)> + '_ {
         self.entries
             .iter()
-            .map(|e| (e.path.clone(), e.value.clone(), e.declared.clone()))
+            .map(|e| (e.base.path(&e.name), e.value.clone(), e.declared.clone()))
     }
 
     /// Eager owned snapshot (R-PUB-6).
@@ -141,12 +160,11 @@ impl Engine {
     /// # Errors
     /// [`OcError::UnknownPoint`] if `path` is not a parameter in the loaded model. Never panics.
     pub fn get_param(&self, path: &str) -> Result<Value, OcError> {
-        let idx = *self
+        let idx = self
             .params
-            .index
-            .get(path)
+            .find(path)
             .ok_or_else(|| OcError::UnknownPoint(path.to_string()))?;
-        // `idx` came from our own `index` map, so it is in-bounds (R-ERR-1).
+        // `idx` came from our own index of `entries`, so it is in-bounds (R-ERR-1).
         Ok(self.params.entries[idx].value.clone())
     }
 
@@ -183,19 +201,28 @@ impl Engine {
     ///
     /// # Errors
     /// [`OcError::ParamWhileRunning`] if not `Halted`; [`OcError::UnknownPoint`] for an unknown path;
-    /// [`OcError::ParamType`] on a type mismatch; [`OcError::ParamStructural`] for a conditional-
-    /// instance param (not yet tracked); [`OcError::ParamRange`] for a non-finite Real value or a
-    /// value rejected by declared bounds or registry parameter rules. Never panics (R-ERR-1).
+    /// [`OcError::ParamType`] on a type mismatch; [`OcError::ParamStructural`] for a structural
+    /// parameter (one whose every edit changes the resolved block structure, such as `nin`) and
+    /// for a value that, with the block's other pending edits, changes what the frozen schedule
+    /// was derived from: the block's port counts, feedthrough, the inputs it reads when it fires,
+    /// or an input's event role (for example `PIDWithReset.controllerType` between the modes with
+    /// an integrator, PI and PID, and those without, P and PD; also between P and PD, which is
+    /// refused even on a model where it would be harmless, so one rule matches a fresh load). The
+    /// check costs, per edit: a scan of the model's parameter entries for the block's pending
+    /// edits, a lookup in the block's parameter table per pending entry, one constructor call
+    /// (`O(table size)` for a class with settable table elements) and an `O(inputs × outputs)`
+    /// comparison; the trial instance is no larger than the live one. [`OcError::ParamRange`]
+    /// for a non-finite Real value or a value rejected by declared bounds or registry parameter
+    /// rules. Never panics (R-ERR-1).
     pub fn set_param(&mut self, path: &str, value: Value) -> Result<(), OcError> {
         if self.mode != RunMode::Halted {
             return Err(OcError::ParamWhileRunning {
                 path: path.to_string(),
             });
         }
-        let idx = *self
+        let idx = self
             .params
-            .index
-            .get(path)
+            .find(path)
             .ok_or_else(|| OcError::UnknownPoint(path.to_string()))?;
         let decl = &self.params.entries[idx].declared;
         if value.value_type() != decl.value_type {
@@ -241,6 +268,14 @@ impl Engine {
                 path: path.to_string(),
             });
         }
+        // A value that, with the block's other pending edits, changes what the frozen schedule
+        // was derived from (feedthrough, reads at emit, event roles) needs a reload: `resume`
+        // does not reschedule (issue #768; `PIDWithReset.controllerType` across P/PD and PI/PID).
+        if self.edit_changes_schedule_shape(idx, &value) {
+            return Err(OcError::ParamStructural {
+                path: path.to_string(),
+            });
+        }
         self.params.entries[idx].value = value;
         self.params_dirty = true;
         Ok(())
@@ -253,33 +288,83 @@ impl Engine {
     /// Re-seeding `[S]` block state resets the run clock (`prev_t = None`) — a halt/set/resume cycle
     /// restarts the run, the simulation-sweep idiom (R-PARAM-6).
     ///
+    /// The frozen schedule's block order is re-validated against the re-instantiated blocks (issue
+    /// #791): every connection into an input its consumer reads when it fires must come from a
+    /// block scheduled earlier, the emit-before check the blob decoder makes of a blob's schedule.
+    /// It covers block order only, not the event plan (which inputs take settled values, what
+    /// pulses reach an event input's cone), which is not re-checked (tracked as issue #824). `set_param` refuses every
+    /// edit known to break that, so this guards a parameter whose value changes a block's
+    /// feedthrough that neither a `Structural` rule nor the schedule-shape guard knows about. Its
+    /// cost is bounded by the schedule's size: one pass over the blocks, connectors and
+    /// connections, plus one `feeds_through` call for each input and output pair of every
+    /// non-`[A]` block, no more than the load's own `compile` made.
+    ///
     /// # Errors
-    /// [`OcError::Load`] only if a block class somehow fails to re-instantiate (unreachable on an
-    /// already-loaded model); [`OcError::Build`] carrying [`oce_graph::BuildError::StateTooLarge`]
-    /// if the edited state-sizing parameters push the re-seeded `[S]` state past
-    /// [`oce_graph::MAX_STATE_WORDS`]. Either failure leaves the engine halted with its edits
-    /// pending. Never panics (R-ERR-1).
+    /// [`OcError::ParamStructural`] naming the first edited parameter, in table order, of the
+    /// first block (in connection order) the frozen schedule would run before the producer of an
+    /// input it now reads at emit time. The name identifies the block, not which of its edits is
+    /// the cause: withdraw every pending edit to that block, or reload. [`OcError::Load`] only if a block class
+    /// somehow fails to re-instantiate (unreachable on an already-loaded model);
+    /// [`OcError::Build`] carrying [`oce_graph::BuildError::StateTooLarge`] if the edited
+    /// state-sizing parameters push the re-seeded `[S]` state past
+    /// [`oce_graph::MAX_STATE_WORDS`], or [`oce_graph::BuildError::ConstructedTooLarge`] if the
+    /// re-instantiated blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`] (unreachable while no
+    /// editable parameter sizes a block's buffers: the loaded model was within the budget). Any
+    /// of these leaves the engine halted with its edits pending and otherwise unchanged: its
+    /// model, blocks, run state and schedule are the ones it had before the call, so a host can
+    /// `set_param` the offending value back and resume. Never panics (R-ERR-1).
     pub fn resume(&mut self) -> Result<(), OcError> {
         if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
             self.frame_generation = std::sync::Arc::new(());
             // CoW the model at rest (off-tick; refcount is 1, so `make_mut` does not clone). Re-fold
-            // edits, then rebuild blocks/state/outputs via the shared helpers.
-            let (blocks, state) = {
-                let model = std::sync::Arc::make_mut(&mut self.model);
-                for e in &self.params.entries {
-                    if let Some(slot) = model.blocks[e.block.0 as usize]
-                        .params
-                        .values
-                        .iter_mut()
-                        .find(|(n, _)| *n == e.name)
-                    {
-                        slot.1 = e.value.clone();
-                    }
+            // edits, keeping each replaced value so a refused rebuild can put it back, then rebuild
+            // blocks/state/outputs via the shared helpers.
+            let model = std::sync::Arc::make_mut(&mut self.model);
+            let mut replaced: Vec<(usize, usize, Value)> = Vec::new();
+            for (row, e) in self.params.entries.iter().enumerate() {
+                let values = &mut model.blocks[e.block.0 as usize].params.values;
+                if let Some(slot) = values.iter().position(|(n, _)| *n == e.name)
+                    && !values[slot].1.bit_eq(&e.value)
+                {
+                    let old = std::mem::replace(&mut values[slot].1, e.value.clone());
+                    replaced.push((row, slot, old));
                 }
+            }
+            let rebuilt = (|| {
                 let blocks = instantiate_blocks(model)?;
+                if let Some(block) =
+                    emit_order::first_emit_before_violation(model, &self.schedule.order, &blocks)
+                {
+                    // The block's first edited parameter; a block that was not edited cannot
+                    // read differently, but the block's own path names it if one ever does.
+                    let edited = replaced
+                        .iter()
+                        .map(|&(row, _, _)| &self.params.entries[row])
+                        .find(|entry| entry.block == block);
+                    let path = edited.map_or_else(
+                        || {
+                            model.blocks[block.0 as usize]
+                                .instance_iri
+                                .as_deref()
+                                .map_or_else(|| format!("b{}", block.0), str::to_owned)
+                        },
+                        |entry| entry.base.path(&entry.name),
+                    );
+                    return Err(OcError::ParamStructural { path });
+                }
                 let state = allocate_state(model, &blocks)?;
-                (blocks, state)
+                Ok((blocks, state))
+            })();
+            let (blocks, state) = match rebuilt {
+                Ok(rebuilt) => rebuilt,
+                Err(error) => {
+                    for (row, slot, old) in replaced.into_iter().rev() {
+                        let block = self.params.entries[row].block;
+                        model.blocks[block.0 as usize].params.values[slot].1 = old;
+                    }
+                    return Err(error);
+                }
             };
             self.blocks = blocks;
             self.state = state;
@@ -289,6 +374,17 @@ impl Engine {
         }
         self.mode = RunMode::Running;
         Ok(())
+    }
+
+    /// Stage `value` for the parameter at `path` as `set_param` would, but without any of its
+    /// checks (type, range, `Structural`, schedule shape): the path a bypass of `set_param`
+    /// would take, which `resume`'s schedule check guards (issue #791). Test-only.
+    #[cfg(test)]
+    pub(crate) fn stage_unchecked(&mut self, path: &str, value: Value) {
+        let row = self.params.find(path).expect("a parameter of the model");
+        self.params.entries[row].value = value;
+        self.params_dirty = true;
+        self.mode = RunMode::Halted;
     }
 }
 

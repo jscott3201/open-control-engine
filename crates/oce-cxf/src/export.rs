@@ -37,11 +37,11 @@
 //! engine-loaded graph, §7.10 unification may have filled an unset child or boundary-output value
 //! from its peer; boundary-input unification is a separately reviewed acceptance change. Each attr
 //! is emitted as a **bare JSON scalar/string** — `S231:unit`/`quantity`/
-//! `displayUnit` as bare strings ([`crate::dto::TermAttr::Bare`], Real only), `S231:min`/`max` as bare
-//! numbers ([`CxfValue::Float`] for Real, [`CxfValue::Int`] for Integer), and `S231:nominal` as a
-//! bare [`CxfValue::Float`] (Real only; imported since issue #379). Bare is the unique
-//! shape that survives the importer's `as_term()` collapse and reproduces itself, so the RT-2
-//! render fixpoint holds on an imported `G`. Attributes are emitted iff `Some` (the stored
+//! `displayUnit` as bare strings ([`crate::dto::TermAttr::Bare`], Real only), `S231:min`/`max`
+//! as bare numbers ([`crate::CxfValue::Float`] for Real, [`crate::CxfValue::Int`] for
+//! Integer), and `S231:nominal` as a bare [`crate::CxfValue::Float`] (Real only; imported since
+//! issue #379). Bare is the unique shape that survives the importer's `as_term()` collapse and
+//! reproduces itself, so the RT-2 render fixpoint holds on an imported `G`. Attributes are emitted iff `Some` (the stored
 //! field default is `None`); `None` fields are omitted, so an all-default connector emits zero
 //! attr keys — byte-identical to an attr-free port node. `unbounded` (the importer hardcodes
 //! `None`) and a non-finite Real `min`/`max`/`nominal` (which serialize as JSON `null`) are
@@ -55,8 +55,8 @@
 //! Emission order derives from the `ModelGraph` vectors alone: root, then blocks in `BlockId`
 //! order (each followed by its parameter nodes in `ParamTable` order), then one port node per
 //! connector in `ConnectorId` order, then boundary nodes in `external_inputs` first-occurrence
-//! order. No map iteration feeds any ordering, and `write_document` serializes struct fields in
-//! declaration order, so repeated exports are byte-identical.
+//! order. No map iteration feeds any ordering, and the writer (`export_write.rs`) writes each
+//! node's fields in declaration order, so repeated exports are byte-identical.
 //!
 //! ## Value shape
 //! Parameter bindings are bare JSON literals. `Real`s always serialize with a fractional part
@@ -69,6 +69,15 @@
 //! Everything outside the subset is a typed [`CxfError::Validation`] carrying
 //! [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics whose `subject` identifies the
 //! offending block, connector owner, or declared boundary node — never a panic.
+//!
+//! The list is held to the budget the reader's and the validator's lists are held to
+//! ([`oce_diag::DiagnosticList`], 8 MiB of message and subject text; issue #753). A finding
+//! copies its block's `instance_iri`, and a hand-built graph can raise one per parameter,
+//! connector or connection of a block whose IRI is long: unbounded, 1,024 non-finite parameters
+//! on a block with a 64 KiB IRI were a list of 64 MiB. Each finding is raised, so once the list
+//! has ended it is counted, not built, and the list closes with one
+//! [`oce_diag::DiagCode::ResourceLimitExceeded`] error that counts the rest. The deferral
+//! warnings are raised into the same list, so an export never succeeds with warnings left out.
 //!
 //! Some rejections prevent silent loss rather than enforce the subset: a connector listed twice in
 //! `external_inputs`, a boundary alias whose source has no emitted port, a connection involving a
@@ -85,13 +94,16 @@
 //! reserved lowering-only blocks are omitted also rejects: the result would be an unloadable
 //! root-only shell ([`MSG_TOTAL_DEFERRAL`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::borrow::Cow;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, has_errors};
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList, has_errors};
 use oce_model::{Connector, Dir, ModelGraph, Value, ValueType};
 
-use crate::dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany};
-use crate::export_attrs::{PortAttrs, classify_attrs, emit_port_attrs};
+#[cfg(test)]
+use crate::dto::CxfValue;
+use crate::export_attrs::{PortAttrs, classify_attrs};
 use crate::export_defer::deferral_set;
 use crate::export_pass_through::{
     ReservedShapeFailure, ReservedShapeValidation, is_declared_pass_through_connector,
@@ -99,8 +111,16 @@ use crate::export_pass_through::{
 };
 use crate::{CxfError, bridge};
 
+#[path = "export_boundary_lookups.rs"]
+mod boundary_lookups;
+#[path = "export_emitted_ids.rs"]
+mod emitted_ids;
 #[path = "export_single_assignment.rs"]
 mod single_assignment;
+#[path = "export_write.rs"]
+mod write;
+
+use emitted_ids::{EmittedId, PortId};
 
 /// `@id` of the synthesized root composite. `ModelGraph` does not record the source document's
 /// root IRI, so every export uses this fixed, collision-improbable URN. A (contrived) block whose
@@ -124,7 +144,7 @@ const CLASS_IRI_BASE: &str = "http://example.org#";
 const MSG_EMPTY: &str =
     "CXF export requires at least one block: an empty ModelGraph has no runtime composite to emit";
 /// Whole-operation rejection when no emitted runtime block remains after deferred and reserved
-/// lowering-only blocks are omitted. In that state `build()` would emit the same unloadable
+/// lowering-only blocks are omitted. In that state `write` would emit the same unloadable
 /// root-only document `MSG_EMPTY` names, despite receiving a non-empty input graph.
 const MSG_TOTAL_DEFERRAL: &str = "CXF export requires at least one emitted runtime block: all blocks \
      were deferred or reserved lowering-only, leaving no runtime composite to emit";
@@ -192,62 +212,69 @@ const MSG_CONNECTION_ENDPOINT_NOT_EMITTED: &str = "export subset: connection end
 const MSG_DUPLICATE_ID: &str =
     "export subset: emitted node @id collides with another emitted node @id";
 
-/// Everything [`build`] needs, fully validated: no `Option` left to unwrap, no index that can
-/// miss. Produced by [`plan`] only when the subset checks all pass.
-struct Plan {
-    blocks: Vec<PlannedBlock>,
-    ports: Vec<PlannedPort>,
-    boundaries: Vec<PlannedBoundary>,
-    boundary_outputs: Vec<PlannedBoundaryOutput>,
+/// Everything [`write::write`] needs, fully validated: no `Option` left to unwrap, no index that
+/// can miss. Produced by [`plan`] only when the subset checks all pass.
+struct Plan<'g> {
+    blocks: Vec<PlannedBlock<'g>>,
+    ports: Vec<PlannedPort<'g>>,
+    boundaries: Vec<PlannedBoundary<'g>>,
+    boundary_outputs: Vec<PlannedBoundaryOutput<'g>>,
 }
 
-/// One block node plus its parameter nodes, with every `@id` already minted.
-struct PlannedBlock {
-    iri: String,
+/// One block node plus its parameter nodes. Every `@id` is borrowed from the graph or held in
+/// parts ([`PortId`]), and spelled only where it is written (issue #803); a parameter node's is
+/// `<iri>.<name>`.
+struct PlannedBlock<'g> {
+    /// The block's IRI, borrowed (owned only for the synthetic `block#N` of an IRI-less block,
+    /// which the plan refuses).
+    iri: Cow<'g, str>,
     type_iri: String,
-    /// `(node @id, binding)` in `ParamTable` order.
-    params: Vec<(String, CxfValue)>,
-    input_ports: Vec<String>,
-    output_ports: Vec<String>,
+    /// The block's whole parameter table, in `ParamTable` order: a plan exists only when every
+    /// entry has a bare member name and a value with a binding ([`bindable`]).
+    params: &'g [(Arc<str>, Value)],
+    input_ports: Vec<PortId<'g>>,
+    output_ports: Vec<PortId<'g>>,
 }
 
-/// One port node: minted `@id`, `isOfDataType` term, `isConnectedTo` targets (outputs only),
+/// One port node: its `@id`, `isOfDataType` term, `isConnectedTo` targets (outputs only),
 /// and the classified §7.4.1 attributes to emit (Bare-Scalar Canonical).
-struct PlannedPort {
-    iri: String,
+struct PlannedPort<'g> {
+    iri: PortId<'g>,
     datatype: &'static str,
-    targets: Vec<String>,
+    targets: Vec<PortId<'g>>,
     attrs: PortAttrs,
 }
 
-/// One boundary-input node: stored boundary IRI, datatype, declaration attrs, and minted child
+/// One boundary-input node: stored boundary IRI, datatype, declaration attrs, and the child
 /// ports it drives.
-struct PlannedBoundary {
-    iri: String,
+struct PlannedBoundary<'g> {
+    iri: &'g str,
     datatype: &'static str,
-    targets: Vec<String>,
+    targets: Vec<PortId<'g>>,
     attrs: PortAttrs,
 }
 
 /// One declared boundary-output node: authored IRI, datatype, and its classified §7.4.1
 /// attributes (the DECLARED node's own, never the driving connector's).
-struct PlannedBoundaryOutput {
-    iri: String,
+struct PlannedBoundaryOutput<'g> {
+    iri: &'g str,
     datatype: &'static str,
     attrs: PortAttrs,
 }
 
-/// Export `model` as a CXF document plus the deferral warnings (empty for a fully-in-subset
-/// graph). The warnings are `ExportDeferred` (Warning, non-aborting) — they surface via
-/// [`crate::export_with_report`] and are discarded by `crate::export`.
+/// Export `model` as the bytes of a CXF document plus the deferral warnings (empty for a
+/// fully-in-subset graph). The warnings are `ExportDeferred` (Warning, non-aborting) — they
+/// surface via [`crate::export_with_report`] and are discarded by `crate::export`. The bytes are
+/// written one node at a time ([`write::write`]), and are those [`crate::write_document`] writes
+/// for the whole document.
 ///
 /// # Errors
 /// [`CxfError::Validation`] when any **error**-severity subset check fails (the three-state gate
 /// treats `ExportDeferred` warnings as non-aborting); see the module docs for the surface.
-pub(crate) fn document(model: &ModelGraph) -> Result<(CxfDocument, Vec<Diagnostic>), CxfError> {
-    plan(model)
-        .map(|(plan, warnings)| (build(plan), warnings))
-        .map_err(CxfError::Validation)
+/// [`CxfError::Json`] if a node does not serialize.
+pub(crate) fn document_bytes(model: &ModelGraph) -> Result<(Vec<u8>, Vec<Diagnostic>), CxfError> {
+    let (plan, warnings) = plan(model).map_err(CxfError::Validation)?;
+    Ok((write::write(&plan)?, warnings))
 }
 
 /// An `ExportUnsupported` error diagnostic with a subject.
@@ -258,24 +285,29 @@ fn reject(message: impl Into<String>, subject: &str) -> Diagnostic {
 /// Record an `@id` the document will emit. A repeat is rejected at plan time with the owning
 /// block as subject — the emitted document would otherwise fail re-import with `DuplicateId`
 /// (or worse, silently merge two nodes in a permissive consumer).
-fn claim_emitted_id(
-    seen: &mut BTreeSet<String>,
-    id: &str,
+fn claim_emitted_id<'g>(
+    seen: &mut BTreeSet<EmittedId<'g>>,
+    id: EmittedId<'g>,
     subject: &str,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) {
-    if !seen.insert(id.to_owned()) {
-        diags.push(reject(MSG_DUPLICATE_ID, subject));
+    if !seen.insert(id) {
+        diags.raise(|| reject(MSG_DUPLICATE_ID, subject));
     }
 }
 
 /// The diagnostic subject for a connector: its owning block's `instance_iri`, else a synthetic
 /// position tag (mirrors the resolver's `connector#N` convention for IRI-less connectors).
-fn owner_subject(g: &ModelGraph, c: &Connector, position: usize) -> String {
+/// Borrowed from the graph when the block has an IRI, so asking costs nothing: a finding copies
+/// it when it is raised (issue #799), and nothing is copied for a connector with no finding.
+fn owner_subject<'g>(g: &'g ModelGraph, c: &Connector, position: usize) -> Cow<'g, str> {
     g.blocks
         .get(c.block.0 as usize)
         .and_then(|b| b.instance_iri.as_deref())
-        .map_or_else(|| format!("connector#{position}"), str::to_owned)
+        .map_or_else(
+            || Cow::Owned(format!("connector#{position}")),
+            Cow::Borrowed,
+        )
 }
 
 /// Validate the export subset and mint every `@id`. Returns either the plan plus the deferral
@@ -283,7 +315,7 @@ fn owner_subject(g: &ModelGraph, c: &Connector, position: usize) -> String {
 /// (all offenders, in block-then-connector-then-connection scan order) when any error-severity
 /// check fails. `ExportDeferred` warnings are non-aborting (the three-state gate). All ordering
 /// derives from the `ModelGraph` vectors.
-fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
+fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> {
     if g.blocks.is_empty() {
         return Err(vec![Diagnostic::error(
             DiagCode::ExportUnsupported,
@@ -313,20 +345,22 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
     // cascade fixpoint, and emit the `ExportDeferred` warnings (Warning, non-aborting). A
     // deferred block contributes ZERO entries to the plan below (no `@id` claimed, no param
     // diag, no `PlannedBlock`); its connectors are placeholder-indexed but never emitted.
-    let (deferred, warnings) = deferral_set(g);
-    let mut diags: Vec<Diagnostic> = warnings;
-    let mut port_iri: Vec<Option<String>> = vec![None; g.connectors.len()];
-    let mut blocks: Vec<PlannedBlock> = Vec::with_capacity(g.blocks.len());
+    let mut diags = DiagnosticList::new();
+    let deferred = deferral_set(g, &mut diags);
+    let boundary_driven = boundary_lookups::boundary_driven(g);
+    let mut port_iri: Vec<Option<PortId<'_>>> = vec![None; g.connectors.len()];
+    let mut blocks: Vec<PlannedBlock<'_>> = Vec::with_capacity(g.blocks.len());
     // Every @id the document will carry, for duplicate detection only — membership checks,
-    // never iteration, so emission order still derives from the ModelGraph vectors alone.
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    seen.insert(EXPORT_ROOT_IRI.to_owned());
+    // never iteration, so emission order still derives from the ModelGraph vectors alone. A
+    // parameter's is held as its block's IRI and its name, borrowed (`EmittedId`).
+    let mut seen: BTreeSet<EmittedId<'_>> = BTreeSet::new();
+    seen.insert(EmittedId::Whole(Cow::Borrowed(EXPORT_ROOT_IRI)));
 
     // Phase 2 — per-block plan loop. The `deferred.contains(bi)` continue is the FIRST statement
     // of the loop body, BEFORE the subject mint, `claim_emitted_id`, the class-bridge check, the
     // param loop, and `blocks.push`. Placing it later leaks the deferred block's `@id` into
     // `seen` (poisoning duplicate detection for survivors) and/or pushes a `PlannedBlock` for a
-    // deferred block (subset-escape). The `param_binding` `Value::Enum` arm is thus unreachable
+    // deferred block (subset-escape). The `bindable` `Value::Enum` arm is thus unreachable
     // for any deferred block (the whole param loop is skipped).
     for (bi, b) in g.blocks.iter().enumerate() {
         if deferred.contains(&bi) {
@@ -335,15 +369,20 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         if is_pass_through_class(&b.class_iri) {
             continue;
         }
-        let subject: String = match b.instance_iri.as_deref() {
-            Some(iri) => iri.to_owned(),
+        let subject: Cow<'_, str> = match b.instance_iri.as_deref() {
+            Some(iri) => Cow::Borrowed(iri),
             None => {
                 let synthetic = format!("block#{bi}");
-                diags.push(reject(MSG_NO_INSTANCE_IRI, &synthetic));
-                synthetic
+                diags.raise(|| reject(MSG_NO_INSTANCE_IRI, &synthetic));
+                Cow::Owned(synthetic)
             }
         };
-        claim_emitted_id(&mut seen, &subject, &subject, &mut diags);
+        claim_emitted_id(
+            &mut seen,
+            EmittedId::Whole(subject.clone()),
+            &subject,
+            &mut diags,
+        );
         let type_iri = format!("{CLASS_IRI_BASE}{}{}", bridge::OBC_PREFIX, b.class_iri);
         // Self-oracle: run the actual import bridge over the @type we are about to emit — anything
         // that would re-import under a different class identity is rejected here, loudly. An
@@ -353,25 +392,26 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         if b.class_iri.starts_with(bridge::OBC_PREFIX)
             || bridge::class_path_of(&type_iri) != b.class_iri.as_ref()
         {
-            diags.push(reject(MSG_CLASS_BRIDGE, &subject));
+            diags.raise(|| reject(MSG_CLASS_BRIDGE, &subject));
         }
 
-        let mut params = Vec::with_capacity(b.params.values.len());
         for (name, value) in &b.params.values {
             if name.is_empty() || name.contains('.') {
-                diags.push(reject(
-                    format!(
-                        "export subset: parameter name `{name}` is not a bare member name \
+                diags.raise(|| {
+                    reject(
+                        format!(
+                            "export subset: parameter name `{name}` is not a bare member name \
                          (re-import recovers the name after the last `.`)"
-                    ),
-                    &subject,
-                ));
+                        ),
+                        &subject,
+                    )
+                });
                 continue;
             }
-            if let Some(binding) = param_binding(name, value, &subject, &mut diags) {
-                let param_id = format!("{subject}.{name}");
-                claim_emitted_id(&mut seen, &param_id, &subject, &mut diags);
-                params.push((param_id, binding));
+            if bindable(name, value, &subject, &mut diags) {
+                // Held as the block's IRI and the name, both borrowed; the writer spells it.
+                let id = EmittedId::Member(subject.clone(), name);
+                claim_emitted_id(&mut seen, id, &subject, &mut diags);
             }
         }
 
@@ -380,13 +420,16 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
             // Boundary-input elision intentionally replaces the child input's IRI with the
             // boundary IRI. Keep synthesising that child port so the boundary node and child port
             // remain distinct; all other imported connectors retain their authored identity.
-            let minted = if g.external_inputs.contains(cid) {
-                format!("{subject}.in{k}")
+            let minted = if boundary_driven.contains(&cid.0) {
+                PortId::minted(subject.clone(), true, k)
             } else {
                 g.connectors
                     .get(cid.0 as usize)
                     .and_then(|connector| connector.iri.as_deref())
-                    .map_or_else(|| format!("{subject}.in{k}"), str::to_owned)
+                    .map_or_else(
+                        || PortId::minted(subject.clone(), true, k),
+                        PortId::Authored,
+                    )
             };
             if claim_port(
                 g,
@@ -398,7 +441,8 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
                 &subject,
                 &mut diags,
             ) {
-                claim_emitted_id(&mut seen, &minted, &subject, &mut diags);
+                let id = EmittedId::Port(minted.clone());
+                claim_emitted_id(&mut seen, id, &subject, &mut diags);
                 input_ports.push(minted);
             }
         }
@@ -408,7 +452,10 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
                 .connectors
                 .get(cid.0 as usize)
                 .and_then(|connector| connector.iri.as_deref())
-                .map_or_else(|| format!("{subject}.out{k}"), str::to_owned);
+                .map_or_else(
+                    || PortId::minted(subject.clone(), false, k),
+                    PortId::Authored,
+                );
             if claim_port(
                 g,
                 bi,
@@ -419,7 +466,8 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
                 &subject,
                 &mut diags,
             ) {
-                claim_emitted_id(&mut seen, &minted, &subject, &mut diags);
+                let id = EmittedId::Port(minted.clone());
+                claim_emitted_id(&mut seen, id, &subject, &mut diags);
                 output_ports.push(minted);
             }
         }
@@ -427,7 +475,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         blocks.push(PlannedBlock {
             iri: subject,
             type_iri,
-            params,
+            params: &b.params.values,
             input_ports,
             output_ports,
         });
@@ -436,16 +484,13 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
     // Phase 2b — TOTAL-DEFERRAL gate. Phase 2 pushed one `PlannedBlock` per survivor, so an empty
     // `blocks` here means the cascade swallowed every block of a non-empty graph (the `is_empty`
     // guard at the top of `plan` sees only the INPUT graph, which is why this second check is
-    // needed). Left alone, `build()` emits a root with no `containsBlock` and the exporter returns
+    // needed). Left alone, `write` emits a root with no `containsBlock` and the exporter returns
     // `Ok` with bytes that fail re-import as `MalformedDocument`. An error-severity diagnostic is
     // the only honest result: total deferral has nothing to emit. PARTIAL deferral is untouched —
     // it still returns `Ok` with `ExportDeferred` warnings. Pushed rather than returned early so
     // the deferral warnings (already in `diags`) and every other offender still reach the caller.
     if blocks.is_empty() {
-        diags.push(Diagnostic::error(
-            DiagCode::ExportUnsupported,
-            MSG_TOTAL_DEFERRAL,
-        ));
+        diags.raise(|| Diagnostic::error(DiagCode::ExportUnsupported, MSG_TOTAL_DEFERRAL));
     }
 
     // Phase 3 — reserved lowering shape and orphan scan. Wiring defects keep the structural
@@ -464,7 +509,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
             ReservedShapeFailure::BoundaryIri(subject) => (MSG_EXTERNAL_IRI, subject),
             ReservedShapeFailure::HiddenState(subject) => (MSG_RESERVED_SHAPE, subject),
         };
-        diags.push(reject(message, &subject));
+        diags.raise(|| reject(message, &subject));
     }
 
     // SKIP connectors whose owning block is deferred: a deferred block's
@@ -480,7 +525,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
             continue;
         }
         if port_iri[i].is_none() {
-            diags.push(reject(MSG_STRUCTURE, &owner_subject(g, c, i)));
+            diags.raise(|| reject(MSG_STRUCTURE, &owner_subject(g, c, i)));
         }
     }
 
@@ -506,7 +551,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
                 // would sink a document whose only defect is in bytes nobody emits. No warning
                 // either — the block's own deferral warning was already pushed in Phase 1b.
                 if !is_deferred {
-                    diags.push(reject(MSG_STRING_CONNECTOR, &subject));
+                    diags.raise(|| reject(MSG_STRING_CONNECTOR, &subject));
                 }
                 "S231:Real" // placeholder; the error gate discards the plan
             }
@@ -514,7 +559,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
                 // Deferred (warned in Phase 1b), not rejected. The placeholder is never read —
                 // Phase 7 skips the connector — but the slot must exist to preserve the index.
                 if !is_deferred {
-                    diags.push(reject(MSG_ENUM_CONNECTOR, &subject));
+                    diags.raise(|| reject(MSG_ENUM_CONNECTOR, &subject));
                 }
                 "S231:Real"
             }
@@ -532,7 +577,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         } else if c.attrs.matches(c.value_type) {
             classify_attrs(&c.attrs, &subject, &mut diags)
         } else {
-            diags.push(reject(MSG_STRUCTURE, &subject));
+            diags.raise(|| reject(MSG_STRUCTURE, &subject));
             PortAttrs::None
         });
     }
@@ -548,8 +593,8 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
     // in-degree, and the target guard keeps a multiply-driven input on a deferred block from being
     // counted at all. Move the increment above either one and the count stops describing the
     // emitted document.
-    let mut targets: Vec<Vec<String>> = vec![Vec::new(); g.connectors.len()];
-    let mut boundary_outputs: Vec<PlannedBoundaryOutput> = Vec::new();
+    let mut targets: Vec<Vec<PortId<'_>>> = vec![Vec::new(); g.connectors.len()];
+    let mut boundary_outputs: Vec<PlannedBoundaryOutput<'_>> = Vec::new();
     // Surviving drivers per connector, for the §7.10 single-assignment check after this loop, as
     // two flags rather than a count. Recorded at the `targets` push site so they describe exactly
     // the edges the document will carry.
@@ -577,7 +622,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
                 .get(f)
                 .map(|c| owner_subject(g, c, f))
                 .or_else(|| g.connectors.get(t).map(|c| owner_subject(g, c, t)));
-            diags.push(match &subject {
+            diags.raise(|| match &subject {
                 Some(s) => reject(MSG_STRUCTURE, s),
                 None => Diagnostic::error(DiagCode::ExportUnsupported, MSG_STRUCTURE),
             });
@@ -591,10 +636,12 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
             continue;
         }
         if let Some((endpoint, position)) = reserved_connection_endpoint(g, f, t) {
-            diags.push(reject(
-                MSG_CONNECTION_ENDPOINT_NOT_EMITTED,
-                &owner_subject(g, endpoint, position),
-            ));
+            diags.raise(|| {
+                reject(
+                    MSG_CONNECTION_ENDPOINT_NOT_EMITTED,
+                    &owner_subject(g, endpoint, position),
+                )
+            });
             continue;
         }
         // Orphan guard: an unclaimed target already carries a structural diagnostic.
@@ -614,32 +661,27 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
     for output in &g.boundary_outputs {
         let idx = output.source.0 as usize;
         let Some(source) = g.connectors.get(idx) else {
-            diags.push(Diagnostic::error(
-                DiagCode::ExportUnsupported,
-                MSG_STRUCTURE,
-            ));
+            diags.raise(|| Diagnostic::error(DiagCode::ExportUnsupported, MSG_STRUCTURE));
             continue;
         };
         if source.dir != Dir::Out || deferred.contains(&(source.block.0 as usize)) {
             if source.dir != Dir::Out {
-                diags.push(reject(MSG_STRUCTURE, &owner_subject(g, source, idx)));
+                diags.raise(|| reject(MSG_STRUCTURE, &owner_subject(g, source, idx)));
             }
             continue;
         }
         if output.iri.is_empty() {
-            diags.push(reject(
-                MSG_BOUNDARY_OUTPUT_IRI,
-                &owner_subject(g, source, idx),
-            ));
+            diags.raise(|| reject(MSG_BOUNDARY_OUTPUT_IRI, &owner_subject(g, source, idx)));
             continue;
         }
         let Some(_) = port_iri[idx] else {
-            diags.push(reject(MSG_BOUNDARY_SOURCE_NOT_EMITTED, &output.iri));
+            diags.raise(|| reject(MSG_BOUNDARY_SOURCE_NOT_EMITTED, &output.iri));
             continue;
         };
         let iri = output.iri.as_ref();
-        claim_emitted_id(&mut seen, iri, &owner_subject(g, source, idx), &mut diags);
-        targets[idx].push(iri.to_owned());
+        let id = EmittedId::Whole(Cow::Borrowed(iri));
+        claim_emitted_id(&mut seen, id, &owner_subject(g, source, idx), &mut diags);
+        targets[idx].push(PortId::Authored(iri));
         // Same R5 tag guard as the Phase 4 connector scan: `BoundaryOutput.attrs` is a plain
         // field, so a host can hand Real attrs to a Boolean output, and emitting that would
         // produce bytes the import refuses. Subject = the declared node — the thing a host
@@ -649,11 +691,11 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         let attrs = if output.attrs.matches(source.value_type) {
             classify_attrs(&output.attrs, iri, &mut diags)
         } else {
-            diags.push(reject(MSG_STRUCTURE, iri));
+            diags.raise(|| reject(MSG_STRUCTURE, iri));
             PortAttrs::None
         };
         boundary_outputs.push(PlannedBoundaryOutput {
-            iri: iri.to_owned(),
+            iri,
             datatype: datatypes[idx],
             attrs,
         });
@@ -668,21 +710,16 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
     // deferral behavior.
     let mut boundary_input_attrs = HashMap::new();
     let mut seen_boundary_inputs: BTreeSet<&str> = BTreeSet::new();
+    let targeted_iris = boundary_lookups::targeted_iris(g);
     for input in &g.boundary_inputs {
         let iri = input.iri.as_ref();
         if !seen_boundary_inputs.insert(iri) {
-            diags.push(reject(MSG_DUPLICATE_BOUNDARY_INPUT, iri));
+            diags.raise(|| reject(MSG_DUPLICATE_BOUNDARY_INPUT, iri));
             continue;
         }
         boundary_input_attrs.insert(iri, &input.attrs);
-        let has_target = g.external_inputs.iter().any(|id| {
-            g.connectors
-                .get(id.0 as usize)
-                .and_then(|connector| connector.iri.as_deref())
-                == Some(iri)
-        });
-        if !has_target {
-            diags.push(reject(MSG_ORPHAN_BOUNDARY_INPUT, iri));
+        if !targeted_iris.contains(iri) {
+            diags.raise(|| reject(MSG_ORPHAN_BOUNDARY_INPUT, iri));
         }
     }
 
@@ -696,7 +733,8 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
     // an export whose only defect sits in a block the document omits. Reserved endpoint checks run
     // in Phase 3 before this skip. The ordinary arm is pinned by
     // `tests/export_deferral.rs::boundary_entry_for_a_deferred_block_is_dropped_not_rejected`.
-    let mut boundaries: Vec<PlannedBoundary> = Vec::new();
+    let mut boundaries: Vec<PlannedBoundary<'_>> = Vec::new();
+    let mut boundary_nodes = boundary_lookups::BoundaryNodes::default();
     // Survivor `external_inputs` connectors already seen, for the duplicate-entry rejection below.
     // Scoped to survivors on purpose: the `deferred.contains` skip runs first, so a duplicate on a
     // deferred block never reaches the check and never aborts an export whose document omits it.
@@ -706,10 +744,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         let Some(c) = g.connectors.get(idx) else {
             // Out of range: there is no connector, so no owner to name — genuinely subjectless
             // (like the whole-graph dense-id rejection, and unlike every per-node rejection).
-            diags.push(Diagnostic::error(
-                DiagCode::ExportUnsupported,
-                MSG_STRUCTURE,
-            ));
+            diags.raise(|| Diagnostic::error(DiagCode::ExportUnsupported, MSG_STRUCTURE));
             continue;
         };
         if unplannable_reserved_blocks.contains(&(c.block.0 as usize)) {
@@ -724,7 +759,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         // by the `find(|pb| pb.iri == boundary_iri)` arm below, and only a second listing of one
         // connector is lost on re-import.
         if !seen_external.insert(idx) {
-            diags.push(reject(MSG_DUPLICATE_EXTERNAL_INPUT, &subject));
+            diags.raise(|| reject(MSG_DUPLICATE_EXTERNAL_INPUT, &subject));
             continue;
         }
         // A surviving wire into a frame-driven input is a second driver: the emitted document
@@ -733,11 +768,11 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
             continue;
         }
         if c.dir != Dir::In {
-            diags.push(reject(MSG_STRUCTURE, &subject));
+            diags.raise(|| reject(MSG_STRUCTURE, &subject));
             continue;
         }
         let Some(boundary_iri) = c.iri.as_deref().filter(|iri| !iri.is_empty()) else {
-            diags.push(reject(MSG_EXTERNAL_IRI, &subject));
+            diags.raise(|| reject(MSG_EXTERNAL_IRI, &subject));
             continue;
         };
         let datatype = datatypes[idx];
@@ -752,58 +787,64 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
         let target = if let Some(output_id) = pass_through_output {
             let output_idx = output_id.0 as usize;
             let Some(output) = g.connectors.get(output_idx) else {
-                diags.push(reject(MSG_STRUCTURE, &subject));
+                diags.raise(|| reject(MSG_STRUCTURE, &subject));
                 continue;
             };
             if output.dir != Dir::Out
                 || output.block != c.block
                 || datatypes.get(output_idx).copied() != Some(datatype)
             {
-                diags.push(reject(MSG_STRUCTURE, &subject));
+                diags.raise(|| reject(MSG_STRUCTURE, &subject));
                 continue;
             }
             let Some(output_iri) = output.iri.as_deref().filter(|iri| !iri.is_empty()) else {
-                diags.push(reject(MSG_EXTERNAL_IRI, &subject));
+                diags.raise(|| reject(MSG_EXTERNAL_IRI, &subject));
                 continue;
             };
-            claim_emitted_id(&mut seen, output_iri, &subject, &mut diags);
+            let id = EmittedId::Whole(Cow::Borrowed(output_iri));
+            claim_emitted_id(&mut seen, id, &subject, &mut diags);
             // Reuse the Phase 4 classification: the pass-through output IS a real connector,
             // already classified AND tag-guarded there. A pass-through that reaches this branch
             // survived the deferred-owner skip above, so the slot is not a placeholder. A second
             // guard here would add a duplicate diagnostic naming the innocent input connector.
             boundary_outputs.push(PlannedBoundaryOutput {
-                iri: output_iri.to_owned(),
+                iri: output_iri,
                 datatype,
                 attrs: classified[output_idx].clone(),
             });
-            output_iri.to_owned()
+            PortId::Authored(output_iri)
         } else {
             let Some(target) = port_iri[idx].as_ref() else {
                 continue; // orphan connector: already rejected above
             };
             target.clone()
         };
-        match boundaries.iter_mut().find(|pb| pb.iri == boundary_iri) {
+        match boundary_nodes
+            .find(boundary_iri)
+            .and_then(|at| boundaries.get_mut(at))
+        {
             Some(pb) if pb.datatype != datatype => {
-                diags.push(reject(MSG_BOUNDARY_TYPE_MISMATCH, &subject));
+                diags.raise(|| reject(MSG_BOUNDARY_TYPE_MISMATCH, &subject));
             }
             Some(pb) => pb.targets.push(target.clone()),
             None => {
                 // First occurrence mints the boundary node, so its @id joins the emitted set;
                 // later same-IRI entries reuse the node (fan-out grouping), not a duplicate.
-                claim_emitted_id(&mut seen, boundary_iri, &subject, &mut diags);
+                let id = EmittedId::Whole(Cow::Borrowed(boundary_iri));
+                claim_emitted_id(&mut seen, id, &subject, &mut diags);
                 let attrs = match boundary_input_attrs.get(boundary_iri).copied() {
                     Some(attrs) if attrs.matches(c.value_type) => {
                         classify_attrs(attrs, boundary_iri, &mut diags)
                     }
                     Some(_) => {
-                        diags.push(reject(MSG_STRUCTURE, boundary_iri));
+                        diags.raise(|| reject(MSG_STRUCTURE, boundary_iri));
                         PortAttrs::None
                     }
                     None => PortAttrs::None,
                 };
+                boundary_nodes.add(boundary_iri, boundaries.len());
                 boundaries.push(PlannedBoundary {
-                    iri: boundary_iri.to_owned(),
+                    iri: boundary_iri,
                     datatype,
                     targets: vec![target],
                     attrs,
@@ -817,7 +858,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
     // Phase 3 orphan-scan skip is load-bearing to keep deferred connectors from injecting
     // `MSG_STRUCTURE` Errors.
     if has_errors(&diags) {
-        return Err(diags);
+        return Err(listed(diags));
     }
 
     // All error checks passed. `port_iri` may still hold `None` for deferred connectors (never
@@ -863,8 +904,15 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
             boundaries,
             boundary_outputs,
         },
-        diags,
+        listed(diags),
     ))
+}
+
+/// The diagnostics `diags` raised as one vector: the listed ones in the order raised, then the
+/// closing `resource-limit-exceeded` error when the list ended.
+fn listed(diags: DiagnosticList) -> Vec<Diagnostic> {
+    let (listed, closing) = diags.into_parts();
+    listed.into_iter().chain(closing).collect()
 }
 
 /// Claim connector `raw_cid` for owner block `bi` under `dir`, recording `minted` as its port
@@ -872,15 +920,15 @@ fn plan(g: &ModelGraph) -> Result<(Plan, Vec<Diagnostic>), Vec<Diagnostic>> {
 /// by a different block, points the other way, or was already claimed.
 #[allow(clippy::too_many_arguments)] // A claim needs the graph, the claim key, and the two
 // accumulators; bundling them into a one-shot struct would only rename the arguments.
-fn claim_port(
+fn claim_port<'g>(
     g: &ModelGraph,
     bi: usize,
     raw_cid: u32,
     dir: Dir,
-    minted: &str,
-    port_iri: &mut [Option<String>],
+    minted: &PortId<'g>,
+    port_iri: &mut [Option<PortId<'g>>],
     subject: &str,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> bool {
     let idx = raw_cid as usize;
     let claimable = g
@@ -889,52 +937,66 @@ fn claim_port(
         .is_some_and(|c| c.block.0 as usize == bi && c.dir == dir)
         && port_iri.get(idx).is_some_and(Option::is_none);
     if claimable {
-        port_iri[idx] = Some(minted.to_owned());
+        port_iri[idx] = Some(minted.clone());
     } else {
-        diags.push(reject(MSG_STRUCTURE, subject));
+        diags.raise(|| reject(MSG_STRUCTURE, subject));
     }
     claimable
 }
 
-/// Convert one ground parameter value to its canonical CXF binding, or reject it (enumeration
-/// values have no literal form here; non-finite Reals would serialize as JSON `null`).
-fn param_binding(
-    name: &str,
-    value: &Value,
-    subject: &str,
-    diags: &mut Vec<Diagnostic>,
-) -> Option<CxfValue> {
+/// Whether one ground parameter value has a canonical CXF binding, raising
+/// the refusal when it has none (enumeration values have no literal form here; non-finite Reals
+/// would serialize as JSON `null`). Builds no binding: the writer builds each one as it writes it.
+fn bindable(name: &str, value: &Value, subject: &str, diags: &mut DiagnosticList) -> bool {
+    match value {
+        Value::Real(r) if r.is_finite() => true,
+        Value::Real(_) => {
+            diags.raise(|| {
+                reject(
+                    format!(
+                        "export subset: parameter `{name}` is a non-finite Real, which cannot \
+                     round-trip through JSON"
+                    ),
+                    subject,
+                )
+            });
+            false
+        }
+        Value::Integer(_) | Value::Boolean(_) | Value::String(_) => true,
+        Value::Enum { .. } => {
+            diags.raise(|| {
+                reject(
+                    format!(
+                        "export subset: parameter `{name}` is enumeration-valued, which has no CXF \
+                     literal form in the minimal export subset"
+                    ),
+                    subject,
+                )
+            });
+            false
+        }
+    }
+}
+
+/// The canonical CXF binding of one ground parameter value, as the whole document built in full
+/// binds it: `None` exactly where [`bindable`] refuses it. The tests' reference; the writer
+/// writes a string literal without building it (`export_write.rs`).
+#[cfg(test)]
+fn param_binding(value: &Value) -> Option<CxfValue> {
     match value {
         Value::Real(r) if r.is_finite() => Some(CxfValue::Float(*r)),
-        Value::Real(_) => {
-            diags.push(reject(
-                format!(
-                    "export subset: parameter `{name}` is a non-finite Real, which cannot \
-                     round-trip through JSON"
-                ),
-                subject,
-            ));
-            None
-        }
         Value::Integer(i) => Some(CxfValue::Int(*i)),
         Value::Boolean(b) => Some(CxfValue::Bool(*b)),
         Value::String(s) => Some(CxfValue::Expr(string_literal(s))),
-        Value::Enum { .. } => {
-            diags.push(reject(
-                format!(
-                    "export subset: parameter `{name}` is enumeration-valued, which has no CXF \
-                     literal form in the minimal export subset"
-                ),
-                subject,
-            ));
-            None
-        }
+        Value::Real(_) | Value::Enum { .. } => None,
     }
 }
 
 /// Quote a `Value::String` payload as a CDL string-literal expression. Only `\` and `"` need
 /// escaping (the `oce-expr` lexer resolves both; every other character — including raw control
-/// characters — passes through the JSON string layer verbatim).
+/// characters — passes through the JSON string layer verbatim). The tests' reference, as
+/// [`param_binding`].
+#[cfg(test)]
 fn string_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -946,124 +1008,4 @@ fn string_literal(s: &str) -> String {
     }
     out.push('"');
     out
-}
-
-/// Render a validated [`Plan`] as the CXF document. Infallible: every `@id` and binding was
-/// minted by [`plan`], and the emission order is fixed by the plan's vectors.
-fn build(plan: Plan) -> CxfDocument {
-    let mut graph = Vec::new();
-
-    let mut root = blank_node(EXPORT_ROOT_IRI.to_owned());
-    root.r#type = Some(OneOrMany::One("S231:Block".to_owned()));
-    root.has_input = refs(plan.boundaries.iter().map(|b| b.iri.clone()).collect());
-    root.has_output = refs(
-        plan.boundary_outputs
-            .iter()
-            .map(|output| output.iri.clone())
-            .collect(),
-    );
-    root.contains_block = refs(plan.blocks.iter().map(|b| b.iri.clone()).collect());
-    crate::translation_software::stamp(&mut root);
-    graph.push(root);
-
-    for b in plan.blocks {
-        let mut node = blank_node(b.iri);
-        node.r#type = Some(OneOrMany::One(b.type_iri));
-        node.has_input = refs(b.input_ports);
-        node.has_output = refs(b.output_ports);
-        node.has_parameter = refs(b.params.iter().map(|(id, _)| id.clone()).collect());
-        graph.push(node);
-        for (id, binding) in b.params {
-            let mut pnode = blank_node(id);
-            pnode.value = Some(binding);
-            graph.push(pnode);
-        }
-    }
-
-    for port in plan.ports {
-        let mut node = blank_node(port.iri);
-        node.is_of_data_type = Some(iri_ref(port.datatype.to_owned()));
-        node.is_connected_to = refs(port.targets);
-        emit_port_attrs(&mut node, &port.attrs);
-        graph.push(node);
-    }
-
-    for boundary in plan.boundaries {
-        let mut node = blank_node(boundary.iri);
-        node.is_of_data_type = Some(iri_ref(boundary.datatype.to_owned()));
-        node.is_connected_to = refs(boundary.targets);
-        emit_port_attrs(&mut node, &boundary.attrs);
-        graph.push(node);
-    }
-
-    for output in plan.boundary_outputs {
-        let mut node = blank_node(output.iri);
-        node.is_of_data_type = Some(iri_ref(output.datatype.to_owned()));
-        emit_port_attrs(&mut node, &output.attrs);
-        graph.push(node);
-    }
-
-    let mut context = BTreeMap::new();
-    context.insert(
-        "S231".to_owned(),
-        serde_json::Value::String(S231_CONTEXT_IRI.to_owned()),
-    );
-    CxfDocument {
-        context: Context::Map(context),
-        graph,
-        other: BTreeMap::new(),
-    }
-}
-
-/// A [`Node`] with only its `@id` set — every other field absent/empty.
-fn blank_node(id: String) -> Node {
-    Node {
-        id,
-        r#type: None,
-        has_input: OneOrMany::None,
-        has_output: OneOrMany::None,
-        has_parameter: OneOrMany::None,
-        has_constant: OneOrMany::None,
-        contains_block: OneOrMany::None,
-        has_instance: OneOrMany::None,
-        is_connected_to: OneOrMany::None,
-        is_of_data_type: None,
-        label: None,
-        access: None,
-        value: None,
-        min: None,
-        max: None,
-        nominal: None,
-        unit: None,
-        quantity: None,
-        display_unit: None,
-        is_final: None,
-        is_array: None,
-        n_dims: None,
-        size_dims: None,
-        fmu_path: None,
-        is_conditional: None,
-        cond_expr: None,
-        is_replaceable: None,
-        other: BTreeMap::new(),
-    }
-}
-
-/// A bare `{"@id": …}` cross-reference.
-fn iri_ref(id: String) -> IriRef {
-    IriRef {
-        id,
-        other: BTreeMap::new(),
-    }
-}
-
-/// Wrap `@id`s as a [`OneOrMany`] edge: absent for zero, a bare object for one (the producer
-/// byte style [`OneOrMany::One`] serializes to), an array otherwise.
-fn refs(ids: Vec<String>) -> OneOrMany<IriRef> {
-    let mut ids = ids;
-    match ids.len() {
-        0 => OneOrMany::None,
-        1 => OneOrMany::One(iri_ref(ids.remove(0))),
-        _ => OneOrMany::Many(ids.into_iter().map(iri_ref).collect()),
-    }
 }

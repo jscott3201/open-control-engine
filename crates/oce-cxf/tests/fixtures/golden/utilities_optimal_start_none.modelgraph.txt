@@ -1,0 +1,67 @@
+blocks: 9
+  B0 decl=0 class=CDL.Reals.AddParameter instance_iri=Some("http://example.org#utilities.source.optimal_start_none.addPar")
+    inputs=["ConnectorId(0)"] outputs=["ConnectorId(1)"]
+    param p=Real(0xc0c5180000000000)
+  B1 decl=1 class=CDL.Logical.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_none.con")
+    inputs=[] outputs=["ConnectorId(2)"]
+    param k=Boolean(false)
+  B2 decl=2 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_none.con1")
+    inputs=[] outputs=["ConnectorId(3)"]
+    param k=Real(0x0000000000000000)
+  B3 decl=3 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_none.con2")
+    inputs=[] outputs=["ConnectorId(4)"]
+    param k=Real(0x0000000000000000)
+  B4 decl=4 class=CDL.Logical.Sources.Constant instance_iri=Some("http://example.org#utilities.source.optimal_start_none.con3")
+    inputs=[] outputs=["ConnectorId(5)"]
+    param k=Boolean(false)
+  B5 decl=5 class=CDL.Logical.FallingEdge instance_iri=Some("http://example.org#utilities.source.optimal_start_none.falEdg")
+    inputs=["ConnectorId(6)"] outputs=["ConnectorId(7)"]
+  B6 decl=6 class=CDL.Reals.GreaterThreshold instance_iri=Some("http://example.org#utilities.source.optimal_start_none.hysSta")
+    inputs=["ConnectorId(8)"] outputs=["ConnectorId(9)"]
+    param h=Real(0x404e000000000000)
+    param t=Real(0x404e000000000000)
+  B7 decl=7 class=CDL.Reals.Max instance_iri=Some("http://example.org#utilities.source.optimal_start_none.max")
+    inputs=["ConnectorId(10)", "ConnectorId(11)"] outputs=["ConnectorId(12)"]
+  B8 decl=8 class=CDL.Logical.Or instance_iri=Some("http://example.org#utilities.source.optimal_start_none.or2")
+    inputs=["ConnectorId(13)", "ConnectorId(14)"] outputs=["ConnectorId(15)"]
+connectors: 16
+  C0 block=B0 dir=In type=Real decl=0 iri=Some("http://example.org#utilities.source.optimal_start_none.tNexOcc")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C1 block=B0 dir=Out type=Real decl=1 iri=Some("http://example.org#utilities.source.optimal_start_none.addPar.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C2 block=B1 dir=Out type=Boolean decl=2 iri=Some("http://example.org#utilities.source.optimal_start_none.con.y")
+    attrs=Boolean
+  C3 block=B2 dir=Out type=Real decl=3 iri=Some("http://example.org#utilities.source.optimal_start_none.con1.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C4 block=B3 dir=Out type=Real decl=4 iri=Some("http://example.org#utilities.source.optimal_start_none.con2.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C5 block=B4 dir=Out type=Boolean decl=5 iri=Some("http://example.org#utilities.source.optimal_start_none.con3.y")
+    attrs=Boolean
+  C6 block=B5 dir=In type=Boolean decl=6 iri=Some("http://example.org#utilities.source.optimal_start_none.falEdg.u")
+    attrs=Boolean
+  C7 block=B5 dir=Out type=Boolean decl=7 iri=Some("http://example.org#utilities.source.optimal_start_none.falEdg.y")
+    attrs=Boolean
+  C8 block=B6 dir=In type=Real decl=8 iri=Some("http://example.org#utilities.source.optimal_start_none.hysSta.u")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C9 block=B6 dir=Out type=Boolean decl=9 iri=Some("http://example.org#utilities.source.optimal_start_none.hysSta.y")
+    attrs=Boolean
+  C10 block=B7 dir=In type=Real decl=10 iri=Some("http://example.org#utilities.source.optimal_start_none.max.u1")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C11 block=B7 dir=In type=Real decl=11 iri=Some("http://example.org#utilities.source.optimal_start_none.max.u2")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C12 block=B7 dir=Out type=Real decl=12 iri=Some("http://example.org#utilities.source.optimal_start_none.max.y")
+    attrs=Real(unit=None quantity=None display_unit=None min=- max=- nominal=- unbounded=None)
+  C13 block=B8 dir=In type=Boolean decl=13 iri=Some("http://example.org#utilities.source.optimal_start_none.or2.u1")
+    attrs=Boolean
+  C14 block=B8 dir=In type=Boolean decl=14 iri=Some("http://example.org#utilities.source.optimal_start_none.or2.u2")
+    attrs=Boolean
+  C15 block=B8 dir=Out type=Boolean decl=15 iri=Some("http://example.org#utilities.source.optimal_start_none.or2.y")
+    attrs=Boolean
+connections: 6
+  C1 -> C8
+  C2 -> C13
+  C3 -> C11
+  C4 -> C10
+  C5 -> C14
+  C9 -> C6
+external_inputs: [0]

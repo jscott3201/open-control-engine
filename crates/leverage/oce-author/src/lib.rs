@@ -8,11 +8,14 @@
 //!   parameters, boundary connectors, leaf blocks and connections, in authored order;
 //! - a typed **builder** ([`SequenceBuilder`]) that refuses what it can see without the catalog;
 //! - the strict-JSON **wire form** ([`from_wire_str`], [`to_wire_string`]) with closed objects,
-//!   bounded reads and one canonical spelling, and its JSON **schema** ([`wire_schema`],
+//!   bounded reads, one canonical spelling and a typed [`WireError`] with a stable code
+//!   ([`WireError::code`], [`WIRE_CODES`]), and its JSON **schema** ([`wire_schema`],
 //!   [`WIRE_SCHEMA`]) derived from the wire DTOs and pinned byte for byte;
 //! - the two-stage **validator** ([`validate()`], [`Finding`]): stage 1 judges the model against
 //!   the catalog `oce-api` publishes ([`validate_author_side`]); stage 2 emits, loads the bytes in
-//!   a throwaway engine and maps every engine diagnostic back onto the model;
+//!   a throwaway engine and maps every engine diagnostic back onto the model; [`emit_validated`]
+//!   runs both over the document it emits under the caller's options, so stage 2 loads exactly
+//!   the bytes returned;
 //! - the **emitter** ([`emit()`], [`EmitOptions`]): one deterministic, canonical path from the model
 //!   to flat CXF, in authored order, refusing any model stage 1 refuses;
 //! - the **importer** ([`import_cxf`], [`import_graph_v0`]): the in-subset library CXF and the
@@ -81,10 +84,10 @@ pub use validate::{
     NON_FINITE_BOUND, NON_FINITE_PARAMETER, Origin, PARAMETER_KIND_MISMATCH,
     PARAMETER_NOT_SETTABLE, PARAMETER_OUT_OF_RANGE, SINGLE_ASSIGNMENT, STAGE_ONE_CODES, Severity,
     Stage, UNIT_SUFFIX_MISMATCH, UNKNOWN_ENUM_LITERAL, UNKNOWN_ENUM_TYPE, UNKNOWN_PARAMETER,
-    UNKNOWN_PARAMETER_REFERENCE, UNKNOWN_PORT, UNKNOWN_SOURCE, UNKNOWN_TARGET, validate,
-    validate_author_side,
+    UNKNOWN_PARAMETER_REFERENCE, UNKNOWN_PORT, UNKNOWN_SOURCE, UNKNOWN_TARGET, Validated,
+    emit_validated, validate, validate_author_side,
 };
 pub use wire::{
-    MAX_WIRE_BYTES, MAX_WIRE_DEPTH, MAX_WIRE_LIST_LEN, MAX_WIRE_STRING_BYTES, WireError,
-    from_wire_bytes, from_wire_str, to_wire_string,
+    MAX_WIRE_BYTES, MAX_WIRE_DEPTH, MAX_WIRE_LIST_LEN, MAX_WIRE_STRING_BYTES, WIRE_CODES,
+    WireError, from_wire_bytes, from_wire_str, to_wire_string,
 };

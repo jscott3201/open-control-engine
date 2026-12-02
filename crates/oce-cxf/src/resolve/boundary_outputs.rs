@@ -7,8 +7,10 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Attrs, BoundaryOutput, ConnectorId, NoAttrs, ValueType};
 
 use crate::dto::{CxfDocument, Node};
+use oce_diag::DiagnosticList;
 
 use super::attrs::connector_attrs;
+use super::connections::OutputDriver;
 
 /// Materialize outputs in their boundary nodes' source-document positions, parsing each declared
 /// node's §7.4.1 attributes through the same path instance-port connectors use. `boundary_types`
@@ -18,7 +20,7 @@ pub(super) fn materialize(
     doc: &CxfDocument,
     sources: &HashMap<String, ConnectorId>,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> Vec<BoundaryOutput> {
     doc.graph
         .iter()
@@ -43,7 +45,7 @@ pub(super) fn materialize(
 fn declared_attrs(
     node: &Node,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> Attrs {
     match boundary_types.get(node.id.as_str()).copied().flatten() {
         Some(vt) => connector_attrs(node, vt, diags),
@@ -51,21 +53,78 @@ fn declared_attrs(
     }
 }
 
-/// Run the three declared-interface checks in one pass over the top composite's `hasOutput`
-/// contract: refuse shadowed identities, refuse multiply driven outputs, and warn for undriven
-/// declarations. `drivers` is Step 9's per-declared-output distinct-driver map.
+/// The declared outputs and connections the declared-interface checks read.
+pub(super) struct DeclaredOutputs<'s, 'a> {
+    /// The top composite's active declared boundary inputs.
+    pub(super) boundary_in: &'s HashSet<&'a str>,
+    /// The top composite's active declared boundary outputs.
+    pub(super) boundary_out: &'s HashSet<&'a str>,
+    /// Instance-port connector ids by IRI.
+    pub(super) conn_of_iri: &'s HashMap<&'a str, ConnectorId>,
+    /// The lowered `@graph` index.
+    pub(super) by_id: &'s HashMap<&'a str, &'a Node>,
+    /// Step 9's distinct drivers per declared output.
+    pub(super) drivers: &'s HashMap<String, HashSet<OutputDriver>>,
+    /// The declared outputs whose every connection Step 9 dropped for an inactive end.
+    pub(super) only_dropped: &'s HashSet<&'a str>,
+}
+
+/// Run the four declared-interface checks in one pass over the top composite's `hasOutput`
+/// contract: refuse shadowed identities, refuse multiply driven outputs, refuse outputs whose
+/// every driver was dropped with an inactive conditional node, and warn for undriven
+/// declarations.
 pub(super) fn check_declared_interface(
     top: &Node,
-    boundary_in: &HashSet<&str>,
-    boundary_out: &HashSet<&str>,
-    conn_of_iri: &HashMap<&str, ConnectorId>,
-    by_id: &HashMap<&str, &Node>,
-    drivers: &HashMap<String, HashSet<String>>,
-    diags: &mut Vec<Diagnostic>,
+    outputs: &DeclaredOutputs<'_, '_>,
+    diags: &mut DiagnosticList,
 ) {
-    let shadowed = refuse_shadowed(top, boundary_in, boundary_out, conn_of_iri, diags);
-    refuse_multiply_driven(drivers, diags);
-    warn_undriven(top, boundary_out, by_id, drivers, &shadowed, diags);
+    let mut refused = refuse_shadowed(
+        top,
+        outputs.boundary_in,
+        outputs.boundary_out,
+        outputs.conn_of_iri,
+        diags,
+    );
+    refuse_multiply_driven(outputs.drivers, diags);
+    refuse_only_dropped(top, outputs, &mut refused, diags);
+    warn_undriven(
+        top,
+        outputs.boundary_out,
+        outputs.by_id,
+        outputs.drivers,
+        &refused,
+        diags,
+    );
+}
+
+/// Refuse every declared boundary output whose node exists and whose only connections were
+/// dropped for an inactive conditional end (CDL §7.7.4; owner ruling of 2026-12-01, issue #837).
+/// CDL §7.7.4 assumes the block upstream of an output is present, so removing every one leaves
+/// an active output with no value: refused with the output as subject, where an output that no
+/// connection names at all only warns ([`warn_undriven`]). One surviving driver is enough to
+/// load. A shadowed output keeps its own refusal; the refused IRIs join `refused` so the
+/// undriven warning skips them. In `hasOutput` order, once per IRI.
+fn refuse_only_dropped<'doc>(
+    top: &'doc Node,
+    outputs: &DeclaredOutputs<'_, '_>,
+    refused: &mut HashSet<&'doc str>,
+    diags: &mut DiagnosticList,
+) {
+    for iri in top.has_output.iter().map(|r| r.id.as_str()) {
+        if outputs.only_dropped.contains(iri)
+            && outputs.boundary_out.contains(iri)
+            && outputs.by_id.contains_key(iri)
+            && refused.insert(iri)
+        {
+            diags.push(
+                Diagnostic::error(
+                    DiagCode::InactiveConditionalNode,
+                    "declared boundary output is driven only by inactive conditional nodes",
+                )
+                .with_subject(iri.to_owned()),
+            );
+        }
+    }
 }
 
 /// Refuse every declared boundary output whose IRI is also an existing connector identity.
@@ -75,13 +134,14 @@ pub(super) fn check_declared_interface(
 /// hasInput∩hasOutput form the "declared output" is also an input determinant, breaking
 /// the output-only alias contract by construction. The refusal is the identity-level analogue of
 /// the `SingleAssignment` value-level refusal. Checked in `hasOutput` array order; the returned
-/// set lets [`warn_undriven`] skip refused IRIs — the refusal owns the class.
+/// set lets [`refuse_only_dropped`] and [`warn_undriven`] skip refused IRIs — the refusal owns
+/// the class.
 fn refuse_shadowed<'doc>(
     top: &'doc Node,
     boundary_in: &HashSet<&str>,
     boundary_out: &HashSet<&str>,
     conn_of_iri: &HashMap<&str, ConnectorId>,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> HashSet<&'doc str> {
     let mut shadowed: HashSet<&str> = HashSet::new();
     for iri in top
@@ -109,7 +169,10 @@ fn refuse_shadowed<'doc>(
 
 /// Refuse every boundary output with more than one distinct driver (§7.10 single assignment):
 /// post-specialization multiplicity means two surviving values claim one declared name.
-fn refuse_multiply_driven(drivers: &HashMap<String, HashSet<String>>, diags: &mut Vec<Diagnostic>) {
+fn refuse_multiply_driven(
+    drivers: &HashMap<String, HashSet<OutputDriver>>,
+    diags: &mut DiagnosticList,
+) {
     // Emit in output-IRI order rather than hash order. `finalize_diags` re-sorts the resolver's
     // diagnostics before they leave the crate; sorting here keeps the push order canonical too.
     let mut multiply_driven: Vec<(&String, usize)> = drivers
@@ -135,22 +198,22 @@ fn refuse_multiply_driven(drivers: &HashMap<String, HashSet<String>>, diags: &mu
 /// Advisory only: no CDL sentence requires a top composite's declared output to be internally
 /// driven, and refusal would be an acceptance change. The undriven output enters neither
 /// `boundary_outputs` nor any point surface, so this warning is its only representation. A
-/// missing node already carries its `UnresolvedReference` error, and a shadowed IRI its refusal
-/// — neither warns again here.
+/// missing node already carries its `UnresolvedReference` error, and a shadowed IRI or one whose
+/// every driver was dropped its refusal — neither warns again here.
 fn warn_undriven(
     top: &Node,
     boundary_out: &HashSet<&str>,
     by_id: &HashMap<&str, &Node>,
-    drivers: &HashMap<String, HashSet<String>>,
-    shadowed: &HashSet<&str>,
-    diags: &mut Vec<Diagnostic>,
+    drivers: &HashMap<String, HashSet<OutputDriver>>,
+    refused: &HashSet<&str>,
+    diags: &mut DiagnosticList,
 ) {
     let mut seen: HashSet<&str> = HashSet::new();
     for iri in top.has_output.iter().map(|r| r.id.as_str()) {
         if boundary_out.contains(iri)
             && by_id.contains_key(iri)
             && !drivers.contains_key(iri)
-            && !shadowed.contains(iri)
+            && !refused.contains(iri)
             && seen.insert(iri)
         {
             diags.push(

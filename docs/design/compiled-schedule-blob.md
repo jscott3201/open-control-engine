@@ -56,7 +56,7 @@ the boundary outputs.
 | 0 | 4 | bytes | Magic `OCEB` (`4f 43 45 42`) |
 | 4 | 2 | `u16` | Format version, `1` |
 | 6 | 2 | `u16` | Execution profile, `1` = HostTick v1 ([execution profile](../execution-profile.md)) |
-| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 5, 0` today) |
+| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 6, 0` today) |
 | 14 | 2 | `u16` | Reserved flags, must be 0 |
 | 16 | 4 | `u32` | Total blob length in bytes, header and trailer included |
 | 20 | 32 | bytes | Content id (decision 5) |
@@ -142,16 +142,16 @@ digest of its canonical content id,
 
 The dump below walks the encoded bytes field by field. For strings longer than four bytes it shows
 only the `u32` length prefix; the UTF-8 bytes follow. It was first printed by the throwaway
-prototype at engine 0.2.0 with a placeholder class hash; it is regenerated (2026-11-09, issue #509)
+prototype at engine 0.2.0 with a placeholder class hash; it is regenerated (2026-11-21, issue #683)
 from the checked-in golden
 (`crates/oce-api/tests/fixtures/blob/generic_air_economizer_high_limits_ashrae_differential.oceb`)
-at engine 0.5.0, so the class hash, the content id and the CRC are the real bytes.
+at engine 0.6.0, so the class hash, the content id and the CRC are the real bytes.
 
 ```text
 0000  4f 43 45 42                      magic "OCEB"
 0004  01 00                            format 1
 0006  01 00                            profile 1 (HostTick v1)
-0008  00 00 05 00 00 00                engine 0.5.0
+0008  00 00 06 00 00 00                engine 0.6.0
 000e  00 00                            flags 0
 0010  a2 01 00 00                      total length 418
 0014  22 d0 10 e1 29 8d 0a 13 92 a8 bc c0 47 5d 9e 20
@@ -184,7 +184,7 @@ at engine 0.5.0, so the class hash, the content id and the CRC are the real byte
 0135  01 00 00 00                      1 output
 0139  59 00 00 00                      path str "…TCut" (89 bytes)
 0196  01 00 00 00 00 00 00 00          source connector 1, empty payload
-019e  26 83 7c 9b                      CRC-32C
+019e  43 f2 19 80                      CRC-32C
 ```
 
 ## Decisions
@@ -479,14 +479,34 @@ The decoder refuses in this order:
 7. Classes and per-instance checks, each with a named variant:
    - unknown class (`UnknownClass`) or hash mismatch (`ClassSignatureMismatch`);
    - duplicate parameter names within one instance (`DuplicateParameter`);
+   - *(amended 2026-11-22, issue #748)* a parameter name the instance's class does not declare
+     (`UndeclaredParameter`), before the parameter's value is read;
+   - *(amended 2026-11-22, issue #772)* once every parameter of the instance is read and before the
+     block is built, an element outside its class's shape (`ElementOutsideShape`): past its
+     vector's resolved length, an index too large for any width, an offset past its table's
+     outputs, or a cell that leaves its matrix's rectangle unfilled, the load gate's own shape
+     rules (`oce_blocks::element_outside_extent`), completeness as well as extent;
    - an Enum value whose class path is unknown (`UnknownEnumClass`), or whose ordinal is outside
      `1..=members` (`EnumOrdinalOutOfRange`);
+   - the model-wide constructed budget, charged the moment the block is constructed
+     (`ConstructedTooLarge`; amended below);
    - resolved arity, port kinds, kind and state length (`InstanceMismatch`).
 8. Connections and I/O, as listed in their sections, including a same-block connection,
    duplicate output paths and an Enum input.
 9. The schedule (`InvalidSchedule`).
 10. `MAX_STATE_WORDS` via `allocate_state` (`StateTooLarge`), then the state CRCs
     (`InitialStateMismatch`).
+
+*Amended 2026-11-21 (issue #700).* Step 7 had no budget until then. The fuzz of decision 12
+bounded each constructor by `MAX_RESOLVED_PORT_WIDTH`, about 8 MiB of kept buffers for one block,
+and nothing summed the blocks: a `CDL.Reals.Sources.TimeTable` sizes its table from the largest
+`table_<row>_<col>` parameter name, so a 4,003-byte blob of 64 of them decoded into 536,903,536
+bytes, and a larger one aborted on allocation failure with no typed error. Every constructed
+block now reports the words it holds outside its state (`Block::constructed_words`), and the
+decoder sums them against `oce_graph::MAX_CONSTRUCTED_WORDS` (4,194,304 words, 32 MiB) as it
+constructs, refusing at the first block past it. The owner ruled for a model-wide budget with a
+typed refusal over a density requirement on tables, so a legitimate dense 1024 × 1024 gain
+matrix still decodes. The contract page has the resulting memory bound.
 
 *Amended 2026-11-11 (issue #535).* Steps 2 to 5 read, until then: short input, wrong magic or a
 header length that differs from the input length; the format; the trailer; the profile, the engine
@@ -612,10 +632,11 @@ are placeholders.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Smallest: `…ashrae_fixed_18` (and two siblings) | 1 | 1 | 0 | 1 | 0 / 1 | 1 | 306 |
 | Worked example | 1 | 2 | 0 | 1 | 1 (1) / 1 | 1 | 418 |
-| Most blocks: `multizone_vav_relief_fan_group` | 226 | 621 | 328 | 104 | 11 (37) / 9 | 32 | 16,438 |
+| Most blocks: `multizone_vav_relief_fan_group` | 226 | 621 | 328 | 102 | 11 (37) / 9 | 32 | 16,405 |
 | Largest blob: `cooling_only_controller` | 213 | 521 | 268 | 167 | 14 (43) / 10 | 39 | 17,001 |
 
-Across the corpus, the blobs total 123,329 bytes and the median is 1,657. A block instance averages
+Across the corpus, the blobs total 123,098 bytes and the median is 1,587 (123,329 and 1,657 until
+`MatrixGain` lost `nin` and `nout`, issue #773). A block instance averages
 about 53 bytes with its ports and parameters. An I/O point averages 97 bytes, about three quarters
 of it IRI text.
 

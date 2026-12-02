@@ -35,7 +35,9 @@ pending, and with `OcError::Blob` when the executable cannot be encoded. It deco
 before returning, so every success is a blob the same build accepts. Executed frames do not change
 the bytes; a resumed parameter edit does. `oce_graph::blob::decode` alone returns the decoded parts
 (model arena, schedule, blocks, run state, I/O table); `Executable` wraps them with the HostTick v1
-frame driver ([executing a blob](#executing-a-blob)).
+frame driver ([executing a blob](#executing-a-blob)). `oce_api::inspect_blob` reads what a blob
+records about itself and reports whether this build accepts it, without running it
+([inspecting a blob](#inspecting-a-blob)).
 
 ## What travels
 
@@ -48,7 +50,7 @@ frame driver ([executing a blob](#executing-a-blob)).
 | Boundary inputs | Path, exact type, the effective inclusive acceptance domain, and every fan-out target connector |
 | Boundary outputs | The executable boundary identity and its source output connector |
 | `SemanticPoint` payloads | One opaque, length-bounded payload per input and output, empty in v1 |
-| Content id | The 32 SHA-256 digest bytes of the loaded model's [canonical content id](design/content-id.md) (`Engine::content_id`, `oce:canon1:`) at encode time, for every loaded document, partial export or not; 32 zero bytes ("none") only for a hand-built model with no id. Carried verbatim, never interpreted by the decoder |
+| Content id | The 32 SHA-256 digest bytes of the loaded model's [canonical content id](design/content-id.md) (`Engine::content_id`, `oce:canon1:`) at encode time, for every loaded document, partial export or not; 32 zero bytes ("none") only for a model with no id, which no load admits (issue #817), so this build's encoder writes them for no loaded model. Carried verbatim, never interpreted by the decoder |
 | Engine version | The encoder's `major.minor.patch` |
 
 Block and connector ids are the host's own, so the decoded `RunState` compares with the host's word
@@ -115,6 +117,138 @@ compare the two paths word for word after the same frames (the [round trip](#the
 does). It is a read-only verification view, not a continuation format: continue state with
 `state_snapshot` or `checkpoint`.
 
+## Inspecting a blob
+
+`oce_api::inspect_blob(&bytes)` reads what a blob records about itself and returns a
+`BlobSummary`, without running it (issue #448). The summary also says whether this build accepts
+the blob (`decode_refusal`, issue #680). It is what a comparison of two blobs needs: the
+[structural diff](design/diff.md) compares blobs as same or different by content id, by class
+path and class signature hash, and by each instance's initial-state CRC, and a leverage crate may
+not call `oce_graph::blob`. That comparison is `oce_diff::compare_blobs`
+([the blob comparison](../crates/leverage/oce-diff/README.md#the-blob-comparison), issue #667),
+which reads both sides through `inspect_blob` and carries each side's `decode_refusal`, so it
+costs two summaries ([what a summary costs](#what-a-summary-costs)). No `Engine` is involved. `oce_graph::blob::inspect` is the same reader
+in the `no_std + alloc` core, returning a `Summary` whose paths borrow from the bytes.
+
+```rust,ignore
+let summary = oce_api::inspect_blob(&blob.bytes)?;           // BlobSummary, owned
+assert_eq!(summary.engine_version, oce_api::ENGINE_VERSION); // any other version is refused
+assert_eq!(summary.content_id, blob.content_id);             // Option<ContentId>
+assert_eq!(summary.decode_refusal, None);                    // this build accepts the blob
+for instance in &summary.instances {
+    let class = &summary.classes[instance.class as usize];   // the index is always in range
+    let (hash, crc) = (class.signature_hash, instance.initial_state_crc);
+    println!("{} {} {hash:016x} {crc:08x}", instance.block, class.class_path);
+}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `format_version` | The header's format version: 1 |
+| `engine_version` | The encoder's `major.minor.patch`: this build's, because any other is refused |
+| `content_id` | The header's 32 digest bytes read back as the canonical content id (`oce:canon1:`), `None` when they are all zero (a model with no id, which no load admits since issue #817; such bytes come from another writer). Read, never recomputed or checked against the body |
+| `classes` | The class table in blob order (strictly increasing by path bytes): `class_path` and the `signature_hash` the encoder recorded |
+| `instances` | One record per block, in block id order: `block`, `class` (an index into `classes`), `stateful`, `state_words` and `initial_state_crc` (CRC-32C of the initial state words, each as eight little-endian bytes), all three as recorded |
+| `inputs`, `outputs` | The boundary I/O paths in slot order |
+| `target_bound` | Whether any class in the table is target-bound in this build's registry |
+| `decode_refusal` | This build's verdict on the blob, an `Option<BlobError>`: `None` when its full decoder accepts the bytes, `Some(error)` with the decoder's own first refusal when it does not |
+
+### Whether this build accepts the blob
+
+**Having a summary is not acceptance. `decode_refusal` is the verdict.** Read the result of
+`inspect_blob` in three cases:
+
+| Result | Meaning |
+| --- | --- |
+| `Ok(summary)`, `summary.decode_refusal == None` | **This build accepts the blob**: `oce_graph::blob::decode` returns `Ok` for these bytes, so `Executable::from_blob` of the same build constructs them |
+| `Ok(summary)`, `summary.decode_refusal == Some(error)` | **This build refuses the blob**, and `error` is exactly what `decode` returns for it. The other fields describe the refused blob as written |
+| `Err(OcError::Blob(error))` | The bytes have no summary, and this build refuses them too |
+
+So `inspect_blob(bytes).is_ok()` is not an acceptance check. A host that admits a blob writes:
+
+```rust,ignore
+let accepted = matches!(oce_api::inspect_blob(bytes), Ok(s) if s.decode_refusal.is_none());
+```
+
+The verdict comes from the decoder, not from a second set of checks. After the checks described
+below, the reader runs the decoder's own building pass once over the same bytes (the function
+`decode` itself calls for its steps 7 to 10 in [Refusals](#refusals): classes and their signature
+hashes, parameters, constructed blocks, connectors, boundary I/O, connections, the schedule, the
+state budget and each initial-state CRC), keeps its refusal and drops what it built. Blocks are
+constructed from the blob's parameters and their state is seeded, as on a target; the schedule never ticks. The verdict is this
+build's: a blob is accepted only by the engine version that wrote it, and within one version a
+build whose class registry differs can answer differently. Acceptance is about the bytes, not
+their origin: the CRC-32C trailer is not tamper evidence ([trust model](#trust-model)), so
+authenticate the bytes first, as for a decode.
+
+### What has a summary
+
+The reader runs the decoder's own checks up to the end of its structural pass, by the same code
+and in the same order: in [Refusals](#refusals), everything from the size limit through
+"structure". Those refusals are the decoder's, the same variant at the same offset, and a blob
+another engine version wrote has no summary: `EngineVersionMismatch`
+([which refusal wins](#which-refusal-wins)). Two checks follow, because the summary's own fields
+need them: every class path is registered in this build (`UnknownClass`; `target_bound` is read
+from this build's registry and cannot be answered for a class it does not hold), and every
+instance's class index is inside the class table (`InstanceMismatch` with `ClassIndex`). Those are
+the only `Err`s, and `decode_refusal` never carries one of them.
+
+Every other refusal of the decoder leaves the summary in place and is reported in
+`decode_refusal`. That is the point: a comparison can show the class whose hash changed between
+two builds of one engine version, or the instance whose initial state changed, in blobs one of
+the two builds would not run, and can say that it would not. The lists are not corrected to what
+this build would construct: a signature hash, a state length and an initial-state CRC are
+reported as recorded. After the structural pass an `Err` need not be the error `decode` reports:
+given a wrong hash in class 0 and an unregistered class 1, the decoder stops at class 0 and the
+summary reader, which checks the whole class table first, at class 1.
+
+Read the list fields as the blob's own statement. Two initial-state CRCs compare only when their
+`state_words` are equal. A repeated output path can appear in a summary, because the decoder
+refuses it after the structural pass; `decode_refusal` then says so.
+
+### What a summary costs
+
+Every check runs before anything is allocated, so a refusal (`Err`) allocates nothing, whatever
+counts the refused bytes declare: a 3 MB table of 200,000 unregistered class paths is refused
+holding no memory.
+
+A summary costs two things in turn, never held together:
+
+1. **The decoder's building pass**, exactly what `decode` allocates for the same bytes up to its
+   result or its refusal, all of it freed before step 2. Its peak is the decoder's
+   ([Cost](#cost)), and it is bounded: at most 64 bytes per blob byte, plus three fixed terms
+   of 32 MiB each. The first is what block constructors allocate from the blob's parameters,
+   held to 4,194,304 words across the model (`MAX_CONSTRUCTED_WORDS`); the second is the one
+   block under construction when that budget is checked; the third is the state the blocks
+   declare, held to 4,194,304 words (`MAX_STATE_WORDS`). So **a summary of `n` blob bytes peaks
+   within `64 n` bytes and 96 MiB**, whatever the parameters size: the 4,003-byte blob of 64
+   `CDL.Reals.Sources.TimeTable` blocks that peaked at 536,903,536 bytes is now refused at its
+   fourth block holding 33,564,016, and its summary carries `ConstructedTooLarge` as the
+   refusal. For the 46 goldens the peak is 1.55× to 21.59× the blob length.
+2. **The result.** The core reader's four lists are each allocated once at a count the structural
+   pass proved against the bytes: four allocations at most, and at most 2 bytes held per blob
+   byte (measured: 1.33× for 500,000 outputs with empty paths, 0.8× for 100,000 minimal
+   instances; 0.17× to 0.41× for the goldens). The facade's owned summary adds one `String` per
+   non-empty path and requests at most 4 bytes per blob byte while it is built. That bound counts
+   the bytes asked of the allocator, not its per-allocation overhead, which a blob of millions of
+   short paths multiplies.
+
+So the peak of a summary is the larger of the two, each bounded as above, and its allocation
+count in the core is the
+decoder's for the same bytes plus one per non-empty list. Before issue #680 a summary cost step 2
+alone; the verdict is what step 1 buys. Measured peaks, as multiples of the blob length:
+
+| Shape | Verdict | Building pass | Lists (core) | Summary peak, core and facade |
+| --- | --- | --- | --- | --- |
+| The 46 goldens | accepted | 1.55× to 21.59× | 0.17× to 0.41× | 1.55× to 21.59× |
+| One 200,000-input block fed by one boundary input | accepted | 26.62× | ≈0× | 26.62× |
+| One block owning the whole state budget, a 287-byte blob | accepted | 32 MiB of state words | 76 bytes | 32 MiB |
+| Four `TimeTable` blocks holding the whole constructed budget, a 403-byte blob | accepted | 32 MiB of tables | 104 bytes | 32 MiB |
+| 64 `TimeTable` blocks of 8 MiB each, a 4,003-byte blob | refused at the fourth block (`ConstructedTooLarge`) | 33,564,016 bytes | 1,304 bytes | 33,564,016 bytes |
+| 500,000 outputs with empty paths | refused at the first output | 3.33× | 1.33× | 3.33× |
+| 100,000 minimal instances | refused at block 0's arity | 5.12× | 0.80× | 5.12× |
+| One block listing 10⁶ input ids it does not have | refused at its arity check | 2.00× | ≈0× | 2.00× |
+
 ## Versioning
 
 A decoder accepts exactly one format version (1), one execution profile (HostTick v1) and its own
@@ -131,7 +265,12 @@ change of that kind after a release tag also moves the workspace version. A blob
 release 0.4.0 shows why: it carries this same format number, valid sections, class hashes and
 CRC, and the retired `cxf:fnv1a128:` export tag where today's layout carries the canonical content
 id's digest. It is refused with `EngineVersionMismatch` and never becomes an executable
-(`tests/blob_old_layout.rs`).
+(`tests/blob_old_layout.rs`). A blob encoded by release 0.5.0 shows the other half, a change of
+meaning with no change of layout (issue #683): that release encoded a Real parameter written as
+an Integer as an Integer, and this build holds and encodes it as a Real, so the same document's
+blob differs in that one parameter record and in the content id that covers it. With only its
+version bytes and CRC rewritten the 0.5.0 blob would decode, so the version field is what
+refuses it (`tests/engine_0_5_0_artefacts.rs`).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the
@@ -145,7 +284,27 @@ The hash does not cover tick behaviour; behavioural identity rests on the exact 
 ## Trust model
 
 For **semantics** a blob is trusted: a well-formed but wrong parameter executes as written, because
-the validator's parameter rules are not linked on a target. Authenticate and authorize blobs in your
+the validator's parameter rules are not linked on a target. Three checks are linked, since in each
+a block would otherwise run on its default or drop or reshape what the blob wrote: a parameter
+under a name its class does not declare is refused (`UndeclaredParameter`, issue #748); a
+parameter of a kind its catalog type does not admit is refused (`ParameterKindMismatch`, issue
+#734); and an array or matrix element outside its class's shape is refused
+(`ElementOutsideShape`, issue #772): an element past its vector's resolved length (`k_3` on a
+`MultiSum` with `nin = 2`, once dropped), an offset past its table's outputs, an index too large
+for any width, and a table or matrix whose bound cells do not fill the rectangle their largest row
+and column span (`table_3_2` on a 2-row `TimeTable`, which once reshaped the table and changed its
+output). The decoder applies the class's **shape** rules, completeness as well as extent, with the
+load gate's own predicate (`oce_blocks::element_outside_extent`), once every parameter of the block
+is read and before the block is built. A value of the right kind outside a class rule's range
+still executes, and so does a complete table of another shape (a wrong value of the right kind).
+`MatrixGain` declares `K` alone: its counts are `K`'s shape, so `nin` and `nout` in a blob are
+`UndeclaredParameter` (issue #773). A 0.6.0 blob written before these checks (GitHub #754, and this
+change) and carrying such a value, for example an ordinal on `zerTim` or `smoothness`, an element
+outside its shape, or a `MatrixGain` (whose class signature hash moved with its parameters, so it
+is `ClassSignatureMismatch` before its `nin`/`nout` are read), is refused rather than read with
+another meaning; no version bump is owed, since no release has been tagged since 0.6.0. An
+enumeration value records its durable class path (`CDL.Types.SimpleController`, the full path for
+a G36 one) and is read by exact equality: any other spelling is `UnknownEnumClass`. Authenticate and authorize blobs in your
 host's envelope before decoding them, as you would snapshot bytes.
 
 For **memory safety** a blob is hostile: `decode` never panics, refuses malformed bytes with a
@@ -153,11 +312,52 @@ typed `BlobError` that names the offset, index or hashes concerned, and checks e
 the bytes that remain before allocating for it. A port list longer than any registered class can
 resolve (`oce_blocks::MAX_RESOLVED_ARITY`, twice `MAX_RESOLVED_PORT_WIDTH`) is refused before
 anything is sized by it, and connector ownership costs 8 bytes per id until every block's arity
-has been checked, so peak memory is linear in the blob length: a hostile blob that lists a
-million connector ids its block does not have is refused holding 2.0× its length (the test bounds
-it at 8×); the densest blob that decodes holds 26.6× its length, which is the decoded executable
-itself. Every registered block constructor is fuzzed with hostile parameter tables bounded by
-`MAX_RESOLVED_PORT_WIDTH`.
+has been checked, so the framing and structural passes are linear in the blob length: a hostile
+blob that lists a million connector ids its block does not have is refused holding 2.0× its
+length (the test bounds it at 8×).
+
+Block constructors are the one place an allocation is sized by a parameter's name or value
+rather than by a count of bytes: a `CDL.Reals.Sources.TimeTable` sizes its table from the largest
+`table_<row>_<col>` name it is given, a `CDL.Reals.MatrixGain` its gains from `K`'s, and a
+`MultiSum` its gains from `nin`. Since issue #772 a lone corner cell no longer reaches a
+constructor from a blob (its cells do not fill their rectangle, `ElementOutsideShape`), so the
+blocks that reach the budget are shape-valid ones whose bytes pay for them: a widest `MultiSum`
+holds 1,179,648 words behind 2^20 connector ids. Each block is capped by `MAX_RESOLVED_PORT_WIDTH`,
+and a model has many, so the decoder holds them to a model-wide budget (issue #700): every constructed block reports the
+words it holds outside its state (`Block::constructed_words`), the decoder sums them as it
+constructs, and the first block that takes the total past `oce_graph::MAX_CONSTRUCTED_WORDS`
+(4,194,304 words, 32 MiB) is dropped and the blob refused with `ConstructedTooLarge`. The state
+the blocks declare has its own budget of the same size (`MAX_STATE_WORDS`, `StateTooLarge`). So
+the decoder's peak is bounded:
+
+```text
+  64 x the blob length                               the linear term
++ 8 x MAX_CONSTRUCTED_WORDS                 32 MiB   the constructed budget
++ oce_blocks::MAX_CONSTRUCTION_PEAK_BYTES   32 MiB   one block under construction
++ 8 x MAX_STATE_WORDS                       32 MiB   the state budget
+```
+
+The linear term is the decoded executable itself, sized from counts the structural pass checked
+against the bytes. Its costliest record is a connector id in an output list, four encoded bytes
+for about 184 decoded: a block of 200,000 unread outputs holds 44.2× its blob, the densest shape
+measured, and the tests hold every shape and every seeded hostile model to 64×. The constructed
+budget is a budget of its own, not a share of the state budget, so a model may spend both in
+full; it admits one block at the widest the per-block bound allows (2,228,223 words) and three
+widest `MultiSum` blocks and a fourth of 582,542 inputs together, while the largest of the 46 G36
+fixtures holds 42 words. A model past it is refused, not truncated: reduce the table, matrix or
+vector sizes, or split the model. The CXF load applies the same budget with the same counter
+(`BuildError::ConstructedTooLarge`, recorded as `resource-limit-exceeded`), so a model the host
+loaded is one the target constructs; its resolver and validator, which construct each block to
+read its signature and drop it, charge those probes to budgets of their own and refuse there
+first (issue #722). No valid CXF document reaches it: since issue #773 a dense
+matrix writes its cells, and a document holds at most 8 MiB (`MAX_CXF_BYTES`) and 2^20 array
+elements, so a document's cells hold at most 1,179,649 words (one `MatrixGain` row of 2^20
+written cells, with its port kinds), and its ports buy about one word per 100 bytes or more of
+document: under half the budget in all (`crates/oce-api/tests/cxf_constructed_budget.rs` bounds it
+from the limits and two measured costs). The budget is defence in depth for
+blobs and for hosts that build graphs directly; its load-path refusal is pinned on a hand-built
+graph (`crates/oce-api/src/engine_constructed_budget_tests.rs`). Every registered block constructor is fuzzed with hostile
+parameter tables bounded by `MAX_RESOLVED_PORT_WIDTH`, and measured against what it reports.
 
 **Integrity** is a CRC-32C trailer over every preceding byte. It detects corruption in flash,
 transfer or storage; it is not tamper evidence, because anyone can recompute it.
@@ -170,13 +370,33 @@ the CRC; profile and flags; structure
 (section order and lengths, bounded counts, port lists no longer than any class resolves, UTF-8,
 tags, canonical list order, no trailing bytes);
 each class (registered, same hash), then each instance in turn (class index, unique parameter
-names, finite Reals, known enum classes and in-range ordinals, the constructed block's kind, state
-length and arity, connectors in range and not already claimed), then every class used and every
-connector claimed; boundary inputs (not Enum-typed, typed targets used once,
+names, each name one its class declares (`UndeclaredParameter`: a scalar parameter of the class or
+an element of one of its arrays in the canonical spelling, the load gate's own predicate
+`oce_blocks::declares_parameter`, issue #748; judged before the value), finite Reals, known enum
+classes and in-range ordinals, each parameter a value its class's
+catalog type admits (`ParameterKindMismatch`: a Real on an Integer parameter, an Integer past
+2^53 on a Real one, and on an enumeration parameter anything but an enumeration value of its own
+class: an ordinal, a string, another enumeration's member; the load gate's own predicate,
+`oce_blocks::admits_parameter_value`, so a block is never built on the default its reader falls
+back to, issue #734 and the owner's ruling R2), every element inside its class's shape
+(`ElementOutsideShape`: extent and completeness, `oce_blocks::element_outside_extent`, judged
+once the block's parameters are read, issue #772), the constructed budget
+(`MAX_CONSTRUCTED_WORDS`, charged the moment the block is constructed), the constructed block's
+kind, state length and arity, connectors in range and not already claimed), then every class
+used and every connector claimed; boundary inputs (not Enum-typed, typed targets used once,
 typed, finite and uncrossed bounds), connections (output to input, equal kinds, distinct blocks, never into a boundary
 input, one driver per input), undriven inputs and boundary outputs (output sources, unique paths);
 the schedule (a permutation that respects emit-before under the target's own feedthrough); the state
 budget (`MAX_STATE_WORDS`) and each initial-state CRC.
+
+The constructed budget is checked inside the instance pass, so `ConstructedTooLarge` names the
+first block (in id order) whose construction crosses it and wins over everything checked after
+that point: that block's own kind, state length, arity and connectors, every later block, an
+unused class, a missing connector, and all of the boundary, connection, schedule and state
+checks, the state budget included even when the oversized state belongs to an earlier block.
+It loses to everything checked before the crossing block is constructed: the header and
+structure, the class table, any fault of an earlier block, and the crossing block's own class
+index and parameters (`tests/blob_constructed_budget.rs`).
 
 ### Which refusal wins
 
@@ -216,12 +436,13 @@ every pair of defects for each artefact; the earlier check wins in every pair.
 
 ## Cost
 
-A blob of the 46 G36 catalog fixtures is 306 to 17,001 bytes (123,329 in all). `decode` allocates
+A blob of the 46 G36 catalog fixtures is 306 to 17,001 bytes (123,098 in all). `decode` allocates
 what it returns — the model arena, the blocks and whatever their constructors allocate, the schedule,
 the run state and the I/O table — plus one default-parameter block per class for its signature
 hash and four scratch vectors, all freed before it returns; I/O paths and payloads borrow the input
 bytes. `crates/oce-api/tests/blob_allocations.rs` pins that count exactly for every fixture, and
-`blob_peak_allocation.rs` bounds peak memory against blob length for hostile and dense shapes.
+`blob_peak_allocation.rs` pins peak memory for hostile and dense shapes against the bound in the
+[trust model](#trust-model): the linear term, the constructed budget and the state budget.
 Executing frames allocates nothing: `crates/oce-graph/tests/blob_execution.rs` decodes every golden
 once and runs its 160 frames inside a counting-allocator region that must record zero
 allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job (the 46
@@ -305,10 +526,17 @@ without a panic, and a missing, foreign, swapped or oversized file.
 | The same run on bare metal | `firmware/link/tests/run_tests.rs` (every golden reaches its digest through the image's run code) and `schedule_tests.rs` (the image's schedule equals the test schedule bit for bit), per PR; `qemu.yml` (nightly): the image on `netduinoplus2` and riscv32 `virt` prints the host's run digest after each of 160 frames |
 | Encoded on one machine, the same run on x86_64, aarch64 and wasm32 | `crates/oce-conformance/tests/blob_round_trip.rs` ([above](#the-blob-round-trip)): every output, warning and raw state word after every frame of all 46 fixtures, recorded in all four per-PR determinism cells (required identical, release codegen included) and replayed from the x86_64 debug recording on aarch64 and on `wasm32-wasip1` under wasmtime, per PR; its controls flip one recorded bit and require the report to name it |
 | Raw state words restore all or nothing | `crates/oce-graph/tests/blob_state_words.rs` |
-| Typed refusal, never a panic | `blob_hostile_bytes.rs` and `blob_hostile_model.rs` (one test per refusal), `blob_fuzz.rs` (10,000 seeded random mutations, re-checksummed) and `oce-blocks` `tests/hostile_parameters.rs` |
+| Decoder memory is bounded by the blob length and two fixed budgets | `blob_peak_allocation.rs`: the shapes of issue #700 (one, 16 and 64 `TimeTable` blocks sized by one parameter name, a lone 1024 × 1024 `MatrixGain` corner) are refused with `ElementOutsideShape` within 64× their length, before any table is built (issue #772); blocks holding exactly the constructed budget (shape-valid `MultiSum` blocks built in the test) decode and one more block of four words is refused; a blob spending the constructed and the state budget in full decodes within their sum; a block of 200,000 unread outputs stays within the linear term. `blob_hostile_parameter_models.rs`: 100 seeded models of up to thirteen blocks with hostile parameter tables decode or refuse exactly as predicted from each block's shape and the words it reports, the summary carries the same verdict, and no peak passes the bound. `blob_constructed_budget.rs`: the refusal's place among every other refusal, and `inspect`, `inspect_blob` and `Executable::from_blob` reporting it alike. `oce-graph`'s `constructed_budget` unit tests: exactly the budget accepted, one word past refused, overflow saturated. `oce-blocks` `tests/constructed_words.rs`: every registered class, under the hostile tables, holds no more and no less than it reports, and no construction peaks above `MAX_CONSTRUCTION_PEAK_BYTES` |
+| Typed refusal, never a panic | `blob_hostile_bytes.rs` and `blob_hostile_model.rs` (one test per refusal), `blob_fuzz.rs` (10,000 seeded random mutations, re-checksummed), `blob_element_shapes.rs` (issue #772's reproductions, and 4,000 seeded edits of valid blobs' parameter names, each a decode or a typed refusal, a shape refusal exactly where the class's shape rules put it) and `oce-blocks` `tests/hostile_parameters.rs` |
+| The decoder refuses every table the load gate refuses for shape, and none the load gate loads | `oce-validate`'s `tests/extent_agreement.rs`: 8,000 seeded parameter tables of both `MultiSum` classes, `RealExtractSignal`, `RealVectorFilter`, `MatrixGain` and the three `TimeTable` sources; every one the load gate refuses for an element outside its extent, an unfilled matrix or a matrix wider than the port width, `oce_blocks::element_outside_extent` refuses, and every one it refuses, the load gate refuses too (for its shape, or for the length that set the shape, such as a required `nin` left out or a negative one). `oce-blocks` `element_extents_tests.rs` and `blob_element_shapes.rs` pin the two cases the review of GitHub #779 found: a `VectorFilter` mask with no `nin`, and a complete `K` of 1 × 1,048,577 cells |
 | A blob of an earlier layout under the same format number is refused | `blob_old_layout.rs`: the release-0.4.0 encoding of one fixture, kept unblessed, is refused with `EngineVersionMismatch` by `decode` and by `Executable::from_blob` |
+| A blob of the same layout and an earlier meaning is refused | `engine_0_5_0_artefacts.rs`: the release-0.5.0 encoding of `trim_and_respond_have_hol_false`, kept unblessed, differs from this build's in one parameter record (an Integer where a Real parameter now holds a Real) and the content id, and is refused with `EngineVersionMismatch` by `decode`, `Executable::from_blob` and `inspect_blob`; restamped with this version it would decode |
 | Which refusal wins is one rule for the blob and the snapshot | `blob_refusal_precedence.rs` and `oce-api`'s `src/tests/state_codec_tests.rs`: every pair of defects in each artefact reports the earlier check, every truncation of another version's blob below a header is `Truncated` and above it `EngineVersionMismatch`, and every flipped version bit is a version refusal; `blob_old_layout.rs`: the release-0.4.0 blob stays a version refusal with its length, trailer, profile or body damaged |
 | `SemanticPoint` payloads are non-computational | `blob_semantic_seam.rs` fills and mutates every payload byte and requires an identical executable and identical outputs |
+| A summary states what the blob holds, identically on every cell | `blob_goldens.rs`: the summary of each of the 46 blobs equals its checked-in JSON under `crates/oce-api/tests/fixtures/blob_summary/` byte for byte, in every determinism cell and both platform cells, and an independent JSON reader finds the same facts in it; `blob_summary.rs`: each summary equals what the test-side writer derives from the decoded executable (class per block, this build's hashes, the CRC of the words the decoder allocated) and the content id the engine minted and the content-id pin records; `oce-graph`'s `tests/blob_summary.rs` holds the core reader to the decoder over the same goldens |
+| A changed class hash or initial-state CRC shows in the summary, and nowhere else | `blob_summary.rs`: every bit of every class hash and of every instance's CRC of one golden, then state length, kind, content id and I/O paths. The decoder refuses a changed hash, CRC, state length or kind with its named error and accepts a changed content id or path, which it carries without checking; in every case the summary differs from the original in exactly that field |
+| A summary has no refusal exactly when this build's decoder accepts the blob, and otherwise carries the decoder's own error | `support/blob_summary_facts.rs`: every summary any test reads is checked there, core and facade, against `decode` on the same bytes. `blob_goldens.rs` and `blob_summary.rs`: all 46 goldens, fresh and checked in, have no refusal. `blob_summary_acceptance.rs`: nine blobs the decoder refuses after its structural pass (schedule, undriven input, duplicate output path, non-finite and duplicated parameters, connector out of range, unused class, another initial state) and fifteen more (every other instance field, both enum faults, a claimed connector, boundary input, connection and output faults, the other schedule faults, one word past the state budget) summarise as written with exactly the error `decode` returns; a blob with four defects reports the decoder's first, then the next as each is repaired, then none; an unregistered class and a class index outside the table are refused by index and never reported as a decode refusal. `blob_summary.rs`: every flipped bit of every class hash and initial-state CRC carries its named refusal. `blob_summary_hostile.rs`: the 10,000 seeded mutations hold the field to the decoder's verdict in every case. `oce-graph`'s `tests/blob_summary.rs`: every one-bit change of two goldens, resealed, through the core reader alone |
+| The summary reader refuses hostile bytes as the decoder does, never a panic | `blob_summary_hostile.rs`: every prefix and resealed truncation, every header defect alone and in every pair that can occur (the earlier check wins, as in the decoder), `u32::MAX` in every count and length at its own offset, misframed sections, trailing bytes, invalid UTF-8, tags outside their tables and every list out of canonical order give the decoder's identical error, and 10,000 seeded byte mutations never part from the decoder's verdict; `blob_summary_allocations.rs` pins zero allocations for a refusal of every kind (framing, structure, a 200,000-entry unregistered class table, a class index outside the table on the last of 100,000 blocks); for every golden, three blobs the decoder refuses, the 200,000-input accepted shape, a blob at the state budget, blobs at and past the constructed budget and the longest lists it requires the summary's allocation count to equal `decode`'s for the same bytes plus one per non-empty list, and its peak to equal the larger of `decode`'s peak and the lists' bytes |
 
 On a bare-metal target the blob runs in the firmware image (`firmware/link`, GitHub #449, issue
 #402): it embeds the `multizone_vav_supply_fan` golden, decodes it with `Executable` and runs the

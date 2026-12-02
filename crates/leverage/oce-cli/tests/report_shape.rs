@@ -98,8 +98,9 @@ fn every_golden_report_keeps_the_contract() {
                     .iter()
                     .any(|f| f["severity"] == "error")
                     || report.get("canonical") == Some(&Value::Bool(false))
-                    || (report["command"] == "verify" && report.get("passed").is_some()),
-                "{name}: exit 1 without an error finding, a non-canonical file or a verdict"
+                    || (report["command"] == "verify" && report.get("passed").is_some())
+                    || (report["command"] == "diff" && report["diff"]["summary"]["equal"] == false),
+                "{name}: exit 1 without an error finding, a non-canonical file, a verdict or a difference"
             );
         }
     }
@@ -189,6 +190,141 @@ fn each_optional_error_key_is_written_when_its_refusal_has_a_value() {
     assert!(keys(&error("validate_missing_file")).is_empty());
 }
 
+/// The keys of a `check` report's rows (check note `docs/design/check.md`, "The report").
+const CHECK_INPUT_KEYS: [&str; 8] = [
+    "display_unit",
+    "enumeration",
+    "max",
+    "min",
+    "path",
+    "quantity",
+    "type",
+    "unit",
+];
+const CHECK_OUTPUT_KEYS: [&str; 7] = [
+    "display_unit",
+    "driver_path",
+    "enumeration",
+    "path",
+    "quantity",
+    "type",
+    "unit",
+];
+const CHECK_PARAMETER_KEYS: [&str; 6] = ["enumeration", "max", "min", "path", "type", "value"];
+
+/// One `check` row: exactly `keys`, a known type, an enumeration only for an `Enum`, every
+/// label a string or `null`, every value `{kind, value}` with a value that is never `null`.
+fn check_row(name: &str, row: &Value, keys: &[&str]) {
+    let map = row.as_object().expect("a row is an object");
+    let mut found: Vec<&str> = map.keys().map(String::as_str).collect();
+    found.sort_unstable();
+    assert_eq!(found, keys, "{name}");
+    let kind = row["type"].as_str().expect("a type");
+    assert!(
+        ["Real", "Integer", "Boolean", "String", "Enum"].contains(&kind),
+        "{name}: {kind}"
+    );
+    assert_eq!(row["enumeration"].is_string(), kind == "Enum", "{name}");
+    for key in ["path", "driver_path"]
+        .iter()
+        .filter(|key| map.contains_key(**key))
+    {
+        assert!(
+            row[key].as_str().is_some_and(|path| !path.is_empty()),
+            "{name}"
+        );
+    }
+    for label in ["unit", "quantity", "display_unit"] {
+        assert!(!map.contains_key(label) || row[label].is_null() || row[label].is_string());
+    }
+    for key in ["value", "min", "max"]
+        .iter()
+        .filter(|key| map.contains_key(**key))
+    {
+        let value = &row[key];
+        if value.is_null() {
+            assert_ne!(*key, "value", "{name}: a parameter always has a value");
+            continue;
+        }
+        let spelled = value.as_object().expect("a value is an object");
+        assert_eq!(spelled.len(), 2, "{name}");
+        assert!(
+            ["real", "integer", "boolean", "string", "member"]
+                .contains(&spelled["kind"].as_str().expect("a kind")),
+            "{name}"
+        );
+        assert!(!spelled["value"].is_null(), "{name}: a null value");
+    }
+}
+
+#[test]
+fn every_check_report_keeps_the_notes_tables() {
+    let dir = crate_dir().join("tests/fixtures/runs");
+    let mut checked = [0_usize; 3];
+    let mut entries: Vec<_> = std::fs::read_dir(&dir)
+        .expect("runs")
+        .map(|e| e.expect("e").path())
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("check_"))
+        })
+        .collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let text = std::fs::read_to_string(&path).expect("golden");
+        let (exit, stdout, _) = transcript(&text);
+        let Ok(report) = serde_json::from_str::<Value>(stdout) else {
+            continue; // a usage error
+        };
+        assert_eq!(report["command"], "check", "{name}");
+        let form = &report["form"];
+        assert!(form.is_null() || ["cxf", "text", "wire"].contains(&form.as_str().unwrap()));
+        for key in support::CHECK_LOAD_KEYS {
+            assert_eq!(report.get(key).is_some(), exit == 0, "{name}: {key}");
+        }
+        // `stages` once a stage of a text or wire file ran, never for a CXF document.
+        if form == "cxf" {
+            assert!(report.get("stages").is_none(), "{name}");
+        }
+        if exit == 1 {
+            assert!(report.get("stages").is_some(), "{name}");
+        }
+        if exit == 0 {
+            for (table, keys) in [
+                ("inputs", &CHECK_INPUT_KEYS[..]),
+                ("outputs", &CHECK_OUTPUT_KEYS[..]),
+                ("parameters", &CHECK_PARAMETER_KEYS[..]),
+            ] {
+                let rows = report[table].as_array().expect("a table");
+                for row in rows {
+                    check_row(&name, row, keys);
+                }
+                // Every table is in path byte order: the topology's for inputs, sorted for the
+                // other two.
+                let paths: Vec<&[u8]> = rows
+                    .iter()
+                    .map(|row| row["path"].as_str().unwrap().as_bytes())
+                    .collect();
+                assert!(
+                    paths.windows(2).all(|pair| pair[0] <= pair[1]),
+                    "{name}: {table}"
+                );
+            }
+            let warnings = report["load_warnings"].as_array().expect("warnings");
+            assert!(warnings.len() <= 64 && warnings.iter().all(Value::is_string));
+            let total = report["load_warnings_total"].as_u64().expect("a count");
+            assert!(total >= warnings.len() as u64, "{name}");
+            assert!(report["block_count"].is_u64(), "{name}");
+            let id = report["content_id"].as_str().expect("an id");
+            assert!(id.starts_with("oce:canon1:") && id.len() == 75, "{name}");
+        }
+        checked[usize::try_from(exit).expect("an exit")] += 1;
+    }
+    // At least one report of each answer.
+    assert!(checked.iter().all(|count| *count > 0), "{checked:?}");
+}
+
 #[test]
 fn catalog_json_lists_every_class_in_catalog_order() {
     let run = support::oce(&["catalog", "--json"], b"");
@@ -240,6 +376,7 @@ fn vocab_tags_are_exactly_the_tags_the_text_form_reads() {
             .collect()
     };
     assert_eq!(codes("parse_codes"), oce_author::PARSE_CODES);
+    assert_eq!(codes("wire_codes"), oce_author::WIRE_CODES);
     let findings = codes("finding_codes");
     assert_eq!(
         &findings[..oce_author::STAGE_ONE_CODES.len()],

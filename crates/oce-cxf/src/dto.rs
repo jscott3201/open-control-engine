@@ -9,6 +9,12 @@
 //! passthrough — see [`Node::unit`] — so the §7.10 deep gate can read them; so are `S231:min`,
 //! `S231:max` and `S231:nominal`.)
 //!
+//! The types here derive `Serialize` and are read by hand-written `Deserialize` impls
+//! (`dto_read.rs`, issue #847) that build each value once, straight from the document: the
+//! derived impls of an untagged enum or a flattened map held a buffered copy of every such value
+//! beside the value built from it. The impls take the same variant for every input the derived
+//! ones took, in the same arm order each type's doc describes.
+//!
 //! Layer A assigns **no meaning** — it is a dumb mirror. All interpretation (classification,
 //! library join, overlay merge, connections, grounding) happens in the resolver (§7).
 //!
@@ -25,11 +31,11 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Serialize, Serializer};
 
 /// The top-level CXF document: a `@context` and a flat `@graph` of [`Node`]s, plus any other
 /// top-level keys (rare) preserved for lossless round-trip.
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 pub struct CxfDocument {
     /// The JSON-LD `@context` (prefix → IRI map, an array of maps, or a string IRI).
     #[serde(rename = "@context")]
@@ -44,7 +50,7 @@ pub struct CxfDocument {
 
 /// The JSON-LD `@context`: a single prefix→IRI map, an array of such, or a bare string IRI
 /// (modeled permissively, R-2/R-3).
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum Context {
     /// A single prefix → IRI map.
@@ -58,7 +64,15 @@ pub enum Context {
 /// One `@graph` node — a flat, relational record (R-1: never a nested block tree). Every
 /// structural edge is a [`OneOrMany`] of [`IriRef`] cross-references; scalars/overlays are
 /// optional; everything unmodeled flows through `other` (R-8).
-#[derive(Serialize, Deserialize, Clone, Debug)]
+///
+/// **Size.** A node is held whole whatever the document writes on it, so its size is the
+/// reader's cost of every `@graph` element, even `{}` (issue #808). The seven value and term
+/// members ([`Node::value`], [`Node::min`], [`Node::max`], [`Node::nominal`], [`Node::unit`],
+/// [`Node::quantity`] and [`Node::display_unit`]), 72 bytes each inline and absent from most
+/// nodes, are boxed: on a 64-bit target a node is 672 bytes (it was 1,120), and a node that
+/// writes one of them pays its 72 bytes on the heap. Boxing changes neither the wire shape nor the
+/// round trip.
+#[derive(Serialize, Clone, Debug)]
 pub struct Node {
     /// The `@id` exactly as authored. The DTO keeps this raw spelling for lossless round-trip;
     /// the resolver expands it against `@context` to canonical absolute form on its own working
@@ -143,13 +157,14 @@ pub struct Node {
         skip_serializing_if = "Option::is_none"
     )]
     pub access: Option<String>,
-    /// `S231:value` — parameter/constant binding (a [`CxfValue`] sum, R-5).
+    /// `S231:value` — parameter/constant binding (a [`CxfValue`] sum, R-5). Boxed, like the six
+    /// members below it, so a node that writes none of them holds a pointer for each (issue #808).
     #[serde(
         rename = "S231:value",
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub value: Option<CxfValue>,
+    pub value: Option<Box<CxfValue>>,
     /// `S231:min` — lower-bound binding. On a connector the resolver grounds it onto
     /// `Connector.attrs`; on a parameter it is never used, but its shape is checked where the
     /// parameter is read (one number, typed literal or expression string; a list, a boolean, a
@@ -157,10 +172,10 @@ pub struct Node {
     /// issue #559). An object that is no typed literal matches no arm and fails
     /// [`crate::parse_document`].
     #[serde(rename = "S231:min", default, skip_serializing_if = "Option::is_none")]
-    pub min: Option<CxfValue>,
+    pub min: Option<Box<CxfValue>>,
     /// `S231:max` — upper-bound binding; read like [`Node::min`].
     #[serde(rename = "S231:max", default, skip_serializing_if = "Option::is_none")]
-    pub max: Option<CxfValue>,
+    pub max: Option<Box<CxfValue>>,
     /// `S231:nominal` — the §7.4.1 tolerance-scaling nominal of a Real connector or variable.
     /// Carried onto `RealAttrs::nominal` by the resolver so the deep gate can refuse a non-finite
     /// one and export can round-trip it (issue #379); never unified (R13.4) and never read on the
@@ -170,7 +185,7 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub nominal: Option<CxfValue>,
+    pub nominal: Option<Box<CxfValue>>,
     /// `S231:unit` — the connector/variable **computation** unit (§7.4.1). Carried onto
     /// `Connector.attrs` by the resolver so the §7.10 deep gate (oce-validate) can unify it; never
     /// read on the tick (R1). A [`TermAttr`] so all three legal JSON-LD wire shapes deserialize —
@@ -180,8 +195,13 @@ pub struct Node {
     /// fell through `other`, defeating unit unification on CXF. On a parameter node it, `quantity`
     /// and `displayUnit` are never used, but the resolver refuses the [`TermAttr::Other`] arm there
     /// as it does on a connector, and a blank term (issue #559).
+    ///
+    /// The resolver also reads this property under the spellings modelica-json and CXF-Core
+    /// write, `qudt:hasUnit` and `S231:hasUnit`, matched after `@context` expansion (issue #631).
+    /// This DTO does not: [`crate::parse_document`] leaves those keys in [`Node::other`], and the
+    /// resolver moves them here on the document it reads.
     #[serde(rename = "S231:unit", default, skip_serializing_if = "Option::is_none")]
-    pub unit: Option<TermAttr>,
+    pub unit: Option<Box<TermAttr>>,
     /// `S231:quantity` — the physical quantity kind (§7.4.1), e.g. `"ThermodynamicTemperature"` or
     /// the IRI node `CXF-Core.jsonld` ranges it over, `{"@id":"…QuantityKind"}` (sh:class
     /// qudt:QuantityKind). A [`TermAttr`] for the same wire-shape-tolerance reason as
@@ -191,16 +211,17 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub quantity: Option<TermAttr>,
+    pub quantity: Option<Box<TermAttr>>,
     /// `S231:displayUnit` — the **presentation** unit (OBC §7.4.1 / §7.17); divergence is a
     /// should-warning only and it **never** affects computation. A [`TermAttr`] (see
-    /// [`Node::unit`]).
+    /// [`Node::unit`]). The resolver also reads it under `S231:hasDisplayUnit`, the spelling
+    /// modelica-json and CXF-Core write (issue #631), on the document it reads.
     #[serde(
         rename = "S231:displayUnit",
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub display_unit: Option<TermAttr>,
+    pub display_unit: Option<Box<TermAttr>>,
     /// `S231:isFinal` — whether an overlay value is final.
     #[serde(
         rename = "S231:isFinal",
@@ -269,30 +290,35 @@ pub struct Node {
     /// opaque passthrough for lossless round-trip (R-8). A direct `@context` is retained here for
     /// round-trip fidelity, but the resolver refuses it before identity expansion because
     /// node-scoped context processing is outside the ingest subset. (`S231:unit`/`quantity`/
-    /// `displayUnit` are modeled typed fields above, not passthrough.)
+    /// `displayUnit` are modeled typed fields above, not passthrough.) The resolver reads three
+    /// keys out of this map as modeled properties, on the document it reads: `qudt:hasUnit` and
+    /// `S231:hasUnit` as `unit`, and `S231:hasDisplayUnit` as `displayUnit` (issue #631).
+    /// `qudt:hasQuantityKind` is not one of them and stays here unread.
     #[serde(flatten)]
     pub other: BTreeMap<String, serde_json::Value>,
 }
 
 /// A JSON-LD cross-reference: `{"@id": "..."}`. Any other keys on the reference object (JSON-LD
-/// permits `@index`/`@type` on a reference) flow through `other` for lossless round-trip (R-8). A
-/// direct `@context` is retained but refused before identity expansion, matching the same rule on
-/// [`Node::other`].
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// permits `@index`, `@type` and properties there, as an embedded node object) flow through
+/// `other`, so [`crate::parse_document`] and [`crate::write_document`] round-trip them (R-8). The
+/// resolver reads a reference as its `@id` alone and refuses one that carries any of them: a
+/// direct `@context` before identity expansion, as a scoped context, matching the same rule on
+/// [`Node::other`]; any other key at the `@id` index, as `non-subset-construct` (issue #588).
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct IriRef {
     /// The referenced node's IRI.
     #[serde(rename = "@id")]
     pub id: String,
-    /// Any other keys on the reference object, preserved for lossless round-trip (R-8). A direct
-    /// `@context` is preserved here but refused by ingest as an unsupported scoped context.
+    /// Any other keys on the reference object, preserved for lossless round-trip (R-8) and refused
+    /// by [`crate::import_cxf`] (see [`IriRef`]).
     #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
     pub other: BTreeMap<String, serde_json::Value>,
 }
 
 /// A JSON-LD property that may appear as a single value **or** an array (R: research §11). Custom
 /// serde: deserialize [`OneOrMany::One`] from a scalar/object and [`OneOrMany::Many`] from an
-/// array; serialize `One` as a scalar/object (**not** a 1-element array, to match producer byte
-/// style) and `Many` as an array. [`OneOrMany::None`] is the field default and is skipped on
+/// array, held with no spare room; serialize `One` as a scalar/object (**not** a 1-element array,
+/// to match producer byte style) and `Many` as an array. [`OneOrMany::None`] is the field default and is skipped on
 /// serialization via `skip_serializing_if = "OneOrMany::is_empty"`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OneOrMany<T> {
@@ -355,30 +381,17 @@ impl<T: Serialize> Serialize for OneOrMany<T> {
     }
 }
 
-impl<'de, T: Deserialize<'de>> Deserialize<'de> for OneOrMany<T> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        // Try array → `Many` first, then a single value → `One`. A bare scalar/object is `One`.
-        #[derive(Deserialize)]
-        #[serde(untagged)]
-        enum Helper<T> {
-            Many(Vec<T>),
-            One(T),
-        }
-        Ok(match Helper::deserialize(deserializer)? {
-            Helper::Many(v) => OneOrMany::Many(v),
-            Helper::One(t) => OneOrMany::One(t),
-        })
-    }
-}
-
 /// The `S231:value`/`min`/`max` sum type (§3.5, R-5). **Untagged**; the variant order is
-/// load-bearing (serde tries top-down): `false`→`Bool`, `0`→`Int`, `1.5`→`Float`, a
-/// `{@value,@type}` object→`Typed`, and any remaining string→`Expr`. (A JSON integer matches
+/// load-bearing (the reader takes the first that fits): `false`→`Bool`, `0`→`Int`, `1.5`→`Float`,
+/// a `{@value,@type}` object→`Typed`, and any remaining string→`Expr`. (A JSON integer matches
 /// `Int` before `Float`.) The resolver grounds each variant **literal-natural** (a bare `Int`
-/// becomes `Value::Integer`); it does **not** re-type against the parameter's declared type — the
-/// block constructor performs Modelica `Int→Real` promotion (`oce-blocks` `real_param`) when a
-/// `Real` parameter receives an integer literal.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// becomes `Value::Integer`). Each binding is then held in its parameter's type as it is grounded,
+/// before the table or any later binding reads it: an Integer bound to a parameter the block
+/// catalog types Real, or to a composite parameter declared `S231:Real`, is held as the Real of
+/// the same value and refused above 2^53 in magnitude (issues #683, #735,
+/// `resolve::real_parameters`), so a resolved model never carries an Integer on a Real parameter
+/// and the scope never shows one.
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(untagged)]
 pub enum CxfValue {
     /// A bare boolean literal.
@@ -424,10 +437,20 @@ pub enum CxfValue {
 /// `sh:class qudt:QuantityKind`, i.e. an IRI node). The lexical term is recovered with [`as_term`]
 /// (which returns `None` for the `Other` arm).
 ///
-/// Variant order is load-bearing for `#[serde(untagged)]`: `Bare` (a string) must precede the two
-/// object arms, which are themselves disjoint (`Typed` requires `@value`+`@type`; `Iri` requires
+/// **The shape decides how the resolver reads a unit** (issue #631; design note
+/// `docs/design/unit-spellings.md`, decision 2). A string or typed literal `unit` or `displayUnit`
+/// is the unit string, read verbatim. An IRI node is expanded against the document `@context` and
+/// looked up in the closed unit table ([`crate::unit_of_iri`]): `{"@id":"unit:K"}` under a
+/// `unit` prefix bound to QUDT's unit namespace reads `K`, and an IRI the table does not map is
+/// refused as `non-subset-construct`. A `quantity` IRI node is still its verbatim `@id`.
+///
+/// Variant order is load-bearing, for `#[serde(untagged)]` and for the reader: `Bare` (a string)
+/// must precede the two object arms, which are themselves disjoint (`Typed` requires `@value`+`@type`; `Iri` requires
 /// `@id`). Each object arm keeps a flattened `extra` map so unknown JSON-LD keys (`@language`,
-/// `@index`, …) still round-trip losslessly (R-8).
+/// `@index`, …) round-trip through [`crate::parse_document`] and [`crate::write_document`] (R-8).
+/// The resolver reads the term alone and refuses an object arm whose `extra` is not empty, an
+/// object carrying both `@id` and `@value` among them, and a blank term, on every node (GitHub
+/// #602).
 ///
 /// `Other` is a **last-resort catch-all** (it matches any JSON, so it must be the final arm): a
 /// `unit`/`quantity`/`displayUnit` in some other shape (a bare number, an array, or a partial object
@@ -437,7 +460,7 @@ pub enum CxfValue {
 /// carrying the connector IRI (the same NO-SILENT-FAILURE discipline as a malformed bound).
 ///
 /// [`as_term`]: TermAttr::as_term
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(untagged)]
 pub enum TermAttr {
     /// A bare string term, e.g. `"K"`.
@@ -458,9 +481,13 @@ pub enum TermAttr {
     /// An IRI-node reference `{"@id": "..."}` (the qudt:Unit / qudt:QuantityKind form
     /// `CXF-Core.jsonld` declares).
     Iri {
-        /// The referenced IRI — used verbatim as the lexical term. Deliberately excluded from
-        /// the resolver's `@context` expansion, permanently: unit/quantity/displayUnit are
-        /// lexical terms the §7.10 gate compares by exact string equality, not graph identities.
+        /// The referenced IRI, as written. For `quantity` it is the lexical term, used verbatim
+        /// and never expanded. For `unit` and `displayUnit` the resolver expands it against the
+        /// document `@context` and reads it through the closed unit table
+        /// ([`crate::unit_of_iri`]), so the §7.10 gate compares the unit string it stands for
+        /// (`K`), never the IRI (issue #631). Before that issue this field was excluded from
+        /// expansion for every term and compared verbatim, so `{"@id":"unit:K"}` was the unit
+        /// `unit:K` and did not unify with `"K"`.
         #[serde(rename = "@id")]
         id: String,
         /// Any other keys on the reference object, preserved for lossless round-trip (R-8). A
@@ -477,11 +504,13 @@ pub enum TermAttr {
 }
 
 impl TermAttr {
-    /// The lexical term: the bare string, the typed literal's `@value`, or the IRI node's `@id`;
-    /// `None` for the malformed `Other` arm. This is the string the §7.10 deep gate unifies on. An
-    /// IRI-node term is the raw IRI (e.g. `"unit:K"`); cross-form unit equivalence (IRI ⇔
-    /// bare-string ⇔ CURIE normalization) is out of scope by design — terms compare by exact
-    /// string equality, and the resolver's `@context` expansion never touches this arm.
+    /// The lexical term as written: the bare string, the typed literal's `@value`, or the IRI
+    /// node's `@id`; `None` for the malformed `Other` arm. For a string or typed literal, and for
+    /// a `quantity` in any shape, this is the string the §7.10 deep gate unifies on, compared by
+    /// exact string equality. For a `unit` or `displayUnit` IRI node it is the raw IRI as authored
+    /// (e.g. `"unit:K"`), which the resolver does **not** unify on: it reads the IRI through the
+    /// closed unit table ([`crate::unit_of_iri`]) into the unit string (`"K"`) first (issue #631).
+    /// This accessor expands nothing and maps nothing.
     #[must_use]
     pub fn as_term(&self) -> Option<&str> {
         match self {

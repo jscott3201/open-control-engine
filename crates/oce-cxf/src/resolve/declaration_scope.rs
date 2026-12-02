@@ -36,6 +36,11 @@
 //! no tagged findings; its cycle/duplicate participants simply fail to ground, and the leaf's
 //! members are grounded (and diagnosed) at the fenced member level.
 //!
+//! Each grounded declaration is held in the type its `S231:isOfDataType` declares before it enters
+//! the scope (`real_parameters::hold_in_declared_type`, issue #735): an Integer on a declared Real
+//! is that Real to every sibling, child and guard that reads it, and a value of another kind than
+//! a declared Real, Integer or Boolean is refused on the declaration.
+//!
 //! Dependency edges come from outer-scope identifier references in parsed `Expr` bindings (see
 //! [`identifier_heads`]); non-`Expr` values contribute no edges. Everything here is deterministic:
 //! iteration is always in chained declaration order, topological ties break toward the smallest
@@ -51,16 +56,20 @@ use std::sync::Arc;
 
 use oce_diag::{DiagCode, Diagnostic};
 use oce_expr::{EvalResult, ExprAst, Scope};
-use oce_model::{EnumClassId, enum_class_id, enum_member_ordinal};
+use oce_model::{EnumClassId, Value, enum_class_id, enum_member_ordinal};
 
+use crate::document_groundings::DocumentGroundings;
 use crate::dto::{CxfValue, Node};
-use crate::ground::{ground_failure, ground_param_value};
+use crate::ground::ground_failure;
 use crate::scope_chain::{IndexedEntries, ScopeFrame};
+use oce_diag::DiagnosticList;
 
 use super::composite_rules::{ARRAY_PARAMETER, DECLARATION_CYCLE, DUPLICATE_DECLARATION};
+use super::enumeration_parameters::validate_enumeration_parameter_value;
 use super::local_name;
 use super::parameter_attrs::CheckedParameters;
-use super::specialize::{Specialization, validate_g36_parameter_value};
+use super::real_parameters::{hold_in_declared_type, in_catalog_type};
+use super::specialize::Specialization;
 
 /// Which import pass is invoking the shared own-declaration evaluation.
 ///
@@ -80,7 +89,7 @@ pub(super) enum Pass<'a> {
         /// The completed specialization whose `is_inactive` filter excludes pruned declarations.
         specialization: &'a Specialization,
         /// The import's shared diagnostic vector; every finding of this pass emits into it.
-        diags: &'a mut Vec<Diagnostic>,
+        diags: &'a mut DiagnosticList,
         /// The parameter nodes whose descriptive attributes this resolve already checked, shared
         /// with leaf grounding so a node read twice is reported once (issue #559).
         checked: &'a mut CheckedParameters,
@@ -92,11 +101,17 @@ pub(super) enum Pass<'a> {
         /// guards must ground — but its cycle/duplicate participants are refused silently, so
         /// they simply fail to ground and nothing lands in [`Evaluation::withheld`].
         composite_chain: bool,
+        /// A leaf chain's bridged class path, `None` for a composite chain. Each grounded member
+        /// of a leaf is held in the type that class's catalog gives it before a sibling or a
+        /// guard reads it (issue #759), as resolver Step 7 holds it for the parameter table, so
+        /// a guard over `2` and over `2.0` on a Real member reads one Real. An unregistered
+        /// class types nothing, and nothing moves.
+        leaf_class: Option<&'a str>,
     },
 }
 
 /// The outcome of one own-declaration chain evaluation.
-pub(super) struct Evaluation {
+pub(super) struct Evaluation<'a> {
     /// The enclosing frame extended by the chain's grounded own entries **in chained
     /// declaration order** (not evaluation order). Own names are unique (duplicates refuse), so
     /// the own region's internal order can never change a name-lookup result. Shared by `Arc`
@@ -104,8 +119,61 @@ pub(super) struct Evaluation {
     pub(super) scope: Arc<ScopeFrame>,
     /// Tagged contract findings withheld for reconciliation. Always empty for
     /// [`Pass::Lowering`] (it emits directly); for [`Pass::Specialize`] it carries the
-    /// `declaration-cycle` / `duplicate-declaration` diagnostics of this chain.
-    pub(super) withheld: Vec<Diagnostic>,
+    /// `declaration-cycle` / `duplicate-declaration` findings of this chain.
+    pub(super) withheld: Vec<TaggedFinding<'a>>,
+}
+
+/// One tagged contract finding of a chain, held as the document's own strings.
+///
+/// A finding is kept this way until it is certain to be reported, and its diagnostic is built
+/// only then ([`TaggedFinding::diagnostic`]): a chain may re-bind one name any number of times,
+/// and every such finding names the first declaration, so built diagnostics would hold
+/// `findings × IRI bytes` where these hold three references each (GitHub issue #695).
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum TaggedFinding<'a> {
+    /// `iri` re-binds the local name `name`, which `first` declared before it.
+    Duplicate {
+        /// The later declaration, refused.
+        iri: &'a str,
+        /// The local name both declare.
+        name: &'a str,
+        /// The first declaration of the name.
+        first: &'a str,
+    },
+    /// The declarations of one reference cycle, in chained order.
+    Cycle {
+        /// The participants' IRIs, the earliest first.
+        participants: Vec<&'a str>,
+    },
+}
+
+impl TaggedFinding<'_> {
+    /// The finding's diagnostic: `composite/duplicate-declaration` on the later declaration, or
+    /// `composite/declaration-cycle` on the earliest participant, its path closing on that one.
+    pub(super) fn diagnostic(&self) -> Diagnostic {
+        match self {
+            Self::Duplicate { iri, name, first } => Diagnostic::error(
+                DUPLICATE_DECLARATION.code,
+                DUPLICATE_DECLARATION.message(format!(
+                    "own declaration {iri} re-binds local name `{name}` first declared at {first}"
+                )),
+            )
+            .with_subject((*iri).to_owned()),
+            Self::Cycle { participants } => {
+                let earliest = participants.first().copied().unwrap_or_default();
+                let mut path = participants.clone();
+                path.push(earliest);
+                Diagnostic::error(
+                    DECLARATION_CYCLE.code,
+                    DECLARATION_CYCLE.message(format!(
+                        "cycle in the block's own declaration references: {}",
+                        path.join(" -> ")
+                    )),
+                )
+                .with_subject(earliest.to_owned())
+            }
+        }
+    }
 }
 
 /// Tagged contract findings computed by the specialize pass, withheld until after lowering.
@@ -115,25 +183,31 @@ pub(super) struct Evaluation {
 /// records its findings here instead of emitting, and [`WithheldFindings::emit_unvisited`]
 /// releases only the chains the lowering pass never evaluated. Chains are recorded in `@graph`
 /// order (the specialize pass's iteration order), so release order is deterministic.
+///
+/// What is withheld is each finding's [`TaggedFinding`], references into the document, so the
+/// store grows with the number of findings and never with the length of an IRI; a finding's
+/// diagnostic is built when it is released, while the import's list has room for it.
 #[derive(Default)]
-pub(super) struct WithheldFindings {
-    by_chain: Vec<(String, Vec<Diagnostic>)>,
+pub(super) struct WithheldFindings<'a> {
+    by_chain: Vec<(&'a str, Vec<TaggedFinding<'a>>)>,
 }
 
-impl WithheldFindings {
+impl<'a> WithheldFindings<'a> {
     /// Record one chain's withheld tagged findings (no-op when there are none).
-    pub(super) fn record(&mut self, chain: &str, findings: Vec<Diagnostic>) {
+    pub(super) fn record(&mut self, chain: &'a str, findings: Vec<TaggedFinding<'a>>) {
         if !findings.is_empty() {
-            self.by_chain.push((chain.to_owned(), findings));
+            self.by_chain.push((chain, findings));
         }
     }
 
     /// Emit the findings of every chain NOT in `evaluated` (the composite ids whose chains the
-    /// lowering pass evaluated itself) into the shared diagnostic vector.
-    pub(super) fn emit_unvisited(self, evaluated: &HashSet<String>, diags: &mut Vec<Diagnostic>) {
+    /// lowering pass evaluated itself) into the shared diagnostic list.
+    pub(super) fn emit_unvisited(self, evaluated: &HashSet<String>, diags: &mut DiagnosticList) {
         for (chain, findings) in self.by_chain {
-            if !evaluated.contains(&chain) {
-                diags.extend(findings);
+            if !evaluated.contains(chain) {
+                for finding in findings {
+                    diags.raise(|| finding.diagnostic());
+                }
             }
         }
     }
@@ -165,14 +239,19 @@ struct Declaration<'a> {
 ///
 /// Returns the extended scope entries plus (for the specialize pass) the withheld tagged
 /// findings. Total and panic-free on any input document.
-pub(super) fn evaluate_declarations(
-    node: &Node,
-    appended: &[&str],
+///
+/// `groundings` is the pass's [`DocumentGroundings`]: a declaration whose node other owners list
+/// too is parsed for its dependencies and grounded once for the document when it reads no name
+/// (issue #749).
+pub(super) fn evaluate_declarations<'a>(
+    node: &'a Node,
+    appended: &[&'a str],
     enclosing: &Arc<ScopeFrame>,
-    by_id: &HashMap<&str, &Node>,
+    by_id: &HashMap<&str, &'a Node>,
+    groundings: &mut DocumentGroundings,
     mut pass: Pass<'_>,
-) -> Evaluation {
-    let mut withheld: Vec<Diagnostic> = Vec::new();
+) -> Evaluation<'a> {
+    let mut withheld: Vec<TaggedFinding<'a>> = Vec::new();
 
     // 1. Collect the active chain in chained declaration order (parameters, then constants,
     // then the caller's appendix).
@@ -208,15 +287,12 @@ pub(super) fn evaluate_declarations(
             }
             Some(&first) => {
                 chain[index].refused = true;
-                let diag = Diagnostic::error(
-                    DUPLICATE_DECLARATION.code,
-                    DUPLICATE_DECLARATION.message(format!(
-                        "own declaration {} re-binds local name `{}` first declared at {}",
-                        chain[index].iri, chain[index].name, chain[first].iri
-                    )),
-                )
-                .with_subject(chain[index].iri.to_owned());
-                record_tagged(&mut pass, &mut withheld, diag);
+                let finding = TaggedFinding::Duplicate {
+                    iri: chain[index].iri,
+                    name: chain[index].name,
+                    first: chain[first].iri,
+                };
+                record_tagged(&mut pass, &mut withheld, finding);
             }
         }
     }
@@ -236,11 +312,12 @@ pub(super) fn evaluate_declarations(
         if lowering && pnode.is_array == Some(true) {
             continue;
         }
-        let Some(CxfValue::Expr(text)) = &pnode.value else {
+        let Some(value @ CxfValue::Expr(text)) = pnode.value.as_deref() else {
             continue;
         };
-        let mut references: Vec<usize> = identifier_heads(text)
-            .into_iter()
+        let mut references: Vec<usize> = groundings
+            .identifier_heads(pnode, value, text)
+            .iter()
             .filter_map(|head| first_of_name.get(head.as_str()).copied())
             .collect();
         references.sort_unstable();
@@ -259,17 +336,10 @@ pub(super) fn evaluate_declarations(
     for component in components {
         let mut participants: Vec<usize> = component;
         participants.sort_unstable();
-        let mut path: Vec<&str> = participants.iter().map(|&i| chain[i].iri).collect();
-        path.push(chain[participants[0]].iri);
-        let diag = Diagnostic::error(
-            DECLARATION_CYCLE.code,
-            DECLARATION_CYCLE.message(format!(
-                "cycle in the block's own declaration references: {}",
-                path.join(" -> ")
-            )),
-        )
-        .with_subject(chain[participants[0]].iri.to_owned());
-        record_tagged(&mut pass, &mut withheld, diag);
+        let finding = TaggedFinding::Cycle {
+            participants: participants.iter().map(|&i| chain[i].iri).collect(),
+        };
+        record_tagged(&mut pass, &mut withheld, finding);
         for index in participants {
             chain[index].refused = true;
         }
@@ -309,6 +379,7 @@ pub(super) fn evaluate_declarations(
             enclosing,
             &own_names,
             &mut grounded,
+            groundings,
             &mut pass,
         );
         for &dependent in &dependents[index] {
@@ -357,15 +428,22 @@ impl OwnGrounded {
 /// Record one tagged contract finding per the pass's emission policy: the lowering invocation
 /// emits directly; the specialize invocation withholds it for post-lowering reconciliation on a
 /// composite chain and records nothing for a leaf chain (R20-9 — the refused declarations still
-/// fail to ground there, silently).
-fn record_tagged(pass: &mut Pass<'_>, withheld: &mut Vec<Diagnostic>, diag: Diagnostic) {
+/// fail to ground there, silently). The finding's diagnostic is built at lowering only while the
+/// list has room for it, and for a withheld finding not before it is released.
+fn record_tagged<'a>(
+    pass: &mut Pass<'_>,
+    withheld: &mut Vec<TaggedFinding<'a>>,
+    finding: TaggedFinding<'a>,
+) {
     match pass {
-        Pass::Lowering { diags, .. } => diags.push(diag),
+        Pass::Lowering { diags, .. } => diags.raise(|| finding.diagnostic()),
         Pass::Specialize {
             composite_chain: true,
-        } => withheld.push(diag),
+            ..
+        } => withheld.push(finding),
         Pass::Specialize {
             composite_chain: false,
+            ..
         } => {}
     }
 }
@@ -379,7 +457,10 @@ fn emit_generic(pass: &mut Pass<'_>, diag: Diagnostic) {
 }
 
 /// Validate and ground one surviving declaration against the own-first scope view, recording
-/// the grounded entry or reporting the failure per the pass's emission policy.
+/// the grounded entry or reporting the failure per the pass's emission policy. A value the
+/// pass's other owners share is grounded once through `groundings` (issue #749).
+#[allow(clippy::too_many_arguments)] // The chain's state, the scope it grounds under and the two
+// accumulators; a one-shot struct bundling them would only rename the arguments.
 fn evaluate_one(
     declaration: &Declaration<'_>,
     owner: &str,
@@ -387,6 +468,7 @@ fn evaluate_one(
     enclosing: &ScopeFrame,
     own_names: &HashSet<&str>,
     grounded: &mut OwnGrounded,
+    groundings: &mut DocumentGroundings,
     pass: &mut Pass<'_>,
 ) {
     let Some(pnode) = declaration.node else {
@@ -432,17 +514,42 @@ fn evaluate_one(
             grounded,
         };
         if let Pass::Lowering { diags, .. } = pass {
-            validate_g36_parameter_value(pnode, cxf_val, &scope, diags);
+            validate_enumeration_parameter_value(pnode, cxf_val, &scope, diags);
         }
-        ground_param_value(cxf_val, &scope)
+        groundings.ground(pnode, cxf_val, &scope)
     };
-    match outcome {
-        Ok(value) => grounded.push(
-            index,
-            Arc::from(declaration.name),
-            EvalResult::Scalar(value),
-        ),
-        Err(e) => emit_generic(pass, ground_failure(&e, declaration.iri, owner)),
+    match &*outcome {
+        Ok(value) => {
+            let value = value.clone();
+            // Held in its declared type before any sibling, child or guard reads it (issue
+            // #735): the Real of an Integer on a declared Real. A value of another kind is
+            // refused on the declaration, at the lowering invocation only (generic machinery).
+            let value = match hold_in_declared_type(pnode, value) {
+                Ok(value) => value,
+                Err((fault, value)) => {
+                    let diagnostic = fault.diagnostic(declaration.iri, declaration.name, &value);
+                    emit_generic(pass, diagnostic);
+                    value
+                }
+            };
+            // A leaf's member is held in its catalog type too (issue #759). An Integer past
+            // 2^53 stays as grounded: Step 7 refuses it on the same binding, so the document is
+            // refused whatever the guard reads.
+            let value = match pass {
+                Pass::Specialize {
+                    leaf_class: Some(class_path),
+                    ..
+                } => in_catalog_type(class_path, declaration.name, value)
+                    .unwrap_or_else(Value::Integer),
+                _ => value,
+            };
+            grounded.push(
+                index,
+                Arc::from(declaration.name),
+                EvalResult::Scalar(value),
+            );
+        }
+        Err(e) => emit_generic(pass, ground_failure(e, declaration.iri, owner)),
     }
 }
 
@@ -480,7 +587,7 @@ impl Scope for OwnDeclarationScope<'_> {
 /// scope; its iterator shadows the body. A multi-iterator comprehension contributes no edges because
 /// evaluation rejects its clause count before reading any source or body. An expression that cannot
 /// parse also contributes no edges because it cannot reach evaluation. Total; never panics.
-pub(super) fn identifier_heads(text: &str) -> Vec<String> {
+pub(crate) fn identifier_heads(text: &str) -> Vec<String> {
     let Ok(expression) = oce_expr::parse(text) else {
         return Vec::new();
     };

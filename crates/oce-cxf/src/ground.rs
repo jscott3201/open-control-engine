@@ -3,9 +3,11 @@
 //!
 //! Three input shapes (verified against `dto::CxfValue`):
 //! - bare JSON literals (`Bool`/`Int`/`Float`) ground **literal-natural** to the matching `Value`
-//!   variant. A bare `Int` feeding a Real-typed parameter with no `isOfDataType` is *not* re-typed
-//!   here; the block constructor owns any accepted Int→Real parameter promotion.
-//! - typed XSD literals (`{"@value","@type"}`) parse the lexical form per the datatype suffix.
+//!   variant. A bare `Int` feeding a Real-typed parameter is *not* re-typed here: the resolver
+//!   holds each grounded binding in its parameter's type right after this, before anything reads
+//!   it (`resolve::real_parameters`, issues #683, #735).
+//! - typed XSD literals (`{"@value","@type"}`) parse the lexical form per the datatype, read only
+//!   as an exact XML Schema IRI (`http://www.w3.org/2001/XMLSchema#double`, issue #612).
 //! - `Expr(string)` is handed to [`oce_expr::eval_str`] against a [`Scope`] of the
 //!   already-ground parameters visible to the binding. For a leaf *member* binding that is
 //!   Step 7's incremental [`crate::scope_chain::ParamScope`] — the enclosing scope chain plus
@@ -41,7 +43,9 @@ pub(crate) enum GroundErr {
         /// The Rust type we tried to parse into (`"Real"`/`"Integer"`/`"Boolean"`).
         want: &'static str,
     },
-    /// The `@type` XSD datatype IRI was not one this engine recognizes.
+    /// The `@type` datatype was not an XML Schema datatype this engine reads, written in full
+    /// (issue #612). Holds the datatype as an excerpt of at most 64 bytes ([`oce_diag::excerpt`]),
+    /// never whole.
     UnknownDatatype(String),
     /// An `Expr` binding failed to evaluate to a ground value (unbound symbol, type error, …).
     Expr(oce_expr::ExprError),
@@ -70,6 +74,9 @@ impl GroundErr {
     pub(crate) fn diag_code(&self) -> oce_diag::DiagCode {
         match self {
             GroundErr::NonFinite { .. } => oce_diag::DiagCode::NonFiniteParameter,
+            GroundErr::Expr(oce_expr::ExprError::NonCanonicalEnumeration { .. }) => {
+                oce_diag::DiagCode::UnknownEnumType
+            }
             _ => oce_diag::DiagCode::GroundingFailed,
         }
     }
@@ -86,7 +93,24 @@ impl fmt::Display for GroundErr {
                 f,
                 "typed literal {lexical:?} (datatype {datatype}) is not a valid {want}"
             ),
-            GroundErr::UnknownDatatype(dt) => write!(f, "unknown XSD datatype {dt}"),
+            GroundErr::UnknownDatatype(dt) => write!(
+                f,
+                "typed literal datatype `{}` is not an XML Schema datatype the engine reads; write \
+                 it in full as `{XSD}` followed by `double`, `float`, `decimal`, `integer`, `int`, \
+                 `long` or `boolean`",
+                oce_diag::visible(dt)
+            ),
+            GroundErr::Expr(oce_expr::ExprError::NonCanonicalEnumeration {
+                written,
+                canonical,
+                member,
+            }) => f.write_str(&non_canonical_enumeration_message(
+                written,
+                &format!(
+                    "{canonical}.{}",
+                    oce_expr::expected_member(canonical, member)
+                ),
+            )),
             GroundErr::Expr(e) => write!(f, "expression binding did not ground: {e}"),
             GroundErr::NonScalar => f.write_str("binding did not ground to a scalar value"),
             GroundErr::ArrayShape(message) => f.write_str(message),
@@ -105,10 +129,29 @@ impl fmt::Display for GroundErr {
     }
 }
 
-/// The fragment of an XSD datatype IRI after the last `#` or `/` (e.g.
-/// `http://www.w3.org/2001/XMLSchema#double` → `double`). Total; never panics.
-fn datatype_suffix(datatype: &str) -> &str {
-    datatype.rsplit(['#', '/']).next().unwrap_or(datatype)
+/// The refusal of an enumeration written under a path other than its canonical class path
+/// (issue #762): the written path quoted through [`oce_diag::excerpt`] and [`oce_diag::visible`],
+/// and the spelling expected, `expected` (engine text: the canonical path, with `.<member>` for a
+/// value). Shared by every site that refuses one: a grounded value, a conditional guard's literal
+/// and a typing IRI.
+pub(crate) fn non_canonical_enumeration_message(written: &str, expected: &str) -> String {
+    format!(
+        "enumeration `{}` is not written under its canonical class path; write `{expected}`",
+        oce_diag::visible(&oce_diag::excerpt(written))
+    )
+}
+
+/// The XML Schema namespace, the one namespace a typed literal's datatype is read in.
+const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
+
+/// The name of an XML Schema datatype written in full (`http://www.w3.org/2001/XMLSchema#double`
+/// → `double`), or `None` for any other spelling (issue #612, owner ruling of 2026-12-01). Until
+/// that issue the datatype was read by its fragment after the last `#` or `/`, so
+/// `http://example.org#double`, `urn:x/double` and `xsd:foo/double` were read as `double` and
+/// `http://evil.example/integer` grounded `7` as an Integer. The names read are the authoring
+/// importer's (`oce-author`'s `import::values`), so the two readers agree. Total; never panics.
+fn xsd_name(datatype: &str) -> Option<&str> {
+    datatype.strip_prefix(XSD)
 }
 
 /// Ground one [`CxfValue`] to an [`oce_model::Value`] against `scope` (only `Expr` consults it).
@@ -213,33 +256,36 @@ fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Va
     }
 }
 
-/// Parse a typed XSD literal `{@value, @type}` to a `Value` by its datatype suffix.
+/// Parse a typed XSD literal `{@value, @type}` to a `Value` by its datatype, an exact XML Schema
+/// IRI ([`xsd_name`]); any other datatype is [`GroundErr::UnknownDatatype`], quoted as an excerpt.
 fn ground_typed(lexical: &str, datatype: &str) -> Result<Value, GroundErr> {
     let bad = |want: &'static str| GroundErr::BadLiteral {
         datatype: datatype.to_owned(),
         lexical: lexical.to_owned(),
         want,
     };
-    match datatype_suffix(datatype) {
+    match xsd_name(datatype) {
         // `double`/`float`/`decimal` → Real. `f64::from_str` faithfully accepts `inf`/`nan` (and
         // signed forms); `ground_value` grounds them as-is (a faithful lowering, still used for
         // connector attribute bounds). Parameter sites use `ground_param_value`, which refuses
         // them and every non-finite expression intermediate (issue #362) — see tests below.
-        "double" | "float" | "decimal" => lexical
+        Some("double" | "float" | "decimal") => lexical
             .parse::<f64>()
             .map(Value::Real)
             .map_err(|_| bad("Real")),
         // `integer`/`int`/`long` → Integer. Out-of-`i64` lexicals (overflow) are a typed error,
         // NOT a panic (hit the type-domain boundary on purpose).
-        "integer" | "int" | "long" => lexical
+        Some("integer" | "int" | "long") => lexical
             .parse::<i64>()
             .map(Value::Integer)
             .map_err(|_| bad("Integer")),
-        "boolean" => lexical
+        Some("boolean") => lexical
             .parse::<bool>()
             .map(Value::Boolean)
             .map_err(|_| bad("Boolean")),
-        _ => Err(GroundErr::UnknownDatatype(datatype.to_owned())),
+        _ => Err(GroundErr::UnknownDatatype(
+            oce_diag::excerpt(datatype).into_owned(),
+        )),
     }
 }
 
@@ -523,15 +569,66 @@ mod tests {
     }
 
     #[test]
-    fn datatype_suffix_handles_hash_slash_and_bare() {
-        assert_eq!(
-            datatype_suffix("http://www.w3.org/2001/XMLSchema#double"),
-            "double"
+    fn a_datatype_is_read_only_as_an_exact_xml_schema_iri() {
+        for (name, lexical, value) in [
+            ("double", "2.5", Value::Real(2.5)),
+            ("float", "2.5", Value::Real(2.5)),
+            ("decimal", "2.5", Value::Real(2.5)),
+            ("integer", "7", Value::Integer(7)),
+            ("int", "7", Value::Integer(7)),
+            ("long", "7", Value::Integer(7)),
+            ("boolean", "true", Value::Boolean(true)),
+        ] {
+            let grounded = ground_typed(lexical, &format!("{XSD}{name}")).expect(name);
+            assert!(grounded.bit_eq(&value), "{name}: {grounded:?}");
+        }
+        // Every other spelling, the old suffix reading's among them, names no datatype read here.
+        for datatype in [
+            "http://example.org/types/integer",
+            "http://example.org#double",
+            "urn:x:y/boolean",
+            "xsd:foo/double",
+            "xsd:double",
+            "boolean",
+            "https://www.w3.org/2001/XMLSchema#double",
+            "http://www.w3.org/2001/XMLSchema#Double",
+            "http://www.w3.org/2001/XMLSchema#string",
+            "http://www.w3.org/2001/XMLSchema#double ",
+            "http://www.w3.org/2001/XMLSchema#",
+            "http://www.w3.org/2001/XMLSchema/double",
+        ] {
+            let error = ground_typed("1", datatype).expect_err(datatype);
+            assert!(
+                matches!(&error, GroundErr::UnknownDatatype(held) if held == datatype),
+                "{datatype}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_datatype_is_held_and_quoted_as_a_visible_excerpt() {
+        let long = format!("http://example.org/{}#double", "x".repeat(1 << 20));
+        let error = ground_typed("1", &long).expect_err("refused");
+        let held = format!("{}…", &long[..64]);
+        assert!(
+            matches!(&error, GroundErr::UnknownDatatype(h) if *h == held),
+            "{error:?}"
         );
         assert_eq!(
-            datatype_suffix("http://example.org/types/integer"),
-            "integer"
+            error.to_string(),
+            format!(
+                "typed literal datatype `{held}` is not an XML Schema datatype the engine reads; \
+                 write it in full as `http://www.w3.org/2001/XMLSchema#` followed by `double`, \
+                 `float`, `decimal`, `integer`, `int`, `long` or `boolean`"
+            )
         );
-        assert_eq!(datatype_suffix("boolean"), "boolean");
+        let bidi = ground_typed("1", "http://www.w3.org/2001/XML\u{202E}Schema#double")
+            .expect_err("refused");
+        assert!(
+            bidi.to_string().starts_with(
+                "typed literal datatype `http://www.w3.org/2001/XML\\u{202E}Schema#double` "
+            ),
+            "{bidi}"
+        );
     }
 }

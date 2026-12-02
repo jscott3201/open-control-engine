@@ -1,12 +1,14 @@
-//! Every code the tool reports, with a one-line meaning: the tool's own error codes, the wire-form
-//! refusal codes, and the meaning tables `vocab` prints for `oce_author::PARSE_CODES` and
-//! `oce_author::STAGE_ONE_CODES` (pinned to those lists, in order, by the unit tests below).
+//! Every code the tool reports, with a one-line meaning: the tool's own error codes, and the
+//! meaning tables `vocab` prints for `oce_author::WIRE_CODES`, `oce_author::PARSE_CODES`,
+//! `oce_author::STAGE_ONE_CODES` and `oce_author::IMPORT_ERROR_CODES` (pinned to those lists, in
+//! order, by the unit tests below).
 
 // --- The tool's own error codes (`errors[].code`, exit 2). ---
 
 /// Reading stdin (`-`) without `--from`.
 pub(crate) const MISSING_FROM: &str = "missing-from";
-/// A file whose extension is neither `.oce` nor `.json`, without `--from`.
+/// A file whose name gives no form (`.oce`, `.json`; for `id` and `diff` also `.jsonld`,
+/// `.cxf.json`), without `--from`.
 pub(crate) const UNKNOWN_FORM: &str = "unknown-form";
 /// The input path does not exist.
 pub(crate) const NOT_FOUND: &str = "not-found";
@@ -17,9 +19,10 @@ pub(crate) const READ_FAILED: &str = "read-failed";
 /// The input is larger than its form's limit; refused before it is read (shared with the text
 /// form's own code).
 pub(crate) const INPUT_TOO_LARGE: &str = "input-too-large";
-/// `emit --namespace` is malformed.
+/// `--namespace` (`emit`, `id`, `check`) is malformed.
 pub(crate) const INVALID_NAMESPACE: &str = "invalid-namespace";
-/// The model cannot be spelled as text (`fmt` of a wire file).
+/// The model cannot be spelled in the form asked for: as text (`fmt` of a wire file, `import`),
+/// or in the wire form so that its reader reads it back (`import --wire`).
 pub(crate) const UNSPELLABLE: &str = "unspellable";
 /// The output could not be written or renamed into place.
 pub(crate) const WRITE_FAILED: &str = "write-failed";
@@ -44,48 +47,45 @@ pub(crate) const UNKNOWN_SUBJECT_FORM: &str = "unknown-subject-form";
 /// A mutant path that resolves, through a symbolic link or a drive prefix, to a file outside the
 /// vector file's directory (owner ruling of 2026-11-11).
 pub(crate) const MUTANT_OUTSIDE_DIRECTORY: &str = "mutant-outside-directory";
+/// `id --namespace` or `check --namespace` beside a CXF document, which is never emitted.
+pub(crate) const NAMESPACE_NEEDS_AUTHORED: &str = "namespace-needs-authored";
+/// The input of `id` or `check`, or a CXF side of `diff`, does not load: the engine refused the
+/// document, or (`id`) the authored sequence has an error finding and was not emitted.
+pub(crate) const NOT_LOADABLE: &str = "not-loadable";
+/// The facade could not name a model it loaded (never expected).
+pub(crate) const NO_CONTENT_ID: &str = "no-content-id";
+/// `check`'s load report would be larger than `MAX_CHECK_REPORT_BYTES`; nothing of it is printed
+/// (check note, ruling 8).
+pub(crate) const REPORT_TOO_LARGE: &str = "report-too-large";
 
-// --- Wire-form refusal codes (`errors[].code`, exit 2), one per `oce_author::WireError`. ---
+/// `verify --commission` over a spec with several references and no `--reference` (commissioning
+/// note, decision 35).
+pub(crate) const REFERENCE_REQUIRED: &str = "reference-required";
+/// A path a commissioning spec names (its CXF, its mapping or a trend source) that resolves,
+/// through a symbolic link or a drive prefix, to a file outside the spec's directory (issue
+/// #664, the rule of `mutant-outside-directory`).
+pub(crate) const FILE_OUTSIDE_DIRECTORY: &str = "file-outside-directory";
 
-/// The wire bytes are not UTF-8.
-pub(crate) const WIRE_NOT_UTF8: &str = "not-utf8";
-/// The wire document starts with a byte-order mark.
-pub(crate) const WIRE_BYTE_ORDER_MARK: &str = "byte-order-mark";
-/// Objects and arrays nest too deep.
-pub(crate) const WIRE_TOO_DEEP: &str = "nesting-too-deep";
-/// A list is too long.
-pub(crate) const WIRE_LIST_TOO_LONG: &str = "list-too-long";
-/// A string is too long.
-pub(crate) const WIRE_STRING_TOO_LONG: &str = "string-too-long";
-/// An object repeats a key.
-pub(crate) const WIRE_DUPLICATE_KEY: &str = "duplicate-key";
-/// `NaN`, `Infinity` or an overflowing real.
-pub(crate) const WIRE_NON_FINITE_NUMBER: &str = "non-finite-number";
-/// An integer outside `i64`.
-pub(crate) const WIRE_INTEGER_OUT_OF_RANGE: &str = "integer-out-of-range";
-/// A control character in a string.
-pub(crate) const WIRE_CONTROL_CHARACTER: &str = "control-character";
-/// A key the schema does not define.
-pub(crate) const WIRE_UNKNOWN_KEY: &str = "unknown-key";
-/// A required key is missing.
-pub(crate) const WIRE_MISSING_KEY: &str = "missing-key";
-/// A value of the wrong JSON type or an unknown enumerator.
-pub(crate) const WIRE_WRONG_TYPE: &str = "wrong-type";
-/// Not JSON.
-pub(crate) const WIRE_SYNTAX: &str = "json-syntax";
-/// A boundary's `min` or `max` list with a second item.
-pub(crate) const WIRE_BOUND_LIST_TOO_LONG: &str = "bound-list-too-long";
-/// A connection string without exactly one `->`.
-pub(crate) const WIRE_MALFORMED_CONNECTION: &str = "malformed-connection";
-/// A wire refusal this tool does not know (a newer `WireError` variant).
-pub(crate) const WIRE_REFUSED: &str = "wire-refused";
+/// `import -o` names a file `oce` would read in another form than the one written.
+pub(crate) const OUTPUT_FORM_MISMATCH: &str = "output-form-mismatch";
+/// `emit -o` or `import -o` names the input file itself, or `verify --out DIR` (of a vector set or
+/// a commissioning spec) would write `DIR/receipt.json` over a file the run reads.
+pub(crate) const OUTPUT_IS_INPUT: &str = "output-is-input";
+/// The path a verb would write (`emit -o`, `import -o`, the file `fmt --write` rewrites,
+/// `DIR/receipt.json` of `verify --out`) is a symbolic link, dangling or not, a directory or
+/// another non-file; nothing is read or written (issue #758, ruled by the owner on 2026-11-22).
+pub(crate) const OUTPUT_NOT_A_FILE: &str = "output-not-a-file";
+/// The two sides of `diff` have names that read as two forms, and `--from` was not given.
+pub(crate) const MIXED_FORMS: &str = "mixed-forms";
+/// Both sides of `diff` are stdin (`-`), which can be read once.
+pub(crate) const STDIN_TWICE: &str = "stdin-twice";
 
 /// The tool's own error codes and their meanings, as `vocab` prints them.
 pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
-    (MISSING_FROM, "stdin (-) was given without --from text|wire"),
+    (MISSING_FROM, "stdin (-) was given without --from"),
     (
         UNKNOWN_FORM,
-        "the extension is neither .oce nor .json and --from was not given",
+        "the name ends in neither .oce nor .json (for id and diff, nor .jsonld or .cxf.json) and --from was not given",
     ),
     (NOT_FOUND, "the input path does not exist"),
     (
@@ -95,16 +95,19 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     (READ_FAILED, "the input could not be read"),
     (
         INPUT_TOO_LARGE,
-        "the input is over its limit (4 MiB a sequence or vector file, 8 MiB CXF); refused before it is read",
+        "the input is over its limit (4 MiB a sequence, vector, commissioning spec or mapping file, 8 MiB CXF, 1 GiB a trend source); refused before it is read",
     ),
     (
         INVALID_NAMESPACE,
-        "--namespace is empty, too long, not printable ASCII or does not end in #, / or :",
+        "--namespace is empty, too long, not printable ASCII, has no scheme (a letter, then letters, digits, +, - or ., then :), has the scheme S231 or does not end in #, / or :",
     ),
-    (UNSPELLABLE, "the model cannot be written as text"),
+    (
+        UNSPELLABLE,
+        "the model cannot be written as text, or (import --wire) in the wire form so that it reads back",
+    ),
     (
         WRITE_FAILED,
-        "the output could not be written or renamed into place",
+        "the output could not be written or renamed into place, or (verify --out) DIR is not an existing directory, or (verify --commission --out) DIR/outputs or a regular DIR/receipt.json already exists",
     ),
     (WRITE_NEEDS_FILE, "--write or -o cannot rewrite stdin"),
     (
@@ -134,60 +137,209 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
         MUTANT_OUTSIDE_DIRECTORY,
         "a mutant path resolves, through a link or a drive prefix, outside the vector file's directory",
     ),
+    (
+        REFERENCE_REQUIRED,
+        "verify --commission: the spec has several references and --reference was not given; the detail lists each",
+    ),
+    (
+        FILE_OUTSIDE_DIRECTORY,
+        "verify --commission: a CXF, mapping or trend source path resolves, through a link or a drive prefix, outside the spec's directory",
+    ),
+    (
+        NAMESPACE_NEEDS_AUTHORED,
+        "id or check --namespace was given beside a CXF document; only a text or wire file is emitted",
+    ),
+    (
+        NOT_LOADABLE,
+        "id, check or a CXF side of diff: the engine refused the document; id: or the sequence has error findings; there is no content id, load report or diff",
+    ),
+    (NO_CONTENT_ID, "the facade could not name a model it loaded"),
+    (
+        REPORT_TOO_LARGE,
+        "check: the load report would be larger than 32 MiB (MAX_CHECK_REPORT_BYTES); nothing of it is printed",
+    ),
+    (
+        OUTPUT_FORM_MISMATCH,
+        "import -o or emit -o names a file whose name reads as another form than the one written (.oce text, .json wire, .jsonld and .cxf.json CXF)",
+    ),
+    (
+        OUTPUT_IS_INPUT,
+        "emit -o or import -o is the input file itself (another spelling of its path, the file an input link names, or on Unix a hard link to it), or, on Unix, the regular file standard input reads; or verify --out DIR (vector or --commission) would write DIR/receipt.json over a file the run reads, by path, through a link or as a hard link; nothing is written",
+    ),
+    (
+        OUTPUT_NOT_A_FILE,
+        "the path a verb would write (emit -o, import -o, fmt --write's file, verify --out's DIR/receipt.json) is a symbolic link, dangling or not, a directory, a named pipe, a socket or a device; oce never writes through a link (give the path of the file it names); nothing is read or written",
+    ),
+    (
+        MIXED_FORMS,
+        "diff: the two names read as two forms (text, wire, CXF) and --from was not given; both sides are one form",
+    ),
+    (
+        STDIN_TWICE,
+        "diff: both sides are stdin (-), which is read once",
+    ),
 ];
 
-/// The wire-form refusal codes and their meanings, in `WireError` order.
-///
-/// The table lives here, not in `oce-author`, because `oce_author::WireError` has no `code()`
-/// accessor yet (GitHub issue #495); `input::wire_code` maps each variant onto it, pinned by its
-/// unit test.
-pub(crate) const WIRE_CODES: &[(&str, &str)] = &[
-    (WIRE_NOT_UTF8, "the bytes are not UTF-8"),
+/// The wire form's refusal codes (`oce_author::WIRE_CODES`, in order) and their meanings. The
+/// code of a refusal comes from `oce_author::WireError::code`; this table only says what each
+/// means.
+pub(crate) const WIRE_MEANINGS: &[(&str, &str)] = &[
+    ("not-utf8", "the bytes are not UTF-8"),
     (
-        WIRE_BYTE_ORDER_MARK,
+        "byte-order-mark",
         "the document starts with a byte-order mark",
     ),
-    (INPUT_TOO_LARGE, "the document is larger than 4 MiB"),
+    ("input-too-large", "the document is larger than 4 MiB"),
     (
-        WIRE_TOO_DEEP,
+        "nesting-too-deep",
         "objects and arrays nest deeper than 8 levels",
     ),
-    (WIRE_LIST_TOO_LONG, "a list has more than 65,536 entries"),
-    (WIRE_STRING_TOO_LONG, "a string is longer than 4,096 bytes"),
-    (WIRE_DUPLICATE_KEY, "an object repeats a key"),
+    ("list-too-long", "a list has more than 65,536 entries"),
+    ("string-too-long", "a string is longer than 4,096 bytes"),
+    ("duplicate-key", "an object repeats a key"),
     (
-        WIRE_NON_FINITE_NUMBER,
+        "non-finite-number",
         "NaN or Infinity as a number, or a real that overflows binary64",
     ),
     (
-        WIRE_INTEGER_OUT_OF_RANGE,
+        "integer-out-of-range",
         "an integer token outside the 64-bit signed range",
     ),
+    ("control-character", "a string carries a control character"),
     (
-        WIRE_CONTROL_CHARACTER,
-        "a string carries a control character",
-    ),
-    (
-        WIRE_UNKNOWN_KEY,
+        "unknown-key",
         "an object carries a key its schema does not define",
     ),
-    (WIRE_MISSING_KEY, "an object lacks a required key"),
+    ("missing-key", "an object lacks a required key"),
     (
-        WIRE_WRONG_TYPE,
+        "wrong-type",
         "a value has the wrong JSON type or an unknown enumerator",
     ),
-    (WIRE_SYNTAX, "the document is not JSON"),
+    ("json-syntax", "the document is not JSON"),
     (
-        WIRE_BOUND_LIST_TOO_LONG,
+        "bound-list-too-long",
         "a boundary's min or max list has more than one number",
     ),
     (
-        WIRE_MALFORMED_CONNECTION,
+        "malformed-connection",
         "a connection is not `source -> target` with exactly one ->",
     ),
+];
+
+/// The importer's refusal codes (`oce_author::IMPORT_ERROR_CODES`, in order) and their meanings.
+/// The code of a refusal comes from `oce_author::ImportError::code`; this table only says what
+/// each means. The list is the importer's whole list, so that no refusal can carry a code
+/// `vocab` does not print: it holds the three codes of the v0 graph JSON reader, which `import`
+/// does not expose, and `too-large`, which the tool's own bounded read pre-empts.
+pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
     (
-        WIRE_REFUSED,
-        "a wire refusal this version of oce does not name",
+        "too-large",
+        "the document is over the importer's size limit (the tool's bounded read refuses an over-size input first, as input-too-large)",
+    ),
+    (
+        "not-strict-json",
+        "the bytes are not UTF-8 or not JSON, nesting is deeper than 128 levels, an object repeats a key, or an integer is outside the 64-bit signed range",
+    ),
+    (
+        "limit-exceeded",
+        "v0 graph JSON: nesting, a list or a string over a read bound",
+    ),
+    (
+        "unknown-key",
+        "a property, top-level key or @context term the flat CXF subset does not define",
+    ),
+    (
+        "namespace-mismatch",
+        "the @context binds the S231 vocabulary in a namespace the engine does not read",
+    ),
+    (
+        "missing-key",
+        "a required key is absent: a node without @id, a parameter without a type or a value",
+    ),
+    (
+        "wrong-shape",
+        "a value of the wrong JSON shape: a relation that is not references, a label or term that is not a string",
+    ),
+    ("no-root", "no node contains blocks"),
+    ("duplicate-id", "a node @id is declared twice"),
+    (
+        "unresolved-reference",
+        "a reference to no node, or to a node outside the root's IRI",
+    ),
+    (
+        "stray-node",
+        "a node no root relation reaches, or one reached twice",
+    ),
+    (
+        "invalid-name",
+        "a root @id or local name that breaks the identifier syntax, or a path deeper than block.member",
+    ),
+    (
+        "nested-composite",
+        "a second node that contains blocks (outside the subset)",
+    ),
+    ("instance-member", "hasInstance (outside the subset)"),
+    ("constant-member", "hasConstant (outside the subset)"),
+    (
+        "conditional-component",
+        "a conditional component (outside the subset)",
+    ),
+    (
+        "array-connector",
+        "an array boundary or port (outside the subset)",
+    ),
+    (
+        "array-sequence-parameter",
+        "an array sequence parameter (outside the subset)",
+    ),
+    (
+        "expression-value",
+        "a value that is an expression, or a name that is no sequence parameter (outside the subset)",
+    ),
+    (
+        "port-attribute",
+        "unit, quantity, displayUnit, min, max or nominal on a block port (not authorable)",
+    ),
+    (
+        "connector-attribute",
+        "nominal or unbounded on a boundary (not carried)",
+    ),
+    (
+        "two-spellings",
+        "one property written under two spellings on one node (S231:unit beside qudt:hasUnit)",
+    ),
+    (
+        "driving-sink",
+        "a boundary output or a block input drives a connection",
+    ),
+    (
+        "class-outside-obc",
+        "a block class outside Buildings.Controls.OBC",
+    ),
+    (
+        "datatype-mismatch",
+        "a value, bound or connector that disagrees with its declared type",
+    ),
+    (
+        "unknown-datatype",
+        "a declared type that is no supported scalar and no named type",
+    ),
+    (
+        "unknown-member-type",
+        "a member path whose enumeration or constant package the engine does not know",
+    ),
+    (
+        "malformed-literal",
+        "a non-finite or unparsable number, an unknown XSD datatype or a bad string escape",
+    ),
+    (
+        "array-shape",
+        "an array's sizes, rank or catalog template disagree with its value",
+    ),
+    ("string-value", "v0 graph JSON: a string parameter value"),
+    (
+        "malformed-connection",
+        "v0 graph JSON: a connection that is not `source -> target` with exactly one ->",
     ),
 ];
 
@@ -412,14 +564,17 @@ pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
 
 /// The exit statuses and their meanings.
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[
-    (0, "yes: clean, canonical, resolved, every scenario passed"),
+    (
+        0,
+        "yes: clean, canonical, resolved, every scenario or compared output passed, an id printed, a document loads (check), a document imported, nothing differs",
+    ),
     (
         1,
-        "no: an error finding, a non-canonical file, ports that do not resolve, a failed or no_data verdict",
+        "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, any difference (diff)",
     ),
     (
         2,
-        "error: a usage, read, parse, size or I/O failure, or a run with no verdict; the question was not answered",
+        "error: a usage, read, parse, size or I/O failure, a run with no verdict, an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered",
     ),
 ];
 
@@ -429,6 +584,24 @@ mod tests {
 
     fn codes(table: &[(&'static str, &str)]) -> Vec<&'static str> {
         table.iter().map(|(code, _)| *code).collect()
+    }
+
+    #[test]
+    fn wire_meanings_cover_wire_codes_in_order() {
+        assert_eq!(codes(WIRE_MEANINGS), oce_author::WIRE_CODES);
+    }
+
+    #[test]
+    fn the_shared_over_size_code_is_spelled_as_the_wire_and_text_forms_spell_it() {
+        // One code for an input refused by its size, whoever refuses it: the tool before the
+        // read, the wire reader or the text parser.
+        assert_eq!(INPUT_TOO_LARGE, oce_author::INPUT_TOO_LARGE);
+        assert!(oce_author::WIRE_CODES.contains(&INPUT_TOO_LARGE));
+    }
+
+    #[test]
+    fn import_meanings_cover_import_codes_in_order() {
+        assert_eq!(codes(IMPORT_MEANINGS), oce_author::IMPORT_ERROR_CODES);
     }
 
     #[test]
@@ -453,7 +626,8 @@ mod tests {
     fn every_meaning_is_one_nonempty_line_and_codes_are_unique_per_table() {
         for table in [
             TOOL_CODES,
-            WIRE_CODES,
+            WIRE_MEANINGS,
+            IMPORT_MEANINGS,
             PARSE_MEANINGS,
             STAGE_ONE_MEANINGS,
             STAGE_TWO_MEANINGS,

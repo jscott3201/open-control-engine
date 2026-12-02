@@ -25,6 +25,7 @@ CRATES_DIR="${OCE_CRATES_DIR:-crates}"
 FIRMWARE_DIR="${OCE_FIRMWARE_DIR:-firmware}"
 GATE_SCRIPT="${OCE_GATE_SCRIPT:-.agents/gate.sh}"
 NEXTEST_CONFIG="${OCE_NEXTEST_CONFIG:-.config/nextest.toml}"
+SHELL_SCRIPT_DIRS="${OCE_SHELL_SCRIPT_DIRS:-.github/scripts scripts}"
 
 require_file() {
   path="$1"
@@ -86,8 +87,10 @@ require_job_order() {
     found && /^  [^ ]/ { exit }
     found && !/^[[:space:]]*#/ { print }
   ' "$path")"
-  first_line="$(grep -nF -- "$first" <<< "$job_body" | head -n 1 | cut -d: -f1 || true)"
-  second_line="$(grep -nF -- "$second" <<< "$job_body" | head -n 1 | cut -d: -f1 || true)"
+  first_line="$(grep -nF -- "$first" <<< "$job_body" || true)"
+  first_line="$(head -n 1 <<< "$first_line" | cut -d: -f1)"
+  second_line="$(grep -nF -- "$second" <<< "$job_body" || true)"
+  second_line="$(head -n 1 <<< "$second_line" | cut -d: -f1)"
   if [ -z "$first_line" ] || [ -z "$second_line" ] || [ "$first_line" -ge "$second_line" ]; then
     echo "FAIL: $path job $job is missing required gate pattern: $label"
     exit 1
@@ -143,6 +146,8 @@ require_job_line() {
 # cell's identity says it must: a static matrix selector (`matrix.<key> == '<value>'`, optionally
 # joined by `&&`), whose cell a later step proves did the selected work, and `${{ !cancelled() }}`,
 # which only lets an evidence upload run after an earlier failure. Every other step `if:` fails.
+# That a selector picks at least one cell of its job's matrix is require_live_matrix_selectors'
+# rule (issue #566).
 require_static_step_conditions() {
   path="$1"
   local bad
@@ -277,7 +282,7 @@ require_release_codegen_determinism_cells() {
 }
 
 # The determinism fan-in's cross-architecture half, in either workflow: portable bytes equal,
-# target-bound bytes different, compiled-schedule blobs equal and the goldens' 123329 bytes, the
+# target-bound bytes different, compiled-schedule blobs equal and the goldens' 123098 bytes, the
 # round-trip recordings equal, the x86_64 debug recording replayed through each architecture's
 # archived suite, and the other architecture's target-bound snapshot refused.
 require_determinism_fan_in() {
@@ -292,8 +297,8 @@ require_determinism_fan_in() {
   require_job_pattern "$path" 'determinism-compare' \
     '^[[:space:]]*cmp determinism-x86_64-debug/blobs-debug\.bin determinism-aarch64-debug/blobs-debug\.bin$' \
     'compare compiled-schedule blob bytes across architectures'
-  require_job_line "$path" 'determinism-compare' 'if [ "$size" != 123329 ]; then' \
-    'refuse a compiled-schedule blob artifact that is not the 123329 bytes of the goldens'
+  require_job_line "$path" 'determinism-compare' 'if [ "$size" != 123098 ]; then' \
+    'refuse a compiled-schedule blob artifact that is not the 123098 bytes of the goldens'
   require_job_pattern "$path" 'determinism-compare' \
     'export OCE_FOREIGN_TARGET_STATE_IN=.*determinism-\$FOREIGN_ARCH-debug/target-state-debug\.bin' \
     'supply the other architecture target-bound snapshot to the restore test'
@@ -568,7 +573,8 @@ require_job_needs() {
   path="$1"
   job="$2"
   need="$3"
-  if ! job_needs "$path" "$job" | grep -qx -- "$need"; then
+  local needs
+  if ! needs="$(job_needs "$path" "$job")" || ! grep -qx -- "$need" <<< "$needs"; then
     echo "FAIL: $path job $job does not need $need"
     exit 1
   fi
@@ -656,12 +662,13 @@ require_identical_job() {
   first="$1"
   second="$2"
   job="$3"
-  local one two
+  local one two delta
   one="$(job_definition "$first" "$job")"
   two="$(job_definition "$second" "$job")"
   if [ -z "$one" ] || [ "$one" != "$two" ]; then
     echo "FAIL: job $job is not defined identically in $first and $second"
-    diff <(printf '%s\n' "$one") <(printf '%s\n' "$two") | head -n 20 | sed 's/^/  /' || true
+    delta="$(diff <(printf '%s\n' "$one") <(printf '%s\n' "$two") || true)"
+    [ -z "$delta" ] || head -n 20 <<< "$delta" | sed 's/^/  /' || true
     exit 1
   fi
 }
@@ -693,12 +700,13 @@ require_same_job_commands() {
   first="$1"
   second="$2"
   job="$3"
-  local one two
+  local one two delta
   one="$(job_commands "$first" "$job" per-pr)"
   two="$(job_commands "$second" "$job" release)"
   if [ -z "$one" ] || [ "$one" != "$two" ]; then
     echo "FAIL: job $job does not run the same steps in $first and $second"
-    diff <(printf '%s\n' "$one") <(printf '%s\n' "$two") | head -n 20 | sed 's/^/  /' || true
+    delta="$(diff <(printf '%s\n' "$one") <(printf '%s\n' "$two") || true)"
+    [ -z "$delta" ] || head -n 20 <<< "$delta" | sed 's/^/  /' || true
     exit 1
   fi
 }
@@ -721,14 +729,15 @@ workflow_env() {
 require_same_workflow_env() {
   first="$1"
   second="$2"
-  local one two
+  local one two delta
   one="$(workflow_env "$first")"
   two="$(workflow_env "$second")"
   case " $3 " in *" first "*) one="$(grep -v '^  CHECKOUT_REF:' <<< "$one" || true)" ;; esac
   case " $3 " in *" second "*) two="$(grep -v '^  CHECKOUT_REF:' <<< "$two" || true)" ;; esac
   if [ "$one" != "$two" ]; then
     echo "FAIL: $first and $second do not set the same workflow-level env"
-    diff <(printf '%s\n' "$one") <(printf '%s\n' "$two") | head -n 20 | sed 's/^/  /' || true
+    delta="$(diff <(printf '%s\n' "$one") <(printf '%s\n' "$two") || true)"
+    [ -z "$delta" ] || head -n 20 <<< "$delta" | sed 's/^/  /' || true
     exit 1
   fi
 }
@@ -752,9 +761,9 @@ require_same_workflow_env() {
 # And every `shell` key, in block or flow style and with or without quotes, must be the line
 # `shell: bash`. GitHub runs that as `bash --noprofile --norc -eo pipefail {0}`; a custom template
 # such as `bash {0}` drops `-e` and `pipefail` for every step under it.
-# Known to pass, tracked in GitHub #566: a bare `exit 0` on a line of its own; `cmd && true` or
-# `cmd && :` on a line that is not the last of its step; `cmd & wait`; `(cmd &)`; and anything
-# inside a script the workflow calls.
+# A bare `exit 0`, `cmd && true` or `cmd && :` before the last command of a step, `cmd & wait` and
+# `(cmd &)` pass this line scan; refuse_masked_step_status reads each step's script whole and
+# refuses them (issue #566). Anything inside a script the workflow calls passes both.
 refuse_failure_masks() {
   path="$1"
   local lines code bad
@@ -762,20 +771,20 @@ refuse_failure_masks() {
   bad="$(grep -Eo '\$\{\{[^}]*\}\}' <<< "$lines" | grep -Eo "'[^']*'|\"[^\"]*\"" | grep -E '[|&;+]' || true)"
   if [ -n "$bad" ]; then
     echo "FAIL: $path contains a refused gate pattern: a masked failure (an expression literal that spells a shell operator or option)"
-    printf '%s\n' "$bad" | head -n 5 | sed 's/^/  /'
+    head -n 5 <<< "$bad" | sed 's/^/  /'
     exit 1
   fi
   code="$(sed -E 's/\$\{\{[^}]*\}\}//g' <<< "$lines")"
   bad="$(grep -En '\|\||\|[[:space:]]*\\$|^[[:space:]]*\||;[[:space:]]*(true|:|exit[[:space:]]+0+)[[:space:]]*$|(^|[^&])&[[:space:]]*$|(^|[^[:alnum:]_-])set([[:space:]]+[^;&|#]*)?[[:space:]]\+|(^|[^[:alnum:]_-])shopt[[:space:]]+([^;&|#]*[[:space:]])?-[[:alnum:]]*u' <<< "$code" || true)"
   if [ -n "$bad" ]; then
     echo "FAIL: $path contains a refused gate pattern: a masked failure (||, a split |, a trailing ; true, ; exit 0 or &, set with a + option, or shopt -u), which lets a failing command read as green"
-    printf '%s\n' "$bad" | head -n 5 | sed 's/^/  /'
+    head -n 5 <<< "$bad" | sed 's/^/  /'
     exit 1
   fi
   bad="$(grep -E "(^|[[:space:]{,\"'-])[\"']?shell[\"']?[[:space:]]*:" <<< "$code" | grep -Ev '^[[:space:]]*(- )?shell: bash[[:space:]]*$' || true)"
   if [ -n "$bad" ]; then
     echo "FAIL: $path sets a shell other than exactly \`shell: bash\`, which can drop errexit and pipefail"
-    printf '%s\n' "$bad" | head -n 5 | sed 's/^/  /'
+    head -n 5 <<< "$bad" | sed 's/^/  /'
     exit 1
   fi
 }
@@ -800,6 +809,394 @@ require_toml_table() {
   fi
 }
 
+# A whole file's non-comment, non-blank lines, trailing space trimmed, exactly (issue #566).
+require_file_lines() {
+  path="$1"
+  expected="$2"
+  label="$3"
+  pin="$4"
+  local actual
+  actual="$(grep -Ev '^[[:space:]]*(#.*)?$' "$path" | sed 's/[[:space:]]*$//')"
+  if [ "$actual" != "$expected" ]; then
+    echo "FAIL: $path is not exactly its pinned lines: $label. The pin is $pin in .github/scripts/check-workflow-gates.sh; change it in the same PR as the file."
+    diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") | sed 's/^/  /' || true
+    exit 1
+  fi
+}
+
+# Every step selector must pick at least one cell of its job's matrix (issue #566).
+# require_static_step_conditions admits `matrix.<key> == '<value>'` joined by `&&`; a selector
+# naming a key or value the matrix does not have, a combination no cell has, or any selector on a
+# job with no matrix, skips its step in every run while the job stays green. The job's cells are
+# expanded as GitHub expands them, for the shapes the gating workflows use: keys with a list of
+# values (in flow or block style) give their cross product, and each `include` entry is merged
+# into every original combination it does not contradict on an original key, or becomes a
+# combination of its own when it fits none (an include-only matrix is its entries). A matrix this
+# cannot read (an `exclude`, a value from an expression, a flow-style matrix) fails closed.
+require_live_matrix_selectors() {
+  path="$1"
+  local bad
+  bad="$(awk '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    function unquote(s) {
+      s = trim(s)
+      if (s ~ /^".*"$/ || s ~ /^\047.*\047$/) s = substr(s, 2, length(s) - 2)
+      return s
+    }
+    # A matrix value: an unquoted YAML boolean is marked, because GitHub compares it with a quoted
+    # selector as numbers (true is 1, the string \047true\047 is NaN) and the two are never equal.
+    function matrix_value(s) {
+      s = trim(s)
+      if (s ~ /^(true|false|True|False|TRUE|FALSE)$/) return "\002" tolower(s)
+      return unquote(s)
+    }
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    # The value of key k in combination c ("\034k=v\034k=v\034"), or "\001" when c lacks it.
+    function get(c, k,   i, rest) {
+      i = index(c, "\034" k "=")
+      if (!i) return "\001"
+      rest = substr(c, i + length(k) + 2)
+      return substr(rest, 1, index(rest, "\034") - 1)
+    }
+    function set(c, k, v,   i, rest) {
+      i = index(c, "\034" k "=")
+      if (!i) return c k "=" v "\034"
+      rest = substr(c, i + length(k) + 2)
+      return substr(c, 1, i) k "=" v substr(rest, index(rest, "\034"))
+    }
+    function add_base(j, k, v) {
+      if (!((j, k) in base_seen)) { base_seen[j, k] = 1; base_keys[j] = base_keys[j] "\034" k }
+      base_vals[j, k] = base_vals[j, k] "\034" v
+    }
+    function expand(j,   nk, keys, i, kv, nv, vals, combos, nc, next_c, nn, a, b, e, ne, entry, bk, isbase,
+                         pairs, np, p, ok, matched, cell_n) {
+      nc = 1; combos[1] = "\034"
+      nk = split(substr(base_keys[j], 2), keys, "\034")
+      if (base_keys[j] == "") nk = 0
+      for (i = 1; i <= nk; i++) {
+        nv = split(substr(base_vals[j, keys[i]], 2), vals, "\034")
+        nn = 0
+        for (a = 1; a <= nc; a++)
+          for (b = 1; b <= nv; b++) next_c[++nn] = set(combos[a], keys[i], vals[b])
+        nc = nn
+        for (a = 1; a <= nc; a++) combos[a] = next_c[a]
+      }
+      if (nk == 0) nc = 0
+      cell_n = nc
+      for (a = 1; a <= nc; a++) cell[j, a] = combos[a]
+      for (e = 1; e <= includes[j]; e++) {
+        np = split(substr(include[j, e], 2), pairs, "\034")
+        matched = 0
+        for (a = 1; a <= nc; a++) {
+          ok = 1
+          for (p = 1; p <= np; p++) {
+            if (pairs[p] == "") continue
+            kv = index(pairs[p], "=")
+            bk = substr(pairs[p], 1, kv - 1)
+            isbase = ((j, bk) in base_seen)
+            if (isbase && get(combos[a], bk) != substr(pairs[p], kv + 1)) ok = 0
+          }
+          if (!ok) continue
+          matched = 1
+          for (p = 1; p <= np; p++) {
+            if (pairs[p] == "") continue
+            kv = index(pairs[p], "=")
+            cell[j, a] = set(cell[j, a], substr(pairs[p], 1, kv - 1), substr(pairs[p], kv + 1))
+          }
+        }
+        if (!matched) cell[j, ++cell_n] = include[j, e]
+      }
+      cells[j] = cell_n
+    }
+    FNR == NR {
+      if ($0 ~ /^[[:space:]]*#/) next
+      if ($0 ~ /^jobs:[[:space:]]*$/) { in_jobs = 1; next }
+      if (!in_jobs) next
+      if ($0 ~ /^  [A-Za-z0-9_-]+:[[:space:]]*$/) {
+        job = trim($0); sub(/:$/, "", job); mode = ""; in_matrix = 0; next
+      }
+      if ($0 ~ /^      matrix:/) {
+        rest = $0; sub(/^      matrix:[[:space:]]*/, "", rest)
+        has_matrix[job] = 1
+        if (trim(rest) != "") unreadable[job] = 1
+        in_matrix = 1; mode = ""; next
+      }
+      if (!in_matrix || $0 ~ /^[[:space:]]*$/) next
+      if (indent($0) < 8) { in_matrix = 0; next }
+      line = $0
+      if (indent(line) == 8) {
+        key = trim(line); sub(/:.*/, "", key)
+        value = line; sub(/^[^:]*:/, "", value); value = trim(value)
+        if (key == "include") { mode = "include"; next }
+        if (key == "exclude" || value ~ /\$\{\{/) { unreadable[job] = 1; mode = ""; next }
+        if (value == "") { mode = "list"; list_key = key; next }
+        mode = ""
+        if (value ~ /^\[.*\]$/) {
+          n = split(substr(value, 2, length(value) - 2), items, ",")
+          for (i = 1; i <= n; i++) add_base(job, key, matrix_value(items[i]))
+        } else add_base(job, key, matrix_value(value))
+        next
+      }
+      if (mode == "list" && line ~ /^          - /) {
+        item = line; sub(/^          - /, "", item); add_base(job, list_key, matrix_value(item)); next
+      }
+      if (mode == "include" && line ~ /^          - /) {
+        includes[job]++; include[job, includes[job]] = "\034"
+        line = "            " substr(line, 13)
+      }
+      if (mode == "include" && indent(line) == 12 && line ~ /:/) {
+        key = trim(line); sub(/:.*/, "", key)
+        value = line; sub(/^[^:]*:/, "", value)
+        if (value ~ /\$\{\{/) unreadable[job] = 1
+        include[job, includes[job]] = set(include[job, includes[job]], key, matrix_value(value))
+        next
+      }
+      unreadable[job] = 1
+      next
+    }
+    FNR == 1 { for (j in has_matrix) expand(j); in_jobs = 0 }
+    /^[[:space:]]*#/ { next }
+    /^jobs:[[:space:]]*$/ { in_jobs = 1; next }
+    !in_jobs { next }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { job = trim($0); sub(/:$/, "", job); next }
+    /^      [[:space:]]*(- )?if:[[:space:]]*matrix\./ {
+      value = $0
+      sub(/^[[:space:]]*(- )?if:[[:space:]]*/, "", value)
+      value = trim(value)
+      if (!(job in has_matrix)) { print job ": " value " (the job has no matrix)"; next }
+      if (job in unreadable) { print job ": " value " (the job matrix is not one this check can read)"; next }
+      n = split(value, clauses, / && /)
+      live = 0
+      for (c = 1; c <= cells[job] && !live; c++) {
+        all = 1
+        for (i = 1; i <= n; i++) {
+          k = clauses[i]; sub(/^matrix\./, "", k); sub(/ == .*/, "", k)
+          v = clauses[i]; sub(/^[^\047]*\047/, "", v); sub(/\047.*$/, "", v)
+          if (get(cell[job, c], k) != v) all = 0
+        }
+        if (all) live = 1
+      }
+      if (!live) {
+        boolean = 0
+        for (c = 1; c <= cells[job]; c++) {
+          all = 1
+          for (i = 1; i <= n; i++) {
+            k = clauses[i]; sub(/^matrix\./, "", k); sub(/ == .*/, "", k)
+            v = clauses[i]; sub(/^[^\047]*\047/, "", v); sub(/\047.*$/, "", v)
+            got = get(cell[job, c], k); sub(/^\002/, "", got)
+            if (got != v) all = 0
+          }
+          if (all) boolean = 1
+        }
+        if (boolean) print job ": " value " (the matrix value is a YAML boolean, which GitHub never finds equal to a quoted selector; quote it in the matrix)"
+        else print job ": " value " (no cell of the job matrix has it)"
+      }
+    }
+  ' "$path" "$path")"
+  if [ -n "$bad" ]; then
+    echo "FAIL: $path has a step selector that picks no cell of its job's matrix, so the step never runs:"
+    printf '%s\n' "$bad" | sed 's/^/  /'
+    echo "  The rule is require_live_matrix_selectors in .github/scripts/check-workflow-gates.sh. Give the selector a key and value the job's matrix has, or drop the if:. A matrix with an exclude is not read: list its cells without one, or teach the rule to read it."
+    exit 1
+  fi
+}
+
+# What a step builds and how its shell runs stay out of the jobs' hands (issue #566). The
+# workflow-level `env:` is pinned below and compared across files; below it, nothing may set a
+# variable that changes what cargo or nextest builds and runs, or how bash starts, for a job, a
+# step or every later step: no `RUST*`, `CARGO_*`, `NEXTEST_*`, `BASH_ENV`, `ENV`, `SHELLOPTS`,
+# `BASHOPTS` or `PATH` key in a job or step `env:` (the rustdoc steps' `RUSTDOCFLAGS: "-D warnings"`
+# is the one exception, value included), and no `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE`,
+# which point git elsewhere and make the no-secret scan pass vacuously (issue #596); no inline
+# assignment of any of those names in a command, no
+# write to `$GITHUB_ENV` at all, and no write to `$GITHUB_PATH` but the wasmtime directory the
+# blob round trip's wasm32 leg adds. A flow-style `env:` below `jobs:` is refused as unreadable.
+# `strict-bit-matrix`, which only pr-gate.yml runs, is covered by this rule and by no comparison.
+require_build_env_untouched() {
+  path="$1"
+  local bad
+  bad="$(awk '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    /^[[:space:]]*#/ { next }
+    /^jobs:[[:space:]]*$/ { in_jobs = 1; next }
+    !in_jobs { next }
+    {
+      code = $0
+      gsub(/\$\{\{[^}]*\}\}/, "", code)
+      if (env_indent >= 0 && code !~ /^[[:space:]]*$/) {
+        if (indent($0) <= env_indent) env_indent = -1
+        else {
+          if (key_indent < 0) key_indent = indent($0)
+          if (indent($0) == key_indent) {
+            name = trim($0); sub(/:.*/, "", name)
+            value = $0; sub(/^[^:]*:/, "", value); value = trim(value)
+            if (name ~ /^(RUST[A-Z0-9_]*|CARGO_[A-Z0-9_]+|NEXTEST_[A-Z0-9_]+|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|PATH|GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE)$/ &&
+                !(name == "RUSTDOCFLAGS" && value == "\"-D warnings\""))
+              print NR ": " trim($0) " (a job or step env key that changes what is built or how bash runs)"
+          }
+          next
+        }
+      }
+      if ($0 ~ /^ +(- )?env:/) {
+        rest = $0; sub(/^ +(- )?env:/, "", rest)
+        if (trim(rest) != "") print NR ": " trim($0) " (a flow-style env this check cannot read)"
+        else { env_indent = indent($0); if ($0 ~ /^ +- /) env_indent += 2; key_indent = -1 }
+        next
+      }
+      if (code ~ /GITHUB_ENV/) print NR ": " trim($0) " (a write to GITHUB_ENV)"
+      command = trim(code); sub(/^(- )?run:[[:space:]]*/, "", command)
+      if (code ~ /GITHUB_PATH/ && command != "echo \"$PWD/target/wasmtime-bin\" >> \"$GITHUB_PATH\"")
+        print NR ": " trim($0) " (a write to GITHUB_PATH other than the wasmtime directory)"
+      if (code ~ /(^|[^A-Za-z0-9_])(RUST[A-Z0-9_]*|CARGO_[A-Z0-9_]+|NEXTEST_[A-Z0-9_]+|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|PATH|GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE)=/)
+        print NR ": " trim($0) " (an inline assignment that changes what is built or how bash runs)"
+    }
+    BEGIN { env_indent = -1 }
+  ' "$path")"
+  if [ -n "$bad" ]; then
+    echo "FAIL: $path sets build or shell environment below the workflow level:"
+    head -n 5 <<< "$bad" | sed 's/^/  /'
+    echo "  The rule is require_build_env_untouched in .github/scripts/check-workflow-gates.sh. Set such a variable in the workflow-level env: instead (pinned there as pinned_workflow_env, alike in all three gating workflows), or drop it. Another \$GITHUB_PATH line needs the rule's one allowed line changed."
+    exit 1
+  fi
+}
+
+# What a step's `run:` script returns, read whole (issue #566). GitHub runs it as
+# `bash --noprofile --norc -eo pipefail`, and errexit does not fire for a command in a `&&` list
+# unless the list is the script's last command, so `cmd && true`, `cmd && :` or `cmd && echo ok`
+# followed by anything else ends the step green when `cmd` fails. For each step's script (a literal
+# block line by line, a folded block or a plain value as one line, continuations joined, heredoc
+# bodies and quoted text set aside, `if`/`elif`/`while`/`until` conditions set aside, and split
+# on `;`) this refuses:
+#   * `exit` with no status or a zero status, anywhere, quoted or not: `exit 0` ahead of the real
+#     command ends the step green;
+#   * a `trap` whose action exits with no or a zero status, on EXIT, ERR or any signal;
+#   * an `exec` of a command before the script's last command (an `exec` of redirections only
+#     replaces no shell);
+#   * a `&&` in any command but the script's last (closing `fi`, `done`, `esac` and braces aside);
+#   * a background `&`, once `&&` and the redirections `>&`, `&>` and `<&` are removed: `cmd & wait`
+#     and `(cmd &)` both return 0 whatever `cmd` returned.
+# Like refuse_failure_masks it is a tripwire, not a proof. What passes it is a class, not a list:
+# any context errexit does not reach. That includes an `if`, `elif`, `while` or `until` condition
+# (`if cmd; then :; fi`), a command after `!`, a command substitution in an argument
+# (`echo "$(cmd)"`), a heredoc into a `bash` without `-e`, a function that shadows the command, a
+# `&&` that ends a loop body (an earlier iteration's failure is lost), and anything inside a
+# script the step calls.
+refuse_masked_step_status() {
+  path="$1"
+  local bad
+  bad="$(awk '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    # Quoted text removed, quotes kept: a quoted `&&`, `;` or `exit 0` is not a command.
+    function unquote_text(s,   out, i, ch, q) {
+      out = ""; q = ""
+      for (i = 1; i <= length(s); i++) {
+        ch = substr(s, i, 1)
+        if (q == "") {
+          if (ch == "\047" || ch == "\"") { q = ch; out = out ch }
+          else out = out ch
+        } else if (ch == q && !(q == "\"" && substr(s, i - 1, 1) == "\\")) { q = ""; out = out ch }
+      }
+      return out
+    }
+    function analyse(   i, j, n, lines, logical, nl, delim, cmds, nc, parts, np, c, cmd, s, seg, rest) {
+      nl = 0; delim = ""; logical = ""
+      for (i = 1; i <= nraw; i++) {
+        line = raw[i]
+        gsub(/\$\{\{[^}]*\}\}/, "", line)
+        if (delim != "") { if (trim(line) == delim) delim = ""; continue }
+        if (line ~ /^[[:space:]]*(#.*)?$/) continue
+        if (match(line, /<<-?[[:space:]]*[\047"]?[A-Za-z_][A-Za-z0-9_]*[\047"]?/)) {
+          delim = substr(line, RSTART, RLENGTH); sub(/^<<-?[[:space:]]*/, "", delim); gsub(/[\047"]/, "", delim)
+        }
+        # A quoted status is a status: `exit "0"` is `exit 0` (quoted text is set aside below).
+        while (match(line, /(^|[^A-Za-z0-9_.-])exit[[:space:]]+[\047"][0-9]*[\047"]/)) {
+          seg = substr(line, RSTART, RLENGTH); gsub(/[\047"]/, "", seg)
+          line = substr(line, 1, RSTART - 1) seg substr(line, RSTART + RLENGTH)
+        }
+        # A trap whose action exits with no or a zero status ends the script green, on EXIT or ERR.
+        if (match(line, /(^|[;&|[:space:](])trap[[:space:]]/)) {
+          rest = substr(line, RSTART + RLENGTH)
+          if (rest ~ /(^|[^A-Za-z0-9_.-])exit([[:space:]]+0+)?[[:space:]]*([\047";)]|$)/)
+            print job ": " trim(line) " (a trap that exits with no status or a zero status)"
+        }
+        line = unquote_text(line)
+        logical = logical (logical == "" ? "" : " ") trim(line)
+        if (logical ~ /(\\|&&|\|\||\|)$/) { sub(/\\$/, "", logical); continue }
+        lines[++nl] = logical; logical = ""
+      }
+      if (logical != "") lines[++nl] = logical
+      nc = 0
+      for (i = 1; i <= nl; i++) {
+        s = lines[i]
+        gsub(/\[\[[^]]*\]\]/, "", s)
+        if (s ~ /^(if|elif|while|until)[[:space:]]/) {
+          if (match(s, /;[[:space:]]*(then|do)([[:space:]]|$)/)) s = substr(s, RSTART + RLENGTH)
+          else s = ""
+        }
+        gsub(/;;/, ";", s)
+        np = split(s, parts, ";")
+        for (j = 1; j <= np; j++) {
+          cmd = trim(parts[j])
+          while (cmd ~ /^(then|do|else|\{|\()([[:space:]]|$)/) { sub(/^(then|do|else|\{|\()[[:space:]]*/, "", cmd) }
+          if (cmd ~ /^(fi|done|esac|\}|\))?$/) continue
+          cmds[++nc] = cmd
+        }
+      }
+      for (c = 1; c <= nc; c++) {
+        cmd = cmds[c]
+        if (cmd ~ /(^|[[:space:](])exit([[:space:]]+0+)?[[:space:]]*\)?$/)
+          print job ": " cmd " (exit with no status or a zero status)"
+        if (c < nc && index(cmd, "&&"))
+          print job ": " cmd " (a && list that is not the step last command, so errexit ignores its failure)"
+        if (c < nc && cmd ~ /^exec[[:space:]]+[^<>&0-9[:space:]]/)
+          print job ": " cmd " (an exec before the step last command, which ends the script with another command status)"
+        s = cmd
+        gsub(/&&/, "", s); gsub(/[0-9]*>&[0-9-]*/, "", s); gsub(/&>>?/, "", s); gsub(/<&[0-9-]*/, "", s)
+        if (index(s, "&")) print job ": " cmd " (a background &)"
+      }
+    }
+    function flush() { if (nraw) analyse(); nraw = 0; in_block = 0 }
+    /^jobs:[[:space:]]*$/ { in_jobs = 1; next }
+    !in_jobs { next }
+    in_block {
+      if ($0 ~ /^[[:space:]]*$/ || indent($0) > key_indent) {
+        line = $0
+        if (block_indent < 0 && line !~ /^[[:space:]]*$/) block_indent = indent(line)
+        line = substr(line, block_indent + 1)
+        if (style == ">") { if (trim(line) != "") folded = folded " " trim(line) }
+        else raw[++nraw] = line
+        next
+      }
+      if (style == ">") raw[++nraw] = folded
+      in_block = 0
+      flush()
+    }
+    /^[[:space:]]*#/ { next }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { flush(); job = trim($0); sub(/:$/, "", job); next }
+    /^      - / { flush() }
+    /^(      - |        )run:/ {
+      key_indent = 8
+      value = $0; sub(/^ *(- )?run:[[:space:]]*/, "", value); value = trim(value)
+      if (value ~ /^[|>][-+]?$/) {
+        style = substr(value, 1, 1); in_block = 1; block_indent = -1; folded = ""; nraw = 0
+      } else {
+        if (value ~ /^".*"$/ || value ~ /^\047.*\047$/) value = substr(value, 2, length(value) - 2)
+        nraw = 1; raw[1] = value; flush()
+      }
+      next
+    }
+    END { if (in_block && style == ">") raw[++nraw] = folded; flush() }
+  ' "$path")"
+  if [ -n "$bad" ]; then
+    echo "FAIL: $path contains a refused gate pattern: a masked step status (an exit with no or a zero status, a trap that exits so, an exec or a && list before the last command, or a background &), which lets a failing command read as green"
+    head -n 5 <<< "$bad" | sed 's/^/  /'
+    echo "  The rule is refuse_masked_step_status in .github/scripts/check-workflow-gates.sh. Make a && chain the step's last command or split it into lines (a mid-script \`cd x && cmd\` becomes \`cd x\` and \`cmd\` on lines of their own), remove the exit, the trap or the exec, and run a background command in the foreground."
+    exit 1
+  fi
+}
+
 # The per-PR lane filter (issue #393). A job-level `if:` is allowed only in the exact form
 # `needs.changes.outputs.<lane> == 'true'` for lane core, leverage or readme, on a job that needs
 # `changes`. `gate_scripts` is not a filter lane (issue #502 retired `gate (light)`, the one job it
@@ -814,7 +1211,7 @@ require_toml_table() {
 # or lose their JOB_LANES entry (where ci_ok.py would read their skip as a failure).
 require_lane_filter() {
   path="$1"
-  local conditions expected actual job condition lane want got
+  local conditions expected actual job condition lane want got job_ids
   conditions="$(job_conditions "$path")"
   expected=""
   while IFS=$'\t' read -r job condition; do
@@ -856,7 +1253,7 @@ require_lane_filter() {
     gate-fixtures=always package-publication-contract=always; do
     job="${want%%=*}"
     lane="${want#*=}"
-    if ! workflow_jobs "$path" | grep -qx -- "$job"; then
+    if ! job_ids="$(workflow_jobs "$path")" || ! grep -qx -- "$job" <<< "$job_ids"; then
       echo "FAIL: $path is missing the $job job"
       exit 1
     fi
@@ -1115,23 +1512,242 @@ require_mdbook_cache() {
     echo "FAIL: $path job $job sets restore-keys on the mdBook cache; a prefix restore could serve a stale binary"
     exit 1
   fi
-  cache_line="$(grep -En 'uses:[[:space:]]*actions/cache@' <<< "$body" | head -n1 | cut -d: -f1)"
-  install_line="$(grep -En 'run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' <<< "$body" | head -n1 | cut -d: -f1)"
+  cache_line="$(grep -En 'uses:[[:space:]]*actions/cache@' <<< "$body")"
+  cache_line="$(head -n 1 <<< "$cache_line" | cut -d: -f1)"
+  install_line="$(grep -En 'run: bash scripts/docs/install-mdbook\.sh target/mdbook-bin$' <<< "$body")"
+  install_line="$(head -n 1 <<< "$install_line" | cut -d: -f1)"
   if [ -z "$cache_line" ] || [ -z "$install_line" ] || [ "$cache_line" -ge "$install_line" ]; then
     echo "FAIL: $path job $job must restore the mdBook cache before the install step"
     exit 1
   fi
 }
 
+# The tool workspaces some oce-cxf tests build with `cargo --offline` (issue #610). Those tests (the
+# OpenModelica evidence checks of `fixture_structural_oracle`) need the tools' crates, which no
+# build of the root workspace downloads and no cache keyed on the root lockfile need hold: the
+# verify job of tag v0.5.0, with no cache, failed 15 of them. So every job that runs the oce-cxf
+# suite, or the whole workspace's, must run the prefetch script, as a step of its own, before it.
+#
+# A job runs those tests when one of its `run:` commands (inline, a literal block with its
+# backslash continuations joined, or a folded block joined whole) is `cargo test`, `cargo t`,
+# `cargo nextest run`/`r` or `cargo-nextest`, a `+toolchain` included, that selects oce-cxf
+# (`-p`/`--package`, spaced, joined or with `=`), the workspace (`--workspace`, `--all`), or nothing
+# at all from the repository root, where a bare command runs every member. Not counted: `--doc`
+# (doctests build no tool), `--archive-file` (the archive's packages were chosen where it was
+# built; no archive holds oce-cxf today), another selection, a bare command under a
+# `working-directory:` (another workspace, golden-gen's), and a job whose `runs-on:` is a literal
+# `windows-*` label (the tests are `#[cfg(unix)]`; an expression counts). The prefetch must be the
+# whole command of a step with no `if:` and no `continue-on-error:`, on an earlier step.
+OFFLINE_TOOL_PREFETCH='bash scripts/ci/prefetch-offline-tools.sh'
+
+require_offline_tool_prefetch() {
+  path="$1"
+  local bad
+  bad="$(awk -v prefetch="$OFFLINE_TOOL_PREFETCH" '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    function unquote(s,   q, first, last) {
+      q = sprintf("%c", 39)
+      first = substr(s, 1, 1); last = substr(s, length(s), 1)
+      if (length(s) >= 2 && first == last && (first == "\"" || first == q)) s = substr(s, 2, length(s) - 2)
+      return s
+    }
+    function indent(s) { match(s, /^ */); return RLENGTH }
+    function runs_suite(c, wd) {
+      if (c !~ /(^|[^[:alnum:]_.\/-])(cargo([[:space:]]+\+[^[:space:]]+)?[[:space:]]+(test|t|nextest[[:space:]]+(run|r))|cargo-nextest([[:space:]]+nextest)?[[:space:]]+(run|r))([[:space:]]|$)/) return 0
+      if (c ~ /(^|[[:space:]])--doc([[:space:]]|$)/) return 0
+      if (c ~ /--archive-file/) return 0
+      if (c ~ /(^|[[:space:]])(-p|--package)([[:space:]]+|=)?oce-cxf([^[:alnum:]_-]|$)/) return 1
+      if (c ~ /(^|[[:space:]])(--workspace|--all)([[:space:]=]|$)/) return 1
+      if (c ~ /(^|[[:space:]])(-p|--package|--manifest-path)([[:space:]=]|[[:alnum:]])/) return 0
+      return wd == "" || wd == "." || wd == "./"
+    }
+    function command(c) {
+      c = trim(c)
+      if (c == "") return
+      if (c == prefetch && !step_masked) { prefetched = 1; return }
+      if (first_test == "" && !windows && runs_suite(c, step_wd != "" ? step_wd : job_wd)) {
+        first_test = c
+        if (!prefetched) print job ": `" c "` runs before any unmasked `" prefetch "` step"
+      }
+    }
+    function end_block(   n, k, part, joined) {
+      if (!in_block) return
+      in_block = 0
+      if (block_folded) { command(block); block = ""; return }
+      n = split(block, parts, "\n")
+      joined = ""
+      for (k = 1; k <= n; k++) {
+        part = parts[k]
+        if (part ~ /\\[[:space:]]*$/) { sub(/\\[[:space:]]*$/, " ", part); joined = joined part; continue }
+        command(joined part)
+        joined = ""
+      }
+      if (joined != "") command(joined)
+      block = ""
+    }
+    function end_step(   k) {
+      end_block()
+      for (k = 1; k <= ncmd; k++) command(cmd[k])
+      ncmd = 0; step_masked = 0; step_wd = ""; in_step = 0
+    }
+    function end_job() {
+      end_step()
+      job = ""; job_wd = ""; windows = 0; prefetched = 0; first_test = ""; in_steps = 0
+    }
+    /^jobs:[[:space:]]*$/ { in_jobs = 1; next }
+    in_jobs && /^[^[:space:]#]/ { end_job(); in_jobs = 0 }
+    !in_jobs { next }
+    /^[[:space:]]*#/ { next }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { end_job(); job = $0; sub(/^  /, "", job); sub(/:.*/, "", job); next }
+    job == "" { next }
+    in_block {
+      if ($0 ~ /^[[:space:]]*$/ || indent($0) > block_indent) {
+        block = block (block == "" ? "" : (block_folded ? " " : "\n")) trim($0)
+        next
+      }
+      end_block()
+    }
+    /^    runs-on:/ {
+      value = $0; sub(/^    runs-on:[[:space:]]*/, "", value)
+      windows = (unquote(trim(value)) ~ /^windows-/)
+      next
+    }
+    /^    steps:/ { in_steps = 1; next }
+    /^    [^ ]/ { end_step(); in_steps = 0 }
+    !in_steps && /^        working-directory:/ {
+      value = $0; sub(/^[^:]*:[[:space:]]*/, "", value); job_wd = unquote(trim(value)); next
+    }
+    !in_steps { next }
+    { line = $0 }
+    /^      - / { end_step(); in_step = 1; sub(/^      - /, "        ", line) }
+    in_step && line ~ /^        (if|continue-on-error):/ { step_masked = 1 }
+    in_step && line ~ /^        working-directory:/ {
+      value = line; sub(/^[^:]*:[[:space:]]*/, "", value); step_wd = unquote(trim(value))
+    }
+    in_step && line ~ /^        run:/ {
+      value = line; sub(/^        run:[[:space:]]*/, "", value); value = trim(value)
+      if (value ~ /^[|>][-+]?$/) { in_block = 1; block = ""; block_indent = 8; block_folded = (value ~ /^>/) }
+      else cmd[++ncmd] = unquote(value)
+    }
+    END { end_job() }
+  ' "$path")"
+  if [ -n "$bad" ]; then
+    echo "FAIL: $path runs the oce-cxf or workspace suite, whose OpenModelica checks build tool workspaces offline, without running \`$OFFLINE_TOOL_PREFETCH\` first (issue #610):"
+    printf '%s\n' "$bad" | sed 's/^/  /'
+    exit 1
+  fi
+}
+
+# The gate script runs the same tests (its structural-oracle step and `full`'s workspace suite), so
+# it must run the prefetch, as a whole step line, before the first of its oce-cxf or workspace test
+# commands, backslash continuations joined. Comment lines never count.
+require_gate_script_prefetch() {
+  local step_line="step 'prefetch the offline tool workspaces' $OFFLINE_TOOL_PREFETCH"
+  local order prefetch_at test_at
+  order="$(awk -v wanted="$step_line" '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    /^[[:space:]]*#/ { next }
+    {
+      line = $0
+      if (line ~ /\\[[:space:]]*$/) {
+        sub(/\\[[:space:]]*$/, " ", line); held = held line; if (start == 0) start = NR; next
+      }
+      logical = trim(held line); first = (start == 0 ? NR : start); held = ""; start = 0
+      if (logical == wanted && prefetch == 0) prefetch = first
+      if (test == 0 && logical ~ /cargo[[:space:]]+(nextest[[:space:]]+run|test)([[:space:]]|$)/ &&
+          logical !~ /--doc/ &&
+          (logical ~ /(-p|--package)([[:space:]]+|=)?oce-cxf([^[:alnum:]_-]|$)/ ||
+           logical ~ /--workspace([[:space:]=]|$)/)) test = first
+    }
+    END { print prefetch + 0, test + 0 }
+  ' "$GATE_SCRIPT")"
+  prefetch_at="${order% *}"
+  test_at="${order#* }"
+  if [ "$prefetch_at" -eq 0 ] || { [ "$test_at" -ne 0 ] && [ "$prefetch_at" -ge "$test_at" ]; }; then
+    echo "FAIL: $GATE_SCRIPT must run \`$step_line\`, the whole line, before its first oce-cxf or workspace test step (issue #610)"
+    exit 1
+  fi
+}
+
+# No gate script, CI script or workflow step pipes into a reader that stops before the end of its
+# input (issue #693). Under `pipefail` a pipeline's status is that of its last command to fail. A
+# quiet grep exits at its first match and `head` after its last line; a writer still writing then
+# gets EPIPE or SIGPIPE and fails, so the pipeline fails although the reader found what it was
+# asked for. bash writes one line at a time, so `printf '%s\n' "$text"` piped into a quiet grep
+# lost that race whenever the match was not on the last line and the reader won: a fixture
+# harness reported a correct result as a failure three times in two days.
+#
+# The spelling every script here uses instead is a here-string, which bash writes whole before
+# the reader starts, so no writer is left to fail: `grep -q -- "$needle" <<< "$text"` and
+# `head -n 5 <<< "$text"`, with the output of a command captured into a variable first.
+#
+# A line scan, and a tripwire like refuse_failure_masks: on every non-comment line it refuses a
+# single `|` (or `|&`) followed by `grep`, `egrep` or `fgrep` whose leading options include `-q`
+# (alone, in a cluster such as `-Fq`, or as `--quiet` or `--silent`; the options end at `--` or
+# at the first word that is not one), or by `head`, on one line or over a line that ends in `|`.
+# It does not see a reader behind a variable, a function or `xargs`, a `-q` after an option's
+# argument or after the pattern, or the other readers that can stop early (`grep -m`, `sed q`,
+# `awk` with `exit`, `read`).
+refuse_piped_early_exit_reader() {
+  path="$1"
+  local bad
+  bad="$(awk '
+    function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    /^[[:space:]]*#/ { next }
+    {
+      reader = "(head|[ef]?grep([[:space:]]+(-[^-[:space:]][^[:space:]]*|--[^[:space:]]+))*[[:space:]]+(-[[:alnum:]]*q[[:alnum:]]*|--quiet|--silent))([[:space:];)&|]|$)"
+      if ($0 ~ ("(^|[^|])[|]&?[[:space:]]*" reader) || (piped && $0 ~ ("^[[:space:]]*" reader)))
+        print NR ": " trim($0)
+      piped = ($0 ~ /(^|[^|])[|]&?[[:space:]]*(\\[[:space:]]*)?$/)
+    }
+  ' "$path")"
+  if [ -n "$bad" ]; then
+    echo "FAIL: $path pipes into a reader that stops before the end of its input (a quiet grep or head), so under pipefail a writer cut off by the broken pipe fails the pipeline after the reader succeeded (issue #693):"
+    head -n 5 <<< "$bad" | sed 's/^/  /'
+    echo "  The rule is refuse_piped_early_exit_reader in .github/scripts/check-workflow-gates.sh. Give the reader a here-string: capture the text in a variable, then \`grep -q -- \"\$needle\" <<< \"\$text\"\` or \`head -n 1 <<< \"\$text\"\`."
+    exit 1
+  fi
+}
+
+# Every shell script under the script directories, the gate script, and every workflow but three:
+# the frozen ci.yml, and the two OpenModelica evidence workflows, whose bytes are bound into
+# recorded evidence and whose steps run under GitHub's default shell, without pipefail.
+refuse_piped_early_exit_readers() {
+  local dir script workflow count=0
+  for dir in $SHELL_SCRIPT_DIRS; do
+    if [ ! -d "$dir" ]; then
+      echo "FAIL: the script directory $dir, read for pipes into early-exiting readers, is missing"
+      exit 1
+    fi
+    while IFS= read -r script; do
+      count=$((count + 1))
+      refuse_piped_early_exit_reader "$script"
+    done < <(find "$dir" -type f -name '*.sh' | LC_ALL=C sort)
+  done
+  if [ "$count" -eq 0 ]; then
+    echo "FAIL: no shell script found under $SHELL_SCRIPT_DIRS to read for pipes into early-exiting readers"
+    exit 1
+  fi
+  refuse_piped_early_exit_reader "$GATE_SCRIPT"
+  for workflow in "$WORKFLOW_DIR"/*.yml; do
+    case "$(basename "$workflow")" in
+      ci.yml | openmodelica-line-evidence.yml | openmodelica-reliefs-evidence.yml) continue ;;
+    esac
+    refuse_piped_early_exit_reader "$workflow"
+  done
+}
+
 ci="$WORKFLOW_DIR/pr-gate.yml"
 merge="$WORKFLOW_DIR/merge-gate.yml"
 release="$WORKFLOW_DIR/release-gate.yml"
 advisories="$WORKFLOW_DIR/advisories.yml"
+publish="$WORKFLOW_DIR/release.yml"
 
 require_file "$ci"
 require_file "$merge"
 require_file "$release"
 require_file "$advisories"
+require_file "$publish"
 require_file "$DENY_TOML"
 require_file "$GATE_SCRIPT"
 require_unsafe_forbid_layers
@@ -1319,6 +1935,10 @@ require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 script
   'run the CI OK result-check controls on every PR'
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/ci/test-leverage-members\.sh$' \
   'run the leverage dependency-rule fixtures on every PR'
+# The no-secret scan's fixtures (issue #524): its private-key pattern matched nothing until they
+# existed, and they are what fails if `-e` leaves its `git grep` again.
+require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash \.github/scripts/test-check-no-secrets\.sh$' \
+  'run the no-secret scan fixtures on every PR'
 require_job_pattern "$ci" 'leverage-lane' '^[[:space:]]*(- )?run: bash scripts/ci/leverage-members\.sh lane$' \
   'run the leverage lane'
 require_job_pattern "$ci" 'facade-contract' '^[[:space:]]*(- )?run: python3 scripts/facade_contract/check\.py$' \
@@ -1458,6 +2078,8 @@ require_pattern "$release" 'check-golden-gen-anti-tautology\.sh' \
 require_pattern "$release" 'test-check-stale-crate-status\.sh' \
   'release gate runs stale crate-status fixture tests'
 require_pattern "$release" 'check-stale-crate-status\.sh' 'release gate runs stale crate-status smoke'
+require_job_pattern "$release" 'gate-fixtures' '^[[:space:]]*(- )?run: bash \.github/scripts/test-check-no-secrets\.sh$' \
+  'release gate runs the no-secret scan fixtures'
 require_job_pattern "$release" 'ci-ok' '^[[:space:]]*if:[[:space:]]*always\(\)' \
   'release gate CI OK aggregate reports on every run'
 require_job_pattern "$release" 'ci-ok' 'toJSON\(needs\)' \
@@ -1488,12 +2110,32 @@ done
 # the Windows cell. Only release-gate.yml and merge-gate.yml pin a checkout ref.
 require_same_workflow_env "$ci" "$release" 'second'
 require_same_workflow_env "$merge" "$release" 'first second'
+# And that environment is pinned (issue #566), so a `RUSTFLAGS`, a `CARGO_PROFILE_*` override or a
+# `NEXTEST_*` setting added to all three files at once cannot pass as three equal blocks. Below the
+# workflow level require_build_env_untouched refuses them outright.
+pinned_workflow_env="$(cat <<'EOF'
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: short
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+EOF
+)"
+if [ "$(workflow_env "$ci")" != "$pinned_workflow_env" ]; then
+  echo "FAIL: $ci workflow-level env is not exactly its pinned lines (pinned_workflow_env in .github/scripts/check-workflow-gates.sh: change the pin and the env: of all three gating workflows together)"
+  diff <(printf '%s\n' "$pinned_workflow_env") <(workflow_env "$ci") | sed 's/^/  /' || true
+  exit 1
+fi
 # The release gate's side of the `save-if` exception (the per-PR side is pinned with pr-gate.yml's
 # cells above): only its aarch64 cells save, because `test-suite` writes the x86_64 entry.
 require_job_pattern "$release" 'determinism-matrix' "^          save-if: \\\$\\{\\{ matrix\\.arch == 'aarch64' \\}\\}\$" \
   'only the aarch64 determinism cells of the release gate save the shared rust-cache entry'
 for workflow in "$ci" "$merge" "$release"; do
   refuse_failure_masks "$workflow"
+  refuse_masked_step_status "$workflow"
+  require_live_matrix_selectors "$workflow"
+  require_build_env_untouched "$workflow"
 done
 require_job_pattern "$release" 'gate' '^[[:space:]]*(- )?run: bash \.agents/gate\.sh full$' \
   'the release gate executes the gate script in full mode'
@@ -1529,6 +2171,50 @@ require_toml_table "$NEXTEST_CONFIG" 'profile.ci-release-workspace' 'inherits = 
 require_toml_table "$NEXTEST_CONFIG" 'profile.ci-release-workspace.junit' \
   'report-name = "open-control-ci-release-workspace"' \
   'the release-codegen workspace profile only names its report'
+# And the whole file is pinned to the line (issue #566). `ci` and `ci-release` are the profiles
+# every other gate command runs under, and `default` is what they inherit: a `default-filter`, a
+# `retries` above 0, an override table, a setup script or a test group added to any of them
+# narrows or softens every per-PR suite while each command and report stays in place. Comment lines
+# and blank lines may change; a change to a key, or a comment after one, is a change to this pin.
+pinned_nextest_config="$(cat <<'EOF'
+nextest-version = { required = "0.9.143", recommended = "0.9.143" }
+[profile.default]
+fail-fast = true
+retries = 0
+flaky-result = "fail"
+slow-timeout = { period = "60s", terminate-after = 2, on-timeout = "fail" }
+leak-timeout = { period = "2s", result = "fail" }
+global-timeout = "15m"
+[test-groups]
+constructed-budget = { max-threads = 2 }
+[[profile.default.overrides]]
+filter = 'package(oce-api) & (test(/^blob_constructed_budget::/) | test(/^blob_peak_allocation::/) | test(/^blob_summary_allocations::/) | test(/^cxf_constructed_budget::/) | test(/^blob_hostile_parameter_models::/) | test(=blob_element_shapes::a_complete_matrix_past_the_port_width_is_outside_its_shape))'
+test-group = 'constructed-budget'
+[profile.ci]
+fail-fast = false
+failure-output = "immediate-final"
+success-output = "never"
+status-level = "fail"
+final-status-level = "slow"
+[profile.ci.junit]
+path = "junit.xml"
+report-name = "open-control-ci"
+store-success-output = false
+store-failure-output = true
+report-skipped = "ignored"
+flaky-fail-status = "failure"
+[profile.ci-release]
+inherits = "ci"
+[profile.ci-release.junit]
+report-name = "open-control-ci-release"
+[profile.ci-release-workspace]
+inherits = "ci"
+[profile.ci-release-workspace.junit]
+report-name = "open-control-ci-release-workspace"
+EOF
+)"
+require_file_lines "$NEXTEST_CONFIG" "$pinned_nextest_config" \
+  'the nextest profiles every gate command runs under narrow and soften nothing' pinned_nextest_config
 require_job_order "$release" 'gate' 'run: rm -f target/nextest/ci-release-workspace/junit.xml' \
   'run: bash .agents/gate.sh full' \
   'the release-codegen workspace report is cleared before the gate script runs'
@@ -1579,5 +2265,16 @@ require_pattern "$DENY_TOML" '^[[:space:]]*\{[[:space:]]*name[[:space:]]*=[[:spa
   'cargo-deny bans include representative SQL/ORM crate sqlx'
 require_pattern "$DENY_TOML" '^[[:space:]]*\{[[:space:]]*name[[:space:]]*=[[:space:]]*"sled"[[:space:]]*\}' \
   'cargo-deny bans include representative embedded-KV crate sled'
+
+# The offline tool workspaces (issue #610), last, so each job-specific rule above reports first:
+# every workflow but the frozen ci.yml, so a job added anywhere is held to it, and the gate script.
+for workflow in "$WORKFLOW_DIR"/*.yml; do
+  [ "$(basename "$workflow")" = ci.yml ] && continue
+  require_offline_tool_prefetch "$workflow"
+done
+require_gate_script_prefetch
+
+# Pipes into early-exiting readers (issue #693), after every rule about what the gate runs.
+refuse_piped_early_exit_readers
 
 echo "OK: workflow gate smoke passed."

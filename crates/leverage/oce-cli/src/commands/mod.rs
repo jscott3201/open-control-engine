@@ -1,18 +1,32 @@
-//! The six commands, and how one run's outcome reaches the streams.
+//! The ten commands, and how one run's outcome reaches the streams.
 //!
 //! Every command returns an [`Outcome`]: its exit status, its report, and optionally a document
-//! (CXF, canonical text, a text listing, a receipt) that stdout carries instead of the report's
-//! JSON. Exactly one of the two is written to stdout; the human-readable rendering of the report
-//! goes to stderr when asked for. A document comes with exit `0`, except a `verify` receipt,
-//! which is also stdout for a verdict of exit `1` (vectors note, "CLI").
+//! (CXF, canonical text, a wire document, a text listing, a receipt, a content id, a diff's
+//! Markdown table) that stdout carries instead of the report's JSON. Exactly one of the two is
+//! written to stdout; the human-readable rendering goes to stderr when asked for: the report's
+//! own, or one the command gives (a diff's text). A document comes with exit `0`, except a
+//! `verify` receipt (of a vector set or a commissioning spec) and a `diff` table, which are also
+//! stdout for an answer of exit `1` (vectors note, "CLI"; commissioning note, "CLI"; diff note,
+//! "CLI").
 
 mod atomic_write;
 pub(crate) mod catalog;
 mod catalog_params;
+pub(crate) mod check;
+mod commission_files;
+mod commission_out;
+mod contained;
+pub(crate) mod diff;
+mod directory;
 pub(crate) mod emit;
+mod file_identity;
 pub(crate) mod fmt;
+pub(crate) mod id;
+pub(crate) mod import;
+mod steps;
 pub(crate) mod validate;
 pub(crate) mod verify;
+pub(crate) mod verify_commission;
 mod verify_mutants;
 mod verify_subject;
 pub(crate) mod vocab;
@@ -22,7 +36,9 @@ use std::ffi::OsStr;
 use crate::report::Report;
 use crate::{Exit, Streams, input};
 
-pub(crate) use atomic_write::write_atomically;
+pub(crate) use atomic_write::{Named, target_accepted, write_atomically};
+pub(crate) use directory::cause as directory_cause;
+pub(crate) use file_identity::{input_at, same_file, stdin_is_file};
 
 /// What one command produced.
 pub(crate) struct Outcome {
@@ -32,6 +48,9 @@ pub(crate) struct Outcome {
     pub(crate) report: Report,
     /// A document stdout carries instead of the report.
     pub(crate) document: Option<Vec<u8>>,
+    /// The human-readable rendering stderr carries instead of the report's, already made safe
+    /// for a terminal; `None` for the report's own.
+    pub(crate) rendering: Option<String>,
 }
 
 impl Outcome {
@@ -49,6 +68,7 @@ impl Outcome {
             exit,
             report,
             document: None,
+            rendering: None,
         }
     }
 
@@ -58,6 +78,7 @@ impl Outcome {
             exit,
             report,
             document: None,
+            rendering: None,
         }
     }
 
@@ -67,17 +88,26 @@ impl Outcome {
             exit: Exit::Yes,
             report,
             document: Some(document),
+            rendering: None,
         }
     }
 
-    /// A verdict whose product is `document` whatever the answer: a `verify` receipt on stdout
-    /// for exit `0` or `1`.
+    /// A verdict whose product is `document` whatever the answer: a `verify` receipt or a `diff`
+    /// table on stdout for exit `0` or `1`.
     pub(crate) fn verdict(exit: Exit, report: Report, document: Vec<u8>) -> Self {
         Self {
             exit,
             report,
             document: Some(document),
+            rendering: None,
         }
+    }
+
+    /// The outcome with `rendering` as the human-readable rendering in place of the report's.
+    /// `rendering` must already be safe for a terminal (`report::printable_lines`).
+    pub(crate) fn rendered_as(mut self, rendering: String) -> Self {
+        self.rendering = Some(rendering);
+        self
     }
 }
 
@@ -87,6 +117,7 @@ pub(crate) fn finish(outcome: Outcome, render: bool, streams: &mut Streams<'_>) 
         exit,
         mut report,
         document,
+        rendering,
     } = outcome;
     let ok = exit == Exit::Yes;
     let bytes = document.unwrap_or_else(|| report.to_json(ok).into_bytes());
@@ -95,11 +126,19 @@ pub(crate) fn finish(outcome: Outcome, render: bool, streams: &mut Streams<'_>) 
         .write_all(&bytes)
         .and_then(|()| streams.stdout.flush());
     if render {
-        if written.is_err() {
-            report.verdict("stdout could not be written");
-        }
+        // A command's own rendering describes an answer stdout did not carry when the write
+        // failed, so the report's, with that failure as its verdict, is rendered instead.
+        let human = match rendering {
+            Some(rendering) if written.is_ok() => rendering,
+            _ => {
+                if written.is_err() {
+                    report.verdict("stdout could not be written");
+                }
+                report.to_human()
+            }
+        };
         // The rendering is advice; a failed stderr write changes nothing.
-        let _ = streams.stderr.write_all(report.to_human().as_bytes());
+        let _ = streams.stderr.write_all(human.as_bytes());
         let _ = streams.stderr.flush();
     }
     if written.is_err() { Exit::Error } else { exit }

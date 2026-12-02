@@ -224,7 +224,7 @@ for a member path) and at validation (`unknown-enum-type`, `unknown-enum-literal
 | --- | --- |
 | root `@id` `{namespace}{sequence}` | `Sequence.name` = the trailing identifier; the namespace is not kept |
 | root `hasParameter` | sequence parameters in order; `isOfDataType` names the type (scalar or enumeration); value a literal or a member |
-| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields |
+| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) is a string that is not empty or whitespace-only (GitHub #602) and carries no Unicode format or control character (GitHub #646, issue #629); anything else is `wrong-shape` naming the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
 | root `containsBlock` | blocks in order; class path from the `@type` fragment after `Buildings.Controls.OBC.` |
 | block `hasParameter` | assignments in order; arrays row-major under the catalog's template names |
 | `isConnectedTo` | connections by source node in `@graph` order, each source's targets in array order |
@@ -237,25 +237,107 @@ engine uses none of these on a parameter node: only connector nodes reach
 the engine never enforces (decision 9). Both readers do check their shape before letting them go
 (GitHub #594, issue #559; owner rulings of 2026-11-11): a bound is a JSON number, a typed literal
 or a string (an expression, as modelica-json writes `"yMin"`), a term is a string, a typed literal
-or an IRI node, and no string among them (the attribute, a typed literal's `@value`, an IRI node's
-`@id`) is empty or whitespace-only. Anything else is refused: `wrong-shape` naming the key here,
-`malformed-document` subject the parameter in the engine. In the in-subset corpus, root
+holding exactly `@value` and `@type` or an IRI node holding exactly `@id` (never an object carrying
+both `@id` and `@value`), and no string among them (the attribute, a typed literal's `@value`, an
+IRI node's `@id`) is empty or whitespace-only. A term's string also carries no Unicode format
+(`Cf`) or control (`Cc`) character, a tab or line feed beside a visible term included (GitHub
+#646, issue #629; owner ruling of 2026-11-12). The two readers decide that class with one table,
+the engine's, which the importer reads through the facade as `oce_api::is_format_or_control`, so
+they cannot disagree on a character. Anything else is refused: `wrong-shape` naming the
+key here, `malformed-document` subject the parameter in the engine. The engine holds a
+connector's and a boundary's terms to the same shape (GitHub #602, owner ruling of 2026-11-12). In the in-subset corpus, root
 parameters carry `unit` in 16 fixtures, `quantity` in 13 and `min`/`max` in 3. The report also
 lists one **normalisation**: a boundary typed by a constant package becomes an Integer boundary
 (decision 21).
 
-Where the two readers differ on these attributes, each follows a convention it already had. The
-review of GitHub #594 probed for an attribute the importer accepts and the engine refuses and found
-none: in every difference the engine is the more lenient, or both refuse with different codes.
+Where the two readers differ on these attributes, and on a boundary's terms, each follows a
+convention it already had. The review of GitHub #594 probed for an attribute the importer accepts
+and the engine refuses and found none, and so did the review of GitHub #623: in every difference
+the engine is the more lenient, or both refuse with different codes. The review of GitHub #674
+found one that both had missed, the last row below (#679).
 
 | Input | Engine | Importer |
 | --- | --- | --- |
 | `null` bound or term | absent, as on a connector | `wrong-shape`, as on a boundary |
-| typed literal or IRI-node term with extra keys (`@language`, any other) | accepted: kept for lossless round-trip (R-8) | `wrong-shape`: exact shapes only |
+| a boundary term written as a typed literal, or a boundary `quantity` written as an IRI node | accepted, read as the term | `wrong-shape`: a boundary's term is a string, or for a unit an IRI node the unit table maps |
+| a `unit` or `displayUnit` IRI node the unit table does not map | `non-subset-construct` | `wrong-shape` naming the key |
+| two spellings of `unit` or `displayUnit` on one node | `malformed-document` | `two-spellings` |
+| `qudt:hasQuantityKind` | an unread pass-through key | `unknown-key` |
+| `qudt:hasUnit` with no `qudt` binding | `malformed-document` (issue #675) | `unknown-key` |
+| `hasUnit` in a near miss of a QUDT schema namespace or in the QUDT unit vocabulary, in any letter case there, through a `qudt` binding or by full IRI | `vocabulary-namespace-mismatch` (issue #675; the unit vocabulary's letter case since issue #830) | `unknown-key` naming the `@context` term, or the full-IRI key |
+| a `qudt` or `unit` prefix bound to any other IRI, a near miss of a QUDT namespace included | accepted: the engine does not judge the binding, and a key or identifier through it is whatever it expands to (for any namespace but the S231 one, an unread key and an unmapped identifier; a `hasUnit` key through a near miss of a QUDT namespace is refused, the row above) | `unknown-key` naming the term, whatever the nodes write |
+| a unit IRI node through `base` or a whole-token `@context` term (`{"@id": "base:K"}` with `base` bound to a unit namespace) | read through the table | `wrong-shape`: `base` is inert, and only `S231:`, `qudt:` and `unit:` identifiers and full IRIs are looked up |
+| a unit, in any spelling, on a block port | read | `port-attribute` (decision 8) |
+| a `unit`, `quantity` or `displayUnit` on an Integer or Boolean boundary | `malformed-document` | **imported**: the one difference in which the importer is the more lenient, found by the review of GitHub #674 and filed as #679 |
 | object bound that is no typed literal (`{}`, `{"@id": …}`, `{"@value": "30"}`) | the whole document fails to parse (`CxfError::Json`, no code or subject) | `wrong-shape` naming the key |
 | a well-shaped attribute under its full-IRI key | normalised, then checked | `unknown-key`: compact keys only |
 | typed literal carrying `@context` | `non-subset-construct` | `wrong-shape` |
 | integer outside `i64` | read as a float | `not-strict-json` |
+
+Until GitHub #602 a typed literal or IRI-node term carrying another key (`@language`, `@index`,
+`qudt:symbol`) was one more difference: the engine accepted it, on the reading that the key was kept
+for lossless round-trip (R-8). Only `oce_cxf::parse_document` and `write_document` keep it; the
+engine reads the term alone and its export writes every term back as a bare string, so the key was
+lost between import and export. Both readers now refuse it, on every role (owner ruling of
+2026-11-12), and the DTO still round-trips it.
+
+### Enumeration spellings
+
+*Added 2026-11-22 (issues #762, #637; the owner's ruling of 2026-11-22).* Both readers name an
+enumeration or constant package by its canonical class path and nothing else, through one lookup:
+the engine's `oce_model::enumeration_class_by_path` (`enumeration_class_by_iri` for a typing IRI),
+which the importer reads through the facade as `oce_api::enumeration_by_path` and
+`oce_api::enumeration_by_iri`. The review of GitHub #754 found 20 of 150 probe documents that
+loaded in the engine and were refused here; `crates/leverage/oce-cli/tests/canonical_enumeration_agreement.rs`
+holds the two readers to one verdict over the generated set (block values, typed root values and
+declared types, crossed with ten spellings of the path).
+
+| Input | Engine | Importer |
+| --- | --- | --- |
+| a member under its canonical path (`Buildings.Controls.OBC.CDL.Types.SimpleController.PD`) | loads | loads |
+| a member under any other path (`SimpleController.PD`, `Foo.…`, `CDL.Types.…`, the G36 or the Modelica Standard Library package, another case) | `unknown-enum-type`, naming the canonical path | refused: `expression-value` (a path not under `Buildings.`) or `unknown-member-type` |
+| a declared type under any other path (`…#SimpleController`, `…#Buildings.Controls.OBC.CDL.Typos.ZeroTime`) | `unknown-enum-type`, naming the canonical path | `unknown-datatype` |
+| a declared type in the S231 namespace (`S231:Buildings.Controls.OBC.CDL.Types.ZeroTime`, CXF-Core's `EnumerationType`) | loads | loads (**same** since issue #762; before, `unknown-datatype`) |
+| a typed root parameter holding no member of its type (an ordinal, another enumeration's member) | `parameter-kind-mismatch` on the declaration | `datatype-mismatch` |
+
+Two differences remain, neither about enumerations, and both general:
+
+| Input | Engine | Importer |
+| --- | --- | --- |
+| a root parameter with no `isOfDataType`, of any kind | loads, the value as written | `missing-key` (filed as #778) |
+| whitespace around a canonical path in a block parameter's value | loads: a value is an expression, and the whitespace is the expression's | `expression-value`: the importer refuses every expression on a block parameter |
+
+### Unit spellings
+
+The importer reads a unit and a display unit under the spellings the engine reads
+([unit spellings](unit-spellings.md), decision 6; issue #631), so the two readers do not disagree
+on a document modelica-json could have written:
+
+- **Keys.** `unit` is `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`; `displayUnit` is
+  `S231:displayUnit` or `S231:hasDisplayUnit`. The importer still reads compact keys only.
+  `qudt:hasUnit` is the QUDT property where the `@context` binds `qudt` to a QUDT schema
+  namespace, `http://qudt.org/schema/qudt#` or `http://qudt.org/schema/qudt/`; without that
+  binding it is `unknown-key` on every node, and the engine refuses it there too (issue #675).
+  `qudt:hasQuantityKind` is `unknown-key` everywhere.
+- **`@context`.** Two more terms are admitted beside `S231` and `base`: `qudt`, bound to either
+  schema namespace, and `unit`, bound to either QUDT unit namespace
+  (`http://qudt.org/vocab/unit#` or `http://qudt.org/vocab/unit/`). Either term bound to anything
+  else is `unknown-key` naming the term, as any other term is.
+- **A boundary.** A string is the unit, as before. An IRI node, `wrong-shape` before, is expanded
+  through the `S231`, `qudt` or `unit` prefix where the document binds it (never `base`) and
+  looked up with the engine's lookup
+  (`oce_api::unit_of_iri`, over `oce_api::QUDT_UNITS`): `{"@id": "unit:K"}` is `K`, and the S231
+  fallback `{"@id": "S231:1/s"}` is `1/s`. One the table does not map stays `wrong-shape` naming
+  the key as written, where the engine says `non-subset-construct`.
+- **A block port.** Every spelling is `port-attribute` naming the attribute as written (decision
+  8), where it was `unknown-key`.
+- **A parameter.** Every spelling is shape-checked, dropped and reported as `unit` or
+  `display-unit` with the value as written (decision 9). Its IRI node must name a unit the table
+  maps, as the engine requires where it reads the parameter.
+- **Two spellings** of one property on one node are `two-spellings`, whether or not the values
+  agree; the engine says `malformed-document`.
+
+The emitter is unchanged: it writes `S231:unit` and `S231:displayUnit` as bare strings.
 
 **Refused, never guessed** (each a typed kind, see [`ImportError`](#importerror)): every construct in
 the authoring note's out-of-scope list, an expression value, a block-port attribute, `nominal` and
@@ -381,7 +463,7 @@ impl ImportErrorKind { pub fn code(&self) -> &'static str }   // stable kebab-ca
 | `UnknownKey { key }` | `unknown-key` | a property, top-level key or `@context` term the form does not define |
 | `NamespaceMismatch { term, found, expected }` | `namespace-mismatch` | a CXF `@context` that binds `S231` to any IRI but `http://data.ashrae.org/S231#`, or binds any term to the namespace written through release 0.4.0 (GitHub #527) |
 | `MissingKey { key }` | `missing-key` | a required v0 key, a value-less parameter |
-| `WrongShape { key }` | `wrong-shape` | a relation that is not references, a label that is not a string, a v0 value that is null, an object or an array |
+| `WrongShape { key }` | `wrong-shape` | a relation that is not references (each exactly `{"@id": <string>}`, so a reference carrying another key is one), a label that is not a string, a v0 value that is null, an object or an array |
 | `NoRoot` | `no-root` | no node contains blocks |
 | `DuplicateId` | `duplicate-id` | a node `@id` declared twice |
 | `Unresolved { reference }` | `unresolved-reference` | a reference to no node, or to a node outside the root's IRI |
@@ -394,8 +476,9 @@ impl ImportErrorKind { pub fn code(&self) -> &'static str }   // stable kebab-ca
 | `ArrayConnector` | `array-connector` | an array boundary or port |
 | `ArraySequenceParameter` | `array-sequence-parameter` | `isArray` on a root parameter |
 | `ExpressionValue` | `expression-value` | a value that is an expression, or a bare name that is not a sequence parameter |
-| `PortAttribute { attribute }` | `port-attribute` | `unit`, `quantity`, `displayUnit`, `min`, `max` or `nominal` on a block port |
+| `PortAttribute { attribute }` | `port-attribute` | `unit`, `quantity`, `displayUnit`, `min`, `max` or `nominal` on a block port, a unit or display unit under any spelling among them (`S231:hasUnit`, `S231:hasDisplayUnit`, `qudt:hasUnit`) |
 | `ConnectorAttribute { attribute }` | `connector-attribute` | `nominal` or `unbounded` on a boundary |
+| `TwoSpellings { property, first, second }` | `two-spellings` | one property under two spellings on one node (`S231:unit` beside `qudt:hasUnit`), whether or not the values agree (issue #631) |
 | `DrivingSink` | `driving-sink` | `isConnectedTo` on a boundary output or a block input |
 | `ClassOutsideObc` | `class-outside-obc` | a block `@type` not under `Buildings.Controls.OBC.` |
 | `DatatypeMismatch` | `datatype-mismatch` | a value or bound whose shape disagrees with its declared type, or a connector whose `@type` and `isOfDataType` disagree |
@@ -408,7 +491,8 @@ impl ImportErrorKind { pub fn code(&self) -> &'static str }   // stable kebab-ca
 
 The out-of-subset kinds map one to one onto the authoring note's out-of-scope list, so the round-trip
 test's exclusion table matches on `kind`, not on a substring of a message. `Display` stays for
-humans; the CLI's JSON report (when an `oce import` command exists) carries `code` and `subject`.
+humans; the CLI's JSON report carries the code and the subject. *(Amended 2026-11-20, issue #514:
+`oce import` exists; the subject is the error's `at`, see [The `oce import` verb](#the-oce-import-verb).)*
 `ImportErrorKind` is `#[non_exhaustive]`, the crate's policy since GitHub #466; consumers branch on
 `code()`, and an in-crate test pins the full kebab-case code list, so a new kind still breaks a test
 (ruling 6).
@@ -494,7 +578,10 @@ Relation to other work:
   the corrected out-of-subset count, and the #455 gate row's denominator becomes 34.
 - **#458** closes: with the canonical id, node order no longer bears on the comparison.
 - **#467** is unaffected; the importer carries out-of-extent element names and the validator (and,
-  after #467, the load gate) reports them.
+  after #467, the load gate) reports them. *(Amended 2026-11-12, GitHub #626: neither did until
+  then. The load gate now refuses a vector element past its length, as it already refused a matrix
+  cell or a `TimeTable` offset outside its shape, and the validator inherits the refusal; #467
+  keeps the unknown-name half.)*
 - **#468** must widen to the G36 enumerations and constant packages (decision 11); it is the only
   facade change this note needs.
 - **#474** supplies `Engine::content_id()`.
@@ -635,7 +722,8 @@ the same content id; the report keeps the change visible. *(Landed in GitHub #49
   expression values and block-port attributes (decision 8).
 - `nominal`, `unbounded` and Enum-typed boundaries.
 - Importing CXF dialects other than the flat one, or the prototype's other graph JSON shapes.
-- An `oce import` command (the CLI PR or a follow-up wires it).
+- An `oce import` command (the CLI PR or a follow-up wires it). *(Amended 2026-11-20: issue
+  #514 added it; see [The `oce import` verb](#the-oce-import-verb).)*
 - Vocabulary v1 (descriptions, units) and M8 semantic records.
 
 ## Questions for review (ruled; see below)
@@ -697,7 +785,8 @@ choice open, or the implementation reads a rule more narrowly, the choice is rec
 
 - **29 kinds.** `ImportErrorKind` had the 29 rows of the [`ImportError`](#importerror) table, one
   code each, in table order (`IMPORT_ERROR_CODES`); the issue's "30-row" count was off by one.
-  GitHub #527 added the thirtieth, `namespace-mismatch`.
+  GitHub #527 added the thirtieth, `namespace-mismatch`, and issue #631 the thirty-first,
+  `two-spellings`.
 - **Kinds for cases the table leaves open.** A bound written as a string is `expression-value`; a
   bound on a Boolean boundary, a Real literal on an Integer boundary and a typed Boolean bound are
   `datatype-mismatch` at import (the validator's `invalid-bound` stays for models built in the
@@ -739,3 +828,48 @@ choice open, or the implementation reads a rule more narrowly, the choice is rec
 - **Gate item 1's export comparison** runs for 30 of the 31 fixtures; the 31st,
   `multizone_vav_outdoor_airflow_sumzone` (#458), is compared on its canonical content id only,
   because its `@graph` block order differs from `containsBlock` order.
+
+## The `oce import` verb
+
+Issue #514 (2026-11-20) put `import_cxf` behind a verb, `oce import <FILE> [-o <OUT>] [--wire]`;
+the [`oce` README](../../crates/leverage/oce-cli/README.md#oce-import) is its contract. What the
+verb adds to this note, and the choices the issue left open:
+
+- **One input form.** The verb reads CXF only, so it has no `--from`, stdin needs none, and the
+  file's name is not consulted. `import_graph_v0` is not exposed: the v0 importer is scheduled
+  for deletion.
+- **No validation, so no exit 1.** The verb is the importer and a writer. A sequence it writes
+  may still be one `oce validate` refuses (decision 13 carries a reserved word for the validator
+  to name).
+- **Written only if it reads back.** `print_text` refuses what the text form cannot spell;
+  `to_wire_string` is infallible and can write a string or a list the wire reader refuses. The
+  verb runs the output form's reader over what its writer produced and refuses, as
+  `unspellable`, anything that does not read back equal to the imported sequence. The CXF
+  importer bounds a document only by its 8 MiB, so a sequence can pass every authoring bound:
+  this check is where that is caught.
+- **The report** carries `dropped` and `normalised` (`ImportReport`), in reading order, and a
+  refusal carries `ImportError::code()` with the subject as `at`. `truncated` is the v0
+  importer's list and is not written. The report is stdout under `-o` and on a refusal; without
+  `-o` stdout is the document.
+- **`derived_from` is not settable from the command line.** `ImportOptions::derived_from` stays
+  a library option (decision 15); the written sequence says `derived_from none`.
+- **The output guards** (owner rulings of 2026-11-21). The form written is chosen by `--wire`
+  alone, but an `-o` name `oce` would read as another form is refused (`output-form-mismatch`),
+  so that a file the verb writes is one the other verbs read by name in the form written. And
+  `-o` naming the input file itself, by path, link or (on Unix) hard link, is refused
+  (`output-is-input`), for `oce emit` as well.
+- **The round trip, measured.** `crates/leverage/oce-cli/tests/import_corpus.rs` runs import,
+  then `oce emit` and `oce id`, over every CXF fixture tracked under `crates/` and writes one
+  row each to `crates/leverage/oce-cli/tests/fixtures/import_corpus.tsv`, which is the record;
+  no count is restated here. Import, then `oce emit`, keeps the canonical content id wherever
+  `emit` accepts the sequence, except in two cases. The first is decision 14's re-stamp: a
+  name prefix on the root (`g36.source.`), each such document equal to the original with its
+  root re-stamped. The second this note did not know, and it is a gap, not a design: an
+  Integer literal on a Real parameter, which the importer keeps as written, the emitter writes
+  as a Real, and the engine's id tells apart (issue #683, ruled "normalise at load" on
+  2026-11-21 and built as its own core PR). One tracked
+  document has it, `crates/oce-cxf/tests/fixtures/pass_through_miniature.jsonld`; no G36
+  fixture the importer accepts and neither in-repo library rule does. *Closed 2026-11-21,
+  issue #683, engine 0.6.0:* the engine holds an Integer bound to a Real parameter as that
+  Real, so the second case is gone, that document's round trip keeps its id, and only the
+  re-stamp remains.

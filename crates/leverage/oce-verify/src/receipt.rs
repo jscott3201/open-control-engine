@@ -12,22 +12,33 @@
 //! records are typed by the port or parameter they belong to ([`ReceiptValue`]) and spelled
 //! exactly, a negative zero, a NaN or an infinity as the bits of the binary64.
 //!
-//! The types are `#[non_exhaustive]` so the commissioning body can arrive in place; they are
-//! built only by [`crate::run_vectors`] and read by everyone.
+//! The types are `#[non_exhaustive]`; they are built only by [`crate::run_vectors`] and
+//! [`crate::run_commissioning`] and read by everyone. The commissioning body's own types are in
+//! the commissioning module ([`crate::CommissioningBody`]).
 
 use oce_replay::EngineRefusal;
 
 use crate::clock::Clock;
+use crate::commissioning::CommissioningBody;
+use crate::envelope::Envelope;
 
 /// The format tag every receipt carries in its `schema` key, for every kind (decision 37).
 pub const RECEIPT_SCHEMA: &str = "oce/receipt/v1";
 
-/// Which verifier issued a receipt. The commissioning verifier adds its kind in place.
+/// The body's `funnel_reference` in a vector receipt under the tolerance mode: a tolerance
+/// window's envelope is built around its expectation, `of`, and the output is the test
+/// (decision 38). No key chooses another.
+pub const VECTOR_FUNNEL_REFERENCE: &str = "expectation";
+
+/// Which verifier issued a receipt.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ReceiptKind {
     /// A vector set replayed against a subject (`vectors`).
     Vectors,
+    /// One reference of a commissioning spec, its trends replayed against its sequence
+    /// (`commissioning`; commissioning note, "Report and receipt").
+    Commissioning,
 }
 
 impl ReceiptKind {
@@ -36,16 +47,23 @@ impl ReceiptKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Vectors => "vectors",
+            Self::Commissioning => "commissioning",
         }
     }
 }
 
-/// How outputs were compared. Tolerance mode adds its mode in place.
+/// How outputs were compared.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ComparisonMode {
     /// Every expected value equals the output exactly; a Real compares by its bits (`exact`).
     Exact,
+    /// An envelope was used (`tolerance`). For a vector set, at least one window is a tolerance
+    /// window, while its exact windows are still compared by bits (decision 42), and each
+    /// failure's code says which comparison failed. A commissioning receipt always has this mode,
+    /// whatever the types of its outputs (commissioning note, decision 32): its Boolean and
+    /// Integer outputs are still compared exactly.
+    Tolerance,
 }
 
 impl ComparisonMode {
@@ -54,17 +72,64 @@ impl ComparisonMode {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Exact => "exact",
+            Self::Tolerance => "tolerance",
         }
     }
 }
 
-/// The header's `comparison` object: the mode and, for a tolerance mode, its envelope. Exact mode
-/// has no envelope, so the object is `{ "mode": "exact" }` (decision 32).
-#[non_exhaustive]
+/// The header's `comparison` object: the mode and, for the tolerance mode, its envelope. Exact
+/// mode has no envelope, so the object is `{ "mode": "exact" }` (decision 32); the tolerance
+/// mode's is `{ "mode": "tolerance", "envelope", "envelope_version" }` (decision 42), the
+/// version naming the arithmetic ([`Envelope::version`]).
+///
+/// Built only by [`Comparison::exact`] and [`Comparison::tolerance`], so the tolerance mode always
+/// has an envelope and the exact mode never does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Comparison {
+    mode: ComparisonMode,
+    envelope: Option<Envelope>,
+}
+
+impl Comparison {
+    /// The exact mode: `{ "mode": "exact" }`.
+    #[must_use]
+    pub const fn exact() -> Self {
+        Self {
+            mode: ComparisonMode::Exact,
+            envelope: None,
+        }
+    }
+
+    /// The tolerance mode under `envelope`.
+    #[must_use]
+    pub const fn tolerance(envelope: Envelope) -> Self {
+        Self {
+            mode: ComparisonMode::Tolerance,
+            envelope: Some(envelope),
+        }
+    }
+
     /// The comparison mode.
-    pub mode: ComparisonMode,
+    #[must_use]
+    pub const fn mode(&self) -> ComparisonMode {
+        self.mode
+    }
+
+    /// The envelope of the tolerance mode; `None` under the exact mode.
+    #[must_use]
+    pub const fn envelope(&self) -> Option<Envelope> {
+        self.envelope
+    }
+
+    /// The version of the envelope's arithmetic, `funnel@a12fa96` or `aligned-grid@1`; `None`
+    /// under the exact mode.
+    #[must_use]
+    pub const fn envelope_version(&self) -> Option<&'static str> {
+        match self.envelope {
+            Some(envelope) => Some(envelope.version()),
+            None => None,
+        }
+    }
 }
 
 /// Durations a caller measured, in whole milliseconds. `oce-verify` measures nothing (decision
@@ -90,8 +155,11 @@ pub struct ReceiptHeader {
     pub kind: ReceiptKind,
     /// The subject's canonical content id (`oce:canon1:…`) as loaded, before any parameter edit.
     pub content_id: String,
-    /// The facade's Cargo version (`CompatibilityDescriptor::oce_api_version`, decision 33): not a
-    /// build identity, and inside the hashed part, so a version bump moves every receipt id.
+    /// The engine version, `major.minor.patch`: [`oce_api::ENGINE_VERSION`], the version this
+    /// build stamps in every compiled-schedule blob and state snapshot header and the only one it
+    /// accepts there (decision 33, amended 2026-11-12). A pre-release suffix of the Cargo version
+    /// is not part of it, so `0.6.0-rc.1` and `0.6.0` write the same field. Not a build identity,
+    /// and inside the hashed part, so a bump of the major, minor or patch moves every receipt id.
     pub engine_version: String,
     /// The vector set's `spec_id` (`spec:fnv1a128:…`).
     pub spec_id: String,
@@ -195,7 +263,8 @@ pub struct InstantCounts {
     pub passed: u64,
     /// Instants that did not.
     pub failed: u64,
-    /// Instants masked by a `when` indicator: zero until `when` exists.
+    /// Window ticks a `when` excluded: in neither `checked` nor `passed`; zero in a set with no
+    /// `when` (decision 46).
     pub masked: u64,
 }
 
@@ -257,6 +326,23 @@ pub enum Failure {
         /// The value the engine produced.
         actual: ReceiptValue,
     },
+    /// `tolerance-exceeded`: a tolerance window's output lay outside its envelope at a tick, or
+    /// was out of range there (a NaN, an infinity, or above 2^1000 in magnitude; decision 45).
+    ToleranceExceeded {
+        /// The expectation's index in the scenario's `expect` list.
+        expectation: u64,
+        /// The output's canonical path.
+        output: String,
+        /// The tick's time, seconds.
+        t: f64,
+        /// The value of `of` at that tick, a Real.
+        expected: ReceiptValue,
+        /// The value the engine produced, a Real.
+        actual: ReceiptValue,
+        /// How far the output lay outside the envelope there, in the output's unit: above zero,
+        /// and positive infinity for an out-of-range output.
+        exceedance: f64,
+    },
     /// `diagnostic-missing`: no warning at the expectation's tick matched its block (and
     /// message, when it gave one).
     DiagnosticMissing {
@@ -280,11 +366,13 @@ pub enum Failure {
 }
 
 impl Failure {
-    /// The record's code: `value-mismatch`, `diagnostic-missing` or `frame-refused`.
+    /// The record's code: `value-mismatch`, `tolerance-exceeded`, `diagnostic-missing` or
+    /// `frame-refused`.
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
             Self::ValueMismatch { .. } => "value-mismatch",
+            Self::ToleranceExceeded { .. } => "tolerance-exceeded",
             Self::DiagnosticMissing { .. } => "diagnostic-missing",
             Self::FrameRefused { .. } => "frame-refused",
         }
@@ -295,6 +383,7 @@ impl Failure {
     pub const fn t(&self) -> f64 {
         match self {
             Self::ValueMismatch { t, .. }
+            | Self::ToleranceExceeded { t, .. }
             | Self::DiagnosticMissing { t, .. }
             | Self::FrameRefused { t, .. } => *t,
         }
@@ -333,12 +422,12 @@ pub struct ScenarioReceipt {
     /// The scenario's instants.
     pub instants: InstantCounts,
     /// The failure records, by tick then by expectation index; at most
-    /// [`crate::VerifyLimits::max_recorded_failures`].
+    /// [`crate::MAX_RECORDED_FAILURES`], whatever the caller's limits.
     pub failures: Vec<Failure>,
     /// The number of failures before the cap.
     pub failures_total: u64,
     /// The unmatched warnings, in row then emission order; at most
-    /// [`crate::VerifyLimits::max_recorded_warnings`].
+    /// [`crate::MAX_RECORDED_WARNINGS`], whatever the caller's limits.
     pub warnings: Vec<UnmatchedWarning>,
     /// The number of unmatched warnings before the cap.
     pub warnings_total: u64,
@@ -455,13 +544,18 @@ pub struct VectorBody {
     pub mutants: Option<MutantSection>,
 }
 
-/// The body of a receipt, by kind: a closed enum (decision 21). The commissioning verifier adds
-/// its variant in place.
+/// The body of a receipt, by kind: a closed enum (decision 21).
 #[non_exhaustive]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one receipt per run, built once and read in place: boxing a variant would only add a pointer to every match"
+)]
 #[derive(Clone, Debug)]
 pub enum ReceiptBody {
     /// A vector run's body.
     Vectors(VectorBody),
+    /// A commissioning run's body (commissioning note, "Report and receipt").
+    Commissioning(CommissioningBody),
 }
 
 /// One receipt: the shared header and the body (decision 21).
@@ -483,9 +577,20 @@ impl Receipt {
         crate::receipt_json::receipt(self, true).to_document()
     }
 
+    /// The body's `funnel_reference`: [`VECTOR_FUNNEL_REFERENCE`] for a vector receipt whose
+    /// header's mode is `tolerance`, `None` otherwise (decision 38). It is read off the header,
+    /// never stored, so the two cannot disagree.
+    #[must_use]
+    pub fn funnel_reference(&self) -> Option<&'static str> {
+        match (&self.body, self.header.comparison.mode()) {
+            (ReceiptBody::Vectors(_), ComparisonMode::Tolerance) => Some(VECTOR_FUNNEL_REFERENCE),
+            _ => None,
+        }
+    }
+
     /// The identity of this receipt's content: `receipt:fnv1a128:` and the 32 lowercase hex
     /// digits of FNV-1a-128 over [`Self::to_canonical_json`] with the header's `timings` and
-    /// `receipt_id` removed. [`crate::run_vectors`] stores it in `header.receipt_id`; recomputing
+    /// `receipt_id` removed. [`crate::run_vectors`] and [`crate::run_commissioning`] store it in `header.receipt_id`; recomputing
     /// it checks that a receipt was not edited after it was issued.
     #[must_use]
     pub fn computed_receipt_id(&self) -> String {

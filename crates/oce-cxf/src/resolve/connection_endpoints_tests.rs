@@ -7,6 +7,7 @@ use oce_model::{ConnectorId, Dir, ValueType};
 
 use super::{EndpointId, EndpointLookups, EndpointTable};
 use crate::resolve::specialize::Specialization;
+use oce_diag::DiagnosticList;
 
 struct Fixture<'a> {
     specialization: Specialization,
@@ -16,6 +17,8 @@ struct Fixture<'a> {
     connector_dirs: Vec<Dir>,
     by_id: HashMap<&'a str, &'a crate::dto::Node>,
     boundary_types: HashMap<&'a str, Option<ValueType>>,
+    inactive_dirs: HashMap<&'a str, Option<Dir>>,
+    erased_boundaries: HashSet<&'a str>,
 }
 
 impl<'a> Fixture<'a> {
@@ -31,6 +34,8 @@ impl<'a> Fixture<'a> {
                 ("urn:top:u", Some(ValueType::Real)),
                 ("urn:top:y", None),
             ]),
+            inactive_dirs: HashMap::new(),
+            erased_boundaries: HashSet::new(),
         }
     }
 
@@ -43,6 +48,8 @@ impl<'a> Fixture<'a> {
             connector_dirs: &self.connector_dirs,
             by_id: &self.by_id,
             boundary_types: &self.boundary_types,
+            inactive_dirs: &self.inactive_dirs,
+            erased_boundaries: &self.erased_boundaries,
         })
     }
 }
@@ -102,10 +109,33 @@ fn classification_matches_every_lookup_table() {
 
     let missing = table.get(missing);
     assert!(missing.connector.is_none() && missing.node.is_none());
+    assert!(
+        table.boundary_inputs_read().is_empty(),
+        "interning a boundary input does not read it"
+    );
+}
+
+/// A boundary input counts as read only once an edge that survives the inactivity screen names
+/// it, and a declared output counts as driven only by dropped edges until a surviving one names
+/// it (issue #837).
+#[test]
+fn reads_and_lost_drivers_follow_surviving_edges_only() {
+    let fixture = Fixture::new();
+    let mut table = fixture.table();
+    let input = table.intern("urn:top:u");
+    let output = table.intern("urn:top:y");
+    table.mark_lost_driver(output);
+    assert!(table.boundary_inputs_read().is_empty());
     assert_eq!(
-        table.boundary_inputs_read(),
-        HashSet::from(["urn:top:u"]),
-        "only interned boundary inputs count as read"
+        table.boundary_outputs_only_dropped(),
+        HashSet::from(["urn:top:y"])
+    );
+    table.mark_surviving(input);
+    table.mark_surviving(output);
+    assert_eq!(table.boundary_inputs_read(), HashSet::from(["urn:top:u"]));
+    assert!(
+        table.boundary_outputs_only_dropped().is_empty(),
+        "one surviving edge keeps the output"
     );
 }
 
@@ -134,6 +164,8 @@ fn collect_rendered(fixture: &Fixture<'_>, edges: &[(&str, &str)]) -> String {
         connector_dirs: &fixture.connector_dirs,
         by_id: &fixture.by_id,
         boundary_types: &fixture.boundary_types,
+        inactive_dirs: &fixture.inactive_dirs,
+        erased_boundaries: &fixture.erased_boundaries,
     };
     let mut connectors = vec![oce_model::Connector::new(
         ConnectorId(0),
@@ -142,7 +174,7 @@ fn collect_rendered(fixture: &Fixture<'_>, edges: &[(&str, &str)]) -> String {
         ValueType::Real,
         0,
     )];
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     let collected = crate::resolve::connections::collect(
         edges.iter().copied(),
         lookups,
@@ -214,7 +246,9 @@ fn shared_and_separate_source_allocations_collect_identically() {
         "connection source not found",
         "boundary-output source not found",
         "boundary-input target not found",
-        "boundary-input:urn:top:u",
+        // The pass-through pair, and the boundary input recorded as its output's driver.
+        "(SharedIri(\"urn:top:u\"), SharedIri(\"urn:top:y\"))",
+        "(\"urn:top:y\", [BoundaryInput(",
     ] {
         assert!(shared.contains(expected), "missing {expected}: {shared}");
     }

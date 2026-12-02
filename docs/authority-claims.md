@@ -40,7 +40,7 @@ This is the existing pinned source identity, not a new numeric catalog revision.
 
 | Delegated source | SHA-256 (exact input bytes) |
 | --- | --- |
-| catalog-registry | <code>c52b1c5807e78aaf930f09402717ab7b5f1d98d173452d0cd22bbd6cb0b16336</code> |
+| catalog-registry | <code>7375453e4fe3d099391542778dbac2e92398f5e231c24f4049925f08cff5c5fc</code> |
 | catalog-source | <code>561c634fa52c3ec3006fa990befd7d5d846619fbd3a2b3214839a27173f9b9d4</code> |
 
 ## Native expected observations
@@ -64,8 +64,8 @@ Thus added/removed/renamed or byte-changed evidence cannot leave the projection 
 
 | Corpus | Provenance records | All members | Tier | depends_on_oce_blocks | Inventory SHA-256 |
 | --- | --- | --- | --- | --- | --- |
-| tier-a-records | 422 | 1087 | A | false | <code>ab82dfd8eaa91ef8a4c1781e19d35588fddc809178c743c4d964b98860dfdf1a</code> |
-| tier-two-records | 46 | 92 | 2 | true | <code>590097b7bae2144e3cb92ed2a2ca88510a032c2a2c3fdcefbae62df170dc53bc</code> |
+| tier-a-records | 422 | 1087 | A | false | <code>c9416eb161a9866baee61d1e005073882071fded1d7de672bf8a88414a9b5369</code> |
+| tier-two-records | 46 | 92 | 2 | true | <code>c1507dc8dfd6a1f5bb3b7e61d30f4515d07cdc47208b9c2d640407e85e176eee</code> |
 
 ## Review-only claims
 

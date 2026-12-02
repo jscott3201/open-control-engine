@@ -4,18 +4,24 @@ mod algebraic_loop_diagnostics;
 mod authority_claims_tests;
 mod blob_dual_path_tests;
 mod boundary_alias_tests;
-mod common;
+pub(crate) mod common;
 mod contract_schemas;
 mod diagnostics_access;
+// The integration tests' flat-document builder, read in place (`oce_api` is this crate here).
+#[path = "../../tests/support/event_documents.rs"]
+mod event_documents;
 mod frame_bindings_tests;
 mod frozen_surface;
 mod load_build_tick;
 mod matrix_reduction_block_loop;
 mod params_finite_tests;
+mod params_schedule_shape_tests;
 mod params_tests;
 mod pre_execution_profile_tests;
 mod projection_tests;
 mod reset_pid_block_loop;
+mod resume_constructed_budget_tests;
+mod resume_schedule_check_tests;
 mod state_codec_tests;
 mod state_compatibility_tests;
 mod state_continuation_tests;

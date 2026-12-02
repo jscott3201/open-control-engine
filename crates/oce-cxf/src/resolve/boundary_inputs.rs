@@ -12,6 +12,7 @@ use crate::dto::{CxfDocument, Node};
 use crate::export::EXPORT_ROOT_IRI;
 use crate::export_defer::deferral_set;
 use crate::export_pass_through::is_pass_through_class;
+use oce_diag::DiagnosticList;
 
 use super::attrs::connector_attrs;
 use super::connection_endpoints::EndpointId;
@@ -86,7 +87,7 @@ impl AssignmentTracker {
         self,
         connections: &[Connection],
         connectors: &[Connector],
-        diags: &mut Vec<Diagnostic>,
+        diags: &mut DiagnosticList,
     ) {
         let wired = connections
             .iter()
@@ -125,7 +126,7 @@ pub(super) fn refuse_role_aliases<'a>(
     boundary_in: &HashSet<&str>,
     conn_of_iri: &HashMap<&str, ConnectorId>,
     insts: &[Inst<'_>],
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> HashSet<&'a str> {
     let block_iris = insts
         .iter()
@@ -171,12 +172,14 @@ pub(super) fn refuse_role_aliases<'a>(
 /// Warn for every declared root boundary input whose node exists but that no connection reads.
 ///
 /// `read` holds every boundary input that is an endpoint, in either authored role, of an edge in
-/// the lowered connection list — Step 9 collects it while interning endpoints, so this pass never
-/// walks the edges again. The list is taken after nested-composite boundary hops are rewritten to
-/// their leaf endpoints, so an input reaching a block only through a composite boundary, or
-/// passing through to a boundary output, appears as an endpoint and stays silent. An input whose
-/// only route ends at a nested composite boundary nothing reads loses that edge in lowering and
-/// warns: no block, and no boundary output, observes its value.
+/// the lowered connection list that survives Step 9's inactivity screen — Step 9 marks it while
+/// interning endpoints, so this pass never walks the edges again. The list is taken after
+/// nested-composite boundary hops are rewritten to their leaf endpoints, so an input reaching a
+/// block only through a composite boundary, or passing through to a boundary output, appears as
+/// an endpoint and stays silent. An input whose only route ends at a nested composite boundary
+/// nothing reads loses that edge in lowering and warns: no block, and no boundary output,
+/// observes its value. So does one read only by inactive conditional nodes: the edges to them
+/// are dropped (CDL §7.7.4, issue #837).
 ///
 /// Advisory only: an unread top-composite input is legal CDL, and listing it in the frame
 /// contract would require every frame to supply a value the model never reads. It therefore
@@ -184,8 +187,8 @@ pub(super) fn refuse_role_aliases<'a>(
 /// representation. Declarations other checks already refuse stay silent here: a missing node
 /// (`UnresolvedReference`), an IRI also declared as a boundary output (the shadowing refusal),
 /// and a role alias (`MalformedDocument`). An inactive conditional input is absent from
-/// `boundary_in`. An input whose only edge is itself refused (direction, type, missing target)
-/// counts as read and stays silent: the load refuses anyway. Emitted once per IRI in `hasInput` array order; the resolver's final sort
+/// `boundary_in`. An input whose only surviving edge is itself refused (direction, type, missing
+/// target) counts as read and stays silent: the load refuses anyway. Emitted once per IRI in `hasInput` array order; the resolver's final sort
 /// fixes the reported order.
 pub(super) fn warn_unread(
     top: &Node,
@@ -194,7 +197,7 @@ pub(super) fn warn_unread(
     by_id: &HashMap<&str, &Node>,
     role_aliases: &HashSet<&str>,
     read: &HashSet<&str>,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) {
     let mut seen = HashSet::new();
     for iri in top.has_input.iter().map(|reference| reference.id.as_str()) {
@@ -225,15 +228,19 @@ pub(super) fn materialize(
     graph: &ModelGraph,
     role_aliases: &HashSet<&str>,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> Vec<BoundaryInput> {
-    let represented = graph
-        .external_inputs
-        .iter()
-        .filter_map(|id| graph.connectors.get(id.0 as usize))
-        .filter_map(|connector| connector.iri.as_deref())
-        .collect::<HashSet<_>>();
-    let (deferred, _) = deferral_set(graph);
+    // Each boundary's IRI hashed once per allocation, not once per input it drives (issue #815).
+    let (represented, _) = super::shared_iris::distinct_texts(
+        graph
+            .external_inputs
+            .iter()
+            .filter_map(|id| graph.connectors.get(id.0 as usize))
+            .filter_map(|connector| connector.iri.as_deref()),
+    );
+    // Only the set is read here; its warnings belong to an export and are dropped, held to the
+    // list's budget while they are built.
+    let deferred = deferral_set(graph, &mut DiagnosticList::new());
     refuse_minted_aliases(doc, &represented, graph, role_aliases, &deferred, diags);
 
     doc.graph
@@ -249,72 +256,151 @@ pub(super) fn materialize(
 }
 
 /// Refuse emitted declaration IRIs that collide with identities synthesized for the survivor cone.
-fn refuse_minted_aliases(
-    doc: &CxfDocument,
+///
+/// The export spells the identities it synthesizes from parts: the root, each scalar parameter of
+/// a block it writes as `<instance IRI>.<name>` (a name with no `.`), and each input a boundary
+/// drives as `<instance IRI>.in<position>`. Neither suffix holds a `.`, so an `@id` is one of them
+/// only when the text after its last `.` is the suffix and the text before it a block's instance
+/// IRI. Each emitted declaration is split once there and its parts looked up, so no identity is
+/// built: before, every parameter's and every such input's identity was spelled in full, a copy
+/// of the block's IRI each, whatever the document wrote (issue #807).
+fn refuse_minted_aliases<'a>(
+    doc: &'a CxfDocument,
     represented: &HashSet<&str>,
     graph: &ModelGraph,
     role_aliases: &HashSet<&str>,
     deferred: &BTreeSet<usize>,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) {
-    let mut minted = HashSet::from([EXPORT_ROOT_IRI.to_owned()]);
+    let mints = |position: usize, class_iri: &str| {
+        !deferred.contains(&position) && !is_pass_through_class(class_iri)
+    };
+    let (emitted_boundaries, _) = super::shared_iris::distinct_texts(
+        graph
+            .external_inputs
+            .iter()
+            .filter_map(|id| graph.connectors.get(id.0 as usize))
+            .filter(|connector| !deferred.contains(&(connector.block.0 as usize)))
+            .filter_map(|connector| connector.iri.as_deref()),
+    );
+    let candidates = doc
+        .graph
+        .iter()
+        .map(|node| node.id.as_str())
+        .filter(|id| {
+            represented.contains(id)
+                && emitted_boundaries.contains(id)
+                && !role_aliases.contains(id)
+        })
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        return;
+    }
+
+    // The blocks each instance IRI names, among those the export writes.
+    let mut blocks_of: HashMap<&str, Vec<usize>> = HashMap::new();
     for (position, block) in graph.blocks.iter().enumerate() {
-        if deferred.contains(&position) || is_pass_through_class(&block.class_iri) {
-            continue;
+        if let Some(instance) = block.instance_iri.as_deref()
+            && mints(position, &block.class_iri)
+        {
+            blocks_of.entry(instance).or_default().push(position);
         }
-        let Some(instance) = block.instance_iri.as_deref() else {
-            continue;
-        };
-        for (name, _) in &block.params.values {
-            if !name.is_empty() && !name.contains('.') {
-                minted.insert(format!("{instance}.{name}"));
+    }
+    // Each input's position among its owner's inputs (its first listing there), found in one pass
+    // over the blocks rather than by searching the owner's list for every boundary-driven input,
+    // which was quadratic in the width of a block every input of which a boundary drives.
+    let mut input_position: Vec<Option<usize>> = vec![None; graph.connectors.len()];
+    for (owner, block) in graph.blocks.iter().enumerate() {
+        for (position, input) in block.inputs.iter().enumerate() {
+            if let Some(slot) = input_position.get_mut(input.0 as usize)
+                && slot.is_none()
+                && graph
+                    .connectors
+                    .get(input.0 as usize)
+                    .is_some_and(|connector| connector.block.0 as usize == owner)
+            {
+                *slot = Some(position);
             }
         }
     }
+    // Each boundary-driven input the export mints, as its block and its position there.
+    let mut minted_inputs: HashSet<(usize, usize)> = HashSet::new();
     for connector_id in &graph.external_inputs {
         let Some(connector) = graph.connectors.get(connector_id.0 as usize) else {
             continue;
         };
-        let Some(block) = graph.blocks.get(connector.block.0 as usize) else {
+        let owner = connector.block.0 as usize;
+        let Some(block) = graph.blocks.get(owner) else {
             continue;
         };
-        if deferred.contains(&(connector.block.0 as usize))
-            || is_pass_through_class(&block.class_iri)
-        {
+        if block.instance_iri.is_none() || !mints(owner, &block.class_iri) {
             continue;
         }
-        let Some(instance) = block.instance_iri.as_deref() else {
-            continue;
-        };
-        let Some(position) = block.inputs.iter().position(|input| input == connector_id) else {
-            continue;
-        };
-        minted.insert(format!("{instance}.in{position}"));
-    }
-
-    let emitted_boundaries = graph
-        .external_inputs
-        .iter()
-        .filter_map(|id| graph.connectors.get(id.0 as usize))
-        .filter(|connector| !deferred.contains(&(connector.block.0 as usize)))
-        .filter_map(|connector| connector.iri.as_deref())
-        .collect::<HashSet<_>>();
-
-    for node in &doc.graph {
-        if represented.contains(node.id.as_str())
-            && emitted_boundaries.contains(node.id.as_str())
-            && !role_aliases.contains(node.id.as_str())
-            && minted.contains(&node.id)
+        if let Some(position) = input_position
+            .get(connector_id.0 as usize)
+            .copied()
+            .flatten()
         {
+            minted_inputs.insert((owner, position));
+        }
+    }
+    // The parameter names of each block some declaration's prefix names, so a declaration costs
+    // a lookup however many parameters its block binds.
+    let split = |id: &'a str| -> Option<(&[usize], &'a str)> {
+        let (instance, suffix) = id.rsplit_once('.')?;
+        Some((blocks_of.get(instance)?.as_slice(), suffix))
+    };
+    let mut named: HashSet<(usize, &str)> = HashSet::new();
+    let mut indexed: HashSet<usize> = HashSet::new();
+    for (blocks, _) in candidates.iter().filter_map(|id| split(id)) {
+        for &position in blocks {
+            if indexed.insert(position) {
+                named.extend(
+                    graph.blocks[position]
+                        .params
+                        .values
+                        .iter()
+                        .map(|(name, _)| (position, &**name))
+                        .filter(|(_, name)| !name.is_empty()),
+                );
+            }
+        }
+    }
+    let collides = |id: &'a str| {
+        if id == EXPORT_ROOT_IRI {
+            return true;
+        }
+        let Some((blocks, suffix)) = split(id) else {
+            return false;
+        };
+        let input = minted_input_position(suffix);
+        blocks.iter().any(|&position| {
+            named.contains(&(position, suffix))
+                || input.is_some_and(|k| minted_inputs.contains(&(position, k)))
+        })
+    };
+
+    for id in candidates {
+        if collides(id) {
             diags.push(
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
                     "boundary input collides with a canonical export node identity",
                 )
-                .with_subject(node.id.clone()),
+                .with_subject(id.to_owned()),
             );
         }
     }
+}
+
+/// The position `suffix` names when it is `in` and a position as the export spells one (decimal,
+/// no sign, no leading zero), else `None`.
+fn minted_input_position(suffix: &str) -> Option<usize> {
+    let digits = suffix.strip_prefix("in")?;
+    let canonical = !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (digits == "0" || !digits.starts_with('0'));
+    canonical.then(|| digits.parse().ok()).flatten()
 }
 
 /// Parse the declaration under its derived boundary type. A failed type derivation already carries
@@ -322,7 +408,7 @@ fn refuse_minted_aliases(
 fn declared_attrs(
     node: &Node,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> Attrs {
     match boundary_types.get(node.id.as_str()).copied().flatten() {
         Some(value_type) => connector_attrs(node, value_type, diags),

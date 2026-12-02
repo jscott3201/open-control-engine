@@ -12,6 +12,7 @@ use crate::resolve::composite_orientation::CompositeOrientation;
 use crate::resolve::declaration_scope::WithheldFindings;
 use crate::resolve::parameter_attrs::CheckedParameters;
 use crate::resolve::specialize::Specialization;
+use oce_diag::DiagnosticList;
 
 /// A top composite with a nested composite, a kept nested-input edge, a re-anchored top-input
 /// edge, and a leaf input that names the top input twice (swapped onto the top input).
@@ -62,8 +63,8 @@ fn by_id(doc: &CxfDocument) -> HashMap<&str, &Node> {
         .collect()
 }
 
-fn lowered(doc: &CxfDocument) -> (LoweredCxf, Vec<oce_diag::Diagnostic>) {
-    let mut diags = Vec::new();
+fn lowered(doc: &CxfDocument) -> (LoweredCxf<'_>, Vec<oce_diag::Diagnostic>) {
+    let mut diags = DiagnosticList::new();
     let lowered = lower(
         doc,
         &by_id(doc),
@@ -72,10 +73,10 @@ fn lowered(doc: &CxfDocument) -> (LoweredCxf, Vec<oce_diag::Diagnostic>) {
         &mut CheckedParameters::default(),
         &mut diags,
     );
-    (lowered, diags)
+    (lowered, diags.into_iter().collect())
 }
 
-fn rendered_edges(lowered: &LoweredCxf) -> Vec<(String, String)> {
+fn rendered_edges(lowered: &LoweredCxf<'_>) -> Vec<(String, String)> {
     lowered
         .connection_edges()
         .map(|(source, target)| (source.to_owned(), target.to_owned()))

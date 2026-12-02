@@ -346,6 +346,18 @@ dirty, `resume` rebuilds blocks, allocates all state again, refreshes outputs, a
 model time. Every stateful block—including integrators, latches, timers, and filters—is re-seeded,
 and monotonic-time history is lost. Plan parameter edits as a new run.
 
+`resume` keeps the schedule the load built, so it checks that schedule against the blocks it has
+just rebuilt (issue #791): every block must still run after the producer of each input it reads
+when it fires. `set_param` already refuses every edit known to change that (`ParamStructural`);
+the check is a second guard, and if it ever fails, `resume` returns `ParamStructural` and the
+engine stays halted with the model, blocks, run state and pending edits it had before the call.
+The parameter it names is the block's first edited parameter in table order: it identifies the
+block, not which of its edits is the cause, so withdraw every pending edit to that block (set each
+back) before resuming, or reload the document. The check covers block order only, not the event
+plan (which inputs take settled values, which pulses reach an event input), which `resume` does not
+re-check (issue #824). It costs a pass over the blocks, connectors and connections, no more than
+the load's own scheduling.
+
 ## Real parameters are always finite
 
 The engine refuses every non-finite Real parameter value (`NaN`, `+inf`, `-inf`) at every level of a
@@ -411,16 +423,34 @@ connector node without an `@id`, so a document-loaded point can never receive a 
 identity. Because keys are canonical, a document re-serialized between compact and expanded
 spellings keeps its point paths; a relative `@id` that no `@context` can canonicalize is refused
 at load with a typed `relative-iri` diagnostic rather than admitted under a spelling-dependent
-key. The supported `@context` form is an inline prefix map — a single map, or a list of maps
+key, and so is a relative `@type` or `isOfDataType` token (issue #636, below). The supported `@context` form is an inline prefix map — a single map, or a list of maps
 merged in order with later bindings winning; a remote context reference, `@base`, `@import`,
 `@vocab`, prefix bindings that are not absolute IRIs, and term definitions that use another active
 prefix are refused at load as non-subset constructs rather than silently ignored. The last case is
 a nested compact IRI; it includes an absolute-looking value such as `urn:oce:names#` when the same
 context also declares `urn` as a term. Recursive context-term expansion is outside the supported
-subset. A direct `@context` on an `@graph` node, one of its identity/type reference objects, or a
-modeled value/term object is also refused: context bindings are document-level only, and the engine
-never applies a scoped context to one semantic value. The canonical-key guarantee therefore holds
-for every document that loads at all.
+subset. A term whose name is itself spelled as an IRI or a compact IRI (a `:` anywhere but first or
+last, or a `/` anywhere) must bind its own expansion (issue #591). An empty term is refused as
+`malformed-document`, subject the empty term, the error JSON-LD 1.1 calls an invalid term
+definition, and the term `_` as a non-subset construct, subject `_`, since JSON-LD 1.1 reads a
+`_:` token as a blank node identifier and never through a term (issue #612): through them a token
+with an empty prefix (`:R.con`) or a blank node token (`_:…Constant`) would load. A term matches a token before any
+other reading, so `"S231:ExtensionBlock": "http://example.org#Foo"` would let the document redirect
+a standard spelling; it is refused as `malformed-document`, the error JSON-LD 1.1 calls an invalid
+IRI mapping. Such a term must still bind its own expansion once every map of a list is merged,
+because a later map may rebind the prefix it was read through; that shape, which JSON-LD accepts,
+is refused as a non-subset construct. A direct `@context` on an `@graph` node, one of its
+identity/type reference objects, or a modeled value/term object is also refused: context bindings
+are document-level only, and the engine never applies a scoped context to one semantic value. The
+canonical-key guarantee therefore holds for every document that loads at all.
+
+A reference object (each value of a structural edge, `hasInput`, `hasOutput`, `hasParameter`,
+`hasConstant`, `containsBlock`, `hasInstance` or `isConnectedTo`, and of `isOfDataType`) is read as
+its `@id` alone (issue #588). One that carries any other key, such as `@type`, `@index` or a
+property like `S231:value`, is refused as a non-subset construct, subject the node that holds it.
+In JSON-LD such an object is an embedded node object that states more about the node it names;
+flattened CXF states that on the node's own `@graph` entry, and the engine would otherwise drop it
+without a word.
 
 Property keys are expanded against the same `@context` (issue #383). A modeled property — `min`,
 `max`, `nominal`, `unit`, `quantity`, `displayUnit`, `value`, the structural edges, and the rest
@@ -428,19 +458,91 @@ of the `S231:` terms the importer reads — is the same property whether it is k
 (`S231:min`), by its full IRI in the S231 namespace, by another prefix bound to that namespace, or
 by a declared term.
 
+A unit and a display unit have further spellings, the ones modelica-json and `CXF-Core.jsonld`
+write (issue #631, [unit spellings](design/unit-spellings.md), owner rulings of 2026-11-12). Each
+is matched after the same expansion, on every node that carries one:
+
+- **`unit`** is also `S231:hasUnit`, and `hasUnit` in either QUDT schema namespace:
+  `http://qudt.org/schema/qudt#`, as the modelica-json translations bind `qudt`, and
+  `http://qudt.org/schema/qudt/`, as QUDT and CXF-Core do. The compact key `qudt:hasUnit` is that
+  property only through a `qudt` prefix bound to one of the two.
+  **A `hasUnit` key that reading does not reach is refused, never left unread** (issue #675, owner
+  ruling of 2026-11-20). It is matched on the expanded IRI, on every `@graph` node, whether the
+  document writes a compact key, a full IRI or a `@context` term:
+  - `qudt:hasUnit` in a document that binds no `qudt` prefix is `malformed-document`;
+  - `hasUnit` in a near miss of either schema namespace is `vocabulary-namespace-mismatch`: the
+    `https:` spelling, the scheme or the host in another letter case, a default or empty port,
+    and a missing, repeated or wrong separator (`https://qudt.org/schema/qudt#hasUnit`,
+    `http://QUDT.org/…`, `http://qudt.org:80/…`, `http://qudt.org/schema/qudthasUnit`,
+    `http://qudt.org/schema/qudt/#hasUnit`), and the path in another letter case together with
+    any of those (`https://qudt.org/schema/QUDT#hasUnit`; issue #830);
+  - `hasUnit` in the QUDT unit vocabulary (`http://qudt.org/vocab/unit#` or `…/unit/`), or a near
+    miss of it, its path in another letter case among the edits, is
+    `vocabulary-namespace-mismatch` too: `qudt` bound to the `unit:` IRI, or the key written
+    `unit:hasUnit`. So is `hasUnit` in another letter case there (`unit:HasUnit`,
+    `http://qudt.org/vocab/unit/HasUnit`; issue #830), and in a near miss of a schema namespace
+    (`https://qudt.org/schema/qudt#HasUnit`).
+
+  The message names the key and the namespace as written, each in at most 64 bytes with format
+  and control characters escaped, and the two namespaces the property is read in. Bind `qudt` to
+  one of them, as every modelica-json translation does, or write `S231:unit`. Under a prefix
+  bound to a namespace that is no QUDT one and no near miss of one, `hasUnit` is that
+  vocabulary's property and passes through unread, as any other vocabulary's key does:
+  `http://example.org/qudt#`, and also another host (`http://www.qudt.org/schema/qudt#`), a
+  longer path (`http://qudt.org/schema/qudt-extra#`) and a versioned IRI
+  (`http://qudt.org/2.1/schema/qudt#`), none of which RFC 3986 reads as the same namespace. A key
+  that differs from the read one in its letter case alone (`qudt:HasUnit`, `QUDT:hasUnit` with no
+  such binding, the path `http://qudt.org/schema/QUDT#hasUnit`) is refused with the other keys
+  one edit from a modeled property (issue #691, below); one that differs in its local name
+  (`qudt:hasUnits`) passes through.
+- **`displayUnit`** is also `S231:hasDisplayUnit`.
+- **`quantity` has no other spelling.** `qudt:hasQuantityKind` is not read: modelica-json writes
+  `PressureDifference` as the kind `Pressure`, so reading it would report the wrong quantity. The
+  key stays in the pass-through map.
+
+A unit read under any of these keys reaches the §7.10 unit gate, the point list, the content id
+and the export exactly as one read under `S231:unit` does.
+
+A unit's shape decides how it is read, not its key. A string or a typed literal is the unit
+string, verbatim. **An IRI node** for a unit or a display unit, under any key that names it and
+the engine's own `S231:unit` included, is expanded against the document `@context` and read
+through a closed table:
+
+- a QUDT unit IRI, in `http://qudt.org/vocab/unit#` (modelica-json) or
+  `http://qudt.org/vocab/unit/` (QUDT), reads as the Modelica unit string of one of 25 entries:
+  `K` as `K`, `PA` as `Pa`, `DEG_C` as `degC`, `UNITLESS` as `1`, `M3-PER-SEC` as `m3/s`. The
+  table is modelica-json's own, inverted, and is in the engine: nothing is dereferenced, and
+  nothing registers an entry at run time (`oce_api::QUDT_UNITS`, `oce_api::unit_of_iri`);
+- an IRI in the S231 namespace reads as the text after the namespace, the form modelica-json
+  writes for a unit its table lacks (`http://data.ashrae.org/S231#s/K` is `s/K`). The text is not
+  empty and holds no whitespace and no format or control character;
+- **any other IRI is refused** as `non-subset-construct`, subject the node, with the IRI quoted in
+  at most 64 bytes: a relative reference (`{"@id": "degC"}`), an `@id` that holds whitespace, a
+  `unit:` prefix the document binds to another vocabulary or not at all, a name the table lacks,
+  and the two entries left out of it. Those two
+  are `unit:M3-PER-MIN`, which modelica-json writes for `cfm` and which is cubic metres a minute,
+  and `unit:IN_H2O_60DEG_F`, which it writes for `inH2O` and which is the inch of water at 60 °F.
+  Write such a unit as a string.
+
+So `{"@id": "unit:K"}` and `"K"` are one unit to the gate and to the host, under any key. A
+`quantity` is not read through any table: its IRI node is its `@id`, verbatim and unexpanded. A
+parameter's unit goes through the same reading where the parameter is read, though it is used
+for nothing.
+Export writes every unit back as a bare string under `S231:unit` or `S231:displayUnit`
+([the unit spellings read](cxf-round-trip.md#the-unit-spellings-read-and-the-one-written)), so a
+round trip normalises the spelling.
+
 A parameter's `min`, `max`, `unit`, `quantity` and `displayUnit` are never used for control, but
 their shape is checked where the parameter is read (GitHub #594, issue #559): a bound is one
 number, typed literal or expression string (modelica-json writes a bound over other parameters as
-an expression, `"yMin"`), and a term is a string, typed literal or IRI node, the shapes a
-connector's term takes. No string among them may be empty or whitespace-only: not the attribute
-itself, a typed literal's `@value` or an IRI node's `@id`. JSON `null` reads as absent. A
-malformed attribute is refused in one of two ways:
+an expression, `"yMin"`), and a term has the shape every term has (below). No string among the
+bounds may be empty or whitespace-only. JSON `null` reads as absent. A malformed attribute is
+refused in one of two ways:
 
 - **`malformed-document`, subject the parameter**, once per malformed attribute however often the
   parameter is read: a bound that is a list, a boolean or a blank string, or a typed literal with
-  a blank `@value`; and every malformed term (a number, a boolean, a list, an object that is no
-  typed literal or IRI node, or a blank string, `@value` or `@id`). Only a parameter that is read
-  gets it; one pruned by a false conditional guard, or listed by no node, is not checked.
+  a blank `@value`; and every malformed term. Only a parameter that is read gets it; one pruned by
+  a false conditional guard, or listed by no node, is not checked.
 - **A parse failure of the whole document** (`CxfError::Json`; no code and no subject): a bound
   that is an object but no typed literal with a string `@value` and `@type` (`{}`, `{"@id": …}`,
   `{"@value": "30"}`, `{"@value": [1], …}`, `{"@list": …}`), or a list holding one. Such a bound
@@ -448,6 +550,96 @@ malformed attribute is refused in one of two ways:
   parameter is, read, pruned or listed by no node, as a malformed `S231:value` does.
 
 The value of a well-shaped attribute is still not read.
+
+A term (`unit`, `quantity`, `displayUnit`) on any node that carries one, a connector, a boundary, a
+nested composite's own boundary port or a parameter, is a string, a typed literal holding exactly `@value` and `@type`, or an IRI node
+holding exactly `@id`, and it is not empty or whitespace-only: not the string, the `@value` or the
+`@id` (GitHub #602, owner ruling of 2026-11-12). Anything else is refused as `malformed-document`,
+subject the node: another JSON shape, an object carrying both `@id` and `@value` (with or without
+`@type`), an object carrying any other key (`@language`, `@index`, `qudt:symbol`), and a blank term.
+On a connector a blank term would otherwise be a declared unit to the §7.10 gate: unequal to any
+other, so a cluster an absent unit lets load is refused as a mismatch, and alone, propagated to
+the peers that declare none and reported in the point list as a unit. An Integer or Boolean
+connector permits no term, whatever its shape, and is refused for carrying one: CDL §7.4.1.2 gives
+an Integer only `min` and `max` (owner ruling of 2026-11-12; before, a well-shaped term on an
+Integer connector was dropped without a word). The check runs where the node is read, as a
+parameter's does: a connector or parameter of a block pruned by a false conditional guard, or a
+node no other node lists, is not checked.
+
+Nor may a term carry a Unicode format or control character (general category `Cf` or `Cc`, the
+class a typing token is held to, below: a zero-width space, a byte-order mark, U+2060, U+180E, a
+soft hyphen, a bidirectional control, a C0 or C1 control) anywhere in the string, the `@value` or
+the `@id` (GitHub #646, issue #629, owner ruling of
+2026-11-12). Such a term is refused as `malformed-document`, subject the node, once. The message
+names the first such code point (`U+200B, a format character (Cf)`) and quotes the term excerpted,
+with each such character written `\u{…}`, never as it is. No reader can see such a character:
+before, `"K\u{200B}"` loaded and reached the §7.10 gate and the point list as a unit that looks
+like `K` and equals no other. The shape refusals above come first, then the blank one, so a term of
+whitespace alone is blank even where that whitespace is a control character too (a tab, a line
+feed, a carriage return, U+0085). The same characters around or inside a visible term are this
+refusal (`"K\t"`): a term, unlike a typing token, has no surrounding-whitespace rule that would
+trim them away, and a term may carry surrounding spaces. On an Integer or Boolean connector the
+term is refused for being there, once, whatever it carries. A typed literal's `@type` is the
+datatype, not the term, and is not judged by this rule (it is held to absolute form, issue #612).
+Characters outside `Cf` and `Cc` are not this rule's:
+a no-break space or a line separator inside a term, a variation selector, a Hangul filler and a
+private-use character still load. The authoring importer refuses the same characters, decided by
+the same table (`oce_api::is_format_or_control`), as `wrong-shape` naming the key.
+
+A nested composite's own boundary ports (`sub.u`, `sub.y`) are read for their terms too (issue
+#651, owner ruling of 2026-11-28). Lowering erases such a port (Rule 6 of the
+[composite subset](cxf-composite-subset.md#rule-6--boundary-elision-rejects-generic-diagnostics)),
+so nothing used to read its node: a `unit` of `5`, a blank one, one with a zero-width space and
+`"K"` against `"degC"` on the port behind it all loaded. OBC §7.12 makes these ports connectors
+("connections are instantiated to connect inputs connectors and output connectors of the
+composite block" with the blocks inside it), and OBC §7.10 holds each connection to one rule:
+where `quantity`, `unit`, `min` or `max` "are set to a non-default value for both connector
+variables, then they must be equal". Two things are now checked on every active boundary port of
+an active nested composite the root reaches, at any depth:
+
+- **Shape.** Its `unit`, `quantity`, `displayUnit`, `min`, `max` and `nominal` are read as a
+  block port's are, with the same codes and messages and the port as subject: the three term
+  shapes, the blank and the invisible character rules, the closed unit table for an IRI node, a
+  bound or a `nominal` that grounds to a number of the port's type, no term and no `nominal` on
+  an Integer port, and no attribute at all on a Boolean or enumeration port.
+- **Agreement.** The connectors one signal passes through are one group: the connected
+  component of the document's connections, over every active connector, root boundaries and
+  ports at any depth included. If a nested boundary port declares a `unit`, a `quantity`, a
+  `min` or a `max` and the members of its group that declare one do not all declare the same,
+  the document is refused as `unit-quantity-mismatch`, once per group and attribute, subject
+  the first such nested port in `@graph` order. A term is compared by its exact text, and a
+  unit written as a mapped IRI node as the unit string it stands for; a bound by its bits, as
+  the §7.10 gate compares it (`0.0` is not `-0.0`), a Real bound only against Real bounds and
+  an Integer one only against Integer ones. The message lists at most four of the conflicting
+  values, each in at most 64 bytes with every character outside printable ASCII escaped: a
+  Kelvin sign is printed `\u{212a}`, never as a second `K`.
+
+`nominal` is held to its shape and compared with nothing: §7.10 does not name it, and the gate
+excludes it from unification.
+
+The type of a nested boundary port must be declared (issue #831, owner ruling of 2026-12-01;
+OBC §7.10 lets "only connectors that carry the same data type" be connected). It is derived as a
+connector's is: a port with no recognised `@type` or `isOfDataType` is refused as
+`malformed-document`, one whose `isOfDataType` names no type as `unresolved-reference` naming that
+IRI, and a String port as `malformed-document`. Such a port still has its three terms held to
+their shape and compared, and its `min`, `max` and `nominal` must ground to a number. A port's
+type must equal that of every active connector it is connected with (a block port, typed by its
+class where a derived member declares none, a root boundary port or another nested port), or each
+disagreeing relation is refused as `type-mismatch`, subject the nested port. Before, nothing read
+a nested port's type: an untyped port, and a Real port between two Integer connectors, loaded.
+The model a document that loads holds is unchanged; only the refusals are new.
+
+**Nothing is propagated from a nested port.** §7.10 goes on that where only one of the two sets
+such an attribute, "then this value is applied to both connector variables". The engine does that between the connectors of the loaded model (below),
+and not from a nested boundary port (owner ruling of 2026-11-28): what such a port declares is
+compared and then dropped with the port, so the units and bounds a host reads, the point list and
+the content id of a document that loads are what they were. Applying it would give a unit to 88
+block ports, a quantity to 46 and bounds to 35 in two tracked G36 fixtures and move their content
+ids. Propagation from a nested port is not built; it is deferred to issue #829, which decides it
+together with a root input's (issue #632) in one change that regenerates the goldens. A group in which no nested
+port declares the attribute is left to the §7.10 gate, which sees every connector of the model; a root
+input's own unit still meets the ports it drives only through a nested port's declaration (issue
+#632).
 
 The importer reads the S231 vocabulary in one namespace, `http://data.ashrae.org/S231#`: the one
 the exporter binds, the OpenBuildingControl (OBC) specification lists (OBC §11.3) and
@@ -464,24 +656,244 @@ and the message names the IRI found and the IRI expected:
   with a current engine or tool.
 - A modeled term keyed by its full IRI in that namespace or in the `https:` spelling of either
   namespace, and a `@type` or `isOfDataType` value in the retired namespace.
-- A `@type` naming the class `ExtensionBlock` in the `https:` spelling of either namespace
-  (GitHub #582). That class is read only in the published namespace, so this spelling would
-  otherwise be read as an ordinary class (see
+- A `@type` or `isOfDataType` value in the `https:` spelling of either namespace, whatever the
+  term (GitHub #620; the class `ExtensionBlock` since GitHub #582). The vocabulary is read only in
+  the published namespace, so such a spelling would otherwise be read by its trailing term, or for
+  `ExtensionBlock` as an ordinary class (see
   [what the engine does not execute](cdl-coverage.md#what-the-engine-does-not-execute)).
+- A `@type` or `isOfDataType` value that only resembles the published namespace, whatever the
+  term (issue #636, owner ruling of 2026-11-28), after expansion: one in a near miss of it, which
+  is the scheme, the host or the path in another letter case, a default or empty port, `https:`,
+  a missing, repeated or wrong separator, or an empty path segment (owner ruling of 2026-12-01,
+  issue #830), alone or together (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
+  `http://data.ashrae.org/s231#RealOutput`, `http://data.ashrae.org:80/S231/Block`,
+  `http://data.ashrae.org//S231#Block`); and one that, as read, begins with `S231:` in another
+  letter case (`s231:ExtensionBlock`, a long s for the `S`): the prefix unbound, or bound and the
+  token not expanded through it (whitespace after the `:`, or `//`). Such a token was read by
+  its trailing term, and a composite's not at all, so a nested composite typed that way loaded
+  and ran its children as a composite's, and a connector typed
+  `http://data.ashrae.org/s231#RealOutput` loaded. The message names the namespace or the prefix
+  as written and the term to write, each quoted in at most 64 bytes, and offers no spelling for
+  a term that holds whitespace. A prefix in another case that the document binds and that
+  expands the token is read through its binding. With surrounding whitespace such a token is the
+  whitespace near miss below, one `malformed-document` whose spelling is the trimmed token's
+  (`" s231:ExtensionBlock"`, `"HTTP://data.ashrae.org/S231#Block "`).
+
+  Every case variant of an S231 term is refused, under two codes: these look-alikes as
+  `vocabulary-namespace-mismatch`, and a term in another case in the published namespace itself
+  (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule below (GitHub #620).
+
+  The near-miss classes are a closed list: the owner's ruling of 2026-11-20 (issue #675) and its
+  extensions since (issues #691, #830, #636). Past them a namespace is read as written, with no
+  RFC 3986 normalisation, and a type in it is read as before: by its trailing term, on a
+  composite not at all. No rule holds a composite's own class to a shape or to a node of its
+  document, so `http://example.org#ExtensonBlock` on a composite still loads, and so do these:
+  - a percent-encoded octet (`http://data.ashrae.org/%53231#Block`), and a letter that is a case
+    of an ASCII one only under Unicode's mappings (`…/ſ231#Block`);
+  - dot segments (`http://data.ashrae.org/./S231#Block`, `…/x/../S231#Block`);
+  - a query or a path parameter after the path (`…/S231?#Block`, `…/S231;x#Block`);
+  - another host: `www.`, a trailing dot (`data.ashrae.org.`), and a host only an IDNA mapping
+    would equate (`data.aſhrae.org`, a fullwidth `ｄ`);
+  - another port (`:8080`, `:080`), and user information (`http://@data.ashrae.org/…`);
+  - a near miss of the retired namespace other than its exact `https:` spelling
+    (`HTTP://data.ashrae.org/S231P#Block`, `…/s231p#Block`);
+  - a token whose prefix is no case of `S231` but is an RFC 3986 scheme (`S2310:Block`). One
+    whose prefix is no scheme (a fullwidth `Ｓ`, a Cyrillic `Ѕ`, a combining mark, or a character
+    outside `Cf` and `Cc` that no reader sees before it, U+FE0F or the Hangul filler: issue #828)
+    and that no binding expands is relative, and is refused as such (below).
+
+- A typed literal whose datatype is no absolute IRI as written (issue #612, owner ruling of
+  2026-12-01): `relative-iri`, subject the node, the datatype quoted in at most 64 bytes, in a
+  value or bound (`S231:value`, `S231:min`, `S231:max`, `S231:nominal`, each element of an array
+  value among them) and in a term (`S231:unit`, `S231:quantity`, `S231:displayUnit`). A value's
+  datatype was read by its last `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}`
+  loaded as a double with no IRI at all. The datatype is never expanded against the `@context`.
+  No tracked, vendored or library document wrote one: every typed literal there is under
+  `http://www.w3.org/2001/XMLSchema#`.
+
+- A value's absolute datatype is read only as an exact XML Schema IRI (issue #612, owner ruling of
+  2026-12-01): `http://www.w3.org/2001/XMLSchema#` followed by `double`, `float` or `decimal` (a
+  Real), `integer`, `int` or `long` (an Integer), or `boolean`, written in full, the names the
+  authoring importer reads. Any other is `grounding-failed` where the value is grounded, subject the
+  parameter, the datatype quoted in at most 64 bytes with each `Cf` or `Cc` character written
+  `\u{…}`: `http://example.org#double`, `urn:x/double` and `http://evil.example/integer` were read
+  by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. A term's typed
+  literal (`unit`, `quantity`, `displayUnit`) is read for its lexical form alone; its datatype is
+  held only to the absolute form above.
+
+- A `@type` or `isOfDataType` value whose expansion is no absolute IRI (issue #636, owner rulings
+  of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An
+  absolute IRI here is what an identity and a `@context` binding are held to: an RFC 3986 scheme,
+  a `:`, and a nonempty remainder with no whitespace. So a bare class path (`CDL.Reals.Add`), a
+  word, a prefix that is no scheme and that nothing binds (`2024:Block`, `:Block`), a first `:`
+  followed by `//` under a prefix that is no scheme, which is never expanded, bound or not
+  (`2024://Block`), an empty remainder (`ab:`) and whitespace anywhere in the token, surrounding
+  whitespace included, are refused; the document declares no `@base` to resolve such a token
+  against. Before, it was kept as written: a leaf typed `CDL.Reals.Add` was looked up by its whole
+  text and loaded as that class, and a composite, never reading its type, ran its children
+  whatever the token said. A more specific refusal of the same token wins (a `Cf` or `Cc`
+  character, a whitespace near miss of an S231 term or look-alike, a namespace mismatch, a term
+  the vocabulary does not hold), so each token raises one diagnostic. A token with surrounding
+  whitespace that no S231 rule reads trimmed is relative whichever side the whitespace is on:
+  `" s231:Block"` and `"s231:Block "` with `s231` bound to another namespace are refused alike,
+  and `"s231:Block"`, read through that binding, loads. A `@context` term of exactly the token's
+  spelling still expands it, whitespace and all. The message quotes the token in at most 64
+  bytes, with its whitespace shown. Fifteen tracked fixtures typed blocks with bare class paths;
+  they were re-stamped to `http://example.org#Buildings.Controls.OBC.<class path>` first, with
+  their content ids, import outcomes and receipts unchanged.
 
 In a list of context maps only the binding in force is judged (a later map replaces an earlier
 one). Another prefix bound to the published IRI is the same namespace under another name and is
 accepted. A node that writes one property in two spellings
-(an explicit `null` or `[]` compact key counts) and a key that names a modeled property only after
-trimming surrounding whitespace are refused as `malformed-document`, as is any key — modeled or
+(an explicit `null` or `[]` compact key counts; `S231:unit` beside `qudt:hasUnit` is two
+spellings of `unit`, and is refused even when the two values agree) and a key that names a modeled
+property only after trimming surrounding whitespace (`"S231:hasUnit "`, `"qudt:hasUnit "`), or
+is a refused `hasUnit` key only then (`"qudt:hasUnit "` with no `qudt` binding), are refused as
+`malformed-document`, as is any key — modeled or
 not — written more than once on one `@graph` node, since JSON parsing would silently keep only one
 of the values. None of these is silently
-dropped. Keys that name no modeled property pass through unchanged.
+dropped.
+
+**A key one edit from a modeled property is refused too** (issue #691, owner ruling of
+2026-11-28). Such a key named no modeled property, so it stayed in the pass-through map and the
+document loaded without the unit or the bound it wrote, with no diagnostic and with the content
+id of the document that writes none. Five classes are refused, on every `@graph` node, and
+nothing is normalised (one key keeps one spelling):
+
+- **An invisible character.** Any key, in any namespace, a `@`-keyword among them, that carries
+  a Unicode format (`Cf`) or control (`Cc`) character, the class a typing token and a term are
+  held to: `"S231:unit\u{200B}"`, `"qudt:has\u{AD}Unit"`. `malformed-document`. A tab or a
+  line break among a key's surrounding whitespace is the whitespace near miss above where the
+  trimmed key names a modeled property, and this refusal on any other key; spaces alone around
+  an unmodeled key still pass.
+- **Letter case.** A key that is a modeled key once compared without case: the local name in a
+  namespace the property is read in (`S231:Unit`, `S231:hasunit`, `qudt:HasUnit` under a bound
+  `qudt`, `http://data.ashrae.org/S231#MIN`); a compact key under a prefix the `@context`
+  does not bind that is `S231` or `qudt` in another case (`s231:unit`, `QUDT:hasUnit`; RFC 3986
+  §3.1 compares a scheme without case); or the whole expansion, wherever the case differs, the
+  namespace's path among it (`http://data.ashrae.org/s231#unit`,
+  `http://qudt.org/schema/QUDT#hasUnit`), written as a full IRI, through a prefix or as a
+  `@context` term. JSON-LD terms are case-sensitive, so this is engine policy, as the
+  whitespace rule is. `malformed-document`. A name's case is compared over Unicode's full
+  lower and upper mappings (a long s for `s`, a Kelvin sign for `k` and the ligature `ﬁ` for
+  `fi` are case differences; `İ` for `i` is not), a namespace's over ASCII letters.
+- **The namespace.** A modeled term, or `hasUnit` or `hasDisplayUnit`, in a spelling of the
+  S231 namespace that RFC 3986 reads as the same IRI or that is one character away: the scheme
+  or the host in another letter case (§3.1, §3.2.2), a default or empty port (§3.2.3), `https:`
+  with any of those, a missing, repeated or wrong separator, and an empty path segment (owner
+  ruling of 2026-12-01, issue #830) (`HTTP://data.ashrae.org/S231#unit`,
+  `http://data.ashrae.org:80/S231#hasUnit`, `http://data.ashrae.org/S231/min`,
+  `http://data.ashrae.org//S231#unit`), with the name as written or in another letter case
+  (`HTTP://data.ashrae.org/S231#Unit`: one refusal, which says both). The path in another
+  letter case is one more such edit where another comes with it
+  (`https://data.ashrae.org/s231#unit`, `http://data.ashrae.org:80/s231#unit`; issue #830);
+  with none, it is the letter-case refusal above. `vocabulary-namespace-mismatch`, as the same
+  term in the `https:` spelling already was. The QUDT schema namespace's variants are refused
+  the same way for `hasUnit` (issue #675, above), in any letter case, and so is `hasUnit` in
+  another letter case in the QUDT unit vocabulary (issue #830).
+- **No prefix.** A key with no `:` that is a modeled name in any letter case (`unit`, `Unit`,
+  `MIN`, `hasUnit`) and that nothing reads. The engine reads no `@vocab`, so such a key has no
+  expansion unless the `@context` defines it as a term. A term bound to the modeled property
+  (`"unit": "http://data.ashrae.org/S231#unit"`) is that property and is read as before; a
+  term of a modeled name bound to anything else (`"label"` bound to `rdfs:label`, `unit` bound
+  as the QUDT unit prefix) leaves the key unread, and it is refused. `malformed-document`. Where
+  a term binds it elsewhere, the message names what it binds and offers both spellings,
+  `S231:label` for the modeled property and a prefix or the full IRI for the bound one (issue
+  #830).
+- **A malformed spelling** (issue #830, owner rulings of 2026-12-01). Every key with an empty
+  prefix, whatever follows it (`:unit`, `:note`, `:x`, `:`, `::unit`, `:unit:`; "refuse every
+  one"), judged before the key is expanded, so no `@context` term reads it; a key with a doubled
+  colon after `S231`, `qudt` or a prefix the `@context` binds (`S231::unit`, `qudt::hasUnit`);
+  and a key that holds whitespace inside it once its surrounding whitespace is trimmed and that,
+  with all of its whitespace removed, is a modeled key or one of the refusals above
+  (`S231: unit`, `S231 :unit`, `qudt: hasUnit`, `S231:Un it`). An empty prefix names no
+  vocabulary, a doubled colon leaves no term, and no IRI or compact IRI holds whitespace, so each
+  was read as another vocabulary's key. `malformed-document`; the message says what the key is,
+  and offers `S231:<name>` only where what follows the colons, or the key without its
+  whitespace, is a modeled name. A doubled colon after any other prefix is an IRI of that scheme
+  (`vendor::note`), and a foreign key with whitespace that is no modeled key without it
+  (`ex:my label`), still pass through; a `@context` term of exactly a whitespace key's spelling is
+  read through its binding, and where it binds something else the refusal names the binding.
+
+A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
+context is read (`malformed-document`, subject the term), once and whether or not anything is
+written through it: every key, typing token and `@id` read through it would carry the character.
+The term is quoted in at most 64 bytes with the character written `\u{…}`, in the message and,
+since issue #830, as the subject.
+
+A key whose expansion is read whole to be judged (one under `data.ashrae.org` that ends in a
+modeled name, or one that ends in `hasUnit`) and does not fit the document's 8 MiB expansion
+budget is refused as `resource-limit-exceeded` and nothing else: since issue #830 it is not also
+refused as a modeled name with no prefix.
+
+Each message quotes the key and the namespace as written in at most 64 bytes, with format and
+control characters escaped; the node is the subject and is not repeated. A key that is one of
+the last four classes only once its surrounding whitespace is trimmed is one
+`malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
+for that, only the invisible-character refusal is raised beside it.
+
+What still passes through unread, because it is another vocabulary's or two edits away in a way
+no rule above reads (the near-miss classes are a closed list, and past them a namespace is read
+as written, with no RFC 3986 normalisation): another host (`www.`, a trailing dot, one only an
+IDNA mapping would equate), a port that is not the scheme's default (`http:` with `:443`,
+`https:` with `:80`, `:080`), user information, a percent-encoded octet (`uni%74`, `%53231`),
+dot segments (`http://data.ashrae.org/./S231#unit`), a versioned path, a case-different key
+under a prefix the document binds to another namespace (`ex:Unit`,
+`http://example.org/S231#Unit`), an unmodeled term in a near-miss namespace, a path that is
+S231's only under a Unicode case mapping (`…/ſ231#unit`), and a character that is invisible
+without being `Cf` or `Cc` (a variation selector, a Hangul filler: issue #828). (An empty path
+segment before the namespace's path, a key's empty prefix and whitespace inside a key are
+refused since issue #830, above.) Keys that name no modeled property pass through unchanged. A
+`@type` value or an `isOfDataType` reference that names an S231 term only after trimming surrounding
+whitespace (`"S231:ExtensionBlock "`) is refused the same way (issue #587): it would be kept as
+written and read as no S231 type, and a composite never reads its type, so a root typed that way
+loaded its children.
+
+A `@type` value or an `isOfDataType` reference in the published namespace must name a term of the
+S231 vocabulary the engine reads, on any node (GitHub #620, owner ruling of 2026-11-12); anything
+else is refused as `malformed-document`, subject the node, the token and term quoted as
+excerpts. The one exception is an S231-spelled `Buildings.Controls.OBC.CDL.` block class the
+registry does not implement, which is refused as `class-not-found` (`no registered block class
+for …`), as the same class is in any other spelling. The vocabulary is one set: the classes the
+vendored `CXF-Core.jsonld` declares, the terms it uses without declaring them, the terms the
+engine writes, both endings of CXF-Core's `DataType`/`Datatype` classes, the registry's 133 CDL
+block classes written `Buildings.Controls.OBC.CDL.…`, and the 18 CDL and G36 enumeration and
+constant package types by their full path (the
+[CDL coverage page](cdl-coverage.md#the-standard-this-page-measures-against) lists them). An S231 enumeration reference is matched by its full path, so
+`S231:Buildings.Controls.OBC.CDL.Types.ZeroTime` is read and `S231:ZeroTime` is refused. A term a
+newer CXF-Core adds is refused until the engine's table holds it. A class in another namespace (a
+leaf's `http://example.org#Buildings.Controls.OBC.CDL.Reals.Add`, a composite's own class) is not
+judged by this rule: a leaf's must still be a registered class (`class-not-found`). A leaf type
+whose fragment after the last `#` is empty once the `Buildings.Controls.OBC.` package is taken off
+(`http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`, `ex:` with `ex` bound) names no
+class and is refused at import as `class-not-found` too (issue #612); before, it imported with an
+empty class path, and only the facade refused it, at the content id. An enumeration
+type is matched by its full path in every namespace (issues #637, #762): `…#ZeroTime`,
+`…#Buildings.Controls.OBC.CDL.Typos.ZeroTime` or `…#Modelica.Blocks.Types.ZeroTime` is
+`unknown-enum-type` naming `Buildings.Controls.OBC.CDL.Types.ZeroTime`, and so is an enumeration
+value or guard literal written under any path but the canonical one (`SimpleController.PD`,
+`Foo.SimpleController.PD`).
+
+A `@type` value or an `isOfDataType` reference in any namespace that carries a Unicode format or
+control character (general category `Cf` or `Cc`: a zero-width space, a byte-order mark, a soft
+hyphen, a C0 or C1 control) inside its surrounding whitespace is refused as
+`malformed-document`, subject the node (GitHub #641, owner ruling of 2026-11-12). The message names
+the first such code point (`U+200B, a format character (Cf)`) and quotes the token with each such
+character written `\u{…}`, never as it is. The check comes before every other on the token:
+surrounding whitespace alone, a tab or line break included, is still the whitespace near miss
+above, and a token with both is this refusal, once.
 
 The document's declared boundary-output names (root `S231:hasOutput`) are a second read-only
 identity space: each resolves on `get_output` and `watch` as an alias for
 its driving internal connector's slot, and `Topology.boundary_outputs` enumerates the
-`(path, driver_path)` pairs. Declared names stay out of `point_list` and `IoSummary`; committed
+`(path, driver_path)` pairs, each with the output's exact type and its `quantity`, `unit` and
+`displayUnit` after that unification. `Topology.boundary_inputs` lists the executable boundary
+inputs in the order and with the type and effective bounds of `Engine::input_definitions`, each
+with its declaration's three labels, and `Topology.model_id` is the root identity
+`LoadReport::model_id` reports. Together these are the boundary facts the
+[canonical content id](design/content-id.md) encodes, so two loaded models with equal topologies
+have equal ids (the converse does not hold: a topology also carries the namespace and the
+loader's order). Declared names stay out of `point_list` and `IoSummary`; committed
 frames enumerate only the executable boundary. Their unit, quantity, and bounds are one §7.10 contract:
 conflicts refuse at load and one-sided values propagate to the unset peer. Frame preparation never accepts
 a declared output name. Because the driver's connector supplies host point metadata, a declared
@@ -490,10 +902,37 @@ alias can supply a previously unset driver unit, quantity, or bound. That change
 quantity also reach the durable `PointDto`. `IoSummary` remains a count-only surface and does not
 change when metadata propagates. Hosts that retain point metadata outside the engine must
 refresh it after loading with this rule. An undriven declared output resolves nowhere; its load-time
-`undriven-boundary-output` warning is its only representation. The input side mirrors it: a root
-`hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
+`undriven-boundary-output` warning is its only representation. A declared output whose every
+connection was dropped because its other end is an inactive conditional node is refused instead,
+with `inactive-conditional-node` naming the output (CDL §7.7.4; issue #837). The same refusal
+applies one level down ([Active nodes](cxf-composite-subset.md#active-nodes); issue #849, owner
+ruling of 2026-12-01): an active output of a nested composite whose every interior driver was
+disabled is refused with `inactive-conditional-node` naming that nested output, so a root output
+fed through it no longer loads with only the `undriven-boundary-output` warning; that warning
+still stands beside the refusal. So is an active input of a nested composite whose every driver
+outside it was disabled (issue #855: `dis.y → sub.u → sub.y → y`, `dis` outside `sub`, or a
+disabled root input as the only driver of `sub.u`), naming that nested input. A nested port that
+never had a driver is not refused, and the root output it feeds warns as any undriven output
+does. A disabled node too deep for the importer to tell which side of a nested composite it sits
+on (beneath a chain of about 64 pruned composites, wired across it; the exact bound is in
+[Active nodes](cxf-composite-subset.md#active-nodes)) is refused too, as `malformed-document`
+with the `composite/nesting-too-deep` tag naming the nested port (issue #855), and so is one
+whose side cannot be told because more than one composite lists it in `containsBlock` (owner
+ruling of 2026-12-01), as `malformed-document` with the `composite/shared-inactive-instance` tag
+naming the nested port. None of these shapes loads with only the warning any more. A connection
+between an input and an output of one nested composite is read as a pass-through inside it.
+Exterior feedback from such a composite's output to its own input, written in its parent, has the
+same two IRIs in flat CXF. Where the composite's other connections do not settle which reading is
+meant, the connection is refused as `direction-mismatch` naming the input (issue #862, owner
+ruling of 2026-12-01; see
+[Rule 6](cxf-composite-subset.md#rule-6--boundary-elision-rejects-generic-diagnostics)). Before,
+such feedback loaded with the output it fed undriven. A model that needs that feedback cannot be
+loaded until composite lowering (M7). An emitter can route it through a block at the parent level
+instead. The input side mirrors the warning: a
+root `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
-an `unused-boundary-input` load warning whose subject is the declared IRI. A host that drives frames
+an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for
+an inactive end reads nothing, so an input read only by disabled blocks warns the same way. A host that drives frames
 from its own point list should check the load receipt for that code and reject or reconcile the
 model before preparing frames. The check covers the root interface only; an unread input of a
 nested composite's own interface is internal wiring and does not warn.
@@ -515,17 +954,327 @@ changes.
 | Bound | Limit | Defined at | Behavior when exceeded |
 | --- | --- | --- | --- |
 | Serialized CXF at both facade load entry points | 8 MiB (8,388,608 bytes) by default; hosts may configure a smaller limit | `crates/oce-api/src/admission.rs` | `OcError::CxfTooLarge { actual_bytes, limit_bytes }` before JSON deserialization or engine mutation |
+| Nodes of one document's `@graph` (`oce_cxf::import_cxf`, so both facade load entry points) | 65,536 (`oce_cxf::MAX_DOCUMENT_NODES`, issue #808, owner ruling of 2026-12-01). Counted before the document is parsed, by the pass that counts the two budgets below too and builds nothing the reader holds; only the first top-level `@graph` counts, since the parse refuses a second one as a duplicate key before reading it. A node is held whole whatever it writes, 672 bytes (1,120 until issue #808 boxed its seven value and term members), and the parse's node array grows by doubling, so a read's nodes cost it at most (2^15 + 2^16) × 672 bytes, 66,060,288 (measured: 66,060,952 for 65,536 `{}` nodes, and 66,381,360 to read or load a document of exactly 65,536 nodes, which loads). The read holds that one copy: `@context` expansion and lowering work on it in place, where each made a clone of the whole document before issue #808. Per node, measured at 10,000 to 40,000 nodes: 1,651 bytes for `{}` (3,287 before), 1,659 for a node that is only an `@id` (4,252), 1,765 for `AddParameter` blocks of four nodes (4,897), 1,953 with a `unit`, `quantity`, `min` and `max` on each port; the facade's load peaks where the reader does. No tracked or `open-control-library` document lists more than 1,082 nodes (`cooling_only_controller.jsonld`; the library's largest lists 114). Every tracked document of 200 nodes or more spends 353 to 684 bytes of document a node, and every other one but a six-node fixture at least 140, so an 8 MiB document as dense as any of them lists at most about 59,500 nodes: the budget binds only a document whose nodes average under 128 bytes. Without it, 8 MiB of `{}`, 2.8 million nodes, would peak at about 4.2 GB, and at about 7.8 GB before issue #808 (computed, not run) | `crates/oce-cxf/src/document_budget.rs` | `resource-limit-exceeded` error with no subject, before the document is parsed (`CxfError::Validation`; `OcError::Cxf` from the facade, at the `Import` stage), for the first of the three budgets the document crosses. A refused document costs the pass and the one diagnostic: measured, 416 bytes, an 8 MiB document of `{}` included. **The order with the parse's refusals** (issue #847): where the pass skips a value (an `@id`, a modeled scalar, a reference's `@id`, a typed literal's `@value` and `@type`, an element of a `@type` or `label` list) it checks JSON syntax alone (serde_json's `ignore_value`), reading past invalid UTF-8 in a string, a lone-surrogate `\u` escape, a number out of range and nesting deeper than the parse's 127 levels, all of which only the parse refuses; where it looks inside a value (a value held as plain JSON, a value's list, a node, the `@context`), it reads it as the parse does, so such a token ends the count exactly where it ends the parse, which refuses the document having built only what was counted. A document is refused for a budget when it crosses one before any of those and before any syntax error, whatever comes after. Until issue #847 the count skipped every element by syntax alone |
+| Elements of the lists one document writes in modeled properties: `@type`, `S231:label`, the seven edges, `S231:value`, `min`, `max` and `nominal`, and every list nested in a value's (`oce_cxf::import_cxf`, so both facade load entry points) | 1,048,576 in all (`oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`, issue #847), the number of the resolver's array element budget (the array rows below), counted by the node budget's pass before the parse. Owner ruling of 2026-12-01: the number stays (a year of 15-minute multi-column `TimeTable` data is 140,000 to 320,000 elements) and so does the wider scope. Each element is held in a slot of its own (72 bytes for a value, 48 for a reference, 24 for a string), and a list grows by doubling and is then shrunk to its length, which holds the old room and the new at once, so the lists cost a read at most room for 2 × 2^20 slots of 72 bytes, 150,994,944 (measured: 151,020,239 to read or load a list of zeros at the budget, which loads). Per element, measured at 16,385 to 65,537 elements, where a list of 2^k + 1 costs the most: 215 bytes for a value list of zeros (256 before, when the parse buffered the list as serde's `Content` and rebuilt it, so 2^20 zeros alone, a 2 MiB document, read at about 268 MB), 143 for lists nested in a value's list, 148 for references (428 before) and 72 for `@type` strings on the parse; the facade's load peaks where the reader does. One count covers every list, so a document's reference lists leave an array written out less room. No tracked or `open-control-library` document writes more than 1,350 such elements (the library's largest 168), nor a value list longer than 8 | `crates/oce-cxf/src/document_budget.rs` | as for the node budget, with its own message; a refusal costs 576 bytes to read, 650 to load |
+| Values one document holds as plain JSON (`serde_json::Value`): each member of its `@context`, the value of each key no field models (on the document, a node, a reference or a typed literal), a term's extra keys and a term of no modeled shape, each with every value inside it (`oce_cxf::import_cxf`) | 65,536 (`oce_cxf::MAX_DOCUMENT_JSON_VALUES`, issue #847, owner ruling of 2026-12-01), counted by the same pass. A non-empty object held as plain JSON is a `BTreeMap` leaf of 632 bytes whatever it holds. Measured per value: 626 to 643 bytes for maps nested 100 deep, in one node or one a node; 332 for `{"":0}` objects (994 an object before); 134 for lists inside objects; 95 for a list of zeros (160 before); and 41.0 MB for nested maps that fill the budget, a 331 KB document, which loads. Before, such an object was also held as serde's buffered copy until its node ended, and nothing counted them: nested maps cost 177 bytes a byte of document. No tracked or `open-control-library` model holds more than 332 such values, and no document more than 2,198 (the vendored `CXF-Core.jsonld` vocabulary) | `crates/oce-cxf/src/document_budget.rs` | as for the node budget, with its own message; a refusal costs 576 bytes to read, 650 to load |
 | Expression parse and AST nesting | 64 | `crates/oce-expr/src/lib.rs` | typed `NestingTooDeep` error |
 | Expression size | 4096 nodes | `crates/oce-expr/src/lib.rs` | typed `ExpressionTooLarge` error |
 | Composite **nesting** (`containsBlock` lowering) | 64 | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
+| Side of a disabled node at a nested composite's boundary (the walk through pruned containers, which the nesting bound does not cover) | 65 parent hops a connection, one more than the nesting depth (issue #855) | `crates/oce-cxf/src/resolve/composite_orientation/inactive.rs` | `MalformedDocument` diagnostic (`composite/nesting-too-deep`) naming the nested port, for a disabled node connected to it or listing it as an output whose side the walk cannot reach, past depth 64 or round a cycle among pruned composites; every walk stops at the bound, however deep the chain |
 | Composite boundary path | 64 non-top `isConnectedTo` hops | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Composite boundary work | 65,536 target examinations and 8 MiB of aggregate target-IRI bytes per document | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
+| Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |
+| Diagnostic text of one validator pass (unification, validation, a block's parameters) | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-validate/src/lib.rs` | the same: the pass ends with the closing error after its sorted diagnostics |
+| Diagnostic text of one CXF export, its deferral warnings included | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-cxf/src/export.rs` | the same: the list ends with the closing error, and the export is refused (`CxfError::Validation`) even when everything left out was a warning |
+| Absent elements of a parameter-declared shape (a `TimeTable`'s cells, an `ExtractSignal`'s defaulted selectors) | one finding a shape, naming the count and the first four | `crates/oce-validate/src/rules/params_absent.rs` | `parameter-out-of-range`, found from the elements bound, never by walking the shape |
+| Preserved array parameters of one document | 1,048,576 elements, and 64 MiB (67,108,864 bytes) of element paths together, each path the instance IRI, `.` and the element's name | `crates/oce-cxf/src/arrays.rs` | `resource-limit-exceeded` diagnostic on the parameter that crosses either, before its value is read or any of its names is built; it draws on neither |
+| Array elements one document mints: every element of a broadcast (`k[n]` with the value `[v]`, `n` of 2 or more) and of an array expression of any kind (`fill(v, n)`, `1:n`, brace literals `{a, b}`), and every element of a further listing of an array node already listed, whatever its spelling; the first listing of a JSON list mints none | 65,536 elements (`MAX_DOCUMENT_MINTED_ARRAY_ELEMENTS`, issue #756), counted against the element budget too | `crates/oce-cxf/src/arrays.rs` | `resource-limit-exceeded` diagnostic on the parameter that crosses it, after the element and path budgets and before its value is read or any element is built; it reserves nothing from any budget |
+| Paths of the array elements one document mints (instance IRI, `.`, element name) | 8 MiB (8,388,608 bytes; `MAX_DOCUMENT_MINTED_ARRAY_PATH_BYTES`, issue #756), counted against the path budget too. At both minted budgets together a document reads at a peak of 25.9 MB as one broadcast (65,536 elements, 8,377,502 bytes of paths) and of 27.5 MB as a written `q[1024]` listed by 65 instances with 120-byte IRIs, and a `MatrixGain` whose 256 × 256 `K` is broadcast under a 116-byte root loads at 49.7 MB, 140.3 MB requested. Exporting it peaks at 6.8 MB for the 6.7 MB it writes (the export row below; issue #803) | `crates/oce-cxf/src/arrays.rs` | `resource-limit-exceeded` diagnostic on the parameter that crosses it, after every other array budget and before any name or element is built; it reserves nothing |
+| Identities held under instance IRIs, one document: every listing of a scalar parameter (declared by its class or not; a node many instances list counted for each listing), every padded output of a `hasInstance` instance, and every input a boundary drives, each counted as the instance IRI as expanded, `.`, and the name or `in` and the position | 8 MiB (8,388,608 bytes; `MAX_DOCUMENT_INSTANCE_PATH_BYTES`, issue #807). Charged in this order: the padded outputs of each active `hasInstance` instance together, in `@graph` order, before lowering builds any; each parameter listing as Step 7 reads it, in `containsBlock` and listing order, before anything is built for it (an array listing goes to the array budgets instead, and a scalar listing's string value to the string budget after it); each boundary-driven input once Step 9 has found it. Whether a document is refused does not depend on that order (it is refused exactly when the identities take more than 8 MiB together); which identity is refused does. Not counted: authored port, member and boundary IRIs, which the document spells and the 8 MiB document and expansion budgets bound; array element paths, which the array budgets count; and `<IRI>.out<k>`, which the export mints only for an output with no IRI, which the reader never makes. No tracked or `open-control-library` document holds more than 15,240 bytes of these identities (`cooling_only_controller.jsonld`), and none has an instance IRI over 128 bytes. The facade's 8 MiB admission refuses any document large enough to approach this budget with realistic content (across the corpus these identities are about 3.6% of document bytes, by the review's measurement, and at most 13% of any one document, a 1 KB test fixture), so in practice it binds only `oce_cxf::import_cxf` callers with very large documents, which should split the model. Before, the reader spelled each parameter's and each boundary-driven input's identity in full to check the boundary inputs against them, about twice the IRI's length each, whether the class declared the name or not: one leaf under an 8 KiB IRI listing 500 undeclared parameter nodes, a 63 KB document, read at 10.3 MB, and an 8 MiB document projected to about 80 GB; the check now splits each boundary input at its last `.` and builds nothing (measured, the same document read at 2.2 MB, a parameter costing about 4 KB whatever the IRI: the reader's fixed cost for each node; since issue #808 cut that cost, the document reads at 0.69 MB). The facade's parameter table held each path spelled twice, three times the IRI's length a parameter; it now holds the IRI shared, so 16 `PID` instances under 8 KiB IRIs leave about 4.3 times the IRI an instance held by the engine (measured; it was 43 times). The reader still copies each instance IRI a fixed number of times for the block and its ports: measured, 38 times an instance for a `PID` with three authored ports (about 3.8 times the spellings the document's ten make), 40 times for a `CalendarTime` whose six outputs are padded | `crates/oce-cxf/src/instance_path_budget.rs` | `resource-limit-exceeded` diagnostic on the listing, the instance (its padded outputs, and then nothing after it is read) or the boundary input that does not fit; a refusal reserves nothing |
+| Memory of one CXF export (`oce_cxf::export`, `oce_cxf::export_with_report`, `Engine::export_cxf`) | No limit of its own (issue #803). The document is written one node at a time into a buffer sized exactly by a first pass that only counts its bytes, and the plan holds every `@id` borrowed from the graph or in parts, so the peak is the bytes and a small share more: measured, 1.001 times for `CDL.Reals.PID` instances listing shared parameter nodes, 1.016 for 1,024 blocks, 1.026 for 1,024 minted ports, 1.034 for a 128 × 128 `MatrixGain` (1.72 MB for 1.67 MB; before, 58.7 MB) and up to about 1.16 for array elements whose paths are a dozen bytes, where the duplicate check's fixed size for each `@id` counts (before, 2.9 to 35 times). **The bytes**, each `@id` written as it is spelled, `B` the bytes of a block's instance IRI: each parameter, scalar or array element, 2 × (B + 1 + name) + 36 + its value's text (a Real at most 24 bytes, a string's CDL literal at most 6 times its text plus 4); each input port with no IRI of its own, as every input a boundary drives is, 3 × (B + 3 + digits) + about 73; each output port with no IRI of its own, 2 × (B + 4 + digits) + about 62; each block, 2 × B + its type IRI + about 70; each authored port, boundary and boundary-output IRI two or three times, as the document spells it. **And each input port's `unit` and `quantity`, as §7.10 unification left them** (issue #811): a label one output spells reaches every input it drives, so it is written once more for each of them. Measured: an output with a `unit` and a `quantity` of `L` bytes each, driving `n` inputs, exports `2 × L` more bytes for each input (the `displayUnit` is not propagated). No tracked or `open-control-library` model holds more than 201 bytes of labels on its points, or a label over 24 bytes. Every connector's labels after unification are held to 8 MiB together (the label row below, issue #815), so this term is at most 8 MiB; before that budget, labels of about 4 MiB on one output driving about 22,500 inputs would have exported about 94 GB (computed, not run). Measured: a `PID` instance with 11 parameters, two boundary-driven inputs and an output spelled under its IRI writes the IRI 32 times (1,049,504 bytes an instance under a 32 KiB IRI, exactly linear), from a document that spells it 10 times, or once under a `@context` prefix (16 instances: a 45,826-byte document, 16.8 MB exported). **The worst case for a model the facade loads, computed from those terms, not run:** the identities the instance path budget counts (row below, issue #807), each written at most three times, take at most 3 × 8 MiB = 24 MiB (parameter `@id`s twice, boundary-driven input `@id`s three times, padded output `@id`s twice, all within the one 8 MiB); the blocks' own `@id`s, twice each, at most 2 × 8 MiB = 16 MiB (a document's instance IRIs take at most 8 MiB: each is spelled at least twice, its node and its `containsBlock` reference, against the 8 MiB document or the 8 MiB `@context` expansion budget); the array elements' term at most about 188 MiB (2^20 Real elements whose paths take the 64 MiB path budget) or 216 MiB (string elements at the string budget). So about 40 MiB of identities spelled under instance IRIs, where it was about 296 MiB, and about 256 MiB with the array term, where it was about 512 MiB. **The rest of the document's text** comes on top, as before, and is proportional to the document's own bytes: each block's type IRI and keys, each parameter's 36 bytes and value text, about 73 bytes a minted input and 62 a padded output, and authored port, boundary and boundary-output IRIs as the document spells them. Measured with short IRIs, where the terms above are small: `Constant` instances with a `hasInstance` `k` and a padded `y` export 2.65 times the document (119 bytes of document an instance, 313 exported; the review's measurement), `AddParameter` instances sharing one parameter node with their input driven by one boundary input 2.59 times (164 and 425), and with the type IRI written out 2.08 times; so at most about 22 MiB at the 8 MiB admission, and 12 MiB more if authored IRIs come through the 8 MiB `@context` expansion (written at most 1.5 times each). **In all, about 290 MiB** for a model the facade loads (24 + 16 + 216 + 22 + 12), the peak a few percent more. A graph `oce_cxf::import_cxf` returned is held to the same instance path and array budgets, so its export is bounded too: the same 24 MiB and 216 MiB, plus its blocks' IRIs and the rest of its document's text, which grow with its document since `import_cxf` admits one of any size (about 2.65 times the document, and its blocks' IRIs twice). A hand-built graph is bounded only by the terms above applied to the graph the host built (an IRI shared by `Arc` among `N` parameters is written `2N` times): bounding it is the host's responsibility | `crates/oce-cxf/src/export_write.rs` | none: the export allocates what the terms give; a host exporting a graph it did not load through the facade bounds the graph first |
+| Copies of one identity for each reference to it, from the read to what a load holds: a fanned-out output in every wire it drives, a block in every port it owns, a boundary input in every input or output it drives (issue #811) | None needed: every such reference holds a shared handle (`DomainKey` and the graph's `Arc<str>`), a borrow or an index, never a copy, and a walk over the connectors recognises a boundary's further targets by their one shared allocation without copying or hashing the path again. Measured (debug, `allocation-counter`), copies of the identity per further reference, for a fan-out, a fan-in, both ends long, a boundary input fanned out, boundary outputs and a boundary input passed through: 0.00 for the reader's peak and graph, the `LoadedModel`, the engine, the load's peak and every byte the load requests. Before: the `LoadedModel` held 1 (2 with both ends long), the reader held 1 and peaked at 2 for a pass-through, and the load requested 2 for each boundary target; one `Constant` with a 64 KiB IRI fanned out to 256 `Abs` blocks, a 161 KB document, was held at 17.4 MB. **What is shared is held, not written:** a `LoadedModel.model` serialized by a host spells every key again (one copy of a fanned-out output's point key per wire, through each `ConnectionDto.from_point`), and one deserialized gets an allocation per key, so a host that persists the projection and reads it back holds a copy per reference again; nothing it reads changes | `crates/oce-model/src/resolved_model.rs`, `crates/oce-api/src/projection.rs`, `crates/oce-api/src/io.rs`, `crates/oce-api/src/frame_inputs.rs`, `crates/oce-cxf/src/resolve/connections.rs` | — |
+| Labels §7.10 unification gives every input an output drives, held at load (issue #811) | The label budget below (8 MiB of labels after unification, issue #815) bounds it: at most about 3 × 8 MiB held, 8 MiB for each `point_list` call and 8 MiB of a snapshot's bytes. The graph shares one allocation of each label, but each driven input's point holds its own `unit` and `quantity` three times: in the engine's and the `LoadedModel`'s inventories (`PointInfo`) and in the projection (`PointDto`), owned strings by design. Measured, an output whose `unit` and `quantity` are `L` bytes each driving `n` inputs costs per driven input: **6 L held** after the load, a load peak of about 5.4 to 5.7 L, **2 L for each `point_list` call**, and 2 L in a snapshot's bytes with an 8 L snapshot peak (the export row above writes them 2 L again). The largest tracked or `open-control-library` model carries 274 bytes of labels as the label budget counts them (`cooling_only_controller.jsonld`; 201 on its inventory points), its longest 24. Before that budget, labels of about 2 MiB each on one output driving about 22,500 inputs, which an 8 MiB document admits, would have held about 283 GB and cost about 94 GB per `point_list` call (computed, not run) | `crates/oce-api/src/io.rs`, `crates/oce-api/src/projection.rs`, `crates/oce-validate/src/rules/unify.rs` | none |
+| Canonical encoding of a loaded model: the bytes its content id hashes, spelling a block's relative name in every record that names it (issue #815, owner ruling of 2026-11-23) | 4 MiB (4,194,304 bytes; `MAX_CANONICAL_ENCODING_BYTES`). It bounds what a content id, a blob's id and `canonical_content_bytes` hash or return, and the time they take; the snapshot has a check of its own (next rows). Counted from the model's records as it lists them, never encoded, sorted or hashed: the count adds each field's length and reads no name's bytes, so the check costs the records and a walk of each name where the model spells it (measured: past the budget, 192 further wires from a 256 KiB name add to the refusal what they add under a 128 KiB name, within 1 KiB a wire). The largest tracked or `open-control-library` model encodes 64,458 bytes. **Checked** by both CXF entry points, `Engine::load_cxf` and `load_cxf_with_receipt`, and by every other load through the shared build tail. **Not re-checked** by `Engine::resume`: an edited string parameter enters the encoding as the host's own bytes, once (`set_param` is the host's input, not a document's). No public API builds an engine from a hand-built graph, from blob bytes or from a snapshot: a blob is decoded by `inspect_blob` into a summary, and a snapshot restores state into a model already loaded | `crates/oce-api/src/content_id/mod.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the length, at the `Validation` stage: after the validator's rules, before any block is constructed and after the label budget (so before the constructed-block, schedule and run-state refusals, which it pre-empts: an algebraic loop past the budget reports the budget); the engine keeps its prior model. A receipt records the refusal at stage `Validation`, the stage the load is in. **A model with no content id is refused in the same pass** (issue #817, owner ruling of 2026-11-28): any error other than too-large while counting (an unnamed non-reserved block, an unregistered class, an enumeration with no descriptor, an inconsistent reference) is `OcError::ContentId` carrying the `ContentIdError` `Engine::content_id` would return, at stage `Validation` and before any block is constructed, so it pre-empts the same refusals the budget does, and an unregistered class is refused here rather than at instantiation. The engine keeps its prior model. Only a hand-built model reaches it: measured over 1,202 documents (every tracked `.json` and `.jsonld` file and the 164 `open-control-library` CXF documents), the 145 that load have an id and a snapshot, and no outcome moved |
+| Connector labels after §7.10 unification: the `unit`, `quantity` and `displayUnit` every connector and declared boundary output carries once unification has propagated them (issue #815, owner ruling of 2026-11-23) | 8 MiB (8,388,608 bytes; `oce-validate`'s `MAX_DOCUMENT_LABEL_BYTES`) over every connector and declared output, each counted for itself: a label one output spells and unification gives to `n` inputs counts `n + 1` times, exactly as the same label written on each. No other text is propagated: `Integer`, `Boolean`, `String` and enumeration attribute sets carry none, `displayUnit` is never propagated (it counts where it is written), boundary-input declarations are not unified, and the semantic layer's `description` and `controlledDevice` are never set from a document. The sum does not depend on order. The largest tracked or `open-control-library` model carries 274 bytes (`cooling_only_controller.jsonld`), its longest label 24 | `crates/oce-validate/src/rules/label_budget.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the total, with no subject. It runs **after the validator's rules** (issue #817, owner ruling of 2026-11-28): unification's own refusals (non-finite and crossed bounds, unit, quantity and bound conflicts, crossings propagation creates) and every rule of the validator, such as an unknown parameter or an inverted `Limiter`, are reported instead when the document has one, and the labels are not counted beside them. It still runs before the inventory, the first thing that copies a label for each connector, and so it **pre-empts every later refusal**: the canonical budget and a missing content id, the constructed-block, algebraic-loop and run-state refusals, semantic resolution, projection errors, the snapshot fit and a missing durable snapshot. A document past the label budget that also has one of those reports the budget. Measured: past the budget, nothing is copied for each connector before the check (0.00 copies of the label per further target, `load_budgets.rs`). The engine keeps its prior model. A receipt records the refusal at stage `Validation`, the stage the load is in |
+| Durable state snapshot of a loaded model, counted at load (issue #815, owner ruling of 2026-11-23: no new number) | `MAX_SNAPSHOT_BYTES`, 64 MiB, the snapshot cap itself: the load counts the snapshot `Engine::state_snapshot` would write, with the codec's own counting writer, plus the 8 bytes the previous frame's time adds once a frame has run, and refuses the model past the cap. So **a model that loads can be snapshotted**, at load and after any frame. Fixed at load: the header, the model id, the manifest's keys, connectors, schedule and input definitions, every connector's value (no catalog port is a `String`) and the number of run-state words. Can grow afterwards: a `String` parameter's value, which a host lengthens with `Engine::set_param` and `Engine::resume` (the host's own bytes); a snapshot after such an edit can still be refused (`SnapshotTooLarge`). The count equals the written snapshot for every fixture that loads and for generated shapes. It assembles the manifest (keys sharing the model's allocations; two keys naming one block compare by pointer, never by reading its IRI), counts its encoding without writing it, counts the run-state words without copying them, and drops it all: measured, past the cap, 80 further inputs of a boundary fan-out cost the refusal the same under a 1 MiB and a 2 MiB path (within 1 KiB an input). The largest tracked or `open-control-library` snapshot is 543,073 bytes. **Checked** by both CXF entry points through the shared build tail; **not re-checked** by `Engine::resume`, as above | `crates/oce-api/src/snapshot_fit.rs` | `OcError::Validate` carrying one `resource-limit-exceeded` error naming the length, the last refusal before the engine commits: after the label and canonical budgets, the validator's rules, the constructed-block, schedule and run-state refusals, semantic resolution and the projection. A receipt records the refusal at stage `Projection`, the stage the load is in: size refusals have no stage of their own (issue #817, owner ruling of 2026-11-28). **A model no durable snapshot can be taken of is refused in the same pass** (issue #817, owner ruling of 2026-11-28): any error other than too-large while counting (a block or connector with no authored identity, two blocks under one IRI, a connector in none of its owner's ports, a stateful block with no registered state contract; no real load reaches the last, because a load builds only registry blocks and `oce-blocks` holds every registered stateful class to a contract, and it is tested through a test-only block that reports none) is `OcError::State` carrying the `EngineStateError::IneligibleModel` `Engine::state_snapshot` would return, at stage `Projection`, the last refusal before the commit. The engine keeps its prior model. Only a hand-built model reaches it (measured, as in the canonical row) |
+| String parameter values of one document | 8 MiB (8,388,608 bytes) over every parameter table, each entry counted whether or not entries share one allocation | `crates/oce-cxf/src/parameter_reads.rs` | `resource-limit-exceeded` diagnostic on the parameter whose value does not fit, before the value enters the table; an array mints none of its later elements |
+| Constructed blocks, model-wide | 4,194,304 words (32 MiB) held by the blocks outside their state: tables, gain matrices, resolved port kinds; charged by every pass that constructs blocks, each to a budget of its own | `crates/oce-blocks/src/constructed.rs` | on a CXF load, the resolver's signature probes first: a `resource-limit-exceeded` diagnostic on the block that crosses, at the `Import` stage (`OcError::Cxf`), and no later block is constructed; on a graph that passes them, the validator's probes the same way at the `Validation` stage (`OcError::Validate`); then `OcError::Build(BuildError::ConstructedTooLarge { block, requested, limit })` at instantiation, recorded as `resource-limit-exceeded`; `BlobError::ConstructedTooLarge` from the blob decoder |
+| Run state, model-wide | 4,194,304 words (32 MiB) | `crates/oce-graph/src/lib.rs` | `OcError::Build(BuildError::StateTooLarge { block, requested, limit })`, recorded as `resource-limit-exceeded`; `BlobError::StateTooLarge` from the blob decoder |
+| What `@context` expansion adds to one document | 8 MiB (8,388,608 bytes) over every expanded token, an expansion counted as its length less the token's | `crates/oce-cxf/src/expansion_budget.rs` | `resource-limit-exceeded` on the node the first token that does not fit is written on; nothing after it is read |
+
+What each output of a facade-loaded model costs at most, given the budgets above (issues #811 and
+#815). "Measured" figures come from the cost tests named; "computed" ones from the terms, not
+run. The reader's own peak comes on top of every load figure (issues #808 and #847). The read
+holds one copy of the document and builds each value once, with no buffered copy; three budgets
+counted before the parse (the bounds rows above) hold what the parse builds, and what the
+resolver builds is held to its own budgets. The terms, measured (debug, `allocation-counter`;
+`cxf_node_cost.rs` and `cxf_value_content_cost.rs`):
+
+| Term | At most | How it is known |
+| --- | --- | --- |
+| Nodes | 66,060,288 bytes while the node array grows to the node budget, 44,040,192 once read | measured at the budget |
+| Lists the DTO models | 150,994,944 bytes while the largest is shrunk to its length, 75,497,472 held once read | measured at the budget: 151,020,239 |
+| Values held as plain JSON | about 640 bytes each, 41.0 MB for the costliest at the budget | measured at the budget |
+| The rest of what a node writes (its boxed values and terms, its strings) | about 5.5 bytes a byte of document at most: a boxed member is 72 bytes for at least the 13 bytes of `"S231:min":0,`, a string its own bytes. A term written as an IRI node or a typed literal holds no map for keys it does not write, so it costs what a bare string does; it kept an empty map node of 632 bytes for each until the review of GitHub #861 | computed; measured per node for the three term shapes, 2,311 to 2,322 bytes a node each (4,200 to 4,216 with the map node kept) |
+| An array parameter written out, which the resolver expands into a parameter each within the same 2^20 elements (the array rows above) | about 290 bytes an element, the list included: 301,986,420 measured for a `MatrixGain` whose `K` is 1022 by 1022, a 4.5 MB document | measured per element at 16,384 to 65,536 and once at 1,044,484 |
+
+**So the reader's worst case at the 8 MiB admission is about 413 MB.** Measured once (not in the
+suites, for its size): that `MatrixGain` written out with zeros, beside nodes and plain-JSON
+values that fill their budgets and 36,934 nodes carrying all seven boxed members, an 8,388,493-byte
+document, reads at a peak of 412,976,378 bytes; the facade refuses it after the read, at its own
+load gates, at the same peak. The parse alone peaks highest for the list budget filled by one
+list on the document's last node beside the other budgets filled: 258,554,193 bytes, measured once
+for an 8,388,582-byte document. The array term is the largest, and this change does not touch it:
+the resolver's element budget admits 2^20 written elements, each held at about 220 bytes beside
+its list slot. The budget stays (owner ruling of 2026-12-01), so bringing the whole under
+200 MB is a matter of what the resolver holds for each element (issue #864). The same document
+with its 29,397 to 31,314 filler nodes writing their terms as IRI nodes instead reads at
+409,331,501 to 410,033,096 bytes (469,404,440 while each such term kept an empty map node). Before issue #847, nested maps in one
+node's pass-through keys cost 177 bytes a byte of document, at least about 1.5 GB at the admission
+(computed by linear extrapolation, not run); before issue #808, `{}` nodes alone reached about
+7.8 GB there.
+
+| Output | Worst case for a model that loads | How it is known |
+| --- | --- | --- |
+| Load peak | the reader's peak (above: about 413 MB at most at the admission, the largest term an array parameter written out; the parse's own terms each held to a budget counted before it, #808 and #847), plus what the load holds (next row); no reference to an identity costs a copy of it | each term measured at its budget (`cxf_node_cost.rs`, `cxf_value_content_cost.rs`), the load peaking where the reader does; the whole measured once at the admission, not in the suites (#847); 0.00 copies per reference measured (`connection_endpoint_cost.rs`) |
+| Held model (`LoadedModel` and the engine) | each identity once per allocation; labels at most 3 × 8 MiB (the projection's points and both inventories); constructed blocks 32 MiB and run state 32 MiB; parameters as the parameter rows above bound them. The reader's nodes are not held: the read drops its document before it returns | computed from the budgets; 0.00 copies per reference measured |
+| Content id and blob id: memory | the records, a fixed size each; no encoding is held | 0.00 copies per reference measured |
+| Content id: time | hashing at most 4 MiB, about 8 ms (from the measured 1.84 s per GB), and sorting the records | computed |
+| Canonical bytes (`canonical_content_bytes`) | 4 MiB, plus the records | the budget |
+| Blob (`compile_blob`) | the id above; bytes holding each boundary path once, each block's parameters and each connection as two indices; the decode check is held to the constructed and run-state budgets (twice each, for the call) | computed; flat per reference, measured |
+| State snapshot | at most 64 MiB by construction at load (the snapshot-fit row above), and so after any frame; only a host's later edit that lengthens a `String` parameter can push it past, and that snapshot is refused (`SnapshotTooLarge`). Peak at most 4 times the bytes per reference, about 256 MiB at the cap, plus the run-state words | the check, and its equality with the written bytes, measured (`snapshot_fit_tests.rs`); ratio measured (`connection_endpoint_cost.rs`) |
+| Checkpoint | the manifest, counted before it is written and refused past 64 MiB; peak at most its bytes per reference | measured |
+| Topology (`Engine::topology`) | **a pointer for each reference.** Every identity and label in a `Topology` is the model's shared `Arc<str>` (issue #814), so a call costs a fixed size for each block, port, wire, boundary target and parameter whatever the identities' length: 0.00 copies of a long identity per further reference at the peak and in every byte requested, for a fan-out, a fan-in, both ends long, a boundary input fanned out, boundary outputs and a boundary input passed through. Before, the call copied the identity once per reference (a fan-out, both ends long, boundary outputs) or twice (a boundary input fanned out, a pass-through), and a wire's long source-port path was counted by no budget (about 100 GB at the admission limits, computed). The synthetic `b<id>` and `conn#<id>` names, spelled per entry, are for a block or connector with no identity, which a load refuses (issue #817), so no loaded model shows one | measured per reference (`connection_endpoint_cost.rs`) |
+| `LoadedModel` serialised (a host's serde_json of `LoadedModel.model`) | **no bound.** The JSON spells every key where it is written: the same long source-port IRI costs 1.00 copy per wire through each `ConnectionDto.from_point` (2.00 with both ends long; 0.00 for a boundary input's targets and boundary outputs), counted by neither the canonical budget nor the snapshot-fit check, and a deserialised copy gets an allocation per key. Sharing cannot remove it: the copies are the format's bytes, which stay as they are. **Computed, not run:** about 100 GB at the admission limits, from a short-named `Constant` whose long-IRI output drives many blocks. The held model shares the key (0.00 copies per wire). A host that serialises the projection should bound what it writes, or not serialise a model from an untrusted document | measured per reference (`connection_endpoint_cost.rs`); worst case computed |
+| Point list (`Engine::point_list`) | each inventory point's path once (a boundary input's targets share one point), so at most the document's spelled paths (8 MiB written, 8 MiB more through `@context`), plus labels at most 8 MiB | computed |
+| Export | the export row above, plus labels at most 8 MiB written once more | computed |
+
+Still unbounded for a model that loads: a serialised `LoadedModel`, for a long source-port IRI
+referenced by many wires (its format spells the key once per wire; issue #814 shares everything
+held, which removes the `Engine::topology()` term). What the reader's parse holds is held to
+the node, list and plain-JSON value budgets, counted before it (issues #808 and #847).
+
+The constructed and run-state budgets each bound one set of blocks and its state. Two calls build
+a second set while the engine's own is alive, so for the length of the call they hold up to twice
+each budget (64 MiB of constructed words and 64 MiB of state words, plus one block under
+construction): `Engine::resume` with edits pending re-instantiates every block and allocates its
+state before it replaces the running ones, and `Engine::compile_blob` decodes the bytes it has just
+encoded (a second set and its state, under the decoder's own budgets) to check them, and drops it
+before it returns. A load holds one set: its resolver and validator probes each construct one block
+at a time and drop it, and only instantiation keeps what it builds. Budget memory for these calls on
+that basis (issue #722).
 
 Composite nesting and boundary traversal are different walks and have separate limits. Boundary
 traversal is iterative, so an accepted path does not consume one call-stack frame per hop. Its work
 budgets also bound shallow fan-out and repeated long IRIs that a depth limit alone would miss.
 Direct leaf wiring is outside those budgets. Below the limits the walk keeps target order and
 duplicate paths intact for single-assignment validation.
+
+The elements a document mints, rather than writes out, have a budget of their own (issue #756):
+65,536 a document. A broadcast (`k[n]` with the value `[v]`) and an array expression (`fill(v, n)`)
+make `n` elements from one value written once, and a further listing of an array node makes all its
+elements again, so the element budget alone admitted `q[1048576]` broadcasting `1.5`, a 5.6 KB
+document the reader expanded at about 339 bytes an element (a 355 MB peak), and a written `q[1024]`
+listed a thousand times. Every element of a broadcast, of an array expression of any kind and of a
+further listing of a node is counted, before the value is read: the issue's document is now refused
+at a peak of 127 KB. A document may therefore hold at most 65,536 elements written as array
+expressions, brace literals included (owner ruling of 2026-11-22), or made by listing an array node
+again: one brace literal holds at most 4,095 elements, and 17 brace literals of 4,000 elements are
+refused, where the same values written as JSON lists read. Large arrays belong in JSON lists, whose
+first listing writes each element out and keeps the element budget alone. The paths of minted
+elements have a budget too, 8 MiB, so the cost at both budgets does not grow with the instance IRI:
+a broadcast of 65,536 under a 1,005-byte IRI, a 12 KB document whose paths take 66 MB, is refused at
+a peak of 152 KB, where it would have read at about 142 MB. A parameter either minted budget refuses
+reserves nothing, so a later parameter the element budget used to refuse may fit: a document refused
+before is still refused, but its diagnostics can differ.
+
+Which listing of a written array node is its first, the one that writes, follows `containsBlock`
+order, and each further listing's minted paths are spelled under the IRI of the instance that lists
+it. So when a node's owners have IRIs of different lengths, a document's outcome can depend on that
+order: a written `q[8322]` listed by `urn:c0` and then by an instance with a 1,005-byte IRI is
+refused (8,420,757 bytes of minted paths, at a peak of 4.7 MB), and listed in the other order reads
+(107,079 bytes, at 21.7 MB). The outcome is deterministic, and no bound escapes it: the long first
+listing is charged to the 64 MiB path budget, as a separate node's would be. A leaf listing one
+array node twice is still refused as `duplicate-parameter` by the validator, after the reader has
+read it: at the minted budget that comes after a reader peak of about 19.5 MB (25.7 MB for the
+facade load). No tracked or `open-control-library` model mints more than 12 elements or about 1.1 KB
+of paths (the vendored `ReliefFanGroup` translation, refused for other reasons), none lists a
+written array twice, and none that loads mints one.
+
+The element budget's edge, 1,048,576, is pinned per PR by arrays that reserve their elements and
+are then refused for their length (`oce-cxf` `resolve_load_bounds.rs`, `oce-api`
+`hostile_load_bounds.rs`), which builds no 2^20-element table: a document of 2^20 written
+elements would read at about 640 MB. No test reads a document of that size (issue #804).
+
+An array parameter `k[n]` of an instance `c` is minted as `n` scalar parameters named `k_1` to
+`k_n`, and `Engine::params()` keys each by its path, `c.k_1` to `c.k_n`, with `c` the instance's
+full IRI. So an array's paths take `n` times the lengths of `c` and `k` while the document writes
+them a few times (issue #710). The paths of one document are counted, as `params()` spells them,
+before any name is built, and held to 64 MiB. What that admits for one array: the whole element
+budget, `k[1048576]`, only while the instance IRI and the base name take at most 56 bytes
+together; 933,610 elements under 64 bytes of the two, and 494,264 under 128. Real instance IRIs
+are often longer than 56 bytes (the corpus's parameter paths run to 137 bytes), so for a
+million-element array this budget, not the element budget, is the one that binds. No tracked or
+`open-control-library` model holds more than 12,217 bytes of parameter paths in all. A load holds
+about two copies of the paths at its peak: measured, 138.7 MB (2.07 times the budget) for a
+document whose paths fill the budget with a long name, and 147.7 MB (2.20 times) when a long
+instance IRI fills it, the first array written out in each (a broadcast filling the budget is the
+minted path budget's to refuse). Nothing is built for a parameter refused for its size or for its
+value's shape.
+
+The two budgets bound how many elements an array mints and the bytes of their names and paths.
+Their values are bounded by two rules of their own (issue #736). The one value of a broadcast array
+(`q[n]` with the value `[v]`) is grounded once and every element shares it, and so is every value
+of a parameter node an instance lists more than once; before, each element and each listing
+grounded it again, a string value a copy of its own each time, so `q[4096]` with a 60 KB string, a
+67 KB document, loaded at 506 MB. Grounding once is also evaluating once: a broadcast or repeated
+value is charged against the document's evaluation budget (2^26 work units) once, where it was
+charged once per read, so a document refused before for the cost of evaluating the same value
+again can now load; the same values written out once per element are charged each, as before.
+And the string values of every parameter table of a document are held to 8 MiB, each entry
+counted, shared or not (owner ruling of 2026-11-21): a value shared by many entries is still
+written out once per entry by every consumer of the table, the content id's canonical bytes, the
+loaded model's projection and a compiled blob among them. So `q[4096]` with a 60 KB string is refused at
+its 137th element, holding 672 KB, and a document whose string values fill the budget to the byte
+loads at a peak of 8.6 MB. A value is counted where it enters a table, so one node of 4 MiB that two
+instances list takes the whole budget. The string parameters of the catalog are messages
+(`Utilities.Assert`), and no tracked or `open-control-library` model holds more than 176 bytes of
+them.
+
+A value that many owners read is grounded once for the document (issue #749). A parameter node
+that many leaves list was grounded again by each, and so was a declaration many composites list,
+in lowering and again in the guard scope of each composite with a conditional child: each
+grounding lexed the value's text and built its result anew, so 1,024 leaves listing one 60 KB
+string, a 702 KB document, requested 1.31 GB before the string budget refused them. Now the value
+of a node two owners or more list, written as an expression or a typed literal, is grounded once in
+each pass when its grounding looks up no name, and every owner shares the result (and the parse
+that orders a composite's declarations); 1,024 such leaves request what reading their own nodes
+costs, 26.5 KB a leaf, and the value a fixed number of times. This is exact: a grounding that
+looks no name up gives the same value under every scope. The evaluation budget sees no
+difference: each owner that takes the shared result is charged the fuel the one grounding spent,
+which is what grounding it again would spend, and an owner whose fuel left does not cover that
+grounds the value itself. So sharing changes no outcome. What the document keeps for its owners is
+built from the values' own text, and an array evaluation is kept only at the element count the
+element budget charged. A value that reads a name (`k + 1`) is still grounded under each owner's
+scope, since each may give it a different value, and such a value with long text still costs its
+text once an owner (issue #798 charges lexing to the evaluation budget).
+
+The set of sibling names an array's minted names are checked against is built once per leaf
+(issue #731); it was built again for each array parameter, so 2,000 empty arrays on one leaf, a
+415 KB document, took 1.6 s and requested 293 MB, where every further array now costs what reading
+its node costs (7.3 KB).
+
+### A refusal list is a bounded answer
+
+A diagnostic copies document text: its subject is a node's `@id`, and most messages name that
+`@id` again. So the CXF reader holds the diagnostics of one read, a refusal list or the warnings
+of a load, to 8 MiB of text (issue #695). What you can rely on:
+
+- **The bound.** The messages and subjects of the listed diagnostics are at most 8,388,608
+  bytes together. A subject is counted for every diagnostic that carries it, whether or not the
+  diagnostics share one allocation of it, so the bound is what you pay when you copy, print,
+  log or bind each diagnostic with its subject. `load_cxf_with_receipt`, which copies every
+  record's subject, holds no more than the bound again for the import stage.
+- **What that is in memory.** A returned list holds its text and one record for each
+  diagnostic, with no spare capacity in a message. Measured: 1,073 bytes beside 7.9 MB of text
+  for sixteen large diagnostics, and 64 bytes a diagnostic, 1.26 times the text, for 33,421 of
+  about 250 bytes. Where diagnostics share a subject the list holds less than its text. While
+  a load runs, the reader holds that list beside the document it parsed: peaks of 6.1 to
+  11.7 MB for the refused documents of 0.27 to 0.57 MB that the cost tests measure.
+- **Past the bound.** Diagnostics are listed in the order the reader raises them. The first one
+  that does not fit ends the list: it and every later one are counted, never listed, even where
+  a later one would have fit. The list then ends with one `resource-limit-exceeded` error with
+  no subject. Its message starts with the count and names the first diagnostic left out, by its
+  code and at most 64 bytes of its subject with format and control characters escaped:
+  `385 more diagnostic(s) are not listed, the first of them `malformed-document` on
+  `urn:long:xxx…`: a diagnostic list holds at most 8388608 bytes of message and subject text`.
+  One diagnostic larger than the whole bound therefore leaves that error alone, and it still
+  says what was refused and where. The diagnostics before it are in the reader's usual order.
+- **Where the closing error is.** Last in `CxfError::Validation` and in
+  `OcError::diagnostics()`. A receipt sorts its records by stage, subject, code and severity,
+  and a record with no subject sorts before every record with one, so in
+  `load_cxf_with_receipt` it is the first `Import` record.
+- **It is always a refusal, for warnings too.** The closing error is an error whatever was
+  left out, so a document that raises nothing but warnings is refused once they pass the
+  bound: the bound is the one reason a document with no error of its own does not load. A load
+  never succeeds with warnings missing. Measured at the edge on the reader
+  (`oce_cxf::import_cxf`, which has no admission limit): 127 unused boundary inputs with 64 KiB
+  `@id`s written out, a document of 16.7 MB, load with 127 warnings, and 128 are refused.
+  Through the facade that document is over the admission limit, and the same inputs written
+  through a prefix are refused first for what expansion adds
+  ([below](#expansion-adds-a-bounded-amount-to-a-document)): 8 MiB of warnings about distinct
+  nodes takes 16 MiB of `@id`s, each written on its node and in a reference.
+- **A list within the bound is whole.** Every diagnostic the reader raises is listed, with its
+  message and subject as they are: nothing is shortened, cut, merged or dropped. Every tracked
+  document and every document of `open-control-library` is far inside the bound (the largest
+  list among them is 196 diagnostics and 29,460 bytes, from a document of 201,721 bytes).
+- **Work.** Where one node can raise a diagnostic per item of a list the document sets (its
+  keys, its `@type` tokens, its references, its `hasInstance` members, its repeated children, a
+  composite's repeated declarations, the elements of a broadcast array, a parameter it lists
+  again, the operands of a conditional guard, the back-references that close a `containsBlock`
+  cycle, the pass-through pairs onto one boundary output), a finding past the bound is counted
+  and nothing is built for it (issue #711). A failed grounding the elements of one broadcast or
+  the listings of one parameter share is one error, made once. The pass-through pairs onto one
+  boundary output share one reading of its attributes, so a long `quantity` is held once
+  however many pairs read it, and the reading's findings are raised again for each pair
+  (issue #750). Other findings past the bound are
+  built and dropped, so they cost their copying but hold nothing.
+
+The bound covers what `oce-cxf` raises while it reads, and, as its own list, what each validator
+pass raises (issue #726): attribute unification, validation, and a block's parameter checks
+behind `class_ports`. A validator pass sorts the diagnostics it listed and puts the closing error
+after them, so the error is last in `OcError::diagnostics()` there too; which diagnostics are
+listed follows the order the rules raise them in, which is fixed. Warnings alone can refuse at
+these stages as at the reader: a model whose unification warnings pass 8 MiB is refused. Each
+list is held on its own, so the warnings of a load that succeeds are at most the reader's 8 MiB
+and each validator pass's. The schedule and semantic stages return lists of their own, which no
+bound holds, and a receipt copies the subjects of every stage's records (issue #708). An export's list is
+held to the same bound (issue #753): each finding copies its block's instance IRI, and a
+hand-built graph could raise one per parameter, connector or connection of a block with a long IRI
+(1,024 non-finite parameters on a 64 KiB IRI were 64 MiB of diagnostics). The deferral warnings
+are in that list, so an export whose warnings pass the bound is refused, never returned with
+warnings missing.
+
+A rule that judges the elements of a shape one parameter sets does not raise a finding an
+element. A `TimeTable` takes its shape from its largest `table_<row>_<col>`, so one parameter
+`table_524288_2` declares 1,048,576 cells and binds one; the validator raised one
+`parameter-out-of-range` a cell absent, 52 million diagnostics and 9.5 GB for 50 such blocks in
+26 KB of CXF. It now raises one finding for the table, ``table `table` on block `…` is missing
+1048575 required cells of its 524288x2 shape: table_1_1, table_1_2, table_2_1, table_2_2 and
+1048571 more``, and finds the absent cells from the bound ones, so its work is the block's
+parameters, not its shape. A table short one cell keeps its message, which names that cell. An
+`ExtractSignal`'s omitted selectors out of range are one finding the same way, and a
+`VectorFilter`'s omitted mask members are counted, not walked.
+
+### Expansion adds a bounded amount to a document
+
+A token read through a `@context` prefix is as long as the IRI the prefix binds: `p:T` under a
+64 KiB binding is 64 KiB once expanded. The document sets that length and the number of tokens,
+and pays three bytes for each, so nothing ties what the reader holds to the document's size
+unless the reader counts it: 1,024 such tokens, a document of 78,157 bytes, loaded and held
+202 MB (issue #709). What you can rely on:
+
+- **The bound.** Expanding a document's tokens adds at most 8,388,608 bytes to it. An
+  expansion is counted as its length less the length of the token as written, over every node
+  `@id`, every reference (`hasInput`, `hasOutput`, `hasParameter`, `hasConstant`,
+  `containsBlock`, `hasInstance`, `isConnectedTo`), every `@type` and `isOfDataType`, every
+  `unit` and `displayUnit` IRI node, and every property key that ends in `hasUnit` and is read
+  through the `@context`, by a prefix or as a term. So the identity and typing text the reader
+  works on is at most the document's own plus 8 MiB.
+- **What adds nothing.** A token written as an absolute IRI is not expanded. A token that
+  expands to no more bytes than it is written in adds nothing. Reading a token (to classify it,
+  to compare it with a namespace, to find it relative) copies nothing, reads none of the IRI the
+  `@context` binds past a fixed number of bytes, and is not counted, so a property key, a
+  relative reference or a token refused for its whitespace costs what the token costs through a
+  binding of any length, never the binding again. The one reading that takes a whole expansion
+  is the check of a `hasUnit` key above, which is why that key is counted.
+- **Past the bound.** The first expansion that does not fit is not made. The document is
+  refused with one `resource-limit-exceeded` error whose subject is the node the token is
+  written on (the token as written, for a node's own `@id`; for a key, the node's `@id` as
+  written, or `@graph[i]` where it has none, as every refusal of a key names it: keys are read
+  before any `@id` is expanded), and whose message quotes at most 64 bytes of the token, escaped, and states the
+  sizes: ``@type `p:T` expands to 65547 bytes through the document's @context, 65544 more than
+  it is written in; expansion had added 8324709 bytes, and may add at most 8388608 to one
+  document``. Nothing after that token is read, so the list holds that error and whatever was
+  raised before it, in the reader's usual sorted order.
+- **What that is in memory.** A refused document costs what it added before the refusal: the
+  issue's document now peaks at 8.6 MB. A document within the bound costs no more than the same
+  document with every token written out as an absolute IRI, which the reader always accepted:
+  expansion makes the first into the second. That is a multiple of the bound, not the bound,
+  because the loader keeps an identity in more than one place. Typing tokens that fill the
+  bound exactly peak at 17.3 MB for 137 KB of document; node `@id`s and references that fill it
+  peak at 30.6 MB (71.9 MB requested over the load) for 166 KB, 3.6 times the bound and the
+  most measured. The bound removes the product of tokens and binding; it is not a memory limit
+  for a load, which stays yours to set.
+- **No real document is near it.** Over the 257 tracked documents that hold an `@graph` and the
+  139 CXF documents of `open-control-library`, the most expansion adds to one document is
+  66,275 bytes (the vendored `CXF-Core.jsonld`, 682,615 bytes), 126 times under the bound; the
+  longest IRI any of them binds is 51 bytes, and expansion never adds more than 0.31 bytes for
+  each byte of a document. A document at the 8 MiB admission limit would have to more than
+  double under expansion to be refused.
+
+The bound is on what expansion adds, not on the length of a binding: one long namespace IRI
+read by a few tokens loads, as it did.
 
 ## Treat untrusted CXF as untrusted input
 
@@ -544,10 +1293,23 @@ The byte cap does not bound peak memory, CPU time, expansion, or total graph com
 a sandbox, cancellation/deadline guarantee, or evidence that every below-cap document is safe.
 Below the cap the pipeline refuses the known amplification shapes with typed diagnostics (issue
 #365): a `containsBlock` child reached twice (`shared-instance`), array parameters past a
-1,048,576-element per-document budget and run state past 4,194,304 words
-(`resource-limit-exceeded`), and binding evaluation past 2^24 deterministic work units per
-expression or 2^26 per document (`grounding-failed`). Those limits bound growth, not absolute footprint — a maximal admissible
-document can still need hundreds of MiB — so isolation stays your obligation.
+1,048,576-element per-document budget or past 64 MiB of element paths (issue #710), array
+elements minted (broadcasts, array expressions and further listings of an array node) past 65,536
+a document or past 8 MiB of their paths (issue #756), string
+parameter values past 8 MiB, each table entry counted (issue #736), run state past 4,194,304
+words, since issue #700
+what the constructed blocks hold outside their state (tables, gain matrices, resolved port kinds)
+past 4,194,304 words (since issue #722 the resolver's and the validator's signature probes are
+charged too, so a refused document costs work bounded by the budget, not by its block count), and
+since issue #709 `@context` expansion that adds more than 8 MiB to a
+document, since issue #808 a `@graph` of more than 65,536 nodes and since issue #847 lists of
+more than 1,048,576 elements in modeled properties or more than 65,536 values held as plain JSON,
+all three counted before the document is parsed (each `resource-limit-exceeded`), and binding
+evaluation past 2^24 deterministic work units per expression or 2^26 per document
+(`grounding-failed`). Those limits bound growth, not absolute footprint — a maximal admissible
+document can still need about 413 MB to read, most of it an array parameter written out that the
+resolver expands (measured once at the admission; issues #847 and #864) — so isolation stays your
+obligation.
 Receipt admission refusals use the existing `Import` stage, with byte counts only and no input
 content, source error or structured diagnostics in the `OcError`; `OperationFailure` still exposes
 that original error through its normal source chain. Legacy malformed-input errors remain unchanged.

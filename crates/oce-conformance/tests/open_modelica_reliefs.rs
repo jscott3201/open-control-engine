@@ -69,9 +69,9 @@ fn topology_binds_declared_roots_to_min_and_max_drivers() {
         let declared = topology
             .boundary_outputs
             .iter()
-            .find(|output| output.path == root)
+            .find(|output| &*output.path == root)
             .unwrap_or_else(|| panic!("missing declared root {root}"));
-        assert_eq!(declared.driver_path, driver);
+        assert_eq!(&*declared.driver_path, driver);
         assert_ne!(declared.path, declared.driver_path);
     }
 }

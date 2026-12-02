@@ -2,11 +2,13 @@
 //!
 //! Every allocation here is sized by a count the structural pass checked against the input
 //! (`sections::check_structure`), or by a constructed block whose arity has just been compared with
-//! the blob's own port lists. No step panics on any input.
+//! the blob's own port lists. What the block constructors themselves allocate is sized by the
+//! blob's parameters, and is charged block by block against the model-wide
+//! [`MAX_CONSTRUCTED_WORDS`](crate::MAX_CONSTRUCTED_WORDS). No step panics on any input.
 
 use alloc::{boxed::Box, sync::Arc, vec, vec::Vec};
 
-use oce_blocks::{Block, BlockKind, RegistryEntry, class_is_target_bound, lookup};
+use oce_blocks::{Block, BlockKind, RegistryEntry, lookup};
 use oce_model::{
     BlockId, BlockInstance, Connection, ConnectorId, Dir, Model, ParamTable, Value, ValueType,
     enum_descriptor_by_path,
@@ -22,8 +24,8 @@ use super::sections::{
     instance_counts, instance_record, output_count, output_record, parameter,
 };
 use super::wire::{RawType, RawValue, state_crc};
-use super::{BlobInput, BlobOutput, Decoded};
-use crate::{MAX_STATE_WORDS, Schedule, allocate_state, build_driver_of};
+use super::{BlobInput, BlobOutput, Decoded, any_class_target_bound, recorded_content_id};
+use crate::{ConstructedBudget, MAX_STATE_WORDS, Schedule, allocate_state, build_driver_of};
 
 /// Decode and check one `OCEB` blob into a ready-to-tick executable.
 ///
@@ -42,10 +44,18 @@ use crate::{MAX_STATE_WORDS, Schedule, allocate_state, build_driver_of};
 /// 6. structure, each with a byte offset: section order and lengths, bounded counts, UTF-8, tags,
 ///    canonical list order and exact consumption ([`BlobError::Malformed`]);
 /// 7. each class in turn (registered, same signature hash); then each block in turn (class index,
-///    unique parameter names, each parameter in order a finite Real or a known enum class and
-///    ordinal, then the constructed block's kind, state length and arity, and each of its
-///    connector ids in range and not already claimed); then every class used and every connector
-///    id claimed;
+///    unique parameter names, each parameter in order a name its class declares
+///    ([`BlobError::UndeclaredParameter`]: the load gate's own predicate,
+///    `oce_blocks::declares_parameter`, issue #748), a finite Real or a known enum class and
+///    ordinal and then a value its class's catalog type admits
+///    ([`BlobError::ParameterKindMismatch`]: the load gate's own predicate,
+///    `oce_blocks::admits_parameter_value`, issue #734), then every element inside its class's
+///    shape ([`BlobError::ElementOutsideShape`]: `oce_blocks::element_outside_extent`, the load
+///    gate's extent rules, issue #772), then the constructed budget
+///    ([`MAX_CONSTRUCTED_WORDS`](crate::MAX_CONSTRUCTED_WORDS), charged the moment the block is
+///    constructed: [`BlobError::ConstructedTooLarge`]), then the constructed block's kind, state
+///    length and arity, and each of its connector ids in range and not already claimed); then
+///    every class used and every connector id claimed;
 /// 8. boundary inputs, connections (direction, kind, distinct blocks, not an input target, one
 ///    driver), undriven inputs and boundary outputs;
 /// 9. the schedule: a permutation that respects emit-before under this build's `feeds_through`;
@@ -59,20 +69,25 @@ use crate::{MAX_STATE_WORDS, Schedule, allocate_state, build_driver_of};
 pub fn decode(bytes: &[u8]) -> Result<Decoded<'_>, BlobError> {
     let layout = sections::frame(bytes)?;
     let counts = sections::check_structure(&layout)?;
+    build(&layout, &counts)
+}
 
+/// Steps 7 to 10 of [`decode()`] over a framed blob whose structure `counts` proves: the whole
+/// building pass, and the only code that says whether this build accepts such a blob.
+/// [`decode()`] returns its result, and [`inspect()`](super::inspect()) keeps only its refusal,
+/// so the two cannot disagree about a blob.
+pub(super) fn build<'a>(layout: &Layout<'a>, counts: &Counts) -> Result<Decoded<'a>, BlobError> {
     let Instances {
         mut model,
         blocks,
         classes,
         mut owners,
-    } = build_instances(&layout, &counts)?;
-    let target_bound = classes
-        .iter()
-        .any(|(_, path, _)| class_is_target_bound(path));
+    } = build_instances(layout, counts)?;
+    let target_bound = any_class_target_bound(classes.iter().map(|(_, path, _)| path.as_ref()));
     drop(classes);
 
-    let inputs = build_inputs(&layout, &mut owners)?;
-    model.connections = build_connections(&layout, &owners)?;
+    let inputs = build_inputs(layout, &mut owners)?;
+    model.connections = build_connections(layout, &owners)?;
     let driver_of = build_driver_of(&model);
     for (id, driver) in driver_of.iter().enumerate() {
         let id = index_u32(id);
@@ -83,18 +98,22 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded<'_>, BlobError> {
             return Err(BlobError::UndrivenInput { connector: id });
         }
     }
-    let outputs = build_outputs(&layout, &owners)?;
+    let outputs = build_outputs(layout, &owners)?;
 
-    let order = build_order(&layout, &model, &blocks, &owners)?;
+    let order = build_order(layout, &model, &blocks, &owners)?;
     drop(owners);
-    let schedule = Schedule {
+    let mut schedule = Schedule {
         order,
         connector_order: Vec::new(),
         driver_of,
+        events: crate::EventPlan::default(),
     };
+    // The event plan is derived from the wiring just validated, as BUILD derives it: the blob
+    // carries no byte of it (issue #800, design note decision C6).
+    schedule.events = crate::EventPlan::derive(&model, &blocks, &schedule);
 
-    let state = build_state(&layout, &model, &blocks)?;
-    let content_id = (layout.content_id != [0u8; 32]).then_some(layout.content_id);
+    let state = build_state(layout, &model, &blocks)?;
+    let content_id = recorded_content_id(layout.content_id);
     Ok(Decoded {
         model,
         schedule,
@@ -148,6 +167,7 @@ fn build_instances(layout: &Layout<'_>, counts: &Counts) -> Result<Instances, Bl
     let mut owners = Owners::new(connector_total);
     let mut blocks: Vec<Box<dyn Block>> = Vec::with_capacity(block_total);
     let mut used = 0usize;
+    let mut constructed = ConstructedBudget::new();
     let mut names_scratch: Vec<&str> = Vec::with_capacity(counts.largest_parameter_list);
 
     for index in 0..block_total {
@@ -166,7 +186,8 @@ fn build_instances(layout: &Layout<'_>, counts: &Counts) -> Result<Instances, Bl
         }
         let (entry, class_path) = (*entry, Arc::clone(class_path));
 
-        // Parameters: unique names, finite Reals, resolvable enums.
+        // Parameters: unique names, each declared by the class, finite Reals, resolvable enums,
+        // each of a kind its catalog type admits.
         let mut names = record.params.reader();
         names_scratch.clear();
         for _ in 0..record.params.count {
@@ -196,6 +217,15 @@ fn build_instances(layout: &Layout<'_>, counts: &Counts) -> Result<Instances, Bl
         let mut params = Vec::with_capacity(record.params.count);
         for parameter_index in 0..record.params.count {
             let (name, raw, at) = parameter(&mut values)?;
+            // A name the class does not declare is read by no constructor, which would build the
+            // block on its default in its place (issue #748); the load gate refuses such a
+            // document, so no encoder writes one. Judged before the value, as the name is.
+            if oce_blocks::declares_parameter(&class_path, name) != Some(true) {
+                return Err(BlobError::UndeclaredParameter {
+                    block,
+                    parameter: index_u32(parameter_index),
+                });
+            }
             if let RawValue::Real(bits) = raw
                 && !f64::from_bits(bits).is_finite()
             {
@@ -204,11 +234,36 @@ fn build_instances(layout: &Layout<'_>, counts: &Counts) -> Result<Instances, Bl
                     parameter: index_u32(parameter_index),
                 });
             }
-            params.push((Arc::from(name), value(raw, at)?));
+            let value = value(raw, at)?;
+            // A value its catalog type does not admit would reach the constructor, whose readers
+            // fall back to a default for it (issue #734); the load gate refuses such a document,
+            // so no encoder writes one.
+            if oce_blocks::parameter_kind_fault(&class_path, name, &value).is_some() {
+                return Err(BlobError::ParameterKindMismatch {
+                    block,
+                    parameter: index_u32(parameter_index),
+                });
+            }
+            params.push((Arc::from(name), value));
         }
         let params = ParamTable { values: params };
+        // An element outside its class's shape would be dropped or would reshape the block
+        // (issue #772); the load gate refuses such a document by its extent rules, so no encoder
+        // writes one. Judged once every name and value is read (an extent can come from another
+        // parameter), before the block is built from them.
+        if let Some(position) = oce_blocks::element_outside_extent(&class_path, &params) {
+            return Err(BlobError::ElementOutsideShape {
+                block,
+                parameter: index_u32(position),
+            });
+        }
 
         let instance = (entry.make)(&params);
+        // Charged before anything about the block is compared: past the budget it is dropped
+        // here, so the blocks kept never hold more than `MAX_CONSTRUCTED_WORDS`.
+        if let Err(requested) = constructed.charge(instance.as_ref()) {
+            return Err(BlobError::ConstructedTooLarge { block, requested });
+        }
         let signature = instance.resolved_signature();
         let mismatch = |field| Err(BlobError::InstanceMismatch { block, field });
         if instance.kind() != record.kind {
@@ -581,6 +636,6 @@ pub(super) fn bounds_are_valid(min: Option<&Value>, max: Option<&Value>) -> bool
 }
 
 /// An index into a list whose length the structural pass bounded by a 64 MiB input.
-fn index_u32(index: usize) -> u32 {
+pub(super) fn index_u32(index: usize) -> u32 {
     u32::try_from(index).unwrap_or(u32::MAX)
 }

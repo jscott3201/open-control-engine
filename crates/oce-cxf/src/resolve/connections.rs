@@ -1,9 +1,10 @@
 //! Resolve Step 9: collect connections with boundary elision.
 //!
 //! Walks the lowered edge list — authored sources in `@graph` order, then node-less derived
-//! sources in block-2 order, targets in array order within each source — screens inactive
-//! endpoints, orients each edge on its driving end, and routes it to one of five elision arms or
-//! the general connector-to-connector arm. Every endpoint is interned once
+//! sources in block-2 order, targets in array order within each source — drops an edge with an
+//! inactive end after checking its active end ([`inactive_edges`](super::inactive_edges), CDL
+//! §7.7.4), orients each surviving edge on its driving end, and routes it to one of five elision
+//! arms or the general connector-to-connector arm. Every endpoint is interned once
 //! ([`connection_endpoints`](super::connection_endpoints)), so the pass costs time linear in the
 //! bytes of the edge list, never fan-out × IRI length (GitHub issue #479).
 //!
@@ -12,15 +13,54 @@
 //! rule keeps its content semantics.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Connection, Connector, ConnectorId, Dir};
 
 use crate::dto::Node;
+use oce_diag::DiagnosticList;
 
 use super::boundary_inputs::AssignmentTracker;
 use super::connection_endpoints::{EndpointId, EndpointLookups, EndpointTable};
 use super::connection_orientation::orient_edge;
+use super::inactive_edges::DroppedEdges;
+
+/// A boundary endpoint's IRI as Step 9 hands it on: the endpoint table's own subject, one
+/// allocation shared by every pair and connector that names the endpoint. A boundary input passed
+/// straight through to many outputs is held once, not once a pair (issue #811).
+#[derive(Clone, Debug)]
+pub(super) struct SharedIri(Arc<str>);
+
+impl SharedIri {
+    /// The IRI.
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The shared allocation, for a connector to hold.
+    pub(super) fn into_shared(self) -> Arc<str> {
+        self.0
+    }
+}
+
+#[cfg(test)]
+impl From<&str> for SharedIri {
+    fn from(iri: &str) -> Self {
+        Self(Arc::from(iri))
+    }
+}
+
+/// One distinct driver of a declared boundary output: a boundary input passed through, by its
+/// interned endpoint (equal exactly when the IRIs are byte-equal), or a connector. Counted, never
+/// spelled, so recording one copies nothing of an IRI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(super) enum OutputDriver {
+    /// A boundary input passed straight through.
+    BoundaryInput(EndpointId),
+    /// A block's output connector.
+    Connector(ConnectorId),
+}
 
 /// What Step 9 collected for the steps after it.
 pub(super) struct CollectedConnections<'a> {
@@ -31,13 +71,16 @@ pub(super) struct CollectedConnections<'a> {
     /// Assignment cardinality for those child inputs.
     pub(super) boundary_input_assignments: AssignmentTracker,
     /// Distinct boundary-input → boundary-output pass-through pairs, in first-seen order.
-    pub(super) pass_through_pairs: Vec<(String, String)>,
+    pub(super) pass_through_pairs: Vec<(SharedIri, SharedIri)>,
     /// Distinct drivers per declared boundary output.
-    pub(super) boundary_output_drivers: HashMap<String, HashSet<String>>,
+    pub(super) boundary_output_drivers: HashMap<String, HashSet<OutputDriver>>,
     /// The first connector driving each declared boundary output.
     pub(super) boundary_output_sources: HashMap<String, ConnectorId>,
-    /// Declared boundary inputs that appear as an endpoint of any edge, in either role.
+    /// Declared boundary inputs that appear as an endpoint, in either role, of an edge that
+    /// survived the inactivity screen.
     pub(super) boundary_inputs_read: HashSet<&'a str>,
+    /// Declared boundary outputs whose every connection was dropped for an inactive end.
+    pub(super) boundary_outputs_only_dropped: HashSet<&'a str>,
 }
 
 fn is_array_node(node: &Node) -> bool {
@@ -54,48 +97,37 @@ pub(super) fn collect<'a>(
     edges: impl Iterator<Item = (&'a str, &'a str)>,
     lookups: EndpointLookups<'a>,
     connectors: &mut [Connector],
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) -> CollectedConnections<'a> {
     let mut table = EndpointTable::new(lookups);
     let mut connections: Vec<Connection> = Vec::new();
     let mut external_inputs: Vec<ConnectorId> = Vec::new();
     let mut boundary_input_assignments = AssignmentTracker::default();
-    let mut pass_through_pairs: Vec<(String, String)> = Vec::new();
+    let mut pass_through_pairs: Vec<(SharedIri, SharedIri)> = Vec::new();
     let mut seen_pass_through_pairs: HashSet<(EndpointId, EndpointId)> = HashSet::new();
-    let mut boundary_output_drivers: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut boundary_output_drivers: HashMap<String, HashSet<OutputDriver>> = HashMap::new();
     let mut boundary_output_sources: HashMap<String, ConnectorId> = HashMap::new();
     let mut seen_output_drivers: HashSet<(EndpointId, ConnectorId)> = HashSet::new();
-    let mut inactive_connection_sources: HashSet<EndpointId> = HashSet::new();
     let mut reported_missing_endpoints: HashSet<EndpointId> = HashSet::new();
+    let mut dropped = DroppedEdges::default();
     for (source, target) in edges {
-        // Intern both ends of every edge, even one an inactivity screen drops below: the set of
-        // boundary inputs read is taken over the whole lowered edge list.
         let source = table.intern_source(source);
         let target = table.intern_target(target);
-        if table.get(source).inactive {
-            if inactive_connection_sources.insert(source) {
-                diags.push(
-                    Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "inactive conditional node still carries active connections",
-                    )
-                    .with_subject(table.subject(source)),
-                );
-            }
-            continue;
-        }
-        if table.get(target).inactive {
-            diags.push(
-                Diagnostic::error(
-                    DiagCode::InactiveConditionalNode,
-                    "connection targets an inactive conditional node",
-                )
-                .with_subject(table.subject(target)),
+        if table.get(source).inactive || table.get(target).inactive {
+            dropped.drop_edge(
+                &mut table,
+                (source, target),
+                connectors,
+                &mut reported_missing_endpoints,
+                diags,
             );
             continue;
         }
         // Both endpoints have now been screened for inactivity in their authored roles; the
-        // orientation swap below only relabels which is the driver.
+        // orientation swap below only relabels which is the driver. An edge that survives the
+        // screen reads its boundary input even when an arm below refuses it: the load refuses.
+        table.mark_surviving(source);
+        table.mark_surviving(target);
         let (source, target) = orient_edge(source, target, &table);
         let (s, t) = (table.get(source), table.get(target));
         if s.boundary_in && t.boundary_in {
@@ -145,8 +177,11 @@ pub(super) fn collect<'a>(
                 boundary_output_drivers
                     .entry(t.iri.to_owned())
                     .or_default()
-                    .insert(format!("boundary-input:{}", s.iri));
-                pass_through_pairs.push((s.iri.to_owned(), t.iri.to_owned()));
+                    .insert(OutputDriver::BoundaryInput(source));
+                pass_through_pairs.push((
+                    SharedIri(table.subject(source)),
+                    SharedIri(table.subject(target)),
+                ));
             }
             continue;
         }
@@ -230,7 +265,7 @@ pub(super) fn collect<'a>(
                         boundary_output_drivers
                             .entry(t.iri.to_owned())
                             .or_default()
-                            .insert(format!("connector:{}", from.0));
+                            .insert(OutputDriver::Connector(from));
                         boundary_output_sources
                             .entry(t.iri.to_owned())
                             .or_insert(from);
@@ -279,5 +314,6 @@ pub(super) fn collect<'a>(
         boundary_output_drivers,
         boundary_output_sources,
         boundary_inputs_read: table.boundary_inputs_read(),
+        boundary_outputs_only_dropped: table.boundary_outputs_only_dropped(),
     }
 }

@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use oce_blocks::{Block, BlockKind, lookup};
-use oce_graph::{RunState, Schedule, allocate_state, compile};
+use oce_graph::{ConstructedBudget, RunState, Schedule, allocate_state, compile};
 use oce_model::ModelGraph;
 use oce_model::resolved_model::DomainKey;
 
@@ -128,9 +128,15 @@ impl Engine {
     /// by hand-built, resumed, and future non-CXF load paths.
     ///
     /// # Errors
-    /// [`OcError::Validate`] if the graph is malformed; [`OcError::Load`] if a block's `class_iri` is
-    /// not in the registry or semantic resolution fails; [`OcError::Build`] if the graph has an
-    /// algebraic loop. Never panics on host input covered by the validation seam (R-ERR-1).
+    /// [`OcError::Validate`] if the graph is malformed; [`OcError::ContentId`] if it has no
+    /// canonical content id (an unnamed non-reserved block, a `class_iri` not in the registry, an
+    /// inconsistent reference), before any block is constructed; [`OcError::Build`] if the
+    /// constructed blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`], the graph has an algebraic
+    /// loop or its state exceeds [`oce_graph::MAX_STATE_WORDS`], in that order; [`OcError::Load`]
+    /// if semantic resolution or the projection fails; [`OcError::State`] if no durable snapshot
+    /// can be taken of it (a connector with no IRI, two blocks under one IRI), last. A test gives a
+    /// hand-built graph the identities a load requires with `tests::common::identified` (issue
+    /// #817). Never panics on host input covered by the validation seam (R-ERR-1).
     #[cfg(test)]
     pub(crate) fn build_model_in_memory(
         &mut self,
@@ -161,16 +167,28 @@ impl Engine {
         capture: &mut DiagnosticCapture,
     ) -> Result<LoadedModel, OcError> {
         let result: Result<LoadedModel, OcError> = (|| {
+            // The label budget (issue #815), after the validator's rules so a document's own
+            // defect is reported first (issue #817), and before the inventory, the first thing
+            // that copies a label for each connector that carries it.
+            oce_validate::check_label_budget(&model)?;
+            // The canonical encoding closes the load gate: a model with no content id is refused
+            // (issue #817) and so is one past the budget (issue #815). Counted from the records,
+            // before any block is constructed, so a model refused here costs its records and its
+            // inventory, never its blocks.
+            let io = IoInventory::build_at_load(&model);
+            crate::content_id::check_canonical_encoding(&model, &io)?;
             // Resolve every block instance to its native impl up front — an unknown class is a typed
             // load error, never a panic (R-IMPL-2 / R-ERR-1).
             capture.enter(DiagnosticStage::Instantiation);
-            let blocks = instantiate_blocks(&model)?;
+            let blocks = instantiate_blocks(&model).map_err(|err| match err {
+                OcError::Build(refusal) => capture.build_refusal(refusal),
+                other => other,
+            })?;
             // BUILD (off the tick): schedule + state. `?` on `compile` maps `BuildError` → `OcError`.
             capture.enter(DiagnosticStage::Schedule);
             let schedule = compile(&model, &blocks).map_err(|err| capture.build_refusal(err))?;
             let state =
                 allocate_state(&model, &blocks).map_err(|err| capture.build_refusal(err))?;
-            let io = IoInventory::build_at_load(&model);
             let params = ParamTable::build_at_load(&model);
             capture.enter(DiagnosticStage::Semantics);
             let semantics = oce_semantics::resolve(&model).map_err(|err| OcError::Load {
@@ -180,6 +198,19 @@ impl Engine {
             diagnostics.extend(semantics.diagnostics.iter().cloned());
             capture.enter(DiagnosticStage::Projection);
             let resolved_model = project_resolved_model(&model, &semantics, model_iri)?;
+            // The last refusal before the commit: the model must have a durable snapshot (issue
+            // #817), and the one it would write, counted and not built, must fit
+            // `MAX_SNAPSHOT_BYTES` (issue #815), so a model that loads can be snapshotted.
+            crate::snapshot_fit::check_durable_snapshot(
+                &crate::state_manifest::ManifestSource {
+                    model: &model,
+                    blocks: &blocks,
+                    schedule: &schedule,
+                    state: &state,
+                    frame_definitions: &io.frame_definitions,
+                },
+                resolved_model.model_id.as_str(),
+            )?;
             let semantic_warnings = semantics.diagnostics;
             // Commit boundary: every ordinary fallible stage is complete and nothing outside this
             // engine has been touched, so a refusal above leaves no external effect to compensate.
@@ -254,9 +285,13 @@ impl Engine {
     /// # Errors
     /// Returns [`OcError`] on any ingest/validation/build failure (never panics; R-ERR-1):
     /// [`OcError::CxfTooLarge`], [`OcError::Cxf`], [`OcError::Validate`], [`OcError::Build`],
-    /// or [`OcError::Load`]. If a completed stage returned diagnostics before a later failure,
-    /// [`OcError::LoadContext`] retains them and exposes the terminal variant through
-    /// [`std::error::Error::source`].
+    /// or [`OcError::Load`]. The load also fails closed on a model it could not name or continue
+    /// (issue #817, owner ruling of 2026-11-28): [`OcError::ContentId`] for a model with no
+    /// canonical content id, and [`OcError::State`] for one no durable snapshot can be taken of.
+    /// Only a hand-built model reaches either; no tracked CXF document does, so a document that
+    /// loads always has an id and a snapshot. If a completed stage returned diagnostics before a
+    /// later failure, [`OcError::LoadContext`] retains them and exposes the terminal variant
+    /// through [`std::error::Error::source`].
     pub fn load_cxf(&mut self, bytes: &[u8]) -> Result<(LoadReport, LoadedModel), OcError> {
         self.load_cxf_pipeline(
             bytes,
@@ -274,7 +309,11 @@ impl Engine {
     ///
     /// # Errors
     /// Returns [`OperationFailure`] with prior evidence, terminal stage and original error context
-    /// on any load failure, including failures without structured diagnostics.
+    /// on any load failure, including failures without structured diagnostics. The terminal stage
+    /// of a refusal is the stage the load is in: [`DiagnosticStage::Validation`] for a model with
+    /// no canonical content id ([`OcError::ContentId`]) and [`DiagnosticStage::Projection`] for
+    /// one no durable snapshot can be taken of ([`OcError::State`]), as for the canonical and the
+    /// snapshot size budgets beside them (issue #817).
     pub fn load_cxf_with_receipt(
         &mut self,
         bytes: &[u8],
@@ -360,15 +399,73 @@ impl Engine {
 /// Instantiate every block instance from the `oce-blocks` registry. This lookup + `make` loop is
 /// shared by the validated load tail and `Engine::resume`, so load and tune-at-rest refolds cannot
 /// drift. An unknown `class_iri` is a typed [`OcError::Load`], never a panic.
+///
+/// Each block is charged against the model-wide constructed budget
+/// ([`oce_graph::MAX_CONSTRUCTED_WORDS`]) as soon as it is constructed, with the accumulator the
+/// blob decoder uses. The first block that takes the total past the budget is dropped with the
+/// blocks before it and the build is refused: [`OcError::Build`] carrying
+/// [`oce_graph::BuildError::ConstructedTooLarge`]. So the blocks this call returns never exceed
+/// the budget, whatever a document's parameters size. That bounds one set of blocks, not the
+/// engine: `Engine::resume` calls this while the blocks of the loaded model are still alive, and
+/// `Engine::compile_blob` decodes the bytes it encoded (a second set, under the decoder's same
+/// budget) beside them, so for the length of either call up to twice the budget is held
+/// (issue #722).
 pub(crate) fn instantiate_blocks(model: &ModelGraph) -> Result<Vec<Box<dyn Block>>, OcError> {
     let mut blocks: Vec<Box<dyn Block>> = Vec::with_capacity(model.blocks.len());
+    let mut constructed = ConstructedBudget::new();
     for blk in &model.blocks {
         let entry = lookup(&blk.class_iri).ok_or_else(|| OcError::Load {
             detail: format!("unknown block class: {}", blk.class_iri),
         })?;
-        blocks.push((entry.make)(&blk.params));
+        let block = (entry.make)(&blk.params);
+        #[cfg(test)]
+        let block = test_constructor::wrap(blk, block);
+        oce_graph::charge_instance(&mut constructed, model, blk.id, block.as_ref())?;
+        blocks.push(block);
     }
     Ok(blocks)
+}
+
+/// A test-only seam in [`instantiate_blocks`]: a test installs a function that may replace the
+/// registry's instance of a block with one of its own, on the load and on `resume` alike, so a
+/// block whose feedthrough depends on a parameter no `set_param` check knows about can be loaded
+/// and edited (issue #791). Thread-local, and empty unless a test installs one.
+#[cfg(test)]
+pub(crate) mod test_constructor {
+    use std::cell::Cell;
+
+    use oce_blocks::Block;
+    use oce_model::BlockInstance;
+
+    /// Given the model's instance and the registry's block, the block to run instead, or the
+    /// registry's back.
+    pub(crate) type Wrap = fn(&BlockInstance, Box<dyn Block>) -> Box<dyn Block>;
+
+    thread_local! {
+        static INSTALLED: Cell<Option<Wrap>> = const { Cell::new(None) };
+    }
+
+    /// Install `wrap` on this thread until the returned guard drops.
+    pub(crate) fn install(wrap: Wrap) -> Installed {
+        INSTALLED.set(Some(wrap));
+        Installed
+    }
+
+    /// Uninstalls the seam when dropped.
+    pub(crate) struct Installed;
+
+    impl Drop for Installed {
+        fn drop(&mut self) {
+            INSTALLED.set(None);
+        }
+    }
+
+    pub(super) fn wrap(instance: &BlockInstance, block: Box<dyn Block>) -> Box<dyn Block> {
+        match INSTALLED.get() {
+            Some(wrap) => wrap(instance, block),
+            None => block,
+        }
+    }
 }
 
 /// Test inspection keys in connector declaration order, including metadata-only String outputs.
@@ -386,3 +483,7 @@ pub(crate) fn out_connector_paths(model: &ModelGraph) -> Vec<String> {
 #[cfg(test)]
 #[path = "engine_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "engine_constructed_budget_tests.rs"]
+mod constructed_budget_tests;

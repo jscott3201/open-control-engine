@@ -30,7 +30,7 @@ pub(crate) const VECTOR_MEANINGS: &[(&str, &str)] = &[
     ("duplicate-key", "an object writes one key twice"),
     (
         "unknown-key",
-        "an object carries a key the format does not define (within, when: not yet)",
+        "an object carries a key the format does not define",
     ),
     ("missing-key", "an object lacks a required key"),
     (
@@ -92,8 +92,23 @@ pub(crate) const VECTOR_MEANINGS: &[(&str, &str)] = &[
     ("window-uncovered", "a window holds no tick of the clock"),
     (
         "ambiguous-expectation",
-        "an expectation is not exactly one of the window and instant forms",
+        "an expectation is not exactly one of the window (equals, or within and of) and instant forms",
     ),
+    ("unknown-envelope", "envelope is not funnel or aligned-grid"),
+    (
+        "invalid-tolerance",
+        "a within names no tolerance, a tolerance is negative, or ltolx is above 1",
+    ),
+    (
+        "of-not-from-window-start",
+        "an of step list does not start at the window's from_s",
+    ),
+    (
+        "of-step-after-window",
+        "an of step's t is after the window's to_s",
+    ),
+    ("when-empty", "a when names no signal"),
+    ("too-many-when-signals", "a when names more than 16 signals"),
     (
         "instant-off-cadence",
         "a diagnostic at_s is not a tick of the clock",
@@ -166,6 +181,26 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
         "the run would execute more than 16,777,216 frames, or one scenario more than replay allows",
     ),
     (
+        "when-unknown",
+        "a when name matches no boundary input or output",
+    ),
+    (
+        "when-ambiguous",
+        "a when suffix matches several boundary inputs and outputs (candidates)",
+    ),
+    (
+        "when-not-boolean",
+        "a when name is not a Boolean input or output (path)",
+    ),
+    (
+        "tolerance-on-discrete-output",
+        "a tolerance window on a Boolean or Integer output (path)",
+    ),
+    (
+        "too-many-points",
+        "a tolerance window, or a commissioning output or run, has more points than its envelope compares",
+    ),
+    (
         "too-many-instants",
         "the run would compare more than 268,435,456 instants",
     ),
@@ -205,12 +240,68 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
         "the engine refused a frame for a reason about the run, not the frame",
     ),
     (
+        "compare-refused",
+        "the envelope gave a tolerance window or a commissioning output no result (cause: reference-outside-envelope, work-limit-exceeded, ...)",
+    ),
+    (
         "replay-failed",
         "the replay stopped with an error (cause: trace-too-large, engine-setup, ...)",
     ),
     (
         "window-uncovered",
         "a window held no executed tick after a run with no refused frame",
+    ),
+    (
+        "reference-out-of-range",
+        "the commissioning spec has no reference at the index asked for",
+    ),
+    (
+        "reference-incomplete",
+        "the commissioning reference has no cxf or no window, which a run needs",
+    ),
+    (
+        "spec-refused",
+        "an outputs or indicators key matches no output, several, or disagrees with another (cause)",
+    ),
+    (
+        "unknown-indicator",
+        "an indicator name is no signal of the sequence and no indicatorSources point",
+    ),
+    (
+        "indicator-not-boolean",
+        "an indicator sample is not Boolean and not exactly 0 or 1",
+    ),
+    (
+        "duplicate-output",
+        "two mapped names of the expected outputs resolve to one boundary output",
+    ),
+    (
+        "frame-refused",
+        "the engine refused a trend frame (cause: its class); no receipt",
+    ),
+    (
+        "too-many-sources",
+        "the commissioning reference reads more than 256 trend sources",
+    ),
+    (
+        "too-many-outputs",
+        "the commissioning reference compares more than 4,096 outputs",
+    ),
+    (
+        "source-refused",
+        "a trend source or the point mapping was refused (cause: the source reader's code)",
+    ),
+    (
+        "unit-refused",
+        "a mapped point's unit does not fit its sequence port (cause: the unit code)",
+    ),
+    (
+        "sampling-required",
+        "the commissioning reference uses the aligned-grid envelope and gives no sampling, which that envelope needs",
+    ),
+    (
+        "too-many-indicators",
+        "the commissioning reference's indicator rules name more than 64 indicators",
     ),
 ];
 

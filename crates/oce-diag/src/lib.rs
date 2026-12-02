@@ -19,9 +19,24 @@
 //! ascending order per the plan §2 determinism rule) is achieved by the producing crate iterating
 //! its own arena in order — `Diagnostic` deliberately carries only a string `subject`, never a
 //! structured connector id, so this crate stays a zero-dependency leaf (no `oce-model` dep).
+//!
+//! Beside the vocabulary it holds what every producer needs to keep a refusal a bounded answer:
+//! [`DiagnosticList`], a list held to [`MAX_DIAGNOSTIC_TEXT_BYTES`] of message and subject text
+//! that closes with one [`DiagCode::ResourceLimitExceeded`] error (issues #695 and #726), and the
+//! quoting its closing error and the producers' messages share: [`excerpt`] cuts a quotation to
+//! [`EXCERPT_BYTES`] and [`visible`] escapes each Unicode format or control character
+//! ([`is_format_or_control`]).
 
 use std::fmt;
 use std::sync::Arc;
+
+mod diagnostic_list;
+mod quoting;
+
+pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
+pub use quoting::{
+    EXCERPT_BYTES, FORMAT_RANGES, excerpt, is_format, is_format_or_control, visible,
+};
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
 /// advisory (e.g. `displayUnit` divergence is a should-warning per §7.10, never a hard error).
@@ -80,7 +95,9 @@ pub enum DiagCode {
     /// document. An instance of an extension-block class whose definition the document does not
     /// carry is such a class. A node the document itself marks as an extension block never
     /// reaches the class lookup: it is refused first, with
-    /// [`DiagCode::ExtensionBlockUnsupported`].
+    /// [`DiagCode::ExtensionBlockUnsupported`]. A type that names no class, its fragment after
+    /// the last `#` empty once the `Buildings.Controls.OBC.` package is taken off
+    /// (`http://example.org#`), is refused with this code at import too (issue #612).
     ClassNotFound,
     /// The document contains a CDL extension block (OBC §7.13 and §8.7), whose behaviour is a
     /// Functional Mockup Unit; the engine does not execute FMUs, and FMI is out of scope before
@@ -103,7 +120,9 @@ pub enum DiagCode {
     /// A flattened array name (e.g. `A_1`) collided with an existing instance name (§9.1.7).
     ArrayFlattenCollision,
     /// A parameter binding could not be ground to a literal in `Ground` mode (§9.1.8) — e.g. an
-    /// `oce-expr` evaluation failure or an unresolved symbol.
+    /// `oce-expr` evaluation failure or an unresolved symbol, or a typed literal whose datatype
+    /// is not `http://www.w3.org/2001/XMLSchema#` followed by a name the engine reads (`double`,
+    /// `float`, `decimal`, `integer`, `int`, `long`, `boolean`), written in full (issue #612).
     GroundingFailed,
     /// A declared enumeration type is outside the source-pinned closed-world registry.
     UnknownEnumType,
@@ -115,7 +134,16 @@ pub enum DiagCode {
     ConditionalGuardUnknownParameter,
     /// A conditional guard uses syntax outside the load-time specialization subset.
     ConditionalGuardUnsupported,
-    /// An inactive conditional connector/component was still supplied to active graph structure.
+    /// A declared root boundary output whose every connection was dropped because its other end
+    /// is an inactive conditional node; an active output of a nested composite whose every
+    /// interior driver was (issue #849); or an active input of a nested composite whose every
+    /// driver outside it was (issue #855). The subject is that output or input. CDL §7.7.4
+    /// removes a disabled conditional instance together with its connections and assumes the
+    /// block upstream of an output is present, so the port would hold no value; Modelica's
+    /// balanced-model rule holds a nested component's outputs to an equation inside it and its
+    /// inputs to a connection outside it. A nested port that never had a driver is not refused
+    /// with this code. Any other connection with an inactive end is dropped, not refused, after
+    /// its active end is checked (issue #837).
     InactiveConditionalNode,
     /// A connector/component required by the active conditional variant is missing.
     MissingActiveConditionalNode,
@@ -144,10 +172,10 @@ pub enum DiagCode {
     /// one IRI listed in both the root's `hasInput` and `hasOutput`. Refused at load: the
     /// identity-level analogue of [`DiagCode::SingleAssignment`]'s value-level refusal.
     BoundaryOutputShadowsConnector,
-    /// An identity token — a node `@id` or a followed structural reference — has no canonical
-    /// absolute form. Three routes refuse: the token carries no declared `@context` prefix
-    /// and no valid RFC 3986 scheme, or a valid scheme whose remainder is empty or
-    /// whitespace-bearing (`ab:`, `ab:c d`); its first `:` is followed by `//` — never
+    /// An identity token — a node `@id` or a followed structural reference — or a typing token
+    /// has no canonical absolute form. Three routes refuse: the token carries no declared
+    /// `@context` prefix and no valid RFC 3986 scheme, or a valid scheme whose remainder is empty
+    /// or whitespace-bearing (`ab:`, `ab:c d`); its first `:` is followed by `//` — never
     /// CURIE-expanded, even under a declared prefix — and it has no valid scheme
     /// (`2024://x` with `2024` bound); or its declared prefix expands to a joined IRI
     /// failing the same remainder rule (a whitespace-bearing suffix, `ex:c d` with `ex`
@@ -155,9 +183,27 @@ pub enum DiagCode {
     /// be expanded to the canonical absolute IRI that keys the model (doc 04 R-3). The
     /// no-`@base` clause holds by construction:
     /// context-shape validation runs before slot expansion, and a document declaring `@base`
-    /// is refused there as [`DiagCode::NonSubsetConstruct`] before this code can fire. Typing
-    /// tokens (`@type`, `isOfDataType`) are never refused with this code: their no-match paths
-    /// ([`DiagCode::ClassNotFound`], [`DiagCode::UnresolvedReference`]) own junk there.
+    /// is refused there as [`DiagCode::NonSubsetConstruct`] before this code can fire.
+    ///
+    /// A typing token, a node's `@type` value or its `isOfDataType` reference, is refused with
+    /// this code on the same routes (issue #636, owner ruling of 2026-12-01): a bare class path
+    /// such as `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
+    /// `:x`), a first `:` followed by `//` under a prefix that is no scheme, bound or not
+    /// (`2024://x`), or whitespace anywhere in it, surrounding whitespace included. A more
+    /// specific refusal of the same token wins, one diagnostic a token: a format or control
+    /// character in it, an S231 term or look-alike once its surrounding whitespace is trimmed, a
+    /// namespace mismatch ([`DiagCode::VocabularyNamespaceMismatch`]), or a term the S231
+    /// vocabulary does not hold. An absolute typing token that names nothing keeps its no-match
+    /// paths ([`DiagCode::ClassNotFound`], [`DiagCode::UnresolvedReference`]).
+    ///
+    /// A typed literal's datatype, the `@type` of a value object under `S231:value`, `S231:min`,
+    /// `S231:max`, `S231:nominal`, `S231:unit`, `S231:quantity` or `S231:displayUnit`, is refused
+    /// with this code too when it is no absolute IRI (issue #612): `"double"`, `"2024:double"`,
+    /// an empty datatype or one with whitespace in it. A value's datatype was read by its last
+    /// `#` or `/` segment, so such a literal grounded as if it named an XML Schema type. The
+    /// datatype is never expanded against the `@context`; it is held to absolute form as
+    /// written, and an absolute one that is no exact XML Schema IRI is
+    /// [`DiagCode::GroundingFailed`].
     RelativeIri,
     /// The document spells the S231 vocabulary in a namespace other than the one this engine
     /// reads, `http://data.ashrae.org/S231#`: its `@context` binds the `S231` prefix to another
@@ -166,10 +212,22 @@ pub enum DiagCode {
     /// a node's `@type` or `isOfDataType` is a full IRI in that earlier namespace (a type is
     /// otherwise read by its trailing term, so it would be read through the namespace), or a
     /// node's `@type` names the class `ExtensionBlock` in the `https:` spelling of either (that
-    /// class is read only in the S231 namespace, so it would be read as an ordinary class). The
-    /// message names the IRI found and the IRI expected (subject = the `@context` term, or the
-    /// node carrying the key or the type). Refused at load: nothing reads a document in another
-    /// namespace.
+    /// class is read only in the S231 namespace, so it would be read as an ordinary class). A
+    /// `@type` or `isOfDataType` that only resembles the S231 namespace is refused the same way,
+    /// whatever its term (issue #636): one in a near miss of it (the scheme, the host or the
+    /// path in another letter case, a default port, `https:`, a missing, repeated or wrong
+    /// separator) or written with the prefix `S231` in another letter case that the `@context`
+    /// does not bind. The message names the IRI found and the IRI expected (subject = the
+    /// `@context` term, or the node carrying the key or the type). Refused at load: nothing reads
+    /// a document in another namespace.
+    ///
+    /// The same code refuses the QUDT schema property `hasUnit`, which the engine reads as a
+    /// unit in `http://qudt.org/schema/qudt#` and `http://qudt.org/schema/qudt/`, keyed in a
+    /// near miss of either (the `https:` spelling, the scheme or the host in another letter
+    /// case, a default port, a missing, repeated or wrong separator, the path in another letter
+    /// case with any of those) or in the QUDT unit vocabulary, in any letter case there (issues
+    /// #675 and #830). The message names the namespace as written and the two read (subject =
+    /// the node carrying the key). Passing the key through would leave a declared unit unread.
     VocabularyNamespaceMismatch,
 
     // --- Validate-time `shall`-errors (oce-validate, the deep gate) ---
@@ -202,17 +260,39 @@ pub enum DiagCode {
     CrossedBounds,
     /// A block instance omitted a parameter that the class requires at build time.
     MissingRequiredParameter,
-    /// A required block parameter has a scalar kind the block constructor does not consume.
+    /// A block parameter holds a value of a kind its class's catalog type does not admit (a Real,
+    /// `2.0` included, on an Integer parameter; a Boolean on a Real one; on an enumeration
+    /// parameter anything but a qualified member of that enumeration: an ordinal, a string,
+    /// another enumeration's member), which the block would otherwise have replaced with its
+    /// default or read as another value (issue #734, rulings R1 and R2). Raised by the load gate for every parameter the catalog types, and by the CXF
+    /// resolver on a composite parameter whose value is not of its declared `S231:isOfDataType`
+    /// (issue #735).
     ParameterKindMismatch,
     /// One block instance carries the same raw parameter name more than once.
     DuplicateParameter,
+    /// A block instance binds a parameter name its registered class does not declare (issue
+    /// #748): neither one of the class's scalar parameters nor an element of one of its arrays.
+    /// No block reads such a name, so the value would be dropped and the block would run on its
+    /// default; the misspelt `amplitud` of a `Pulse` is the worked example. Raised by the load
+    /// gate (subject = the block instance); the message names the parameter and, when one is
+    /// within a few edits, the declared parameter it probably meant. An element of a declared
+    /// array spelled with a sign or a leading zero is [`DiagCode::NonCanonicalElementName`]
+    /// instead, and one at index 0 or past the array's extent is
+    /// [`DiagCode::ParameterOutOfRange`]. The authoring layer's stage-1 finding has the same
+    /// code.
+    UnknownParameter,
     /// A bound parameter spells an element of one of its class's array or matrix parameters
     /// (`k_<i>`, `table_<row>_<col>`) with an index in any form other than the canonical one-based
     /// decimal the CXF import writes: a sign (`table_+1_2`) or a leading zero (`k_01`). Two
     /// spellings of one element would otherwise both reach a block that parses indices as
     /// integers, and the later one in table order would win (GitHub #470).
     NonCanonicalElementName,
-    /// A block parameter violates a class-level range or ordering rule.
+    /// A block parameter violates a class-level range or ordering rule, or binds an Integer above
+    /// 2^53 in magnitude to a Real parameter. The second is raised by the CXF resolver on the
+    /// parameter node (issue #683; for a composite parameter declared Real, issue #735) and by
+    /// the load gate: an Integer bound to a Real parameter is held as the Real of the same value,
+    /// and past 2^53 a binary64 does not hold every integer exactly, so the document is refused
+    /// instead of rounded. Also an enumeration value whose ordinal names no member of its class.
     ParameterOutOfRange,
     /// A parameter holds, or its binding expression produced, a non-finite Real value (`NaN`,
     /// `+inf` or `-inf`). Engine-wide: every Real parameter at every level — root, composite and
@@ -241,9 +321,24 @@ pub enum DiagCode {
 
     // --- Hostile-input resource budgets (any ingest stage) ---
     /// A document or model crossed a documented, deterministic resource budget that bounds
-    /// input-derived memory: the per-document array-parameter element budget (`oce-cxf`) or the
-    /// per-model `[S]` state-word budget (`oce-graph`). The refusal is typed and happens before
-    /// the over-budget allocation; the message names the budget and the requested amount.
+    /// input-derived memory: the per-document array-parameter element budget and its budget of
+    /// element-path bytes (`oce-cxf`, issue #710), the bytes `@context` expansion may add to one
+    /// document (`oce-cxf`, GitHub issue #709: 8 MiB over every expanded token, an expansion
+    /// counted as its length less the token's; the subject is the node the first token that does
+    /// not fit is written on), the per-model `[S]` state-word budget or the per-model budget of
+    /// words the constructed blocks hold outside their state (both `oce-graph`; GitHub issue #700
+    /// for the second). The refusal is typed and happens before the over-budget allocation; the
+    /// message names the budget and the requested amount.
+    ///
+    /// The same code closes a diagnostic list of the `oce-cxf` reader that reached its budget of
+    /// text (GitHub issue #695): 8 MiB of messages and subjects, a subject counted for every
+    /// diagnostic that carries it. The first diagnostic that does not fit ends the list, and this
+    /// error states how many diagnostics were raised and are not listed and names the first of
+    /// them, by its code and an excerpt of its subject. It has no subject of its own. It is the
+    /// last diagnostic of the reader's list (`CxfError::Validation`, and `OcError::diagnostics`
+    /// in the facade); a facade receipt sorts its records by key, where a record with no subject
+    /// comes first, so there it is the first import-stage record. It is an error whatever was
+    /// left out, so a load is never accepted with warnings missing.
     ResourceLimitExceeded,
     /// One `S231:containsBlock` child — a composite or a leaf block — is listed by more than one
     /// active composite, or more than once by one composite. A CDL component instance has exactly
@@ -322,6 +417,7 @@ impl DiagCode {
             DiagCode::MissingRequiredParameter => "missing-required-parameter",
             DiagCode::ParameterKindMismatch => "parameter-kind-mismatch",
             DiagCode::DuplicateParameter => "duplicate-parameter",
+            DiagCode::UnknownParameter => "unknown-parameter",
             DiagCode::NonCanonicalElementName => "non-canonical-element-name",
             DiagCode::ParameterOutOfRange => "parameter-out-of-range",
             DiagCode::NonFiniteParameter => "non-finite-parameter",
@@ -489,6 +585,7 @@ mod tests {
         MissingRequiredParameter => "missing-required-parameter",
         ParameterKindMismatch => "parameter-kind-mismatch",
         DuplicateParameter => "duplicate-parameter",
+        UnknownParameter => "unknown-parameter",
         NonCanonicalElementName => "non-canonical-element-name",
         ParameterOutOfRange => "parameter-out-of-range",
         NonFiniteParameter => "non-finite-parameter",

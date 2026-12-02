@@ -31,12 +31,17 @@ fn edits(value: &Value) -> Vec<Value> {
         }
         Value::Integer(n) => vec![Value::Integer(n + 1), Value::Integer(n - 1)],
         Value::Boolean(b) => vec![Value::Boolean(!b)],
+        // Every other member, starting at the next one: a value that changes the block's schedule
+        // shape is refused (`PIDWithReset.controllerType` PI -> PD, issue #768), so the edit
+        // moves on to the next member (PID).
         Value::Enum { class, ordinal } => {
             let members = oce_model::enum_descriptor(*class).unwrap().members.len() as u32;
-            vec![Value::Enum {
-                class: *class,
-                ordinal: ordinal % members + 1,
-            }]
+            (1..members)
+                .map(|step| Value::Enum {
+                    class: *class,
+                    ordinal: (ordinal - 1 + step) % members + 1,
+                })
+                .collect()
         }
         Value::String(text) => vec![Value::String(format!("{text}x").into())],
     }
@@ -97,9 +102,11 @@ fn every_parameter_edit_moves_the_id_and_setting_it_back_restores_it() {
             }
         }
     }
-    // Every bound parameter of the corpus but the 37 structural widths (`nin`, `nout`, which
+    // Every bound parameter of the corpus but the 23 structural widths (`nin`, `nout`, which
     // `set_param` refuses) is edited, 120 of them from `+0.0` to `-0.0`; the counts pin the reach.
-    assert_eq!((edited, zero_signs, structural), (837, 120, 37));
+    // (37 before issue #773: the seven `MatrixGain` blocks of the three G36 matrix fixtures bound
+    // `nin` and `nout`, which their class no longer declares.)
+    assert_eq!((edited, zero_signs, structural), (837, 120, 23));
 }
 
 /// The `@id`s of a reference or reference list.
@@ -354,7 +361,7 @@ fn every_name_wiring_class_and_boundary_change_moves_the_id() {
             .topology()
             .blocks
             .iter()
-            .map(|block| block.instance_path.clone())
+            .map(|block| block.instance_path.to_string())
             .collect();
         let leaves: Vec<(String, Vec<String>)> = document["@graph"]
             .as_array()
@@ -389,14 +396,19 @@ fn every_name_wiring_class_and_boundary_change_moves_the_id() {
     }
     // Each change applies wherever the document has what it changes: 7 fixed-limit fixtures have
     // no boundary input, 2 more have no Real one, and a rewire, a listed class swap or a
-    // removable (not required) binding needs a block that offers one. The reach is pinned.
+    // removable (not required) binding needs a block that offers one. The reach is pinned. (The
+    // two SumZone fixtures' only removable bindings were `MatrixGain`'s `nin`/`nout`, which their
+    // class no longer declares, issue #773: 30 documents, 32 before.) A changed unit on a root
+    // boundary is refused where a nested composite's boundary port on the same signal declares
+    // another (issue #651), which is every boundary of one of the two fixtures with nested
+    // composites: 37 documents, 38 before.
     let expected: BTreeMap<&str, usize> = [
-        ("binding removed", 32),
+        ("binding removed", 30),
         ("block renamed", 47),
         ("boundary displayUnit changed", 38),
         ("boundary quantity changed", 38),
         ("boundary renamed", 40),
-        ("boundary unit changed", 38),
+        ("boundary unit changed", 37),
         ("class swapped", 32),
         ("connection rewired", 34),
         ("input bound tightened", 38),

@@ -1,0 +1,357 @@
+//! Direction of an authored relation with an inactive end at a nested-composite boundary (CDL
+//! §7.7.4; owner ruling of 2026-12-01, issues #837 and #849).
+//!
+//! Step 9 drops a connection with an inactive end and compares the two ends' directions where
+//! both have a flat role: a connector or a root port on the active side, a port its pruned owner
+//! or the root declares on the inactive side. A relation touching a boundary port of a nested
+//! composite is erased or re-anchored by lowering, so Step 9 never sees it whole: either the
+//! relation is gone, or the nested port arrives as an erased end, whose role depends on which
+//! side of its composite the peer sits. This pass orients such a relation from the containment
+//! index, pruned nodes included, and refuses one whose ends both drive or are both driven, as a
+//! deferred diagnostic without a subject like the other relations lowering erases.
+//!
+//! The same orientation anchors a relation whose inactive end drives an active nested port on
+//! that inactive end, whichever end authors it ([`CompositeOrientation::inactive_pair`], issue
+//! #849): authored on the nested port, the walk used to carry the port's live driver onto the
+//! disabled driver, and Step 9 then saw two outputs joined, though the relation is legal.
+//!
+//! Pruned nodes claim no port in the active index, so their claims and their containment parents
+//! are indexed separately ([`CompositeOrientation::index_pruned`]). A parent walk through pruned
+//! containers takes at most [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops, so the pass costs a bounded
+//! number of lookups per authored edge. A relation beyond that depth is not oriented here; where
+//! it meets an active nested port, `dropped_drivers` refuses it (issue #855).
+//!
+//! A port the declarations of inactive nodes give two directions has none to check, so a relation
+//! to it would load whatever it joins: such a port is refused where a relation names it
+//! ([`refuse_undirected_inactive_ends`], issue #849).
+
+use oce_diag::DiagnosticList;
+use oce_model::Dir;
+
+use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
+use super::super::inactive_edges::listed_port_members;
+use super::endpoints::{Endpoint, LoweringEndpoints};
+use super::*;
+
+impl CompositeOrientation {
+    /// Index each pruned node's port claims (its `hasInput` and `hasOutput`, and a pruned
+    /// derivation-shaped instance's listed class ports) and the composite listing each pruned
+    /// node in its `containsBlock`. Ports a pruned node lists are claimed only while they are
+    /// inactive: a reinstated declared port keeps its owner's claim. The pruned nodes that list a
+    /// port as their own output are recorded beside it, active ports and disabled ones apart.
+    pub(super) fn index_pruned(
+        &mut self,
+        doc: &CxfDocument,
+        specialization: &Specialization,
+        contains_referents: &HashSet<&str>,
+    ) {
+        let positions = &self.positions;
+        for node in &doc.graph {
+            let Some(&position) = positions.get(node.id.as_str()) else {
+                continue;
+            };
+            if specialization.is_inactive(&node.id) {
+                let mut claim = |port: &str, input: bool| {
+                    if specialization.is_inactive(port) {
+                        disagree_to_none(
+                            self.pruned_claims.entry(port.to_owned()),
+                            (position, input),
+                        );
+                        if !input && self.outputs.contains(port) && !self.top_outputs.contains(port)
+                        {
+                            self.disabled_output_listers
+                                .entry(port.to_owned())
+                                .or_default()
+                                .push(position);
+                        }
+                    } else if !input {
+                        self.pruned_output_listers
+                            .entry(port.to_owned())
+                            .or_default()
+                            .push(position);
+                    }
+                };
+                for port in node.has_input.iter() {
+                    claim(&port.id, true);
+                }
+                for port in node.has_output.iter() {
+                    claim(&port.id, false);
+                }
+                if is_derivation_shaped(node, contains_referents) {
+                    for (member, dir) in listed_port_members(node) {
+                        claim(member, dir == Dir::In);
+                    }
+                }
+            }
+            if is_runtime_composite(node) {
+                for child in node.contains_block.iter().map(|child| child.id.as_str()) {
+                    if let Some(&child_ix) = positions.get(child)
+                        && specialization.is_inactive(child)
+                    {
+                        disagree_to_none(self.pruned_parents.entry(child_ix), position);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The canonical orientation of an authored relation with an inactive end (issue #849).
+    ///
+    /// One whose inactive end drives an active nested boundary port (a pruned output on the side
+    /// the port is driven from, or a disabled port of the composite's own interface feeding it) is
+    /// anchored on the inactive end: kept when the inactive end authors it, swapped when the port
+    /// does. Any other is left as authored. Neither end is ever dropped here; Step 9 drops the
+    /// edge and the walk, which skips an inactive source, never carries the port's driver onto it.
+    pub(super) fn inactive_pair(
+        &self,
+        endpoints: &LoweringEndpoints<'_>,
+        source: EndpointIx,
+        target: EndpointIx,
+    ) -> (EndpointIx, EndpointIx, Verdict) {
+        let untouched = (source, target, Verdict::Untouched);
+        let (active, inactive) = match (
+            endpoints.get(source).inactive,
+            endpoints.get(target).inactive,
+        ) {
+            (false, true) => (source, target),
+            (true, false) => (target, source),
+            _ => return untouched,
+        };
+        let active_port = endpoints.get(active);
+        if !active_port.elided {
+            return untouched;
+        }
+        let Some((Polarity::Source, location)) =
+            self.inactive_end(endpoints.get(inactive), active_port)
+        else {
+            return untouched;
+        };
+        if self.polarity_toward(active_port, location) != Some(Polarity::Sink) {
+            return untouched;
+        }
+        let verdict = if inactive == source {
+            Verdict::Keep
+        } else {
+            Verdict::Swap
+        };
+        (inactive, active, verdict)
+    }
+
+    /// The polarity of the inactive end `port` toward its active `peer`, and the node it sits in:
+    /// from its role in the active index (a conditional port of an active composite, the root's
+    /// included), or from the claim of the pruned node that lists it, read like a leaf's port.
+    /// `None` for a conflicted claim or a location that cannot be derived.
+    pub(super) fn inactive_end(
+        &self,
+        port: &Endpoint<'_>,
+        peer: &Endpoint<'_>,
+    ) -> Option<(Polarity, NodeIx)> {
+        match port.role {
+            Some(Some(_)) => Some((self.polarity(port, peer)?, port.location?)),
+            Some(None) => None,
+            None => {
+                let (owner, input) = port.pruned?;
+                let polarity = if input {
+                    Polarity::Sink
+                } else {
+                    Polarity::Source
+                };
+                Some((polarity, owner))
+            }
+        }
+    }
+
+    /// First authored relation with exactly one inactive end that touches a nested composite's
+    /// boundary and whose ends both drive or are both driven, as a deferred refusal.
+    ///
+    /// A relation Step 9 checks itself is skipped: one between flat roles, and one leaving a
+    /// boundary the walk reached toward an inactive end its owner or the root declares, which
+    /// Step 9 meets expanded onto the canonical driver. A relation anchored on its inactive end
+    /// ([`Self::inactive_pair`]) has ends of two polarities and is never refused here.
+    pub(in crate::resolve) fn inactive_relation_diagnostic(
+        &self,
+        canonical: &CanonicalConnections<'_>,
+        reached_boundaries: &HashSet<EndpointIx>,
+    ) -> Option<Diagnostic> {
+        let endpoints = &canonical.endpoints;
+        canonical.authored().iter().find_map(|&(source, target)| {
+            let (active_ix, inactive_ix) = match (
+                endpoints.get(source).inactive,
+                endpoints.get(target).inactive,
+            ) {
+                (false, true) => (source, target),
+                (true, false) => (target, source),
+                _ => return None,
+            };
+            let (active, inactive) = (endpoints.get(active_ix), endpoints.get(inactive_ix));
+            if !self.is_non_root_boundary(active) && !self.is_non_root_boundary(inactive) {
+                return None;
+            }
+            let declared_flat = inactive.pruned.is_some() || self.is_root_port(inactive);
+            if active_ix == source
+                && active.elided
+                && reached_boundaries.contains(&source)
+                && declared_flat
+            {
+                return None;
+            }
+            let (inactive_polarity, location) = self.inactive_end(inactive, active)?;
+            (self.polarity_toward(active, location)? == inactive_polarity).then(|| {
+                Diagnostic::error(
+                    DiagCode::DirectionMismatch,
+                    "connection to an inactive conditional node is not output→input",
+                )
+            })
+        })
+    }
+
+    /// Whether `port` is a boundary port the root itself claims.
+    fn is_root_port(&self, port: &Endpoint<'_>) -> bool {
+        matches!(
+            port.role,
+            Some(Some(Role::BoundaryInput(owner) | Role::BoundaryOutput(owner)))
+                if Some(owner) == self.root
+        )
+    }
+
+    /// `port`'s polarity toward a peer sitting in `location`, which may be a pruned node.
+    pub(super) fn polarity_toward(
+        &self,
+        port: &Endpoint<'_>,
+        location: NodeIx,
+    ) -> Option<Polarity> {
+        let toward_interior = |composite: NodeIx| -> Option<bool> {
+            Some(location == composite || self.inside_through_pruned(location, composite)?)
+        };
+        match port.role?? {
+            Role::LeafOutput => Some(Polarity::Source),
+            Role::LeafInput => Some(Polarity::Sink),
+            Role::BoundaryInput(composite) if Some(composite) == self.root => {
+                Some(Polarity::Source)
+            }
+            Role::BoundaryOutput(composite) if Some(composite) == self.root => Some(Polarity::Sink),
+            Role::BoundaryInput(composite) => Some(if toward_interior(composite)? {
+                Polarity::Source
+            } else {
+                Polarity::Sink
+            }),
+            Role::BoundaryOutput(composite) => Some(if toward_interior(composite)? {
+                Polarity::Sink
+            } else {
+                Polarity::Source
+            }),
+        }
+    }
+
+    /// Whether `item` sits strictly inside `composite` ([`Self::walk_through_pruned`]); `None`
+    /// where the walk cannot tell.
+    pub(super) fn inside_through_pruned(&self, item: NodeIx, composite: NodeIx) -> Option<bool> {
+        self.walk_through_pruned(item, composite).ok()
+    }
+
+    /// Whether `item` sits strictly inside `composite`, walking active parents and the parents of
+    /// pruned nodes. [`Sideless::NotATree`] for active containment that is no tree;
+    /// [`Sideless::ListedTwice`] where a pruned node on the way is listed by more than one
+    /// composite; [`Sideless::TooDeep`] for a walk that takes [`MAX_COMPOSITE_NESTING_DEPTH`] + 1
+    /// hops without reaching `composite` or the top, which only a chain of pruned containers can
+    /// make: the containment walk refuses an active chain that deep before this index is built.
+    pub(super) fn walk_through_pruned(
+        &self,
+        item: NodeIx,
+        composite: NodeIx,
+    ) -> Result<bool, Sideless> {
+        if !self.tree {
+            return Err(Sideless::NotATree);
+        }
+        let mut cursor = item;
+        for _ in 0..=MAX_COMPOSITE_NESTING_DEPTH {
+            let parent = match self.node_parents.get(&cursor) {
+                Some(&parent) => parent,
+                None => match self.pruned_parents.get(&cursor) {
+                    Some(&parent) => parent.ok_or(Sideless::ListedTwice)?,
+                    None => return Ok(false),
+                },
+            };
+            if parent == composite {
+                return Ok(true);
+            }
+            cursor = parent;
+        }
+        Err(Sideless::TooDeep)
+    }
+}
+
+/// Why [`CompositeOrientation::walk_through_pruned`] cannot tell which side of a composite a node
+/// sits on.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(super) enum Sideless {
+    /// Active containment is not a tree: a child two composites list, or a cycle, each refused
+    /// where the containment walk meets it (`shared-instance`, `composite/contains-cycle`).
+    NotATree,
+    /// A pruned node on the way is listed by more than one composite (owner ruling of
+    /// 2026-12-01, issue #855). The containment walk does not enter pruned nodes, so nothing
+    /// else refuses that.
+    ListedTwice,
+    /// The walk took [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops through pruned containers without
+    /// reaching the composite or the top (issue #855).
+    TooDeep,
+}
+
+/// Refuse every port that the declarations of inactive nodes give two directions (a pruned node
+/// listing it as an input and another, or the same one, as an output; or the root declaring it
+/// one way and a pruned node the other) and that is the inactive end of an authored relation
+/// whose other end is active (issue #849). Step 9 compares such a relation's directions only
+/// where the inactive end has one, so without this a second disabled node listing `dis.y` as an
+/// input let `src.y → dis.y`, two outputs, load.
+///
+/// `declared` is [`declared_dirs`](super::super::inactive_edges::declared_dirs) of the document
+/// for its root: `Some(None)` is a port whose declarations disagree. Refused as
+/// `direction-mismatch` with the port as subject, once per port, in authored order. Each
+/// distinct inactive end is looked up once, so a long `@id` authored on many edges is hashed
+/// once, not once an edge.
+pub(in crate::resolve) fn refuse_undirected_inactive_ends(
+    canonical: &CanonicalConnections<'_>,
+    declared: &HashMap<&str, Option<Dir>>,
+    diags: &mut DiagnosticList,
+) {
+    let endpoints = &canonical.endpoints;
+    let mut seen = vec![false; endpoints.len()];
+    for &(source, target) in canonical.authored() {
+        let inactive = match (
+            endpoints.get(source).inactive,
+            endpoints.get(target).inactive,
+        ) {
+            (false, true) => target,
+            (true, false) => source,
+            _ => continue,
+        };
+        if std::mem::replace(&mut seen[inactive.0], true) {
+            continue;
+        }
+        let port = endpoints.get(inactive);
+        if declared.get(port.iri) == Some(&None) {
+            diags.raise(|| {
+                Diagnostic::error(
+                    DiagCode::DirectionMismatch,
+                    "inactive conditional port is declared both an input and an output, so a \
+                     connection to it has no direction",
+                )
+                .with_subject(port.iri.to_owned())
+            });
+        }
+    }
+}
+
+/// Record `value` in an entry, or `None` where an earlier record disagrees.
+fn disagree_to_none<K, V: PartialEq>(
+    entry: std::collections::hash_map::Entry<'_, K, Option<V>>,
+    value: V,
+) {
+    entry
+        .and_modify(|recorded| {
+            if recorded.as_ref() != Some(&value) {
+                *recorded = None;
+            }
+        })
+        .or_insert(Some(value));
+}

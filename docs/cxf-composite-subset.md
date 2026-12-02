@@ -27,9 +27,12 @@ and memory linear in the document (under 0.1 s of release CPU at 1 MiB × 65,535
 than three minutes before; issue #480).
 Every composite and leaf is lowered at most once (`shared-instance` refuses a second reach), each
 composite's grounded declarations are shared by reference with its children rather than copied
-per leaf, and all preserved array parameters of one document share a 1,048,576-element budget
-(`resource-limit-exceeded`), so lowering work and inherited-scope memory grow linearly with the
-document (issue #365).
+per leaf, and all preserved array parameters of one document share a 1,048,576-element budget,
+a 64 MiB budget of element paths, and a 65,536-element budget with 8 MiB of paths for the
+elements the document mints rather than writes out (broadcasts, array expressions of any kind,
+brace literals included, and further listings of an array node; `resource-limit-exceeded`), so
+lowering work and inherited-scope memory grow linearly with the document (issues #365, #710 and
+#756).
 
 ## How rejections are reported
 
@@ -71,9 +74,88 @@ parameter binding is different: an active leaf grounds its ordinary `S231:hasPar
 `S231:hasConstant` declarations, and its node-bearing classified `S231:hasInstance` parameter
 members, without filtering activity. Banned Modelica keys or `S231:isReplaceable` on an inactive
 node are tolerated. Root classification (rule 2) does not consult activity.
-Connections are not exempt: an active connection into or out of an inactive node rejects with
-the generic `inactive-conditional-node` diagnostic — prune conditional structure so inactive
-nodes take their connections with them.
+Connections follow CDL §7.7.4 ("Removing these instances also removes their connections between
+inputs and outputs"; MLS §4.4.5 says the same of a disabled conditional component): an
+`S231:isConnectedTo` edge whose source or target is inactive is dropped at import, and the checks
+Modelica still applies stay (owner ruling of 2026-12-01, issue #837, reversing the refusal
+recorded with #299). modelica-json translations keep such edges on specialized-away children,
+`TrimAndRespond`'s `uHol` under `if have_hol` among them.
+
+- **The active end resolves** as an end of a surviving edge must: a connector, a declared root
+  port, or a boundary port of a nested composite. Anything else is `unresolved-reference`, once
+  per endpoint; inactivity never masks a dangling reference.
+- **Direction and type agree** where both ends have them. An inactive port takes the direction the
+  pruned node that lists it declares (`hasInput` is an input, `hasOutput` an output, a pruned
+  `hasInstance` member its class's port), or the root's for one of the root's own conditional
+  ports, and the type its own node declares. Two outputs or two inputs are `direction-mismatch`
+  and two types `type-mismatch`, naming the active end, once per pair of ends. A port those
+  declarations give two directions (one pruned node lists it as an input and another, or the
+  same one, as an output) has none to compare, so a connection to it would load whatever it
+  joins: it is refused as `direction-mismatch`, the port as subject, once, wherever a connection
+  with one active end names it (issue #849). A relation at a nested composite's boundary, which
+  Rule 6 erases or re-anchors, is oriented from the containment index, pruned nodes included,
+  whichever end authors it: one whose inactive end drives the nested port (a disabled interior
+  driver of a nested output, a disabled output outside a nested input) is anchored on that end,
+  so the boundary walk never carries the port's live driver onto it, and is checked for its
+  types as authored. One whose ends both drive or are both driven is refused the deferred way of
+  [Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics), without a subject.
+- **What the edge fed is decided without it.** An input it drove is held to single assignment
+  like any other: an input driven by one active and one disabled source (complementary guards)
+  loads with the active one, and one left with no driver is refused. A declared root output
+  whose every connection was dropped is refused with `inactive-conditional-node`, the output as
+  subject, because §7.7.4 assumes the block upstream of an output is present; one surviving
+  driver is enough, and an output no connection names at all still only warns
+  `undriven-boundary-output`. The same holds one level down, at any depth, on both sides of a
+  nested composite's boundary, by Modelica's balanced-model rule, which holds a component's
+  outputs to an equation inside it and its inputs to a connection outside it. An active output of
+  a nested composite that had an interior driver, all of whose interior drivers were dropped
+  (issue #849), and an active input of one that had a driver outside it, all of whose drivers
+  there were dropped (issue #855), are refused with `inactive-conditional-node`, the nested port
+  as subject, whether or not anything reads them: `sub.dis.y → sub.y → y` and
+  `dis.y → sub.u → sub.y → y` with `dis` disabled, two levels deep, a disabled root input or a
+  disabled output of another nested composite as the only driver, and a composite that lists a
+  disabled node's port as its own (its child's as an output, its sibling's as an input). A driver
+  counts only on the side the port is driven from: a disabled output inside `sub` wired to
+  `sub.u` faces the side `sub.u` drives and is no driver of it, so it is refused for its
+  directions instead. One live driver is enough, and a nested port that never had one is not
+  refused: the root output it feeds warns as before, and a block input it feeds is refused by
+  single assignment. A port that drives another counts as a live driver of it, so a chain (a
+  nested output whose only driver was dropped, feeding `sub.u`) is refused once, where the driver
+  was dropped. The outputs and inputs a refused port fed keep their own findings beside the
+  refusal. A root input read only by inactive nodes counts as unread and warns
+  `unused-boundary-input`.
+- **A pruned node removes only what it owns.** A boundary port an active composite declares is
+  inactive only through a false guard of its own, so a disabled block that lists the root's `y` in
+  its own `hasOutput` does not make `y`, or the connection driving it, vanish.
+
+The containment walk that tells a pruned node's side of a nested boundary takes at most 65 parent
+hops, one more than the composite nesting depth of 64. An inactive end related to an active
+nested port, or a pruned node listing one as its own output, whose side that walk cannot reach is
+neither a driver to count nor an end whose direction can be checked: the port is refused as
+`malformed-document` "composite/nesting-too-deep: the side of an inactive conditional node
+connected to, or listing, this nested composite port cannot be derived: its containsBlock
+containment is a cycle or nests deeper than the supported depth (64)", the port as subject,
+whatever else drives it (issue #855). Only a connection across pruned composites, which the
+nesting bound does not count, makes one: a disabled block at the bottom of 65 pruned composites
+inside the port's composite, or of 64 under the root for a port it drives from outside (the walk
+follows that one to the top), or inside pruned composites that list one another or themselves,
+which the walk follows round until its bound. A deep pruned chain that no connection crosses, or
+one wired only to flat ports, is dropped as before.
+
+The walk cannot tell the side of a pruned node that more than one composite lists in
+`containsBlock` either, nor of one inside a pruned composite listed so. An active node listed
+twice is refused as `shared-instance` where the containment walk reaches it again, but that walk
+does not enter pruned nodes. Such a node connected to an active nested port, or listing one as
+its own output, is refused the same way at the nested boundary (owner ruling of 2026-12-01,
+issue #855): `malformed-document` "composite/shared-inactive-instance: the side of an inactive
+conditional node connected to, or listing, this nested composite port cannot be derived: more
+than one composite lists it, or a disabled composite it sits in, in containsBlock", the port as
+subject, whatever else drives it. A disabled composite's listing counts as an active one's does.
+Both tags are written into the message, as the containment walk's own
+`composite/nesting-too-deep` is, and neither is a rule of the catalog below. Only
+there: a pruned node listed twice that meets no nested port is dropped with its edges as before
+(GitHub #194), so one wired to a block input leaves it to single assignment and one wired to a
+root output leaves it to the root rule.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 
@@ -84,8 +166,11 @@ nodes take their connections with them.
 > rejects; rule 1 has no DiagCode.
 
 `@type` resolution operates on the `@context`-expanded form: the token is first expanded
-against the document `@context` (a CURIE with a declared prefix becomes its absolute IRI;
-anything else stays as written — a typing token is never refused), then take the fragment after
+against the document `@context` (a token that is a `@context` term, whole, becomes the IRI the
+term binds, which wins over every other reading; a CURIE with a declared prefix becomes its
+absolute IRI; and an absolute IRI stays as written; a token that is none of these, a bare class
+path such as `CDL.Reals.Add` among them, is refused at expansion as `relative-iri`, issue #636),
+then take the fragment after
 the last `#` (the whole string when there is no `#`), strip a leading `Buildings.Controls.OBC.`,
 and look the remainder up in the native block registry (published as
 `tools/reference-catalog/oce-blocks.registry-manifest.json`). So
@@ -115,7 +200,14 @@ rule runs, with `extension-block-unsupported` (see
 `S231:containsBlock` children is not lowered as a composite and its children never run in place
 of its FMU. Only the S231 class is one: a vendor class that happens to be named `ExtensionBlock`
 in another namespace (`http://example.org#ExtensionBlock`) is classified by this rule like any
-other unregistered type.
+other unregistered type. A spelling that only resembles the S231 namespace never reaches this
+rule: a near miss of it (`HTTP://data.ashrae.org/S231#ExtensionBlock`,
+`http://data.ashrae.org/s231#ExtensionBlock`, `http://data.ashrae.org//S231#ExtensionBlock`) or
+a token that, as read, begins with `S231:` in another letter case (`s231:ExtensionBlock`, the
+prefix unbound or bound and the token not expanded through it) is refused at expansion as
+`vocabulary-namespace-mismatch`, whatever the term (issue #636). Before, such a composite loaded
+and ran its children. A bare `ExtensionBlock` that no `@context` term expands is relative, and is
+refused as `relative-iri`; one a term binds to another namespace is that namespace's class.
 
 ## Rule 2 — Single top root (rejects: `composite/root-count`)
 
@@ -176,7 +268,7 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 | `isConnectedTo` | Order-bearing, with orientation normalization | Authored connection sources follow `@graph`; targets follow each source's array. Re-anchored relations follow the orientation rules in Rule 6; node-less derived sources follow authored sources in derived connector order. Direct target permutations can alter export content while leaving executable compatibility unchanged because the state manifest canonicalizes the edge set. |
 | Boundary lowering | Normalized fanout; order-bearing node positions | `external_inputs` re-key by `(boundary input node position, ConnectorId)`; fanout target-array permutation does not reorder them. Pass-through pairs re-key by `(input boundary node position, output boundary node position)`. Declared input/output definitions follow boundary `@graph` order. Boundary hops and composite nodes disappear, while declared boundary IRIs retain their public IO role. A root input read by no connection (including one whose only route ends at a nested input nothing reads) has no definition and warns `unused-boundary-input` with its IRI as subject; several such warnings follow the resolver-diagnostic sort. |
 | `hasInstance` member array | Normalized | Array order is load-bearing for nothing: derived ports use names/class signature, classified parameters append in class-signature order, and synthesized connectors append after authored connectors ordered by `(owner @graph position, class-signature position)`. This does not make owner node order or authored connector node order inert. |
-| Inactive conditionals | Pruned | Inactive children and entire subtrees contribute no leaf or connector positions. Moving an inactive child among active siblings does not move the active order. Active connections referencing inactive nodes still refuse; pruning is not permission to leave dangling wiring. See Active nodes for declaration/guard exceptions. |
+| Inactive conditionals | Pruned | Inactive children and entire subtrees contribute no leaf or connector positions. Moving an inactive child among active siblings does not move the active order. An `S231:isConnectedTo` edge with an inactive end is dropped with the node (CDL §7.7.4) after its active end is checked, and adds no connection, external input or read. See Active nodes for those checks and for declaration/guard exceptions. |
 | Resolver diagnostics | Deterministically finalized | Sort by numeric connector dense ID first (including recognized `connector#N` subjects), then subject, code string and message. Non-connector subjects use the final ID bucket: no subject before named subjects, then lexical subject/code/message order. Early failures with no connector index use that non-connector handling. Severity is not a sort key. Export warnings retain their separate block/cascade order, not this resolver sort. |
 | Export | Derived from `ModelGraph` vectors | Emit the synthetic root, surviving blocks and their parameters, surviving connectors, then boundary nodes in their vector-derived order. Deferral filters the survivor cone without lexically sorting it. Export is flat, not source recovery; a partial export is not the whole model (`ExportReport::complete` says which). See the [round-trip contract](cxf-round-trip.md#the-deferral-trap). |
 | Dense IDs versus authored identity | Derived storage versus stable authored identity | `BlockId`, `ConnectorId`, `decl_order`, schedule/vector positions and synthetic positional port names are **never stable external identities**. Hosts key by authored expanded IRI/name, preserving that identity across producer revisions deliberately. Authored identity does not imply executable compatibility: unchanged names can accompany incompatible storage/order. The [canonical content id](design/content-id.md) (`Engine::content_id`) names the loaded graph by authored names and port indices, so none of these orders reach it; it remains distinct from state compatibility and replay identity. |
@@ -278,7 +370,12 @@ also grounds *leaf* declaration chains that carry conditional members; on that p
 grounding machinery is non-emitting, and the two tagged rules above apply to **composite**
 chains only — a leaf chain's bindings are member modifications (the leaf level described
 above), so a cycle or duplicate among them produces no tagged finding there: the participants
-simply fail to ground in the guard scope. A composite-chain defect visible to both passes is
+simply fail to ground in the guard scope. Each grounded declaration is held in its type before a
+sibling or a guard reads it: a composite's in its declared `S231:isOfDataType` (issue #735), a
+leaf's in the type its class's catalog gives the member (issue #759), as the parameter table holds
+it, so a guard over a Real member written `2` and written `2.0` decides alike. A leaf chain is
+evaluated over the leaf's own declarations only: a member bound to an enclosing parameter does
+not ground in the guard scope, and a guard that reads it refuses (issue #784). A composite-chain defect visible to both passes is
 reported once, from the lowering view; a composite chain only the specialization pass grounds
 (for example one pruned by a false guard) still surfaces through the two tagged rules; and a
 guard that genuinely cannot evaluate refuses through the guard's own diagnostics — never as a
@@ -346,13 +443,42 @@ reverse spellings whose canonical driver has neither a node nor a synthesized co
 are left exactly as authored and reject under the existing Rule 6 diagnostics when the relation
 survives lowering. If boundary elision would erase an active relation that cannot be kept or
 swapped, the importer defers a direction diagnostic until the bounded boundary walk succeeds. This
-applies whether the boundary is the authored source or target. An active elided boundary source
-targeting an inactive node similarly retains the ordinary inactive-node refusal. A node-less output
+applies whether the boundary is the authored source or target. A relation between such a boundary
+and an inactive node is dropped ([Active nodes](#active-nodes)); when its two ends both drive or
+are both driven, the importer refuses it the same deferred way. A node-less output
 listed by `hasInstance`, or padded from an omitted declared output, can be a canonical driver; its
 lowered edges follow authored sources in derived connector order. Re-anchoring never invents or
 silently removes a relation: an input driven twice still rejects. Authoring the same relation from
 both endpoints collapses when either spelling required re-anchoring. In particular, both directions
 between one composite's input and output denote one pass-through relation, not a boundary cycle.
+
+**Two ports of one nested composite (issue #862; owner ruling of 2026-12-01).** A relation
+between an input `u` and an output `y` of the same nested composite is read as that interior
+pass-through, `u` driving `y`. But flat CXF writes exterior feedback, `connect(sub.y, sub.u)` in
+the composite's parent, with the same two IRIs, and CDL §7.10 gives `connect` no argument order,
+so the authored direction does not tell them apart. The relation is kept only where the
+pass-through is the one consistent reading, or where both readings give the same model and the
+same findings. That holds with `u` active when either:
+
+- nothing else drives `y` from inside the composite (no other connection, no disabled driver, no
+  pruned node listing `y` as its own output); or
+- `u` has a live driver outside the composite and every other driver of `y` from inside is
+  disabled (complementary guards).
+
+Otherwise it is refused as `direction-mismatch`, "connection between an input and an output of
+one nested composite cannot be read: it is a pass-through inside the composite or feedback outside
+it, and the composite's other connections do not decide which", the input as subject, once per
+input. That covers active feedback whose output is driven from inside (`sub.src.y → sub.yd`,
+`sub.yd → sub.u`), the same from a disabled `sub.yd` (its inside driver active, disabled with it
+under one guard, or a pruned block listing it), and a relation that drives a port twice either
+way. Where the input's only outside driver is disabled, issue #855's `inactive-conditional-node`
+of the same input stays beside the refusal: it is true under the pass-through reading, the reading
+in question. A relation with a disabled input is removed with it under either reading and keeps
+today's outcome. Two inputs and two outputs stay refused as contradictory, and a port related to
+itself keeps its refusal: contradictory when nothing drives it from outside, the boundary walk's
+cycle (`unresolved-reference` on the port) when something does. The root has no outside, so a root pass-through is outside the rule. Reading
+exterior feedback, and the input–input and output–output shapes, waits for composite lowering
+(M7). The [design note](design/same-composite-relations.md) enumerates every case.
 
 The boundary walk preserves canonical target order and duplicate multiplicity below its resource
 limits. It checks an active-path cycle or missing boundary node before the hop limit, so those
@@ -362,9 +488,47 @@ shallow branching graph from expanding without bound even when every path is sho
 byte budget also charges an authored target that orientation turns into a synthesized canonical
 driver, before the completed target lists are cloned. Resource-limit diagnostics omit the attempted
 target subject to avoid an additional untrusted IRI copy at refusal. Deferred diagnostics,
-including the inactive-target variant, also omit their subject. If bounded expansion repeats one
+including the direction refusal of a dropped relation at a nested boundary, also omit their
+subject. If bounded expansion repeats one
 missing endpoint through ordinary or boundary-specific orientation, the importer emits one
 unresolved-reference diagnostic for that endpoint rather than copying its subject once per edge.
+
+A non-top boundary port is erased, but what it declares is read first (issue #651). Its `unit`,
+`quantity`, `displayUnit`, `min`, `max` and `nominal` are held to the shape every connector's are
+held to, and a `unit`, a `quantity`, a `min` or a `max` it declares must agree with every
+connector it is connected with, at any depth: OBC §7.12 connects a composite's "inputs connectors
+and output connectors" like any block's, and OBC §7.10 requires that where the attributes "are
+set to a non-default value for both connector variables, then they must be equal". A malformed
+attribute is refused with a connector's code (`MalformedDocument`, `GroundingFailed` for a bound
+that does not ground, `NonSubsetConstruct` for a unit IRI outside the closed table), and a
+disagreement is `UnitQuantityMismatch`, once per group and attribute, subject the first such port
+of the group in `@graph` order. `nominal` is held to its shape and compared with nothing, as
+§7.10 does not name it.
+
+The port's data type is read the same way (issue #831; owner ruling of 2026-12-01: the type must
+be declared). OBC §7.10 lets "only connectors that carry the same data type" be connected, and a
+CDL connector is always an instance of a typed connector class, so a nested boundary port's type
+is derived as a connector's is, with the same diagnostics: no recognised `@type` term or
+`isOfDataType` is `MalformedDocument` naming the port, an `isOfDataType` that names no type
+`UnresolvedReference` naming that IRI, and a String port `MalformedDocument` (§7.8). Such a port's
+`unit`, `quantity` and `displayUnit` are still held to their shape and compared, and its `min`,
+`max` and `nominal` must ground to a number of either type. A derived type must equal the type of
+every active end the port is connected with: a block port (for a member the derivation types by
+its class signature, that type), a root boundary port, or another nested port. Each disagreeing
+relation is `TypeMismatch` with the message every type refusal has, the driving type first,
+subject the nested end (the driven one where both are nested), once per subject and pair of
+types. A relation with an inactive end is checked where it is dropped
+([Active nodes](#active-nodes)).
+
+**Propagation from an erased port is not built.** §7.10 goes on that a value set on one connector
+variable "is applied to both". What an erased port declares is compared and dropped with it,
+never copied to a peer, so a document that loads is the model it would be without the port's
+attributes. Whether it should be applied is deferred to issue #829, which decides it together
+with a root input's (issue #632) in one change that regenerates the goldens. So an emitter that
+declares `K` on `…#M.sub.u` and `degC` on the port behind it is refused, and one that declares
+`K` on `…#M.sub.u` alone imports the model it would without it.
+[Host responsibilities](host-responsibilities.md#cxf-point-identities-are-the-authored-ids) has
+the rule in full.
 
 What an emitter must NOT expect to survive import: composite nodes as blocks, boundary connector
 hops, nesting depth, or the authored bytes. The import-parity boundary is flat by contract:
@@ -505,9 +669,10 @@ machinery, **deliberately untagged** (no `composite/` prefix, no catalog entry):
   published rule-id set unchanged.
 
 They are not contract rules because they do not describe a composite *shape*; they fire anywhere
-in the import pipeline. Match them by DiagCode, not by message. The conditional-pruning
-rejection `inactive-conditional-node` (see [Active nodes](#active-nodes)) is generic machinery
-in the same sense — untagged, no catalog entry.
+in the import pipeline. Match them by DiagCode, not by message. The `inactive-conditional-node`
+refusal of a declared root output whose every connection was dropped with an inactive node (see
+[Active nodes](#active-nodes)) is generic machinery in the same sense — untagged, no catalog
+entry.
 
 ### Single assignment: the double-driver shapes
 
@@ -613,8 +778,8 @@ To check a document your tool produced:
 The corpus completeness tests fail on any unindexed or unpinned fixture, so a fixture cannot
 land half-wired.
 
-The 44 vendored modelica-json translations under `third_party/modelica-buildings-cdl/cxf/` are
-additionally held to a per-document characterization capture
+The 45 vendored modelica-json translations under `third_party/modelica-buildings-cdl/cxf/` (the
+44 G36 documents and, from issue #661, the Building 33 sequence) are additionally held to a per-document characterization capture
 (`crates/oce-cxf/tests/vendored_corpus_delta.rs`): per-`DiagCode` counts, severities, and
 duplicate diagnostic triples, re-blessed only deliberately. The `hasInstance` interface
 derivation moved that capture in both directions, every increase declared: 904 arity
@@ -631,4 +796,6 @@ inputs driven by both a block output and a root boundary input — one in
 `Limits/SeparateWithDP`, one in `SetPoints/FreezeProtection`, nine in
 `Generic/AirEconomizerHighLimits` — all in documents already refused for unresolvable
 conditional guards, whose unpruned alternative branches carry both drivers. No document changed
-outcome.
+outcome. Dropping a connection with an inactive end instead of refusing it (GitHub #833, issue
+#837) then removed all 44 `inactive-conditional-node` errors, from four documents each still
+refused for its other diagnostics, and moved no other count.

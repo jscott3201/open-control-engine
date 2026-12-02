@@ -1,7 +1,7 @@
 //! Vendored-corpus characterization capture — the `_spec/19` §5 delta pin.
 //!
-//! The 44 vendored modelica-json translations under
-//! `third_party/modelica-buildings-cdl/cxf/` (pin `85721b82`) cannot load while the
+//! The 45 vendored modelica-json translations under
+//! `third_party/modelica-buildings-cdl/cxf/` (pin `85721b82`) cannot all load while the
 //! cross-document class library and the upstream guard corruption stay open, so no load pin is
 //! possible; what this harness pins instead is the exact per-document diagnostic surface of the
 //! production `import_cxf` path — per-`DiagCode` counts split by severity, plus the number of
@@ -11,7 +11,7 @@
 //! this corpus into a declared delta instead of a silent drift.
 //!
 //! Discovery is a recursive walk (the documents sit ~7 directories deep) and the harness
-//! asserts it found **exactly 44** documents before comparing anything — an empty or partial
+//! asserts it found **exactly 45** documents before comparing anything — an empty or partial
 //! capture is a red, never a vacuous green. Deterministic and offline: files are read from the
 //! vendored tree, never fetched.
 //!
@@ -29,13 +29,27 @@
 //!   inputs, plus 18 multiply-driven declared boundary outputs — the `_spec/18` R19-16
 //!   migration off the wrong `unresolved-reference` code, `refuse_multiply_driven` assessing
 //!   this dialect for the first time;
-//! - `grounding-failed` 62 → 204 (declared INCREASE): member values and member connector
+//! - `grounding-failed` 62 → 204 (declared INCREASE; 214 with the 45th document below): member values and member connector
 //!   bounds ground for the first time, so the class-translation corpus's valueless-parameter
 //!   references, its upstream-corrupt `undefined` value strings, and its out-of-subset value
 //!   expressions now fail loudly at the member level instead of never being read;
 //! - `undriven-boundary-output` warnings 131 → 27: derived interfaces supply the drivers;
-//! - `inactive-conditional-node` stays 44 (the R19-15 traversal's own movement, taken at the
+//! - `inactive-conditional-node` stayed 44 (the R19-15 traversal's own movement, taken at the
 //!   traversal-only capture) and `class-not-found` / `conditional-guard-*` stay put.
+//!
+//! Dropping a connection with an inactive conditional end instead of refusing it (CDL §7.7.4;
+//! GitHub #833, issue #837) then removed all 44 `inactive-conditional-node` errors and moved
+//! no other count: the code now names only a declared root output whose every driver was
+//! dropped, and no vendored document has one, so its message-class split is no longer kept.
+//!
+//! The 45th document, `Buildings/Utilities/Plotters/Examples/BaseClasses/CoolingCoilValve.jsonld`
+//! (issue #661, the Building 33 commissioning example), was added with no resolver change and
+//! moved no line of the 44 before it. It is refused with ten `grounding-failed` errors, all from
+//! one upstream cause: modelica-json at the pin writes the string `undefined` as the value of
+//! each parameter whose binding holds a parenthesised sub-expression (`TOutCooCut`,
+//! `TOutDelta`, `TSupHighLim`, `TSupHigLim`, `Ti`), and five bindings refer to those five.
+//! [`building_33_translation_is_refused_by_the_undefined_parameter_values`] pins the subjects;
+//! issue #760 tracks the cause.
 //!
 //! Regenerate the expectation table after an intentional resolver change (the writer emits
 //! mechanical layout, so follow it with `cargo fmt --all`):
@@ -141,13 +155,12 @@ fn capture(path: &Path) -> (Vec<Diagnostic>, DocCapture) {
     )
 }
 
-/// Corpus-wide aggregate of the same capture: per-`(code, severity)` totals, exact
-/// message-class splits for the codes whose movement `_spec/19` §5 declares, and duplicate
-/// triples per code.
+/// Corpus-wide aggregate of the same capture: per-`(code, severity)` totals, the exact
+/// message-class split of `unresolved-reference`, whose movement `_spec/19` §5 declares, and
+/// duplicate triples per code.
 struct Aggregate {
     counts: BTreeMap<(String, String), usize>,
     unresolved_reference_messages: BTreeMap<String, usize>,
-    inactive_conditional_messages: BTreeMap<String, usize>,
     duplicates_by_code: BTreeMap<String, usize>,
     duplicates_total: usize,
 }
@@ -156,7 +169,6 @@ fn aggregate(all: &[(String, Vec<Diagnostic>, DocCapture)]) -> Aggregate {
     let mut agg = Aggregate {
         counts: BTreeMap::new(),
         unresolved_reference_messages: BTreeMap::new(),
-        inactive_conditional_messages: BTreeMap::new(),
         duplicates_by_code: BTreeMap::new(),
         duplicates_total: 0,
     };
@@ -176,18 +188,10 @@ fn aggregate(all: &[(String, Vec<Diagnostic>, DocCapture)]) -> Aggregate {
                     d.message.clone(),
                 ))
                 .or_insert(0) += 1;
-            match d.code.as_str() {
-                "unresolved-reference" => {
-                    *agg.unresolved_reference_messages
-                        .entry(d.message.clone())
-                        .or_insert(0) += 1;
-                }
-                "inactive-conditional-node" => {
-                    *agg.inactive_conditional_messages
-                        .entry(d.message.clone())
-                        .or_insert(0) += 1;
-                }
-                _ => {}
+            if d.code.as_str() == "unresolved-reference" {
+                *agg.unresolved_reference_messages
+                    .entry(d.message.clone())
+                    .or_insert(0) += 1;
             }
         }
         for ((code, _, _), n) in triples {
@@ -231,8 +235,6 @@ fn render_expectations(all: &[(String, Vec<Diagnostic>, DocCapture)], agg: &Aggr
          \x20   pub(crate) counts: &'static [(&'static str, &'static str, usize)],\n\
          \x20   /// Exact message-class split of `unresolved-reference`.\n\
          \x20   pub(crate) unresolved_reference_messages: &'static [(&'static str, usize)],\n\
-         \x20   /// Exact message-class split of `inactive-conditional-node`.\n\
-         \x20   pub(crate) inactive_conditional_messages: &'static [(&'static str, usize)],\n\
          \x20   /// Duplicate-triple occurrences beyond the first, per diag-code.\n\
          \x20   pub(crate) duplicates_by_code: &'static [(&'static str, usize)],\n\
          \x20   /// Duplicate-triple occurrences beyond the first, corpus-wide.\n\
@@ -260,10 +262,6 @@ fn render_expectations(all: &[(String, Vec<Diagnostic>, DocCapture)], agg: &Aggr
     }
     out.push_str("    ],\n    unresolved_reference_messages: &[\n");
     for (message, n) in &agg.unresolved_reference_messages {
-        let _ = writeln!(out, "        ({message:?}, {n}),");
-    }
-    out.push_str("    ],\n    inactive_conditional_messages: &[\n");
-    for (message, n) in &agg.inactive_conditional_messages {
         let _ = writeln!(out, "        ({message:?}, {n}),");
     }
     out.push_str("    ],\n    duplicates_by_code: &[\n");
@@ -350,11 +348,6 @@ fn vendored_corpus_diagnostic_surface_matches_the_pinned_capture() {
         "unresolved-reference message-class split moved"
     );
     assert_eq!(
-        as_pairs(&agg.inactive_conditional_messages),
-        expected_pairs(AGGREGATE.inactive_conditional_messages),
-        "inactive-conditional-node message-class split moved"
-    );
-    assert_eq!(
         as_pairs(&agg.duplicates_by_code),
         expected_pairs(AGGREGATE.duplicates_by_code),
         "per-code duplicate-triple totals moved"
@@ -363,4 +356,61 @@ fn vendored_corpus_diagnostic_surface_matches_the_pinned_capture() {
         agg.duplicates_total, AGGREGATE.duplicates_total,
         "corpus-wide duplicate-triple total moved"
     );
+}
+
+/// The load probe of issue #661: the Building 33 sequence's translation is refused, and only by
+/// the five parameters modelica-json wrote as `undefined` and the five bindings that read them.
+#[test]
+fn building_33_translation_is_refused_by_the_undefined_parameter_values() {
+    const ROOT: &str = "http://example.org#Buildings.Utilities.Plotters.Examples.BaseClasses.\
+                        CoolingCoilValve.";
+    let path = corpus_root()
+        .join("Buildings/Utilities/Plotters/Examples/BaseClasses/CoolingCoilValve.jsonld");
+    let bytes = std::fs::read(&path).expect("vendored Building 33 translation is readable");
+    let Err(CxfError::Validation(diags)) = import_cxf(&bytes, &ResolveOptions::default()) else {
+        panic!("the vendored CoolingCoilValve translation is refused until issue #760 is closed");
+    };
+    let mut seen: Vec<(String, String)> = diags
+        .iter()
+        .map(|d| {
+            assert_eq!(d.code.as_str(), "grounding-failed", "{d:?}");
+            assert_eq!(d.severity.as_str(), "error", "{d:?}");
+            let subject = d
+                .subject
+                .as_deref()
+                .expect("a grounding failure names its subject");
+            let local = subject
+                .strip_prefix(ROOT)
+                .expect("subject under the root")
+                .to_owned();
+            let identifier = d
+                .message
+                .strip_prefix("expression binding did not ground: unknown identifier: ")
+                .expect("an unknown-identifier grounding failure")
+                .to_owned();
+            (local, identifier)
+        })
+        .collect();
+    seen.sort();
+    let expected: Vec<(String, String)> = [
+        ("TOutCooCut", "undefined"),
+        ("TOutDelta", "undefined"),
+        ("TOutThr.uHigh", "TOutCooCut"),
+        ("TOutThr.uLow", "TOutCooCut"),
+        ("TSupHigLim", "undefined"),
+        ("TSupHighLim", "undefined"),
+        ("TSupMax.k", "TSupHighLim"),
+        ("TSupMin.k", "TSupHigLim"),
+        ("Ti", "undefined"),
+        ("limPI.Ti", "Ti"),
+    ]
+    .iter()
+    .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+    .collect();
+    assert_eq!(seen, expected);
+
+    // The cause is in the document's bytes, not in the resolver: the five values are the
+    // literal string `undefined`, and every other parameter value is an expression.
+    let text = std::str::from_utf8(&bytes).expect("UTF-8 translation");
+    assert_eq!(text.matches("\"S231:value\": \"undefined\"").count(), 5);
 }

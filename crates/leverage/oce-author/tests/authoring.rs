@@ -6,11 +6,13 @@
 //! mirrors the source module it exercises, and nextest reports its tests as
 //! `oce-author::authoring <file>::<test>`.
 //!
-//! `Cargo.toml` sets `autotests = false` and lists this binary as its one `[[test]]` target. The
-//! crate's bless command names the package, not a binary, and nothing selects a test binary of this
-//! crate by name, so none of the files needs a binary of its own; one that does gets a `[[test]]`
-//! entry with the reason. With discovery off a new file under `tests/` would compile into nothing:
-//! the layout check at the end of this file refuses that, and a file compiled more than once.
+//! `Cargo.toml` sets `autotests = false` and lists this binary and one other `[[test]]` target,
+//! `import_cost`, which measures allocations and so links `allocation-counter`'s counting global
+//! allocator; it stays apart so no test here runs under that allocator. The crate's bless command
+//! names the package, not a binary, and nothing selects a test binary of this crate by name; a
+//! file that needs a binary of its own gets a `[[test]]` entry with the reason. With discovery off
+//! a new file under `tests/` would compile into nothing: the layout check at the end of this file
+//! refuses that, and a file compiled more than once.
 //!
 //! The helpers every module shares (`support`) are declared once here and imported with
 //! `use crate::support;`, because a second declaration of the same file trips
@@ -22,10 +24,12 @@ use std::path::Path;
 
 mod support;
 
+mod array_extent;
 mod boundary_bounds;
 mod builder_errors;
 mod emit_bounds;
 mod emit_goldens;
+mod emit_namespaces;
 mod emit_permutations;
 mod emit_values;
 mod engine_findings;
@@ -42,8 +46,15 @@ mod import_hostile;
 mod import_namespace_and_label;
 mod import_parameter_attributes;
 mod import_precedence;
+mod import_reference_keys;
 mod import_refusals;
 mod import_sweep;
+mod import_term_controls;
+mod import_term_shapes;
+mod import_unit_on_block_nodes;
+mod import_unit_spellings;
+mod import_unread_modeled_keys;
+mod import_unread_qudt_has_unit;
 mod import_values;
 mod library_round_trip;
 mod named_types;
@@ -63,6 +74,7 @@ mod text_spans;
 mod unit_suffixes;
 mod validate_cost;
 mod wire_closed_shapes;
+mod wire_codes;
 mod wire_refusals;
 mod wire_round_trip;
 mod wire_totality;

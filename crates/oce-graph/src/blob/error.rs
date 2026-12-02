@@ -5,7 +5,11 @@
 use super::EngineVersion;
 
 /// Why [`decode()`](super::decode()) refused a blob, or [`encode()`](super::encode()) refused a
-/// source.
+/// source. [`inspect()`](super::inspect()) refuses with the same type: every variant up to
+/// [`NonzeroFlags`](Self::NonzeroFlags) as the decoder does, then only
+/// [`UnknownClass`](Self::UnknownClass) and [`InstanceMismatch`](Self::InstanceMismatch) with
+/// [`InstanceField::ClassIndex`]. Any other refusal of the decoder it reports beside the summary,
+/// in [`Summary::decode_refusal`](super::Summary::decode_refusal).
 ///
 /// The variants up to [`NonzeroFlags`](Self::NonzeroFlags) are listed in the decoder's refusal
 /// order, so a blob with several header defects reports the first of them in this list.
@@ -98,8 +102,40 @@ pub enum BlobError {
         /// Index of the second occurrence in the block's parameter list.
         parameter: u32,
     },
+    /// A parameter's name is one its block's class does not declare: neither a scalar parameter of
+    /// the class nor an element of one of its arrays in the canonical spelling (issue #748). No
+    /// block reads such a name, so the value would be dropped and the block built on its default.
+    /// Load refuses those; a blob never carries one.
+    UndeclaredParameter {
+        /// The block id.
+        block: u32,
+        /// Index in the block's parameter list.
+        parameter: u32,
+    },
     /// A Real parameter is NaN or infinite (load refuses those; a blob never carries one).
     NonFiniteParameter {
+        /// The block id.
+        block: u32,
+        /// Index in the block's parameter list.
+        parameter: u32,
+    },
+    /// A parameter holds a value its class's catalog type does not admit: a Real on an Integer
+    /// parameter, an Integer past 2^53 on a Real one, an enumeration value of another class, an
+    /// ordinal naming no member (issue #734). Load refuses those; a blob never carries one.
+    ParameterKindMismatch {
+        /// The block id.
+        block: u32,
+        /// Index in the block's parameter list.
+        parameter: u32,
+    },
+    /// A parameter names an array or matrix element outside its class's shape (issue #772): an
+    /// index of zero, an element past its vector's resolved length (`k_3` on a `MultiSum` of
+    /// `nin = 2`), an offset past its table's output count, or a matrix cell that leaves the
+    /// rectangle its largest row and column span unfilled (`table_3_2` on a two-row `TimeTable`).
+    /// The load gate refuses such an element by its extent rules; a blob never carries one.
+    /// `parameter` is the first such element, judged once every parameter of the block is read
+    /// and before the block is built from them.
+    ElementOutsideShape {
         /// The block id.
         block: u32,
         /// Index in the block's parameter list.
@@ -171,6 +207,18 @@ pub enum BlobError {
         /// The first block (id order) at which the budget is crossed.
         block: u32,
         /// Words requested through that block, saturated at `u64::MAX`.
+        requested: u64,
+    },
+    /// The constructed blocks hold more than
+    /// [`MAX_CONSTRUCTED_WORDS`](crate::MAX_CONSTRUCTED_WORDS) words outside their state regions
+    /// (tables, gain matrices, resolved port kinds: whatever their constructors sized from the
+    /// blob's parameters). Raised in step 7, the moment the block that crosses the budget is
+    /// constructed and before any of its fields is compared, so it wins over that block's kind,
+    /// state length, arity and connector faults and over every later block and step.
+    ConstructedTooLarge {
+        /// The first block (id order) at which the budget is crossed.
+        block: u32,
+        /// Words held by the blocks through that block, saturated at `u64::MAX`.
         requested: u64,
     },
     /// A stateful block's freshly initialized state words differ from the CRC the encoder carried.
@@ -390,9 +438,21 @@ impl core::fmt::Display for BlobError {
             Self::DuplicateParameter { block, parameter } => {
                 write!(f, "block {block} parameter {parameter} repeats a name")
             }
+            Self::UndeclaredParameter { block, parameter } => write!(
+                f,
+                "block {block} parameter {parameter} has a name its class does not declare"
+            ),
             Self::NonFiniteParameter { block, parameter } => {
                 write!(f, "block {block} parameter {parameter} is not finite")
             }
+            Self::ParameterKindMismatch { block, parameter } => write!(
+                f,
+                "block {block} parameter {parameter} holds a value its catalog type does not admit"
+            ),
+            Self::ElementOutsideShape { block, parameter } => write!(
+                f,
+                "block {block} parameter {parameter} names an element outside its class's shape"
+            ),
             Self::UnknownEnumClass { offset } => {
                 write!(f, "enum value at byte {offset} names an unknown class")
             }
@@ -426,6 +486,10 @@ impl core::fmt::Display for BlobError {
             Self::StateTooLarge { block, requested } => write!(
                 f,
                 "run state of {requested} words through block {block} exceeds the supported maximum"
+            ),
+            Self::ConstructedTooLarge { block, requested } => write!(
+                f,
+                "constructed blocks hold {requested} words through block {block}, over the supported maximum"
             ),
             Self::InitialStateMismatch {
                 block,

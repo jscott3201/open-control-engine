@@ -42,14 +42,19 @@ use oce_model::{ParamTable, Value, ValueType, determinism::canonicalize_real};
 
 mod catalog;
 mod catalog_rules;
-// Host-facing authoring metadata (GitHub #440): `std` only, so no bare-metal image carries it.
+// Host-facing authoring metadata (GitHub #440): the descriptions are `std` only, so no bare-metal
+// image carries them. The parameter typing beside them is built everywhere: the compiled-schedule
+// blob decoder refuses a parameter of the wrong kind with it (issue #734).
 #[cfg(feature = "std")]
 mod class_descriptions;
-#[cfg(feature = "std")]
 mod class_metadata;
 mod class_signature;
+mod constructed;
+mod declared_parameters;
+mod element_extents;
 pub use catalog_rules::ParamRuleProjection;
 pub use class_signature::{class_is_target_bound, class_signature_hash};
+pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION_PEAK_BYTES};
 mod conversions;
 mod discrete;
 mod discrete_sampled;
@@ -64,7 +69,7 @@ mod logical_timing;
 mod logical_variable_pulse;
 mod lowering;
 mod math;
-#[cfg(feature = "std")]
+mod param_kinds;
 mod param_templates;
 mod pid;
 pub mod port_names;
@@ -89,8 +94,17 @@ pub use catalog::{
     CatalogEntry, DefaultLiteral, DefaultSource, ParamDefault, PortInfo, PortNaming,
 };
 #[cfg(feature = "std")]
-pub use class_metadata::{ClassParameter, class_description, class_parameters};
-#[cfg(feature = "std")]
+pub use class_metadata::class_description;
+pub use class_metadata::{ClassParameter, class_parameters, parameter_value_type};
+pub use declared_parameters::{
+    MAX_COMPARED_NAME_BYTES, MAX_SUGGESTION_DISTANCE, declares_parameter,
+    nearest_declared_parameter, spells_array_element,
+};
+pub use element_extents::{BoundCells, bound_cells, element_outside_extent};
+pub use param_kinds::{
+    MAX_EXACT_INTEGER_AS_REAL, ParameterKindFault, admits_parameter_value, exact_real,
+    parameter_kind_fault, parameter_kind_is_ruled,
+};
 pub use param_templates::{
     PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER, ParamNameTemplate,
 };
@@ -101,6 +115,7 @@ pub use resolved_ports::{
 mod routing;
 mod routing_boolean;
 mod routing_integer;
+mod settled;
 mod source_pulse;
 mod source_timetable;
 mod state_contract;
@@ -154,6 +169,7 @@ pub use routing_integer::{
     IntegerExtractSignal, IntegerExtractor, IntegerScalarReplicator, IntegerVectorFilter,
     IntegerVectorReplicator,
 };
+pub use settled::EventSignal;
 pub use source_pulse::{IntegerPulse, LogicalPulse, RealPulse};
 pub use source_timetable::{
     IntegerTimeTable, LogicalTimeTable, RealTimeTable, TimeTableExtrapolation, TimeTableSmoothness,
@@ -170,6 +186,21 @@ pub enum BlockKind {
     Algebraic,
     /// Stateful `[S]`: `y = f(p, t, u, x)`; owns per-instance state across ticks.
     Stateful,
+}
+
+/// The part an input plays in a `when` event that its block applies at the frame of the event
+/// (HostTick v1, `docs/execution-profile.md`). Such an input feeds through to the block's output,
+/// so feedback into it from that output is an algebraic loop; the role names the delay that breaks
+/// it. Reported by [`Block::event_input_role`] and used only to word load diagnostics.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum EventInputRole {
+    /// A Boolean input whose false-to-true transition is the event (`trigger`, `reset`). A
+    /// `CDL.Logical.Pre` on the path into it delays its events by one frame.
+    Condition,
+    /// A `Real` value the event assigns (`IntegratorWithReset.y_reset_in`). A
+    /// `CDL.Discrete.UnitDelay` on the path into it delays the value by one frame when its
+    /// `samplePeriod` equals the host frame period and frames land on its sample grid.
+    ResetValue,
 }
 
 /// The kind of value a port carries on the hot path (Real/Integer/Boolean only; §7.8 admits no
@@ -297,13 +328,36 @@ pub trait Diagnostics {
 pub struct Ctx<'a> {
     t: Time,
     diag: &'a dyn Diagnostics,
+    initial: bool,
 }
 
 impl<'a> Ctx<'a> {
-    /// Build a per-tick context from scheduler-owned time and diagnostics sink.
+    /// Build a per-tick context from scheduler-owned time and diagnostics sink. The context is not
+    /// the initial frame; see [`Ctx::with_initial`].
     #[must_use]
     pub fn new(t: Time, diag: &'a dyn Diagnostics) -> Self {
-        Self { t, diag }
+        Self {
+            t,
+            diag,
+            initial: false,
+        }
+    }
+
+    /// The same context, marked as the initial frame when `initial` is true: the first frame after
+    /// every state region was seeded by [`Block::init_state`] (a load, a `resume` after parameter
+    /// edits, or a restore of a snapshot taken before any frame). The frame driver sets it from
+    /// its previous accepted time being unset. Blocks whose `when` is inactive at initialisation
+    /// read it through [`Ctx::is_initial`] (issue #800, decision 3).
+    #[must_use]
+    pub fn with_initial(mut self, initial: bool) -> Self {
+        self.initial = initial;
+        self
+    }
+
+    /// Whether this is the initial frame ([`Ctx::with_initial`]).
+    #[must_use]
+    pub fn is_initial(&self) -> bool {
+        self.initial
     }
 
     /// Current model time in seconds.
@@ -364,9 +418,51 @@ pub trait Block: Send + Sync {
     /// (`01` §4.2; `03` §3). Loop-breaker `[S]` blocks return `false` for the state-bearing path.
     fn feeds_through(&self, in_idx: usize, out_idx: usize) -> bool;
 
+    /// The role input `in_idx` plays in a `when` event this resolved block applies at the frame of
+    /// the event, or `None` when it plays none. Every input with a role also feeds through
+    /// ([`Block::feeds_through`]); the role only words the remedy of an algebraic loop through it.
+    /// The default is `None`. Never panics.
+    fn event_input_role(&self, _in_idx: usize) -> Option<EventInputRole> {
+        None
+    }
+
+    /// The declared inputs (indices into the resolved signature, ascending) whose `when` events
+    /// follow the settled-value rule of issue #800 (`docs/design/pulse-event-inputs.md`). For
+    /// each, `oce-graph` may append two Boolean values after the declared inputs, `w` then `s`, in
+    /// this order; when it appends none the block reads `w = s = v` (see the `settled` module).
+    /// Every listed input feeds through to an output. The default is none. Never panics.
+    fn settled_event_inputs(&self) -> &[usize] {
+        &[]
+    }
+
+    /// What this block's outputs are to an event input's cone ([`EventSignal`]). A class property,
+    /// independent of parameter values. The default is [`EventSignal::Level`].
+    fn event_signal(&self) -> EventSignal {
+        EventSignal::Level
+    }
+
     /// Word count of this block's `[S]` state region within `RunState.words` (0 for `[A]`). Fixed
     /// at BUILD; the tick never resizes it (`01` §7 req 1).
     fn state_len(&self) -> usize {
+        0
+    }
+
+    /// Heap this resolved instance keeps alive beyond its own value and outside its `[S]` state
+    /// region, in 64-bit words: every buffer the instance owns (resolved port-kind vectors,
+    /// tables, gains, selectors, a message), counted by capacity and each rounded up to whole
+    /// words. The instance's own value (`size_of_val`, what its `Box` holds) is not counted: it
+    /// is a fixed size per class.
+    ///
+    /// The count does not depend on the target: an index (`usize`) element is one word on every
+    /// pointer width, so a 32-bit target reports what a 64-bit host does and holds no more.
+    ///
+    /// A loader sums this over a model as it constructs the blocks and refuses a model past its
+    /// budget ([`MAX_CONSTRUCTED_WORDS`]), so an implementation that owns a buffer sized
+    /// by a parameter **must** count it: a block that holds more than it reports defeats the
+    /// budget. `tests/constructed_words.rs` measures every registered class against this value
+    /// under hostile parameter tables. The default is zero, for a block that owns no buffer.
+    /// Never panics.
+    fn constructed_words(&self) -> usize {
         0
     }
 
@@ -565,21 +661,20 @@ pub enum ParamRule {
         /// Integer parameter carrying the resolved array length.
         len: &'static str,
     },
-    /// Present members of a flattened two-dimensional Real matrix parameter must be numeric values.
+    /// A flattened two-dimensional Real matrix parameter whose shape its cells set
+    /// (`MatrixGain.K[:, :]`, with `nout = size(K, 1)` and `nin = size(K, 2)` protected upstream;
+    /// issue #773): the bound cells must fill the rectangle their largest row and column span,
+    /// each a numeric value, at most [`MAX_RESOLVED_PORT_WIDTH`] cells. A matrix with no bound
+    /// cell is the class's default, `default_rows × default_cols`.
     ///
     /// Flattened CXF names use one-based row-major keys such as `K_1_1`, `K_1_2`, `K_2_1`, ...
-    /// Sparse matrices are allowed only where the source block defines defaults for omitted
-    /// members. Supplied members accept CDL integer-to-real promotion.
+    /// Supplied members accept CDL integer-to-real promotion.
     RealMatrixElements {
         /// Flattened matrix base name, for example `"K"` matching `K_1_1`, ...
         base: &'static str,
-        /// Integer parameter carrying the resolved row count.
-        rows: &'static str,
-        /// Source default row count when `rows` is omitted.
+        /// The default matrix's row count, when no cell is bound.
         default_rows: i64,
-        /// Integer parameter carrying the resolved column count.
-        cols: &'static str,
-        /// Source default column count when `cols` is omitted.
+        /// The default matrix's column count, when no cell is bound.
         default_cols: i64,
     },
     /// Flattened source `TimeTable` matrix elements must form a complete rectangular table.
@@ -773,6 +868,8 @@ mod tests;
 
 #[cfg(test)]
 mod catalog_tests;
+#[cfg(test)]
+mod settled_tests;
 
 #[cfg(test)]
 mod class_signature_tests;
@@ -825,6 +922,9 @@ mod conversions_tests;
 mod integers_tests;
 
 #[cfg(test)]
+mod logical_latch_clear_rise_tests;
+
+#[cfg(test)]
 mod logical_latch_tests;
 
 #[cfg(test)]
@@ -844,6 +944,9 @@ mod integers_edge_tests;
 
 #[cfg(test)]
 mod integers_stage_tests;
+
+#[cfg(test)]
+mod pid_reset_tests;
 
 #[cfg(test)]
 mod pid_tests;

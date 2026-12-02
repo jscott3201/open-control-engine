@@ -34,7 +34,11 @@ mod binary_layout;
 // Helpers that several modules share, declared once for the whole binary.
 mod bless;
 mod render;
+// The composite the unit-spelling tests share (`resolve_unit_spellings`, `resolve_unit_iris`,
+// `resolve_unread_qudt_has_unit`).
+mod unit_documents;
 
+mod canonical_enumeration_paths;
 mod export_cascade_naming;
 mod export_declared_output_attrs;
 mod export_deferral;
@@ -51,6 +55,7 @@ mod g36_single_driver_sweep;
 mod g36_specialization;
 mod ingest_totality;
 mod open_modelica_reliefs_windows_boundary;
+mod real_parameter_literals;
 mod resolve_array_nodes;
 mod resolve_boundary_multiplicity;
 mod resolve_composite;
@@ -61,9 +66,11 @@ mod resolve_connector_identity_errors;
 mod resolve_context_expansion;
 mod resolve_context_import;
 mod resolve_context_scope;
+mod resolve_context_term_names;
 mod resolve_declaration_scope;
 mod resolve_declaration_scope_emission;
 mod resolve_declaration_strings;
+mod resolve_empty_block_class;
 mod resolve_errors;
 mod resolve_extension_blocks;
 mod resolve_external_input_order;
@@ -94,17 +101,43 @@ mod resolve_g36_return_fan_direct_pressure;
 mod resolve_g36_thermal_zones_control_loops;
 mod resolve_g36_thermal_zones_zone_states;
 mod resolve_g36_ventilation_zones_ashrae62_1_setpoints;
+mod resolve_inactive_edges;
 mod resolve_instance_interface;
+mod resolve_literal_datatypes;
 mod resolve_load_bounds;
+mod resolve_malformed_property_keys;
+mod resolve_nested_boundary_bounds;
+mod resolve_nested_boundary_terms;
+mod resolve_nested_boundary_types;
 mod resolve_nominal_attribute;
 mod resolve_ordering;
 mod resolve_param_precedence;
 mod resolve_parameter_attrs;
 mod resolve_pass_through;
 mod resolve_port_binding;
+mod resolve_probe_budget;
 mod resolve_property_keys;
+mod resolve_reference_keys;
+mod resolve_relative_typing_tokens;
+mod resolve_reserved_context_terms;
+mod resolve_same_composite_relations;
+mod resolve_term_controls;
+mod resolve_term_shapes;
+mod resolve_type_near_miss;
+mod resolve_typing_controls;
+mod resolve_unit_iris;
+mod resolve_unit_spellings;
+mod resolve_unread_modeled_key_combined_edits;
+mod resolve_unread_modeled_key_expansions;
+mod resolve_unread_modeled_key_precedence;
+mod resolve_unread_modeled_keys;
+mod resolve_unread_qudt_has_unit;
 mod resolve_unused_boundary_input;
+mod resolve_utilities_optimal_start;
 mod resolve_vocabulary_namespace;
+mod resolve_vocabulary_namespace_near_miss;
+mod resolve_vocabulary_terms;
+mod vendored_unit_iris;
 
 #[test]
 fn every_test_file_is_compiled_into_exactly_one_binary() {

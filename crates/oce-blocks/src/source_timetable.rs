@@ -9,6 +9,7 @@ use alloc::{vec, vec::Vec};
 
 use oce_model::{EnumClassId, ParamTable, Value};
 
+use crate::constructed::buffer_words;
 use crate::math;
 use crate::{
     Block, BlockKind, BlockSignature, Ctx, MAX_RESOLVED_PORT_WIDTH, PortKind, PortShape,
@@ -55,18 +56,13 @@ impl TimeTableSmoothness {
             Value::Enum {
                 class: EnumClassId::SMOOTHNESS,
                 ordinal: 1,
-            }
-            | Value::Integer(1) => Some(Self::LinearSegments),
+            } => Some(Self::LinearSegments),
             Value::Enum {
                 class: EnumClassId::SMOOTHNESS,
                 ordinal: 2,
-            }
-            | Value::Integer(2) => Some(Self::ConstantSegments),
-            Value::String(s) => match s.rsplit('.').next().unwrap_or(s) {
-                "LinearSegments" => Some(Self::LinearSegments),
-                "ConstantSegments" => Some(Self::ConstantSegments),
-                _ => None,
-            },
+            } => Some(Self::ConstantSegments),
+            // No ordinal or string stand-in: the load gate and the blob decoder refuse them
+            // (the owner's ruling R2 on issue #734).
             _ => None,
         }
     }
@@ -100,24 +96,17 @@ impl TimeTableExtrapolation {
             Value::Enum {
                 class: EnumClassId::EXTRAPOLATION,
                 ordinal: 1,
-            }
-            | Value::Integer(1) => Some(Self::HoldLastPoint),
+            } => Some(Self::HoldLastPoint),
             Value::Enum {
                 class: EnumClassId::EXTRAPOLATION,
                 ordinal: 2,
-            }
-            | Value::Integer(2) => Some(Self::LastTwoPoints),
+            } => Some(Self::LastTwoPoints),
             Value::Enum {
                 class: EnumClassId::EXTRAPOLATION,
                 ordinal: 3,
-            }
-            | Value::Integer(3) => Some(Self::Periodic),
-            Value::String(s) => match s.rsplit('.').next().unwrap_or(s) {
-                "HoldLastPoint" => Some(Self::HoldLastPoint),
-                "LastTwoPoints" => Some(Self::LastTwoPoints),
-                "Periodic" => Some(Self::Periodic),
-                _ => None,
-            },
+            } => Some(Self::Periodic),
+            // No ordinal or string stand-in: the load gate and the blob decoder refuse them
+            // (the owner's ruling R2 on issue #734).
             _ => None,
         }
     }
@@ -203,6 +192,11 @@ impl TableData {
             values,
             nout,
         }
+    }
+
+    /// The words the two buffers hold, for [`Block::constructed_words`].
+    fn words(&self) -> usize {
+        buffer_words(&self.times) + buffer_words(&self.values)
     }
 
     fn rows(&self) -> usize {
@@ -372,6 +366,10 @@ impl Block for RealTimeTable {
         }
     }
 
+    fn constructed_words(&self) -> usize {
+        self.table.words() + buffer_words(&self.offsets) + buffer_words(&self.outputs)
+    }
+
     fn kind(&self) -> BlockKind {
         BlockKind::Algebraic
     }
@@ -469,6 +467,10 @@ impl Block for IntegerTimeTable {
         }
     }
 
+    fn constructed_words(&self) -> usize {
+        self.table.words() + buffer_words(&self.outputs)
+    }
+
     fn kind(&self) -> BlockKind {
         BlockKind::Algebraic
     }
@@ -531,6 +533,10 @@ impl Block for LogicalTimeTable {
             inputs: Cow::Borrowed(&[]),
             outputs: Cow::Borrowed(self.outputs.as_slice()),
         }
+    }
+
+    fn constructed_words(&self) -> usize {
+        self.inner.constructed_words() + buffer_words(&self.outputs)
     }
 
     fn kind(&self) -> BlockKind {

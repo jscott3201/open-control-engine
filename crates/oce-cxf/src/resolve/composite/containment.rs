@@ -17,8 +17,10 @@ use std::sync::Arc;
 
 use oce_diag::{DiagCode, Diagnostic};
 
+use crate::document_groundings::DocumentGroundings;
 use crate::dto::Node;
 use crate::scope_chain::ScopeFrame;
+use oce_diag::DiagnosticList;
 
 use super::super::composite_rules::CONTAINS_CYCLE;
 use super::super::declaration_scope::{Pass, evaluate_declarations};
@@ -30,15 +32,17 @@ use super::is_runtime_composite;
 ///
 /// The outermost composite is depth one. Real inputs measured at depth three or less; this cap
 /// bounds the recursive lowering walk well below the measured stack-exhaustion threshold.
-pub(super) const MAX_COMPOSITE_NESTING_DEPTH: usize = 64;
+pub(in crate::resolve) const MAX_COMPOSITE_NESTING_DEPTH: usize = 64;
 
 /// The mutable state of one document's containment walk.
 pub(super) struct Containment<'a, 'd> {
     by_id: &'a HashMap<&'a str, &'a Node>,
     specialization: &'a Specialization,
-    diags: &'d mut Vec<Diagnostic>,
+    diags: &'d mut DiagnosticList,
     /// The parameter nodes already shape-checked in this resolve (issue #559).
     checked: &'d mut CheckedParameters,
+    /// The groundings the composites of this walk share (issue #749).
+    groundings: &'d mut DocumentGroundings,
     /// O(1) membership for the current traversal spine (cycle detection).
     stack: HashSet<String>,
     /// The traversal spine in path order, so a detected cycle names every participant.
@@ -58,14 +62,16 @@ impl<'a, 'd> Containment<'a, 'd> {
     pub(super) fn new(
         by_id: &'a HashMap<&'a str, &'a Node>,
         specialization: &'a Specialization,
-        diags: &'d mut Vec<Diagnostic>,
+        diags: &'d mut DiagnosticList,
         checked: &'d mut CheckedParameters,
+        groundings: &'d mut DocumentGroundings,
     ) -> Self {
         Self {
             by_id,
             specialization,
             diags,
             checked,
+            groundings,
             stack: HashSet::new(),
             path: Vec::new(),
             reached: HashSet::new(),
@@ -134,6 +140,7 @@ impl<'a, 'd> Containment<'a, 'd> {
             &[],
             parent_scope,
             by_id,
+            self.groundings,
             Pass::Lowering {
                 specialization: self.specialization,
                 diags: self.diags,
@@ -174,15 +181,19 @@ impl<'a, 'd> Containment<'a, 'd> {
     /// re-entered id's position on the spine onward, closing with the re-entered id. Traversal
     /// follows `containsBlock` document order, so the list is deterministic. (`position` cannot
     /// miss — `stack` membership implies `path` membership — but falls back to the whole spine.)
+    ///
+    /// Raised: each back-reference costs the document a few bytes and its message names every
+    /// `@id` on the spine, so once the list has ended a back-reference costs a count and the
+    /// spine is neither searched nor copied (issue #711).
     fn report_cycle(&mut self, composite_id: &str) {
-        let start = self
-            .path
-            .iter()
-            .position(|id| id == composite_id)
-            .unwrap_or_default();
-        let mut participants: Vec<&str> = self.path[start..].iter().map(String::as_str).collect();
-        participants.push(composite_id);
-        self.diags.push(
+        let path = &self.path;
+        self.diags.raise(|| {
+            let start = path
+                .iter()
+                .position(|id| id == composite_id)
+                .unwrap_or_default();
+            let mut participants: Vec<&str> = path[start..].iter().map(String::as_str).collect();
+            participants.push(composite_id);
             Diagnostic::error(
                 CONTAINS_CYCLE.code,
                 CONTAINS_CYCLE.message(format!(
@@ -190,15 +201,15 @@ impl<'a, 'd> Containment<'a, 'd> {
                     participants.join(" -> ")
                 )),
             )
-            .with_subject(composite_id.to_owned()),
-        );
+            .with_subject(composite_id.to_owned())
+        });
     }
 
     /// Report a second reach of an already-reached composite or leaf, naming the composite whose
     /// listing reached it again (the top of the spine).
     fn report_shared(&mut self, child: &str) {
         let parent = self.path.last().map_or("", String::as_str);
-        self.diags.push(
+        self.diags.raise(|| {
             Diagnostic::error(
                 DiagCode::SharedInstance,
                 format!(
@@ -207,7 +218,7 @@ impl<'a, 'd> Containment<'a, 'd> {
                      reach is refused rather than expanded again"
                 ),
             )
-            .with_subject(child.to_owned()),
-        );
+            .with_subject(child.to_owned())
+        });
     }
 }

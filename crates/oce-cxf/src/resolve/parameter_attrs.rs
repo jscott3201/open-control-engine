@@ -12,16 +12,25 @@
 //!   one string. The string is the form modelica-json writes for a bound over other parameters or
 //!   a constant expression (`"yMin"`, `"100*1e-15"`); it is not evaluated, because the bound is
 //!   not used. A list and a boolean are refused: no bound is either.
-//! - a **term** (`unit`, `quantity`, `displayUnit`) is a string, a typed literal or an IRI node,
-//!   the three shapes a connector's term takes ([`crate::dto::TermAttr`]). Anything else (a
-//!   number, a boolean, a list, an object that is neither) is refused.
+//! - a **term** (`unit`, `quantity`, `displayUnit`) is held to the shape every term is, on a
+//!   connector and a boundary too ([`super::term_shape`], GitHub #602): a string, a typed literal
+//!   holding exactly `@value` and `@type`, or an IRI node holding exactly `@id`, carrying no
+//!   Unicode format or control character (issue #629). Anything else (a number, a boolean, a list,
+//!   an object carrying both `@id` and `@value` or another key, a zero-width space or a tab in the
+//!   term) is refused.
 //! - **No string may be empty or whitespace-only** (owner ruling): not a bound or term written as
 //!   a string, not a typed literal's `@value`, and not an IRI node's `@id` (the term's lexical
 //!   form, [`crate::dto::TermAttr::as_term`]). Whitespace is Unicode `White_Space`, as
 //!   [`str::trim`] reads it.
 //!
+//! - **A `unit` or `displayUnit` written as an IRI node** goes through the rule a connector's does
+//!   (issue #631; design note `docs/design/unit-spellings.md`, decision 2): it is read through the
+//!   closed unit table ([`crate::unit_iri`]), under any key that names the property
+//!   (`qudt:hasUnit`, `S231:hasUnit` and `S231:hasDisplayUnit` among them), and one the table does
+//!   not map is refused as `non-subset-construct`, subject the parameter node. `quantity` is not.
+//!
 //! JSON `null` reads as absent, as on a connector. The value of a well-shaped attribute is still
-//! never read.
+//! never used for control: it reaches no gate, no `ParamAttrs` field and no point.
 //!
 //! Not every malformed bound reaches this check. A bound whose JSON matches none of
 //! [`crate::dto::CxfValue`]'s arms (an object that is not a typed literal with a string `@value`
@@ -41,7 +50,9 @@ use std::collections::HashSet;
 
 use oce_diag::{DiagCode, Diagnostic};
 
-use crate::dto::{CxfValue, Node, TermAttr};
+use super::term_shape::{self, BLANK_STRING, BLANK_VALUE, blank};
+use crate::dto::{CxfValue, Node};
+use oce_diag::DiagnosticList;
 
 /// The parameter nodes already checked in one resolve, keyed by their expanded `@id`, so a node
 /// read more than once is reported once. Lookup-only: never iterated, so it orders nothing.
@@ -55,12 +66,14 @@ impl CheckedParameters {
         &mut self,
         node: &Node,
         subject: &str,
-        diags: &mut Vec<Diagnostic>,
+        diags: &mut DiagnosticList,
     ) {
-        if !self.0.insert(subject.to_owned()) {
+        // Looked up before it is copied, so a node listed again costs no copy of its `@id`.
+        if self.0.contains(subject) {
             return;
         }
-        for (which, bound) in [("min", &node.min), ("max", &node.max)] {
+        self.0.insert(subject.to_owned());
+        for (which, bound) in [("min", node.min.as_deref()), ("max", node.max.as_deref())] {
             let found = match bound {
                 Some(CxfValue::List(_)) => "a list",
                 Some(CxfValue::Bool(_)) => "a boolean",
@@ -83,38 +96,35 @@ impl CheckedParameters {
             ));
         }
         for (which, term) in [
-            ("unit", &node.unit),
-            ("quantity", &node.quantity),
-            ("displayUnit", &node.display_unit),
+            ("unit", node.unit.as_deref()),
+            ("quantity", node.quantity.as_deref()),
+            ("displayUnit", node.display_unit.as_deref()),
         ] {
-            let found = match term {
-                Some(TermAttr::Other(_)) => "not a string, typed literal, or IRI node",
-                Some(TermAttr::Bare(text)) if blank(text) => BLANK_STRING,
-                Some(TermAttr::Typed { value, .. }) if blank(value) => BLANK_VALUE,
-                Some(TermAttr::Iri { id, .. }) if blank(id) => {
-                    "an IRI node whose @id is empty or whitespace-only"
-                }
-                Some(TermAttr::Bare(_) | TermAttr::Typed { .. } | TermAttr::Iri { .. }) | None => {
-                    continue;
-                }
+            let Some(term) = term else {
+                continue;
             };
-            diags.push(malformed(
-                subject,
-                format!("S231:{which} on a parameter is {found} — malformed term"),
-            ));
+            if let Some(found) = term_shape::problem(term) {
+                diags.push(malformed(
+                    subject,
+                    format!("S231:{which} on a parameter is {found} — malformed term"),
+                ));
+                continue;
+            }
+            // `quantity` is a verbatim lexical term; only a unit goes through the table.
+            if which == "quantity" {
+                continue;
+            }
+            if let Some(found) = term_shape::unmapped_unit(term) {
+                diags.push(
+                    Diagnostic::error(
+                        DiagCode::NonSubsetConstruct,
+                        format!("S231:{which} on a parameter is {found}"),
+                    )
+                    .with_subject(subject.to_owned()),
+                );
+            }
         }
     }
-}
-
-/// What a message calls an empty or whitespace-only string.
-const BLANK_STRING: &str = "an empty or whitespace-only string";
-
-/// What a message calls a typed literal whose `@value` is one.
-const BLANK_VALUE: &str = "a typed literal whose @value is empty or whitespace-only";
-
-/// Whether `text` is empty or holds only Unicode `White_Space`.
-fn blank(text: &str) -> bool {
-    text.trim().is_empty()
 }
 
 fn malformed(subject: &str, message: String) -> Diagnostic {

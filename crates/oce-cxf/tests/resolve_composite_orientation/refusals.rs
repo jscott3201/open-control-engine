@@ -140,56 +140,26 @@ fn contradictory_boundary_target_cannot_disappear_at_empty_boundary() {
     }));
 }
 
-/// An active elided boundary source must retain the existing inactive-target refusal.
-#[test]
-fn inactive_target_of_elided_boundary_source_remains_loud() {
+/// The sibling document with `subB.gain` disabled and `subB.u` wired to `subB.gain`'s `port`,
+/// `subB.u` reached from the root input when `reached`.
+fn disabled_sibling_gain_document(port: &str, reached: bool) -> Value {
     let mut document = sibling_document();
     let model = "http://example.org#siblings";
     node_mut(&mut document, "#siblings")
         .as_object_mut()
         .expect("root node")
         .remove("S231:hasOutput");
-    set_absolute_targets(&mut document, ".u", &[&format!("{model}.subA.gain.u")]);
-    set_absolute_targets(&mut document, ".subB.u", &[&format!("{model}.subB.gain.y")]);
-    node_mut(&mut document, ".subB")["S231:hasParameter"] =
-        json!({ "@id": format!("{model}.subB.have") });
-    document["@graph"]
-        .as_array_mut()
-        .expect("@graph")
-        .push(json!({
-            "@id": format!("{model}.subB.have"),
-            "@type": "S231:Parameter",
-            "S231:isOfDataType": { "@id": "S231:Boolean" },
-            "S231:value": false
-        }));
-    let inactive = node_mut(&mut document, ".subB.gain");
-    inactive["S231:isConditionalComponent"] = json!(true);
-    inactive["S231:conditionalExpression"] = json!("have");
-    let diagnostics = import(&document).expect_err("inactive target must reject");
-    assert!(
-        diagnostics.iter().any(|diagnostic| {
-            diagnostic.code == DiagCode::InactiveConditionalNode
-                && diagnostic.message == "connection targets an inactive conditional node"
-        }),
-        "{diagnostics:?}"
-    );
-}
-
-/// A reached boundary source leaves its inactive target for the ordinary subject-bearing refusal.
-#[test]
-fn reached_boundary_source_reports_inactive_target_once() {
-    let mut document = sibling_document();
-    let model = "http://example.org#siblings";
-    node_mut(&mut document, "#siblings")
-        .as_object_mut()
-        .expect("root node")
-        .remove("S231:hasOutput");
+    let mut root_targets = vec![format!("{model}.subA.gain.u")];
+    if reached {
+        root_targets.push(format!("{model}.subB.u"));
+    }
+    let root_targets: Vec<&str> = root_targets.iter().map(String::as_str).collect();
+    set_absolute_targets(&mut document, ".u", &root_targets);
     set_absolute_targets(
         &mut document,
-        ".u",
-        &[&format!("{model}.subA.gain.u"), &format!("{model}.subB.u")],
+        ".subB.u",
+        &[&format!("{model}.subB.gain.{port}")],
     );
-    set_absolute_targets(&mut document, ".subB.u", &[&format!("{model}.subB.gain.y")]);
     clear_targets(&mut document, ".subB.gain.y");
     node_mut(&mut document, ".subB")["S231:hasParameter"] =
         json!({ "@id": format!("{model}.subB.have") });
@@ -205,16 +175,51 @@ fn reached_boundary_source_reports_inactive_target_once() {
     let inactive = node_mut(&mut document, ".subB.gain");
     inactive["S231:isConditionalComponent"] = json!(true);
     inactive["S231:conditionalExpression"] = json!("have");
-    let target = format!("{model}.subB.gain.y");
-    let diagnostics = import(&document).expect_err("inactive target must reject");
+    document
+}
+
+/// A nested boundary input wired to a disabled block's input is dropped with the block, whether
+/// or not the root reaches the boundary (CDL §7.7.4, issue #837).
+#[test]
+fn nested_input_wired_to_a_disabled_input_is_dropped() {
+    for reached in [false, true] {
+        let graph = import(&disabled_sibling_gain_document("u", reached))
+            .unwrap_or_else(|diagnostics| panic!("reached {reached}: {diagnostics:?}"));
+        assert!(graph.connections.is_empty(), "reached {reached}");
+        assert_eq!(graph.external_inputs.len(), 1, "only subA's gain reads u");
+    }
+}
+
+/// A nested boundary input wired to a disabled block's OUTPUT is input-to-output, and dropping
+/// the block does not hide it. Lowering erases an unreached boundary's relation, so it refuses
+/// it itself, without a subject like its other deferred refusals.
+#[test]
+fn unreached_nested_input_wired_to_a_disabled_output_is_refused() {
+    let diagnostics = import(&disabled_sibling_gain_document("y", false))
+        .expect_err("input-to-output must reject");
+    assert_eq!(
+        diagnostics,
+        vec![Diagnostic::error(
+            DiagCode::DirectionMismatch,
+            "connection to an inactive conditional node is not output→input",
+        )]
+    );
+}
+
+/// The same relation reached from the root input arrives in Step 9 expanded onto the input,
+/// which is refused naming it.
+#[test]
+fn reached_nested_input_wired_to_a_disabled_output_is_refused() {
+    let diagnostics = import(&disabled_sibling_gain_document("y", true))
+        .expect_err("input-to-output must reject");
     assert_eq!(
         diagnostics,
         vec![
             Diagnostic::error(
-                DiagCode::InactiveConditionalNode,
-                "connection targets an inactive conditional node",
+                DiagCode::DirectionMismatch,
+                "connection to an inactive conditional node is not output→input",
             )
-            .with_subject(target)
+            .with_subject("http://example.org#siblings.u".to_owned())
         ]
     );
 }
@@ -290,22 +295,12 @@ fn inactive_boundary_target_document(target: &str, repeats: usize) -> Value {
     })
 }
 
-/// A surviving source targeting an inactive boundary gets one ordinary subject-bearing refusal.
+/// A surviving source's edge to an inactive input of an active nested composite is dropped
+/// (CDL §7.7.4, issue #837), and nothing else in the document refuses.
 #[test]
-fn inactive_boundary_target_is_reported_once() {
+fn inactive_boundary_target_wire_is_dropped() {
     let target = "http://example.org#inactive_boundary_target.sub.u";
-    let diagnostics = import(&inactive_boundary_target_document(target, 1))
-        .expect_err("inactive boundary target must reject");
-    assert_eq!(
-        diagnostics,
-        vec![
-            Diagnostic::error(
-                DiagCode::InactiveConditionalNode,
-                "connection targets an inactive conditional node",
-            )
-            .with_subject(target.to_owned())
-        ]
-    );
+    import(&inactive_boundary_target_document(target, 1)).expect("inactive boundary wire dropped");
 }
 
 /// Inactive boundary targets still consume count and byte budgets before activity classification.

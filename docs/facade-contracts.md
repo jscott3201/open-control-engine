@@ -48,7 +48,9 @@ the [product contract](product-contract.md) and pre-1.0 change control still app
   id text (`canon1`) and intended for recomputing the SHA-256 or diagnostics; no decoder is provided
   or promised. A minting failure is `OcError::ContentId` with a `ContentIdError` (`UnnamedBlock`,
   `UnregisteredClass`, `UnknownEnumClass`, `MalformedModel`, `TooLarge`), reachable only from a
-  hand-built model.
+  hand-built model. A load refuses a model with no id with that same error, and one no durable
+  snapshot can be taken of with `OcError::State` (`IneligibleModel`) (issue #817), so every
+  loaded model has an id and a snapshot; no public load path builds a hand-built model.
 - **Compatibility descriptor** versions the closed public-fact receipt itself. Equality does not
   establish executable identity, model-specific IO equality, generation, state compatibility or trust.
 
@@ -155,8 +157,13 @@ preserves opaque text without URI/Unicode normalization or guessing. Hosts own a
 
 `DiagnosticKey` equality/order excludes display messages. Equal machine records retain multiplicity
 and producer-relative tie order, without a prose tie-breaker or uniqueness claim. Code strings are
-extensible. There is no truncation, deduplication or stable human-message promise. The existing
-`all_diagnostics` and legacy warning order remain unchanged. The
+extensible. There is no deduplication or stable human-message promise. The receipt itself
+truncates nothing: it records every diagnostic each stage returns. One stage returns a bounded
+list: the CXF reader lists its diagnostics while their messages and subjects fit 8 MiB, and ends
+a longer list with one `resource-limit-exceeded` error that counts the diagnostics it does not
+list. That record has no subject, so it sorts first among a receipt's `Import` records
+([a refusal list is a bounded answer](host-responsibilities.md#a-refusal-list-is-a-bounded-answer)).
+The existing `all_diagnostics` and legacy warning order remain unchanged. The
 [receipt schema](../crates/oce-api/contracts/diagnostics.schema.json) describes this separate revision.
 
 ## Other contract descriptors

@@ -1,30 +1,14 @@
 //! Validation helpers for flattened CDL array and matrix parameters.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use oce_blocks::{MAX_RESOLVED_PORT_WIDTH, TimeTableValues};
-use oce_diag::{DiagCode, Diagnostic};
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 use oce_model::{BlockInstance, ParamTable, Value};
 
 use super::block_subject_of;
-
-pub(super) struct IntegerArrayRangeRule {
-    pub(super) base: &'static str,
-    pub(super) len: &'static str,
-    pub(super) len_default: i64,
-    pub(super) min: i64,
-    pub(super) max: &'static str,
-    pub(super) max_default: i64,
-    pub(super) default_to_index: bool,
-}
-
-pub(super) struct RealMatrixRule {
-    pub(super) base: &'static str,
-    pub(super) rows: &'static str,
-    pub(super) default_rows: i64,
-    pub(super) cols: &'static str,
-    pub(super) default_cols: i64,
-}
+use super::params_absent::absent_in;
+use super::params_element_names::is_canonical_index;
 
 pub(super) struct TimeTableRule {
     pub(super) base: &'static str,
@@ -34,140 +18,19 @@ pub(super) struct TimeTableRule {
     pub(super) extrapolation: Option<&'static str>,
 }
 
-pub(super) fn check_integer_array_elements(
-    blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
-    base: &str,
-    len: &str,
-) {
-    let Some(value) = find_param(&blk.params, len) else {
-        return;
-    };
-    let Some(n) = integer_value(value) else {
-        return;
-    };
-    let Ok(n) = usize::try_from(n) else {
-        return;
-    };
-    for idx in 1..=n.min(MAX_RESOLVED_PORT_WIDTH) {
-        let name = format!("{base}_{idx}");
-        let Some(value) = find_param(&blk.params, &name) else {
-            continue;
-        };
-        if integer_value(value).is_none() {
-            push_range_error(
-                blk,
-                diags,
-                format!(
-                    "parameter `{name}` on block `{}` must be an integer array element",
-                    blk.class_iri
-                ),
-            );
-        }
-    }
-}
-
-pub(super) fn check_integer_array_elements_in_range(
-    blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
-    rule: IntegerArrayRangeRule,
-) {
-    let Some(n) = integer_param_or_default(&blk.params, rule.len, rule.len_default) else {
-        return;
-    };
-    let Some(upper) = integer_param_or_default(&blk.params, rule.max, rule.max_default) else {
-        return;
-    };
-    let Ok(n) = usize::try_from(n) else {
-        return;
-    };
-    for idx in 1..=n.min(MAX_RESOLVED_PORT_WIDTH) {
-        let name = format!("{}_{idx}", rule.base);
-        let member = match find_param(&blk.params, &name) {
-            Some(value) => {
-                let Some(value) = integer_value(value) else {
-                    push_range_error(
-                        blk,
-                        diags,
-                        format!(
-                            "parameter `{name}` on block `{}` must be an integer array element",
-                            blk.class_iri
-                        ),
-                    );
-                    continue;
-                };
-                value
-            }
-            None if rule.default_to_index => idx as i64,
-            None => continue,
-        };
-        if member < rule.min || member > upper {
-            push_range_error(
-                blk,
-                diags,
-                format!(
-                    "parameter `{name}` on block `{}` must be in range {}..={upper}; got {member}",
-                    blk.class_iri, rule.min
-                ),
-            );
-        }
-    }
-}
-
-pub(super) fn check_real_array_elements(
-    blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
-    base: &str,
-    len: &str,
-) {
-    let Some(value) = find_param(&blk.params, len) else {
-        return;
-    };
-    let Some(n) = integer_value(value) else {
-        return;
-    };
-    let Ok(n) = usize::try_from(n) else {
-        return;
-    };
-    for idx in 1..=n.min(MAX_RESOLVED_PORT_WIDTH) {
-        let name = format!("{base}_{idx}");
-        let Some(value) = find_param(&blk.params, &name) else {
-            continue;
-        };
-        if real_value(value).is_none() {
-            push_range_error(
-                blk,
-                diags,
-                format!(
-                    "parameter `{name}` on block `{}` must be a numeric real array element",
-                    blk.class_iri
-                ),
-            );
-        }
-    }
-}
-
+/// `MatrixGain.K` and any matrix whose shape its cells set (issue #773): each bound cell named
+/// `<base>_<row>_<col>` with positive indices and a numeric value, and together filling the
+/// rectangle their largest row and column span, at most [`MAX_RESOLVED_PORT_WIDTH`] cells. No
+/// bound cell is the class's default matrix. The absent cells of an incomplete matrix are one
+/// finding, found from the bound ones (issue #726).
 pub(super) fn check_real_matrix_elements(
     blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
-    rule: RealMatrixRule,
+    diags: &mut DiagnosticList,
+    base: &str,
 ) {
-    let (Some(n_row), Some(n_col)) = (
-        integer_param_or_default(&blk.params, rule.rows, rule.default_rows),
-        integer_param_or_default(&blk.params, rule.cols, rule.default_cols),
-    ) else {
-        return;
-    };
-    let (Ok(n_row), Ok(n_col)) = (usize::try_from(n_row), usize::try_from(n_col)) else {
-        return;
-    };
-    if n_row
-        .checked_mul(n_col)
-        .is_none_or(|width| width > MAX_RESOLVED_PORT_WIDTH)
-    {
-        return;
-    }
-    let prefix = format!("{}_", rule.base);
+    let prefix = format!("{base}_");
+    let mut cells = BTreeMap::<(usize, usize), &Value>::new();
+    let (mut n_row, mut n_col) = (0_usize, 0_usize);
     for (name, value) in &blk.params.values {
         let name = name.as_ref();
         let Some(suffix) = name.strip_prefix(&prefix) else {
@@ -178,20 +41,19 @@ pub(super) fn check_real_matrix_elements(
                 blk,
                 diags,
                 format!(
-                    "parameter `{name}` on block `{}` must use one-based `{}_row_col` \
+                    "parameter `{name}` on block `{}` must use one-based `{base}_row_col` \
                      matrix-element naming",
-                    blk.class_iri, rule.base
+                    blk.class_iri
                 ),
             );
             continue;
         };
-        if row == 0 || col == 0 || row > n_row || col > n_col {
+        if row == 0 || col == 0 {
             push_range_error(
                 blk,
                 diags,
                 format!(
-                    "parameter `{name}` on block `{}` is outside resolved matrix shape \
-                     {n_row}x{n_col}",
+                    "parameter `{name}` on block `{}` is outside its matrix: indexes start at 1",
                     blk.class_iri
                 ),
             );
@@ -207,16 +69,58 @@ pub(super) fn check_real_matrix_elements(
                 ),
             );
         }
+        n_row = n_row.max(row);
+        n_col = n_col.max(col);
+        cells.entry((row, col)).or_insert(value);
+    }
+    if cells.is_empty() {
+        return;
+    }
+    let Some(area) = n_row
+        .checked_mul(n_col)
+        .filter(|area| *area <= MAX_RESOLVED_PORT_WIDTH)
+    else {
+        push_range_error(
+            blk,
+            diags,
+            format!(
+                "matrix `{base}` on block `{}` spans {n_row}x{n_col} cells, more than the maximum \
+                 flattened cell count {MAX_RESOLVED_PORT_WIDTH}",
+                blk.class_iri
+            ),
+        );
+        return;
+    };
+    let linear = |(row, col): (usize, usize)| (row - 1) * n_col + col;
+    let absent = absent_in(cells.keys().map(|&cell| linear(cell)), 1, area);
+    let cell_name = |position: usize| {
+        let (row, col) = ((position - 1) / n_col + 1, (position - 1) % n_col + 1);
+        format!("{base}_{row}_{col}")
+    };
+    if absent.count > 0 {
+        push_range_error(
+            blk,
+            diags,
+            format!(
+                "matrix `{base}` on block `{}` sets its shape {n_row}x{n_col} by its cells and \
+                 leaves {} of them unbound: {}",
+                blk.class_iri,
+                absent.count,
+                absent.named(cell_name)
+            ),
+        );
     }
 }
 
 pub(super) fn check_time_table_matrix(
     blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
     rule: TimeTableRule,
 ) {
     let prefix = format!("{}_", rule.base);
-    let mut cells = HashMap::<(usize, usize), &Value>::new();
+    // The bound cells by (row, column): row-major order, the order every finding about them is
+    // raised in. A repeated name keeps its last binding (a repeat is refused on its own).
+    let mut cells = BTreeMap::<(usize, usize), &Value>::new();
     let mut n_row = 0_usize;
     let mut n_col = 0_usize;
     for (name, value) in &blk.params.values {
@@ -290,46 +194,69 @@ pub(super) fn check_time_table_matrix(
         return;
     }
 
-    let mut times = Vec::with_capacity(n_row);
-    for row in 1..=n_row {
-        for col in 1..=n_col {
-            let Some(value) = cells.get(&(row, col)).copied() else {
+    // Every bound cell is inside the shape, which its largest row and column set, so the absent
+    // cells are found from the bound ones: one finding for all of them (issue #726).
+    let linear = |(row, col): (usize, usize)| (row - 1) * n_col + col;
+    let absent = absent_in(cells.keys().map(|&cell| linear(cell)), 1, n_row * n_col);
+    let cell_name = |position: usize| {
+        let (row, col) = ((position - 1) / n_col + 1, (position - 1) % n_col + 1);
+        format!("{}_{row}_{col}", rule.base)
+    };
+    match absent.count {
+        0 => {}
+        1 => push_range_error(
+            blk,
+            diags,
+            format!(
+                "table `{}` on block `{}` is missing required cell {}",
+                rule.base,
+                blk.class_iri,
+                absent.named(cell_name)
+            ),
+        ),
+        count => push_range_error(
+            blk,
+            diags,
+            format!(
+                "table `{}` on block `{}` is missing {count} required cells of its \
+                 {n_row}x{n_col} shape: {}",
+                rule.base,
+                blk.class_iri,
+                absent.named(cell_name)
+            ),
+        ),
+    }
+
+    // The time column as bound, in row order. Its checks below run when every row has a numeric
+    // time, whether or not an output cell is absent, as they did when the shape was walked. It
+    // grows with the time cells bound, never with a shape no cell fills.
+    let mut times = Vec::new();
+    for (&(row, col), &value) in &cells {
+        let Some(value) = real_value(value) else {
+            push_range_error(
+                blk,
+                diags,
+                format!(
+                    "parameter `{}_{}_{}` on block `{}` must be numeric",
+                    rule.base, row, col, blk.class_iri
+                ),
+            );
+            continue;
+        };
+        if col == 1 {
+            if !value.is_finite() {
                 push_range_error(
                     blk,
                     diags,
                     format!(
-                        "table `{}` on block `{}` is missing required cell {}_{}_{}",
-                        rule.base, blk.class_iri, rule.base, row, col
+                        "time cell `{}_{}_1` on block `{}` must be finite; got {value}",
+                        rule.base, row, blk.class_iri
                     ),
                 );
-                continue;
-            };
-            let Some(value) = real_value(value) else {
-                push_range_error(
-                    blk,
-                    diags,
-                    format!(
-                        "parameter `{}_{}_{}` on block `{}` must be numeric",
-                        rule.base, row, col, blk.class_iri
-                    ),
-                );
-                continue;
-            };
-            if col == 1 {
-                if !value.is_finite() {
-                    push_range_error(
-                        blk,
-                        diags,
-                        format!(
-                            "time cell `{}_{}_1` on block `{}` must be finite; got {value}",
-                            rule.base, row, blk.class_iri
-                        ),
-                    );
-                }
-                times.push(value);
-            } else {
-                check_table_output_value(blk, diags, rule.base, row, col, value, rule.values);
             }
+            times.push(value);
+        } else {
+            check_table_output_value(blk, diags, rule.base, row, col, value, rule.values);
         }
     }
     if times.len() != n_row {
@@ -383,7 +310,7 @@ pub(super) fn check_time_table_matrix(
 
 pub(super) fn check_time_table_offset(
     blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
     base: &str,
     table: &str,
 ) {
@@ -436,42 +363,9 @@ pub(super) fn check_time_table_offset(
     }
 }
 
-pub(super) fn check_boolean_array_elements(
-    blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
-    base: &str,
-    len: &str,
-) {
-    let Some(value) = find_param(&blk.params, len) else {
-        return;
-    };
-    let Some(n) = integer_value(value) else {
-        return;
-    };
-    let Ok(n) = usize::try_from(n) else {
-        return;
-    };
-    for idx in 1..=n.min(MAX_RESOLVED_PORT_WIDTH) {
-        let name = format!("{base}_{idx}");
-        let Some(value) = find_param(&blk.params, &name) else {
-            continue;
-        };
-        if boolean_value(value).is_none() {
-            push_range_error(
-                blk,
-                diags,
-                format!(
-                    "parameter `{name}` on block `{}` must be a Boolean array element",
-                    blk.class_iri
-                ),
-            );
-        }
-    }
-}
-
 pub(super) fn check_boolean_array_true_count_equals(
     blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
     base: &str,
     len: &str,
     count: &str,
@@ -491,21 +385,32 @@ pub(super) fn check_boolean_array_true_count_equals(
     if n > MAX_RESOLVED_PORT_WIDTH {
         return;
     }
-    let mut true_count = 0_i64;
-    for idx in 1..=n {
-        let name = format!("{base}_{idx}");
-        let value = match find_param(&blk.params, &name) {
-            Some(value) => {
-                let Some(value) = boolean_value(value) else {
-                    return;
-                };
-                value
-            }
-            None => default,
-        };
-        if value {
-            true_count += 1;
+    // The members `base_1` to `base_n` the block binds, each its first binding, read in one pass
+    // over the parameters (GitHub #634). A bound member that is not Boolean ends the rule (the
+    // element rule refuses it), and each member not bound is `default`, counted rather than
+    // walked, so the work is the parameters' and never `n`'s (issue #726).
+    let mut members = BTreeMap::<usize, &Value>::new();
+    for (name, value) in &blk.params.values {
+        let index = name
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('_'))
+            .filter(|index| is_canonical_index(index))
+            .and_then(|index| index.parse::<usize>().ok())
+            .filter(|index| (1..=n).contains(index));
+        if let Some(index) = index {
+            members.entry(index).or_insert(value);
         }
+    }
+    let mut true_count = 0_i64;
+    for value in members.values() {
+        let Some(value) = boolean_value(value) else {
+            return;
+        };
+        true_count += i64::from(value);
+    }
+    if default {
+        // At most `n <= MAX_RESOLVED_PORT_WIDTH` members, so the count fits an `i64`.
+        true_count += (n - members.len()) as i64;
     }
     if true_count != expected {
         push_range_error(
@@ -520,7 +425,7 @@ pub(super) fn check_boolean_array_true_count_equals(
     }
 }
 
-fn find_param<'a>(params: &'a ParamTable, name: &str) -> Option<&'a Value> {
+pub(super) fn find_param<'a>(params: &'a ParamTable, name: &str) -> Option<&'a Value> {
     params
         .values
         .iter()
@@ -545,7 +450,7 @@ fn infer_matrix_shape(params: &ParamTable, base: &str) -> Option<(usize, usize)>
     Some((n_row, n_col)).filter(|(row, col)| *row > 0 && *col > 0)
 }
 
-fn real_value(value: &Value) -> Option<f64> {
+pub(super) fn real_value(value: &Value) -> Option<f64> {
     match value {
         Value::Real(v) => Some(*v),
         Value::Integer(v) => Some(*v as f64),
@@ -553,14 +458,18 @@ fn real_value(value: &Value) -> Option<f64> {
     }
 }
 
-fn integer_value(value: &Value) -> Option<i64> {
+pub(super) fn integer_value(value: &Value) -> Option<i64> {
     match value {
         Value::Integer(v) => Some(*v),
         _ => None,
     }
 }
 
-fn integer_param_or_default(params: &ParamTable, name: &str, default: i64) -> Option<i64> {
+pub(super) fn integer_param_or_default(
+    params: &ParamTable,
+    name: &str,
+    default: i64,
+) -> Option<i64> {
     find_param(params, name).map_or(Some(default), integer_value)
 }
 
@@ -581,7 +490,7 @@ fn parse_array_element_suffix(suffix: &str) -> Option<usize> {
 
 fn check_table_output_value(
     blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
     base: &str,
     row: usize,
     col: usize,
@@ -623,7 +532,7 @@ fn integer_encoded(value: f64) -> bool {
 
 fn validate_periodic_step_table(
     blk: &BlockInstance,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
     base: &str,
     period_name: &str,
     unscaled_times: &[f64],
@@ -664,26 +573,26 @@ fn validate_periodic_step_table(
     }
 }
 
+/// Whether `value` is `Extrapolation.Periodic`. Only an enumeration value of that class is a
+/// member: an ordinal or string stand-in is refused by the kind rule (R2, issue #734).
 fn extrapolation_is_periodic(value: &Value) -> bool {
-    match value {
-        Value::Enum { ordinal: 3, .. } => true,
-        Value::Integer(3) => true,
-        Value::String(s) => s
-            .rsplit('.')
-            .next()
-            .is_some_and(|member| member == "Periodic"),
-        _ => false,
-    }
+    matches!(
+        value,
+        Value::Enum {
+            class: oce_model::EnumClassId::EXTRAPOLATION,
+            ordinal: 3,
+        }
+    )
 }
 
-fn boolean_value(value: &Value) -> Option<bool> {
+pub(super) fn boolean_value(value: &Value) -> Option<bool> {
     match value {
         Value::Boolean(v) => Some(*v),
         _ => None,
     }
 }
 
-fn push_range_error(blk: &BlockInstance, diags: &mut Vec<Diagnostic>, message: String) {
+pub(super) fn push_range_error(blk: &BlockInstance, diags: &mut DiagnosticList, message: String) {
     diags.push(
         Diagnostic::error(DiagCode::ParameterOutOfRange, message)
             .with_subject(block_subject_of(blk)),

@@ -4,13 +4,24 @@ use std::collections::{HashMap, HashSet};
 
 use oce_diag::DiagCode;
 
-use super::refuse_multiply_driven;
+use oce_model::ConnectorId;
 
-fn drivers(outputs: &[(&str, &[&str])]) -> HashMap<String, HashSet<String>> {
+use super::refuse_multiply_driven;
+use crate::resolve::connections::OutputDriver;
+use oce_diag::DiagnosticList;
+
+/// The drivers of each output, each source named by a letter standing for a distinct connector.
+fn drivers(outputs: &[(&str, &[&str])]) -> HashMap<String, HashSet<OutputDriver>> {
     outputs
         .iter()
         .map(|(output, sources)| {
-            let sources = sources.iter().map(|source| (*source).to_owned()).collect();
+            let sources = sources
+                .iter()
+                .map(|source| {
+                    let letter = source.bytes().last().expect("a named source");
+                    OutputDriver::Connector(ConnectorId(u32::from(letter)))
+                })
+                .collect();
             ((*output).to_owned(), sources)
         })
         .collect()
@@ -26,7 +37,7 @@ fn multiply_driven_outputs_are_refused_in_iri_order_not_hash_order() {
         .map(|name| (name.as_str(), &["urn:a", "urn:b"][..]))
         .collect();
     table.push(("urn:top:single", &["urn:a"][..]));
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     refuse_multiply_driven(&drivers(&table), &mut diags);
 
     let subjects: Vec<&str> = diags
@@ -46,7 +57,7 @@ fn multiply_driven_outputs_are_refused_in_iri_order_not_hash_order() {
 
 #[test]
 fn distinct_driver_count_is_reported_and_single_drivers_are_not_refused() {
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     refuse_multiply_driven(
         &drivers(&[
             ("urn:top:b", &["urn:x", "urn:y", "urn:z"]),

@@ -70,8 +70,8 @@ CDL.Reals.Hysteresis  u    RealInput   "Input to be compared against hysteresis 
 Its known defects, each handled below: class nodes carry no one-line description; `discrete`
 connectors (`CalendarTime.year`, `.month`) lose their `@type` and drop out of `hasOutput`;
 enumeration parameters (`PID.controllerType`, `CalendarTime.zerTim`) lose theirs and drop out of
-`hasParameter`; protected parameters (`MatrixGain.nin`, `.nout`, which the catalog lists as derived)
-are absent; units become QUDT identifiers through a table that is one-to-one for the units this
+`hasParameter`; protected parameters (`MatrixGain.nin`, `.nout`) are absent, and since issue #773
+the catalog does not list them either (`MatrixGain`'s counts are `K`'s shape); units become QUDT identifiers through a table that is one-to-one for the units this
 cone declares but lossy for quantities (`PressureDifference` becomes `Pressure`), and an unmapped
 unit is written as `S231:1/s`. The file modelica-json ships at its own root is from a different
 Buildings commit and differs from the regeneration.
@@ -86,7 +86,7 @@ catalog's names (not CXF-Core's relation lists) over the regenerated CXF-Core:
 | Classes | 133 | 132 | `Logical.TrueHoldWithReset` (absent from current Buildings; its one-liner is engine-written) |
 | Named ports (105 named classes) | 265 | 262 | `TrueHoldWithReset.u`, `.clr`, `.y` |
 | Vector or positional connectors (28 classes) | 57 connectors | 57 | none; 42 are arrays |
-| Parameters (catalog names, templates by base name) | 189 | 186 | `TrueHoldWithReset.duration`, `MatrixGain.nin`, `.nout` |
+| Parameters (catalog names, templates by base name) | 187 | 186 | `TrueHoldWithReset.duration` (189 and `MatrixGain.nin`, `.nout` before issue #773) |
 | Declared units | — | 21 ports and 52 parameters in 39 classes | `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa` |
 | Declared quantities | — | 11 ports, 41 parameters | `Time`, `Angle`, `ThermodynamicTemperature`, `Frequency`, `SpecificEnergy`, `Pressure` |
 | Buildings link | — | 132 | `TrueHoldWithReset` |
@@ -258,6 +258,12 @@ same way, and a quantity whose inverse is not unique refuses. A test checks each
 against its declaration in the vendored `.mo` source as a substring (`unit="s"`), the same kind of
 data read `class_descriptions_match_vendored_sources` already does. Rejected: carrying QUDT
 identifiers (M8 owns the QUDT mapping, and the corpus and the engine use Modelica strings).
+*Since issue #631 the unit inverse is not the generator's own copy.* The engine's loader reads a
+unit IRI through the same table, so it lives in `oce-cxf` and the generator reads it through the
+facade (`oce_api::QUDT_UNITS`): 25 entries, modelica-json's 27 less `M3-PER-MIN` and
+`IN_H2O_60DEG_F`, whose QUDT identifiers name another unit than the Modelica string. CXF-Core uses
+neither, so `generated.json` did not move. The quantity inverse stays in the generator
+([unit spellings](unit-spellings.md), decision 6).
 
 **6. Two files: `generated.json` and `curated.json`.** Regeneration writes only the first; people
 write only the second. Curated text may add notes, and may add a description only where the

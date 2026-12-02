@@ -51,7 +51,7 @@ pub(crate) fn validate(
         Validator::LogicalLatch => {
             expect_len(region, 2)?;
             bool_word(region, 0)?;
-            bool_word(region, 1)
+            crate::logical_latch::validate_event_word(region, 1)
         }
         Validator::Proof => validate_proof(region, state_t, prev_t),
         Validator::Timer => validate_timer(region, state_t, prev_t),
@@ -173,13 +173,15 @@ pub(crate) fn validate_sample_trigger(
     let expected = sample_trigger_index(state_t, period, shift)
         .ok_or_else(|| "sample index is not representable".to_string())?
         .max(-1);
-    if region[0].cast_signed() != expected {
-        return Err(format!(
-            "sample index {} does not match model time ({expected})",
-            region[0].cast_signed()
-        ));
+    // A warned word (issue #800) stores `-(index + 2)`; it marks a span, so its index is `>= 1`.
+    let (index, warned) = crate::logical::sample_trigger_word(region[0]);
+    match (index == expected, warned && index < 1) {
+        (false, _) => Err(format!(
+            "sample index {index} does not match model time ({expected})"
+        )),
+        (true, true) => Err(format!("span warning recorded at sample index {index}")),
+        (true, false) => Ok(()),
     }
-    Ok(())
 }
 
 pub(crate) fn validate_pid(
@@ -553,14 +555,27 @@ mod tests {
             assert_eq!(block.state_contract_revision(), 1, "{class_path}");
         }
 
-        for controller_type in [2, 3, 4] {
+        // PI, PD and PID as the enumeration values a qualified member grounds to: the reader
+        // takes nothing else (issue #734, ruling R2), so an Integer here built PI three times.
+        // Each variant really is built: its state words differ (PI, PD, PID).
+        for (ordinal, pid_words, reset_words) in [(2, 2, 3), (3, 2, 2), (4, 3, 4)] {
             let params = ParamTable {
-                values: vec![(Arc::from("controllerType"), Value::Integer(controller_type))],
+                values: vec![(
+                    Arc::from("controllerType"),
+                    Value::Enum {
+                        class: oce_model::EnumClassId::SIMPLE_CONTROLLER,
+                        ordinal,
+                    },
+                )],
             };
-            for class_path in ["CDL.Reals.PID", "CDL.Reals.PIDWithReset"] {
+            for (class_path, words) in [
+                ("CDL.Reals.PID", pid_words),
+                ("CDL.Reals.PIDWithReset", reset_words),
+            ] {
                 let block = (crate::lookup(class_path).unwrap().make)(&params);
-                assert_eq!(block.kind(), BlockKind::Stateful, "{class_path}");
-                assert_eq!(block.state_contract_revision(), 1, "{class_path}");
+                assert_eq!(block.kind(), BlockKind::Stateful, "{class_path} {ordinal}");
+                assert_eq!(block.state_contract_revision(), 1, "{class_path} {ordinal}");
+                assert_eq!(block.state_len(), words, "{class_path} {ordinal}");
             }
         }
     }

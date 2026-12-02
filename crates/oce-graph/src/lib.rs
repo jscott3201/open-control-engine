@@ -45,18 +45,62 @@ compile_error!(
 use alloc::{boxed::Box, string::String, vec::Vec};
 use core::fmt;
 
-use oce_blocks::Block;
+use oce_blocks::{Block, EventInputRole};
 use oce_model::{BlockId, ConnectorId, Model, Value};
 
 pub mod blob;
 mod build;
+mod constructed;
+mod events;
 pub mod frame;
 mod tick;
 mod topo;
 
 pub use build::{FeedthroughDag, build_driver_of, build_feedthrough_dag};
+pub use constructed::charge_instance;
+pub use events::{ConsumerCensus, EventPlan, ShadowSource, needs_plan};
+pub use oce_blocks::{ConstructedBudget, MAX_CONSTRUCTED_WORDS};
 pub use tick::{EvalContext, allocate_state, eval_tick, run_tick};
 pub use topo::topo_sort;
+
+/// The remedy for an algebraic loop that enters a block through an event input with `role`: a
+/// fixed sentence, shared by [`BuildError::AlgebraicLoop`]'s message and the per-member load
+/// diagnostic `oce-api` records.
+///
+/// The delay makes the model load and moves that input's events (or values) one frame later. It
+/// does not reproduce the output of an engine that applied such events one frame late
+/// internally: the integrating blocks take the reset value from the frame the delayed event fires
+/// at and skip the integration step across it (`docs/execution-profile.md`).
+#[must_use]
+pub fn event_input_remedy(role: EventInputRole) -> &'static str {
+    match role {
+        EventInputRole::Condition => {
+            "This input is an event input: its block applies the event at the frame where it \
+             rises, so feedback into it is a loop. Remedy: insert CDL.Logical.Pre on the path into \
+             it, which delays its events by one frame (it does not reproduce the output of an \
+             engine that applied the event one frame late)."
+        }
+        EventInputRole::ResetValue => {
+            "This input is the value a reset event assigns at the frame of the event, so feedback \
+             into it is a loop. Remedy: insert CDL.Discrete.UnitDelay on the path into it; it \
+             delays the value by one frame when its samplePeriod equals the host frame period \
+             and frames land on its sample grid."
+        }
+    }
+}
+
+/// Display adaptor for [`BuildError::AlgebraicLoop`]'s event-input remedies: nothing when the
+/// cycle passes through no event input, otherwise one ` <path>: <remedy>` clause per member.
+struct EventInputHints<'a>(&'a [(ConnectorPath, EventInputRole)]);
+
+impl fmt::Display for EventInputHints<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (path, role) in self.0 {
+            write!(f, " {path}: {}", event_input_remedy(*role))?;
+        }
+        Ok(())
+    }
+}
 
 /// The frozen per-tick evaluation order, computed once in BUILD and reused every tick (`01` §6.2).
 #[derive(Clone, Debug, Default)]
@@ -69,6 +113,10 @@ pub struct Schedule {
     /// `driver_of[c] = c` otherwise. `gather_inputs` reads `values[driver_of[input]]`, so no per-tick
     /// connection copies are needed. Built in BUILD; indexed by `ConnectorId.0`.
     pub driver_of: Vec<ConnectorId>,
+    /// The event plan (issue #800): which logic blocks the shadow pass evaluates and which blocks
+    /// receive settled values. Derived from the wiring by [`EventPlan::derive`] in [`compile`] and
+    /// in the blob decoder; empty when no event input has a pulse or sample upstream.
+    pub events: EventPlan,
 }
 
 /// Public alias for [`Schedule`] used by `06`/`08` (`01` §6.2: the same type).
@@ -103,6 +151,18 @@ pub struct RunState {
     /// Preallocated per-tick input-gather scratch, sized at BUILD to the maximum block input arity.
     /// Reused every tick so the hot path performs zero heap allocation (`01` §9 req 4).
     pub scratch: Vec<Value>,
+    /// Per-tick shadow values `w` of the settled-value rule (issue #800), indexed by
+    /// `ConnectorId.0`: the cone with pulses and samples false. Transient: rewritten each tick
+    /// before it is read, never part of a snapshot.
+    pub shadow_w: Vec<bool>,
+    /// Per-tick shadow values `s`: the cone with pulses false. Transient, as `shadow_w`.
+    pub shadow_s: Vec<bool>,
+    /// Shadow values `i` at the initial frame only: the cone at initialisation, with pulses at
+    /// their frame value (the initialisation pulse) and samples false (issue #800, decision 3 as
+    /// revised). Transient, as `shadow_w`; never read at a later frame.
+    pub shadow_i: Vec<bool>,
+    /// Preallocated scratch for the shadow pass's logic-block inputs, sized as `scratch`.
+    pub shadow_scratch: Vec<Value>,
     /// Current model time `t` (seconds); advanced by the host, read by elementary blocks (`01` §8).
     pub t: f64,
 }
@@ -137,16 +197,26 @@ pub enum BuildError {
     /// algebraic loops. Carries the dotted connector paths of one concrete cycle (a single
     /// back-edge path from a deterministic DFS over the residual subgraph) for actionable
     /// diagnostics.
+    ///
+    /// When the cycle enters a block through an input that the block reads at the frame of a
+    /// `when` event (a reset `trigger`, a counter's `reset`, an integrator's `y_reset_in`:
+    /// [`oce_blocks::Block::event_input_role`]), `event_inputs` names those members with their
+    /// role and the message adds the delay that breaks the loop there
+    /// ([`event_input_remedy`]).
     #[error(
         "algebraic loop detected: {} connector(s) form a cycle not broken by a state-holding \
          block. CDL §7.16 forbids algebraic loops. Remedy: insert a delay block (CDL.Logical.Pre, \
          CDL.Discrete.UnitDelay) or an integrator into the loop, since their outputs do not depend \
-         directly on the current input. Cycle members: {members:?}",
-        .members.len()
+         directly on the current input.{} Cycle members: {members:?}",
+        .members.len(),
+        EventInputHints(.event_inputs)
     )]
     AlgebraicLoop {
         /// The dotted connector paths participating in one concrete cycle.
         members: Vec<ConnectorPath>,
+        /// The members of `members` that are event inputs of their block, in cycle order, with
+        /// their role. Empty when the cycle passes through none.
+        event_inputs: Vec<(ConnectorPath, EventInputRole)>,
     },
 
     /// The connector feedthrough graph is acyclic, but **atomic block firing** (one `emit` call
@@ -204,6 +274,29 @@ pub enum BuildError {
         /// The enforced budget, [`MAX_STATE_WORDS`].
         limit: usize,
     },
+
+    /// The model's constructed blocks would hold more than [`MAX_CONSTRUCTED_WORDS`] words
+    /// outside their `[S]` state regions. What a block holds is input-derived: a
+    /// `CDL.*.Sources.TimeTable` sizes its table from its `table_<row>_<col>` parameter names, a
+    /// `CDL.Reals.MatrixGain` holds `nin × nout` gains, and every width-driven class holds its
+    /// resolved port kinds. Each block is capped; this budget is the bound for a model of many,
+    /// so a small document cannot make the build hold an unbounded amount. `block` is the first
+    /// block (declaration order) whose construction takes the running total past the budget;
+    /// it and every later block are not kept. Raised while the blocks are constructed, so
+    /// before any schedule or state refusal. Remedy: reduce the table, matrix or vector sizes,
+    /// or split the model.
+    #[error(
+        "constructed blocks too large: {requested} word(s) held by the blocks through block \
+         {block} exceed the supported maximum ({limit} words)"
+    )]
+    ConstructedTooLarge {
+        /// Authored identity of the block at which the budget was crossed.
+        block: ConnectorPath,
+        /// Words held by the blocks up to and including `block`, saturated at `u64::MAX`.
+        requested: u64,
+        /// The enforced budget, [`MAX_CONSTRUCTED_WORDS`].
+        limit: usize,
+    },
 }
 
 /// Maximum total `[S]` state words one model may allocate (`1 << 22` words = 32 MiB).
@@ -243,6 +336,7 @@ pub fn compile(model: &Model, blocks: &[Box<dyn Block>]) -> Result<Schedule, Bui
     let dag = build_feedthrough_dag(model, blocks);
     let mut schedule = topo_sort(&dag, model, blocks)?;
     schedule.driver_of = build_driver_of(model);
+    schedule.events = EventPlan::derive(model, blocks, &schedule);
     Ok(schedule)
 }
 

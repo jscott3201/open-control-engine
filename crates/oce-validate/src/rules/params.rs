@@ -3,22 +3,22 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
-use oce_blocks::{ParamRule, lookup};
-use oce_diag::{DiagCode, Diagnostic};
+use oce_blocks::{ParamRule, ParameterKindFault, lookup, parameter_kind_fault};
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 use oce_model::{BlockInstance, ModelGraph, ParamTable, Value, ValueType, enum_descriptor};
 
-use super::{block_subject_of, params_flattened};
+use super::{block_subject_of, params_arrays, params_flattened, params_kinds};
 
 /// Check raw resolved block parameters against the registry-published class rules.
 ///
 /// Unknown classes are skipped here for parity with `check_port_types`: `oce-api` owns the typed
 /// load error for unresolved block implementations.
-pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut DiagnosticList) {
     for blk in &model.blocks {
         let mut names = HashSet::with_capacity(blk.params.values.len());
         for (name, _) in &blk.params.values {
             if !names.insert(name.as_ref()) {
-                diags.push(
+                diags.raise(|| {
                     Diagnostic::error(
                         DiagCode::DuplicateParameter,
                         format!(
@@ -26,8 +26,8 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Vec<Diagnostic>
                             blk.class_iri
                         ),
                     )
-                    .with_subject(block_subject_of(blk)),
-                );
+                    .with_subject(block_subject_of(blk))
+                });
             }
         }
         super::params_element_names::check_element_name_spelling(blk, diags);
@@ -36,6 +36,8 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Vec<Diagnostic>
         let Some(entry) = lookup(&blk.class_iri) else {
             continue;
         };
+        // A name the class does not declare is read by no block (issue #748), whatever its value.
+        super::params_declared::check_declared_parameter_names(blk, entry.param_rules(), diags);
         for (name, value) in &blk.params.values {
             if let Value::Enum { class, ordinal } = value
                 && enum_descriptor(*class).is_none_or(|descriptor| {
@@ -58,13 +60,16 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Vec<Diagnostic>
         if has_non_finite {
             continue;
         }
+        // Every parameter the catalog types holds a value of its kind (issue #734). The class
+        // rules below judge the kind of the parameters they name; this fills the rest.
+        params_kinds::check_parameter_kinds(blk, entry.param_rules(), diags);
         for rule in entry.param_rules() {
             check_rule(blk, *rule, diags);
         }
     }
 }
 
-fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Vec<Diagnostic>) {
+fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut DiagnosticList) {
     match rule {
         ParamRule::Required { name, .. } if find_param(&blk.params, name).is_none() => {
             diags.push(
@@ -257,7 +262,7 @@ fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Vec<Diagnostic>)
             }
         }
         ParamRule::IntegerArrayElements { base, len } => {
-            params_flattened::check_integer_array_elements(blk, diags, base, len);
+            params_arrays::check_integer_array_elements(blk, diags, base, len);
         }
         ParamRule::IntegerArrayElementsInRange {
             base,
@@ -268,10 +273,10 @@ fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Vec<Diagnostic>)
             max_default,
             default_to_index,
         } => {
-            params_flattened::check_integer_array_elements_in_range(
+            params_arrays::check_integer_array_elements_in_range(
                 blk,
                 diags,
-                params_flattened::IntegerArrayRangeRule {
+                params_arrays::IntegerArrayRangeRule {
                     base,
                     len,
                     len_default,
@@ -283,26 +288,10 @@ fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Vec<Diagnostic>)
             );
         }
         ParamRule::RealArrayElements { base, len } => {
-            params_flattened::check_real_array_elements(blk, diags, base, len);
+            params_arrays::check_real_array_elements(blk, diags, base, len);
         }
-        ParamRule::RealMatrixElements {
-            base,
-            rows,
-            default_rows,
-            cols,
-            default_cols,
-        } => {
-            params_flattened::check_real_matrix_elements(
-                blk,
-                diags,
-                params_flattened::RealMatrixRule {
-                    base,
-                    rows,
-                    default_rows,
-                    cols,
-                    default_cols,
-                },
-            );
+        ParamRule::RealMatrixElements { base, .. } => {
+            params_flattened::check_real_matrix_elements(blk, diags, base);
         }
         ParamRule::TimeTableMatrix {
             base,
@@ -327,7 +316,7 @@ fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Vec<Diagnostic>)
             params_flattened::check_time_table_offset(blk, diags, base, table);
         }
         ParamRule::BooleanArrayElements { base, len } => {
-            params_flattened::check_boolean_array_elements(blk, diags, base, len);
+            params_arrays::check_boolean_array_elements(blk, diags, base, len);
         }
         ParamRule::BooleanArrayTrueCountEquals {
             base,
@@ -343,6 +332,12 @@ fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Vec<Diagnostic>)
             let Some(value) = find_param(&blk.params, name) else {
                 return;
             };
+            // An ordinal, a string or another enumeration's member is the kind rule's finding.
+            if let Some(ParameterKindFault::WrongKind { .. }) =
+                parameter_kind_fault(&blk.class_iri, name, value)
+            {
+                return;
+            }
             if !enum_member_value(value, members) {
                 push_range_error(
                     blk,
@@ -614,9 +609,8 @@ fn required_kind_matches(value: &Value, kind: ValueType) -> bool {
         | (ValueType::Integer, Value::Integer(_))
         | (ValueType::Boolean, Value::Boolean(_))
         | (ValueType::String, Value::String(_)) => true,
+        // A qualified member of the enumeration only: no ordinal or string stand-in (R2, #734).
         (ValueType::Enum(class), Value::Enum { class: actual, .. }) => class == *actual,
-        // Resolved CXF preserves the established enum stand-ins accepted by `EnumMembers`.
-        (ValueType::Enum(_), Value::Integer(_) | Value::String(_)) => true,
         _ => false,
     }
 }
@@ -658,13 +652,6 @@ fn enum_member_value(value: &Value, members: &[&str]) -> bool {
         Value::Enum { ordinal, .. } => {
             usize::try_from(*ordinal).is_ok_and(|ordinal| (1..=members.len()).contains(&ordinal))
         }
-        Value::Integer(v) => {
-            usize::try_from(*v).is_ok_and(|ordinal| (1..=members.len()).contains(&ordinal))
-        }
-        Value::String(s) => s
-            .rsplit('.')
-            .next()
-            .is_some_and(|member| members.contains(&member)),
         _ => false,
     }
 }
@@ -691,7 +678,7 @@ fn real_equal(left: f64, right: f64) -> bool {
     matches!(left.partial_cmp(&right), Some(Ordering::Equal))
 }
 
-fn push_range_error(blk: &BlockInstance, diags: &mut Vec<Diagnostic>, message: String) {
+fn push_range_error(blk: &BlockInstance, diags: &mut DiagnosticList, message: String) {
     diags.push(
         Diagnostic::error(DiagCode::ParameterOutOfRange, message)
             .with_subject(block_subject_of(blk)),

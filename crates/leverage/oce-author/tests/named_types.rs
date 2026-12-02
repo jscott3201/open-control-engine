@@ -160,12 +160,12 @@ fn every_constant_member_round_trips_validates_and_grounds_to_its_integer() {
                     .topology()
                     .blocks
                     .into_iter()
-                    .find(|b| b.instance_path == path)
+                    .find(|b| *b.instance_path == *path)
                     .expect("block loads");
                 assert!(
                     matches!(
                         loaded.params.as_slice(),
-                        [(k, Value::Integer(v))] if k == "k" && v == value
+                        [(k, Value::Integer(v))] if &**k == "k" && v == value
                     ),
                     "{spelling} via {block}: {:?}",
                     loaded.params
@@ -270,12 +270,12 @@ fn an_enumeration_reference_grounds_to_the_members_ordinal() {
         .topology()
         .blocks
         .into_iter()
-        .find(|b| b.instance_path == "urn:oce:author:named.con")
+        .find(|b| &*b.instance_path == "urn:oce:author:named.con")
         .expect("pid");
     let (_, value) = pid
         .params
         .iter()
-        .find(|(n, _)| n == "controllerType")
+        .find(|(n, _)| &**n == "controllerType")
         .expect("grounded");
     let simple = oce_api::enumeration("CDL.Types.SimpleController").expect("row");
     let Some(MemberValue::Ordinal(ordinal)) = simple.member_value("PID") else {

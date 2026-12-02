@@ -13,6 +13,12 @@
 //! `no_std` execution entry: construct from bytes, pass one value per input slot, execute one
 //! frame, read outputs by slot and the state as raw words.
 //!
+//! [`inspect()`] reads what a blob records about itself (its header facts, class table,
+//! per-instance initial-state CRCs and I/O paths) through the same framing and structural pass,
+//! for comparing blobs, including one this build refuses. Its [`Summary`] also carries the
+//! decoder's verdict on the bytes ([`Summary::decode_refusal`]): the refusal of the same building
+//! pass [`decode()`] runs, whose result is dropped.
+//!
 //! This one module owns the format in both directions (the tag tables, the section layout, the
 //! checks), so the encoder and decoder cannot drift. The user-facing contract is
 //! `docs/compiled-schedule-blob.md`.
@@ -22,7 +28,9 @@
 //! For **semantics** a blob is trusted: a well-formed but wrong parameter executes as written,
 //! because `oce-validate` and its parameter rules are not linked on a target. For **memory safety**
 //! a blob is hostile: [`decode()`] never panics, refuses malformed bytes with a typed
-//! [`BlobError`], and checks every count against the bytes that remain before allocating for it.
+//! [`BlobError`], checks every count against the bytes that remain before allocating for it, and
+//! holds what block constructors allocate from the blob's parameters to a model-wide budget
+//! ([peak memory](#peak-memory-against-blob-length)).
 //!
 //! # Allocation
 //!
@@ -33,9 +41,18 @@
 //!   by its instances); per block its input, output and parameter vectors (each only when
 //!   non-empty), one `Arc<str>` per parameter name and one per String parameter value; the block
 //!   vector and one `Box<dyn Block>` per non-zero-sized block plus whatever its constructor
-//!   allocates (as on the host); `Schedule::order` and `driver_of`; the [`RunState`] arrays that
-//!   [`allocate_state`](crate::allocate_state) builds; the input and output tables and one target
-//!   vector per input (a bound is never a String: those are refused);
+//!   allocates (as on the host, and at most
+//!   [`MAX_CONSTRUCTED_WORDS`](crate::MAX_CONSTRUCTED_WORDS) words across the model);
+//!   `Schedule::order` and `driver_of`; the [`RunState`] arrays that
+//!   [`allocate_state`](crate::allocate_state) builds (with the four shadow buffers of the
+//!   settled-value rule, `w`, `s`, the initial frame's `i` and their scratch, when
+//!   [`needs_plan`](crate::needs_plan)); the input and output tables and
+//!   one target vector per input (a bound is never a String: those are refused);
+//! * the event plan of issue #800, only when [`needs_plan`](crate::needs_plan): thirteen buffers
+//!   [`EventPlan::derive`](crate::EventPlan::derive) sizes once each (a connector-owner table,
+//!   the blocks' signals, three reader-table arrays, the taint marks and queue, the logic
+//!   summaries, the plan's step, settled and source tables, the marks and the marking stack); the
+//!   plan keeps its three tables when an event input is active and drops them otherwise;
 //! * scratch, freed before return: one default-parameter block per class, built and dropped by
 //!   [`oce_blocks::class_signature_hash`]; the class table; one parameter-name sort buffer sized
 //!   once to the largest parameter list; one 8-byte-per-connector ownership table; one
@@ -49,23 +66,65 @@
 //!
 //! ## Peak memory against blob length
 //!
-//! Every allocation is sized from bytes already in hand, so peak memory is linear in the blob
-//! length. The structural pass refuses a port list longer than
-//! [`oce_blocks::MAX_RESOLVED_ARITY`] before anything is sized by it, and connector ownership is
-//! tracked in 8 bytes per id; the 144-byte `Connector` arena is built only after every port list
-//! has matched its constructed block. Measured peaks, as multiples of the blob length (pinned by
-//! `oce-api`'s `blob_peak_allocation` test, with the bound it asserts):
+//! [`decode()`] holds at most this many bytes at one time, counted as bytes requested of the
+//! allocator:
 //!
-//! | Shape | Outcome | Peak | Bound |
+//! ```text
+//!   64 x the blob length                               the linear term
+//! + 8 x MAX_CONSTRUCTED_WORDS                 32 MiB   the constructed budget
+//! + oce_blocks::MAX_CONSTRUCTION_PEAK_BYTES   32 MiB   one block under construction
+//! + 8 x MAX_STATE_WORDS                       32 MiB   the state budget
+//! ```
+//!
+//! So a blob of `n` bytes peaks within `64 n` bytes and 96 MiB, and nothing else in the blob
+//! can raise it.
+//!
+//! **The linear term** is everything sized from the bytes themselves. The framing and
+//! structural passes size every allocation from bytes already in hand, and the building pass
+//! sizes its arenas from counts the structural pass checked against the input. The structural
+//! pass refuses a port list longer than [`oce_blocks::MAX_RESOLVED_ARITY`] before anything is
+//! sized by it, and connector ownership is tracked in 8 bytes per id; the 144-byte `Connector`
+//! arena is built only after every port list has matched its constructed block. The costliest
+//! record is a connector id in an output list: four encoded bytes for a `Connector`, its value,
+//! its driver entry, its ownership entry and its port slot, about 184 bytes, which is 46 bytes
+//! per encoded byte. An input connector costs more decoded (its share of the gather scratch)
+//! but at least eight encoded bytes, because something must drive it. Every other record costs
+//! less per byte. The tests hold every shape below and every seeded hostile model to 64.
+//!
+//! **The constructed budget** bounds what block constructors allocate. A constructor sizes its
+//! buffers from parameter names and values (a `CDL.Reals.Sources.TimeTable` from its largest
+//! `table_<row>_<col>` name, a `CDL.Reals.MatrixGain` from `nin x nout`), each block is capped
+//! by [`oce_blocks::MAX_RESOLVED_PORT_WIDTH`], and one such block can hold megabytes behind a
+//! sixty-byte record. So every constructed block reports the words it holds
+//! ([`Block::constructed_words`]) and the building pass charges it against
+//! [`MAX_CONSTRUCTED_WORDS`](crate::MAX_CONSTRUCTED_WORDS) the moment it is constructed: the
+//! first block that takes the total past the budget is dropped and the blob refused with
+//! [`BlobError::ConstructedTooLarge`]. The blocks kept therefore never hold more than the
+//! budget, and the one under construction at most
+//! [`oce_blocks::MAX_CONSTRUCTION_PEAK_BYTES`] (the largest measured is 18 MiB).
+//!
+//! **The state budget** bounds the state words the blocks declare
+//! ([`MAX_STATE_WORDS`](crate::MAX_STATE_WORDS)), checked before they are reserved.
+//!
+//! Measured peaks (pinned by `oce-api`'s `blob_peak_allocation` test, with the bound it
+//! asserts; a ratio is a multiple of the blob length):
+//!
+//! | Shape | Outcome | Peak | Bound asserted |
 //! | --- | --- | --- | --- |
 //! | One block listing 10⁶ input ids it does not have | refused at its arity check | 2.0× | 8× |
 //! | A port list longer than `MAX_RESOLVED_ARITY` | refused by the structural pass | ≈0× | 0.01× |
 //! | 10⁵ minimal instances, schedule missing | refused at the schedule | 8.4× | 12× |
 //! | One 200,000-input block fed by one boundary input | accepted | 26.6× | 32× |
+//! | One 200,000-output block, outputs unread | accepted | 44.2× | 64× |
+//! | One `TimeTable` whose one parameter is `table_524288_2`, 223 bytes | accepted | 8,389,181 bytes | its 1,048,578 words and 64× |
+//! | 16 and 64 of that block, 1,123 and 4,003 bytes | refused at the fourth block | 33,557,488 and 33,564,016 bytes | the 4,194,312 words requested and 64× |
+//! | One dense 1024 × 1024 `MatrixGain`, no cell bound, 12,528 bytes | accepted | 16,796,008 bytes | its 1,048,832 words, as many of scratch, and 64× |
+//! | Four `TimeTable` blocks holding exactly the budget, 403 bytes | accepted | 33,556,452 bytes | the budget and 64× |
+//! | Those four and a moving mean owning the whole state budget | accepted | both budgets | both budgets and 64× |
 //!
-//! The last row is the densest accepted shape: a connector costs eight encoded bytes there and
-//! about 210 bytes decoded (its `Connector`, its value, its driver and its share of the port and
-//! target vectors), which is what the decoded executable needs to run, as it does on the host.
+//! The 200,000-output row is the densest accepted shape per encoded byte, as the arithmetic
+//! above says: a connector there costs four encoded bytes and about 184 decoded, which is what
+//! the decoded executable needs to run, as it does on the host.
 
 use alloc::{boxed::Box, vec::Vec};
 
@@ -80,6 +139,7 @@ mod encode;
 mod error;
 mod executable;
 mod sections;
+mod summary;
 mod wire;
 
 pub use decode::decode;
@@ -89,6 +149,7 @@ pub use error::{
     MalformedFault, OutputFault, ScheduleFault,
 };
 pub use executable::{Executable, StateWordsRefusal};
+pub use summary::{Summary, SummaryClass, SummaryInstance, inspect};
 pub use wire::crc32c;
 
 /// The four magic bytes every blob starts with: ASCII `OCEB`.
@@ -163,6 +224,22 @@ const fn parse_u16(text: &str) -> u16 {
 #[must_use]
 pub fn content_id_field(digest: Option<[u8; 32]>) -> [u8; 32] {
     digest.unwrap_or([0u8; 32])
+}
+
+/// The content id a 32-byte content-id field records: the field verbatim, or `None` when it is 32
+/// zero bytes. The inverse of [`content_id_field`], and the one reading of the field for
+/// [`decode()`] and [`inspect()`].
+fn recorded_content_id(field: [u8; 32]) -> Option<[u8; 32]> {
+    (field != [0u8; 32]).then_some(field)
+}
+
+/// Whether any of `class_paths` is target-bound in this build's registry
+/// ([`oce_blocks::class_is_target_bound`]): the one definition of an executable's `target_bound`
+/// flag for [`decode()`] and [`inspect()`], over the paths of a blob's class table.
+fn any_class_target_bound<'a>(class_paths: impl IntoIterator<Item = &'a str>) -> bool {
+    class_paths
+        .into_iter()
+        .any(oce_blocks::class_is_target_bound)
 }
 
 /// One executable boundary input: the record the encoder writes and the decoder returns.

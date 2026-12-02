@@ -14,8 +14,11 @@
 //!   polarity pairs are contradictory. Edges with an underivable endpoint (dangling or
 //!   non-connector peer, conflicted ownership, non-tree containment) cannot be oriented. If
 //!   lowering would erase an active unorientable edge, its diagnostic is deferred until after the
-//!   bounded boundary walk. Active boundary-source edges to inactive targets similarly preserve
-//!   the ordinary inactive-node refusal.
+//!   bounded boundary walk. An edge with an inactive end is dropped by Step 9 after it checks the
+//!   active end (CDL §7.7.4, issue #837), so reaching an inactive port never stands in for a
+//!   refusal. Such an edge is left as authored, except that one whose inactive end drives an
+//!   active nested boundary port is anchored on the inactive end (issue #849), so the walk never
+//!   carries the port's live driver onto it.
 //! - Duplicate suppression: one forward and one reverse statement of the same relation collapse.
 //!   Two authored copies in the same direction are not collapsed, so a genuine double-drive stays
 //!   visible to the single-assignment check.
@@ -36,10 +39,14 @@ use super::instance_interface::{
 use super::specialize::Specialization;
 
 mod diagnostics;
+mod dropped_drivers;
 mod endpoints;
+mod inactive;
+mod same_composite;
 
 use endpoints::Endpoint;
 pub(super) use endpoints::{CanonicalConnections, EndpointIx, LoweringEndpoints, SharedIris};
+pub(super) use inactive::refuse_undirected_inactive_ends;
 
 /// The `@graph` position that identifies one node `@id`: the last node carrying that `@id`, so
 /// two indices are equal exactly when the `@id`s are byte-equal.
@@ -89,6 +96,17 @@ pub(super) struct CompositeOrientation {
     synthesized_order: Vec<String>,
     tree: bool,
     positions: HashMap<String, usize>,
+    /// Port claims of pruned nodes (`inactive`): owner and whether the port is an input.
+    pruned_claims: HashMap<String, Option<(NodeIx, bool)>>,
+    /// The composite listing each pruned node, `None` where two do (`inactive`).
+    pruned_parents: HashMap<NodeIx, Option<NodeIx>>,
+    /// Each active port a pruned node lists as its own output, with every such pruned node
+    /// (`dropped_drivers`): the port was reinstated for an active composite that declares it.
+    pruned_output_listers: HashMap<String, Vec<NodeIx>>,
+    /// Each disabled output of a nested composite a pruned node lists as its own output, with
+    /// every such pruned node (`same_composite`): a disabled output's drivers are often disabled
+    /// with it.
+    disabled_output_listers: HashMap<String, Vec<NodeIx>>,
 }
 
 impl CompositeOrientation {
@@ -175,6 +193,7 @@ impl CompositeOrientation {
                 }
             }
         }
+        index.index_pruned(doc, specialization, &contains_referents);
         // Only a node can be a location or a parent, so the containment walk runs over node
         // indices; a non-node child is never a parent and so never on a cycle.
         #[expect(
@@ -256,6 +275,7 @@ impl CompositeOrientation {
         let mut crossed = HashSet::new();
         let mut records = Vec::new();
         let mut counts: HashMap<(EndpointIx, EndpointIx), (usize, usize)> = HashMap::new();
+        let mut toward_inactive: HashMap<EndpointIx, Vec<EndpointIx>> = HashMap::new();
         for node in &doc.graph {
             if node.is_connected_to.is_empty() {
                 continue;
@@ -270,6 +290,15 @@ impl CompositeOrientation {
                     self.canonical_pair(&endpoints, authored_source, authored_target);
                 if source_crosses || self.is_non_root_boundary(endpoints.get(authored_target)) {
                     crossed.insert(source);
+                }
+                // A relation authored on an active nested port toward the inactive end driving it
+                // leaves the walk, which skips inactive sources, but Step 9 still holds it to its
+                // checks as authored (issue #849).
+                if verdict == Verdict::Swap && endpoints.get(source).inactive {
+                    toward_inactive
+                        .entry(authored_source)
+                        .or_default()
+                        .push(authored_target);
                 }
                 let count = counts.entry((source, target)).or_default();
                 if verdict == Verdict::Swap {
@@ -295,6 +324,7 @@ impl CompositeOrientation {
             }
         }
         CanonicalConnections::new(endpoints, authored, adjacency, crossed)
+            .with_toward_inactive(toward_inactive)
     }
 
     fn flat_polarity(&self, port: &Endpoint<'_>) -> Option<Polarity> {
@@ -315,7 +345,7 @@ impl CompositeOrientation {
     ) -> (EndpointIx, EndpointIx, Verdict) {
         let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
         if source_port.inactive || target_port.inactive {
-            return (source, target, Verdict::Untouched);
+            return self.inactive_pair(endpoints, source, target);
         }
         if !source_port.boundary && !target_port.boundary {
             return (source, target, Verdict::Untouched);
@@ -399,7 +429,9 @@ impl CompositeOrientation {
         self.inputs.contains(iri) || self.outputs.contains(iri)
     }
 
-    fn is_elided_boundary_source(&self, iri: &str) -> bool {
+    /// Whether `iri` is a boundary port of an active composite other than the root: a port
+    /// lowering erases and re-anchors.
+    pub(super) fn is_elided_boundary_source(&self, iri: &str) -> bool {
         (self.inputs.contains(iri) && !self.top_inputs.contains(iri))
             || (self.outputs.contains(iri) && !self.top_outputs.contains(iri))
     }

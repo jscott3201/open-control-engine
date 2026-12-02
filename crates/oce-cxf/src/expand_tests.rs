@@ -11,13 +11,47 @@ fn table(entries: &[(&str, &str)]) -> PrefixTable {
 
 fn identity(token: &str, table: &PrefixTable) -> Result<String, Vec<Diagnostic>> {
     let mut token = token.to_owned();
-    let mut diags = Vec::new();
-    expand_identity(&mut token, "@id", None, table, &mut diags);
+    let mut diags = DiagnosticList::new();
+    expand_identity(
+        &mut token,
+        "@id",
+        None,
+        table,
+        &mut ExpansionBudget::new(),
+        &mut diags,
+    );
     if diags.is_empty() {
         Ok(token)
     } else {
-        Err(diags)
+        Err(diags.into_iter().collect())
     }
+}
+
+/// The typing token `token` read as the slot pass reads it, on the node `urn:n`: the token after
+/// expansion, and what was raised.
+fn typing(token: &str, table: &PrefixTable) -> (String, Vec<Diagnostic>) {
+    let mut token = token.to_owned();
+    let mut diags = DiagnosticList::new();
+    typing_tokens::read_typing(
+        &mut token,
+        "@type",
+        "urn:n",
+        table,
+        &mut ExpansionBudget::new(),
+        &mut diags,
+    );
+    (token, diags.into_iter().collect())
+}
+
+/// Assert that the typing token `token` is kept as written and refused once, as a relative IRI
+/// reference on `urn:n`.
+fn assert_relative_typing(token: &str, table: &PrefixTable) {
+    let (kept, diags) = typing(token, table);
+    assert_eq!(kept, token);
+    assert_eq!(diags.len(), 1, "{token:?}: {diags:?}");
+    assert_eq!(diags[0].code, DiagCode::RelativeIri, "{token:?}");
+    assert_eq!(diags[0].subject.as_deref(), Some("urn:n"), "{token:?}");
+    assert!(diags[0].message.contains("@base"), "{}", diags[0].message);
 }
 
 #[test]
@@ -41,9 +75,10 @@ fn curie_with_declared_prefix_expands_to_the_concatenated_iri() {
         identity("ex:MinLoop.con", &table).unwrap(),
         "http://example.org#MinLoop.con"
     );
-    let mut typing = "S231:RealInput".to_owned();
-    expand_typing(&mut typing, &table);
-    assert_eq!(typing, "http://s231#RealInput");
+    assert_eq!(
+        typing("S231:RealInput", &table),
+        ("http://s231#RealInput".to_owned(), Vec::new())
+    );
 }
 
 #[test]
@@ -75,9 +110,10 @@ fn unknown_prefix_in_absolute_form_passes_through_as_written() {
     // and survives without a binding. Contrast the scheme-invalid refusals below.
     let table = table(&[("ex", "http://example.org#")]);
     assert_eq!(identity("vendor:Thing", &table).unwrap(), "vendor:Thing");
-    let mut typing = "vendor:Thing".to_owned();
-    expand_typing(&mut typing, &table);
-    assert_eq!(typing, "vendor:Thing");
+    assert_eq!(
+        typing("vendor:Thing", &table),
+        ("vendor:Thing".to_owned(), Vec::new())
+    );
 }
 
 #[test]
@@ -85,8 +121,8 @@ fn unknown_prefix_without_absolute_form_is_refused_as_relative_iri() {
     // Before the symmetric guard, ANY colon-containing token passed the verbatim arm:
     // a digit-led scheme and an empty scheme both loaded clean as durable keys. They now
     // refuse exactly like colon-free relatives — same code, same subject, same message
-    // shape. The identical token in a typing slot stays verbatim: typing is best-effort
-    // and the downstream no-match diagnostics own junk there.
+    // shape. The identical token in a typing slot is refused the same way, kept as written
+    // (issue #636).
     let table = table(&[("ex", "http://example.org#")]);
     for token in ["2024:MinLoop.con.y", ":x"] {
         let diags = identity(token, &table).unwrap_err();
@@ -98,9 +134,7 @@ fn unknown_prefix_without_absolute_form_is_refused_as_relative_iri() {
             "{}",
             diags[0].message
         );
-        let mut typing = token.to_owned();
-        expand_typing(&mut typing, &table);
-        assert_eq!(typing, token);
+        assert_relative_typing(token, &table);
     }
 }
 
@@ -110,7 +144,7 @@ fn a_spelling_refused_as_a_binding_is_refused_as_an_identity_when_its_prefix_is_
     // undeclared-prefix spelling is simultaneously an illegal `@context` binding value
     // and a legal durable identity.
     for spelling in ["1st:x", "2024:x", ":x"] {
-        let mut binding_diags = Vec::new();
+        let mut binding_diags = DiagnosticList::new();
         let context = Context::Map(
             [("ex".to_owned(), serde_json::json!(spelling))]
                 .into_iter()
@@ -172,9 +206,8 @@ fn a_declared_prefix_never_rescues_a_whitespace_bearing_suffix() {
 fn double_slash_suffix_without_a_valid_scheme_is_refused_as_relative_iri() {
     // The `//` arm runs the same absolute-form guard as the undeclared-prefix arm. A
     // `//`-suffix token is never a CURIE (JSON-LD 1.1 §4.1.5), so with no rescue possible a
-    // scheme-invalid spelling has no canonical form at all. The identical tokens stay
-    // verbatim in a typing slot: typing is best-effort and the downstream no-match
-    // diagnostics own junk there.
+    // scheme-invalid spelling has no canonical form at all. The identical tokens are refused
+    // the same way in a typing slot, kept as written (issue #636).
     let table = table(&[("ex", "http://example.org#")]);
     for token in [
         "1st://x",
@@ -193,9 +226,7 @@ fn double_slash_suffix_without_a_valid_scheme_is_refused_as_relative_iri() {
             "{}",
             diags[0].message
         );
-        let mut typing = token.to_owned();
-        expand_typing(&mut typing, &table);
-        assert_eq!(typing, token);
+        assert_relative_typing(token, &table);
     }
 }
 
@@ -238,7 +269,7 @@ fn a_binding_value_with_an_empty_or_whitespace_remainder_is_refused() {
     // by policy — a bare-scheme binding would concatenate every CURIE under it into
     // keys no canonical absolute spelling can reach.
     for value in ["urn:", "ab:c d", "ab:c\nd"] {
-        let mut diags = Vec::new();
+        let mut diags = DiagnosticList::new();
         let context = Context::Map(
             [("ex".to_owned(), serde_json::json!(value))]
                 .into_iter()
@@ -274,7 +305,7 @@ fn binding_acceptance_and_identity_acceptance_agree_when_no_prefix_is_declared()
         "urn:x",
         "mailto:a@b.example",
     ] {
-        let mut binding_diags = Vec::new();
+        let mut binding_diags = DiagnosticList::new();
         let context = Context::Map(
             [("ex".to_owned(), serde_json::json!(token))]
                 .into_iter()
@@ -300,7 +331,7 @@ fn double_slash_suffix_is_never_treated_as_a_curie() {
 
 #[test]
 fn at_keyword_context_entries_are_skipped_not_refused() {
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     let context = Context::Map(
         [
             ("@version".to_owned(), serde_json::json!(1.1)),
@@ -321,7 +352,7 @@ fn at_keyword_context_entries_are_skipped_not_refused() {
 
 #[test]
 fn non_string_context_term_is_refused_as_malformed_document() {
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     let context = Context::Map(
         [(
             "ex".to_owned(),
@@ -342,7 +373,7 @@ fn list_of_maps_merges_in_order_with_later_bindings_winning() {
         serde_json::json!({ "ex": "http://first.example#", "S231": "http://s231#" }),
         serde_json::json!({ "ex": "http://second.example#" }),
     ]);
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     let table = prefix_table(&context, &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
     // JSON-LD processes context entries in order: the later `ex` binding overrides.
@@ -359,7 +390,7 @@ fn remote_context_references_are_refused_in_both_shapes() {
             serde_json::json!("http://example.org/context.jsonld"),
         ]),
     ] {
-        let mut diags = Vec::new();
+        let mut diags = DiagnosticList::new();
         prefix_table(&context, &mut diags);
         assert_eq!(diags.len(), 1, "{diags:?}");
         assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
@@ -374,7 +405,7 @@ fn remote_context_references_are_refused_in_both_shapes() {
 #[test]
 fn identity_changing_context_keywords_are_refused_naming_the_keyword() {
     for keyword in ["@base", "@import", "@vocab"] {
-        let mut diags = Vec::new();
+        let mut diags = DiagnosticList::new();
         let context = Context::Map(
             [
                 (keyword.to_owned(), serde_json::json!("http://example.org/")),
@@ -400,7 +431,7 @@ fn non_absolute_prefix_bindings_are_refused_naming_the_term() {
     // cannot see (the joined token carries the CURIE's own `:`): empty, scheme-less,
     // relative-path, and digit-led-scheme spellings all refuse.
     for value in ["", "example.org/", "../up#", "1st:x"] {
-        let mut diags = Vec::new();
+        let mut diags = DiagnosticList::new();
         let context = Context::Map(
             [("ex".to_owned(), serde_json::json!(value))]
                 .into_iter()
@@ -423,7 +454,7 @@ fn absolute_prefix_bindings_pass_the_scheme_predicate() {
     // Controls, including the pre-ruled edge: `S231:x` passes because `S231` is an RFC
     // 3986-valid scheme and is not an active prefix in this context.
     for value in ["http://example.org#", "urn:oce:names#", "S231:x"] {
-        let mut diags = Vec::new();
+        let mut diags = DiagnosticList::new();
         let context = Context::Map(
             [("ex".to_owned(), serde_json::json!(value))]
                 .into_iter()
@@ -474,7 +505,7 @@ fn has_instance_references_expand_like_every_other_identity_slot() {
 }
 
 #[test]
-fn relative_identity_token_is_refused_and_relative_typing_token_is_not() {
+fn a_relative_token_is_refused_in_an_identity_slot_and_in_a_typing_slot() {
     let table = table(&[("ex", "http://example.org#")]);
     let diags = identity("MinLoop", &table).unwrap_err();
     assert_eq!(diags.len(), 1);
@@ -485,23 +516,21 @@ fn relative_identity_token_is_refused_and_relative_typing_token_is_not() {
         diags[0].message
     );
     assert_eq!(diags[0].subject.as_deref(), Some("MinLoop"));
-    // The identical token in a typing slot stays verbatim: the pinned downstream
-    // no-match diagnostics own junk there.
-    let mut typing = "MinLoop".to_owned();
-    expand_typing(&mut typing, &table);
-    assert_eq!(typing, "MinLoop");
+    // The identical token in a typing slot is refused too, about its node (issue #636).
+    assert_relative_typing("MinLoop", &table);
 }
 
 #[test]
 fn relative_reference_names_its_slot_owner_and_token() {
     let table = table(&[]);
     let mut token = "gain.u".to_owned();
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     expand_identity(
         &mut token,
         "S231:isConnectedTo",
         Some("http://example.org#M.con.y"),
         &table,
+        &mut ExpansionBudget::new(),
         &mut diags,
     );
     assert_eq!(diags.len(), 1);

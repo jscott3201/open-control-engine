@@ -89,6 +89,135 @@ Schedule acceptance is based on direct-feedthrough shape, not event convergence.
 as `Pre -> Not -> Pre` is accepted and alternates once per tick call. That network has no same-time
 Boolean fixed point, but HostTick v1 neither rejects it nor emits a non-convergence diagnostic.
 
+## Events on a Boolean input
+
+A block whose CDL source has `when trigger then ...` (or `reinit`) on a Boolean input applies the
+event at the frame of the event (issue #768; design note
+[Reset timing at the event](design/reset-timing.md)):
+
+| Boundary | HostTick v1 behavior |
+| --- | --- |
+| Event instant | Frame `k > 0` is the event instant of every Boolean event condition true at frame `k` and false at frame `k - 1`. |
+| Event frame's outputs | The values after the event, computed from frame `k`'s inputs: the frame emits from the reinitialised or re-assigned state. |
+| Integrators | The reset frame's update stores the reset value with no Euler step (that step covers `[t(k-1), t(k)]`, before the event); from frame `k + 1` on, the state is what the engine stored before this rule. |
+| Frame 0 | Initialisation: no `when` fires unless its condition holds `initial()`. An event input true at frame 0 becomes its `pre` value for frame 1, so the first event is its next false-to-true transition. This holds for every level, and for every input with no pulse or sample upstream; an input fed by a pulse or a sample follows the initial-frame rule of [Pulses on an event input](#pulses-on-an-event-input), under which a level still never fires at frame 0 (issue #800, decision 3 as revised). |
+| Feedthrough graph | An input the event reads at emission feeds through to the output, so the block waits for its producer, and feedback from the output into it is an `algebraic-loop`. |
+
+The blocks this concerns are `Reals.PIDWithReset` (PI and PID modes: `trigger` feeds through; the
+reset back-solves the integrator to `y_reset - (P + D)` from the frame's terms, and the frame emits
+through the normal path, `P + D + (y_reset - (P + D))`, which can differ from `y_reset` by an ulp),
+`Reals.IntegratorWithReset` (`trigger` and `y_reset_in` feed through; `u` stays a loop cut),
+`Integers.OnCounter` (`trigger` and `reset` feed through), and `Discrete.TriggeredSampler` and
+`Discrete.TriggeredMax` (no event at frame 0; both already fed through). `PIDWithReset` in the P
+and PD modes has no integrator, ignores `trigger` and does not feed it through. `Logical.Change`, `Edge` and
+`FallingEdge` keep their initialisation value at frame 0, true when `u` differs from
+`pre_u_start`; a downstream `when` ignores that pulse either way. Every other class with a `when`
+in its source already matched this rule.
+
+**Checked against OpenModelica** (issues #670 and #787). OpenModelica 1.25.1 ran each of the five
+classes from a pilot model at 1 s frames with held inputs, once with the trigger true from the
+initial instant and once with it rising at frame 1: at every frame of the ten scenarios its output
+equals the engine's, exactly (`crates/oce-conformance/tests/open_modelica_event_triggers.rs`; the
+integrators with their integral held, `u = 0` and `Ti = 1e20` s). It fires no `when` at the initial
+instant and shows each event at its own frame, and an event at frame 0 or an event shown one frame
+late differs from it in every class. With a nonzero input, at a uniform frame step with inputs held
+between frames, `IntegratorWithReset` trails OpenModelica by exactly one frame of the input held at
+the last reset or at the start (`open_modelica_integrator_ramp.rs`), and the reset frame's skipped
+Euler step is what keeps that lag the same after a reset as after the start. At uneven steps the
+difference after the reset (or start) at frame `r` is `k * [sum over j of u(j) * (dt(j) - dt(j+1)) -
+u(r) * dt(r+1)]`, the sum over the frames after `r`. Upstream's `CoolingCoilValve` on the 78
+synthetic Building 33 frames resets its integrator at all nine changes of the enable, the engine at
+eight; at each engine reset they agree to 1e-12
+(`crates/leverage/oce-verify/tests/commissioning/building_33_openmodelica_frames.rs`). The ninth is
+the limit below.
+
+Modelica settles feedback into an event input by event iteration, which HostTick v1 does not run.
+The engine refuses such a model with `algebraic-loop`, and the record of the event input names the
+remedy: a `Logical.Pre` on the path into a Boolean event input, or a `Discrete.UnitDelay` on the
+path into `IntegratorWithReset.y_reset_in` (a delay of exactly one frame only when its
+`samplePeriod` equals the host frame period and frames land on its sample grid; CDL has no other
+Real one-frame delay). The delay makes the model load and moves that input's events one frame
+later. It does not reproduce the engine before issue #768, which applied each event one frame late
+itself. The exact property, pinned by `crates/oce-api/tests/event_input_feedback.rs`: with every
+event input of the block delayed and none true at frame 0, `OnCounter` matches the previous
+engine count for count; the two integrating blocks match it in the frame of each reset (and, under
+steady inputs, in every output up to that frame) but still differ in the reset value, which is
+taken from the inputs of the frame the delayed event fires at, and by the integration step across
+the event, which the reset frame does not take. An event input true at frame 0 is the exception:
+the previous engine ignored it, and behind a `Pre` (`pre_u_start = false`) it is an event at
+frame 1.
+
+Because `PIDWithReset.trigger` feeds through only with an integrator, its `controllerType` decides
+the block's schedule shape, and `resume` does not reschedule: `Engine::set_param` refuses, with
+`ParamStructural`, a value that (with the block's other pending edits) changes the scheduled
+instance's feedthrough, the inputs it reads when it fires or an input's event role. That refuses
+a switch between {P, PD} and {PI, PID}, and between P and PD; PI and PID stay interchangeable.
+P↔PD is refused even on a model without feedback into `trigger`, where it would be harmless: P
+reads `trigger` when it fires and PD never does, so the two schedules differ, and one rule judged
+on the block alone keeps a halted edit consistent with what a fresh load of the edited model
+would schedule.
+
+`TriggeredSampler` seeds its previous-trigger word `true` in `init_state`, so no false-to-true
+transition can be seen at frame 0, whatever `trigger` is there; the frame-0 update stores frame
+0's `trigger`. The word stays a canonical Boolean in every state, and `state_len` is unchanged.
+
+## Pulses on an event input
+
+A pulse that Modelica holds true for part of one instant (`Logical.Change`, `Integers.Change`,
+`Edge`, `FallingEdge`, `Logical.Sources.SampleTrigger`, and logic over them) is true for a whole
+frame here, and a frame can follow another where it was true. The settled-value rule (issue #800;
+design note [Event inputs fed by one-frame pulses](design/pulse-event-inputs.md), option (g),
+ruled by the owner on 2026-11-22) decides when an event input fires on such a signal:
+
+| Boundary | HostTick v1 behavior |
+| --- | --- |
+| Cone | The stateless Boolean logic upstream of an event input (`And`, `Or`, `Not`, `Nand`, `Nor`, `Xor`, `MultiAnd`, `MultiOr`, `Logical.Switch`, the Boolean routing classes), classified at load, from the wiring, down to its leaves: a *sample* (a `SampleTrigger` output), a *primitive pulse* (a `Change`, `Integers.Change`, `Edge` or `FallingEdge` that nothing upstream of it, through any chain of blocks, connects to a pulse, a sample or a `Pre`), a *fallback leaf* (a `Pre`, any other edge block, or any other block such a chain reaches) and a *level* (everything else). |
+| Three values | `v`, the frame value; `w`, the cone with every pulse and sample false; `s`, the cone with every pulse false and every sample at its frame value. They are what Modelica's event iteration at the frame's instant takes: before, during, settled. |
+| Event | At a frame after the first, the input fires iff `(v(k) and not w(k-1)) or (not v(k) and s(k))`; the block stores `w(k)` where it stored the previous trigger. A direct pulse or sample fires on every frame it is true, `Not` of a pulse fires at the pulse's frame, and `Not` of a sample never fires, as in Modelica. Where no pulse or sample is upstream, `w = s = v` and the rule is the rising edge above, bit for bit. |
+| Fallback | A cone with a fallback leaf keeps the rising edge: a `Pre` settles in Modelica's second event iteration and a frame later here, and an edge block of a pulse can change more than once in one instant. The `Pre` remedy for feedback into an event input is such a cone. A block with two event inputs (`OnCounter`, `Latch`, `Toggle`) keeps the rising edge on both when either input's cone falls back, frame 0 included. So does every event input of a block whose *data* inputs (`TriggeredSampler.u`, `TriggeredMax.u`, `TriggeredMovingMean.u`, `IntegratorWithReset.u` and `.y_reset_in`, `PIDWithReset.u_s` and `.u_m`, `TimerAccumulating.u`) a pulse, a sample or a `Pre` reaches through any chain of blocks: data cones are not traced, and such an input can read another value in Modelica's second iteration (a converted pulse, already false) or another block's second-iteration event. |
+| Frame 0 | A fourth value, `i`: the cone at initialisation, every pulse at its frame value (the initialisation pulse of a `Change` whose input starts different from `pre_u_start`) and every sample false. At the initial frame the input goes `i -> w -> s` and fires on `(w and not i) or (s and not w)`, at most once: a sample instant at the start fires, and so does a negated initialisation pulse (`Not(Change(x))` with `x(0) = true`); a pulse, a level and a fallback cone never do (issue #768's "no event at frame 0 for a trigger already true" holds for every level). The body of the step reads that step's values (`OnCounter`'s `reset`). `TriggeredMovingMean` samples once for `initial()` and once more when the input fires there. `Latch` and `Toggle` run their initial equations on `i`, then their `when` on each step. This is decision 3 as revised by the owner on 2026-11-22 after two pinned-class probes (`InitNegatedPilot`, `InitMixturesPilot`). |
+
+The consumers are `OnCounter.trigger` and `.reset`, `TriggeredSampler`, `TriggeredMax` and
+`TriggeredMovingMean` `.trigger`, `IntegratorWithReset.trigger`, `PIDWithReset.trigger` (PI and
+PID), `Latch.u` and `.clr`, `Toggle.u` and `.clr`, and `TimerAccumulating.reset`. A block with two
+of them runs its `when` once per step that fires, with that step's values: `OnCounter` takes
+`reset`'s value in the iteration that fired, so a trigger in the first iteration and a reset rising
+in the second count once and then reset; `Latch` (`when {clr, u} then y = not clr and u`) and
+`Toggle` (its `when`/`elsewhen` chain) clear in the first step and set in the second when `clr`
+is a pulse and `u` rises after it, as Modelica does. Both blocks store `clr`'s `w` beside `u`'s
+(issue #810: bit 1 of the event word, state word 1, with `u`'s in bit 0; `state_len` is still 2),
+so `when clr` fires on `clr`'s rise from its value before the frame. The Buildings sources say so:
+`Latch.mo` is `when {clr, u} then y = not clr and u`, documented as "The output remains `true`
+until the clear input `clr` rises from `false` to `true`", and `Toggle.mo` ends its chain with
+`elsewhen clr then y = false`; a `when` fires when its condition becomes true, not while it is
+true. A `clr` that was already true before the frame therefore clears nothing: with
+`u = SampleTrigger(2 s)` and `clr = Not(SampleTrigger(2 s))` the latch set at an instant stays
+set while `clr` is true between instants, as OpenModelica keeps it (`DVG-000008`, resolved).
+Where `clr` is a level this is the clear-dominant latch as before, output for output: the
+output is false after any frame `clr` was true at, so reading a held `clr` as no rise changes
+nothing. A state snapshot written by a 0.6.0 build before this change still restores: its event
+word has bit 1 clear, so a `clr` that was true before the snapshot is read as rising at the
+first frame after the restore, as that build read it at every frame.
+
+`SampleTrigger` emits `true` at frame 0 only when the start is one of its instants (within
+`1e-9 · period`, the tolerance of its index; Modelica rounds its first instant to 1e-6 s). A frame
+that spans several of its instants fires once; the first time that happens it warns, once per
+instance: the state word records it (an unwarned word is the index, `-1` before the first
+instant; a warned one `-(index + 2)`, for an index of at least 1), so a snapshot carries it and a
+`resume` (which re-seeds state) re-arms it.
+
+**What a host must keep.** At most one instant of a `SampleTrigger` per frame interval (a frame
+step at or below its `period`), and at most one change of a `Change`'s input per frame interval,
+which frame sampling gives anyway. Everything inside a frame interval is shown at the frame's
+time with the frame's values: an instant between frames is sampled with the frame's inputs, not
+the instant's (a `TriggeredSampler` behind `SampleTrigger(1.4 s)` at 1 s frames samples `u` at
+2 s for the instant at 1.4 s).
+
+The plan costs nothing where no event input has a pulse or sample upstream. Elsewhere load adds
+one linear pass over the wiring (and the blob decoder repeats it: no blob byte carries it), and
+each frame evaluates every logic block of an active cone twice more, once per block however many
+consumers share it, into buffers sized at load.
+
 ## Host observation
 
 `get_output` and `watch` are latest-state, non-receipt inspections. Load, restore and parameter
@@ -129,6 +258,82 @@ that version, which is not a build identity. State compatibility does not authen
 authorize actuation.
 
 ## Conformance boundary
+
+**Pulses on an event input follow the settled-value rule above**, checked against OpenModelica
+1.25.1 running the pinned Buildings classes
+(`crates/oce-conformance/tests/open_modelica_pulse_events.rs`, nine pilot runs): every consumer class
+behind `Change` of a signal that changes on consecutive frames, `Not(Change)`, `Or(Change, level)`,
+`SampleTrigger` at 0.5, 1, 1.4 and 2 s from an instant at the start and from an off-grid start,
+`Not(SampleTrigger)`, G36 `TrimAndRespond`'s hold latch (`Latch` with `u` a sample and `clr`
+`And(Not(hold), sample)`), `Latch` and `Toggle` whose `clr` is `Change` of the same or another
+signal or `Not(Edge)`, every consumer at frame 0 behind a negated initialisation pulse
+(`Not(Change(x))`, `Not(Edge(x))`) and behind `Not(SampleTrigger)` on and off the grid, mixed cones
+at frame 0 (`Or`, `And`, `Xor` of an initialisation pulse and a sample, a three-leaf mixture, a
+level), and `Latch` and `Toggle` reading the initialisation pulse, equal OpenModelica
+at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, OpenModelica's printed
+precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
+(`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
+`DVG-000001` and `DVG-000002`, are resolved, and so is `DVG-000008` (issue #810, below). Ten
+remain, registered
+(`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here:
+nine as the owner ruled (decision 2), and `DVG-000013`, which is open and not accepted. In each
+the engine gives what it gave before this rule or differs from OpenModelica at fewer frames,
+but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
+
+- `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
+  `Or(Change(u), Pre(b))` counts one event where OpenModelica counts three; behind
+  `Pre(SampleTrigger)`, one where OpenModelica counts one per instant.
+- `DVG-000004`: several instants of a `SampleTrigger` in one frame fire once (0.5 s at 1 s frames:
+  10 counts against 19), with the once-only warning above.
+- `DVG-000005`, `DVG-000011`: an event between frames is shown at the next frame with that
+  frame's values (`SampleTrigger(1.4 s)` at 1 s frames samples `u(2 s)` for the instant at
+  1.4 s; a `TimerAccumulating` reset by a change at 3 s on frames at 0.25 + k s restarts at 3.25 s).
+- `DVG-000007`: a fallback cone at frame 0 (`Or(Not(Change(x1)), Pre(false))`) never fires there;
+  OpenModelica's initialisation pulse does.
+- `DVG-000008`, **resolved** (issue #810): `Latch` and `Toggle` whose `clr` holds a negated
+  sample. They stored no previous `clr` and cleared at the frame after each instant. Now
+  `Latch`/`Toggle(u = SampleTrigger(2 s), clr = Not(SampleTrigger(2 s)))` and
+  `Latch`/`Toggle(u = Not(SampleTrigger(2 s, shift 0.5)), clr = Xor(SampleTrigger(2 s, shift 0.5), a))`
+  with `a` = F,T,T,F,F,T,F,T,T,F changing inside the sample's event equal OpenModelica at every
+  frame (`LatchClearPilot`, `ClearRisePilot`); the second gave T,T,F,F,F,F,F,F before. The
+  register keeps the earlier engine tables.
+- `DVG-000013`, **open** (owner ruling, 2026-11-28: merged with this entry open; not accepted).
+  Two causes, both seen on a `Latch` or `Toggle` whose `clr` mixes a sample with something else:
+  - **The order at the instant.** Under the host tick, a host level read at frame `k` is in
+    effect in the same event iteration as frame `k`'s sample. `ClearRisePilot` drives the same
+    blocks a second time with `a` from a held table. OpenModelica's `CombiTimeTable` changes in
+    a time event of its own just after the sample's (3.5e-10 s after the frame at 2.5 s, growing
+    to 1.15e-9 s at 10.5 s: after the frame instant, not inside the frame interval), so its
+    sample sees the old level: at 2.5 s `clr = Xor(true, false)` rises and the latch is cleared
+    for good (1, 0, 0, ...). The engine holds 1. **No rule can match both drivings**: the
+    engine receives identical inputs for the two, and OpenModelica gives different outputs.
+    This is a convention, not frame snapping.
+  - **Frame snapping**, as `DVG-000005`: `MixedFallbackPilot`'s `Toggle(u =
+    SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s), SampleTrigger(3 s)))` has an instant at
+    1.5 s, between frames, where OpenModelica finds `clr` true and blocks the toggle; the
+    engine shows that instant at 2 s with `clr` false.
+
+  **These columns differ from OpenModelica at more frames than before issue #810**: the toggle
+  at frames 2 to 7 (before at 1 and 7), the table-driven pair at frames 1 to 9 (before at 1).
+  The earlier engine reached OpenModelica's toggle column only because a spurious clear at
+  frame 1 (`DVG-000008`) offset the parity of the off-grid toggle at frame 2; on the
+  table-driven pair the same spurious clear, a frame late, gave OpenModelica's 0 from frame 2.
+- `DVG-000012`: a `Pre` on one event input of a two-input consumer: the block keeps the rising
+  edge on both, and the `Pre` shows its value a frame after OpenModelica's `pre` settles.
+- `DVG-000009`: a data input carrying a converted pulse (`BooleanToReal(Change(a))` into
+  `TriggeredSampler.u`, `IntegratorWithReset.y_reset_in` or `PIDWithReset.u_m`, the trigger
+  `Not(Change(a))`) puts the block on the rising edge, a frame after OpenModelica's second
+  iteration, which reads the pulse already false.
+- `DVG-000010`: OpenModelica reinitialises `IntegratorWithReset` and `PIDWithReset` when a negated
+  sample's `sample()` falls after its instant, in continuous time, though no when-only class
+  behind the same signal fires there; the engine fires none of them.
+
+Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
+`Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a
+frame here and no time in Modelica; and events at different times inside one frame are treated as
+simultaneous, so `And(Change(a), b)` with `b` rising after `a` changes inside the frame fires here
+and not in Modelica. No host cadence removes that, only frames short enough that no two sources
+change inside one.
 
 Open Control Engine supports the `CDL.Logical.Pre` interface and the HostTick v1 behavior above. It
 does **not** claim exact Modelica or OpenModelica same-time event-iteration equivalence for `Pre`, or

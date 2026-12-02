@@ -149,3 +149,6 @@ fn warned_load_returns_its_warning_in_both_results() {
 
 #[path = "tests/reload_tests.rs"]
 mod reload;
+
+#[path = "tests/load_identity_refusal_tests.rs"]
+mod load_identity_refusal;

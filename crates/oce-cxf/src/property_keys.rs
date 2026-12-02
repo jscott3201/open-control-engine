@@ -7,7 +7,7 @@
 //! opaque pass-through map, so the value was neither validated nor enforced nor exported — a
 //! silent drop.
 //!
-//! This pass runs on the resolver's working clone, before scoped-context refusal and identity
+//! This pass runs on the document the resolver reads, before scoped-context refusal and identity
 //! expansion, so every later stage sees one spelling:
 //!
 //! - **The S231 namespace normalizes.** Each pass-through key is expanded against the document
@@ -23,16 +23,49 @@
 //!   the retired one's ([`super::vocabulary_namespace::FOREIGN_NAMESPACES`]). It is not the
 //!   document's property, and passing it through would drop it silently again; the message names
 //!   the namespace found and the one expected.
-//! - **Two spellings of one property on one node** — compact plus expanded, or two expanded — are
-//!   refused (`malformed-document`) rather than one being chosen. A compact key the DTO cannot
-//!   represent (an explicit `null` or `[]`) counts: it is read from the authored JSON.
+//! - **The upstream unit spellings normalize too** (issue #631, design note
+//!   `docs/design/unit-spellings.md`, decision 1). modelica-json and `CXF-Core.jsonld` write a
+//!   unit as `qudt:hasUnit` and a display unit as `S231:hasDisplayUnit`, and CXF-Core's connector
+//!   shapes name `S231:hasUnit`. Each is one more spelling of a modeled property
+//!   ([`S231_SPELLINGS`], [`QUDT_HAS_UNIT`]): `hasUnit` in the S231 namespace or in either QUDT
+//!   schema namespace ([`QUDT_SCHEMA_NAMESPACES`]: `#` as the translations bind `qudt`, `/` as
+//!   QUDT and CXF-Core do) moves into `unit`, and `S231:hasDisplayUnit` into `displayUnit`. The
+//!   QUDT key is matched by its expanded IRI alone. (Bound to the S231 namespace, `qudt:hasUnit`
+//!   is `S231:hasUnit` under another prefix, and is read as that.) `qudt:hasQuantityKind` is not
+//!   read under any binding (decision 1: modelica-json's quantity table is lossy at
+//!   `PressureDifference`).
+//! - **A `hasUnit` key that reading does not reach is refused** (issue #675,
+//!   [`super::unread_qudt_has_unit`]): `qudt:hasUnit` under a `qudt` prefix the document binds
+//!   nowhere (`malformed-document`), and `hasUnit`, in any letter case, in a near miss of a QUDT
+//!   schema namespace or in the QUDT unit vocabulary (`vocabulary-namespace-mismatch`; the letter
+//!   case and a namespace path in another case with another edit since issue #830). Either would
+//!   leave a declared unit unread. Under a prefix bound to an unrelated namespace the key is that
+//!   vocabulary's property and stays in the pass-through map. A node with a `@context` of its own
+//!   is refused for that scoped context alone.
+//! - **Two spellings of one property on one node** — compact plus expanded, two expanded, or
+//!   `S231:unit` beside `qudt:hasUnit` — are refused (`malformed-document`) rather than one being
+//!   chosen, even when their values agree. A compact key the DTO cannot represent (an explicit
+//!   `null` or `[]`) counts: it is read from the authored JSON.
 //! - **Any key written twice on one node** — a repeated expanded spelling, or a repeated
 //!   pass-through key — is refused (`malformed-document`): JSON parsing keeps one of the values
 //!   silently. (A repeated compact modeled key is already a parse error.)
 //! - **Whitespace near misses** — a key that names a modeled property only after trimming
-//!   surrounding whitespace (`"S231:min "`) — are refused (`malformed-document`).
+//!   surrounding whitespace (`"S231:min "`, `"qudt:hasUnit "`), or is a refused `hasUnit` key
+//!   only then, since the trimmed key is matched like any other — are refused
+//!   (`malformed-document`).
 //! - A value that does not fit the modeled field's shape is refused (`malformed-document`), the
 //!   resolver-side twin of the parse error the compact spelling raises.
+//! - **A key one edit from a modeled property is refused** (issue #691,
+//!   [`super::unread_modeled_key`]): any key carrying a Unicode format or control character, a
+//!   key that is a modeled key once letter case is ignored anywhere in its expansion, and a
+//!   modeled name with no prefix that nothing reads (each `malformed-document`), and a modeled
+//!   term in a near miss of the S231 namespace, its path in another letter case among the edits
+//!   where another comes with it (`vocabulary-namespace-mismatch`, issue #830).
+//! - **A malformed key** is refused (issue #830 item 3, owner rulings of 2026-12-01,
+//!   [`super::malformed_key`]): every key with an empty prefix (`:unit`, `:note`, `::unit`), a
+//!   doubled colon after `S231`, `qudt` or a bound prefix (`S231::unit`), and whitespace inside a
+//!   key that is, without it, a modeled key or one of the near misses above (`S231: unit`,
+//!   `S231 :unit`), each `malformed-document`.
 //!
 //! Every other key — unmodeled `S231:` terms (the translation-software label among them), other
 //! vocabularies, keys that do not expand — stays in the pass-through map unchanged. The Layer-A
@@ -47,10 +80,21 @@ use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as Json};
 
+use super::expansion_budget::{ExpansionBudget, Site};
+use super::malformed_key::{self, ColonDefect, colon_defect, without_whitespace};
+use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
+use super::unread_modeled_key::{
+    self, NamespaceMiss, bare_modeled_name, case_near_miss, cased_has_unit_near_qudt,
+    ends_in_cased_has_unit, may_miss_s231_namespace, s231_namespace_near_miss, unbound_prefix_case,
+    whole_case_near_miss,
+};
+use super::unread_qudt_has_unit::{UnreadHasUnit, unread_has_unit};
 use super::vocabulary_namespace::{FOREIGN_NAMESPACES, foreign_key};
-use super::{Expansion, PrefixTable, expand_token};
 use crate::dto::{CxfDocument, Node};
 use crate::export::S231_CONTEXT_IRI;
+use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
+use oce_diag::DiagnosticList;
+use oce_diag::excerpt;
 
 /// Every property term the [`Node`] DTO models as a typed field, i.e. every `S231:<term>` serde
 /// rename. A unit test pins this list against the DTO in both directions.
@@ -81,6 +125,17 @@ pub(super) const MODELED_TERMS: [&str; 25] = [
     "conditionalExpression",
     "isReplaceable",
 ];
+
+/// The S231 terms that are a second spelling of a modeled term (issue #631): `(the term as
+/// written, the modeled term it is read as)`. CXF-Core's connector and parameter shapes name
+/// `hasUnit` and `hasDisplayUnit`, and modelica-json writes `S231:hasDisplayUnit`.
+pub(super) const S231_SPELLINGS: [(&str, &str); 2] =
+    [("hasUnit", "unit"), ("hasDisplayUnit", "displayUnit")];
+
+/// The QUDT schema property read as the modeled term `unit` (issue #631): modelica-json writes a
+/// declared unit as `qudt:hasUnit`. It is read in [`QUDT_SCHEMA_NAMESPACES`] only, and refused
+/// where it would otherwise go unread ([`super::unread_qudt_has_unit`]).
+pub(super) const QUDT_HAS_UNIT: &str = "hasUnit";
 
 /// One pass-through key that names a modeled property: the authored key and the modeled term.
 struct Alias {
@@ -149,7 +204,8 @@ pub(super) fn normalize(
     doc: &mut CxfDocument,
     table: &PrefixTable,
     raw: Option<&[u8]>,
-    diags: &mut Vec<Diagnostic>,
+    budget: &mut ExpansionBudget,
+    diags: &mut DiagnosticList,
 ) {
     let authored = authored_keys(raw);
     for (index, node) in doc.graph.iter_mut().enumerate() {
@@ -165,13 +221,16 @@ pub(super) fn normalize(
         let repeated = repeated_keys(keys);
         if !repeated.is_empty() {
             for (key, count) in repeated {
-                diags.push(malformed(
-                    &subject,
-                    format!(
-                        "node `{subject}` writes the key `{key}` {count} times; a key may appear \
-                         once per node, and a repeat would silently keep only one of the values"
-                    ),
-                ));
+                diags.raise(|| {
+                    malformed(
+                        &subject,
+                        format!(
+                            "node `{subject}` writes the key `{key}` {count} times; a key may \
+                             appear once per node, and a repeat would silently keep only one of \
+                             the values"
+                        ),
+                    )
+                });
             }
             continue;
         }
@@ -179,21 +238,108 @@ pub(super) fn normalize(
             table,
             subject: &subject,
         };
-        let aliases = scope.aliases_of(node, diags);
+        let aliases = scope.aliases_of(node, budget, diags);
+        if budget.has_ended() {
+            // A key's expansion did not fit and is refused; nothing after it is read.
+            return;
+        }
         if !aliases.is_empty() {
-            let mut explicit = |key: &str| keys.iter().any(|authored| authored == key);
-            rewrite(node, &aliases, &subject, &mut explicit, diags);
+            let authored = AuthoredKeySet::of(keys);
+            rewrite(
+                node,
+                &aliases,
+                &subject,
+                &mut |key| authored.contains(key),
+                diags,
+            );
         }
     }
 }
 
-/// The modeled term an expanded key `iri` names, if any: the whole remainder after `namespace`.
-fn modeled_term(iri: &str, namespace: &str) -> Option<&'static str> {
+/// The keys one node was authored with, sorted once and then looked up by binary search (issue
+/// #751). Each alias of a node asks whether the node was also authored with its compact key;
+/// scanning the keys for each alias cost `aliases × keys` comparisons, and each alias costs the
+/// document only a `@context` term and a key. Built only for a node with an alias, the set costs
+/// `keys × log keys` comparisons to sort and `log keys` a lookup, and it keeps no unsorted copy
+/// to scan. Looked up, never iterated, so the order of the sort reaches nothing.
+struct AuthoredKeySet<'k> {
+    sorted: Vec<&'k str>,
+}
+
+impl<'k> AuthoredKeySet<'k> {
+    /// The keys `keys`, sorted.
+    fn of(keys: &'k [String]) -> Self {
+        let mut sorted: Vec<&str> = keys.iter().map(String::as_str).collect();
+        sorted.sort_unstable_by(|a, b| compare_keys(a, b));
+        Self { sorted }
+    }
+
+    /// Whether the node was authored with the key `key`.
+    fn contains(&self, key: &str) -> bool {
+        #[cfg(test)]
+        KEY_LOOKUPS.with(|count| count.set(count.get() + 1));
+        self.sorted
+            .binary_search_by(|authored| compare_keys(authored, key))
+            .is_ok()
+    }
+}
+
+/// Compare two keys, counted in test builds (`key_comparisons_counted_by`).
+fn compare_keys(a: &str, b: &str) -> std::cmp::Ordering {
+    #[cfg(test)]
+    KEY_COMPARISONS.with(|count| count.set(count.get() + 1));
+    a.cmp(b)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The key comparisons [`AuthoredKeySet`] made on this thread, counted in test builds only.
+    static KEY_COMPARISONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The lookups [`AuthoredKeySet::contains`] answered on this thread, counted in test builds
+    /// only.
+    static KEY_LOOKUPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Run `run` and return how many key comparisons [`AuthoredKeySet`] made and how many lookups it
+/// answered on this thread, with its result: counts, the same on every run and every host, never
+/// elapsed time.
+#[cfg(test)]
+fn key_comparisons_counted_by<R>(run: impl FnOnce() -> R) -> (u64, u64, R) {
+    KEY_COMPARISONS.with(|count| count.set(0));
+    KEY_LOOKUPS.with(|count| count.set(0));
+    let result = run();
+    (
+        KEY_COMPARISONS.with(std::cell::Cell::get),
+        KEY_LOOKUPS.with(std::cell::Cell::get),
+        result,
+    )
+}
+
+/// The modeled term an expanded key `iri` names in the S231 vocabulary bound to `namespace`, if
+/// any: the whole remainder after `namespace` is a modeled term, or a second spelling of one
+/// ([`S231_SPELLINGS`]).
+fn modeled_term(iri: Iri<'_>, namespace: &str) -> Option<&'static str> {
     let term = iri.strip_prefix(namespace)?;
     MODELED_TERMS
         .iter()
         .copied()
-        .find(|modeled| *modeled == term)
+        .find(|modeled| term.is(modeled))
+        .or_else(|| {
+            S231_SPELLINGS
+                .iter()
+                .find(|(written, _)| term.is(written))
+                .map(|(_, modeled)| *modeled)
+        })
+}
+
+/// The modeled term an expanded key `iri` names in the QUDT schema, if any: `unit` for
+/// [`QUDT_HAS_UNIT`] in either of [`QUDT_SCHEMA_NAMESPACES`], and nothing else.
+fn qudt_term(iri: Iri<'_>) -> Option<&'static str> {
+    QUDT_SCHEMA_NAMESPACES
+        .iter()
+        .filter_map(|namespace| iri.strip_prefix(namespace))
+        .any(|term| term.is(QUDT_HAS_UNIT))
+        .then_some("unit")
 }
 
 /// What a key means against one document: its prefix table, and the node being read (for
@@ -205,64 +351,382 @@ struct KeyScope<'a> {
 
 /// How one pass-through key relates to the modeled properties.
 enum KeyMeaning {
-    /// A modeled term in the S231 namespace.
+    /// A modeled term in the S231 namespace, or `hasUnit` in a QUDT schema namespace.
     Own(&'static str),
     /// A modeled term in a foreign namespace.
     Foreign(&'static str, &'static str),
+    /// `hasUnit` where the QUDT schema reading does not reach it: under an unbound `qudt`
+    /// prefix, or in a near miss of a QUDT namespace.
+    Unread(UnreadHasUnit),
+    /// The key of a modeled property once letter case is ignored; holds that key.
+    Case(String),
+    /// A modeled name in a near miss of the S231 namespace.
+    Namespace(NamespaceMiss),
+    /// A key whose whole expansion is a modeled key's once letter case is ignored; holds that
+    /// modeled key.
+    Expansion(String),
+    /// A modeled name, in any letter case, with no prefix, which nothing reads: no `@context`
+    /// term of that name exists, or one binds some other IRI.
+    Bare(&'static str),
+    /// A key with an empty prefix, whatever follows it, or a doubled colon after a prefix the
+    /// engine knows (issue #830, owner ruling of 2026-12-01).
+    Colon(ColonDefect),
+    /// A key that holds whitespace inside it and that, with all of its whitespace removed, is a
+    /// modeled key or a refused near miss of one (issue #830): that key, and what it means.
+    Spaced(String, Box<KeyMeaning>),
+    /// A key whose expansion had to be joined to be judged and did not fit the document's
+    /// expansion budget: refused there, and nothing else is said of it.
+    Ended,
     /// Anything else.
     Unrelated,
 }
 
 impl KeyScope<'_> {
     /// Classify `key` (already trimmed by the caller when probing a near miss).
-    fn meaning(&self, key: &str) -> KeyMeaning {
-        if let Some(term) = key.strip_prefix("S231:").and_then(|t| modeled_term(t, "")) {
-            return KeyMeaning::Own(term);
+    ///
+    /// The key's expansion is read in place ([`Iri`]): a key costs no copy and no reading of the
+    /// IRI the `@context` binds, whatever it turns out to mean (GitHub issue #709). Two
+    /// readings need the expansion whole: the near-miss check of a key that ends in `hasUnit`
+    /// ([`unread_has_unit`]), and that of a key under the S231 host that ends in a modeled name
+    /// ([`s231_namespace_near_miss`], issue #691). A key expanded through the `@context`, by a
+    /// prefix or as a term, is joined for them once through `budget`, and one that does not fit
+    /// is refused there and read as unrelated. A refusal names the node as the rest of this
+    /// pass does, by its `@id` as written, where a slot's names it expanded: keys are read
+    /// before any `@id` is.
+    ///
+    /// A key with no prefix that is a modeled name in any letter case, and that nothing else
+    /// reads or refuses, is [`KeyMeaning::Bare`]: no `@context` term of that name binds a
+    /// modeled property, and this engine reads no `@vocab`. Where a term of that name binds
+    /// something else, the refusal names the binding (issue #830). A key that holds whitespace
+    /// inside it and is something this reads or refuses once all of it is removed is
+    /// [`KeyMeaning::Spaced`] (issue #830, [`super::malformed_key`]); the key is copied without
+    /// its whitespace for that, and the copy read as any key is. A key whose expansion did not fit
+    /// the budget is [`KeyMeaning::Ended`], refused there and nowhere else.
+    ///
+    /// Before any of that, a key with an empty prefix, whatever follows it, or with a doubled colon
+    /// after `S231`, `qudt` or a prefix the `@context` binds is [`KeyMeaning::Colon`] (the owner's
+    /// ruling of 2026-12-01, "refuse every one"): it is not expanded, so no `@context` term reads
+    /// it.
+    fn meaning(
+        &self,
+        key: &str,
+        budget: &mut ExpansionBudget,
+        diags: &mut DiagnosticList,
+    ) -> KeyMeaning {
+        if let Some(defect) = colon_defect(key, |prefix| self.table.contains_key(prefix)) {
+            return KeyMeaning::Colon(defect);
         }
-        let iri = match expand_token(key, self.table) {
-            Expansion::Expanded(iri) => iri,
-            Expansion::Verbatim => key.to_owned(),
-            Expansion::Relative => return KeyMeaning::Unrelated,
-        };
-        if let Some(term) = modeled_term(&iri, S231_CONTEXT_IRI) {
-            return KeyMeaning::Own(term);
+        match self.expanded_meaning(key, budget, diags) {
+            KeyMeaning::Unrelated => {
+                if let Some(name) = bare_modeled_name(key) {
+                    return KeyMeaning::Bare(name);
+                }
+                let Some(compact) = without_whitespace(key) else {
+                    return KeyMeaning::Unrelated;
+                };
+                // The copy holds no whitespace, so this reads it once and goes no deeper.
+                match self.meaning(&compact, budget, diags) {
+                    KeyMeaning::Unrelated => KeyMeaning::Unrelated,
+                    KeyMeaning::Ended => KeyMeaning::Ended,
+                    inner => KeyMeaning::Spaced(compact, Box::new(inner)),
+                }
+            }
+            meaning => meaning,
         }
-        FOREIGN_NAMESPACES
-            .iter()
-            .find_map(|ns| modeled_term(&iri, ns).map(|term| KeyMeaning::Foreign(term, ns)))
-            .unwrap_or(KeyMeaning::Unrelated)
     }
 
-    /// Collect the pass-through keys of `node` that name a modeled property in the S231
-    /// namespace, refusing foreign-namespace and whitespace near-miss spellings.
-    fn aliases_of(&self, node: &Node, diags: &mut Vec<Diagnostic>) -> Vec<Alias> {
+    /// What the key `key` is, read as `meaning`, for the message of a key that is `key` only once
+    /// some of its whitespace is removed or trimmed; and the key to write, where one key is meant.
+    fn described(&self, key: &str, meaning: &KeyMeaning) -> (String, Option<String>) {
+        match meaning {
+            KeyMeaning::Own(term) => (
+                format!("it names the modeled term `{term}`"),
+                Some(format!("S231:{term}")),
+            ),
+            KeyMeaning::Foreign(term, namespace) => (
+                format!(
+                    "it names the modeled term `{term}` in `{namespace}`, where the S231 \
+                     vocabulary is not read"
+                ),
+                Some(format!("S231:{term}")),
+            ),
+            KeyMeaning::Unread(unread) => (unread.described(), None),
+            KeyMeaning::Case(modeled) => (
+                format!("it differs only in letter case from `{modeled}`"),
+                Some(modeled.clone()),
+            ),
+            KeyMeaning::Namespace(miss) => (
+                format!("it {}", miss.described()),
+                Some(format!("S231:{}", miss.name)),
+            ),
+            KeyMeaning::Expansion(modeled) => (
+                format!("its expansion differs only in letter case from that of `{modeled}`"),
+                Some(modeled.clone()),
+            ),
+            KeyMeaning::Bare(name) => {
+                let binding = self.binding(key);
+                let write = binding.is_none().then(|| format!("S231:{name}"));
+                (unread_modeled_key::bare_described(name, binding), write)
+            }
+            KeyMeaning::Colon(defect) => (defect.described(key), defect.write()),
+            KeyMeaning::Spaced(compact, inner) => {
+                let (inner, write) = self.described(compact, inner);
+                (
+                    format!("it holds whitespace inside it too, and without that, {inner}"),
+                    write,
+                )
+            }
+            // Never asked: neither is a key any rule refuses.
+            KeyMeaning::Ended | KeyMeaning::Unrelated => {
+                ("it is read as no modeled property".to_owned(), None)
+            }
+        }
+    }
+
+    /// What the `@context` term named `key` binds, where one is: asked only to word the refusal
+    /// of a bare modeled name ([`KeyMeaning::Bare`]) and of a key with whitespace inside it that
+    /// is itself a term ([`KeyMeaning::Spaced`]), while the list has room for it.
+    fn binding(&self, key: &str) -> Option<&str> {
+        self.table.get(key).map(String::as_str)
+    }
+
+    /// [`Self::meaning`] of `key` by its expansion alone.
+    fn expanded_meaning(
+        &self,
+        key: &str,
+        budget: &mut ExpansionBudget,
+        diags: &mut DiagnosticList,
+    ) -> KeyMeaning {
+        if let Some(term) = key
+            .strip_prefix("S231:")
+            .and_then(|t| modeled_term(Iri::whole(t), ""))
+        {
+            return KeyMeaning::Own(term);
+        }
+        let (iri, written) = match expand_token(key, self.table) {
+            Expansion::Expanded(iri) => (iri, false),
+            Expansion::Verbatim => (Iri::whole(key), true),
+            // A key with no expansion is no property. One that is a modeled key under an
+            // unbound prefix that is no scheme (a long s for the `S`) is refused.
+            Expansion::Relative => {
+                return unbound_prefix_case(key).map_or(KeyMeaning::Unrelated, KeyMeaning::Case);
+            }
+        };
+        if let Some(term) = modeled_term(iri, S231_CONTEXT_IRI).or_else(|| qudt_term(iri)) {
+            return KeyMeaning::Own(term);
+        }
+        if let Some(modeled) = case_near_miss(key, iri, written) {
+            return KeyMeaning::Case(modeled);
+        }
+        if let Some(foreign) = FOREIGN_NAMESPACES
+            .iter()
+            .find_map(|ns| modeled_term(iri, ns).map(|term| KeyMeaning::Foreign(term, ns)))
+        {
+            return foreign;
+        }
+        // Only a key that ends in `hasUnit` can be an unread one, and only one under the S231
+        // host that ends in a modeled name a near miss of that namespace; both are judged on
+        // the pieces, which spares every other key the join.
+        let has_unit = iri.ends_with(QUDT_HAS_UNIT);
+        let cased_unit = ends_in_cased_has_unit(iri);
+        let s231 = may_miss_s231_namespace(iri);
+        if has_unit || cased_unit || s231 {
+            // The checks read the whole expansion, bound IRI included. A key that is the IRI is
+            // read as the document wrote it, once; any other is joined through `budget`, so the
+            // keys of a document cannot have a bound IRI read more than the budget and
+            // themselves.
+            let joined;
+            let whole = if written {
+                key
+            } else {
+                let site = Site {
+                    slot: "property key",
+                    reference: false,
+                    node: Some(self.subject),
+                };
+                let Some(expansion) = budget.expand(iri, key, site, diags) else {
+                    return KeyMeaning::Ended;
+                };
+                joined = expansion;
+                &joined
+            };
+            if s231 && let Some(miss) = s231_namespace_near_miss(whole) {
+                return KeyMeaning::Namespace(miss);
+            }
+            if has_unit && let Some(unread) = unread_has_unit(whole) {
+                return KeyMeaning::Unread(unread);
+            }
+            if cased_unit && let Some(written) = cased_has_unit_near_qudt(whole) {
+                return KeyMeaning::Unread(UnreadHasUnit::Namespace(written));
+            }
+        }
+        // What no namespace rule refused may still be a modeled key in another letter case
+        // anywhere in its expansion: the namespace's path among them.
+        whole_case_near_miss(iri).map_or(KeyMeaning::Unrelated, KeyMeaning::Expansion)
+    }
+
+    /// Collect the pass-through keys of `node` that name a modeled property, in the S231
+    /// namespace or as the QUDT schema's `hasUnit`, refusing foreign-namespace and whitespace
+    /// near-miss spellings and a `hasUnit` key that would go unread. On a node that carries a
+    /// `@context` of its own, which is refused as a scoped context, an unread `hasUnit` key is
+    /// not refused as well: the document-level bindings are not what that node meant its keys by.
+    ///
+    /// Stops at the first key whose expansion does not fit `budget`, which is refused there.
+    fn aliases_of(
+        &self,
+        node: &Node,
+        budget: &mut ExpansionBudget,
+        diags: &mut DiagnosticList,
+    ) -> Vec<Alias> {
         let subject = self.subject;
+        let scoped = node.other.contains_key("@context");
         let mut aliases = Vec::new();
-        for key in node.other.keys().filter(|key| !key.starts_with('@')) {
+        for key in node.other.keys() {
+            if budget.has_ended() {
+                break;
+            }
             let trimmed = key.trim();
-            if trimmed != key {
-                if let KeyMeaning::Own(term) | KeyMeaning::Foreign(term, _) = self.meaning(trimmed)
-                {
-                    diags.push(malformed(
-                        subject,
-                        format!(
-                            "property key {key:?} on node `{subject}` carries surrounding \
-                             whitespace; without it, it names the modeled term `{term}`; write \
-                             it as `S231:{term}`"
-                        ),
-                    ));
+            // An invisible character inside the key is refused before anything else is asked of
+            // it (issue #691): the key escapes every other check, in any namespace.
+            if let Some(found) = unread_modeled_key::invisible(trimmed) {
+                diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
+                continue;
+            }
+            if key.starts_with('@') {
+                if let Some(found) = unread_modeled_key::invisible(key) {
+                    diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
                 }
                 continue;
             }
-            match self.meaning(key) {
+            if trimmed != key {
+                let refused = match self.meaning(trimmed, budget, diags) {
+                    KeyMeaning::Own(term) | KeyMeaning::Foreign(term, _) => {
+                        diags.raise(|| {
+                            malformed(
+                                subject,
+                                format!(
+                                    "property key {:?} on node `{subject}` carries surrounding \
+                                     whitespace; without it, it names the modeled term `{term}`; \
+                                     write it as `S231:{term}`",
+                                    excerpt(key)
+                                ),
+                            )
+                        });
+                        true
+                    }
+                    KeyMeaning::Unread(unread) if !scoped => {
+                        diags.raise(|| unread.whitespace_refusal(key, subject));
+                        true
+                    }
+                    KeyMeaning::Case(modeled) if !scoped => {
+                        let without = format!("it differs only in letter case from `{modeled}`");
+                        diags.raise(|| {
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    KeyMeaning::Namespace(miss) if !scoped => {
+                        let without = format!("it {}", miss.described());
+                        diags.raise(|| {
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    KeyMeaning::Expansion(modeled) if !scoped => {
+                        let without = format!(
+                            "its expansion differs only in letter case from that of `{modeled}`"
+                        );
+                        diags.raise(|| {
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    KeyMeaning::Bare(name) if !scoped => {
+                        diags.raise(|| {
+                            let binding = self.binding(trimmed);
+                            let without = unread_modeled_key::bare_described(name, binding);
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    meaning @ (KeyMeaning::Colon(_) | KeyMeaning::Spaced(..)) if !scoped => {
+                        diags.raise(|| {
+                            let (without, _) = self.described(trimmed, &meaning);
+                            unread_modeled_key::whitespace_refusal(key, &without, subject)
+                        });
+                        true
+                    }
+                    // Not judged on a node with a `@context` of its own, which is refused; and a
+                    // key whose expansion did not fit is refused for that alone.
+                    KeyMeaning::Unread(_)
+                    | KeyMeaning::Case(_)
+                    | KeyMeaning::Namespace(_)
+                    | KeyMeaning::Expansion(_)
+                    | KeyMeaning::Bare(_)
+                    | KeyMeaning::Colon(_)
+                    | KeyMeaning::Spaced(..)
+                    | KeyMeaning::Ended => true,
+                    KeyMeaning::Unrelated => false,
+                };
+                // What is left is whitespace around a key no rule reads; where it is a control
+                // character too (a tab, a line break), the key carries one.
+                if !refused && let Some(found) = unread_modeled_key::invisible(key) {
+                    diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
+                }
+                continue;
+            }
+            match self.meaning(key, budget, diags) {
                 KeyMeaning::Own(term) => aliases.push(Alias {
                     key: key.clone(),
                     term,
                 }),
                 KeyMeaning::Foreign(term, namespace) => {
-                    diags.push(foreign_key(key, subject, term, namespace));
+                    diags.raise(|| foreign_key(key, subject, term, namespace));
                 }
-                KeyMeaning::Unrelated => {}
+                KeyMeaning::Unread(unread) if !scoped => {
+                    diags.raise(|| unread.refusal(key, subject));
+                }
+                KeyMeaning::Case(modeled) if !scoped => {
+                    diags.raise(|| unread_modeled_key::case_refusal(key, &modeled, subject));
+                }
+                KeyMeaning::Namespace(miss) if !scoped => {
+                    diags.raise(|| miss.refusal(key, subject));
+                }
+                KeyMeaning::Expansion(modeled) if !scoped => {
+                    diags.raise(|| {
+                        unread_modeled_key::expansion_case_refusal(key, &modeled, subject)
+                    });
+                }
+                KeyMeaning::Bare(name) if !scoped => {
+                    diags.raise(|| {
+                        let binding = self.binding(key);
+                        unread_modeled_key::bare_refusal(key, name, binding, subject)
+                    });
+                }
+                KeyMeaning::Colon(defect) if !scoped => {
+                    diags.raise(|| malformed_key::colon_refusal(key, &defect, subject));
+                }
+                KeyMeaning::Spaced(compact, inner) if !scoped => {
+                    diags.raise(|| {
+                        let (without, write) = self.described(&compact, &inner);
+                        malformed_key::inner_whitespace_refusal(
+                            key,
+                            &without,
+                            write.as_deref(),
+                            self.binding(key),
+                            subject,
+                        )
+                    });
+                }
+                KeyMeaning::Unread(_)
+                | KeyMeaning::Case(_)
+                | KeyMeaning::Namespace(_)
+                | KeyMeaning::Expansion(_)
+                | KeyMeaning::Bare(_)
+                | KeyMeaning::Colon(_)
+                | KeyMeaning::Spaced(..)
+                | KeyMeaning::Ended
+                | KeyMeaning::Unrelated => {}
             }
         }
         aliases
@@ -277,7 +741,7 @@ fn rewrite(
     aliases: &[Alias],
     subject: &str,
     explicit: &mut dyn FnMut(&str) -> bool,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) {
     let mut object = match serde_json::to_value(&*node) {
         Ok(Json::Object(object)) => object,
@@ -300,14 +764,16 @@ fn rewrite(
         };
         if let Some(first) = first {
             duplicate = true;
-            diags.push(malformed(
-                subject,
-                format!(
-                    "node `{subject}` writes `S231:{}` twice, as `{first}` and as `{}`; \
-                     a property must have exactly one spelling",
-                    alias.term, alias.key
-                ),
-            ));
+            diags.raise(|| {
+                malformed(
+                    subject,
+                    format!(
+                        "node `{subject}` writes `S231:{}` twice, as `{first}` and as `{}`; \
+                         a property must have exactly one spelling",
+                        alias.term, alias.key
+                    ),
+                )
+            });
             continue;
         }
         claimed.insert(alias.term, &alias.key);
@@ -347,63 +813,9 @@ fn malformed(subject: &str, message: String) -> Diagnostic {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "property_keys_cost_tests.rs"]
+mod cost_tests;
 
-    /// Build a node carrying every modeled term under its compact key.
-    fn every_compact_term() -> Json {
-        let mut object = Map::new();
-        object.insert("@id".into(), Json::from("http://example.org#n"));
-        for term in MODELED_TERMS {
-            let value = match term {
-                "isFinal" | "isArray" | "isConditionalComponent" | "isReplaceable" => {
-                    Json::Bool(true)
-                }
-                "numberDimensions" => Json::from(1),
-                "hasInput" | "hasOutput" | "hasParameter" | "hasConstant" | "containsBlock"
-                | "hasInstance" | "isConnectedTo" | "isOfDataType" | "displayUnit" => {
-                    serde_json::json!({ "@id": "http://example.org#x" })
-                }
-                _ => Json::from("x"),
-            };
-            object.insert(format!("S231:{term}"), value);
-        }
-        Json::Object(object)
-    }
-
-    #[test]
-    fn modeled_terms_are_exactly_the_typed_node_fields() {
-        let json = every_compact_term();
-        let node: Node = serde_json::from_value(json.clone()).expect("every term deserializes");
-        assert!(
-            node.other.is_empty(),
-            "a listed term fell into pass-through: {:?}",
-            node.other.keys().collect::<Vec<_>>()
-        );
-        // The reverse direction: every key the DTO can emit besides `@id`/`@type` is listed.
-        let emitted = serde_json::to_value(&node).expect("serialize");
-        let emitted: Vec<&str> = emitted
-            .as_object()
-            .expect("object")
-            .keys()
-            .map(String::as_str)
-            .filter(|key| !key.starts_with('@'))
-            .collect();
-        assert_eq!(emitted.len(), MODELED_TERMS.len());
-        for key in emitted {
-            let term = key.strip_prefix("S231:").expect("compact S231 key");
-            assert!(MODELED_TERMS.contains(&term), "unlisted modeled key {key}");
-        }
-    }
-
-    #[test]
-    fn modeled_term_matches_only_whole_terms_after_the_namespace() {
-        let ns = S231_CONTEXT_IRI;
-        assert_eq!(modeled_term(&format!("{ns}min"), ns), Some("min"));
-        assert_eq!(modeled_term(&format!("{ns}minimum"), ns), None);
-        assert_eq!(modeled_term(&format!("{ns}Min"), ns), None);
-        assert_eq!(modeled_term(ns, ns), None);
-        assert_eq!(modeled_term("http://example.org#min", ns), None);
-        assert_eq!(modeled_term(&format!("{ns}moSource"), ns), None);
-    }
-}
+#[cfg(test)]
+#[path = "property_keys_tests.rs"]
+mod tests;

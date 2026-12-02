@@ -1,0 +1,252 @@
+//! A typing token read against the document `@context` (doc 04 R-3): every `@type` value and
+//! every `isOfDataType` reference, expanded in place and judged, with at most one refusal a token.
+//!
+//! [`read_typing`] asks these in order, and the first that refuses ends the token's checks:
+//!
+//! 1. **A Unicode format or control character** inside its surrounding whitespace, in any
+//!    namespace: `malformed-document` (GitHub #641,
+//!    [`super::vocabulary_namespace::check_typing_controls`]). No reader can see it, and it escapes
+//!    every other check.
+//! 2. **An S231 term or an S231 look-alike once its surrounding whitespace is trimmed**:
+//!    `malformed-document` (GitHub #587, issue #636,
+//!    [`super::vocabulary_namespace::check_typing_whitespace`]). It would stay verbatim and be read
+//!    as no S231 type, which a composite, never reading its `@type`, does not notice.
+//! 3. **The expansion** ([`super::token_expansion::expand_token`]): a whole-token term match or a
+//!    compact IRI through a prefix the `@context` binds is joined through the document's
+//!    expansion budget, and one that does not fit is `resource-limit-exceeded` there; an absolute
+//!    IRI is kept as written.
+//! 4. **A namespace mismatch**: the namespace written through release 0.4.0, an `https:`
+//!    spelling, any other near miss of the S231 namespace, or the prefix `S231` in another letter
+//!    case: `vocabulary-namespace-mismatch` ([`super::vocabulary_namespace::check_typing`]).
+//! 5. **A term of the S231 namespace that the vocabulary does not hold**: `malformed-document`, or
+//!    `class-not-found` for a CDL block class the registry lacks (GitHub #620,
+//!    [`super::vocabulary_terms::check_term`]).
+//! 6. **An expansion that is no absolute IRI**: `relative-iri` (issue #636, owner rulings of
+//!    2026-11-28 and 2026-12-01).
+//!
+//! **What an absolute IRI is here** is the predicate every identity slot and every `@context`
+//! binding is held to ([`super::token_expansion::is_absolute_iri`]): an RFC 3986 scheme (a
+//! letter, then letters, digits, `+`, `-` or `.`), a `:`, and a nonempty remainder with no
+//! whitespace. A token is one, or expands to one, or is relative: a bare class path
+//! (`CDL.Reals.Add`), a word (`NotAnIri`), a prefix that is no scheme and that nothing binds
+//! (`2024:Block`, `:Block`), a first `:` followed by `//` under a prefix that is no scheme, which is
+//! never expanded, bound or not (`2024://Block`, JSON-LD 1.1 §4.1.5), an empty remainder (`ab:`),
+//! or whitespace anywhere in it (`ex:c d`, `S231 :Real`, `" http://example.org#Block"`). The document declares no `@base` to
+//! resolve such a token against (a `@base` is refused before any slot is read), so it names no
+//! class, data type or term, and the engine refuses it, as it refuses every other relative IRI.
+//! Until issue #636 such a token was kept as written: a leaf's class was then looked up by the
+//! text after its last `#` (a bare class path loaded as if it were the class IRI), and a
+//! composite, never reading its `@type`, ran its children whatever the type said.
+//!
+//! The refusals of steps 4 and 5 are more specific than step 6 and win over it for one token: a
+//! relative token in the S231 namespace's look-alikes (`s231:Ext Block`, prefix bound or not) or
+//! under a literal `S231:` (`S231:Ext Block`) keeps the refusal it had.
+//!
+//! **Surrounding whitespace.** Step 2 reads the token trimmed. A token with surrounding whitespace
+//! that step 2 does not refuse is not read as written by steps 4 and 5 either: unless a
+//! `@context` term of exactly that spelling expands it, it is relative, and is refused at step 6
+//! at once. Read as written, the prefix-case check of step 4 would have judged `"s231:Block "`
+//! (trailing space, `s231` bound to another namespace) as the S231 prefix in another case, while
+//! `" s231:Block"` (leading space) passed: the trailing space keeps the token from expanding
+//! through its binding, the leading one hides the prefix (the review of GitHub #839).
+//!
+//! **A typed literal's datatype** ([`read_literal_datatypes`], issue #612) is judged here too,
+//! though it is no typing token and is never expanded: one that is no absolute IRI as written is
+//! `relative-iri`. A value's datatype was read by its last `#` or `/` segment, so `"double"`
+//! grounded as an XML Schema double; an absolute datatype is now read only as an exact XML Schema
+//! IRI, where the value is grounded (`crate::ground`).
+//!
+//! Each refusal quotes the token as an excerpt of at most 64 bytes ([`oce_diag::excerpt`]), and
+//! is raised through the document's bounded diagnostic list, built only while the list has room
+//! for it (GitHub issue #695): a node may carry any number of typing tokens. The subject is the
+//! node's expanded `@id`, or the quoted token where the node has none.
+
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, visible};
+
+use super::expansion_budget::{ExpansionBudget, Site};
+use super::token_expansion::{Expansion, PrefixTable, expand_token, is_absolute_iri};
+use super::{vocabulary_namespace, vocabulary_terms};
+use crate::dto::{CxfValue, Node, TermAttr};
+
+/// Expand the typing token `value` in place and judge it, raising at most one refusal into
+/// `diags`, in the order the module documentation gives. `slot` names it (`@type`,
+/// `S231:isOfDataType`) and `owner` is its node's expanded `@id`. Nothing is read once `budget`
+/// has ended, and an expansion that does not fit `budget` leaves the token as written and ends
+/// the budget there.
+///
+/// Cost: the checks of steps 1, 2, 4 and 5, each documented where it is defined; the expansion,
+/// read in place and joined only where it is kept; and for step 6 nothing more than the
+/// classification step 3 made. A refusal is built only while the list has room for it.
+pub(super) fn read_typing(
+    value: &mut String,
+    slot: &str,
+    owner: &str,
+    table: &PrefixTable,
+    budget: &mut ExpansionBudget,
+    diags: &mut DiagnosticList,
+) {
+    if budget.has_ended() {
+        return;
+    }
+    if vocabulary_namespace::check_typing_controls(value, slot, owner, diags) {
+        return;
+    }
+    // A look-alike once trimmed is joined through the budget there, and refused there when it
+    // does not fit.
+    if vocabulary_namespace::check_typing_whitespace(value, slot, owner, table, budget, diags) {
+        return;
+    }
+    let relative = match expand_token(value, table) {
+        Expansion::Expanded(iri) => {
+            let site = Site {
+                slot,
+                reference: false,
+                node: Some(owner),
+            };
+            match budget.expand(iri, value, site, diags) {
+                Some(iri) => {
+                    *value = iri;
+                    false
+                }
+                // Refused there; nothing of the token is read after it.
+                None => return,
+            }
+        }
+        Expansion::Verbatim => false,
+        Expansion::Relative => true,
+    };
+    // A padded token the whitespace rule did not refuse is not judged as written: see the module
+    // documentation.
+    if relative && value.trim().len() != value.len() {
+        diags.raise(|| relative_typing(value, slot, owner));
+        return;
+    }
+    // A token in the retired namespace, a near miss of the published one or under its prefix in
+    // another case is not in the published one, so at most one of these two refuses it.
+    if vocabulary_namespace::check_typing(value, slot, owner, diags)
+        || vocabulary_terms::check_term(value, slot, owner, diags)
+    {
+        return;
+    }
+    if relative {
+        diags.raise(|| relative_typing(value, slot, owner));
+    }
+}
+
+/// The `relative-iri` refusal of the typing token `token` in `slot` on the node `owner`, whose
+/// expansion is no absolute IRI. A token that holds whitespace is quoted with its whitespace
+/// shown, and the message says that no IRI holds any.
+fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
+    let quoted = excerpt(token);
+    let visible_token = visible(&quoted);
+    let subject: &str = if owner.is_empty() {
+        &visible_token
+    } else {
+        owner
+    };
+    let (shown, why) = if token.trim().len() != token.len() {
+        (
+            format!("{quoted:?}"),
+            "carries surrounding whitespace, which no IRI holds, so it is",
+        )
+    } else if token.contains(char::is_whitespace) {
+        (
+            format!("{quoted:?}"),
+            "holds whitespace, which no IRI holds, so it is",
+        )
+    } else {
+        (format!("`{visible_token}`"), "is")
+    };
+    Diagnostic::error(
+        DiagCode::RelativeIri,
+        format!(
+            "{slot} {shown} on node `{owner}` {why} a relative IRI reference, and the document \
+             declares no @base to resolve it against; write the type as an absolute IRI, or as a \
+             compact IRI under a prefix the @context binds"
+        ),
+    )
+    .with_subject(subject.to_owned())
+}
+
+/// Refuse each typed literal of `node` whose datatype is no absolute IRI, as `relative-iri`
+/// (issue #612): a `{"@value": …, "@type": …}` object under `S231:value`, `S231:min`,
+/// `S231:max` or `S231:nominal` (an array value's elements among them), or under `S231:unit`,
+/// `S231:quantity` or `S231:displayUnit`. A value's datatype was read by its last `#` or `/`
+/// segment, so `"double"` grounded as `xsd:double` with no IRI at all; like a typing token, it is
+/// never expanded against the `@context`, and is held to the same absolute form
+/// ([`is_absolute_iri`]). `owner` is the node's expanded `@id`.
+///
+/// Cost: one absolute-form check, linear in the datatype, for each typed literal; nothing is
+/// allocated but a refusal, built only while the list has room for it. An array value is read
+/// element by element, no deeper than the JSON reader admits.
+pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut DiagnosticList) {
+    for (slot, value) in [
+        ("S231:value", &node.value),
+        ("S231:min", &node.min),
+        ("S231:max", &node.max),
+        ("S231:nominal", &node.nominal),
+    ] {
+        if let Some(value) = value {
+            value_datatypes(value, slot, owner, diags);
+        }
+    }
+    for (slot, term) in [
+        ("S231:unit", &node.unit),
+        ("S231:quantity", &node.quantity),
+        ("S231:displayUnit", &node.display_unit),
+    ] {
+        if let Some(term) = term.as_deref()
+            && let TermAttr::Typed { datatype, .. } = term
+            && !is_absolute_iri(datatype)
+        {
+            diags.raise(|| relative_datatype(datatype, slot, owner));
+        }
+    }
+}
+
+/// [`read_literal_datatypes`] of one value, an array value's elements included.
+fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut DiagnosticList) {
+    match value {
+        CxfValue::Typed { datatype, .. } if !is_absolute_iri(datatype) => {
+            diags.raise(|| relative_datatype(datatype, slot, owner));
+        }
+        CxfValue::List(values) => {
+            for value in values {
+                value_datatypes(value, slot, owner, diags);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The `relative-iri` refusal of a typed literal in `slot` on the node `owner` whose datatype,
+/// `datatype`, is no absolute IRI. The datatype is quoted as an excerpt, its whitespace shown. The
+/// subject is `owner`, or, on a node with no `@id`, the datatype's visible excerpt, bare, as
+/// [`relative_typing`]'s is.
+fn relative_datatype(datatype: &str, slot: &str, owner: &str) -> Diagnostic {
+    let quoted = excerpt(datatype);
+    let visible_datatype = visible(&quoted);
+    let shown = if datatype.contains(char::is_whitespace) || datatype.is_empty() {
+        format!("{quoted:?}")
+    } else {
+        format!("`{visible_datatype}`")
+    };
+    let subject: &str = if owner.is_empty() {
+        &visible_datatype
+    } else {
+        owner
+    };
+    Diagnostic::error(
+        DiagCode::RelativeIri,
+        format!(
+            "{slot} typed literal on node `{owner}` has the datatype {shown}, a relative IRI \
+             reference, and the document declares no @base to resolve it against; write the \
+             datatype as an absolute IRI, such as `http://www.w3.org/2001/XMLSchema#double`"
+        ),
+    )
+    .with_subject(subject.to_owned())
+}
+
+#[cfg(test)]
+#[path = "typing_tokens_tests.rs"]
+mod tests;

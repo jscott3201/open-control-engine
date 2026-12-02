@@ -32,6 +32,24 @@ exit: 0
     "kat"
   ],
   "command": "vocab",
+  "diff_codes": [
+    {
+      "code": "outside-root",
+      "meaning": "a CXF block or boundary is not named under its document's root (one the engine exported included); at names the side"
+    },
+    {
+      "code": "unresolved-ports",
+      "meaning": "the ports of a CXF block cannot be named from its class and ground parameters (never expected for a loaded document)"
+    },
+    {
+      "code": "unreadable-blob",
+      "meaning": "the facade reads no summary from a blob (the blob comparison; diff reads no blob)"
+    },
+    {
+      "code": "unexpected-refusal",
+      "meaning": "the facade refused a blob with an error that is not a blob refusal (never expected; diff reads no blob)"
+    }
+  ],
   "enumerations": [
     {
       "class_path": "CDL.Types.SimpleController",
@@ -689,11 +707,11 @@ exit: 0
   "error_codes": [
     {
       "code": "missing-from",
-      "meaning": "stdin (-) was given without --from text|wire"
+      "meaning": "stdin (-) was given without --from"
     },
     {
       "code": "unknown-form",
-      "meaning": "the extension is neither .oce nor .json and --from was not given"
+      "meaning": "the name ends in neither .oce nor .json (for id and diff, nor .jsonld or .cxf.json) and --from was not given"
     },
     {
       "code": "not-found",
@@ -709,19 +727,19 @@ exit: 0
     },
     {
       "code": "input-too-large",
-      "meaning": "the input is over its limit (4 MiB a sequence or vector file, 8 MiB CXF); refused before it is read"
+      "meaning": "the input is over its limit (4 MiB a sequence, vector, commissioning spec or mapping file, 8 MiB CXF, 1 GiB a trend source); refused before it is read"
     },
     {
       "code": "invalid-namespace",
-      "meaning": "--namespace is empty, too long, not printable ASCII or does not end in #, / or :"
+      "meaning": "--namespace is empty, too long, not printable ASCII, has no scheme (a letter, then letters, digits, +, - or ., then :), has the scheme S231 or does not end in #, / or :"
     },
     {
       "code": "unspellable",
-      "meaning": "the model cannot be written as text"
+      "meaning": "the model cannot be written as text, or (import --wire) in the wire form so that it reads back"
     },
     {
       "code": "write-failed",
-      "meaning": "the output could not be written or renamed into place"
+      "meaning": "the output could not be written or renamed into place, or (verify --out) DIR is not an existing directory, or (verify --commission --out) DIR/outputs or a regular DIR/receipt.json already exists"
     },
     {
       "code": "write-needs-file",
@@ -762,21 +780,65 @@ exit: 0
     {
       "code": "mutant-outside-directory",
       "meaning": "a mutant path resolves, through a link or a drive prefix, outside the vector file's directory"
+    },
+    {
+      "code": "reference-required",
+      "meaning": "verify --commission: the spec has several references and --reference was not given; the detail lists each"
+    },
+    {
+      "code": "file-outside-directory",
+      "meaning": "verify --commission: a CXF, mapping or trend source path resolves, through a link or a drive prefix, outside the spec's directory"
+    },
+    {
+      "code": "namespace-needs-authored",
+      "meaning": "id or check --namespace was given beside a CXF document; only a text or wire file is emitted"
+    },
+    {
+      "code": "not-loadable",
+      "meaning": "id, check or a CXF side of diff: the engine refused the document; id: or the sequence has error findings; there is no content id, load report or diff"
+    },
+    {
+      "code": "no-content-id",
+      "meaning": "the facade could not name a model it loaded"
+    },
+    {
+      "code": "report-too-large",
+      "meaning": "check: the load report would be larger than 32 MiB (MAX_CHECK_REPORT_BYTES); nothing of it is printed"
+    },
+    {
+      "code": "output-form-mismatch",
+      "meaning": "import -o or emit -o names a file whose name reads as another form than the one written (.oce text, .json wire, .jsonld and .cxf.json CXF)"
+    },
+    {
+      "code": "output-is-input",
+      "meaning": "emit -o or import -o is the input file itself (another spelling of its path, the file an input link names, or on Unix a hard link to it), or, on Unix, the regular file standard input reads; or verify --out DIR (vector or --commission) would write DIR/receipt.json over a file the run reads, by path, through a link or as a hard link; nothing is written"
+    },
+    {
+      "code": "output-not-a-file",
+      "meaning": "the path a verb would write (emit -o, import -o, fmt --write's file, verify --out's DIR/receipt.json) is a symbolic link, dangling or not, a directory, a named pipe, a socket or a device; oce never writes through a link (give the path of the file it names); nothing is read or written"
+    },
+    {
+      "code": "mixed-forms",
+      "meaning": "diff: the two names read as two forms (text, wire, CXF) and --from was not given; both sides are one form"
+    },
+    {
+      "code": "stdin-twice",
+      "meaning": "diff: both sides are stdin (-), which is read once"
     }
   ],
   "errors": [],
   "exit_codes": [
     {
       "code": 0,
-      "meaning": "yes: clean, canonical, resolved, every scenario passed"
+      "meaning": "yes: clean, canonical, resolved, every scenario or compared output passed, an id printed, a document loads (check), a document imported, nothing differs"
     },
     {
       "code": 1,
-      "meaning": "no: an error finding, a non-canonical file, ports that do not resolve, a failed or no_data verdict"
+      "meaning": "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, any difference (diff)"
     },
     {
       "code": 2,
-      "meaning": "error: a usage, read, parse, size or I/O failure, or a run with no verdict; the question was not answered"
+      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered"
     }
   ],
   "finding_codes": [
@@ -922,6 +984,170 @@ exit: 0
     }
   ],
   "findings": [],
+  "frame_refusal_codes": [
+    {
+      "code": "input-type",
+      "meaning": "an input value of the wrong type for its port"
+    },
+    {
+      "code": "input-non-finite",
+      "meaning": "an infinite input value"
+    },
+    {
+      "code": "input-domain",
+      "meaning": "an input value outside its port's declared bounds (a wrong unit or mapping, most often)"
+    },
+    {
+      "code": "non-finite-time",
+      "meaning": "a frame time that is not finite"
+    },
+    {
+      "code": "time-out-of-range",
+      "meaning": "a frame time beyond the engine's magnitude limit"
+    },
+    {
+      "code": "time-regression",
+      "meaning": "a frame time earlier than the one before"
+    },
+    {
+      "code": "non-finite-time-step",
+      "meaning": "a time step that is not finite"
+    },
+    {
+      "code": "model-time-unrepresentable",
+      "meaning": "a model time the engine cannot represent"
+    },
+    {
+      "code": "run",
+      "meaning": "a refusal about the engine or the run, not the frame (run-refused carries it)"
+    }
+  ],
+  "import_codes": [
+    {
+      "code": "too-large",
+      "meaning": "the document is over the importer's size limit (the tool's bounded read refuses an over-size input first, as input-too-large)"
+    },
+    {
+      "code": "not-strict-json",
+      "meaning": "the bytes are not UTF-8 or not JSON, nesting is deeper than 128 levels, an object repeats a key, or an integer is outside the 64-bit signed range"
+    },
+    {
+      "code": "limit-exceeded",
+      "meaning": "v0 graph JSON: nesting, a list or a string over a read bound"
+    },
+    {
+      "code": "unknown-key",
+      "meaning": "a property, top-level key or @context term the flat CXF subset does not define"
+    },
+    {
+      "code": "namespace-mismatch",
+      "meaning": "the @context binds the S231 vocabulary in a namespace the engine does not read"
+    },
+    {
+      "code": "missing-key",
+      "meaning": "a required key is absent: a node without @id, a parameter without a type or a value"
+    },
+    {
+      "code": "wrong-shape",
+      "meaning": "a value of the wrong JSON shape: a relation that is not references, a label or term that is not a string"
+    },
+    {
+      "code": "no-root",
+      "meaning": "no node contains blocks"
+    },
+    {
+      "code": "duplicate-id",
+      "meaning": "a node @id is declared twice"
+    },
+    {
+      "code": "unresolved-reference",
+      "meaning": "a reference to no node, or to a node outside the root's IRI"
+    },
+    {
+      "code": "stray-node",
+      "meaning": "a node no root relation reaches, or one reached twice"
+    },
+    {
+      "code": "invalid-name",
+      "meaning": "a root @id or local name that breaks the identifier syntax, or a path deeper than block.member"
+    },
+    {
+      "code": "nested-composite",
+      "meaning": "a second node that contains blocks (outside the subset)"
+    },
+    {
+      "code": "instance-member",
+      "meaning": "hasInstance (outside the subset)"
+    },
+    {
+      "code": "constant-member",
+      "meaning": "hasConstant (outside the subset)"
+    },
+    {
+      "code": "conditional-component",
+      "meaning": "a conditional component (outside the subset)"
+    },
+    {
+      "code": "array-connector",
+      "meaning": "an array boundary or port (outside the subset)"
+    },
+    {
+      "code": "array-sequence-parameter",
+      "meaning": "an array sequence parameter (outside the subset)"
+    },
+    {
+      "code": "expression-value",
+      "meaning": "a value that is an expression, or a name that is no sequence parameter (outside the subset)"
+    },
+    {
+      "code": "port-attribute",
+      "meaning": "unit, quantity, displayUnit, min, max or nominal on a block port (not authorable)"
+    },
+    {
+      "code": "connector-attribute",
+      "meaning": "nominal or unbounded on a boundary (not carried)"
+    },
+    {
+      "code": "two-spellings",
+      "meaning": "one property written under two spellings on one node (S231:unit beside qudt:hasUnit)"
+    },
+    {
+      "code": "driving-sink",
+      "meaning": "a boundary output or a block input drives a connection"
+    },
+    {
+      "code": "class-outside-obc",
+      "meaning": "a block class outside Buildings.Controls.OBC"
+    },
+    {
+      "code": "datatype-mismatch",
+      "meaning": "a value, bound or connector that disagrees with its declared type"
+    },
+    {
+      "code": "unknown-datatype",
+      "meaning": "a declared type that is no supported scalar and no named type"
+    },
+    {
+      "code": "unknown-member-type",
+      "meaning": "a member path whose enumeration or constant package the engine does not know"
+    },
+    {
+      "code": "malformed-literal",
+      "meaning": "a non-finite or unparsable number, an unknown XSD datatype or a bad string escape"
+    },
+    {
+      "code": "array-shape",
+      "meaning": "an array's sizes, rank or catalog template disagree with its value"
+    },
+    {
+      "code": "string-value",
+      "meaning": "v0 graph JSON: a string parameter value"
+    },
+    {
+      "code": "malformed-connection",
+      "meaning": "v0 graph JSON: a connection that is not `source -> target` with exactly one ->"
+    }
+  ],
   "input": null,
   "keywords": [
     "sequence",
@@ -1082,6 +1308,290 @@ exit: 0
     }
   ],
   "schema": "oce-report/1",
+  "source_codes": [
+    {
+      "code": "reference-out-of-range",
+      "meaning": "the reference index is past the end of the spec's references"
+    },
+    {
+      "code": "too-many-sources",
+      "meaning": "the reference names more than 256 trend sources"
+    },
+    {
+      "code": "duplicate-file",
+      "meaning": "the run was handed one path's bytes twice"
+    },
+    {
+      "code": "file-unlisted",
+      "meaning": "the run was handed bytes under a path the reference does not name"
+    },
+    {
+      "code": "file-missing",
+      "meaning": "the reference names a mapping or trend source the run was handed no bytes for"
+    },
+    {
+      "code": "too-many-total-bytes",
+      "meaning": "the mapping and the trend sources are more than 1 GiB together (each path once, the CXF not counted); oce refuses it from the files' metadata before reading them"
+    },
+    {
+      "code": "mapping-required",
+      "meaning": "the reference reads trend sources and names no pointNameMapping"
+    },
+    {
+      "code": "mapping-refused",
+      "meaning": "the point-mapping file does not load (the detail says where and why)"
+    },
+    {
+      "code": "column-reference-invalid",
+      "meaning": "a timeColumn, columns key or table its format does not take, or the time column mapped to a point"
+    },
+    {
+      "code": "unmapped-point",
+      "meaning": "a column names a device point the mapping does not have"
+    },
+    {
+      "code": "point-read-twice",
+      "meaning": "two columns of one role name one device point"
+    },
+    {
+      "code": "type-pair-refused",
+      "meaning": "no rule converts the point's device type to its CDL type"
+    },
+    {
+      "code": "unit-refused",
+      "meaning": "the point's two units have no conversion, or a reading overflows"
+    },
+    {
+      "code": "unit-on-discrete-point",
+      "meaning": "a unit conversion other than the identity on an int or bool CDL point"
+    },
+    {
+      "code": "format-tag-missing",
+      "meaning": "a combiTimeTable file does not start with #1"
+    },
+    {
+      "code": "table-syntax",
+      "meaning": "a combiTimeTable file is not the format (a matrix header, a cell, a separator)"
+    },
+    {
+      "code": "table-required",
+      "meaning": "a combiTimeTable file holds several matrices and the source names no table"
+    },
+    {
+      "code": "table-not-found",
+      "meaning": "no matrix of the file has the source's table name"
+    },
+    {
+      "code": "duplicate-table",
+      "meaning": "two matrices of the file have the source's table name"
+    },
+    {
+      "code": "size-mismatch",
+      "meaning": "a matrix holds fewer or more values than its declared size"
+    },
+    {
+      "code": "bad-number",
+      "meaning": "a combiTimeTable value is not a decimal number in C syntax"
+    },
+    {
+      "code": "non-finite-number",
+      "meaning": "an infinity in a csv cell or time, or a combiTimeTable value beyond the largest binary64"
+    },
+    {
+      "code": "bad-cell",
+      "meaning": "a csv cell its column's device type does not read"
+    },
+    {
+      "code": "cell-refused",
+      "meaning": "a value the point's type rule refuses: a 0.5 Boolean, a non-integral Integer"
+    },
+    {
+      "code": "column-missing",
+      "meaning": "a column the source names, or its time column, is not in the file"
+    },
+    {
+      "code": "duplicate-column",
+      "meaning": "a csv header names one column twice"
+    },
+    {
+      "code": "no-header",
+      "meaning": "a controllerOutput file has no header row"
+    },
+    {
+      "code": "no-point-columns",
+      "meaning": "a controllerOutput file's header names no column but the time"
+    },
+    {
+      "code": "ragged-row",
+      "meaning": "a csv row has a different number of fields from the header"
+    },
+    {
+      "code": "not-utf8",
+      "meaning": "a csv cell or header is not UTF-8"
+    },
+    {
+      "code": "cell-too-long",
+      "meaning": "a csv cell, combiTimeTable number or matrix name is longer than 256 bytes"
+    },
+    {
+      "code": "too-many-rows",
+      "meaning": "more than 16,777,216 rows in one file or frames in the merged inputs"
+    },
+    {
+      "code": "too-many-columns",
+      "meaning": "more than 4,096 columns in one file or in the merged inputs, the time included"
+    },
+    {
+      "code": "too-many-bytes",
+      "meaning": "more than 1 GiB in one file or held by a source's or the merged inputs' columns"
+    },
+    {
+      "code": "time-missing",
+      "meaning": "a csv row's time cell is empty, NA or NaN"
+    },
+    {
+      "code": "bad-time",
+      "meaning": "a time cell is neither seconds nor an instant, or not the first row's kind"
+    },
+    {
+      "code": "time-origin-required",
+      "meaning": "a csv time column of instants in a spec with no time.origin"
+    },
+    {
+      "code": "time-regression",
+      "meaning": "a time earlier than the row before it in one file"
+    },
+    {
+      "code": "unreadable",
+      "meaning": "a replay reader refusal with no word of its own (never expected)"
+    }
+  ],
+  "spec_codes": [
+    {
+      "code": "not-utf8",
+      "meaning": "the spec is not UTF-8"
+    },
+    {
+      "code": "byte-order-mark",
+      "meaning": "the spec starts with a byte-order mark"
+    },
+    {
+      "code": "json-syntax",
+      "meaning": "the spec, its // and /* */ comments removed, is not one strict JSON document (a trailing comma included)"
+    },
+    {
+      "code": "input-too-large",
+      "meaning": "the spec is larger than 4 MiB, comments included"
+    },
+    {
+      "code": "nesting-too-deep",
+      "meaning": "objects and arrays nest deeper than 8 levels"
+    },
+    {
+      "code": "list-too-long",
+      "meaning": "a list has more than 65,536 entries"
+    },
+    {
+      "code": "string-too-long",
+      "meaning": "a string is longer than 4,096 bytes as written"
+    },
+    {
+      "code": "duplicate-key",
+      "meaning": "an object writes one key twice"
+    },
+    {
+      "code": "unknown-key",
+      "meaning": "an object carries a key the format does not define"
+    },
+    {
+      "code": "missing-key",
+      "meaning": "an object lacks a required key"
+    },
+    {
+      "code": "wrong-type",
+      "meaning": "a value has the wrong JSON type for its position"
+    },
+    {
+      "code": "non-finite-number",
+      "meaning": "NaN or Infinity as a number, or a real that overflows binary64"
+    },
+    {
+      "code": "integer-out-of-range",
+      "meaning": "an integer outside 64 bits, or one read as a real above 2^53"
+    },
+    {
+      "code": "control-character",
+      "meaning": "a string carries a control character, raw or escaped (an escaped \\n excepted)"
+    },
+    {
+      "code": "unterminated-comment",
+      "meaning": "a /* comment is never closed"
+    },
+    {
+      "code": "unknown-schema",
+      "meaning": "schema is not oce/commissioning-spec/v1"
+    },
+    {
+      "code": "too-many-parameters",
+      "meaning": "a reference's parameters map has more than 256 entries"
+    },
+    {
+      "code": "too-many-keys",
+      "meaning": "an outputs, indicators or columns map has more than 4,096 keys"
+    },
+    {
+      "code": "empty-name",
+      "meaning": "an empty model, sequence, key, indicator, parameter path, point name or unit, table, timeColumn or column"
+    },
+    {
+      "code": "unknown-value",
+      "meaning": "a format, envelope, funnelReference or point type outside its list"
+    },
+    {
+      "code": "path-invalid",
+      "meaning": "a cxf, mapping, source or controllerOutput path is absolute, has an empty, . or .. segment, or holds a backslash"
+    },
+    {
+      "code": "invalid-time-origin",
+      "meaning": "time.origin is not an RFC 3339 instant with an explicit offset"
+    },
+    {
+      "code": "invalid-tolerance",
+      "meaning": "a tolerance is negative"
+    },
+    {
+      "code": "invalid-sampling",
+      "meaning": "a sampling is not above zero"
+    },
+    {
+      "code": "invalid-window",
+      "meaning": "a window's start is after its stop"
+    },
+    {
+      "code": "invalid-hold",
+      "meaning": "a hold.maxAge is negative"
+    },
+    {
+      "code": "duplicate-point",
+      "meaning": "two points of one mapping share a name on one side, cdl or device"
+    },
+    {
+      "code": "unmatched-key",
+      "meaning": "the cause of spec-refused: an outputs or indicators key selects no output of the sequence"
+    },
+    {
+      "code": "ambiguous-output",
+      "meaning": "the cause of spec-refused: an exact outputs or indicators key names several outputs"
+    },
+    {
+      "code": "conflicting-override",
+      "meaning": "the cause of spec-refused: two outputs keys of one kind give one output one tolerance field two values"
+    },
+    {
+      "code": "work-limit-exceeded",
+      "meaning": "the cause of spec-refused: matching the keys against the outputs needs more than 2^28 work units"
+    }
+  ],
   "tags": [
     "@unit",
     "@quantity",
@@ -1099,6 +1609,36 @@ exit: 0
     "Real",
     "Integer",
     "Boolean"
+  ],
+  "unit_codes": [
+    {
+      "code": "unknown-pair",
+      "meaning": "units/v1 lists no conversion from the device's unit to the CDL point's"
+    },
+    {
+      "code": "one-sided",
+      "meaning": "one side of a mapped point has a unit and the other none"
+    },
+    {
+      "code": "empty-unit",
+      "meaning": "a unit is written as the empty string"
+    },
+    {
+      "code": "overflow",
+      "meaning": "a finite reading's conversion is beyond the largest binary64"
+    },
+    {
+      "code": "absolute-for-difference",
+      "meaning": "an absolute temperature pair on a TemperatureDifference port"
+    },
+    {
+      "code": "difference-for-absolute",
+      "meaning": "a temperature difference pair on a ThermodynamicTemperature port"
+    },
+    {
+      "code": "port-unit-mismatch",
+      "meaning": "the mapping's cdl.unit is not the unit the sequence port declares"
+    }
   ],
   "vector_codes": [
     {
@@ -1135,7 +1675,7 @@ exit: 0
     },
     {
       "code": "unknown-key",
-      "meaning": "an object carries a key the format does not define (within, when: not yet)"
+      "meaning": "an object carries a key the format does not define"
     },
     {
       "code": "missing-key",
@@ -1227,7 +1767,31 @@ exit: 0
     },
     {
       "code": "ambiguous-expectation",
-      "meaning": "an expectation is not exactly one of the window and instant forms"
+      "meaning": "an expectation is not exactly one of the window (equals, or within and of) and instant forms"
+    },
+    {
+      "code": "unknown-envelope",
+      "meaning": "envelope is not funnel or aligned-grid"
+    },
+    {
+      "code": "invalid-tolerance",
+      "meaning": "a within names no tolerance, a tolerance is negative, or ltolx is above 1"
+    },
+    {
+      "code": "of-not-from-window-start",
+      "meaning": "an of step list does not start at the window's from_s"
+    },
+    {
+      "code": "of-step-after-window",
+      "meaning": "an of step's t is after the window's to_s"
+    },
+    {
+      "code": "when-empty",
+      "meaning": "a when names no signal"
+    },
+    {
+      "code": "too-many-when-signals",
+      "meaning": "a when names more than 16 signals"
     },
     {
       "code": "instant-off-cadence",
@@ -1308,6 +1872,26 @@ exit: 0
       "meaning": "the run would execute more than 16,777,216 frames, or one scenario more than replay allows"
     },
     {
+      "code": "when-unknown",
+      "meaning": "a when name matches no boundary input or output"
+    },
+    {
+      "code": "when-ambiguous",
+      "meaning": "a when suffix matches several boundary inputs and outputs (candidates)"
+    },
+    {
+      "code": "when-not-boolean",
+      "meaning": "a when name is not a Boolean input or output (path)"
+    },
+    {
+      "code": "tolerance-on-discrete-output",
+      "meaning": "a tolerance window on a Boolean or Integer output (path)"
+    },
+    {
+      "code": "too-many-points",
+      "meaning": "a tolerance window, or a commissioning output or run, has more points than its envelope compares"
+    },
+    {
       "code": "too-many-instants",
       "meaning": "the run would compare more than 268,435,456 instants"
     },
@@ -1356,12 +1940,68 @@ exit: 0
       "meaning": "the engine refused a frame for a reason about the run, not the frame"
     },
     {
+      "code": "compare-refused",
+      "meaning": "the envelope gave a tolerance window or a commissioning output no result (cause: reference-outside-envelope, work-limit-exceeded, ...)"
+    },
+    {
       "code": "replay-failed",
       "meaning": "the replay stopped with an error (cause: trace-too-large, engine-setup, ...)"
     },
     {
       "code": "window-uncovered",
       "meaning": "a window held no executed tick after a run with no refused frame"
+    },
+    {
+      "code": "reference-out-of-range",
+      "meaning": "the commissioning spec has no reference at the index asked for"
+    },
+    {
+      "code": "reference-incomplete",
+      "meaning": "the commissioning reference has no cxf or no window, which a run needs"
+    },
+    {
+      "code": "spec-refused",
+      "meaning": "an outputs or indicators key matches no output, several, or disagrees with another (cause)"
+    },
+    {
+      "code": "unknown-indicator",
+      "meaning": "an indicator name is no signal of the sequence and no indicatorSources point"
+    },
+    {
+      "code": "indicator-not-boolean",
+      "meaning": "an indicator sample is not Boolean and not exactly 0 or 1"
+    },
+    {
+      "code": "duplicate-output",
+      "meaning": "two mapped names of the expected outputs resolve to one boundary output"
+    },
+    {
+      "code": "frame-refused",
+      "meaning": "the engine refused a trend frame (cause: its class); no receipt"
+    },
+    {
+      "code": "too-many-sources",
+      "meaning": "the commissioning reference reads more than 256 trend sources"
+    },
+    {
+      "code": "too-many-outputs",
+      "meaning": "the commissioning reference compares more than 4,096 outputs"
+    },
+    {
+      "code": "source-refused",
+      "meaning": "a trend source or the point mapping was refused (cause: the source reader's code)"
+    },
+    {
+      "code": "unit-refused",
+      "meaning": "a mapped point's unit does not fit its sequence port (cause: the unit code)"
+    },
+    {
+      "code": "sampling-required",
+      "meaning": "the commissioning reference uses the aligned-grid envelope and gives no sampling, which that envelope needs"
+    },
+    {
+      "code": "too-many-indicators",
+      "meaning": "the commissioning reference's indicator rules name more than 64 indicators"
     }
   ],
   "wire_codes": [
@@ -1428,10 +2068,6 @@ exit: 0
     {
       "code": "malformed-connection",
       "meaning": "a connection is not `source -> target` with exactly one ->"
-    },
-    {
-      "code": "wire-refused",
-      "meaning": "a wire refusal this version of oce does not name"
     }
   ]
 }

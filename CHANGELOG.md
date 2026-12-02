@@ -39,6 +39,4636 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 Nothing yet.
 
+## 0.6.0
+
+Prepared 2026-12-01 on `development`; the release date is the date the `v0.6.0` tag is cut from
+`main`. Every workspace member is 0.6.0, since GitHub #720 (issue #683). Nothing is published to
+crates.io.
+
+0.6.0 closes milestone M3: the verification product. One first-party way now says whether a sequence
+does what its tests say. For a reader coming from 0.5.0: a compiled-schedule blob or a state
+snapshot written by 0.5.0 is refused with `EngineVersionMismatch` (GitHub #720, issue #683). The
+receipt names its engine as `oce_api::ENGINE_VERSION` (GitHub #621, issue #593). Tolerance mode adds
+a port of LBNL funnel whose curves print as the pinned `pyfunnel==2.1.1`'s do, byte for byte, with
+the `aligned-grid` envelope beside it (GitHub #687, issue #655), and the vector windows `within`,
+`of`, `when` and the set's `envelope`, with the tolerance receipt (GitHub #682, #741; issues #656,
+#684); commissioning windows compare on seconds since their start, and a vector receipt's record
+caps are pinned (GitHub #840, issues #795, #827, #563, #843). The OBC §12 commissioning verifier
+runs inside `oce-verify`: its note (GitHub #676, issue #657), the spec and point-mapping readers
+(GitHub #704, issue #658), the closed `units/v1` table (GitHub #716, issue #659), the trend sources
+(GitHub #729, issue #660), the vendored Building 33 trends (GitHub #761, issue #661), bind, run,
+comparison and the commissioning receipt (GitHub #744, issues #662, #663), a reference sampled by
+change of value (GitHub #790, issue #746), and `oce verify --commission` with the Building 33 worked
+example (GitHub #757, #765; issues #664, #755). `oce-diff`, a new leverage crate, compares two
+authoring models (GitHub #692, issue #665) or two loaded CXF documents (GitHub #715, issue #666) and
+says whether two compiled blobs are the same (GitHub #723, issue #667), on the facade's
+`inspect_blob` (GitHub #672, issue #448), with `oce diff` at the shell (GitHub #738, issue #668).
+The `oce` tool also gains `id` (GitHub #673, issue #513), `import` (GitHub #688, issue #514) and
+`check` (GitHub #842, issue #574), and `oce-author`'s `WireError` a stable code (GitHub #654, issue
+#495). Event timing was checked against OpenModelica, with the divergences it found pinned (GitHub
+#796, issues #670, #787), and changed where the owner ruled: a reset applies at the frame of its
+event and none fires at frame 0 (GitHub #789, issue #768), an event input fires on every frame a
+pulse upstream is true (GitHub #805, issue #800), and `Latch` and `Toggle` clear on `clr`'s rise
+from its stored previous value (GitHub #821, issue #810). Every registered class is held to the
+output kinds it declares at every frame (GitHub #834, issue #532). The CXF reader and the load were
+hardened against hostile input across the milestone, among them the model-wide constructor budget
+(GitHub #721, issue #700), the parameter kind and name rules (GitHub #754, #766; issues #734, #735,
+#748), the reader's per-node cost (GitHub #848, issue #808) and a load that refuses a model with no
+content id or no durable snapshot (GitHub #838, issue #817); each is an entry below. Against the
+milestone's gate: every vector of the two in-repo library rules replays through the built `oce
+verify` to its golden receipt (GitHub #573); the AHU-0016 reference mutants score as the vectors
+note reads them (GitHub #565); the four OpenModelica exact-bit cases pass exact, a perturbed
+synthetic trend fails at zero tolerance and passes within its stated band (GitHub #744), and the
+funnel differential, the Building 33 day included, is byte-equal to pyfunnel as printed under
+`%.16g` (GitHub #687, #765); and the receipt format is pinned by golden in place of the deferred
+agent harness. The "ids agree" row moved to milestone M3b with the registry, `oce fetch` and the
+library re-stamp (owner decision, 2026-11-09), and so did issues #517 and #569 (owner ruling of
+2026-11-28). Issue #465, Enum columns in replay, left the milestone blocked (owner ruling of
+2026-12-01): no loadable document carries an Enum boundary signal yet. The conformance kit's note is
+in (GitHub #820, issue #669); its build moved out of M3 by the note's ruling. The workspace has 19
+members, 10 publishable and nine private (`oce-diff` is the new one). 43 files of the fixture and
+Tier-A provenance goldens (`tools/golden-gen/goldens`) and seven of the 46 whole-sequence Tier-2
+traces moved since `v0.5.0`, in one pull request only, GitHub #789 (issue #768, owner ruling of
+2026-11-22), which re-derived the references of the five reset- and trigger-timing classes and of
+the seven G36 fixtures holding `PIDWithReset`.
+
+### Release
+
+- **0.6.0 closeout** (GitHub #867, issue #456). No version moves in this change: `development` has
+  carried 0.6.0 since GitHub #720 (issue #683), so every workspace member, the internal path+version
+  table, `Cargo.lock`, the descriptor's `oce-api-version:0.6.0`, the content-id pin's engine-version
+  line, the blob and snapshot headers and every version-bearing golden already name it, and nothing
+  is re-blessed. The changelog's unreleased section becomes this one. Eight references cited an
+  issue as `GitHub #N` and now name the pull request beside it: `oce id`'s `(GitHub #513)` is
+  `(GitHub #673, issue #513)`; the two `GitHub #700` are GitHub #721 with issue #700; "since GitHub
+  #620" and "the vocabulary rule of GitHub #620" are GitHub #641 with issue #620; "the whitespace
+  near miss of GitHub #587" is GitHub #619 with issue #587; and the two citations of the no-spelling
+  message fix, `(GitHub #620)` and `(GitHub #602)`, are `(GitHub #623, issue #620)`, the pull
+  request that made it. Five pull requests carried no entry of their own: GitHub #786, #801, #819
+  and #820, the design notes for reset timing (issue #768), pulse event inputs (issue #800), the
+  funnel on window-relative time (issue #795) and the conformance kit (issue #669), whose builds
+  have entries of their own (the conformance kit's build moved out of M3), and the v0.5.0 sync-back
+  merge GitHub #609, which carried no change. Stale statements the docs sweep corrected: the header
+  table of `docs/design/compiled-schedule-blob.md` read the encoder version as `0, 5, 0` and now
+  reads `0, 6, 0`; `docs/architecture.md`'s `oce-verify` row said no vector file or receipt reached
+  the envelope arithmetic and omitted the commissioning verifier, its `oce-cli` row omitted `diff`,
+  `verify --commission` and the `oce-diff` dependency, and its `oce-diff` row omitted the CXF
+  adapter and `compare_blobs`, each now worded as `crates/leverage/README.md` has it; and
+  `CONTRIBUTING.md` counted 12 publishable and five private members, now 10 and nine. No catalog,
+  contract-schema, state-format, execution-ABI, blob-format, replay-format, vector-format or
+  receipt-format revision changes; every one stays at 1.
+
+### Facade
+
+- **Breaking, in place: a load refuses a model with no content id or no durable snapshot**
+  (GitHub #838, issue #817, owner ruling of 2026-11-28). The load's canonical and snapshot
+  checks bounded size only, so a model could load whose `content_id` or `state_snapshot` was
+  then refused.
+  - **The refusal.** It is in the shared build tail, so every load path has it. A model with no
+    canonical content id (an unnamed non-reserved block, an unregistered class, an enumeration
+    with no descriptor, an inconsistent reference) is `OcError::ContentId`, carrying the
+    `ContentIdError` `Engine::content_id` would return, at stage `Validation`, before any block
+    is constructed. A model no durable snapshot can be taken of (a block or connector with no
+    authored identity, two blocks under one IRI, a connector in none of its owner's ports, a
+    stateful block with no registered state contract; no real load reaches the last, since no
+    registry block is one, and a test-only block that reports no contract tests it) is
+    `OcError::State`, carrying the
+    `EngineStateError::IneligibleModel` `Engine::state_snapshot` would return, at stage
+    `Projection`, the last refusal before the commit. `TooLarge` and `SnapshotTooLarge` stay the
+    budgets' `resource-limit-exceeded`. The engine keeps its prior model.
+  - **What it reaches.** Only a hand-built model, which no public load path builds. An
+    unregistered class on one is now refused by the content id
+    (`ContentIdError::UnregisteredClass`, stage `Validation`) rather than at instantiation
+    (`OcError::Load`); a CXF document naming one is still refused at import (`ClassNotFound`).
+  - **Measured.** Over 1,202 documents (every tracked `.json` and `.jsonld` file and the 164
+    `open-control-library` CXF documents), loaded through both CXF entry points before and after
+    the change: the same 145 load, each with a content id and a snapshot, no document reaches
+    either refusal, and the recorded outcomes are byte-identical.
+  - **So.** A model that loads has a content id and a durable snapshot, and `compile_blob`
+    records the id of every loaded model.
+  - **Tests.** An in-crate test that loads a hand-built graph to test something else names it
+    through one helper, `tests::common::identified`, which gives each unnamed block `b<id>` and
+    each unnamed connector `conn#<id>`: the synthetic names the facade already showed for them, so
+    no parameter, point or topology path moves. The refusal has a case for each `ContentIdError`
+    it can carry and for three causes of `IneligibleModel`, each with its receipt stage, the
+    blocks built before it and the prior model kept; `anonymous_hand_built_model_is_not_durable`
+    is now `anonymous_hand_built_model_is_refused_at_load`.
+  - **Enum and String signals.** No load holds an Enum or String boundary signal: detached from
+    every port it has no content id, and on a port the validator refuses its type. The facade's
+    detached Enum/String frame probes are therefore gone, and the frame driver's Enum and String
+    type and domain checks are tested in `oce-graph` on a hand-built executable, which needs no
+    load. The facade keeps a test that such a boundary is refused, attached or not, and the
+    output-slot order and `Debug` tests now run on loadable models.
+
+- **Breaking, in place: `Topology` shares every identity instead of copying it** (GitHub #823,
+  issue #814). `Engine::topology()` spelled a long endpoint identity once or twice for each
+  reference on every call, and a wire's long source-port path was counted by no load budget: about
+  100 GB at the admission limits (computed, not run).
+  - **The types.** Every path, class, parameter name and label in `TopologyBlock`,
+    `TopologyConnection`, `PassThroughPair`, `DeclaredInput`, `DeclaredOutput` and
+    `Topology::external_inputs` is now an `Arc<str>` shared with the loaded model, where it was a
+    `String`. A call costs a pointer for each reference. Only the synthetic `b<id>` and `conn#<id>`
+    names of a hand-built model are spelled.
+  - **Measured.** 0.00 copies of a long identity for each further reference, at the peak and in
+    every byte requested, for all six shapes of `connection_endpoint_cost.rs`. Before: 1 for a
+    fan-out, both ends long and boundary outputs, 2 for a boundary input fanned out and a
+    pass-through (a fan-in's long block has short port IRIs, so it cost none).
+  - **Unchanged.** The values, their order and their `Debug` text. `oce-diff`, `oce-verify`,
+    `oce-author`, `oce-cli` and the tests that read these types change mechanically, and every
+    golden they write is byte-identical.
+  - **Not fixed by sharing.** A serialised `LoadedModel.model` still spells a fanned-out source
+    point's key once for each wire through `ConnectionDto.from_point`: those are the format's
+    bytes. It is measured (1.00 copy a wire) and documented in `docs/host-responsibilities.md`.
+
+- **A parameter lookup among colliding hashes searches instead of scanning** (GitHub #823,
+  issue #813). The facade's parameter path index is unkeyed, so a document can craft paths whose
+  hashes collide, and a `get_param` or `set_param` compared its path with every colliding row.
+  - **The change.** The rows of one hash are ordered by their paths' bytes, compared in parts and
+    never spelled, with the row as the final tie-break, and a lookup halves them.
+  - **Measured.** Under a hasher every path collides under, the most comparisons for a lookup at
+    1,011, 2,021 and 4,041 rows are 12, 13 and 14. The old scan made one comparison for each row.
+  - **Unchanged.** The first of two rows spelling one path is still the one found, and nothing
+    depends on a per-process key.
+
+- **`resume` re-checks the frozen schedule against the blocks it rebuilds** (GitHub #823,
+  issue #791). `resume` keeps the load's schedule, which is sound only while no edit changes which
+  inputs a block reads when it fires. `set_param` refuses every such edit it knows of, by a
+  `Structural` rule or by the schedule-shape guard of GitHub #789. This is the second guard, for an
+  edit neither knows about.
+  - **The check.** It is the one the blob decoder makes of a blob's schedule: every connection
+    into an input its consumer reads at emit must come from a block scheduled earlier. Otherwise
+    `resume` returns `OcError::ParamStructural`. It names the block's first edited parameter in
+    table order, which identifies the block rather than the edit that caused it: the host
+    withdraws every pending edit to that block, or reloads.
+  - **What it does not cover.** Block order only. The event plan (settled inputs, pulses into an
+    event input's cone) is not re-checked; that is issue #824.
+  - **What a refusal leaves.** The engine stays halted, with its pending edits, model, blocks, run
+    state and schedule unchanged. A refused `resume` now also puts back the parameter values it
+    had written into the model (before, a refused `resume` left them written there).
+  - **Cost.** A pass over the blocks, connectors and connections, plus one `feeds_through` call for
+    each input and output pair of every non-`[A]` block, no more than the load's own scheduling.
+  - **Tests.** A test-only block whose feedthrough follows a non-`Structural` parameter, on a CXF
+    and a hand-built load. Also the two scenarios the review of GitHub #789 found, with
+    `set_param`'s guard bypassed.
+
+- **Breaking, in place: a document's own defect is reported before the size of its labels**
+  (GitHub #823, issue #817, owner ruling of 2026-11-28). The label budget of GitHub #816 ran
+  inside attribute unification, so a document past it that also broke a validator rule (an
+  unknown parameter, an inverted `Limiter`) reported `resource-limit-exceeded`.
+  - **The order.** The budget is now its own pass, `oce_validate::check_label_budget`. It runs
+    after the validator's rules and before the inventory and the canonical budget. So the order is
+    unification's refusals, the validator's rules, labels, the canonical encoding, the build
+    refusals, then the snapshot fit. Every refusal after the label check still loses to it, as
+    before: the canonical budget, an unregistered class at instantiation, constructed blocks, an
+    algebraic loop, run state, semantic resolution, projection errors and the snapshot fit.
+  - **What moved.** `unify_attributes` no longer counts labels, so a caller of it alone must run
+    `check_label_budget` to keep the bound. `unify_and_validate` runs the budget after `validate`
+    and still rolls back on any refusal.
+  - **Receipt stages.** A label refusal is now recorded at stage `Validation`, where it was
+    `AttributeUnification`. No size refusal has a stage of its own: the docs name the stage each
+    one runs in (`Validation` for labels and the canonical encoding, `Projection` for the snapshot
+    fit).
+  - **Measured.** Past the budget, nothing is copied for each connector before the check: 0.00
+    copies of a label per further target, the same as before the move.
+
+- **Breaking, in place: a model whose canonical encoding would pass 4 MiB is refused at load**
+  (GitHub #816, issue #815, owner ruling of 2026-11-23). The canonical encoding, which every
+  content id and blob id hashes and `canonical_content_bytes` returns, spells a block's relative
+  name in every record that names it. So a long name a document writes once under a `@context`
+  prefix made it about one copy per wire. 4,000 wires to a 256 KiB name took 1.84 s per content id,
+  and the expansion budget admitted about 50 GB (computed, not run).
+  - **The budget.** The load gate refuses a model whose encoding would take more than 4,194,304
+    bytes, with `OcError::Validate` carrying one `resource-limit-exceeded` error that names the
+    length. The check runs after the validator's rules and before any block is constructed.
+  - **How it is counted.** From the records in the order the model lists them, with the encoder's
+    counting pass. Nothing is encoded, sorted or hashed, and no name's bytes are read, so the check
+    costs the records whatever the names' length.
+  - **Where it applies.** Every CXF load. `Engine::resume` does not re-check: an edited string
+    parameter is the host's own bytes, entered once.
+  - **Corpus.** The largest tracked or `open-control-library` model encodes 64,458 bytes, and no
+    model in the corpus is refused.
+  - **Purpose.** It bounds what a content id, a blob's id and `canonical_content_bytes` hash or
+    return, and the time they take. The snapshot has a check of its own (next entry).
+  - **Lookups.** A record's block name is now found by the block's index, and a pass-through's
+    boundary input by its shared allocation, rather than by comparing the name.
+
+- **Breaking, in place: a model whose durable snapshot would pass 64 MiB is refused at load**
+  (GitHub #816, issue #815, owner ruling of 2026-11-23). A snapshot spells a block's IRI in every
+  connector key that names the block, and a boundary input's IRI in every input it drives. So a
+  long identity a document writes once could make a loaded model's snapshot pass
+  `MAX_SNAPSHOT_BYTES`, and every `Engine::state_snapshot` of it was refused (`SnapshotTooLarge`).
+  The canonical encoding does not count all of these terms: a boundary input's targets and an
+  unwired port cost it nothing.
+  - **The check.** The load counts the snapshot the model would write, plus the 8 bytes the previous
+    frame's time adds once a frame has run, with the codec's counting writer and against the
+    existing cap. No new number. It refuses past the cap with `OcError::Validate` carrying one
+    `resource-limit-exceeded` error that names the length. It is the last refusal before the engine
+    commits.
+  - **What it guarantees.** A model that loads can be snapshotted, at load and after any frame. The
+    one exception: a host's later `set_param` and `resume` that lengthen a `String` parameter can
+    still have their snapshot refused, because those are the host's own bytes.
+  - **What it costs.** It counts, never writes. The manifest's keys share the model's allocations,
+    and two keys naming one block now compare by pointer, never by reading its IRI; that also speeds
+    every snapshot's sort. The check's cost is pinned flat in the path's length.
+  - **Corpus.** The largest tracked or `open-control-library` snapshot is 543,073 bytes, and nothing
+    is refused.
+
+- **A load holds each long identity once, however many wires, ports or boundary targets name it**
+  (GitHub #812, issue #811). A document can spell a long IRI once, under a `@context` prefix,
+  and name its node from any number of short nodes. The facade then held a copy of that IRI for
+  each reference: every `ConnectionDto` copied its source point's key, every `PointDto` its owner
+  block's key, and the inventory and the projection built and hashed a boundary input's path again
+  for each input it drives. One `Constant` with a 64 KiB IRI fanned out to 256 `Abs` blocks, a
+  161 KB document, was held at 17.4 MB. An 8 MiB document projects to about 3 GB at that length,
+  and to about 50 GB per copy at the longest IRI the expansion budget admits (1.3 MiB, 37,600
+  edges); both figures are computed, not run.
+  - **What changed.** A key is built once per point and once per block and shared by every
+    record that names it. A walk over the connectors recognises a boundary input's further
+    targets by the address of their one shared path allocation, so it never copies or hashes the
+    path again. Equal address and length mean equal text; a separate allocation is still compared
+    by its text.
+  - **Measured** (debug, `allocation-counter`), as copies of the identity per further reference,
+    for six shapes: fan-out, fan-in, both ends long, a boundary input fanned out, boundary outputs,
+    and a boundary input passed through. The reader's peak and graph, the `LoadedModel`, the
+    engine, the load's peak and every byte the load requests are 0.00. Before, the `LoadedModel`
+    held 1 copy per reference (2 with both ends long), and the load requested 2 copies per
+    boundary target.
+  - **Breaking, in place:** `DomainKey`'s field is now `pub Arc<str>` (it was `pub Box<str>`).
+    `DomainKey::new` takes `impl Into<Arc<str>>`, and `as_str` is unchanged. The key compares,
+    hashes and serializes as its text, so every DTO's serialized bytes are unchanged. A host
+    that read `key.0` as a `Box<str>` reads it as an `Arc<str>`. Sharing is the reason: a shared
+    key is what lets a `ConnectionDto` and a `PointDto` name a point without copying its IRI.
+
+- **A content id costs its records, whatever the names they repeat** (GitHub #812, issue #811).
+  Every canonical record held its own copy of each block name it carried, and the id hashed a
+  `Vec` of the whole encoding. That came to two copies of a long name for each wire that names
+  its block, four with both ends long. The records now borrow the names from the model, and the
+  encoding is written straight into SHA-256.
+  - The canonical bytes, and therefore every id, are unchanged. A test keeps the old builder as
+    its reference and compares bytes for every fixture that loads and for generated graphs.
+  - Measured: `content_id` and `compile_blob` peak and request 0.00 copies per reference.
+    `canonical_content_bytes` costs the bytes it returns and nothing more.
+  - A wired port is found in a table built once, not by searching its owner's port list for
+    every wire. That search was quadratic in the width of a block whose every port is wired.
+
+- **A state snapshot or checkpoint shares each block's IRI across its manifest** (GitHub #812,
+  issue #811). Every connector key in the execution manifest copied its block's IRI, and every
+  connector entry copied its path and labels. A snapshot peaked at 6 to 82 copies of a long IRI
+  per reference, and a checkpoint at 3 to 44. The keys and entries now share the graph's
+  allocations, and the manifest is counted before it is written into a buffer of exactly its
+  length.
+  - What is left per reference is the format's own bytes, which spell the IRI in every key and are
+    capped at `MAX_SNAPSHOT_BYTES`. Measured: a snapshot's peak is at most 4 times its bytes per
+    reference and a checkpoint's at most 1 times. The bytes are unchanged.
+
+- **The parameter table holds each block's IRI once** (GitHub #809, issue #807). The table
+  `Engine::params` returns spelled each parameter's dotted path and kept it twice, as the row's
+  path and as its index's key, three times the block's IRI a parameter once the first had grown:
+  16 `PID` instances under 8 KiB IRIs left 5.6 MB held by the engine and its load report, 43
+  times the IRI an instance, 33 of them the table's. Each row now holds its block's IRI shared
+  with the model and its name, and the index the hash of each path beside its row, sorted. The
+  hash is the crate's `StableHash` (FNV-1a over 128 bits) fed one byte at a time, so a row hashed
+  in parts and a lookup hashed whole are the same fold whatever the toolchain, and the index is
+  the same on every load; it only chooses which rows a lookup compares, nothing iterates it, and
+  `ParamTable`'s `Debug` now prints the rows alone. A path is spelled when `ParamTable::iter`
+  hands it out. Nothing a host sees changes: `iter` and `to_vec` give the same paths in the same
+  order, `get_param` and `set_param` find the same row, the first of two that spell one path
+  (`urn:a` with `b.c` and `urn:a.b` with `c`), and rows whose hashes collide are told apart by
+  their parts. Measured, the same instances leave 1.3 MB, about 4.3 times the IRI an instance,
+  for the block and its ports (`oce-api` `params/path_index_tests.rs`;
+  `cxf_instance_path_cost.rs` pins the held bytes at 4, 8 and 16 KiB IRIs).
+
+- **`BlobSummary` says whether this build accepts the blob: `decode_refusal`** (GitHub #699,
+  issue #680). `oce_api::inspect_blob` returned a summary for some blobs the engine refuses to
+  run (a wrong class signature hash, a wrong initial-state CRC), and the facade had no other
+  function that reads blob bytes, so `inspect_blob(bytes).is_ok()` written as a gate admitted a
+  blob the target refuses. The owner ruled for a field on the summary, over a separate
+  `check_blob` function and over documentation alone.
+  - **The field.** `BlobSummary::decode_refusal: Option<BlobError>`, and the same field on the
+    core's `oce_graph::blob::Summary`. `None`: this build's full decoder
+    (`oce_graph::blob::decode`, which `Executable::from_blob` runs) accepts the bytes. `Some`:
+    this build refuses the blob, and the value is the decoder's own first refusal for those
+    bytes. So `Ok` with no refusal is acceptance by this build, `Ok` with a refusal describes a
+    blob this build refuses, and the acceptance check is
+    `matches!(inspect_blob(bytes), Ok(s) if s.decode_refusal.is_none())`. `BlobError` is the
+    facade's existing re-export, the type `OcError::Blob` wraps.
+  - **Where it comes from.** The decoder, not a second set of checks: `decode` is now its
+    framing and structural pass followed by one building function (its steps 7 to 10), and
+    `inspect` calls that same function over the same framed bytes, keeps the refusal and drops
+    what was built. It is computed in the core so that the checks, the building pass and the
+    lists run in one fixed order over one framing: a refusal of the summary still allocates
+    nothing, and the decoded executable is freed before the lists are allocated. The schedule
+    never ticks. An unregistered class and a class index outside the class table stay refusals of
+    the summary itself (`Err`), by the owner's ruling, and are never reported in the field.
+  - **Cost, restated.** A summary used to cost its lists alone (at most 2 bytes held per blob
+    byte in the core, 4 requested in the facade). It now costs the decoder's building pass
+    first: exactly `decode`'s allocations for the same bytes, freed, then the lists. The peak is
+    the larger of the two, not their sum. The building pass is not bounded by the blob length:
+    it includes the state the blocks declare (at most `MAX_STATE_WORDS`, 32 MiB; a 287-byte blob
+    whose one block owns the whole state budget holds it while it is checked) and what block
+    constructors allocate from parameters, which is capped per block (up to about 8 MiB) but not
+    across the model, so a 4,003-byte blob of 64 `TimeTable` blocks peaks at 536,903,536 bytes
+    (GitHub #721, issue #700, adds a model-wide budget). Until then, do not run `inspect` or
+    `inspect_blob` on untrusted bytes without your own memory limit. (That budget has since
+    landed, and the
+    building pass is bounded: see the constructed budget under Execution core.) Measured, as multiples of the blob length:
+    1.55 to 21.59 for the 46 goldens (their lists are 0.17 to 0.41), 26.62 for the densest
+    accepted shape measured, 3.33 for 500,000 empty-path outputs (lists 1.33), 5.12 for 100,000
+    minimal instances (lists 0.80). The 2 and 4 bounds still hold for the result. A refusal
+    (`Err`) still allocates nothing.
+  - **Evidence.** The test support through which every summary test reads a summary now
+    requires the core's and the facade's `decode_refusal` to equal what `decode` returns for the
+    same bytes, so the bit-flip suites, the hostile-bytes suites and the 10,000 seeded mutations
+    all hold the field to the decoder. All 46 goldens, fresh and checked in, have no refusal.
+    `tests/blob_summary_acceptance.rs` requires the exact error for the nine refused blobs it
+    had and for fifteen more that reach the remaining refusals of the decoder's later steps,
+    reports the decoder's first refusal of a blob with four defects and then the next as each
+    is repaired, and shows a summary refusal is never reported as a decode refusal.
+    `tests/blob_summary_allocations.rs` requires, for every golden and seven other shapes, the
+    summary's allocation count to equal `decode`'s plus one per non-empty list and its peak to
+    equal the larger of `decode`'s peak and the lists' bytes. `oce-graph`'s
+    `tests/blob_summary.rs` flips every bit after the engine version of two goldens through the
+    core reader alone, and passes against the `no_std + alloc` build.
+  - No blob byte, content id, refusal or refusal order changes, and no golden moves: the 46
+    summary goldens spell what a blob records about itself, and the verdict, which is this
+    build's and is `None` for every one of them, is asserted beside the comparison instead of
+    being written into them. Documented in
+    [inspecting a blob](docs/compiled-schedule-blob.md#whether-this-build-accepts-the-blob).
+
+- **`Topology` carries the boundary facts the content id encodes, and the root id** (GitHub
+  #702, issue #701). Two loaded documents that differed only in a boundary's unit, quantity,
+  display unit, type or an input's bound had different canonical content ids and equal
+  `Engine::topology()` snapshots, so nothing built on the view (`oce-diff`'s CXF adapter, issue
+  #666) could report a changed interface. Owner ruling of 2026-11-21: the view gains exactly
+  those facts, additively on its `#[non_exhaustive]` structs.
+  - **`Topology::boundary_inputs`**, a list of the new `DeclaredInput`: one per executable
+    boundary input, in UTF-8 path order, with `path`, `value_type`, `min` and `max` exactly as
+    the `InputDefinition` of the same input has them (the exact type; the effective acceptance
+    domain, not the declaration's bounds) and the declaration's `quantity`, `unit` and
+    `display_unit`, named as on `PointInfo`. An input that feeds only a pass-through is listed;
+    a declared input nothing reads is not, as in `Engine::input_definitions`.
+  - **`DeclaredOutput`** gains `value_type` (the driving connector's exact type, the one
+    `FrameSlots::output_types` reports) and `quantity`, `unit` and `display_unit` (the
+    declaration's after §7.10 unification; for a pass-through, the declared node's own). An
+    output's bounds are not carried: the engine enforces neither and the id leaves both out.
+  - **`Topology::model_id`** is the root identity, equal to `LoadReport::model_id` and empty
+    before a load. It cannot be derived from the block paths: in the 12 one-block documents of
+    the corpus the longest prefix the blocks share is the block's own path. That every IRI is
+    written under the root is the modelica-json convention, not something the loader checks:
+    a document may name a block anywhere, an engine export carries the exporter's fixed root,
+    and a model with no root `@id` has a synthetic key.
+  - **Equality.** `Topology`'s `==` now reads `model_id` and `boundary_inputs` too, and a
+    `DeclaredInput`'s bounds compare by bits like a block's Real parameters (`-0.0` is not
+    `0.0`, as in the id). No derive changed and nothing is serialised: the view stays plain
+    owned data with `Debug`, `Clone` and `PartialEq`. The view reads a boundary's labels
+    through the id's own extraction (`content_id::graph::labels`), so the two cannot drift.
+  - **What it proves.** Equal topologies now imply equal content ids, for the whole id. The
+    converse does not hold: a topology also carries the instance namespace, the root id and the
+    loader's order. `tests/topology_content_bytes.rs` holds the claim itself: a second
+    implementation of the `OCECANON` encoding rebuilds the id's bytes from a `Topology` alone
+    (names and collisions, fan-out, drivers, blocks, sorted parameters, class signature hashes,
+    connections) and must equal `Engine::canonical_content_bytes` for every loadable CXF
+    document under `crates/` (116 in the engine crates' fixtures, a pinned count beside the 74
+    the loader refuses; 20 more in the leverage crates', held to a floor), for a constructed
+    nested-composite fan-out and for two blocks whose names collide across namespaces.
+    `src/content_id/topology_agreement_tests.rs` compares every boundary record of the id with
+    the view, destructured exhaustively so a new id field does not compile until the view
+    carries it, over the 47 corpus documents and the four content-id examples (188 inputs, 137
+    outputs); `tests/topology_boundary.rs` moves the topology with each named boundary edit
+    that moves the id, Real and Integer bounds alike; `tests/topology_boundary_corpus.rs` does
+    it over the corpus (449 loading variants) and holds the root id to the load report's.
+  - **Unchanged.** A read-only view: no content id, blob, golden, export byte or format moves,
+    and the workspace version stays. One case no document reaches changed: a declared output
+    whose driving connector is out of range, which the load gate refuses, is now absent from
+    `boundary_outputs` (it has no type to report) where it was listed with a `conn#` path.
+
+- **`oce_api::inspect_blob` reads what a compiled-schedule blob records about itself** (GitHub
+  #672, issue #448). It is the accessor a blob comparison needs (`oce-diff`, design note
+  decision 15): a leverage crate may not call `oce_graph::blob`, and the facade exposed only
+  `Engine::compile_blob`.
+  - **What it returns.** A `BlobSummary`, owned and `#[non_exhaustive]`: `format_version`,
+    `engine_version` (an `EngineVersion`), `content_id` (the header's 32 digest bytes read back
+    as an `Option<ContentId>`; `None` when they are all zero, which only a hand-built model
+    records), `classes` (`BlobClass`: class path and the recorded signature hash, in blob order),
+    `instances` (`BlobInstance` per block: `block`, `class` as an index into `classes`,
+    `stateful`, `state_words` and `initial_state_crc`), the boundary `inputs` and `outputs` paths
+    in slot order, and `target_bound`.
+  - **A summary is not acceptance.** The reader is the decoder's own framing and structural pass
+    (its refusal steps 1 to 6), by the same code, so those refusals are identical; a blob of
+    another engine version is `EngineVersionMismatch`. After them it refuses only a class this
+    build does not register (`UnknownClass`: `target_bound` is read from this build's registry)
+    and a class index outside the class table (`InstanceMismatch` with `ClassIndex`). It compares
+    no signature hash, constructs no block, allocates no state and executes nothing. So a blob
+    whose class hash or initial-state CRC is not this build's has a summary that shows it, where
+    `decode` refuses the blob. Refusals are the existing `BlobError`, wrapped as `OcError::Blob`.
+  - **In the core.** `oce_graph::blob::inspect` returns a `Summary` (`SummaryClass`,
+    `SummaryInstance`) whose paths borrow from the bytes and whose content id is the raw
+    `Option<[u8; 32]>`; it builds `no_std + alloc`. Every check runs before anything is
+    allocated, so a refusal allocates nothing; a summary costs the four lists it returns, at most
+    2 bytes per blob byte. The facade's owned copy adds one `String` per non-empty path and
+    requests at most 4 bytes per blob byte (requested bytes, not allocator overhead). The
+    content-id and `target_bound` rules are one helper each, shared with `decode`.
+  - **Evidence.** 46 new goldens, `crates/oce-api/tests/fixtures/blob_summary/*.json`, one summary
+    per blob golden, compared byte for byte in every determinism and platform cell and re-blessed
+    by `OCE_BLESS_BLOB=1`; they carry the engine version, so a version bump moves them with the
+    blobs. `tests/blob_summary.rs` holds each summary to what the test-side writer derives from the
+    decoded executable, to the engine's content id and to the content-id pin, and flips every bit
+    of every class hash and initial-state CRC of one golden and requires exactly that field to move
+    (the decoder refuses those blobs; it accepts a changed content id or I/O path, which the
+    summary also shows). `tests/blob_summary_acceptance.rs` summarises nine blobs the decoder
+    refuses after its structural pass and pins the two refusals the reader adds.
+    `tests/blob_summary_hostile.rs` feeds the hostile-bytes defects, every pair of header defects
+    and 10,000 seeded mutations through both readers and requires the decoder's identical error for
+    every structural refusal. `tests/blob_summary_allocations.rs` pins zero allocations for every
+    kind of refusal, the allocation count for every golden and the peak ratios. `oce-graph`'s
+    `tests/blob_summary.rs` checks the core reader against `decode`, and passes against the
+    `no_std + alloc` build. The facade-contract check's positive control compiles a host-side use.
+  - No blob byte, existing golden, content id or refusal changes. Documented in
+    [inspecting a blob](docs/compiled-schedule-blob.md#inspecting-a-blob).
+
+### Execution core
+
+- **Breaking, in place: `Latch` and `Toggle` clear on `clr`'s rise, and store `clr`'s previous
+  value** (GitHub #821, issue #810). Both blocks read a `clr` that was true at a frame as
+  rising, whatever it was before: their state held no previous `clr`. That is the same output
+  for a level, and wrong where `clr` is true between sample instants and false at one (a
+  negated `SampleTrigger`): a latch set at an instant was cleared at the next frame, where
+  Modelica keeps it. `Latch.mo` is `when {clr, u} then y = not clr and u`, documented as "The
+  output remains `true` until the clear input `clr` rises from `false` to `true`"; `Toggle.mo`
+  ends with `elsewhen clr`. Now state word 1 of both is an event word, `u`'s settled-rule `w` at
+  the last frame in bit 0 and `clr`'s in bit 1, and `when clr` fires on `clr`'s rise from it.
+  `state_len` stays 2 and `state_contract_revision` 1 (in place; the workspace is already 0.6.0
+  and `engine_0_5_0_artefacts.rs` refuses 0.5.0 artefacts). A restored event word above 3 is
+  `InvalidBlockState`. A snapshot a 0.6.0 build wrote before this change restores with bit 1
+  clear, so a `clr` true before it reads as rising once, at the first frame after the restore.
+  No output of any G36 fixture, trace, golden or outputs-only digest changes, and no blob byte.
+  Seven run digests in `blob_frame_digests.tsv` are re-blessed because they fold the state words
+  and those fixtures hold a `Latch` whose `clr` is true at some frame: `ahu_economizer`,
+  `cooling_only_controller`, `generic_time_suppression`, `multizone_vav_freeze_protection`,
+  `multizone_vav_plant_requests`, `multizone_vav_relief_fan`, `multizone_vav_relief_fan_group`.
+- **Breaking, in place: labels past 8 MiB after unification are refused at load** (GitHub #816,
+  issue #815, owner ruling of 2026-11-23). §7.10 unification gives an output's `unit` and
+  `quantity` to every input it drives. The inventory, the projection, the point list, the state
+  manifest and the export then hold or write a copy per input. A long label spelled once on an
+  output driving many inputs was therefore copied for each of them: about 94 GB of export and
+  380 GB held at the admission limits (computed, not run).
+  - **The budget.** `unify_attributes` now refuses a document whose connectors and declared boundary
+    outputs carry more than 8,388,608 bytes of `unit`, `quantity` and `displayUnit` once propagation
+    is done. Each connector counts for itself, so a propagated label counts exactly as the same
+    label written on each connector.
+  - **The refusal.** One `resource-limit-exceeded` error naming the total, with no subject, and the
+    propagation is rolled back. It comes after the non-finite, crossed-bound, conflict and
+    propagated-crossing refusals, any of which refuses the document alone.
+  - **What is not counted.** No other attribute set carries text, and the semantic layer's
+    `description` and `controlledDevice` are never set from a document.
+  - **It pre-empts later refusals.** Because it runs during attribute unification, a document past the
+    label budget that also has, for example, an unknown parameter or an algebraic loop now reports
+    `resource-limit-exceeded` where it reported its own defect before. Moving the check after
+    validation is issue #817.
+  - **Corpus.** The largest tracked or `open-control-library` model carries 274 bytes of labels, and
+    no model is refused.
+
+- **The validator handles a boundary input's path once, not once for every input it drives**
+  (GitHub #812, issue #811). Two `oce-validate` steps repeated work for every input a boundary
+  input drives. The map that resolves a diagnostic's subject to its connector hashed every
+  connector's path. The combined-domain check looked up its path group by text for every input,
+  and searched `external_inputs` for each. A boundary's fan-out therefore cost its path's length
+  for each input, or quadratic time for the search. Both steps now find a repeat of a path's
+  shared allocation by its address, compare text only for a new allocation, and use a set for
+  `external_inputs`. No diagnostic or order changes; the map still resolves a path to the last
+  connector that carries it.
+
+- **An event input fed by a pulse fires on every frame the pulse is true** (GitHub #805, issue
+  #800; owner rulings of 2026-11-22 on design note
+  [Event inputs fed by one-frame pulses](docs/design/pulse-event-inputs.md), option (g), the
+  settled-value rule). **Breaking, in place:** the outputs of models that still load change
+  wherever a pulse or a sample reaches an event input and is true on consecutive frames, or a
+  pulse reaches one through `Not` or through logic with a level. A `Logical.Change`,
+  `Integers.Change`, `Edge` or `FallingEdge` holds `true` for a frame where Modelica's pulse lasts
+  an instant, so a `Change` true on two consecutive frames was one rising edge to the input and
+  Modelica fires twice. Now load classifies the stateless Boolean logic upstream of each event
+  input (its cone) down to samples (`SampleTrigger`), primitive pulses, levels and fallback leaves
+  (any `Pre`, and anything a chain of blocks connects to a pulse, a sample or a `Pre`), and each
+  frame evaluates the cone twice more: `w` with pulses and samples false, `s` with pulses false.
+  The input fires on `(v and not w(k-1)) or (not v and s)` and the block stores `w` where it stored
+  the previous trigger. A cone with a fallback leaf, every cone with no pulse or sample, every
+  event input of a block with any event input on a fallback cone (a consumer with any fallback
+  event input keeps today's rule on all of them, frame 0 included), and every event input of a
+  block whose data inputs a pulse, sample or `Pre` reaches (data cones are not traced), keep the
+  rising edge bit for bit (all 46 G36 traces, the goldens and the blob outputs
+  are unchanged). The consumers are `OnCounter.trigger` and `.reset`, the `.trigger` of
+  `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, `IntegratorWithReset` and
+  `PIDWithReset` (PI, PID), `Latch.u` and `.clr`, `Toggle.u` and `.clr`, and
+  `TimerAccumulating.reset`; a block with two runs its `when` once per iteration that fires, with
+  that iteration's values (`OnCounter`'s `reset`; `Latch` and `Toggle` clear in the first and set
+  in the second when `clr` is a pulse, as Modelica does). `DVG-000001` and `DVG-000002` are
+  resolved. The plan adds no scheduling edge and no algebraic loop; the blob decoder derives it
+  from the wiring it validates, so no blob byte changes; `state_len` and every
+  `state_contract_revision` stay as they are. A snapshot written by a 0.6.0 build before this
+  change still loads: its stored words hold the frame value where `w` is now expected, so at
+  most one event merges at the restore boundary, none is counted twice.
+- **At the first frame an input fed by a pulse or a sample goes from initialisation to settled;
+  `SampleTrigger` is `true` there only on an instant** (GitHub #805, issue #800, decision 3 as
+  revised by the owner on 2026-11-22 after the pinned-class probes `InitNegatedPilot` and
+  `InitMixturesPilot`). **Breaking, in place.** At frame 0 the event plan evaluates a fourth value,
+  `i`, the cone with pulses at their frame value (the initialisation pulse) and samples false; the
+  input goes `i -> w -> s` and `OnCounter`, `TriggeredSampler`, `TriggeredMax`,
+  `IntegratorWithReset`, `PIDWithReset` and `TimerAccumulating.reset` fire on
+  `(w and not i) or (s and not w)`: a sample instant at the start fires, as OpenModelica fires
+  `when sample(...)` there, and so does `Not(Change(x))` with `x(0) = true`; a `Change` or `Edge`
+  true at initialisation, a level and a fallback cone fire nothing, as before.
+  `TriggeredMovingMean` samples for `initial()` and once more when its input fires there; `Latch`
+  and `Toggle` run their initial equations on `i`, then their `when`. `SampleTrigger`'s own frame-0 output is
+  `true` only when the start is an instant (within `1e-9 * period`); before, it was `true` at any
+  start at or after its phase, so `Pre(SampleTrigger)` fired at frame 1 after an off-grid start.
+- **`SampleTrigger` warns once when a frame spans more than one of its instants** (GitHub
+  #805, issue #800, decision 2): the frame fires once for all of them, a host-cadence
+  violation. The mark lives in the block's state word (an index, `-1` before the first instant,
+  or `-(index + 2)` once warned), so a snapshot carries it; `validate_state` accepts exactly that
+  domain. A load, or a `resume` after `set_param`, seeds the word again and re-arms the warning.
+  Three blob run digests move with the stored words (`blob_frame_digests.tsv`:
+  `multizone_vav_supply_fan`, `multizone_vav_supply_temperature`,
+  `trim_and_respond_have_hol_false`); a new outputs-only table recorded before the change
+  (`blob_frame_output_digests.tsv`) shows every output unchanged.
+- **API for the rule** (GitHub #805, issue #800). **Breaking, in place:** `EvalContext` gains the
+  public field `initial` and `RunState` the public fields `shadow_w`, `shadow_s`, `shadow_i` and
+  `shadow_scratch`, so a struct literal of either no longer compiles; a direct `eval_tick` caller
+  now sets `initial` (true on the first frame after the state was seeded). Added: `oce_blocks`'s
+  `Block::settled_event_inputs`, `Block::event_signal` and `EventSignal`, `Ctx::with_initial` and
+  `Ctx::is_initial`, which the frame driver sets on its first frame; `oce_graph`'s
+  `Schedule::events`, `EventPlan`, `ShadowSource` (whose `Pulse` carries its connector),
+  `needs_plan`, and `EventPlan::census` with `ConsumerCensus`, which report the path every event
+  consumer of a model takes (settled, a fallback, the rising edge) for tests and documentation;
+  `oce-api`'s `settled_rule_census.rs` pins it over the crates' documents. `set_param`'s schedule-shape guard also compares the
+  settled inputs and the event signal; no parameter edit changes either.
+
+- **A reset applies at the frame where its trigger rises** (GitHub #789, issue #768; owner
+  ruling of 2026-11-22, "fix both to match Modelica"; design note
+  [Reset timing at the event](docs/design/reset-timing.md)). **Breaking, in place:** the outputs
+  of models that still load change at every reset frame. `Reals.PIDWithReset` (PI and PID
+  modes), `Reals.IntegratorWithReset` and `Integers.OnCounter` applied a `when` event in their
+  state update, so the frame where `trigger` (or `OnCounter`'s `reset`) rose emitted the value
+  from before the event and the reset showed one frame late. Modelica's `when trigger then
+  reinit(...)` applies it at the instant. Now that frame emits the value after the event,
+  computed from its own inputs: `IntegratorWithReset` emits `y_reset_in`; `PIDWithReset`
+  back-solves the integrator to `y_reset - (P + D)` from the frame's terms and emits through the
+  normal path, `P + D + (y_reset - (P + D))` (which can differ from `y_reset` by an ulp); the
+  integrators store the reset value with no Euler step, so their state from the next frame on is
+  unchanged. `OnCounter` emits the new count at the frame of the event. Goldens re-blessed: 7 of
+  the 46 G36 determinism traces (the fixtures holding `PIDWithReset`), the golden-gen references
+  re-derived without the engine, 3 compiled-schedule blobs (byte total unchanged), 7 run digests,
+  `oce-replay`'s two `cooling_only_controller` trace goldens, the authority-claims projection
+  and the Building 33 derivation (`derive_valve.py`; 4 of its 74 frames move to 0, as the
+  continuous model gives, and 4 frames are appended). No `state_len`, layout or revision
+  changes; the workspace is already 0.6.0, so no version bump is owed (standing rule 10).
+
+- **No event fires at frame 0** (GitHub #789, issue #768). **Breaking, in place:** the outputs of
+  models whose trigger is true at frame 0 change, and a blob compiled before this change that
+  holds `TriggeredSampler` is refused with `BlobError::InitialStateMismatch` (its initial
+  previous-trigger word was `false`). Frame 0 is initialisation, where a
+  `when` without `initial()` is inactive. `PIDWithReset` and `IntegratorWithReset` reset there
+  when the trigger was already true, `Discrete.TriggeredSampler` sampled `u` instead of emitting
+  `y_start`, and `Discrete.TriggeredMax` emitted `max(u, abs(u))` instead of `u` (so a negative
+  `u` or `-0.0` lost its sign). Now a trigger true at frame 0 only becomes `pre(trigger)` for
+  frame 1, and the first event is its next false-to-true transition. `TriggeredSampler` seeds
+  its previous-trigger word `true` (its `state_len` is unchanged and the word stays a canonical
+  Boolean; the initial-state CRC of the two blobs holding it moves). `Change`, `Edge` and
+  `FallingEdge` keep their initialisation value at frame 0.
+
+- **Event inputs feed through, and feedback into one is an `algebraic-loop` naming the delay**
+  (GitHub #789, issue #768; owner ruling of 2026-11-22). **Breaking, in place:** to emit the
+  value after the event, `PIDWithReset` reads `trigger` (PI, PID), `IntegratorWithReset` reads
+  `trigger` and `y_reset_in`, and `OnCounter` reads `trigger` and `reset` at emission, so those
+  inputs now feed through to `y`: the block waits for their producers, and a model whose output
+  reaches one of them, such as `y -> GreaterThreshold -> trigger` on a reset PI or a counter that
+  resets itself through `GreaterEqualThreshold`, is refused at load with `algebraic-loop` (it
+  loaded before, with the event one frame late). The record of that input names the remedy:
+  `CDL.Logical.Pre` on the path into a Boolean event input, or `CDL.Discrete.UnitDelay` on the
+  path into `y_reset_in` (a one-frame delay only when its `samplePeriod` equals the host frame
+  period and frames land on its grid). The delay makes the model load and delays that input's
+  events by one frame; it does not reproduce the previous engine's output (the execution profile
+  states exactly what it does reproduce). No tracked document, vendored translation or
+  `open-control-library` document is refused. A blob compiled before this change whose schedule
+  fires such a block before its event input's producer is refused with
+  `InvalidSchedule { fault: EmitBefore }`. New surface: `oce_blocks::EventInputRole`,
+  `Block::event_input_role` (default `None`), `oce_graph::event_input_remedy`, and the
+  `event_inputs` field of `BuildError::AlgebraicLoop`. `PIDWithReset` in P mode is unchanged.
+
+- **`set_param` refuses a value that changes the block's schedule shape** (GitHub #789, issue
+  #768). **Breaking, in place:** `resume` re-instantiates the edited blocks but never recomputes
+  the schedule, and `PIDWithReset.controllerType` now decides whether `trigger` feeds through to
+  `y`: in PI and PID it does (the reset applies at the frame of the event); in P and PD it does
+  not (decision 10 of the [design note](docs/design/reset-timing.md): no integrator, no reset),
+  and P, holding no state, reads it when it fires while PD never reads it. A model loaded as PD
+  with a trigger producer declared after the controller ran a one-frame-late reset after an edit
+  to PI, and a feedback model a fresh PI load refuses ran. `Engine::set_param` now instantiates
+  the edited block as `resume` would, with every pending edit of that block applied, and refuses
+  with `OcError::ParamStructural` when its port counts, feedthrough, the inputs it reads when it
+  fires or an input's event role differ from the scheduled instance (one constructor call and
+  `O(inputs x outputs)` comparisons per edit). Refused now: `PIDWithReset.controllerType` between
+  {P, PD} and {PI, PID}, and between P and PD (refused even on a model without feedback, where
+  it would be harmless: P reads `trigger` when it fires and PD never does, and one rule judged on
+  the block alone keeps a halted edit consistent with a fresh load). PI and PID stay
+  interchangeable, every other
+  parameter of every class is unaffected (a registry sweep of every class and settable scalar
+  parameter over a value grid finds no other value-dependent shape), and `CDL.Reals.PID`'s
+  `controllerType` stays settable in every direction. The engine stays halted with its pending
+  edits unchanged. The `ParamStructural` message now also covers a value that changes the
+  block's schedule shape (its feedthrough, or which inputs it reads when it fires). The earlier note that no edit a subject admits can meet `param-structural`
+  on an `oce-verify` mutant no longer holds for a mutant that changes a reset PID's mode. A
+  compiled-schedule blob has no parameter edit, so it was never affected.
+
+- **The constructed budget lives in `oce-blocks`, beside what it counts** (GitHub #788, issue
+  #722). `ConstructedBudget` and `MAX_CONSTRUCTED_WORDS` move from `oce-graph` to `oce-blocks`
+  (beside `Block::constructed_words` and `MAX_CONSTRUCTION_PEAK_BYTES`), so the CXF resolver and
+  the validator, which do not depend on `oce-graph`, charge with the one accumulator the blob
+  decoder and the facade use. `oce-graph` re-exports both under their old paths. The method
+  `ConstructedBudget::charge_instance`, which names a model's instance in a `BuildError`, is now
+  the free function `oce_graph::charge_instance(&mut budget, model, id, block)`: a type cannot
+  carry a method of a crate it does not depend on. The value (4,194,304 words) and every refusal
+  of the blob decoder and the model build are unchanged; the code moved, so no `no_std` build,
+  firmware image, blob byte or golden changes.
+
+- **An enumeration is named by its canonical class path, and by nothing else** (GitHub #779,
+  issues #762 and #637; the owner's ruling of 2026-11-22). **Breaking, in place:** a CDL
+  enumeration was matched by the last segment of its path, so `controllerType` written
+  `SimpleController.PD`, `Foo.SimpleController.PD`,
+  `Buildings.Controls.OBC.ASHRAE.G36.Types.SimpleController.PD` (no such G36 type) or
+  `Modelica.Blocks.Types.SimpleController.PD` (another library's enumeration) loaded as CDL `PD`
+  with the canonical spelling's content id, and an `isOfDataType` such as
+  `http://example.org#Buildings.Controls.OBC.CDL.Typos.ZeroTime` typed a parameter `ZeroTime`
+  (issue #637), while one naming nothing typed nothing and the value loaded as written. Each is
+  refused now, `unknown-enum-type`, once, on the parameter or the guard's node, naming the
+  canonical path expected and quoting the written path by its excerpt, made visible:
+  ``enumeration `Foo.SimpleController` is not written under its canonical class path; write
+  `Buildings.Controls.OBC.CDL.Types.SimpleController.<member>` ``.
+  - **One identity.** `oce_model::enumeration_class_by_path` (new; `enumeration_class_by_iri` for a
+    typing IRI's fragment after its last `#` or `/`, `enumeration_member` for `<path>.<member>`)
+    decides which enumeration or Integer constant package a document's text names, by exact
+    equality with the row's full path. `enum_class_id`, `g36_enum_class_id`, the G36 constants,
+    `SimpleController::from_qualified`, `ZeroTime::from_qualified`, the expression evaluator's
+    enumeration references (`ExprError::NonCanonicalEnumeration`, new), the CXF reader's values,
+    guards and typing IRIs, and the authoring importer (through `oce_api::enumeration_by_path` and
+    `enumeration_by_iri`, new) all resolve through it. `oce_model::enumeration_spelling_hint`
+    (new) names the canonical path in a refusal and is never an identity. The tune-at-rest rule
+    check reads an enumeration value only (its last-segment reading of a string is gone; a typed
+    `set_param` never reached it). A durable class path in a blob or snapshot is compared exactly,
+    as before.
+  - **Everywhere a value is read.** A block parameter's value, a sequence or composite parameter's
+    value and declared type, a value handed down through nested composites, a conditional guard's
+    literal and an expression's comparison all apply it. A G36 Integer constant
+    (`…ASHRAE.G36.Types.OperationModes.occupied`, `ZoneStates`, `FreezeProtectionStages`,
+    `DemandLimitLevels`) is named by the same rule: its package's full path, then the member
+    (`OperationModes.occupied` alone, or an IRI-prefixed member, is refused). A parameter declared
+    a CDL enumeration now holds a member of it or is refused on the declaration
+    (`parameter-kind-mismatch`), as a G36-typed one already was; an unknown CDL `Types` class
+    (`…CDL.Types.ZeroTim`) is `unknown-enum-type` listing the four. Whitespace around a canonical
+    path keeps what it did before (measured at a765b37d): on a CDL-typed or untyped root parameter
+    or a block parameter it is the expression's own and loads; on a G36-typed root parameter the
+    profile check reads the text as written, so leading whitespace is `type-mismatch` and trailing
+    whitespace `unknown-enum-literal`. Inside the path it is refused. A typing IRI with no `#` or
+    `/` before the path (`urn:x:Buildings.Controls.OBC.CDL.Types.SimpleController`), which typed
+    the parameter before, types nothing now and is refused.
+  - **What moved.** Nothing that loads moved: measured over 540 documents (every tracked `@graph`
+    document, the vendored translations, and the 139 `open-control-library` documents as written
+    and with the retired `S231P#` namespace rewritten), every document that loads before and after
+    has a byte-identical content id and blob, and none is newly refused for an enumeration
+    spelling: no **loadable** document in the tracked, vendored or library corpora writes another
+    form. Translations can: modelica-json (pinned 85721b82) copies a source's relative path as
+    written, the vocabulary document `third_party/modelica-buildings-cdl/cxf-core/CXF-Core.jsonld`
+    holds two (`CDL.Types.Extrapolation.Periodic`, line 8979, and
+    `CDL.Types.Smoothness.LinearSegments`, line 8999, `TimeTable`'s defaults), and the `PID` and
+    `PIDWithReset` sources' annotations use `CDL.Types.SimpleController.PI`. A translation of a
+    sequence that writes `CDL.Types.<Enum>.<Member>` is refused, with a diagnostic naming
+    `Buildings.Controls.OBC.CDL.Types.<Enum>.<Member>` (the owner's ruling of 2026-11-22: the engine
+    stays canonical-only). No format byte changes and no version bump (no release has been tagged
+    since 0.6.0).
+- **The blob decoder applies each class's shape rules** (GitHub #779, issue #772; owner ruling
+  of 2026-11-22). **Breaking, in place:** a blob carrying an array element past its vector's
+  resolved length, an index too large for any width, a `TimeTable` offset past its table's
+  outputs, or a table or matrix whose bound cells do not fill the rectangle their largest row and
+  column span is refused with `BlobError::ElementOutsideShape { block, parameter }` (new
+  variant), naming the first such element, once every parameter of the block is read and before
+  the block is built. Before, the decoder judged only whether the class declares the name, so
+  `table_3_2` on a 2-row `TimeTable` reshaped the table (its output went from `[2, 3, 2]` to
+  `[9, 9, 9]`) and `k_3` on a `MultiSum` with `nin = 2` or `extract_2` on an `ExtractSignal` of
+  one output was dropped. The predicate, `oce_blocks::element_outside_extent` (new, with
+  `bound_cells` and `BoundCells`), is the load gate's shape rules, completeness as well as extent,
+  `no_std`, allocation-free and linear in the block's parameters; a seeded test holds it to the
+  load gate over 8,000 parameter tables both ways (a required length left out admits no element,
+  and a matrix wider than the port width is outside its shape, as the load gate refuses both). A blob the engine writes never carries such an
+  element, and every one over the corpus decodes; a 0.6.0 blob written before this change that
+  carries one is refused rather than built. A lone corner cell no longer sizes a table from a
+  blob, so issue #700's constructed-budget tests reach the budget with shape-valid `MultiSum`
+  blocks built in the test, and the CXF path's with a hand-built graph: no valid CXF document
+  reaches the budget (a dense matrix writes its cells, issue #773, and a document holds at most 2^20
+  array elements, which bound what a document constructs below half the budget). The rebuilt
+  budget tests hold up to about 0.85 GB each, so they run in a nextest test group of at most two
+  at once (`constructed-budget`, `.config/nextest.toml`).
+- **`MatrixGain`'s input and output counts are `K`'s shape; `nin` and `nout` are refused**
+  (GitHub #779, issue #773; owner ruling of 2026-11-22). **Breaking, in place:** upstream
+  declares `nin = size(K, 2)` and `nout = size(K, 1)` `protected`, but the catalog listed both as
+  settable and nothing held them to `K`, so `nout = 7` on a 2×2 `K` loaded with seven outputs,
+  five of them `0.0`. They are no parameters of the class now: `unknown-parameter` at load and
+  `BlobError::UndeclaredParameter` in a blob. The counts are the rows and columns `K`'s cells span,
+  and a `K` whose cells leave that rectangle unfilled is `parameter-out-of-range` (one finding
+  naming the unbound cells); with no cell bound, `K` is upstream's default 2×2 identity
+  (`Reals/MatrixGain.mo` line 4). `ParamRule::RealMatrixElements` (and `CatalogRule`'s) is now
+  `{ base, default_rows, default_cols }`, changed in place: the catalog JSON, its content id
+  (`catalog:1:fnv1a128:792b6a02de93b1fce53441d22c1aafab`), the registry manifest and
+  `MatrixGain`'s class signature hash move, so every document holding a `MatrixGain` moves id,
+  every compatibility descriptor and replay record names the new catalog, and a blob holding a
+  `MatrixGain` written before this change is refused with `BlobError::ClassSignatureMismatch`
+  (pinned with the relief fan group's earlier blob). The catalog-completeness test
+  (`every_upstream_public_parameter_is_a_catalog_parameter_and_no_other`) has no exception left.
+  Three tracked G36 test fixtures, transcribed by hand with `nin`/`nout`, and one authoring
+  fixture now bind `K` alone; their outputs against the golden-gen references are unchanged. No
+  format revision changes and no version bump.
+
+- **A parameter name the block's class does not declare is refused, never dropped while the
+  block runs on its default** (GitHub #766, issue #748; the remaining half of #467).
+  **Breaking, in place:** a document or a blob that binds a block a parameter under a name its
+  class does not declare loaded before, carried the name and its value into the model, the content
+  id and the blob, and ran the block on its default; it is refused now. No format byte changes and
+  no version bump (no release has been tagged since 0.6.0, so standing rule 10 owes none), and no
+  content id of a document that still loads moves.
+  - **What was wrong.** A block reads its parameters by name and falls back to a default for a
+    name it does not find, and the load gate judged only the names a class rule or the catalog
+    types, so `Integers.Sources.Pulse { period = 4, amplitud = 3 }` loaded clean and output the
+    default amplitude 1, and the misspelt value still entered the content id: `holdSet = [2.0,
+    3.0]` and `[2, 3]` on a `Constant` were two ids. Only the authoring layer's stage 1 refused
+    such a name, so CXF from any other producer loaded with it. The engine's own test of the
+    `TrueHoldWithReset` state contract bound `trueHoldDuration`, which that class does not
+    declare (it declares `duration`), and so ran on the default; it binds `duration` now.
+  - **The rule.** `oce_blocks::declares_parameter` (new, with `spells_array_element`,
+    `nearest_declared_parameter`, `MAX_SUGGESTION_DISTANCE` and `MAX_COMPARED_NAME_BYTES`) says
+    whether a registered class declares a bound name: a scalar parameter's own name, or an element
+    of one of its arrays in the canonical flattened spelling (`k_2`, `table_1_2`). The load gate
+    (`oce-validate`, new rule `params_declared`) refuses every other binding on a registered class
+    as `unknown-parameter` (`DiagCode::UnknownParameter`, new; the authoring layer's stage-1 code,
+    so the parity table's row is now an engine row), one finding per binding, subject the block,
+    the message naming the parameter (as every message quotes document text: at most 64 bytes of
+    it, each format or control character written `\u{…}`, so `amplitude\u{200B}` cannot read as
+    the declared name refused) and, within a few edits, the declared one it probably meant (also
+    tried with those characters removed):
+    ``parameter `amplitud` on block `CDL.Integers.Sources.Pulse` is not a parameter of its class;
+    did you mean `amplitude`?``. A case slip, a swap of two letters or one or two edits on a
+    longer name are suggested; an array's bare base or a misspelt element suggests its template
+    (`k` and `K_1` on `MultiSum` suggest `k_<i>`). Names other rules already refuse keep their
+    one finding: a signed or zero-padded element index (`non-canonical-element-name`), an index of
+    zero or past the extent, and a name under a matrix's or a `TimeTable` offset's prefix that is
+    no cell of its shape (`parameter-out-of-range`). `oce_api::class_ports` and
+    `validate_block_parameters` refuse the same names. A composite's or a sequence's own
+    parameters are declarations, not block bindings, and are unaffected.
+  - **The blob decoder** refuses a blob that carries a parameter its block's class does not
+    declare with `BlobError::UndeclaredParameter { block, parameter }` (new variant), judged
+    before the value, so a block is never built from a table holding a name it ignores. It is
+    stricter than the load gate's spelling rules: a non-canonical element (`k_01`) is undeclared
+    there too. It applies no extent rule, which the load gate does: a canonical element past its
+    array's extent (`table_3_2` on a 2-row `TimeTable`, `k_3` on a `MultiSum` with `nin = 2`) is a
+    declared name and still decodes, as before; the decoder applies the class's shape rules since
+    issue #772 (GitHub #779, below). `no_std + alloc` builds.
+  - **The catalog is complete.** Every public parameter the pinned upstream source declares for
+    each of the 132 vendored classes is a catalog parameter and no other is (186 between them;
+    `Reals.MatrixGain` listed its protected `nin` and `nout` as settable, and nothing held them
+    to `K`'s shape: `nout = 7` on a 2x2 `K` loaded with seven outputs, five of them `0.0`; since
+    issue #773 they are no catalog parameters and the counts are `K`'s, GitHub #779, below), held
+    class by class by a new `fixture_port_order` test from the same scan of the vendored Modelica
+    that checks port order. So no parameter CDL defines is refused as unknown.
+  - **What moved.** No vendored translation that loads and no `open-control-library` rule (139,
+    with the retired `S231P#` namespace rewritten) binds an undeclared name. Four tracked test
+    fixtures did, and each was corrected to parameters its class declares: `composite_contract`'s
+    `leaf_array_parameter_conditional_member` (a `Constant` with `holdSet[2]` and `have_hol`, now
+    a `TimeTable` whose guard reads its own `extrapolation`) and
+    `leaf_identity_parameter_modification` (a `UnitDelay` guard on `have_hol`, now a
+    `LimitSlewRate` guarded by its `enable`), `nested_composite` (a G36 enumeration on a
+    `Constant`'s `extra`; the propagation through two composite scopes is now proven by a
+    comparison a Boolean constant decides) and `oce-verify`'s `gate` subject (`nin` on
+    `Logical.Not`, now its refusal case). Their `oce-cxf` model-graph goldens and import-hash
+    lines were re-blessed for that reason; no golden under `tools/golden-gen/goldens` moved. Seven
+    tracked reader fixtures already refused for a missing `k` now also report their undeclared
+    names. A mutant can no longer meet `param-structural` on an edit its subject admits, since no
+    parameter name is settable on one class and structural on another.
+  - **Bounded on hostile input.** The lookup allocates nothing; the suggestion rejects a name
+    whose length is far from every declared name's by its length alone and otherwise compares two
+    short strings in three rows on the stack; every finding is raised through the load gate's
+    bounded diagnostic list. 100,000 names of 64 bytes are refused for about 117 bytes and half an
+    allocation a further name, and 400 names of 64 KiB request what 200 do.
+
+- **A parameter of the wrong kind is refused, never run on the block's default** (GitHub #754,
+  issues #734, #735; owner rulings R1 and R2 of 2026-11-21). **Breaking, in place:** a document
+  or a blob that binds a block parameter a value of another kind than its class's catalog type
+  loaded and ran before, on the block's default or on a value it did not name, and is refused
+  now. No format byte changes and no version bump (the workspace is at 0.6.0 since GitHub #720,
+  and no release has been tagged since, so standing rule 10 owes none).
+  - **What was wrong.** Every block reads its parameters through readers that fall back to a
+    default when a parameter is absent, and they did the same for a present parameter of
+    another kind. The load gate judged a parameter's kind only where a class rule named it, so
+    243 of the 647 wrong-kind cells of the catalog (every parameter of every one of the 136
+    classes, each given each wrong kind) loaded clean: `Integers.Sources.Pulse { period = 4,
+    amplitude = 4.0 }` output the default amplitude 1, as did `amplitude` written `true`, a
+    string or a JSON number past `i64`; the comparators' threshold `t`, the PID output limits
+    (named only by a rule over both, which reads neither unless both are present and numeric),
+    the logical blocks' `pre_u_start` and the rest went the same way. An enumeration value of
+    another class passed the member rule (it read only the ordinal), so
+    `smoothness = Extrapolation.LastTwoPoints` ran linear segments (the default). On
+    `PID.controllerType`, which no rule judged, an Integer, a Real, a Boolean, a bare string or a
+    dotted string naming no member ran the default PI; a dotted string ran its last segment's
+    member whatever its path (`"Foo.Bar.PD"` ran PD); and another enumeration's member ran the
+    controller its ordinal names (`Extrapolation.HoldLastPoint` ran P, `Extrapolation.Periodic`
+    ran PD, an ordinal past 3 ran PID).
+  - **The rulings.** R1: `2.0` on an Integer parameter is refused, not narrowed (no Integer
+    binding in the vendored translations, the tracked documents or the library writes a Real).
+    R2: an enumeration parameter takes a qualified member of its own enumeration, which the
+    resolver grounds to an enumeration value of that class, and nothing else, everywhere. An
+    Integer ordinal (`zerTim = 11`, `smoothness = 2`), a G36 integer constant
+    (`controllerType = OperationModes.occupied`, the Integer 1, which ran the default PI), an
+    Integer
+    expression (`"1+2"`) or Integer parameter, a string (bare `"NY2017"` or qualified, whatever
+    its path: `"Foo.Bar.PD"`, `".PD"`, `"…Types.Smoothness.PD"`; no tracked document, vendored
+    translation or library rule carries an enumeration as a string, so strings are refused
+    outright) and another enumeration's member are `parameter-kind-mismatch`. This removes
+    ordinal and string readings that predate this change: the `TimeTable` smoothness and
+    extrapolation readers and the `EnumMembers` rule took ordinals and strings (by the last
+    dotted segment: `smoothness = "ConstantSegments"` ran ConstantSegments); the `zerTim` reader
+    took ordinals and dotted strings (`zerTim = 11` ran NY2017; a bare `"NY2017"` passed the
+    member rule and ran the default year); the `controllerType` reader took dotted strings and
+    read any enumeration value by its ordinal.
+  - **The rule, table-driven.** `oce_blocks::admits_parameter_value` (new, with
+    `parameter_kind_fault`, `parameter_kind_is_ruled`, `ParameterKindFault`, `exact_real` and
+    `MAX_EXACT_INTEGER_AS_REAL`) says what a catalog type admits: a Real parameter a Real or an
+    Integer up to 2^53 in magnitude (widened exactly); an Integer parameter an Integer only; a
+    Boolean or String parameter its own kind; an enumeration parameter an enumeration value of
+    its class naming a member. The load gate (`oce-validate`, new rule `params_kinds`) applies it
+    to every parameter `oce_blocks::parameter_value_type` types, so a class added to the registry
+    is covered with no rule to write: a wrong kind is `parameter-kind-mismatch` (subject the
+    block, the message naming the parameter, as every class-level parameter finding), an Integer
+    past 2^53 on a Real parameter is `parameter-out-of-range`. Each wrong value is reported once:
+    a `Required` rule keeps its own identical finding, a single-parameter bound or array rule
+    keeps its own finding for another scalar kind, and the `EnumMembers` rule now judges
+    members only, so `zerTim = Smoothness.ConstantSegments` or `smoothness = SimpleController.PD`
+    is one `parameter-kind-mismatch` (it was a mismatch beside a member finding, or nothing).
+  - **The blob decoder applies the same predicate** and refuses with
+    `BlobError::ParameterKindMismatch { block, parameter }` (new variant), before the block is
+    constructed: a hand-built blob carrying an Enum on `Constant.k` decoded and ran `k = 0`
+    before. No encoder writes one now. A 0.6.0 blob written before this change and carrying such
+    a value (an ordinal on `zerTim` or `smoothness`, a string on `controllerType`) is refused,
+    not read with another meaning.
+  - **What moves.** No content id, golden or blob fixture: a document that loads both before and
+    after has the same parameter table and runs the same, since every reader decodes an
+    enumeration value of its own class as it did. Measured over the tracked documents (258 at
+    GitHub #752's head, 144 loading) and the 139 `open-control-library` rules: nothing moved and
+    nothing is newly refused. Which documents load changes: one that wrote a value listed above
+    is refused, with no id. A state snapshot restores only into an engine that loaded its
+    document, so none is read with another meaning.
+  - **Evidence.** `oce-validate`'s `params_kinds` sweep gives every parameter of every class
+    each wrong kind beside a table the gate otherwise admits and requires a refusal naming the
+    parameter, and every enumeration parameter each refused spelling with exactly one finding;
+    `oce-blocks`' `param_kinds` tests hold the predicate cell by cell and the readers read only
+    their own class; `oce-api`'s `parameter_kinds.rs` ticks each admitted value and observes an
+    output that depends on it (a PID's controller included), round-trips a blob and resumes a
+    snapshot; `blob_hostile_model.rs` holds the decoder; `oce-cli`'s
+    `enumeration_parameter_agreement.rs` holds the engine and `oce import` / `oce emit` to one
+    verdict on every refused spelling and on each qualified member. The conformance harness now
+    writes its enumeration parameters as qualified members. The parameter typing
+    (`class_metadata`, `param_templates`) is built `no_std + alloc` for the decoder, and
+    `parameter_value_type` allocates nothing. A parameter name the class does not declare is
+    still outside every rule (GitHub issue #748).
+
+- **A model-wide budget on what block constructors allocate from parameters** (GitHub #721,
+  issue #700). **Breaking, in place:** a blob or a CXF document whose blocks together hold more
+  than 4,194,304 words (32 MiB) outside their state decoded or loaded before and is refused
+  now. No format byte changes and no golden moves.
+  - **What was wrong.** A constructor sizes its buffers from parameter names and values: a
+    `CDL.Reals.Sources.TimeTable` from its largest `table_<row>_<col>` name, a
+    `CDL.Reals.MatrixGain` from `nin x nout`. Each block was capped
+    (`MAX_RESOLVED_PORT_WIDTH`, about 8 MiB of kept buffers) and nothing summed the blocks, so
+    a 4,003-byte blob of 64 `TimeTable` blocks decoded into 536,903,536 bytes, and a larger one
+    aborted on allocation failure with no typed error. `inspect` and `inspect_blob`, which run
+    the decoder's building pass since GitHub #699, inherited it.
+  - **The budget.** By the owner's ruling, a model-wide budget with a typed refusal, not a
+    density requirement on tables. `Block::constructed_words` (default 0) reports the 64-bit
+    words a constructed block holds outside its state region; 29 of the 136 registered classes
+    own a buffer and report it. `oce_graph::ConstructedBudget` sums them as blocks are
+    constructed against `oce_graph::MAX_CONSTRUCTED_WORDS` (4,194,304 words: a budget of its
+    own, not a share of `MAX_STATE_WORDS`), and the first block past it is dropped and
+    refused. The charge follows construction, so the peak is the budget plus one block under
+    construction, which `oce_blocks::MAX_CONSTRUCTION_PEAK_BYTES` (32 MiB; 18 MiB is the
+    largest measured) bounds and the fuzz holds every class to. The largest of the 46 G36
+    fixtures holds 42 words, so the budget is about 100,000 times the largest real model
+    measured; it admits one block at the widest the per-block bound allows (2,228,223 words)
+    and three dense 1024 x 1024 gain matrices together.
+  - **The refusals.** `BlobError::ConstructedTooLarge { block, requested }` from `decode`,
+    `Executable::from_blob`, and as the `decode_refusal` of `inspect` and `inspect_blob`; it
+    is raised in the instance pass the moment the crossing block is constructed, so it wins
+    over that block's kind, state length, arity and connectors and over every later check
+    (the state budget included), and loses to everything checked before. On the CXF path,
+    `BuildError::ConstructedTooLarge { block, requested, limit }` as `OcError::Build`, at the
+    `Instantiation` stage, recorded with the stable code `resource-limit-exceeded`: after
+    validation, before the schedule and the state budget. `Engine::resume` re-instantiates
+    under the same budget.
+  - **The bound, restated.** `decode` (and so a summary's building pass) peaks within 64
+    bytes per blob byte plus 96 MiB: the constructed budget, one block under construction and
+    the state budget, 32 MiB each. The "do not run on untrusted bytes" warnings GitHub #699
+    added are removed. The linear coefficient was restated with it: the costliest record is
+    an output connector id (four encoded bytes for about 184 decoded), and a block of 200,000
+    unread outputs holds 44.2x its blob, so the 200,000-input shape at 26.6x that earlier
+    entries call the densest accepted is not the densest.
+  - **Measured** (debug, macOS arm64, peak bytes before and after): one `TimeTable` sized by
+    `table_524288_2`, 223 bytes, 8,389,181 and 8,389,181, accepted; 16 of them, 1,123 bytes,
+    134,225,920 and 33,557,488, now refused at block 3 with 4,194,312 words requested; 64 of
+    them, 4,003 bytes, 536,903,536 and 33,564,016, the same refusal; one dense 1024 x 1024
+    `MatrixGain`, 12,528 bytes, 20,988,264 and 16,796,008, accepted (`MatrixGain` and the
+    three `VectorFilter` classes now allocate their kept buffers at exact length).
+  - **Evidence.** `oce-blocks` `tests/constructed_words.rs`: every registered class under the
+    hostile parameter tables holds no more than it reports and, up to rounding, no less, the
+    reporting classes are exactly the audited 29, and no construction peaks above the cap.
+    `oce-graph`'s `constructed_budget` unit tests. `oce-api`: `blob_peak_allocation.rs` (the
+    four shapes above pinned, exactly the budget accepted and one more block refused, both
+    budgets spent in full), `blob_constructed_budget.rs` (refusal order in both directions,
+    every reader agreeing), `blob_hostile_parameter_models.rs` (100 seeded models decode or
+    refuse as predicted within the bound), `blob_summary_allocations.rs`, and
+    `cxf_constructed_budget.rs` (the same boundary, receipt record and order through
+    `Engine::load_cxf`), and a unit test that `Engine::resume` refuses the same way and stays
+    halted.
+  - Documented in the [trust model](docs/compiled-schedule-blob.md#trust-model) and the
+    [ingest resource bounds](docs/host-responsibilities.md#ingest-resource-bounds).
+
+- **The load gate refuses a vector parameter element past its resolved length** (GitHub #635,
+  issue #626). **Breaking, in place:** a document with such an element loaded before and is
+  refused now.
+  - **What was wrong.** The four vector rules judged elements 1 to `n` only and never saw one
+    past them. They cover `k` on both `MultiSum` classes, `extract` on the three
+    `ExtractSignal` classes and `msk` on the three `VectorFilter` classes. So
+    `MultiSum(nin = 2)` with gains `[1, 2, 3]` loaded warning-free and ran as `[1, 2]`, and a
+    lone `k_3` was ignored. The matrix (`MatrixGain.K`) and `TimeTable` offset rules already
+    refused a cell outside their shape.
+  - **The new rule.** Each vector rule reads the block's elements in one pass over its
+    parameters. It refuses an element whose index is 0, past `n`, or too large for `usize` as
+    `parameter-out-of-range` ("outside resolved array length N").
+  - **An omitted length.** It now takes the class's literal default where the rule used to skip
+    the check. `MultiSum.nin` defaults to 0, so its gains then lie past it. `VectorFilter.nin`
+    has no default, so leaving it out stays `missing-required-parameter` and no member is
+    judged.
+  - **Names this rule does not judge.** A signed or zero-padded index stays the spelling
+    check's `non-canonical-element-name`. A name that is no element spelling at all (`k_x`,
+    `k_1_2` on a vector) is not refused; that is the unknown-name half of #467, which stays
+    open.
+  - **The authoring validator** inherits the refusal through `oce_api::class_ports`, placed on
+    the element (`parameter-out-of-range` at `m.k_3`). Stage 2 reports the same code at the
+    same subject.
+  - **Measured before the change.** No document changes its load outcome or diagnostic codes:
+    - the 257 CXF documents the workspace tracks (the G36 fixtures, the vendored translations
+      and CXF-Core among them);
+    - the 142 of `open-control-library` at `fe7060a`, read as written and again with their
+      earlier namespace rebound;
+    - the 34 authoring and CLI inputs, of which no clean one is now refused. Four `fmt`
+      fixtures that were already refused now show their gains: their `MultiSum` omits `nin`,
+      and they had `unknown-port` or `class-not-found` before.
+  - **Cost of the rules.** The four rules build no string per index any more. A refusal at the
+    2^20 width takes 16 to 21 allocations where it took 1,097,169 to 2,097,170. Each rule is
+    pinned there and at 4,096 and 65,536 elements in `array_extent_cost.rs`. This is true of
+    the rules, not of a load end to end: the block constructors (`make_multi_sum`,
+    `make_integer_multi_sum`, `extract_param_vector`, `vector_filter_params`) and the
+    `VectorFilter` true-count rule still build a name and scan the parameters per index, so a
+    hostile width stays quadratic at construction. That is tracked in #634.
+  - **Compiled-schedule blobs** are not judged again. A blob decodes and runs without
+    re-running the parameter rules, so a 0.5.0 blob compiled from a document with an
+    out-of-extent element still decodes and runs with the element dropped. Compiling it again
+    from the CXF now refuses the document.
+  - **A gap inside the length** is still filled by the class default, as CDL has no spelling
+    for a partial array: `MultiSum(nin = 3, k_1 = 10, k_3 = 30)` runs with `[10, 1, 30]`.
+  - **No version bump.** A load refusal is not a format change (owner ruling of 2026-11-12). No
+    golden, class signature or catalog byte moves.
+- **Building a vector block reads its elements in one pass** (GitHub #644, issue #634).
+  - **What was wrong.** The constructors of both `MultiSum` classes (`k`), the three
+    `ExtractSignal` classes (`extract`) and the three `VectorFilter` classes (`msk`) built each
+    element's name and scanned the whole parameter table for it, for every index up to the
+    length. The load gate's `VectorFilter` true-count rule did the same. A block of `n`
+    elements therefore cost `n` allocations and on the order of `n` squared comparisons. The
+    1,024-byte CXF `MultiSum(nin = 65536, k = "fill(1, 65536)")` took 2.8 s in release to be
+    refused (it declares no inputs); 2^20 elements, which the input limits allow, would take
+    minutes.
+  - **The fix.** Each reads the table once now, keeping the first binding of each element's
+    canonical name, the binding the per-index lookup returned. The same document takes
+    13 ms; at 2^14 elements, 3 ms instead of 122 ms.
+  - **Pinned.** A differential test holds the one-pass reader to the per-index lookup, binding
+    for binding by reference, over 4,096 tables of hostile spellings. Allocation pins hold
+    building each class to at most 64 allocations at 4,096 and 65,536 elements, where the
+    per-index readers made 4,101 to 8,096 at 4,096. The true-count rule is held to at most 64
+    at 2^16 and 2^20, where it made 121,090 and 2,087,170. Each per-index version fails its pin.
+  - **Nothing pinned moves.** No golden, provenance record, class signature, catalog, blob or
+    content id changes, and no block computes anything different. `MatrixGain`'s `K` has the
+    same per-cell shape and is #643.
+- **Building a `MatrixGain` reads its gain matrix in one pass** (GitHub #650, issue #643).
+  - **What was wrong.** The `CDL.Reals.MatrixGain` constructor built each cell's name
+    `K_<row>_<col>` and scanned the whole parameter table for it, for every cell of `nout` ×
+    `nin`. That is one allocation per cell, and on the order of the cell count squared in
+    comparisons. A 1,041-byte CXF document with no ports declared took 2.7 s in release to be
+    refused; its `K` broadcasts one value over 256 × 256 cells. At 128 × 128 it took 116 ms.
+    1024 × 1024, which the input limits allow, extrapolates to about ten minutes.
+  - **The fix.** The constructor reads the table once. For each cell it keeps the first binding
+    of the canonical name, which is the binding the per-cell lookup returned. Defaults (the
+    identity's 1 or 0), Integer-to-Real promotion and the shape guards are unchanged. The
+    256 × 256 document now takes 27 ms, and 4 ms at 128 × 128. At 1024 × 1024 the load takes
+    0.73 s, 14 ms of it in the constructor.
+  - **Pinned.**
+    - A differential test holds the matrix reader to the per-cell lookup, binding for binding
+      by reference, over 21,953 tables of hostile spellings at 11 shapes.
+    - A second builds 1,184 blocks from hostile shape and cell tables. It compares their
+      outputs bit for bit, over four input vectors, with a reference written from the per-cell
+      reading.
+    - An allocation pin holds building the block to at most 64 allocations at 64 × 64 and
+      256 × 256 cells (measured: 11 and 13). The per-cell reading made 7,138 and 129,392 and
+      fails the pin.
+  - **Nothing pinned moves.** No golden, provenance record, class signature, catalog, blob or
+    content id changes, and no block computes anything different.
+  - **Checked and left alone.** The `TimeTable` readers and the matrix and offset rules already
+    make one pass. Two follow-ups are open: sharing one element reader between the
+    constructors and the load gate (#648), and a `TimeTable` table of three bindings drawing a
+    diagnostic for each missing cell, up to 2^20 (#649).
+
+### CXF import and export
+
+- **Breaking: a relation between an input and an output of one nested composite that flat CXF
+  does not decide is refused** (GitHub #865, issue #862; owner ruling of 2026-12-01). The
+  importer reads a relation between two ports of the same nested composite as the interior
+  pass-through `u → y`, but flat CXF writes exterior feedback, `connect(sub.yd, sub.u)` in the
+  composite's parent, with the same two IRIs, and CDL §7.10 gives `connect` no argument order.
+  So feedback lost its driver: with `sub.src.y → sub.yd` and `sub.u → sub.y → y`, the document
+  loaded with `y` undriven and only a warning, and the same with `sub.yd` disabled (whether its
+  inside driver is active, disabled with it under one guard, or a pruned block listing it)
+  escaped the nested-input refusal of issue #855. A relation that also drove `sub.u` from outside
+  loaded with no diagnostic at all, `sub.yd`'s inside driver silently lost. Such a relation, with
+  its input active, is now kept only where the pass-through is the one consistent reading or both
+  readings give the same model and findings: nothing else drives the output from inside (no
+  other connection, no disabled driver, no pruned lister), or the input has a live driver outside
+  and every other inside driver of the output is disabled. Otherwise it is refused as
+  `direction-mismatch` ("connection between an input and an output of one nested composite
+  cannot be read: …"), the input as subject, once per input; an `inactive-conditional-node` of
+  the same input (its only outside driver disabled) stays beside it. A relation with a disabled
+  input, two inputs, two outputs and a port related to itself
+  keep today's outcome, and a root pass-through is outside the rule. Reading exterior feedback
+  correctly waits for composite lowering (M7). The design note
+  `docs/design/same-composite-relations.md` enumerates every case. No tracked or library
+  document changes outcome: the corpus holds 23 relations between two ports of one composite,
+  all on the root. One test document in `resolve_pass_through.rs` drove a nested output twice
+  beside its pass-through; the test now removes the second driver and still pins what it was
+  written for.
+- **Breaking: a nested composite's input whose every driver outside it is disabled is refused**
+  (GitHub #860, issue #855; the input side of the owner ruling of 2026-12-01 on issue #849). A
+  nested composite's input is erased by lowering, so a dropped driver of it was not traced:
+  `dis.y → sub.u → sub.y → y` with `dis` disabled outside `sub` loaded, `y` absent from the
+  boundary outputs with only an `undriven-boundary-output` warning, and where `sub.u` fed a block
+  input only that input's single-assignment refusal named the fault. By Modelica's
+  balanced-model rule, which holds a component's inputs to a connection outside it, an active
+  nested input that had a driver outside its composite, all of whose drivers there were dropped,
+  is now refused with `inactive-conditional-node`, the nested input as subject ("nested composite
+  input is driven only by inactive conditional nodes"), whether or not anything reads it, from
+  either end that authors the relation and at any depth: the only driver a disabled block, a
+  disabled root input, a disabled output of another nested composite, a disabled `hasInstance`
+  member, or a disabled sibling whose port the composite lists as its own input. What the input
+  fed keeps its own findings beside the refusal, as on the output side. One live driver is
+  enough, and a nested input that never had a driver is not refused. A disabled output inside
+  the composite is no driver of its input (it faces the side the input drives, and is refused
+  for its directions, as before), and a nested output whose own driver was dropped is a live
+  driver of the input it feeds, so that chain is refused once, at the output. The output rule
+  of GitHub #853 and this one are one pass (`composite_orientation/dropped_drivers.rs`), which
+  now walks each distinct relation once rather than once per authored copy. No tracked document
+  changes outcome (265 compared; the 25 that nest a composite hold 82 nested inputs), nor does
+  any `open-control-library` document, raw or re-stamped to the current namespace (none nests a
+  composite, so the library is no evidence about this rule).
+- **Breaking: a disabled node whose side of a nested composite the importer cannot tell within
+  its bound is refused** (GitHub #860, issue #855). The walk through pruned containers that
+  tells which side of a nested composite a disabled node sits on stops at 65 parent hops, and the
+  nesting-depth refusal counts only active composites, so a disabled driver at the bottom of 65
+  or more pruned composites, wired across them to a nested output, was neither counted nor
+  checked: the document loaded with only the warning its missing wiring left (depth 64 was
+  refused, 65 and 70 loaded). The same held for a disabled node inside pruned composites that
+  list one another or themselves, which the walk follows round until its bound. An active nested
+  port related to such a disabled node, or listed as its own output by one, is now refused as
+  `malformed-document` ("composite/nesting-too-deep: the side of an inactive conditional node
+  connected to, or listing, this nested composite port cannot be derived: its containsBlock
+  containment is a cycle or nests deeper than the supported depth (64)"), the port as subject,
+  whatever else drives it. The walk stays
+  bounded: a 1 MiB disabled driver 200 pruned levels down, fanned out to 65,535 copies of a
+  nested output, is refused in about the time the same document takes at depth 64 (2.4 s in a
+  debug build, where the base took 3.3 s to load it). No tracked or library document changes
+  outcome.
+- **Breaking: a disabled node listed by more than one composite is refused where it meets a
+  nested composite's port** (GitHub #860, issue #855; owner ruling of 2026-12-01). An active node
+  two composites list in `containsBlock` is refused as `shared-instance`, but the containment walk
+  does not enter pruned nodes, so a disabled one listed twice was refused by nothing, and the walk
+  that tells a disabled node's side of a nested composite could not tell its side: wired to a
+  nested input or output it was neither counted as a dropped driver nor checked for direction,
+  and the document loaded with only the warning its missing wiring left. A nested port
+  connected to such a node, to a child of a disabled composite listed so, or listed as its own
+  output by one, is now refused as `malformed-document`, the port as subject, whatever else
+  drives it ("composite/shared-inactive-instance: the side of an inactive conditional node
+  connected to, or listing, this nested composite port cannot be derived: more than one
+  composite lists it, or a disabled composite it sits in, in containsBlock"). A disabled
+  composite's listing counts as an active one's does. The tag is written into the message, as
+  `composite/nesting-too-deep` is, and moves no catalog. Only at a nested
+  boundary: a disabled node listed twice that meets no nested port is dropped with its edges as
+  before (GitHub #194; the three `false_guard_*` totality fixtures still load cleanly), and one
+  wired to a block input or a root output keeps that end's own refusal. An active node listed
+  twice adds nothing beside its `shared-instance` refusal. No tracked or library document changes
+  outcome.
+- **Breaking: a document's lists and its values held as plain JSON are counted before the parse,
+  and the reader builds each value once** (GitHub #861, issue #847; owner rulings of 2026-12-01
+  on both budgets). The reader's derived serde impls buffered every list in
+  `S231:value`, `min`, `max` and `nominal`, every reference list and every object in a key no field
+  models as serde's `Content` before building it, and nothing counted any of it until the parse had
+  built it: an 8 MiB document projected to at least about 1.5 GB.
+  - **Two budgets**, counted by the pass that counts the `@graph`'s nodes (issue #808), before
+    anything is built, each crossing one `resource-limit-exceeded` error with no subject: the
+    elements of the lists the DTO models (`@type`, `S231:label`, the seven edges, `S231:value`,
+    `min`, `max`, `nominal`, and every list nested in a value's) at most
+    `oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`, 1,048,576 in all, the number of the resolver's array
+    element budget; and the values held as plain JSON (the `@context`'s members, the value of every
+    key no field models, a term's extra keys and a term of no modeled shape, with every value inside
+    each) at most `oce_cxf::MAX_DOCUMENT_JSON_VALUES`, 65,536. No tracked or `open-control-library`
+    document writes more than 1,350 list elements or holds more than 2,198 such values.
+  - **Breaking.** A document past either is refused where it read or loaded: lists that the resolver
+    does not expand (on a `min`, on a node nothing lists) past 2^20 elements, an array written out
+    whose elements and the document's reference lists together pass 2^20 (`import_cxf` read it; the
+    facade refused it later at its own gates), and more than 65,536 plain-JSON values.
+  - **The readers.** `CxfValue`, `TermAttr`, `OneOrMany`, `IriRef`, `Node`, `CxfDocument` and
+    `Context` are read by hand-written `Deserialize` impls that build each value once and hold each
+    list with no spare room; a term read as an IRI node or a typed literal holds no map for keys
+    it does not write. Every input reads to the same value as before, or is refused as
+    before; the tests keep the derived types as the oracle, the tracked corpus included. Two things
+    differ, only for a document that is refused: a parse error's column can name a point inside the
+    value instead of its end, and a malformed element of a reference, label or type list is refused
+    with the element's own message (`missing field @id`, `expected a string`) instead of "data did
+    not match any variant of untagged enum Helper".
+  - **The node budget's order rule moved.** The pass now reads a value it looks inside (a value held
+    as plain JSON, a value's list) as the parse does, so a number out of range, a string that is no
+    UTF-8 or a lone surrogate, or nesting past 127 levels there ends the count exactly where it ends
+    the parse, which refuses the document having built only what was counted. Where it skips a value
+    (an `@id`, a modeled scalar, a reference's `@id`, a typed literal's `@value`) it still checks
+    syntax alone and counts past them, as GitHub #848 pinned.
+  - **Measured** (debug, `allocation-counter`, three sizes each; the read's peak, which the facade's
+    load matches), pinned by `oce-api`'s `tests/cxf_value_content_cost.rs`:
+
+    | Shape | Now | Before |
+    | --- | --- | --- |
+    | a value list of zeros | 215 bytes an element | 256 |
+    | references on an edge | 148 bytes an element | 428 |
+    | a pass-through list of zeros | 95 bytes a value | 160 |
+    | `{"":0}` objects | 664 bytes an object | 994 |
+    | maps nested 100 deep, in one node | 626 bytes a level | 177 a byte of document |
+    | a value list at the list budget | 151,020,239 bytes | about 268 MB, computed |
+    | nested maps at the value budget | 41,039,487 bytes | none counted them |
+
+  - **The worst case at the 8 MiB admission is about 413 MB**, measured once with a document that
+    fills every budget beside a `MatrixGain` whose `K` is written out, 1022 by 1022: most of it is
+    the resolver's expansion of that array, about 290 bytes an element within the existing 2^20
+    element budget, which this change does not touch. The parse alone peaks at 258.6 MB at most.
+    The budget stays (owner ruling: a year of 15-minute multi-column `TimeTable` data is 140,000 to
+    320,000 elements), so bringing the whole under 200 MB is a matter of what the resolver holds for
+    each element (issue #864).
+  - **Unchanged.** Every tracked and `open-control-library` document's import outcome, facade
+    outcome and content id, raw and re-stamped; the fixture, provenance, blob and content-id
+    goldens.
+- **Breaking: an empty `@context` term and the term `_` are refused** (GitHub #859, issue #612,
+  owner ruling of 2026-12-01). JSON-LD 1.1 refuses an empty term as an invalid term definition and
+  reads a `_:` token as a blank node identifier, never through a term; the engine accepted both, so
+  under `"": "http://example.org#"` an `@id` spelled `:R.con` loaded, under `""` bound to the S231
+  namespace the key `:unit` was read as `S231:unit`, and under `"_": "http://example.org#"` the type
+  `_:Buildings.Controls.OBC.CDL.Reals.Sources.Constant` loaded as that class. An empty term is now
+  `malformed-document`, subject the empty term, and `_` is `non-subset-construct`, subject `_`, each
+  raised where the context is read and before any token is. No tracked, vendored or library
+  document binds either.
+- **Breaking: a leaf whose `@type` names no class is refused at import** (GitHub #859, issue
+  #612). A type whose fragment after the last `#` is empty once the `Buildings.Controls.OBC.`
+  package is taken off (`http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`, `ex:` with
+  `ex` bound) imported through `oce_cxf::import_cxf` with an empty class path, and only the facade
+  refused it, later, at the content id (`UnregisteredClass`, with no diagnostic). It is now
+  `class-not-found`, subject the block, the type quoted in at most 64 bytes.
+- **Breaking: a typed literal whose datatype is no absolute IRI is refused as `relative-iri`**
+  (GitHub #859, issue #612, owner ruling of 2026-12-01). A value's datatype was read by its last
+  `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}` loaded as a double with no IRI at
+  all. A typed literal under `S231:value`, `S231:min`, `S231:max` or `S231:nominal` (each element of
+  an array value among them) or under `S231:unit`, `S231:quantity` or `S231:displayUnit` is now held
+  to the absolute form every typing token is, as written, never expanded: `relative-iri`, subject
+  the node, the datatype quoted in at most 64 bytes. Measured first: none of the 1,452 typed
+  literals in the tracked and vendored documents or the 737 in the library is relative.
+- **Breaking: a typed literal's datatype is read only as an exact XML Schema IRI** (GitHub #859,
+  issue #612, owner ruling of 2026-12-01). Grounding read the datatype by its fragment after the
+  last `#` or `/`, so `http://example.org#double`, `urn:x/double`, `xsd:foo/double` and
+  `urn:x:y/boolean` were read as XML Schema types, `7` under `http://evil.example/integer` loaded as
+  the Real 7.0 on a Real parameter, and an XML Schema IRI with a bidi control inside it loaded. A
+  value is now grounded only under `http://www.w3.org/2001/XMLSchema#` followed by `double`,
+  `float`, `decimal`, `integer`, `int`, `long` or `boolean`, written in full, the set the authoring
+  importer already reads; any other absolute datatype (`xsd:double`, bound or not, since a datatype
+  is never expanded) is `grounding-failed`, subject the parameter, as an unknown datatype was. Its
+  message quoted the datatype whole, a megabyte and any bidi control as written; it now quotes it
+  in at most 64 bytes with each format or control character written `\u{…}`. Every one of the
+  2,189 typed literals in the tracked, vendored and library documents is written so.
+- **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
+  (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
+  `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed
+  with the bare class path `CDL.Reals.Add` was looked up by its whole text and loaded as that
+  class, and a composite, never reading its `@type`, ran its children whatever the token said (a
+  fullwidth `Ｓ` or a Hangul filler before `S231:` among them). Such a token is now refused as an
+  identity token is: a bare class path or word (`NotAnIri`), a prefix that is no RFC 3986 scheme
+  and that nothing binds (`2024:Block`, `:Block`), a first `:` followed by `//` under a prefix
+  that is no scheme, which is never expanded, bound or not (`2024://Block`), an empty remainder
+  (`ab:`), or whitespace anywhere in it, surrounding whitespace included. Subject the node, the token
+  quoted in at most 64 bytes with its whitespace shown, built only while the diagnostic list has
+  room. A more specific refusal of the same token wins (a format or control character, a
+  whitespace near miss, a namespace mismatch, a term the vocabulary does not hold), so each token
+  raises one diagnostic; an absolute token that names nothing keeps `class-not-found` or
+  `unresolved-reference`. The `relative-iri` rustdoc no longer says typing tokens are never
+  refused with it. The typing-slot checks moved out of `expand.rs` into `typing_tokens.rs`.
+  - **Re-stamped first.** 27 typing tokens on 15 tracked fixtures were bare class paths (five
+    `oce-api` fixtures, the eight `oce-verify` subjects, two `oce-cli` verify inputs). They are
+    rewritten in place to `http://example.org#Buildings.Controls.OBC.<class path>`, the spelling
+    the rest of the corpus and the emitter use, in a commit of their own before the refusal: every
+    tracked document's import outcome, facade load (report, export bytes, topology) and content
+    id hash the same before and after, and the `oce-verify` golden receipts are byte for byte the
+    same. Two pins moved with the bytes, not the identity: a work-budget test now takes the
+    hysteresis subject's length from the file, and `oce-cli`'s `import_corpus.tsv` has nine rows
+    that the authoring importer refused as `class-outside-obc` and now reads (six round-trip to
+    the same id).
+  - **Pins moved.** Tests that pinned a relative typing token as kept or as `class-not-found`
+    (`NotAnIri`, `2024:NotAnIri`, `2024://NotAnIri`, a bare `ExtensionBlock`, padded tokens that
+    name no S231 term, a leaf class with a trailing space) pin `relative-iri` now, and test
+    documents written in Rust with bare class paths or bare enumeration data types use absolute
+    IRIs.
+  - **Corpus.** No tracked document changes outcome (compared base against head by the hash of
+    each complete outcome). `open-control-library` (139 documents at `d90f63b`) writes no relative
+    typing token: none is newly refused, raw or re-stamped to the current namespace.
+- **Breaking: a padded typing token is judged alike whichever side its whitespace is on** (GitHub
+  #854, issue #636; the delta review of GitHub #839). With `s231` bound to another namespace,
+  `" s231:Block"` and `" s231:Block\t"` loaded while `"s231:Block "` and `"s231:Block\u{a0}"`
+  were refused as the S231 prefix in another letter case: a trailing pad kept the token from
+  expanding through its binding, so the prefix-case rule read it as written. A token with
+  surrounding whitespace that no S231 rule refuses once trimmed is no longer judged as written;
+  all four are `relative-iri` now, and the unpadded token, read through its binding, loads.
+- **Breaking: a property key with an empty prefix, a doubled colon after a known prefix, or
+  whitespace inside it is refused** (GitHub #856, issue #830; owner rulings of 2026-12-01).
+  `":unit"`, `"S231: unit"` and `"S231 :unit"` loaded without the unit they wrote, with no
+  diagnostic: an empty prefix names nothing, and the whitespace rule trimmed only the ends. Each
+  of these is `malformed-document` now, one per key, subject the node, saying what the key is:
+  - **every key with an empty prefix**, whatever follows it (`:unit`, `:note`, `:x`, `:`,
+    `::unit`, `:unit:`; the ruling "refuse every one"), judged before the key is expanded, so no
+    `@context` term reads it;
+  - **a doubled colon after `S231`, `qudt` or a prefix the `@context` binds** (`S231::unit`,
+    `qudt::hasUnit`); after any other prefix it is an IRI of that scheme and passes through
+    (`vendor::note`);
+  - **whitespace inside a key** that is, with the whitespace removed, a modeled key or one of the
+    refused near misses (`qudt: hasUnit`, `S231:Un it`, `S231 ::unit`). A foreign key with
+    whitespace that is no modeled key without it passes through (`ex:my label`), and a
+    `@context` term of exactly that spelling is read through its binding; where the key is such
+    a term bound to something else, the message names the binding and does not advise the S231
+    spelling.
+
+  The spelling to write (`S231:<name>`) is offered only where what follows the colons, or the
+  key without its whitespace, is a modeled name. The key is copied once without its whitespace,
+  a copy no longer than the key, and read as every key is, through the expansion budget. With
+  surrounding whitespace too it is the whitespace near miss, once. On a node with a `@context`
+  of its own, which is refused for that, neither is judged. Two pass-through pins moved: `un it`
+  and `qudt:has Unit`.
+  - **Corpus.** No tracked document and no `open-control-library` document writes such a key.
+- **Breaking: an empty path segment in a namespace is a near miss** (GitHub #856, issue #830;
+  owner ruling of 2026-12-01). `http://data.ashrae.org//S231#unit` loaded without its unit, and a
+  composite typed `http://data.ashrae.org//S231#ExtensionBlock` ran its children: more than one
+  `/` before a segment of the namespace's path was no edit of the near-miss reading. It is one
+  now, alone or with any other (`https://data.ashrae.org//s231#unit`,
+  `http://qudt.org/schema//qudt#hasUnit`), on keys and typing tokens alike, through a prefix as
+  written: `vocabulary-namespace-mismatch`, one diagnostic. Each `/` is read once. Dot segments
+  are still read as written. The pass-through pins of the empty segment in `oce-cxf` and
+  `oce-author` (GitHub #822, #839) moved to refused, deliberately. No tracked or library document
+  writes one.
+- **The refusal of an S231 look-alike with no term says so** (GitHub #856, issue #636; the delta
+  review of GitHub #839). `HTTP://data.ashrae.org/S231#`, `s231:` and their padded forms were told
+  to "write it as `S231:`", naming an empty term; each now says the namespace or prefix has no
+  term after it and to write `S231:` followed by the term meant. A padded look-alike whose term
+  holds whitespace says "so as written it names no term after `s231:`…", where "as written" stood
+  after the place it qualified.
+- **Breaking: a nested composite's output whose every interior driver is disabled is refused**
+  (GitHub #853, issue #849; owner ruling of 2026-12-01). GitHub #833 refuses a declared root
+  output whose every connection was dropped for an inactive end, but a nested composite's output
+  is erased by lowering, so the dropped driver was not traced through it: `sub.dis.y → sub.y → y`
+  with `dis` disabled loaded, `y` absent from the boundary outputs with only an
+  `undriven-boundary-output` warning, and the same two levels deep and where `sub` lists its
+  disabled child's port as its own output. By Modelica's balanced-model rule an active nested
+  output that had an interior driver, all of whose interior drivers were dropped, is now refused
+  with `inactive-conditional-node`, the nested output as subject, whether or not anything reads
+  it; the root output's warning, or an input's single-assignment refusal, stands beside it. One
+  live interior driver is enough, and a nested output that never had a driver is not refused.
+  The rule is local to the nested boundary, one pass over the authored relations with at most
+  64 parent hops each. No tracked document changes outcome (25 nest a composite), nor do the
+  OptimalStart fixtures of GitHub #832. A nested input whose only driver is disabled, and a
+  dropped driver more than 64 pruned levels deep, which still loaded with only the warning, are
+  refused by the issue #855 entries above.
+- **A legal relation with a disabled end loads whichever end authors it** (GitHub #853, issue
+  #849). A relation authored on a nested boundary port toward the disabled end that drives it
+  (`sub.y → [sub.dis.y, y]` with `sub.src.y → sub.y` live; `sub.u → [sub.g.u, dis.y]` with `dis`
+  outside `sub`) was walked as if the port drove the disabled end, so Step 9 saw two outputs
+  joined and refused it with `direction-mismatch`, though the same relation authored on the
+  disabled end loaded. Such a relation is now anchored on its inactive end, from the pruned
+  node's claim, so the walk no longer carries the port's live driver onto it, and it is held to
+  its types as authored, as the other spelling is. Both documents load; the two tests GitHub #833
+  pinned them with now pin the load.
+- **Breaking: a port the inactive nodes declare both an input and an output is refused where a
+  connection names it** (GitHub #853, issue #849). Step 9 compares the directions of a dropped
+  edge only where its inactive end has one, so a second disabled node listing `dis.y` as an input
+  let `src.y → dis.y`, two outputs, load. Such a port is refused as `direction-mismatch`, the port
+  as subject, once, wherever a connection with one active end names it.
+- **Breaking: a nested composite's boundary port must declare a type that agrees with the
+  connectors it joins** (GitHub #853, issue #831; owner ruling of 2026-12-01: the type must be
+  declared). Nothing read a nested port's type, so one with no `@type`, one whose `isOfDataType`
+  names no type and a Real port between two Integer connectors loaded, and its `min`, `max` and
+  `nominal` were not read at all when the type could not be derived. Its type is now derived as a
+  connector's is, with the same diagnostics (`malformed-document` naming the port,
+  `unresolved-reference` naming the unresolved IRI), its bounds and `nominal` must ground to a
+  number when it has none, and its type must equal that of every active connector it is
+  connected with (a block port, by its class where a derived member declares no type, a root
+  boundary port or another nested port): each disagreeing relation is `type-mismatch`, subject
+  the nested port. The model a document that loads holds is unchanged; one that loads with a
+  nested port typed by an `Analog` term (`S231:AnalogInput`, `S231:AnalogOutput`) now carries
+  the connector's `analog-coerced-to-real` warning naming that port, where it had none. No
+  tracked document changes outcome (the 25 that nest a composite hold 128 nested ports, none
+  untyped, none mistyped, none Analog), nor do the OptimalStart fixtures of GitHub #832; the two
+  tests in `resolve_nested_boundary_bounds.rs` that pinned the old reading now pin the refusals.
+- **A connection with an inactive conditional end is dropped, and the checks Modelica keeps
+  still apply** (GitHub #833, issue #837; owner ruling of 2026-12-01, which reverses the refusal
+  recorded with #299). CDL §7.7.4 removes a disabled conditional instance together with its
+  connections (MLS §4.4.5 agrees), and modelica-json translations keep such edges on
+  specialized-away children, so an `S231:isConnectedTo` edge whose source or target is inactive is
+  no longer refused with `inactive-conditional-node`: it is dropped after its active end is held
+  to what an end of a surviving edge is held to. A dangling active end is
+  `unresolved-reference`; where both ends have a direction and a type, two outputs or two inputs
+  are `direction-mismatch` and two types `type-mismatch`, at a nested composite's boundary too.
+  An input the dropped edge drove is held to single assignment, so one driven by an active and a
+  disabled source loads with the active one. A declared root output whose every connection was
+  dropped is refused with `inactive-conditional-node` naming the output, a root input read only
+  by inactive nodes warns `unused-boundary-input`, and a disabled node that lists a port an active
+  composite declares no longer removes that port. Every new refusal falls on an edge with an
+  inactive end, which was refused before. Two limits it left at a nested composite's boundary,
+  deferred to issue #849 by owner ruling of 2026-12-01, are closed by the entries above. The
+  vendored corpus expectations lose all 44
+  `inactive-conditional-node` errors, from four documents that each stay refused for their other
+  diagnostics, and nothing else moves.
+- **Breaking: a typing token that only resembles the S231 namespace is refused** (GitHub #839,
+  issue #636; owner ruling of 2026-11-28). A `@type` or `isOfDataType` token is read in the S231
+  namespace only as written; anywhere else it is read by its trailing term, and on a composite
+  not at all. So a nested composite typed `HTTP://data.ashrae.org/S231#ExtensionBlock` or
+  `s231:ExtensionBlock` loaded and ran its children as a composite's, and a connector typed
+  `http://data.ashrae.org/s231#RealOutput` loaded. Two spellings are now
+  `vocabulary-namespace-mismatch`, after expansion, whatever the term, on any node, subject the
+  node:
+  - **a near miss of the namespace:** the scheme, the host or the path in another ASCII letter
+    case, a default or empty port, `https:`, a missing, repeated or wrong separator, alone or
+    together (`http://data.ashrae.org:80/S231/Block`), the rule the `https:` spelling has had
+    since GitHub #641, issue #620;
+  - **a token that, as read, begins with `S231:` in another letter case** (`s231:`, a long s for
+    the `S`): the prefix unbound, or bound and the token not expanded through it (whitespace
+    after the `:`, or `//`). A bound prefix that expands the token is read through its binding.
+  - **Every case variant of an S231 term is refused, under two codes:** these look-alikes as
+    `vocabulary-namespace-mismatch`, and a term in another case in the namespace itself
+    (`S231:extensionblock`) as `malformed-document`, by the vocabulary rule of GitHub #641
+    (issue #620), as before.
+  - **With surrounding whitespace** (`" s231:ExtensionBlock"`, `" HTTP://…/S231#Block "`), such a
+    token is the whitespace near miss of GitHub #619 (issue #587): one `malformed-document`,
+    whose spelling is the trimmed token's. A trimmed token read through a binding is joined to be
+    judged only where its first bytes may be a look-alike, through the 8 MiB expansion budget.
+  - **The message** names the namespace or the prefix as written and the term to write, each
+    quoted in at most 64 bytes, offers no spelling for a term that holds whitespace (GitHub
+    #623, issue #620), and is built only while the diagnostic list has room for it. A token
+    costs one near-miss check (counted) and a look for a `:` in its first 13 bytes; an unpadded one
+    allocates nothing to be judged, and a padded one whose first bytes may be a look-alike is
+    joined through the expansion budget to be judged.
+  - **Not refused:** a type in any other namespace. The ruling sets no shape rule for a
+    composite's own class, so `http://example.org#ExtensonBlock` still loads. The near-miss
+    classes are a closed list (the ruling of 2026-11-20, issue #675, and its extensions since);
+    past them a namespace is read as written, with no RFC 3986 normalisation, so these load too:
+    a percent-encoded octet (`…/%53231#`) or `ſ231` in the path, dot segments (`…/./S231#`,
+    `…/x/../S231#`), an empty segment (`…//S231#`), a query or a path parameter (`…/S231?#`,
+    `…/S231;x#`), another host (`www.`, a trailing dot, `data.aſhrae.org`, a fullwidth `ｄ`),
+    another port (`:8080`, `:080`), user information, a near miss of the retired `S231P#`
+    namespace other than its exact `https:` spelling, and a prefix that is no case of `S231`
+    (`S2310:`, a fullwidth `Ｓ`, a combining mark). (Since GitHub #854 a prefix that is no scheme,
+    the fullwidth `Ｓ` and the combining mark among them, leaves the token relative, refused as
+    `relative-iri`, and since GitHub #856 the empty segment is a near miss.)
+  - **Not built: the ruling's second rule**, a typing token whose expansion is no absolute IRI.
+    27 tokens on 15 tracked documents are bare class paths (`CDL.Reals.Add`), and 14 of those
+    documents load today. The owner ruled on 2026-12-01 to re-stamp them and then refuse with
+    `relative-iri`, in the change after this one, which also refuses the empty segment. (Built in
+    GitHub #854.)
+  - **Corpus.** No tracked document (261, 18,199 typing tokens) and no `open-control-library`
+    document (139, also re-stamped to the current namespace) changes outcome.
+- **Breaking: a modeled key in a near miss of a namespace whose path is also in another letter
+  case is refused** (GitHub #839, issue #830). Each near-miss edit of the S231 or a QUDT
+  namespace was refused alone and together, but for the path's letter case, the one part RFC
+  3986 leaves case-sensitive: `https://data.ashrae.org/s231#unit`, `s:unit` under
+  `"s": "https://data.ashrae.org/s231#"`, `http://data.ashrae.org:80/s231#unit` and
+  `https://qudt.org/schema/QUDT#hasUnit` loaded without the unit they wrote. A path in another
+  ASCII letter case is now one more edit of the near-miss class, `vocabulary-namespace-mismatch`
+  as the others, one diagnostic; with no other edit it keeps the letter-case refusal of issue #691
+  (`malformed-document`). The QUDT unit vocabulary's path in another case
+  (`http://qudt.org/vocab/Unit#hasUnit`) is a near miss of it too.
+  - **Still passing:** a longer path in any case (`…/s231x#unit`, `…/QUDTx#hasUnit`), a name that
+    is no modeled one, dot segments (`http://data.ashrae.org/./S231#unit`), and an empty segment
+    before the path (`http://data.ashrae.org//s231#unit`, which the issue listed as a combination
+    of refused edits: the doubled slash alone loaded too). The owner ruled on 2026-12-01 that an
+    empty segment is a near miss, with a key's empty prefix and inner whitespace (the issue's
+    item 3); the change after this one builds them. (Built in GitHub #856: the empty segment
+    alone and with the path in another case is refused now.)
+  - **Pins moved.** GitHub #822 pinned `https://data.ashrae.org/s231#unit`,
+    `http://qudt.org/vocab/unit#hasunit` and `http://qudt.org/vocab/Unit#hasUnit` as pass-through
+    keys; they are refused now, deliberately. Every refusal #822 pinned is unchanged.
+- **Breaking: `hasUnit` in another letter case in the QUDT unit vocabulary is refused** (GitHub
+  #839, issue #830). `http://qudt.org/vocab/unit/hasUnit` was refused (issue #675) and
+  `http://qudt.org/vocab/unit/HasUnit` and `unit:HasUnit` loaded without their unit. `hasUnit` in
+  any letter case in the unit vocabulary, or in a near miss of it, is now the
+  `vocabulary-namespace-mismatch` it is in a near miss of a schema namespace.
+- **The refusal of a bare modeled name that a `@context` term binds elsewhere names the binding**
+  (GitHub #839, issue #830). `label` bound to `rdfs:label` was told to write `S231:label`, the
+  wrong fix for an author who meant `rdfs:label`. The message now quotes what the term binds and
+  offers both spellings: `S231:label` for the modeled property, a prefix or the full IRI for the
+  bound one. The code, the subject and the refusal itself (owner ruling of 2026-11-28) stand.
+- **A key whose expansion does not fit the budget is refused for that alone** (GitHub #839,
+  issue #830). A bare modeled name bound to an IRI longer than the 8 MiB expansion budget, under
+  `data.ashrae.org` and ending in a modeled name, was refused as `resource-limit-exceeded` and
+  again as a bare name. It is now the budget refusal alone.
+- **The subject of the `@context` invisible-character refusal is quoted** (GitHub #839, issue
+  #830). It was the term's name as written, of any length and with the character raw; it is now
+  the excerpt the message quotes, at most 64 bytes with the character written `\u{…}`.
+- **Breaking, in place: a document's `@graph` lists at most 65,536 nodes** (GitHub #848, issue
+  #808; owner ruling of 2026-12-01). `oce_cxf::import_cxf`, and so both facade load entry points,
+  counts the first top-level `@graph`'s elements before it parses the document, in a pass that
+  builds no node (it holds one byte for each level of nesting it is inside). A document listing
+  more than `MAX_DOCUMENT_NODES` is refused with one `resource-limit-exceeded` error with no
+  subject.
+  - **Why.** A node is held whole whatever it writes. `{}`, three bytes of document, cost the read
+    3,287 bytes, and the 8 MiB admission let 2.8 million through: about 7.8 GB (computed, not
+    run). With the reader's copies removed (next entry) that would still be about 4.2 GB.
+  - **The value.** 2^16, about 60 times the corpus maximum: 1,082 nodes
+    (`cooling_only_controller.jsonld`); the library's largest lists 114. Every tracked document of
+    200 nodes or more spends 353 to 684 bytes of document a node. The 8 MiB admission therefore
+    holds at most about 59,500 nodes at the densest corpus layout, so only nodes averaging under
+    128 bytes reach the budget. A power of two, so the node array never holds more than
+    (2^15 + 2^16) × 672 bytes, 66,060,288.
+  - **Order.** The count runs before the parse and checks JSON syntax alone (serde_json's
+    `ignore_value`). It reads past invalid UTF-8 in a string, a lone-surrogate `\u` escape, a
+    number out of range, nesting deeper than the parse's 128 levels and an element of the wrong
+    shape, all of which only the parse refuses. So a document past the budget is refused for it
+    whatever its elements hold. A syntax error before the 65,537th node is the exception: the
+    parse reports it, having built at most the nodes counted. A second `@graph` is the parse's
+    duplicate key, refused before its elements, so only the first is counted.
+  - **Measured.** A refusal costs 416 bytes, an 8 MiB document included. A document of exactly
+    65,536 nodes loads, at a 66,381,360-byte peak. No tracked or library document comes near it.
+- **The reader holds one copy of each node, and a node is 672 bytes** (GitHub #848, issue #808).
+  The read held three copies until it returned: the parsed document, a clone for `@context`
+  expansion, and a clone lowering made. Expansion and lowering now work on the parsed document in
+  place, and lowering holds the root's leaves and the lowered edges beside it.
+  - **Breaking, the types.** `oce_cxf::Node`'s `value`, `min`, `max` and `nominal` are now
+    `Option<Box<CxfValue>>`, and its `unit`, `quantity` and `display_unit` are
+    `Option<Box<TermAttr>>`. Each was 72 bytes inline, so a `Node` is now 672 bytes, down from
+    1,120. Read them with `as_deref()`. The wire shape, `parse_document` and `write_document` are
+    unchanged.
+  - **Measured** (debug, `allocation-counter`, 10,000 to 40,000 nodes): the read's peak per node,
+    which the facade's load matches:
+
+    | Shape | Bytes a node | Before |
+    | --- | --- | --- |
+    | `{}` | 1,651 | 3,287 |
+    | the issue's `{"@id":"n<i>"}` | 1,656 | 3,184 |
+    | nodes that are only an `@id` | 1,659 | 4,252 |
+    | `AddParameter` blocks of four nodes | 1,765 | 4,897 |
+
+    The read now peaks where its parse does: the node array, while it grows by doubling. Pinned by
+    `oce-api`'s `tests/cxf_node_cost.rs`.
+  - **Unchanged.** Every import outcome. The outcome golden of the 227 tracked fixtures, the
+    fixture and provenance goldens, and the content ids are byte-identical.
+  - **Not done.** The rest of a document still costs the parse in proportion to its bytes before
+    anything counts it (issue #847). The most costly content is objects in a node's pass-through
+    keys: each non-empty map is a `BTreeMap` leaf of about 632 bytes, plus serde's buffered copy
+    until its node is read whole. Measured per byte of document: 177 for nested maps, 142 for
+    `{"":0}` objects, up to 128 for a value list of zeros. So the worst case at the 8 MiB
+    admission is at least about 1.5 GB, from pass-through objects; that is computed by linear
+    extrapolation, not run.
+- **Breaking: a property key carrying a Unicode format or control character is refused**
+  (GitHub #822, issue #691; owner ruling of 2026-11-28). Any key of a `@graph` node, in any
+  namespace and a `@`-keyword among them, that carries a `Cf` or `Cc` character is
+  `malformed-document`, subject the node: the rule a typing token (GitHub #641) and a term
+  (GitHub #646) are already held to. Before, `"S231:unit\u{200B}"` and `"qudt:has\u{AD}Unit"`
+  named no modeled property, stayed in the pass-through map, and the document loaded with no
+  diagnostic and with the content id of the document that writes no unit.
+  - **Whitespace.** A tab or a line break among a key's surrounding whitespace is the whitespace
+    near miss it has been since issue #383 where the trimmed key names a modeled property, and
+    this refusal on any other key (`"ex:note\t"`). Spaces alone around an unmodeled key still
+    pass.
+  - **The message** names the first such code point and quotes the key in at most 64 bytes with
+    each such character written `\u{…}`. A megabyte key or node `@id` does not size it.
+  - **Cost.** Each key is read once. No tracked or `open-control-library` document writes such a
+    key (35,091 and 10,129 keys examined).
+- **Breaking: a `@context` term whose name or IRI carries a Unicode format or control character
+  is refused** (GitHub #822, issue #691; owner ruling of 2026-11-28). `"v":
+  "http://example.org/v\u{200B}#"` and a term named `"S\u{200B}231"` are `malformed-document`,
+  subject the term, once each and where the context is read, whether or not anything is
+  written through the term. Every key, typing token and `@id` read through such a term would
+  carry a character no reader can see and none of them writes; a key and a typing token were
+  refused one by one, and an `@id` was not. An IRI that is refused for its form (a tab makes
+  it no absolute IRI) keeps that refusal. The message quotes the term and the IRI in at most
+  64 bytes each with the character written `\u{…}`. No tracked or library document binds one
+  (580 and 278 terms examined).
+- **Breaking: a key that is a modeled key in another letter case is refused** (GitHub #822,
+  issue #691; owner ruling of 2026-11-28). JSON-LD terms are case-sensitive, so `S231:Unit`
+  named no modeled property and the unit under it was dropped without a word. A key that is a
+  modeled key once compared without case is now `malformed-document`, subject the node, the
+  message naming the key to write.
+  - **The local name**, in a namespace the property is read in: any of the 25 modeled terms and
+    the two second spellings in the S231 namespace (`S231:Unit`, `S231:hasunit`,
+    `http://data.ashrae.org/S231#MIN`, or through another prefix bound to it), and `hasUnit` in
+    either QUDT schema namespace (`qudt:HasUnit`).
+  - **The prefix**, where the `@context` does not bind it: `s231:unit`, `QUDT:hasUnit`,
+    `Qudt:hasUnit` (RFC 3986 §3.1 compares a scheme without case). Under a prefix the document
+    binds to another namespace, the key is that vocabulary's and passes.
+  - **The whole expansion.** The namespace's path is the one part RFC 3986 leaves
+    case-sensitive, so no namespace rule reads `http://data.ashrae.org/s231#unit` as S231's,
+    and it loaded without its unit. A key whose expansion is a modeled key's once ASCII letter
+    case is ignored anywhere in the namespace, with the name in any case, is refused:
+    `http://data.ashrae.org/s231#unit`, `HTTP://data.ashrae.org/s231#Min`,
+    `http://qudt.org/schema/QUDT#hasUnit`, as a full IRI, through a prefix bound to such a
+    namespace, or as a `@context` term (`"myUnit": "http://data.ashrae.org/s231#unit"`). Only an
+    expansion no longer than the namespace and 72 bytes is compared, in place.
+  - **The prefix with a long s.** `ſ231:unit` under no such binding is refused as `s231:unit`
+    is.
+  - **Case** of a name is compared over Unicode's full lower and upper mappings
+    (`char::to_lowercase`, `char::to_uppercase`), so a long s for `s`, a Kelvin sign for `k`
+    and the ligature `ﬁ` for `fi` are case differences too, and `İ` for `i` is not. A namespace
+    is compared over ASCII letter case.
+  - **Not normalised:** the key is refused, never read as the property. No tracked or library
+    document writes one.
+- **Breaking: a modeled name with no prefix is refused** (GitHub #822, issue #691; owner ruling
+  of 2026-11-28). `"unit": "K"` on a node named no property at all: this engine reads no
+  `@vocab`, so a key with no `:` has no expansion unless the `@context` defines it as a term,
+  and the unit under it was dropped without a word. A key with no prefix that is one of the 27
+  modeled names in any letter case (`unit`, `Unit`, `MIN`, `hasUnit`) and that nothing reads is
+  now `malformed-document`, subject the node, the message naming the key to write.
+  - **What is read stays read.** A `@context` term bound to the modeled property
+    (`"unit": "http://data.ashrae.org/S231#unit"`, whatever the term's name and case) is that
+    property, as before.
+  - **A term of a modeled name bound elsewhere is refused too**: `"label":
+    "http://www.w3.org/2000/01/rdf-schema#label"` with the key `label`, and the key `unit`
+    where the context binds `unit` as the QUDT unit prefix, as modelica-json's does. Write the
+    property under a prefix (`rdfs:label`). A term bound to a near miss of the property keeps
+    the namespace refusal.
+  - **Still passing:** a name with no prefix that is no modeled name (`units`, `description`).
+    No tracked or library document writes a modeled name without a prefix (3 keys with no
+    prefix and no term among 35,091; none among 10,129).
+- **Breaking: a modeled term in a scheme-case, host-case, default-port or separator variant of
+  the S231 namespace is refused** (GitHub #822, issue #691; owner ruling of 2026-11-28).
+  `HTTP://data.ashrae.org/S231#unit`, `http://DATA.ASHRAE.ORG/S231#unit`,
+  `http://data.ashrae.org:80/S231#hasUnit`, `https:` with any of those, and a missing, repeated
+  or wrong separator (`…/S231/min`) are `vocabulary-namespace-mismatch`, as the same term in
+  the plain `https:` spelling has been since issue #383: RFC 3986 reads the first three as the
+  same IRI (§3.1, §3.2.2, §3.2.3), and a string comparison read them as another vocabulary. By
+  full IRI, through a prefix bound to the variant, or as a `@context` term.
+  - **With the name in another letter case too** (`HTTP://data.ashrae.org/S231#Unit`, `s:Min`
+    under `"s": "HTTP://data.ashrae.org/S231#"`) it is the same one refusal, which says both;
+    and `hasUnit` in another case in a near miss of a QUDT schema namespace
+    (`https://qudt.org/schema/qudt#HasUnit`) is the refusal `hasUnit` gets there.
+  - **Left as pass-through keys**, pinned as loading: another host (`www.`), a port that
+    is not the scheme's default (`http:` with `:443`, `https:` with `:80`, `:080`), user
+    information, a percent-encoded octet (`uni%74`), a versioned path, an unmodeled term in a
+    near-miss namespace, `https:` together with a path in another letter case, a path that is
+    S231's only under a Unicode case mapping (`…/ſ231#unit`), and `hasUnit` in another letter
+    case in the QUDT unit vocabulary. (The path's case with another edit and `hasUnit` in
+    another case in the unit vocabulary are refused since GitHub #839, issue #830.)
+  - **Cost.** A key is read whole only when its expansion is under `data.ashrae.org` and ends in
+    a modeled name in some letter case, or ends in `hasUnit` in another case, judged on the
+    first 24 bytes and the ending without joining it; such a key
+    read through a prefix is joined through the 8 MiB expansion budget, as an unread `hasUnit`
+    key is. 20,000 keys ending in `label` or `unit` in another vocabulary cost no near-miss
+    check (counted).
+  - **Both readers agree:** the authoring importer refuses every such key as `unknown-key`, by
+    its closed `@context` and key set; a test puts each probe to both.
+- **Breaking: a malformed `unit`, `quantity` or `displayUnit` on a nested composite's own
+  boundary port is refused** (GitHub #822, issue #651; owner ruling of 2026-11-28). Rule 6
+  erases such a port, and nothing read its node: `sub.u` loaded with a `unit` of `5`, a blank
+  one, a typed literal with a key beside its value, and `"K\u{200B}"`. Each active boundary
+  port of an active nested composite, at any depth and whether or not a connection names it,
+  is now held to what a block port and a root boundary are: the three term shapes, the blank
+  and the invisible-character rules, the closed unit table for an IRI node
+  (`non-subset-construct`), and no term at all on an Integer, Boolean or enumeration port. The
+  codes, the messages and the subject (the port) are a connector's.
+  - **Corpus.** 108 nested boundary ports in the tracked corpus, 61 of them carrying a term, in
+    two G36 fixtures; all Real, all strings; none is refused. `open-control-library` has no
+    nested composite.
+- **Breaking: a nested boundary port's `unit` and `quantity` must agree with the connectors it
+  is connected with** (GitHub #822, issue #651; owner ruling of 2026-11-28). `"K"` on `sub.u`
+  wired to an inner port declaring `"degC"` loaded, and the §7.10 gate saw `degC` alone. OBC
+  §7.12 connects a composite's "inputs connectors and output connectors" like any block's, and
+  OBC §7.10 requires that where `quantity`, `unit`, `min` or `max` "are set to a non-default
+  value for both connector variables, then they must be equal".
+  - **The rule.** The connectors one signal passes through are one group: the connected
+    component of the document's connections over every active connector, root boundaries and
+    ports at any depth included. A group in which a nested boundary port declares a `unit` (or
+    a `quantity`) and the declaring members do not all declare the same text is refused as
+    `unit-quantity-mismatch`, once per group and term, subject the first such nested port in
+    `@graph` order. A unit written as a mapped IRI node is compared as its unit string.
+  - **The message** lists at most four of the conflicting values, each in at most 64 bytes with
+    every character outside printable ASCII escaped, so a Kelvin sign (U+212A) is printed
+    `\u{212a}` beside the `K` it disagrees with, never as a second `K`.
+  - **Nothing is propagated** (owner ruling of 2026-11-28). A nested port's term is compared
+    and dropped with the port, so a document that loads is the model it was: no unit a host
+    reads, no point row and no content id moves. §7.10's other half ("this value is applied to
+    both connector variables") is not built for a nested port: it would give a unit to 88 block
+    ports, a quantity to 46 and bounds to 35 in two tracked G36 fixtures and move their content
+    ids (measured). It is deferred to issue #829, which decides it together with a root
+    input's (issue #632) in one golden-regeneration change.
+  - **Cost.** A union-find over the connections, one node lookup per distinct endpoint, and one
+    sort of the declarations, which only a document with a declaring nested port pays: 2,048
+    nested ports in one group are compared in under `2 d log d` comparisons (counted), where
+    pairing each with each member would be 8.4 million.
+  - **Corpus.** No tracked or library document is refused: the 61 declaring ports agree with
+    their groups. The 46 fixture goldens, the 422 provenance goldens and every pinned content id
+    are byte-identical.
+- **Breaking: a nested boundary port's `min`, `max` and `nominal` are read, and its `min` and
+  `max` must equal those of the connectors it is connected with** (GitHub #822, issue #651;
+  owner ruling of 2026-11-28). `sub.u` loaded with a `min` of `"notANumber"`, and with `min 0`
+  wired to an inner port declaring `min 5`. OBC §7.10 names `min` and `max` beside the unit:
+  where they "are set to a non-default value for both connector variables, then they must be
+  equal".
+  - **Shape.** A nested boundary port of a derivable type is now read by the reading a block
+    port gets, whole: a bound or a `nominal` that does not ground to a number
+    (`grounding-failed`, or `malformed-document` for a value of another kind), a bound on an
+    Integer port that is no integer, a `nominal` on an Integer or Boolean port, and any
+    attribute on a Boolean or enumeration port are refused with a connector's codes and
+    messages, subject the port.
+  - **Agreement.** In the group of the entry above, a `min` (or a `max`) a nested port declares
+    must equal the `min` (the `max`) of every member that declares one, or the document is
+    `unit-quantity-mismatch`, once per group and attribute, subject the first such nested port
+    in `@graph` order. Bounds are compared by their bits, as the §7.10 gate compares them
+    (`0.0` is not `-0.0`); an Integer literal on a Real port is the Real it grounds to; a Real
+    bound is held only against Real bounds and an Integer one against Integer ones.
+  - **`nominal`** is held to its shape and compared with nothing: §7.10 does not name it, and
+    the gate excludes it from unification.
+  - **A port whose type cannot be derived** (no `@type`, an `isOfDataType` that names none) has
+    its three terms held to their shape and compared, and its bounds are not read: a bound
+    grounds to a number of the port's type. Nothing reads a nested port's type; such a port
+    loaded before and loads now.
+  - **Nothing is propagated**, as for the unit (issue #829).
+  - **Corpus.** No tracked document is refused (35 nested ports declare a `min` and 35 a `max`,
+    in 12 groups, each agreeing with its group); goldens and content ids are byte-identical.
+
+- **The reader looks a boundary input's IRI up once, not once for every input it drives**
+  (GitHub #816, issue #815). Three reader steps repeated work for every input a boundary input
+  drives:
+  - Step 9 sorted the boundary-driven inputs, and the pass-through pairs, with a key that hashed
+    the IRI on every comparison.
+  - The declarations hashed the IRI into two sets for every input.
+  - The minted-alias check searched the owner's input list for every input.
+  
+  Each key is now computed once per element and each position looked up once per shared
+  allocation. The sets read each allocation's text once, and the positions come from a table built
+  in one pass. Order, diagnostics and outcomes are unchanged.
+  - Measured (release): 16 boundary inputs with 64 KiB IRIs over 2,000 / 4,000 / 8,000 targets read
+    in 44 / 56 / 96 ms and load in 51 / 69 / 115 ms. Before, they read in 140 / 261 / 506 ms
+    with GitHub #812, and loaded in 340 / 639 / 1,288 ms on `c60c02ad`, before either change.
+
+- **A boundary input passed through to many outputs is held once** (GitHub #812, issue #811).
+  The reader copied the input's IRI twice for each pass-through pair it collected, and the
+  lowered pass-through block's input connector kept one of those copies. One long input passed to
+  `n` outputs read at 2 copies of its IRI per output and held 1. Each pair now carries the
+  endpoint table's shared subject, and the output's distinct drivers are recorded by interned
+  identity instead of formatted text. No outcome, diagnostic or graph field changes. Measured:
+  0.00 copies per output, read and held.
+
+- **The export and the reader find boundary-driven inputs by set, not by search** (GitHub #812,
+  issue #811). The export plan searched `external_inputs` for every block input. It searched the
+  boundary-driven inputs again, comparing IRIs, for every declared boundary input. And it searched
+  its planned boundary nodes by IRI for every boundary-driven input. The reader's single-assignment
+  check also searched `external_inputs` for every input. Each search was quadratic in a boundary's
+  fan-out, and the IRI comparisons also scaled with the IRI's length. Each is now a set or a map
+  built once, answering exactly what the search answered.
+  - Measured (release): exporting a boundary input fanned out to 4,000 / 8,000 / 16,000 targets
+    takes 6.4 / 13.1 / 27.6 ms (before, 7.6 / 19.6 / 55.7). Sixteen 64 KiB boundary IRIs over
+    2,000 / 4,000 / 8,000 targets export in 5.4 / 8.2 / 14.9 ms (before, 45 / 88 / 182).
+
+- **The identities a document holds under its blocks' instance IRIs are held to 8 MiB**
+  (GitHub #809, issue #807; owner ruling of 2026-11-23). **Breaking, in place:** a document
+  whose identities take more is refused. A scalar parameter is held under its block's IRI and
+  exported as `<IRI>.<name>` whatever its node is called, a padded `hasInstance` output is the
+  identity `<IRI>.<name>` the document never writes, and an input a boundary drives is exported
+  as `<IRI>.in<position>`, so none of them costs the document the IRI's length: a node `urn:p.k`
+  that 500 instances list costs each listing about 20 bytes, and each IRI can be 64 KiB written
+  once under a `@context` prefix. No budget counted them: the export of a model the facade loads
+  wrote up to about 296 MiB of them, and the graph `oce_cxf::import_cxf` returned alone, whose
+  undeclared names the facade's load gate never sees, any amount.
+  - **The rule.** `MAX_DOCUMENT_INSTANCE_PATH_BYTES` (8 MiB, `pub(crate)`, in
+    `oce-cxf/src/instance_path_budget.rs`) counts the instance IRI as expanded, `.`, and the name
+    or `in` and the position of every listing of a scalar parameter (declared by its class or
+    not; a node many instances list counted for each listing), every padded output, and every
+    boundary-driven input, with checked arithmetic, on `import_cxf` and so on both facade
+    entry points.
+  - **When.** The padded outputs of each active `hasInstance` instance together, in `@graph`
+    order, before lowering builds any of them; each parameter listing as Step 7 reads it, before
+    anything is built for it (an array listing goes to the array budgets, never here, and a
+    scalar listing's string value to the string budget after this one); each boundary-driven
+    input once Step 9 has found it. Whether a document is refused does not depend on that order;
+    which identity is refused does, and both orders are pinned.
+  - **The refusal.** `resource-limit-exceeded` on the listing, the instance or the boundary
+    input, naming an excerpt of the IRI; it reserves nothing. An instance whose padded outputs do
+    not fit ends the read before lowering.
+  - **Not counted**, and what bounds each: authored port, member and boundary IRIs (the document
+    spells them, so the 8 MiB admission and the 8 MiB expansion budget); array element paths (the
+    array budgets); `<IRI>.out<k>`, which the export mints only for an output with no IRI, which
+    the reader never makes.
+  - **What loads today and is refused.** No tracked or `open-control-library` document holds
+    more than 15,240 bytes of these identities (`cooling_only_controller.jsonld`: 167 parameters,
+    43 boundary-driven inputs, 213 blocks), and none has an instance IRI over 128 bytes; the
+    540-load corpus reads, loads and exports byte-identically.
+  - **The export's worst case**, computed, not run: those identities, written at most three
+    times each, at most 24 MiB; the blocks' `@id`s at most 16 MiB; the array elements about
+    188 MiB, or 216 MiB with strings: about 256 MiB, where it was about 512 MiB. The rest of the
+    document's text (type IRIs, keys, 36 bytes and the value a parameter, about 73 a minted input
+    and 62 a padded output, authored IRIs as written) is in proportion to the document, measured
+    with short IRIs at up to 2.65 times it, about 22 MiB at the 8 MiB admission, and 12 MiB more
+    for authored IRIs written through the `@context` expansion: about 290 MiB in all. A graph
+    `import_cxf` returned is now bounded by the same budgets, plus its blocks' IRIs and the rest
+    of its document's text, which grow with its document. The facade's 8 MiB admission refuses
+    any document large enough to approach the budget with realistic content (these identities
+    are about 3.6% of the corpus's document bytes), so in practice it binds `import_cxf` callers
+    with very large documents, which should split the model.
+  - **Evidence.** `oce-cxf` `instance_path_budget_tests.rs` (the budget's edges at its real size,
+    overflow, a refusal reserving nothing, the excerpt) and `resolve/instance_paths_tests.rs`:
+    every kind at once read at exactly its bytes and refused a byte short, literal and prefixed
+    alike; each kind refused where it is charged; a shared node charged for each listing, the
+    refused listing following `containsBlock` order in both orders; an array listing not charged;
+    eight listings under an IRI of 1 MiB less 2 bytes taking exactly 8 MiB, and refused a byte
+    longer. `oce-api` `cxf_instance_path_cost.rs`: 256, 512 and 1,024 listings under a 64 KiB
+    IRI (16 to 64 MiB of identities, documents of 81 to 126 KB) refused past the first 126 at
+    peaks of 2.6, 3.9 and 6.3 MB, 4,834 bytes a listing.
+
+- **The reader checks boundary inputs against the identities an export mints without spelling
+  them** (GitHub #809, issue #807). Checking that no boundary input is named like a parameter's
+  or a boundary-driven input's exported `@id`, the reader built every one of them into a set,
+  about twice the block's IRI a parameter, whether the class declared the name or not, before
+  the facade's load gate refused an undeclared one. One leaf under an 8 KiB IRI listing 500
+  undeclared parameter nodes, a 63 KB document, read at 10.3 MB, about 5.1 KB + 2.0 × the IRI a
+  parameter, and an 8 MiB document projected to about 80 GB. Both identities end in a suffix
+  with no `.`, so each boundary input is now split once at its last `.` and its parts looked up
+  (a block's instance IRI; one of its parameter names, or `in` and a position as the export
+  writes it, no sign and no leading zero), and nothing is built. Measured, the same document
+  reads at 2.2 MB, and a parameter costs the reader about 5 KB whatever its block's IRI, the
+  reader's fixed cost for each node (issue #808): 256 parameters under 2, 4 and 8 KiB IRIs read
+  at 1,395,107 / 1,425,827 / 1,487,267 bytes. The answers
+  are unchanged: `oce-cxf` `export_declared_input_attrs` pins the spellings the split refuses
+  (`in0`, `in1`, a parameter's name whatever its node) and the ones it leaves alone (`in00`,
+  `in01`, `in2`, `in`, `in+1`, `IN0`, a nameless parameter, a prefix that is not the whole IRI).
+  The cost is pinned at 1x/2x/4x by `oce-api` `cxf_instance_path_cost.rs`.
+
+- **An export peaks at its bytes and a few percent more** (GitHub #806, issue #803). The exporter
+  built every node of the document before serializing it: a 1,120-byte node for each array
+  element, more while the node vector grew, and its plan held copies of every block's IRI and of
+  each parameter's and minted port's `@id`. A `MatrixGain` whose `K` is 128 × 128 exported 1.67 MB
+  at a peak of 58.7 MB, the 256 × 256 gain the minted budget admits was projected at about 235 MB,
+  and documents of many instances, blocks or minted ports peaked at 2.9 to 4.1 times their bytes.
+  It now writes one node at a time into a buffer of exactly the document's size, measured by a
+  first pass that only counts the bytes; every node is written by a view that spells each `@id`
+  (a block's IRI, a parameter's `<IRI>.<name>`, a port's own IRI or `<IRI>.in<k>`) and each
+  string's CDL literal straight from the graph; the plan borrows every IRI, and its duplicate
+  check holds a parameter's and a minted port's `@id` as parts, compared as the bytes they spell.
+  No outcome, byte or diagnostic changes, and no limit is added. The export's deferral warnings
+  borrow their block's IRI as well (issue #799).
+  - **What it costs now** (debug, `allocation-counter`, peak over bytes): `CDL.Reals.PID`
+    instances listing shared parameter nodes 1.001 (before, 2.93); 1,024 blocks 1.016 (3.56);
+    1,024 minted ports 1.026 (4.08); a 128 × 128 gain 1.034, 1,723,336 bytes for 1,667,236
+    (before, 58,704,353); 90 × 90 under a 921-byte root 15,869,468 for 15,828,568 (68,096,216);
+    256 × 256 6,820,936 for 6,709,540; array elements whose paths are a dozen bytes about 1.16,
+    where the duplicate check's fixed 40 bytes for each `@id` counts. A refused plan of 1,024
+    parameters on a block whose IRI is 1, 4 or 16 KiB peaks at 76,624 / 82,768 / 107,344
+    (before, 3,305,436 / 12,767,196 / 50,614,236). What an export requests in all is now 1.0 to
+    2.2 times its bytes (before, 4.5 to 78): 1.003 for the `PID` instances, 1.04 for blocks, 1.06
+    for minted ports, 1.8 for the gains and 2.2 for array elements with a dozen-byte path, where the
+    duplicate check's entries, freed before anything is written, are most of it.
+  - **The bound, stated, with no limit (owner decision of 2026-11-22).** The bytes, each `@id`
+    written as it is spelled, `B` the bytes of a block's instance IRI: each parameter, scalar or
+    array element, 2 × (B + 1 + name) + 36 + its value's text (a Real at most 24 bytes, a
+    string's CDL literal at most 6 times its text plus 4); each input port with no IRI of its own,
+    as every input a boundary drives is, 3 × (B + 3 + digits) + about 73; each such output port
+    2 × (B + 4 + digits) + about 62; each block 2 × B + its type IRI + about 70; each authored
+    port, boundary and boundary-output IRI two or three times, as the document spells it. A `PID`
+    instance writes its IRI 32 times (1,049,504 bytes an instance under a 32 KiB IRI); 16 of them
+    are a 45,826-byte document when the IRIs are written under a `@context` prefix, and export
+    16.8 MB. For a model the facade loads, computed from those terms, not run: the array elements
+    about 188 MiB (2^20 Real elements whose paths take the 64 MiB path budget) or 216 MiB (strings
+    at the string budget); the scalar parameters and minted ports, which **no loader budget counts
+    today (issue #807)**, at most 37 copies of each instance IRI (`CDL.Reals.PIDWithReset`: 12
+    scalar parameters, 3 boundary-driven inputs, and its output, whose `@id` the `hasInstance`
+    dialect pads as `<IRI>.<name>` when the document lists no output) over at most 8 MiB of
+    instance IRIs (each spelled at least twice, against the 8 MiB document or the 8 MiB
+    `@context` expansion budget), about 296 MiB; about 512 MiB with both, the peak a few
+    percent more. A hand-built graph, or one from `oce_cxf::import_cxf` that never passed the
+    facade's validation, is bounded only by these terms applied to the graph: an IRI shared by `N`
+    parameters is written `2N` times, and bounding such a graph is the host's responsibility
+    (`docs/host-responsibilities.md`, the `export` rustdoc).
+  - **Evidence.** `oce-cxf`:
+    - `export_write_tests.rs`: the bytes equal the document built in full of `Node`s and
+      serialized with `write_document`, and the counting pass equals them with the buffer's
+      capacity (also a debug assertion in the writer). Covered: every fixture the exporter
+      accepts; identities, names and values that need escaping (U+2028, U+2029, U+007F, control
+      and non-BMP characters among them); Reals of every written form; arrays of rank 1 to 3;
+      strings; a partial export beside deferred blocks; an export whose list ends partway
+      (nothing written); a parameter's `@id` held in parts colliding with the same `@id` spelled
+      whole, in either order.
+    - `export_write_generated_tests.rs`: 4,000 hand-built graphs drawn from a fixed seed (1,058
+      accepted and compared, 62 of them with ports at two-digit positions; 2,942 refused).
+      Minted port ids at two-digit positions (`.in10`, `.out11`) are also pinned by bytes stated
+      by hand.
+    - `export_emitted_ids_tests.rs`: an `@id` in parts, a parameter's or a minted port's,
+      compares and dedupes as the `String` it spells.
+
+    `oce-api` `cxf_export_element_cost.rs`: the peak within a stated share of the bytes at
+    1x/2x/4x for gains under short and long roots, `PID` instances (bytes exactly linear, 32
+    copies of the IRI an instance), many blocks, many minted ports, string arrays, a node listed
+    by four leaves and a hand-built block sharing one IRI; the plan flat in the IRI's length.
+
+    The 540-load corpus (tracked documents, `open-control-library` as written and rewritten)
+    records identical load outcomes, content ids, blob bytes, diagnostics and export bytes
+    against the base.
+
+- **The G36 enumeration check builds a refusal only when the list keeps it** (GitHub #806, issue
+  #799). A parameter typed by a G36 enumeration is judged once for each instance that lists it,
+  and its refusals quote the value's text or the typing IRI; each was built and then pushed, so a
+  node with a 64 KiB value listed by 1,024 instances built 64 MiB of messages after the read's
+  list had ended at 8 MiB. Each refusal is now raised, built only while the list has room, and the
+  non-canonical typing-IRI refusal is described first and built only when raised. Diagnostics are
+  byte-identical; each refusal's code, subject and text is pinned by `oce-cxf`
+  `enumeration_parameters_tests.rs`. Measured on that document (a string literal, which grounds once): 42,656,686 /
+  49,200,742 / 62,289,774 bytes requested at 256 / 512 / 1,024 leaves, 25,563 a further leaf
+  (before, 67,844,910 / 124,765,414 / 238,607,342, 222,346 a further leaf). Pinned by `oce-api`
+  `cxf_g36_enumeration_check_cost.rs`.
+
+- **The exporter borrows a connector's diagnostic subject** (GitHub #806, issue #799). Each
+  connector's subject, a copy of its block's IRI, was built whether or not a finding used it; it
+  is now borrowed from the graph and copied only by a finding that is raised. 1,024 outputs of a
+  block whose IRI is 64 KiB export requesting 664,452 bytes in all, 519 a further output (before,
+  72,837,190, 70,494 a further output). Diagnostics are byte-identical. Pinned by `oce-api`
+  `cxf_export_element_cost.rs`.
+
+- **The array elements a document mints are held to 65,536 and 8 MiB of paths** (GitHub #802,
+  issue #756; owner rulings of 2026-11-22). **Breaking, in place:** a document whose broadcasts,
+  array expressions (brace literals included) and further listings of an array node together
+  mint more than 65,536 elements, or mint elements whose paths take more than 8 MiB, is refused,
+  where it loaded (or was refused later, after the reader had built every element) while it fit
+  the element and path budgets. No tracked or `open-control-library` model mints more than 12
+  elements or about 1.1 KB of paths (the vendored `ReliefFanGroup` translation, refused for other
+  reasons), none lists a written array twice, and none that loads mints one.
+  - **What was wrong.** A broadcast (`q[n]` with the value `[v]`), an array expression
+    (`fill(v, n)`) and a further listing of an array node make `n` elements from values the
+    document writes once, at about 339 bytes an element at the reader's peak with a short
+    instance IRI and about 1.9 bytes more for each byte of its path. The element budget let
+    `q[1048576]` broadcasting `1.5`, a 5.6 KB document, read at a peak of about 355 MB (11.2 /
+    22.3 / 44.4 MB measured at 32,768 / 65,536 / 131,072) and once load at 786 MB; a written
+    `q[1024]` listed 1,024 times, about 26 KB, read at about 304 MB; and a broadcast of 65,536
+    under a 1,005-byte IRI, 12 KB, at about 142 MB (projected).
+  - **The budgets.** `oce_cxf`'s `MAX_DOCUMENT_MINTED_ARRAY_ELEMENTS` (65,536) and
+    `MAX_DOCUMENT_MINTED_ARRAY_PATH_BYTES` (8 MiB), beside `MAX_DOCUMENT_ARRAY_ELEMENTS` and
+    `MAX_DOCUMENT_ARRAY_PATH_BYTES`, against which minted elements and their paths count too.
+    Minted: every element of a broadcast on two or more elements, of an array expression of any
+    kind, and of every listing of an array node after the first that reserved its elements, whatever
+    the spelling; the first listing of a JSON list writes its elements and mints none. Each listing
+    of a node is charged as a listing of a separate node would be, its grounding shared or not
+    (issue #749), except that one node's first listing writes. "First" means first in
+    `containsBlock` order, and a further listing's minted paths are spelled under the IRI of the
+    instance that lists it, so a document's outcome can depend on that order when its owners' IRIs
+    differ in length: a written `q[8322]` listed by `urn:c0` and then by an instance with a
+    1,005-byte IRI is refused, and in the other order reads (deterministic, and no bound escapes:
+    the long first listing is charged to the 64 MiB path budget). A document may hold at most 65,536
+    elements written as array expressions, and one brace literal holds at most 4,095, so 17 brace
+    literals of 4,000 elements are refused where the same values as JSON lists read: large arrays
+    belong in JSON lists. Both are charged after the element and path budgets, before the value is
+    read or any name or element is built; crossing either is `resource-limit-exceeded` on the
+    parameter node, naming the limit, and reserves nothing. So a document refused before is still
+    refused, though its diagnostics can differ: a parameter these budgets refuse no longer draws on
+    the element budget, so a later one that used to be refused may fit (the 1.5 KB document of four
+    `p[1048576]` broadcasts, issue #365, went from three element-budget refusals to four minted
+    ones).
+  - **What it costs now.** The issue's document and its `fill(1.5, 1048576)` spelling are refused at
+    peaks of 126,587 and 126,425 bytes, the same at 262,144 and 524,288 elements; the long-IRI
+    broadcasts at 16,384 to 65,536 at 151,779. At both budgets together a document reads at 25.9 MB
+    as one broadcast (65,536 elements, 8,377,502 bytes of paths) and at 27.5 MB as a written
+    `q[1024]` listed by 65 instances with 120-byte IRIs, and a `MatrixGain` whose 256 × 256 `K` is
+    broadcast under a 116-byte root loads at 49.7 MB, 140.3 MB requested; under a 921-byte root a 90
+    × 90 gain loads at 26.5 MB and a 128 × 128 one is refused at 5.2 MB. A leaf listing one array
+    node twice is still refused as `duplicate-parameter` by the validator, after a reader peak of
+    about 19.5 MB at the minted budget (25.7 MB for the facade load). Exporting such a model was not
+    bounded then (issue #803, the first entry of this section).
+  - **Where elements are made, swept.** Only the reader's expansion of a preserved array makes
+    table elements. Array connectors, array instances and composite array declarations are
+    refused before they are grounded; a class whose port count comes from a parameter is refused
+    in the `hasInstance` derivation; authored vector ports are each written in the document; the
+    buffers a width parameter or `MatrixGain`'s `K` sizes inside a block are the constructed
+    budget's (GitHub #721, #788); and an evaluation that builds an array it does not keep (a
+    symbolic `sizeOfDimensions`, a leaf's array member read in a guard scope, an expression longer
+    than its declared shape) is held to `oce-expr`'s 2^20 elements an array and the evaluation
+    budget, and dropped at once.
+  - **Evidence.** `oce-api` `cxf_minted_array_cost.rs`: the issue's broadcast and its `fill`
+    refused with the peak pinned and flat at 1x/2x/4x; exactly 65,536 read and 65,537 refused
+    for a broadcast, two dimensions, an array expression, two arrays, brace literals (the same
+    values as JSON lists read) and a written `q[1024]` listed 65 times by one leaf or 65 leaves;
+    shared against separate nodes and the same refusal whatever order the owners come in; and
+    the facade's duplicate refusal with its peak. `cxf_minted_array_path_cost.rs`: the minted
+    paths at 8 MiB and one byte past, for one row and for 64 rows, under a 1,005-byte IRI and
+    for a re-listed node; long-IRI broadcasts refused at a flat peak; shared against separate
+    nodes; a broadcast's refusal the same in any owner order under IRIs of one length, and both
+    orders of the short and long owners above; the worst cases at both budgets; and the
+    921-byte-root gain. `oce-cxf` `arrays_tests.rs` pins each budget's edge, the order of the
+    four checks, that a refusal reserves nothing from any budget, what counts as minted, and that
+    a node's first listing writes and each later one mints. `resolve_load_bounds.rs` and
+    `hostile_load_bounds.rs` pin the element budget's edge with arrays that reserve their
+    elements and are refused for their length, building no 2^20-element table; no test reads a
+    document of 2^20 elements any more (it would hold about 640 MB; issue #804). Documented in
+    [host responsibilities](docs/host-responsibilities.md) and the composite subset.
+
+- **A value many owners read is grounded once for the document, and each owner is charged what
+  grounding it again would spend** (GitHub #797, issue #749). A parameter node that many leaves
+  list was grounded again by each leaf in resolver Step 7, and a declaration many composites list
+  again by each composite in lowering and in the guard scope of each composite with a conditional
+  child, where it was also parsed again for the declarations' dependency order. Each grounding
+  lexed the value's text and built its result anew, so a long string cost `owners × text` while
+  each further owner cost the document a reference: 1,024 `Constant` leaves listing one 60 KB
+  string, a 702 KB document, requested 1.31 GB before the string budget refused them (reproduced
+  on the base, debug: 322,197,867 bytes at 256 leaves).
+  - **The rule.** In each of the three passes, a value of a node that two owners or more list,
+    written as an expression or a typed literal, is grounded once and every owner shares the
+    result, when the grounding looked up no name and was not refused for the evaluation budget;
+    so is the parse of a declaration's expression, and the evaluation of an array expression when
+    it is an array of exactly the element count the element budget charged for its owner
+    (`oce_cxf`'s `DocumentGroundings`). The grounding runs under a scope that forwards to the
+    owner's and records whether a name was looked up. This is exact: the evaluator consults a
+    scope only to look a name up, to resolve an enumeration (the same catalog tables under every
+    scope of the resolver) and to ask whether non-finite values are refused.
+  - **The evaluation budget is charged as before.** The fuel the one grounding spent is recorded
+    (`oce_expr::eval_fuel_remaining`, new), and every later owner that takes the result is charged
+    that much (`oce_expr::spend_eval_fuel`, new), which is what grounding it again would spend:
+    an evaluation is deterministic. When the fuel left does not cover it, grounding again would
+    refuse partway, at a point only grounding again finds, so that owner grounds the value itself,
+    as before. A broadcast's one value is still charged once per instance (issue #736). So no
+    outcome changes: 40 leaves of `sum(fill(1.0, 1000000))` are refused from the same leaf with the
+    same diagnostics whether they share one node or each has its own, and so are the most leaves
+    that fit the budget and one more.
+  - **What the caches hold.** Only what the document paid for: a kept result or error is built
+    from its value's own text (a string from its literal, shared with the tables), and an array
+    evaluation is kept only at the element count the budget charged. An evaluation of another
+    length is dropped once its owner has read it: before this was pinned, array nodes declared at
+    one element whose value builds a million held each evaluation to the end of the pass (8 such
+    nodes peaked at 192.3 MB); they now peak at 24.4 MB, as with a node for each leaf.
+  - **What changes.** The 256-leaf document requests 10,483,283 bytes, and the issue's shape
+    costs 26.5 KB a further leaf, what reading the leaf's own nodes costs, with the value
+    grounded once; each listing is still charged to the string budget, so the same listings are
+    refused. No outcome, content id, blob, warning, export or diagnostic changes: 540 loads of the
+    tracked and `open-control-library` corpus are byte-identical before and after.
+  - **What does not.** A value that reads a name (`k + 1`) is grounded under each owner's scope,
+    since each may give it a different value; such a value with long text still costs its text
+    once an owner, and so does every owner whose fuel left is below a shared value's cost. Issue
+    #798 charges lexing to the evaluation budget.
+  - **Evidence.** `oce-cxf` `document_groundings_tests.rs` counts groundings and parses: one for
+    the shared value at 16, 32 and 64 leaves and at 8, 16 and 32 composites (before: one an
+    owner and pass), each leaf's table equal entry by entry to the table of a node of its own, the
+    two-owner edge, the exact set of shared nodes, and a shared array expression evaluated once.
+    `document_groundings_parity_tests.rs` holds each leaf to its own value where the value reads
+    the leaf's `k` (`fill(k, 2)`, `k + 1` listed twice, a broadcast `[k * 2]`), the evaluation
+    budget shared against separate at the review's 40 leaves and at the edge, a shared broadcast,
+    failing values, and what the caches retain. `oce-api` `cxf_shared_parameter_identity.rs`
+    loads leaves of `Reals` and `Integers` `Constant` sharing `k`, and composites with and
+    without a conditional child sharing a Real or Integer declaration, over fourteen values (an
+    Integer on a Real, past 2^53, `1/0`, a string, a Boolean, typed literals, an enumeration, an
+    undefined name, an array on a scalar, `1e308*10`, a parse error), and requires the outcome,
+    content id, blob bytes, warnings and diagnostics of the separate form. `cxf_shared_parameter_cost.rs`
+    holds the issue's 60 KB value at 256, 512 and 1,024 leaves to a fixed number of copies over
+    the same documents with a one-letter value (measured 2.31, 2.52 and 2.91 MB more; 1.26 MB a
+    leaf before), the leaves sharing one allocation, and the one-element arrays' peak flat at 1,
+    4 and 8 nodes.
+
+- **A boundary output's attributes are read once for all the pass-through pairs wired to it**
+  (GitHub #797, issue #750). A root boundary output wired from many boundary inputs gets one
+  pass-through block a pair, and each block's output connector read the output's §7.4.1
+  attributes again, copying a long `quantity`, `unit` or `displayUnit` once a pair: 1,024 inputs
+  onto a 64 KiB `quantity`, a 232 KB document, peaked at 74 MB before the output was refused as
+  multiply driven (256 pairs: 18,624,899 bytes on the base). The output is now read once for each
+  type a pair reads it as; every pair shares the reading (its terms are one `Arc<str>` each), and
+  the reading's findings, recorded once, are raised again for each pair in the order a read of
+  its own raised them, so the diagnostic list is the one a read per pair made. A reading made once
+  the import's list has ended builds no finding and keeps only their count
+  (`oce_diag::DiagnosticList::has_ended`, new), so the readings hold at most what the list holds
+  and one reading's findings more. 256 pairs peak at 1,909,151 bytes, and a further
+  pair costs 6,373 bytes whether the term is 64 KiB or one letter; 192 outputs with 16 KiB `@id`s
+  and six malformed attributes each add 6,584,230 requested bytes for their findings, where
+  holding every reading's findings added 39,321,550. Pinned by `oce-api`
+  `cxf_pass_through_attribute_cost.rs` (256 to 1,024 pairs; the long term against a one-letter
+  one; 40 pairs raising both findings of the output 40 times each; the 192 outputs) and `oce-cxf`
+  `pass_through_tests.rs`: an output read as Integer and as Real gives each pair the attribute
+  set of its own type, and fourteen pairs of three types onto two outputs list, count and order
+  their 43 findings as a read per pair does, at ids of 8 bytes to 3 MB (43, 27, 11, 5 and 2
+  listed).
+
+- **A node's second spellings of a property are looked up in its keys sorted once** (GitHub
+  #797, issue #751). Each alias of a node (a key `s<i>:min` through a `@context` term bound to
+  the S231 namespace) asked whether the node was also written with its compact key by scanning
+  every key the node authored, so `A` aliases on a node of `K` keys cost `A × K` comparisons, each
+  alias costing the document about 55 bytes: 100,010,000 comparisons for 10,000 aliases. The keys
+  are now sorted once per node, on the first lookup, and searched (`AuthoredKeySet`): 274,901
+  comparisons for the same node, growing as `K log K` (59,048 / 127,418 / 274,901 at 2,500, 5,000
+  and 10,000 aliases), and a node with no alias sorts nothing. Refusals are unchanged. Pinned by a
+  count of comparisons in `oce-cxf` `property_keys_cost_tests.rs`, allocations being blind to it.
+
+- **An export's diagnostic list is held to 8 MiB of text, its deferral warnings included**
+  (GitHub #797, issue #753). **Breaking, in place** for a hand-built graph whose export findings
+  or warnings pass 8 MiB of message and subject text: its list now ends with the closing
+  `resource-limit-exceeded` error, and an export whose only overflow was warnings is refused
+  where it returned `Ok` with every warning. No loaded model comes near it. The exporter raised
+  one `export-unsupported` finding per parameter, connector or connection of a block it cannot
+  emit, each copying the block's instance IRI, and one `export-deferred` warning per deferred
+  block, which copies it twice, into a plain vector: 1,024 non-finite parameters on a block with a
+  64 KiB IRI were a 64 MiB list (peak 67,848,091 bytes). Every export finding and warning is now
+  raised into an `oce_diag::DiagnosticList`, the list the reader and the validator hold theirs
+  to: the first that does not fit ends it, and the rest are counted, never built. The same graph
+  peaks at 8,901,407 bytes, and 4,096 findings at 9,196,319. `CxfError::Validation`'s rustdoc no
+  longer exempts an export. Pinned by `oce-api` `cxf_export_diagnostic_list_cost.rs` (256 to
+  4,096 findings; 128 findings of exactly 65,536 bytes listed whole and a 129th counted; 256
+  deferred blocks sharing one 64 KiB IRI refused after 63 warnings). Documented in
+  [host responsibilities](docs/host-responsibilities.md#a-refusal-list-is-a-bounded-answer).
+
+- **A load's signature probes are charged to the constructed budget, so a refused document
+  costs work bounded by the budget, not by its block count** (GitHub #788, issue #722).
+  **Breaking, in place** for documents already refused: which refusal they get, and at which
+  stage. No document that loaded before is refused now, and none changes its content id or blob
+  (the corpus below).
+  - **What was wrong.** The CXF load constructs every block up to three times: the resolver
+    constructs each leaf to read its resolved signature and drops it (Step 8, port binding), the
+    validator does the same in its interface rule, and instantiation keeps what it builds. Only
+    instantiation was charged to the model-wide budget (GitHub #721, issue #700). Each probe was
+    dropped before the next, so the peak stayed one block, but the work did not: a
+    `CDL.Reals.Sources.TimeTable` sized by one `table_524288_2` cell (about 500 bytes of CXF)
+    zero-fills 8 MiB in each probe pass, and the document is refused only once both have run
+    (the load gate refuses the unfilled table). Measured on the base (84db2d76, debug, macOS
+    arm64): 16 such blocks requested 268,891,973 bytes, 64 requested 1,075,557,237, and 5,000
+    (2.6 MB of CXF) requested 84,021,160,586 bytes in 19 s.
+  - **The charge.** Each pass now charges its probes to an `oce_blocks::ConstructedBudget` of its
+    own, as it constructs them: exactly the budget is accepted, and the first block that takes a
+    pass past it is one `resource-limit-exceeded` error on that block, with the message the
+    facade records at instantiation, and no later block of that pass is constructed. The passes
+    construct the same blocks from the same parameters (the resolver's table is final once Step
+    7 grounds it; unification changes attributes, not parameters), so their totals are equal or
+    the resolver's is smaller, and a model that instantiates within the budget passes both
+    probes. No valid document comes near the budget (under half of it,
+    `cxf_constructed_budget.rs`).
+  - **Where it is reported.** A CXF document whose probes cross the budget is refused by the
+    resolver: `OcError::Cxf`, at the receipt's `Import` stage, subject the crossing block. It was
+    refused by the validator before (`parameter-out-of-range` for the unfilled tables of the
+    issue's shape) or at instantiation (`OcError::Build(BuildError::ConstructedTooLarge)`). A
+    graph built directly meets the validator's probe first (`OcError::Validate`); instantiation's
+    refusal is unchanged for paths that construct without probing (`Engine::resume`).
+  - **Measured** (head, debug, macOS arm64): 16, 32 and 64 blocks of the shape above request
+    33,967,593, 34,375,433 and 35,190,953 bytes (four probes and the document), and 5,000 blocks
+    154,087,177 bytes in 0.37 s, all refused at the fourth table; the peak is unchanged.
+  - **Evidence.** `oce-cxf` `resolve_probe_budget.rs` and `oce-validate`
+    `tests/probe_budget.rs`: the edge on both sides in either order, the request saturated, no
+    block after the crossing bound or compared, unregistered classes not charged, runs
+    identical. `oce-api` `cxf_constructed_budget.rs`: the refusal and its `Import` stage, the edge
+    through both passes, and `bytes_total` flat from 16 to 64 blocks; `validate_sparse_table_cost.rs`
+    now holds the validator's one-finding-per-table claims on tables that stay inside the budget
+    (the issue's own 4- and 50-block documents are refused by the resolver).
+  - **Documented** in the [ingest resource bounds](docs/host-responsibilities.md#ingest-resource-bounds),
+    which now also state what `Engine::resume` and `Engine::compile_blob` hold while they run (a
+    second set of blocks and its state beside the engine's own, up to twice each budget), and the
+    [trust model](docs/compiled-schedule-blob.md#trust-model). The authoring validator's per-block
+    `class_ports` constructions are the same shape above the facade (GitHub issue #785).
+
+- **A leaf's own conditional guard reads each member in the type its class gives it** (GitHub
+  #788, issue #759). **Breaking, in place.** Since GitHub #754 every binding is held in its
+  parameter's type before anything reads it, but the guard scope the specialization pass builds
+  from a leaf's own declarations still read a leaf member as written. So `2` and `2.0` on a Real
+  member could decide a guard two ways: a `CDL.Reals.PID` whose output is conditional on
+  `reverseActing = "yMax + 1 > yMax"` loaded with `yMax` written `9007199254740992` (the Integer
+  sum is greater) and was refused with it written `9007199254740992.0` (the Real sum rounds
+  back, the output is pruned); and `k = "yMax * 4611686018427387904"` overflowed as an Integer,
+  so the guard over `k` named an unknown parameter in the Integer spelling and loaded in the Real
+  one. Every outcome was a load or a typed refusal: no block ran on a value the document did not
+  write.
+  - **The rule.** The specialization pass passes a leaf chain's bridged class path into
+    `evaluate_declarations`, and each grounded member is held by the rule resolver Step 7 holds
+    the parameter table by (`real_parameters::in_catalog_type`, now shared by both): an Integer
+    on a member its class types Real is that Real; an Integer past 2^53 stays as grounded (Step 7
+    refuses it on the binding); an Integer member keeps its Integer, and `2.0` on it is refused
+    as before; Boolean, enumeration and string members, an unregistered class and an undeclared
+    name are untouched. Composite chains keep their declared types (issue #735).
+  - **What moves.** Both reproductions now decide alike in every spelling (bare, typed
+    `xsd:integer` and `xsd:double`, an Integer expression): the first is refused in all of them,
+    the second loads in all of them as one content id and blob. The same flag written on a
+    composite over declared parameters decides the same way, over `==`, `<>`, `<`, `<=`, `/`,
+    `div`, `*`, `+`, `-`, the 2^53 boundaries, signed zeros, `1e308`, `5e-324` and non-finite
+    values. No tracked, vendored or library document has a leaf guard that reads a member written
+    as an Integer: 540 loads, none moved.
+  - **Not changed.** A leaf guard reads the leaf's own declarations only: a member left to its
+    default is unknown to it, as on a composite, and a member bound to an enclosing parameter does
+    not ground there, so a guard reading it is refused where the composite form is decided
+    (GitHub issue #784, pinned as it is).
+  - **Evidence.** `oce-api` `leaf_guard_types.rs` (every case above, leaf against composite, with
+    what the base did), `oce-cxf` `declaration_scope_leaf_types_tests.rs` (the guard scope member
+    by member), and `oce-cli` `parameter_scope_agreement.rs` (the engine, `oce id` and `oce import`
+    each give one verdict for every spelling; the authoring layer has no conditional components
+    and refuses all alike). Documented in [the composite subset](docs/cxf-composite-subset.md).
+
+- **A value read more than once is grounded once, string parameter values are held to 8 MiB a
+  document, the sibling names of a leaf are built once, and nine more refusal routes are raised**
+  (GitHub #752, issues #736, #731 and #711).
+  - **A broadcast value is grounded once** (issue #736). The one value of a broadcast array
+    (`q[n]` with the value `[v]`) was grounded again for each element, each a value of its own,
+    so a string was copied `n` times: `q[1024]` with a 60 KB string, a 67 KB document, loaded
+    at a peak of 126,551,003 bytes after requesting 704,483,762, and `q[4096]` at 506,136,539.
+    It is now grounded once, at the first element not refused for a collision, and every element
+    shares the result: one allocation for a string, one error for a failure, raised once an
+    element as before. So is every value of a parameter node an instance lists more than once.
+  - **String parameter values are held to 8 MiB a document** (`MAX_DOCUMENT_STRING_PARAMETER_BYTES`,
+    issue #736; owner ruling of 2026-11-21, recorded on GitHub #752). A value shared by many table
+    entries is still written out once per entry by each consumer of the table (the content id's
+    canonical bytes, the loaded model's projection, a compiled blob), so sharing alone left the
+    issue's `q[4096]` at a peak of 254 MB. The string values of every parameter table of a document
+    are now counted once per entry, shared or not, and the first that does not fit is refused as
+    `resource-limit-exceeded`, subject the parameter and naming its instance: ``string parameter
+    value of 61440 byte(s) on `http://example.org#MinLoop.con` does not fit: the parameter tables of
+    the document already hold 8355840 of the 8388608 bytes of string values a document may hold,
+    each table entry counted``. An array mints none of its later elements. The issue's documents are
+    refused at their 137th element at a peak of 672,380 bytes; a document whose strings fill the
+    budget to the byte loads at 8,593,382. The catalog's string parameters are `Utilities.Assert`
+    messages, and no tracked or library model holds more than 176 bytes of them.
+  - **Sibling names are built once per leaf** (issue #731). Each array parameter rebuilt the set
+    of the leaf's parameter names its minted names are checked against, so `P` arrays cost `P²`:
+    2,000 empty arrays on one leaf, a 415 KB document, took 1.6 s and requested 293,333,683
+    bytes. The set is built once, on the first name minted, and holds the array's own local name
+    too, which no element name can equal. The same document requests 14,797,731 bytes, and a
+    further array costs 7.3 KB (216 KB before); a count of names inserted pins it at `P + 1`.
+  - **Nine more refusal routes raise their findings** (issue #711): an element of a broadcast
+    whose one value fails, a parameter listed again whose value fails, a non-finite parameter
+    listed again, a minted name a sibling has, a guard operand naming no parameter or outside
+    the guard profile, a back-reference closing a `containsBlock` cycle, and the six attribute
+    findings of a pass-through pair. Past the diagnostic list's budget each costs a count: on a
+    256 KiB `@id` a further item requests 0 to 582 bytes where it requested 524,904 to 1,311,378
+    (7,544 with the sibling node a collision needs, where 531,985), and 512 pass-through pairs
+    onto a 12 KiB output add 17,480,217 bytes where they added 76,830,733. A parameter node
+    listed again no longer copies its `@id` to find it was checked. The `@context` route of the
+    issue was raised by GitHub #730, and the validator's list by GitHub #732.
+  - **A broadcast or repeated value is charged its evaluation once** (the coordinator's call in
+    the review of GitHub #752). The per-document evaluation budget (`MAX_DOCUMENT_EVAL_FUEL`,
+    2^26 work units) bounds the work evaluation does, and that work is now done once: so a
+    document refused before for the cost of evaluating the same value again now loads.
+    `minimal_loop.jsonld` with `q[40]` broadcasting `sum(1:1048576)` was refused with nine
+    `grounding-failed` (expression too expensive) and now loads, each element
+    `Integer(549756338176)`. The same values written out forty times are forty evaluations,
+    charged each, and that document is still refused.
+  - **What else grounding once changes:** nothing for a document that loads either way. A later
+    read could only differ if a name the value reads were bound in between in the region the
+    reads share; for a broadcast that is another array of the same instance minting the same
+    element name, and a node listed twice is always refused (`duplicate-parameter`, or its failed
+    grounding). In those refused documents the reader's diagnostics may differ from grounding
+    each read again. The 257 tracked documents that hold an `@graph` and the 139 CXF documents of
+    `open-control-library` (as written and with the retired namespace rewritten), 535 loads, give
+    byte-identical outcomes, diagnostics, `Engine::params()`, resolved models and content ids
+    before and after. A seeded comparison of 2,000 random leaves against a reader that shares
+    nothing pins the same.
+  - **Breaking, in place:** a document whose parameter tables hold more than 8 MiB of string
+    values loaded before, memory permitting, and is now refused, among them a 4 MiB string node
+    listed by two instances. Tightening accepted CXF input is not a format change (as for GitHub
+    #713 and #724), so no format, content id, blob or golden moves and the workspace version is
+    not bumped.
+
+- **The parameter scope sees the Real a Real parameter holds** (GitHub #754, issues #735,
+  #734; owner ruling of 2026-11-21). **Breaking, in place**, inside 0.6.0 with no further bump.
+  GitHub #720 held an Integer bound to a Real parameter as a Real in the block's own table only:
+  the sibling scope a later member reads and the composite scope its children inherit kept the
+  Integer the document wrote, and a sequence parameter's declared `S231:isOfDataType` was not
+  read. So `2` and `2.0` were still two models wherever another binding read the value:
+  `Integers.Sources.Pulse { period = 4, amplitude = period }` loaded with amplitude 4 while the
+  `4.0` spelling ran on the default 1; a root `p` declared `S231:Real` bound to
+  `Integers.Sources.Constant.k` loaded written `4` and was refused written `4.0`, where the
+  authoring layer refused both; and `Sin { amplitude = 134217728, offset = amplitude*amplitude }`
+  was refused (2^54) in the Integer spelling and loaded in the Real one.
+  - **The rule.** Each binding is held in its parameter's type as it is grounded, before it
+    enters the table or any scope: a block member by the catalog type (scalars and preserved
+    array elements alike; `resolve::real_parameters::hold_in_catalog_type`), a composite or root
+    parameter by its declared type (`hold_in_declared_type`). The three counterexamples now
+    behave identically in both spellings: the first two are refused with
+    `parameter-kind-mismatch` on the Integer parameter (the engine and `oce import` / `oce emit`
+    agree), the third loads with `offset` the exact Real 2^54 (and 2^64 for 4294967296). An
+    explicit `integer(period)` is the author's conversion and runs as written.
+  - **Newly refused.** A sequence parameter whose value is of another kind than its declared
+    `S231:Real`, `S231:Integer` or `S231:Boolean` (`2.0` on a declared Integer, a Boolean on a
+    declared Real): `parameter-kind-mismatch` on the declaration. An Integer past 2^53 on a
+    declared Real: `parameter-out-of-range` on the declaration. A parameter with no declared type,
+    or one declared an enumeration, keeps the kind the document wrote. An Integer block parameter
+    bound to a Real one, through a reference or an Integer expression over it, is refused by the
+    kind rule above.
+  - **What moves.** A document that reads an Integer out of a Real parameter now loads to the
+    Real reading or is refused; none does among the tracked documents and the 139
+    `open-control-library` rules, so no golden, pin, blob fixture or content id moved. The
+    specialize pass holds a composite's or the root's declarations the same way, so a guard over
+    a declared-Real sum (`p + 1 > p` at 2^53) prunes alike in both spellings; a leaf's own chain
+    there still read its members as written (refusals only, never a wrong value) until GitHub
+    #788 (issue #759). A value a document lists more than once and GitHub #752 grounds once is held per
+    listing, in the type of each parameter that lists it. The claim is a test now:
+    `oce-api`'s `integer_respelling_identity.rs` respells every integral Real `S231:value`
+    literal of every tracked document as a bare Integer and as a typed `xsd:integer` and requires
+    the same content id, blob and parameter table, or the same refusal (one fixture, whose
+    constant carries two parameters its class does not declare, is told apart: GitHub issue
+    #748). `parameter_scope_kinds.rs` holds the counterexamples and a property test over random
+    kinds, values and arrival paths (a literal, a root parameter untyped or declared, a reference
+    or an expression) to the exact value or a typed refusal; `oce-cli`'s
+    `parameter_scope_agreement.rs` holds the engine and the authoring layer to one verdict.
+
+- **Breaking in place: a Real parameter written as an Integer loads as a Real, and the workspace
+  moves to 0.6.0** (GitHub #720, issue #683). A CXF document may write a Real parameter's number
+  as an Integer: a bare JSON integer, a typed `xsd:integer`, an Integer expression, or a reference
+  to an Integer sequence parameter (G36 `TrimAndRespond` binds `numIgnReq` to a Real `Constant.k`).
+  Grounding is literal-natural, so the resolved model held `Value::Integer` there. Every block
+  constructor widened it, so the run was the same for both spellings, and everything else told
+  them apart: the parameter table declared the parameter Integer (a host's Real `set_param` was
+  `ParamType`, and `oce verify` with `params: {"hys.uLow": -0.5}` failed at bind), the
+  compiled-schedule blob carried an Integer, and the canonical content id differed, so
+  `oce import` then `oce emit` moved the id of such a document. The owner ruled "normalise at
+  load" (2026-11-21).
+  - **The rule.** Once an instance's parameters are grounded and before anything else reads
+    them, the resolver holds an Integer bound to a parameter the block catalog types Real as the
+    Real of the same value: scalars and flattened array elements (`k_2`, `table_1_2`) alike,
+    whatever the literal's spelling and whatever a sequence parameter it came through is
+    declared as. The catalog type is `oce_blocks::parameter_value_type(class_path, name)`, new,
+    which reads the same evidence as `class_parameters` by the name a model binds. An Integer on
+    an Integer, enumeration or undeclared parameter is untouched. A Real is untouched bit for
+    bit, so `-0.0` and `0.0` stay two documents; a typed `xsd:integer` of `-0` is the Integer
+    zero and so `+0.0`. The sibling scope a later binding of the same block reads keeps the
+    grounded value, so an expression still evaluates over what the document wrote.
+  - **Newly refused.** An Integer above 2^53 in magnitude bound to a Real parameter, which the
+    engine loaded until now and rounded when a block read it: `parameter-out-of-range`, an error
+    on the parameter node that bound it (the array's node for an element), naming the block, the
+    parameter, the value and the class. The authoring layer's stage 1 already refused it under
+    that code. The bound is the magnitude: 2^53 and -2^53 load, 2^53 + 1 does not, and
+    `i64::MIN`, though a power of two, does not either. A bare JSON number with no fraction that
+    does not fit an `i64` is not an Integer to the JSON reader and is read as a Real, as before
+    (issue #719 asks whether it should be).
+  - **What moves for a document that loaded before.** One whose Real parameters are all written
+    as Reals: nothing. One that writes an Integer on a Real parameter: its parameter table (the
+    value and `ParamAttrs::value_type` are Real, so a Real edit is accepted and an Integer edit
+    is `ParamType`), its exported CXF (the value is written with a fractional part), its blob
+    (that parameter's record) and its canonical content id, which becomes the id the same
+    document written with a Real always had. Its outputs, state trajectory and run digests do
+    not move. In this repository that is 4 of the 47 pinned corpus documents
+    (`cooling_only_controller`, `multizone_vav_supply_fan`, `multizone_vav_supply_temperature`,
+    `trim_and_respond_have_hol_false`), `minimal_loop.jsonld` with its compact twin,
+    `pass_through_miniature.jsonld`, and 6 of the 7 vendored modelica-json translations that
+    load; every document that loaded still loads.
+  - **The version.** The `oce:canon1:` tag and every format revision stay at 1 (standing rule
+    9), so this is the first change of a format's meaning after the `v0.5.0` tag and the
+    workspace version moves to **0.6.0** with it (standing rule 10), with no release. A blob
+    and a state snapshot written by 0.5.0 are refused with `EngineVersionMismatch`:
+    `crates/oce-api/tests/engine_0_5_0_artefacts.rs` holds the `trim_and_respond_have_hol_false`
+    blob from tag `v0.5.0` (it differs from 0.6.0's in exactly that one parameter record and
+    the content id, and would decode if only its version bytes and CRC were rewritten) and a
+    snapshot captured on that tag (equal to 0.6.0's capture restamped by hand), both unblessed.
+    Nothing reads either: no importer, mapping table or dual-read path.
+  - **Re-blessed.** For the meaning: the content-id pin (4 ids), the 4 blobs and blob summaries
+    of those documents, 5 `modelgraph` goldens, `fixture_corpus_import.txt` (13 documents), the
+    `minimal_loop` and `pass_through_miniature` export goldens, the `minimal_loop` resolved-model
+    golden, the inline ids of `minimal_loop` and of 6 vendored translations, and
+    `import_corpus.tsv`, where `pass_through_miniature` moves from `same-id-real-literals` to
+    `same-id` and that class is retired. For the version alone: the other 42 blobs and
+    summaries, the two compatibility descriptors, the pin's version line, the other 7 export
+    goldens, the three inline state pins, the 6 `oce-author` emit goldens, the 5 `oce-verify`
+    receipts and 14 `oce` transcripts. For both: the two 47-record export expectations and the
+    three inline export digests (each is a digest of exported bytes, which carry the version
+    label and, for a document above, the respelled value). The 46 fixture goldens and 422 provenance goldens under
+    `tools/golden-gen/goldens`, the Tier-2 traces and `blob_frame_digests.tsv` are byte-identical.
+  - **Checked, as the ruling asked.** By reading, an Integer edit skipped `set_param`'s inclusive
+    bound check, which reads the value with `as_real`. It did, and it made no difference: the
+    class rules that run next widen an Integer and refused the edit as `ParamRange` (confirmed
+    on the `v0.5.0` tree). With the table declaring Real, an Integer edit of a Real parameter no
+    longer reaches a bound at all (`crates/oce-api/tests/real_parameter_literals.rs`).
+
+- **A `@context` term spelled as an IRI must bind its own expansion** (GitHub #613, issue #591).
+  A whole-token term match wins over every other reading of a token, and the expansion pass took
+  any term name, so a document could redirect a standard spelling wherever it appeared. With
+  `{"S231": <the S231 namespace>, "S231:ExtensionBlock": "http://example.org#Foo"}`, a root typed
+  `S231:ExtensionBlock` loaded and ran its child; a term named by the full IRI redirected a root
+  typed by that IRI. The same held for an identity (`@id` and structural references), a data type
+  (`isOfDataType`) and a full-IRI property key, each of which loaded without a word. A term name
+  with a `:` anywhere but first or last, or a `/` anywhere, must now bind what its own spelling
+  expands to, or the context is refused as `malformed-document`, subject the term: JSON-LD 1.1
+  calls this an invalid IRI mapping (Create Term Definition, step 14.2.4). It must still do so
+  once every map of a list context is merged, or it is refused as `non-subset-construct`.
+  JSON-LD keeps a term's mapping when a later map rebinds its prefix, so
+  `[{"S231": <hostile>, "S231:ExtensionBlock": <hostile>ExtensionBlock}, {"S231": <the S231
+  namespace>}]` passed both the new rule and the namespace check and still read that root as a
+  hostile class. A name with `@` is still a keyword, refused or skipped as before, never a term.
+  The authoring importer (`oce_author::import_cxf`) already refused every `@context` term but
+  `S231` and `base`. **Breaking, in place:** such a context loaded before. No tracked document
+  defines one: a probe over the 257 tracked documents with a `@context` (the vendored translations
+  and `CXF-Core.jsonld` included) and the library's 144 found no term name of this shape, and
+  `fixture_corpus_import.txt` is byte-identical.
+- **A reference object that carries a key beside its `@id` is refused** (GitHub #614, issue #588).
+  The engine reads each value of a structural edge (`hasInput`, `hasOutput`, `hasParameter`,
+  `hasConstant`, `containsBlock`, `hasInstance`, `isConnectedTo`) and of `isOfDataType` as its
+  `@id` alone. Any other key was kept for round-trip and dropped without a word:
+  `"S231:hasParameter": {"@id": k, "S231:value": 99}` loaded with `k` at its own 1.0, and a
+  `containsBlock` entry carrying `"@type": "S231:ExtensionBlock"` and `S231:hasFmuPath` loaded its
+  leaf as an ordinary block. The resolver now refuses such a reference as `non-subset-construct`,
+  subject the node that holds it, at the `@id` index and before anything reads the graph. The
+  message names up to four of the keys and counts the rest. In JSON-LD such an object is an
+  embedded node object; flattened CXF states those keys on the node's own `@graph` entry. A
+  `@context` in a reference is still refused first, by the expansion pass, as a scoped context.
+  `parse_document` and `write_document` still round-trip the keys. The authoring importer
+  (`oce_author::import_cxf`) already refused such a reference as `wrong-shape`, naming the
+  property, and refuses `hasConstant` and `hasInstance` outright (`constant-member`,
+  `instance-member`); new tests pin both. **Breaking, in place:** such a document loaded before.
+  No tracked or library document carries one: a probe over the 25,873 references in 257 tracked
+  documents and the 10,598 in the library's 140 found none, and `fixture_corpus_import.txt` is
+  byte-identical.
+- **A typing token that names an S231 term only once its whitespace is trimmed is refused**
+  (GitHub #619, issue #587). No whitespace-bearing token expands, so a `@type` such as
+  `"S231:ExtensionBlock "` was kept as written and read as no S231 type. A composite never reads
+  its `@type`, so a root or nested composite typed that way loaded and ran its children; a
+  connector typed `"S231:RealOutput "` loaded on its `isOfDataType`, and a parameter typed
+  `"S231:Parameter "` loaded. A `@type` value or `isOfDataType` reference that names a term once
+  its surrounding whitespace (`str::trim`) is removed is now refused as `malformed-document` in the
+  expansion pass, subject the node, on every node: as a whitespace near-miss property key already
+  is. The term is read as the resolver reads an S231 type: a literal `S231:` prefix, else the
+  token's expansion, which may come through another prefix or a declared term. It is read in the
+  S231 namespace or one of the foreign namespaces: the retired one and both `https:` spellings.
+  The message names the term and the namespace and says to write it as `S231:<term>`. Inner
+  whitespace (`"S231: Block"`) and tokens that name no such term once trimmed are untouched. Two
+  inputs that were already refused now carry this code: an `isOfDataType` near miss, which was
+  `unresolved-reference`, and a retired-namespace type with only trailing whitespace, which was
+  `vocabulary-namespace-mismatch`. A leaf typed that way, which no class matched
+  (`class-not-found`), is refused by this rule too. **Breaking, in place:** such a document loaded
+  before. No tracked or library document carries whitespace around any typing token: a probe over
+  the 10,979 `@type` values and 6,988 `isOfDataType` references in 257 tracked documents, and the
+  4,657 and 3,372 in the library's 140, found none, and `fixture_corpus_import.txt` is
+  byte-identical.
+- **A malformed `unit`, `quantity` or `displayUnit` term is refused on every role, in both readers**
+  (GitHub #623, issue #602; owner ruling of 2026-11-12). A term on a connector, a boundary or a
+  parameter is a string, a typed literal holding exactly `@value` and `@type`, or an IRI node
+  holding exactly `@id`, and is not empty or whitespace-only (`str::trim`).
+  - **Before**, a connector or boundary took a blank term (`""`, `" "`, `{"@id": ""}`) as a
+    declared unit. The §7.10 gate compares exactly, so a blank unit against a `K` peer was refused
+    as `unit-quantity-mismatch`, where an absent one would have taken the `K`; alone, it propagated
+    to every peer declaring none and reached the host's point list as a unit.
+  - An object carrying both `@id` and `@value` was read as the `@value` when `@type` was present
+    and as the `@id` when not.
+  - Any other key on a term object (`@language`, `@index`, `qudt:symbol`) was dropped. The
+    importer note said it was kept for lossless round-trip, but only `parse_document` and
+    `write_document` keep it: export writes every term as a bare string.
+  - A parameter already refused a blank term (#594) but took the rest.
+  - **Now** the engine refuses each as `malformed-document`, subject the node, one refusal per
+    term, where the node is read (a pruned block's or an orphan node's term is not checked, as a
+    parameter's was not). An Integer connector's term is refused whatever its shape, as a Boolean
+    connector's is (owner ruling of 2026-11-12: CDL §7.4.1.2 gives an Integer only `min` and
+    `max`); before, a well-shaped one was dropped without a word. The authoring importer refuses a blank boundary term as
+    `wrong-shape` naming the key, at import rather than only at `validate`; it already refused every
+    other shape on both its roles.
+  - Two message fixes ride along. The refusals that quote a key or a token (#614's reference keys,
+    #619's near-miss types, and these) quote at most 64 bytes of it, cut on a character boundary
+    and marked `…`; a canonical `@id` is never cut. #619's check still refuses a token whose
+    trimmed form holds whitespace too (`" S231: ExtensionBlock"`), but no longer suggests a
+    spelling for it, since every one it suggested was still broken (GitHub #623, issue #620).
+  - **Breaking, in place:** such a document loaded before. No tracked or library document carries
+    one. Of the 742 terms in 257 tracked documents (457 `unit`, 240 `quantity` and 41
+    `displayUnit` strings, one typed literal, two IRI nodes and one integer in a refusal fixture),
+    none is blank, carries both `@id` and `@value` or another key, and none of their 794
+    Integer-typed nodes carries a term in any spelling. The library's 140 carry no term at
+    all, and each is refused before any term is read. `fixture_corpus_import.txt` is byte-identical.
+- **A typing token that names no term of the S231 vocabulary, or carries an invisible character,
+  is refused** (GitHub #641, issue #620; owner rulings of 2026-11-12). It is checked on every node,
+  for a `@type` value and an `isOfDataType` reference alike, in the expansion pass, and refused
+  subject the node:
+  - **an invisible character, in any namespace**: a token carrying a Unicode format (`Cf`) or
+    control (`Cc`) character inside its surrounding whitespace, such as a zero-width space, a
+    byte-order mark, U+2060, U+180E, a soft hyphen or a C0 or C1 control, is `malformed-document`.
+    The message names the first such code point (`U+200B, a format character (Cf)`) and quotes the
+    token excerpted with each such character written `\u{…}`. This check runs first; surrounding
+    whitespace alone, a tab or line break included, is still #619's near miss. `Cc` is
+    `char::is_control`; `Cf` is the 170 code points Unicode 17.0.0 assigns to it, held in a table
+    with a test pinning its size and edges.
+  - **an S231 term outside the vocabulary**: a token in the S231 namespace (the expanded IRI, or a
+    literal `S231:` prefix in a document that binds no `S231`) whose term the vocabulary does not
+    hold is `malformed-document`, the token and term excerpted. For an S231 `@type` naming a
+    `Buildings.Controls.OBC.CDL.` block class the registry does not implement it is instead
+    `class-not-found` (`no registered block class for …`), as the same class is in any other
+    spelling.
+  - **an `https:` spelling**: every S231 typing token in the `https:` spelling of either namespace
+    is `vocabulary-namespace-mismatch`, whatever its term; before, only `ExtensionBlock` was.
+  - **Before**, the resolver read a node's `@type` only where it looked up a leaf's class or a
+    connector's data type, so a misspelt S231 type on a composite (`S231:ExtensonBlock`,
+    `S231: ExtensionBlock`), a parameter, a connector declaring `isOfDataType` or any other node
+    loaded without a word. A token carrying an invisible character before or inside the `S231:`
+    prefix (`" \u{200B}S231:Block"`, `"S\u{200B}231:Block"`) never expanded, so it escaped every
+    check: a nested composite typed that way as `ExtensionBlock` lowered its children as a
+    composite. An S231 `isOfDataType` naming a CDL enumeration was matched by its last dotted
+    segment, so `S231:ZeroTime` or a typo in the package loaded.
+  - **The vocabulary** is one table in `crates/oce-cxf/src/vocabulary_terms.rs`, each of its 39
+    terms with its provenance:
+    - the 23 classes the vendored `CXF-Core.jsonld` declares;
+    - the 8 terms it uses without declaring them (`BooleanInput`, `BooleanOutput`, `Datatype`,
+      `EnumerationType`, `Real`, `Integer`, `Boolean`, `String`);
+    - the 2 the engine writes that CXF-Core lacks (`StringInput`, `StringOutput`);
+    - 6 spelling tolerances, the other `DataType`/`Datatype` ending of CXF-Core's data-type classes,
+      which it spells both ways.
+
+    The table is joined with the registry's 133 CDL block classes, written
+    `Buildings.Controls.OBC.CDL.…` (its three internal `urn:oce:lowering#PassThrough.*` identities
+    are never S231 terms), and the 18 CDL and G36 enumeration and constant-package types by their
+    full path, into one set built once, with one lookup per token. Tests pin the table against the
+    vendored CXF-Core (declared, used and tolerated terms, exactly), and tie CXF-Core's 132
+    elementary blocks to the registry both ways. A term a newer CXF-Core adds is refused until the
+    table holds it, and the tests say so.
+  - **Messages quote at most 64 bytes** of a token or key on every remaining path: the #614
+    property-key near miss and the retired-namespace refusal no longer echo a megabyte.
+  - **One fixture token fixed (owner ruling: option A).**
+    `g36/multizone_vav_relief_fan_group.jsonld` typed `conP.controllerType` as
+    `S231:http://example.org#Buildings.Controls.OBC.CDL.Types.SimpleController`, a compact prefix
+    glued to a full IRI that loaded only through the last-segment match. It is now
+    `http://example.org#Buildings.Controls.OBC.CDL.Types.SimpleController`, the spelling of the
+    corpus's other 27 uses and of the authoring emitter. CXF-Core's compact spelling was not used:
+    the authoring importer reads a named type only as an IRI with a `#` fragment, so 19
+    `oce-author` tests that import this fixture would fail (#639). Nothing pinned moves:
+    golden-gen regenerates nothing, and the fixture's census line and its model-graph, content-id,
+    blob and trace goldens are unchanged.
+  - **Census:** two rejected fixtures move, as intended. `member_unrecognized_type` (`@type
+    S231:Frobnicator`) was `connector lacks a recognized data type`, and
+    `member_isofdatatype_unresolved` (`isOfDataType S231:Bogus`) was `unresolved-reference`,
+    subject the IRI. Both are now the vocabulary refusal, subject the member node.
+  - **Breaking, in place:** such a document loaded before. Apart from the fixed fixture, no
+    tracked or library document names an S231 term outside the vocabulary, carries a format or
+    control character in a typing token, or uses an `https:` spelling (measured over every `@type`
+    and `isOfDataType` in 257 tracked and 140 library documents).
+  - **Follow-ups:** composites typed in another namespace, including near-miss spellings of the
+    S231 namespace IRI itself (#636); CDL enumeration IRIs in another namespace matched by last
+    segment (#637, closed by GitHub #779: an enumeration is named by its canonical path only); role-aware checking (#638); the authoring importer's reading of the compact
+    spelling (#639).
+- **A `unit`, `quantity` or `displayUnit` term carrying an invisible character is refused, in both
+  readers** (GitHub #646, issue #629; owner ruling of 2026-11-12). A term on a connector, a
+  boundary or a parameter, at every place a parameter is read, that carries a Unicode format
+  (`Cf`) or control (`Cc`) character anywhere in its string, a typed literal's `@value` or an IRI
+  node's `@id` (a zero-width space, a byte-order mark, U+2060, U+180E, a soft hyphen, a
+  bidirectional control, a C0 or C1 control) is refused as `malformed-document`, subject the node,
+  once: the rule GitHub #641 applies to a typing token.
+  - **Before**, none of these characters is blank to `str::trim`, so `"K\u{200B}"` loaded and
+    reached the §7.10 gate and the host's point list as a unit that looks like `K` and equals no
+    other.
+  - The message names the first such code point (`U+200B, a format character (Cf)`) and quotes
+    the term excerpted, with each such character written `\u{…}`, never as it is.
+  - **Precedence:** the shape refusals come first, then the blank one, so a term of whitespace
+    alone is blank even where that whitespace is a control character too (a tab, a line feed,
+    U+0085). The same characters around or inside a visible term are this refusal: `"K\t"` loaded
+    before as a unit that is not `K`, and a term, unlike a typing token, has no
+    surrounding-whitespace rule that trims them. An Integer or Boolean connector's term is still
+    refused once, for being there. A typed literal's `@type` is not judged, and characters outside
+    `Cf` and `Cc` (a no-break space, a line separator, a variation selector) are not this rule's.
+  - **One decision in both readers.** The authoring importer refuses the same characters as
+    `wrong-shape` naming the key, on a boundary's term and on a sequence or block parameter's. It
+    decides the class with the engine's own table, which the facade now re-exports as
+    `oce_api::is_format_or_control`, since a leverage crate depends on `oce-api` only. A test holds
+    the two readers to the same verdict on each character.
+  - **The `Cf` table's content is pinned.** GitHub #641's tests held only its size and edges, so a
+    range shifted by one passed them. A unit test now checks every Unicode scalar value against a
+    verbatim excerpt of Unicode 17.0.0's `DerivedGeneralCategory.txt` (its header and its `Cc` and
+    `Cf` sections), checked in under `crates/oce-cxf/tests/fixtures/unicode/` with how it was cut,
+    both digests and, as `LICENSE`, the full text of the Unicode License v3 it is distributed
+    under. No dependency is added.
+  - **Breaking, in place:** such a document loaded before. None is tracked or in the library: no
+    `Cf` or `Cc` character is in any of the 1,864 strings inside a `unit`, `quantity` or
+    `displayUnit` value, in any key spelling, in the 833 tracked JSON documents (the 257 CXF
+    documents, `CXF-Core.jsonld` and the vendored translations among them). The library's 140 CXF
+    documents carry no term. `fixture_corpus_import.txt` is byte-identical. The workspace version
+    is not bumped (owner ruling: tightening accepted CXF input is not a format change).
+- **The unit spellings modelica-json and CXF-Core write are read, through a closed table, in both
+  readers** (GitHub #674, issue #631; closes #622; design note
+  [`docs/design/unit-spellings.md`](docs/design/unit-spellings.md), owner rulings of 2026-11-12).
+  The OBC §7.10 unit gate read a connector's unit only under `S231:unit` and its display unit only
+  under `S231:displayUnit`. modelica-json writes `qudt:hasUnit` and `S231:hasDisplayUnit`, 484 and
+  75 times in the 44 vendored translations and CXF-Core, so the gate, the host's point list, the
+  content id and the export all went without those units.
+  - **Spellings.** `qudt:hasUnit` and `S231:hasUnit` are read as `unit`, and `S231:hasDisplayUnit`
+    as `displayUnit`, each matched after `@context` expansion like every modeled key. The QUDT
+    key is read in both schema namespaces, `http://qudt.org/schema/qudt#` (the translations) and
+    `http://qudt.org/schema/qudt/` (QUDT and CXF-Core); a `qudt` prefix bound elsewhere, or not
+    bound, does not name it. `qudt:hasQuantityKind` is not read and stays a pass-through key:
+    modelica-json writes `PressureDifference` as the kind `Pressure`.
+  - **The table.** A term's shape decides how it is read. A string or a typed literal is the unit
+    string, as before. A `unit` or `displayUnit` written as an IRI node, under any key and the
+    engine's own `S231:unit` included, is expanded against the document `@context` and read
+    through a closed `const` table in `oce-cxf` (`QUDT_UNITS`, `unit_of_iri`): modelica-json's
+    `getQudtUnit` inverted at the vendored pin, in `http://qudt.org/vocab/unit#` and
+    `http://qudt.org/vocab/unit/`, plus the S231 fallback, read as the string after the namespace
+    (`http://data.ashrae.org/S231#s/K` is `s/K`). It has 25 entries: `M3-PER-MIN` and
+    `IN_H2O_60DEG_F`, which modelica-json writes for `cfm` and `inH2O` and which QUDT defines as
+    other units, are left out. The host sees Modelica strings (`K`, `Pa`, `1`, `m3/s`). Nothing is
+    dereferenced and nothing registers an entry at run time.
+  - **Refusals, each pinned as the complete diagnostic list.** An IRI the table does not map is
+    `non-subset-construct`, subject the node, the IRI quoted in at most 64 bytes. Two spellings of
+    one property on one node are `malformed-document`, even when they agree. A key that names a
+    spelling only after trimming whitespace is `malformed-document` (`"S231:hasUnit "`, and
+    `"qudt:hasUnit "` where `qudt` is bound to a QUDT schema namespace; under an unbound `qudt`
+    the trimmed key names nothing and the key passes through unread, issue #675). A scoped
+    `@context` on the term object stays refused.
+  - **One recorded rule is reversed.** An IRI node's `@id` was the term itself, never expanded, so
+    `{"@id": "unit:K"}` was the unit `unit:K` and did not unify with `"K"`. For a unit and a
+    display unit it is now read through the table. A `quantity` IRI node is still its `@id`.
+  - **Export is unchanged.** It writes bare strings under `S231:unit` and `S231:displayUnit`, so a
+    document written with `"qudt:hasUnit": {"@id": "unit:K"}` exports `"S231:unit": "K"` where it
+    exported no unit before, and a round trip normalises the spelling.
+  - **Both readers.** `oce-api` re-exports the table and its lookup (`QUDT_UNITS`,
+    `QUDT_UNIT_NAMESPACES`, `QUDT_SCHEMA_NAMESPACES`, `unit_of_iri`). `oce-author`'s importer reads
+    the same spellings through it: on a boundary into `SemanticPoint.unit` and `display_unit`, an
+    IRI node included where it was `wrong-shape`; on a block port as `port-attribute`; on a
+    parameter shape-checked, dropped and reported. Its `@context` admits `qudt` and `unit` bound
+    to those namespaces. Two spellings on one node are a new `ImportErrorKind`, `TwoSpellings`
+    (`two-spellings`, the 31st code); an unmapped IRI is `wrong-shape`; `qudt:hasQuantityKind`
+    stays `unknown-key`. The emitter is unchanged. `oce-vocab`'s generator reads units through the
+    same table in place of its own copy, and `generated.json` is byte-identical.
+  - **Measured** on the 257 tracked documents that hold an `@graph`, through `Engine::load_cxf`,
+    before and after. No document newly fails, loads or warns; the 37 translations that do not
+    load keep their diagnostics code for code. **19 point rows change in 6 documents**: 18 in five
+    translations gain unit `1` (11) and `Pa` (7), three of them display unit `Pa`
+    (`ReliefDamper` 6, `ReliefFan` 3, `SupplySignals` 5, Reheat `Overrides` 2, `ControlLoops` 2),
+    and `modelica_json_style.jsonld`'s `gai.y` reads `K` where it read `unit:K`.
+  - **Breaking, in place:** a document whose unit or display unit is an IRI node the table does
+    not map is refused where it loaded. One tracked document was one, the synthetic fixture
+    `connector_attrs.jsonld`, whose display unit was `{"@id": "degC"}`; it now writes
+    `{"@id": "unit:DEG_C"}` and binds `unit`, and its graph and export bytes are unchanged.
+  - **Seven content ids move**, because those documents now carry units they always declared:
+    the translations `AHUs/MultiZone/VAV/SetPoints/ReliefDamper.jsonld`, `…/ReliefFan.jsonld` and
+    `…/SupplySignals.jsonld`, `Generic/TimeSuppression.jsonld` (its units sit on root inputs,
+    which reach the id and no point row), `TerminalUnits/Reheat/Subsequences/Overrides.jsonld` and
+    `ThermalZones/ControlLoops.jsonld`, all under
+    `third_party/modelica-buildings-cdl/cxf/Buildings/Controls/OBC/ASHRAE/G36/`, and
+    `crates/oce-cxf/tests/fixtures/modelica_json_style.jsonld`. The same seven lines of
+    `fixture_corpus_import.txt` move. No id in `content_id/pin.tsv` does.
+  - **No format this project defines changes, and the workspace version is not bumped** (ruling
+    7): not the content-id encoding, the blob, the snapshot layout or the exporter's layout for a
+    given graph. The 46 fixture goldens and 422 provenance goldens are byte-identical.
+  - **Not in this change:** a root input's declared unit still does not meet the ports it drives
+    (issue #632).
+- **A `hasUnit` key the QUDT schema reading does not reach is refused, where it was left
+  unread** (GitHub #696, issue #675; owner ruling of 2026-11-20). `qudt:hasUnit` is read as
+  `unit` by its expanded IRI in the two QUDT schema namespaces. One edit from that, the key fell
+  into the pass-through map and the load reported nothing: the §7.10 unit gate, the point list,
+  the content id and the export went without the unit. With `qudt` unbound, `"S231:unit": "K"`
+  beside `"qudt:hasUnit": {"@id": "unit:DEG_C"}` loaded as `K`, with the content id of `K` alone.
+  - **Refused, matched on the expanded IRI,** on every `@graph` node, whether the document
+    writes a compact key, a full IRI or a `@context` term:
+    - `qudt:hasUnit` where the document binds no `qudt` prefix: `malformed-document`;
+    - `hasUnit` in a near miss of either schema namespace: `vocabulary-namespace-mismatch`. The
+      near misses are the `https:` spelling, the scheme or the host in another letter case, a
+      default or empty port (`:80` under `http`, `:443` under `https`), and a missing, repeated
+      or wrong separator (`https://qudt.org/schema/qudt#hasUnit`, `HTTP://qudt.org/…`,
+      `http://QUDT.org/…`, `http://qudt.org:80/…`, `http://qudt.org/schema/qudthasUnit`,
+      `http://qudt.org/schema/qudt/#hasUnit`);
+    - `hasUnit` in the QUDT unit vocabulary (`http://qudt.org/vocab/unit#`, `…/unit/`) or a near
+      miss of it, which is `qudt` bound to the `unit:` IRI or the key `unit:hasUnit`:
+      `vocabulary-namespace-mismatch`;
+    - any of those only once the key's surrounding whitespace is trimmed (`"qudt:hasUnit "` with
+      no `qudt` binding, which passed through before): `malformed-document`.
+  - **Which classes the owner named.** The ruling names the unbound prefix, `https`, scheme and
+    host case, the default port, a missing separator and the unit vocabulary's namespace. An
+    empty port, `:443` under `https`, a repeated or reversed separator (`#/`, `##`, `//`) and a
+    near miss of the unit vocabulary's namespace are this change's reading of "near-miss QUDT
+    namespace", each an RFC 3986 equivalence or a combination of named classes, accepted at
+    review on 2026-11-21.
+  - **Still a pass-through key:** `hasUnit` under a prefix bound to a namespace that is no QUDT
+    one and no near miss of one, which is that vocabulary's property: `http://example.org/qudt#`,
+    another host (`http://www.qudt.org/…`), a path in another letter case, a versioned IRI
+    (`http://qudt.org/2.1/schema/qudt#`), a path that only begins like a QUDT one
+    (`…/schema/qudt-extra#`). Also a key that differs in its prefix, its local name or its
+    letter case (`QUDT:hasUnit` unbound, `qudt:HasUnit`, issue #691), and `qudt:hasQuantityKind`
+    under any binding. A node that carries a `@context` of its own is refused for that scoped
+    context alone.
+  - **Codes and messages.** No new code. The description of `vocabulary-namespace-mismatch` in
+    `oce-diag` now names this case. Each message quotes the key and the namespace as written in
+    at most 64 bytes, with format and control characters written as escapes, names the two
+    namespaces the property is read in, and holds no other text of the document's: the node is
+    the subject and is not repeated in the message. Each refusal is pinned as the complete
+    diagnostic list.
+  - **One recogniser.** `namespace_near_miss(iri, namespace)`, internal to `oce-cxf`
+    (`crates/oce-cxf/src/namespace_near_miss.rs`), decides whether an IRI is a near miss of a
+    namespace and where its local name begins. It knows no vocabulary and refuses nothing; the
+    caller holds the local name to its own closed list. With no separator, what follows the
+    namespace's path must be one name, so a path that only begins like the namespace's
+    (`…/S231P#unit` against `…/S231#`) is no near miss. It is the piece the same rule for every
+    modeled key (#691), a typing token (#636) and a term (#647) attaches to. No public surface
+    is added.
+  - **Cost.** Every key of every `@graph` node passes the check. A key that does not end in
+    `hasUnit` is ruled out by that one comparison: no near-miss check (counted in `oce-cxf`'s
+    tests on a node of 50,000 keys) and no allocation (a load of that node is held to its
+    measured allocation count in `oce-api`'s).
+  - **Both readers.** `oce-author`'s importer already refused every one of these documents as
+    `unknown-key`, since its `@context` is closed and it reads compact keys only; its source is
+    unchanged, and each probe is now put to both readers.
+  - **Breaking, in place:** such a document is refused where it loaded without the unit. No
+    tracked or library document is one. Measured before building and after: the 257 tracked
+    documents that hold an `@graph` write 484 `hasUnit` keys, all `qudt:hasUnit` under a read
+    binding (36 documents bind `qudt`, each to a read namespace; the other 221 bind none and
+    write no `qudt:` key), and the 140 CXF documents of `open-control-library` (`development` at
+    `fe7060a`) bind no `qudt`. Loaded through `oce id` built before and after, all of them, and
+    each library document with its retired namespace rewritten, give the same outcome, content
+    id, warnings and refusal codes.
+  - **Nothing a format defines changes, and the workspace version is not bumped:** tightening
+    accepted input is not a format change (unit-spellings ruling 7; the ruling on #647). No
+    content id moves, and the 46 fixture goldens and 422 provenance goldens are byte-identical.
+- **The CXF reader's diagnostic list holds at most 8 MiB of text** (GitHub #713, issue #695;
+  owner rulings of 2026-11-21).
+  A diagnostic copies document text: its subject is a node's `@id`, and most messages name that
+  `@id` again. Nothing tied the number of diagnostics to the length of what they copy, so a node
+  with a long `@id` and many refused keys built a list of `keys × id bytes`. 400 padded keys on
+  a 1 MB `@id`, a document of 2.09 MB, requested 1,206 MB at its peak; it now peaks at 17 MB.
+  - **The bound.** The diagnostics of one read, a refusal list or the warnings of a load, hold
+    at most 8,388,608 bytes of messages and subjects together. A subject is counted for every
+    diagnostic that carries it, whether or not they share one allocation of it, so the bound is
+    what a consumer that copies or prints each diagnostic pays: a receipt, a report, a log, a
+    binding. Diagnostics are listed in the order raised; the first that does not fit ends the
+    list, and it and every later one are counted, not kept.
+  - **The closing error.** A list that ended closes with one `resource-limit-exceeded` error
+    with no subject. Its message states the count and names the first diagnostic left out, by
+    its code and at most 64 bytes of its subject, escaped: `385 more diagnostic(s) are not
+    listed, the first of them `malformed-document` on `urn:long:xxx…`: a diagnostic list holds
+    at most 8388608 bytes of message and subject text`. One diagnostic larger than the whole
+    bound leaves that error alone (a literal of 1.5 million DEL characters, whose quoted form
+    is 9 MB, is refused as `1 more … the first of them `grounding-failed` on
+    `http://example.org#MinLoop.con.k``). It is last in `CxfError::Validation` and
+    `OcError::diagnostics()`, and the first import-stage record of a receipt, which sorts a
+    record with no subject first. No new code; `oce-diag`'s description of the code and
+    `DiagnosticReceipt`'s rustdoc name this use.
+  - **Breaking, in place: warnings alone can refuse a load.** The closing error is an error
+    whatever was left out, so a document whose warnings pass the bound is refused where it
+    loaded with all of them: a load never succeeds with warnings missing. At the edge, 127
+    unused boundary inputs under a 64 KiB namespace load with 127 warnings and 128 are refused.
+    No tracked or library document is within a factor of 280 of the bound.
+  - **Two pinned lists are cut.** A diagnostic's subject counts for each diagnostic, so a list
+    of many diagnostics on one long shared subject ends where it was whole: 65,535 verdicts on a
+    1 MiB source list seven and count 65,530 or 65,531 (`lowering_cpu`, issue #480), and 128
+    scoped-context refusals on a 64 KiB node list 127 (`resolve_context_scope`). Both documents
+    are refused as before, within the same CPU bound, and the listed verdicts still share one
+    subject allocation.
+  - **A list within the bound is whole:** every diagnostic the reader raises is listed, with its
+    message and subject as they are. Every diagnostic of the 257 tracked documents that hold an
+    `@graph` and of the 139 CXF documents of `open-control-library` (`main` at `d90f63b`), as
+    written and with the retired namespace rewritten, is byte-identical before and after:
+    severity, code, message and subject, 535 loads. The largest list among them is 196
+    diagnostics and 29,460 bytes.
+  - **Work past the bound.** On eighteen routes, where one node raises a diagnostic per item of a
+    list the document sets, a finding past the bound is counted and nothing is built for it: a
+    key written twice, a modeled or `hasUnit` key in surrounding whitespace, a modeled term in a
+    foreign namespace, `hasUnit` in a near miss of a QUDT namespace, a second spelling of one
+    property, a relative reference, the four refusals of a typing token, a reference carrying a
+    key beside its `@id`, a Modelica construct that survived lowering, a re-bound declaration
+    (as lowering reads it, beside a conditional child, and as it is released for a composite
+    its guard prunes), a child listed again, and a `hasInstance` member outside its owner. Each
+    is measured through `Engine::load_cxf` on a 256 KiB `@id` at 400 and 1,600 items
+    (`crates/oce-api/tests/cxf_diagnostic_list_cost.rs`): peaks of 6.1 to 11.5 MB where they
+    were 106 to 316 MB at 400 items, and 142 to 1,966 requested bytes for a further item where
+    it was 262,144 or more. Elsewhere a finding past the bound is built and dropped (issue
+    #711): memory is bounded there, time is not, so a document that failed on allocation within
+    seconds can instead run for as long as building its findings takes. (Nine more routes are
+    raised since GitHub #752.)
+  - **Withheld findings are references.** What the specialization pass withholds until lowering
+    (a re-bound declaration, a declaration cycle) is kept as references into the document and
+    built into a diagnostic only when it is released, so it holds three references a finding
+    where it held a built diagnostic, and a chain lowering reads itself costs the released
+    chains nothing.
+  - **What a list holds in memory** is its text and one record a diagnostic; a listed message
+    gives back the capacity formatting left it. Measured on a returned refusal: 1,073 bytes
+    beside 7.9 MB of text in 16 diagnostics, and 64 bytes a diagnostic, 1.26 times the text, in
+    33,421.
+  - **The receipt.** `load_cxf_with_receipt` copies each record's subject, which the bound now
+    covers for the import stage: the 149 KB document of issue #708 (1,024 refusals on one
+    shared 64 KiB subject) peaks at 8.5 MB with a receipt where it peaked at 67.9 MB. The later
+    stages' lists are not held to the bound, so #708 stays open for them.
+  - **Not held to this bound:** the lists the later load stages return and an export's
+    diagnostics. `@context` expansion amplified a document without a diagnostic, until the
+    expansion bound below (issue #709), and an array parameter's element names did too, until
+    the path budget below (issue #710).
+  - **Both readers.** `oce-author`'s importer answers with one refusal and already refuses a
+    name longer than 64 bytes as `invalid-name`; the same document is pinned there as one
+    refusal that names the `@id` once. Its source is unchanged.
+  - **No public type changes.** `Diagnostic`, `CxfError::Validation` and
+    `ValidationReport::diagnostics` are the types they were; the list type is internal to
+    `oce-cxf`. No format, content id, blob or golden moves, and the workspace version is not
+    bumped.
+- **A sparse flattened table is one validation finding, and each validator pass's diagnostics
+  hold at most 8 MiB of text** (GitHub #732, issue #726).
+  A `CDL.Reals.Sources.TimeTable` takes its shape from the largest `table_<row>_<col>` it
+  carries, so one parameter `table_524288_2` declares 1,048,576 cells and binds one. The
+  validator raised a `parameter-out-of-range` for every absent cell and walked the whole shape to
+  find them: 3 such blocks, 1.6 KB of CXF, were 3,145,725 diagnostics, a 579 MB peak and
+  3,147,126 allocations, and 50 blocks, 26 KB, held 9.5 GB for 198 s. The 3-block document is now
+  refused with 3 diagnostics at an 8.5 MB peak (one constructor probe's 8.4 MB of it, issue #722)
+  and 1,425 allocations; 50 blocks peak at 9.2 MB.
+  - **One finding a table.** The absent cells of a table are one `parameter-out-of-range` error
+    on the block, with their count, the table's shape and the first four in row order, then how
+    many more. Was, one per cell: `table `table` on block `CDL.Reals.Sources.TimeTable` is
+    missing required cell table_1_1`, and so on for each. Now:
+    `table `table` on block `CDL.Reals.Sources.TimeTable` is missing 1048575 required cells of
+    its 524288x2 shape: table_1_1, table_1_2, table_2_1, table_2_2 and 1048571 more`. A table
+    short exactly one cell keeps the message it had, which names that cell. Every other finding
+    is raised as before: each bound cell is still judged, and the time-column checks (finite,
+    nondecreasing, periodic range, period) still run whenever every row has a numeric time, an
+    output cell absent or not.
+  - **Found, not walked.** The absent cells are counted from the cells the block binds and the
+    first four found between them, so the rule's work is the block's parameters, not its shape.
+    The same holds for an `ExtractSignal`'s omitted selectors, whose default is their index:
+    `nin` 1 and `nout` 2^20 raised 1,048,575 findings, and two or more out of range are now one,
+    `parameter `extract` on block `…` omits 5 elements whose default, the element's index, is
+    outside range 1..=1: extract_2, extract_3, extract_4, extract_5 and 1 more` (one keeps its
+    message); and for a `VectorFilter`'s omitted mask members, which are counted as `true`
+    rather than walked (one finding at most, as before). The audit of every other rule over a
+    parameter-declared shape (a matrix's `K_r_c`, a table's offsets, the vector element rules,
+    the finiteness and spelling rules) found each one per bound parameter already.
+  - **The validator's lists are held to the reader's budget.** `unify_attributes`, `validate` and
+    `validate_block_parameters` each collect their diagnostics in the list the CXF reader holds
+    (GitHub #713): at most 8,388,608 bytes of message and subject text, a subject counted for
+    every diagnostic; the first diagnostic that does not fit ends the list and one
+    `resource-limit-exceeded` error, after the pass's sorted diagnostics, counts it and every
+    later one and names the first. A duplicate parameter past the budget is counted and not
+    built. `unify_and_validate` returns its two passes' warnings together. The list type,
+    `DiagnosticList`, moved from `oce-cxf` to `oce-diag` and is public there, with the quoting
+    its closing error uses (`excerpt`, `visible`, `is_format_or_control` and the `Cf` table
+    `FORMAT_RANGES`, the last and `is_format` hidden from the documentation: they are public only
+    for `oce-cxf`'s Unicode-data test); `oce_cxf::is_format_or_control` and `oce_api::is_format_or_control` are
+    re-exports of it, so no caller changes.
+  - **Breaking, in place: warnings alone can refuse a model at validation,** as they can at the
+    reader since GitHub #713 (the owner's ruling there, mirrored): a pass whose warnings pass the
+    bound is refused, never passed with warnings missing. A document refused before is refused
+    still, and nothing that loaded before is refused by the one-finding change.
+  - **What is left on the issue's shape** is the constructor probes of the resolve and
+    validation passes (issue #722): 5,000 such blocks, a 2.6 MB document, are refused by
+    validation with 5,000 findings at a 75 MB peak but request 84 GB in total; the constructed
+    budget of GitHub #721 is charged only at instantiation, which validation's refusal comes
+    before.
+  - **Only a sparse table's or a vector's defaulted findings change.** Every diagnostic of the
+    257 tracked documents that hold an `@graph` and of the 139 CXF documents of
+    `open-control-library` (`main` at `d90f63b`), as written and with the retired namespace
+    rewritten, is byte-identical before and after (535 loads, 282 load and 253 are refused), and
+    so is `oce id --json` over the same 535; none of them has a sparse table. No format, content
+    id, blob or golden moves, and the workspace version is not bumped.
+  - **Tests:** `crates/oce-api/tests/validate_sparse_table_cost.rs` (the issue's three
+    documents: refusal, peak, allocations and requested bytes a block),
+    `crates/oce-api/tests/validate_diagnostic_list_bound.rs` (a validator list past the budget
+    through `Engine::load_cxf`, the closing error last), `crates/oce-validate/src/tests/`
+    `diagnostic_budget.rs` (both edges of the budget, warnings, errors, sorted order, one finding
+    larger than the budget, a block's parameters), `source_timetable_absent_cells.rs` and
+    `routing_defaulted_selectors.rs`, `rules/params_absent_tests.rs` (counting against walking
+    every range of a small shape) and one case in `rules/params_arrays_tests.rs` (a selector
+    range that is empty).
+- **An array parameter's element paths are held to 64 MiB a document, and its names are built
+  one at a time** (GitHub #724, issue #710). Every element of `k[n]` on an instance `c` is minted
+  under a name of its own, `k_1` to `k_n`, and `Engine::params()` keys each by its path, `c.k_1`
+  to `c.k_n`, with `c` the instance's full IRI; the reader also spells each path once to check
+  minted aliases. So an array's paths take `n` times the lengths of `c` and `k`, and the reader
+  built every name before it read the value. The per-document element budget counts elements,
+  not bytes, so a long name or a long instance IRI over a large declared size asked for
+  `elements × (IRI + name)` bytes whatever the value was: the issue's document (a 64 KiB name over
+  1,024 elements, 136,486 bytes) peaked at 202 MB, a 1 KiB name over 262,144 elements (7,464
+  bytes) at 860 MB, and a constant renamed to 4 KiB with an array of 65,536 (38,356 bytes) loaded
+  at 854 MB.
+  - **The bound.** The element paths of all preserved array parameters of one document take at
+    most 67,108,864 bytes together (`MAX_DOCUMENT_ARRAY_PATH_BYTES`, the element budget at 64
+    bytes an element). A path is counted as `params()` spells it, the instance IRI, `.`, the
+    element's name, exactly and without building a name. A parameter that crosses the budget is
+    refused as `resource-limit-exceeded`, subject the parameter, where the element budget is
+    checked and before its value is read: ``array parameter's 1024 element path(s) (instance
+    IRI, `.`, element name) need 67144621 byte(s) but the element paths of the document's array
+    parameters already use 0 of the 67108864-byte per-document budget``. The element budget is
+    checked first, so a parameter over both is refused for its elements as before, and a refused
+    parameter draws on neither. The three documents above are now refused with that one
+    diagnostic, at peaks of 0.70 MB, 0.12 MB and 0.26 MB, and the declared size of a refused
+    array costs nothing: the issue's name over 1,048,576 elements requests 15 bytes more than
+    over 1,024.
+  - **What it admits.** One array of the whole element budget, `k[1048576]`, only while the
+    instance IRI and the base name take at most 56 bytes together; 933,610 elements under 64
+    bytes of the two, and 494,264 under 128. Real instance IRIs are often longer than 56 bytes,
+    so for a million-element array this budget, not the element budget, binds. No model that the
+    257 tracked documents holding an `@graph` or the 139 CXF documents of
+    `open-control-library` load holds more than 12,217 bytes of parameter paths in all, or a path
+    longer than 137 bytes.
+  - **Names are built one at a time,** into one buffer, where each element is minted and once
+    the value's shape is known to fit. A list of the wrong length, a scalar or an expression of
+    the wrong length builds none (a 32 KiB name over 1,024 elements refused for its value peaked
+    at 67.5 MB and now at 0.41 MB), and nothing holds every name beside the minted entries. The
+    names and their order are unchanged.
+  - **What a load within the budget costs.** A load holds at most about four copies of the paths
+    at its peak: a document whose paths fill the budget with long names loads at 269 MB, as
+    before, and one whose paths a 4 KiB instance IRI fills, at 208 MB. The element budget
+    already admits a 5.6 KB document of 1,048,576 one-letter names that peaks at 786 MB.
+  - **Not bounded yet: an element's value.** The two budgets count elements and the bytes of
+    their paths. A broadcast array whose one value is a string literal grounds the string again
+    for each element, each a string of its own, and no budget counts those bytes: `q[1024]` with
+    a 60 KB string, a 66 KB document, loads at 124 MB (issue #736). (Bounded since GitHub #752:
+    the value is grounded once and string values are held to 8 MiB a document.)
+  - **Breaking, in place:** a document whose array element paths total more than 64 MiB loaded
+    before, memory permitting, and is now refused, among them the 38 KB document above and a
+    65,000-byte name over 1,024 elements beside a one-element array named by 513,075 bytes,
+    which loaded at 269 MB. No tracked or library document comes near it. Their 535 loads (the
+    library's as written and again with the retired namespace rewritten) give byte-identical
+    outcomes, diagnostics, resolved models and content ids before and after. Tightening accepted
+    CXF input is not a format change (the unit-spellings ruling 7, the ruling on #647, and
+    GitHub #713 before this), so no format, content id, blob or golden moves and the workspace
+    version is not bumped.
+  - **Tests.** `oce-cxf`'s `arrays_tests.rs` (the names against a Cartesian-product oracle, the
+    counted path bytes against the paths built, what the budget admits, the budget at its exact
+    byte and one past, a refusal reserving nothing), two cases in `resolve_load_bounds.rs` (the
+    budget to the byte across two leaves, one under a multibyte 4 KB IRI with multibyte names,
+    and a parameter refused for its paths drawing no element), and `oce-api`'s
+    `cxf_array_element_names_cost.rs` (the three documents above and the 64 KiB instance,
+    the declared size, the three refused values, and the budget's edge under long names and
+    under a long IRI, measured with `allocation-counter`).
+- **`@context` expansion adds at most 8 MiB to a document, and reading a token copies nothing**
+  (GitHub #730, issue #709). A token read through a prefix is as long as the IRI the prefix
+  binds. The document sets that length and the number of tokens and pays a few bytes for each,
+  and nothing tied the two together: 1,024 `@type` tokens `p:T` under a 64 KiB binding, a
+  document of 78,157 bytes, loaded and held 202 MB, and 16,384 tokens under a 16 KiB binding,
+  136,525 bytes, loaded and held 807 MB.
+  - **The bound.** Expanding a document's tokens adds at most 8,388,608 bytes to it. An
+    expansion is counted as its length less the length of the token as written, over every
+    node `@id`, reference, `@type`, `isOfDataType` and `unit` or `displayUnit` IRI node, and
+    every property key that ends in `hasUnit` and is read through the `@context`, by a prefix
+    or as a term. A token written as
+    an absolute IRI is not expanded and adds nothing, so the identity and typing text the
+    reader works on is at most the document's own plus 8 MiB. The bound is on what expansion
+    adds, not on the length of a binding: one long namespace IRI read by a few tokens loads.
+  - **The refusal.** The first expansion that does not fit is not made, and the document is
+    refused with one `resource-limit-exceeded` error whose subject is the node the token is
+    written on (the token as written for a node's own `@id`; for a key, the node's `@id` as
+    written, or `@graph[i]` where it has none, as every refusal of a key names it). Its message quotes at most 64 bytes of the token, escaped, and states the
+    sizes: ``@type `p:T` expands to 65547 bytes through the document's @context, 65544 more
+    than it is written in; expansion had added 8324709 bytes, and may add at most 8388608 to
+    one document``. Nothing after that token is read, so the list holds that error and
+    whatever was raised before it, in the reader's usual sorted order. No new code;
+    `oce-diag`'s description of the code names this use.
+  - **Breaking, in place: a document whose expansion adds more than 8 MiB is refused.** Such a
+    document loaded, where the host had the memory for it, and is now refused with the typed
+    error above. Nothing else that loaded is refused. No tracked or library document is near
+    it: over the 257 tracked documents that hold an `@graph` and the 139 CXF documents of
+    `open-control-library` (`main` at `d90f63b`), the most expansion adds to one document is
+    66,275 bytes (the vendored `CXF-Core.jsonld`, 682,615 bytes), 126 times under the bound;
+    the longest IRI any of them binds is 51 bytes, and expansion adds at most 0.31 bytes for
+    each byte of a document, so a document at the 8 MiB admission limit would have to more than
+    double under expansion to be refused. A document that fills the bound exactly loads, and one
+    byte more is refused.
+  - **The bound is on what expansion adds, not on what a load holds.** A document within it
+    costs no more than the same document with every token written out as an absolute IRI,
+    which is a multiple of the bound because the loader keeps an identity in more than one
+    place: typing tokens that fill the bound peak at 17.3 MB for 137 KB of document, and node
+    `@id`s and references that fill it at 30.6 MB (71.9 MB requested) for 166 KB, 3.6 times
+    the bound and the most measured.
+  - **Nothing a format defines changes, and the workspace version is not bumped:** tightening
+    accepted input is not a format change (unit-spellings ruling 7; the ruling on #647).
+  - **One pinned document is such a document.** The edge GitHub #713 measured for "warnings
+    alone can refuse a load", 127 unused boundary inputs under a 64 KiB namespace, wrote each
+    input's `@id` twice through the prefix, so its expansion added 16 MiB: it loaded with 127
+    warnings and is now refused for what expansion adds. The edge is pinned on the reader
+    instead (`oce_cxf::import_cxf`, `@id`s written out, a 16.7 MB document: 127 warnings load,
+    128 are refused, as before). Through the facade, 8 MiB of warnings about distinct nodes is
+    no longer reachable this way: it takes 16 MiB of `@id`s, over the admission limit written
+    out and over this bound through a prefix.
+  - **Measured through `Engine::load_cxf`** (`crates/oce-api/tests/cxf_context_expansion_cost.rs`,
+    requested bytes, debug build). The issue's document is refused holding 8.6 MB at its peak
+    (8,649,348 bytes; 201,749,795 before) and the 807 MB one holding 9.4 MB. Fourteen routes
+    are measured at a 64 KiB binding and 256 tokens, at four times the binding and at four
+    times the tokens. The eight that keep what they expand (a node `@id`, a reference, a
+    `@type`, each through a prefix and as a whole term, an `isOfDataType`, a unit IRI node, a
+    `hasUnit` key) request 8.7 to 23.2 MB where they requested 34 to 411 MB.
+  - **Reading a token copies nothing.** A token is classified, compared with a namespace or
+    with a term's mapping, and found relative, in place, on the bound IRI and the token's
+    suffix as the document holds them. Before, each of these joined the two for every token
+    and dropped the result, so they cost `tokens × binding` in copying while holding nothing:
+    a reference or a node `@id` whose suffix holds whitespace, a `@type` in surrounding
+    whitespace, and every pass-through key through a prefix requested 51 to 208 MB at those
+    sizes and now request 0.6 to 7.2 MB. A `@context` term spelled through a prefix that binds
+    another IRI is compared in place too, and its refusal, which names the term's expansion
+    whole, is built only while the diagnostic list has room: 59 MB at every size where it was
+    160 to 614 MB. The same documents took 81 s to measure before and take under 6 s.
+  - **Reading a token reads nothing of a long binding either.** Two readers allocated nothing
+    and still read the bound IRI once for each token, which no allocation count shows: a
+    typing token in surrounding whitespace had its whole expansion read for whitespace
+    (100,000 tokens under a 1 MiB binding, a 1.75 MB document, took 107 s), and a key that is a
+    `@context` term bound to an IRI ending in `hasUnit` had it read by four near-miss checks
+    uncharged (20,000 spellings of one key under a 1 MiB binding, 1.4 MB, took 22.9 s and
+    loaded). What the `@context` binds holds no whitespace, so only text the document wrote is
+    read for it; and such a key is charged to the bound as a compact one is, so the second
+    document is refused at its ninth key. Both are pinned by counts of the work, never time
+    (`crates/oce-cxf/src/expansion_budget_tests.rs`).
+  - **A document within the bound is read as it was.** Every load outcome, loaded model,
+    content id and diagnostic (severity, code, message, subject, order) of the tracked and
+    library documents, as written and with the retired namespace rewritten, is byte-identical
+    before and after. No public type changes, and no format, content id, blob or golden moves.
+
+### Leverage
+
+- **`oce check` prints the load report a vector set or a commissioning spec binds to** (GitHub
+  #842, issue #574; design note `docs/design/check.md`, owner rulings of 2026-11-28, GitHub #818).
+  `oce check <FILE> [--from cxf|text|wire] [--namespace <IRI>]` runs `oce id`'s pipeline through
+  `id`'s own functions (the form rule, the bounded read, an authored file's emission and both
+  validation stages over the bytes emitted, a fresh engine's load) and prints the `oce-report/1`
+  report. `crates/leverage/oce-cli` only; `oce-api` is unchanged.
+  - **The keys**, present at exit 0: `content_id` (the line `oce id` prints), `block_count`
+    (`Topology::blocks.len()`, the authored blocks without a pass-through's lowering block),
+    `inputs` (`Topology::boundary_inputs` in its order: path, type, enumeration, the inclusive
+    domain `min` and `max`, unit, quantity, display unit), `outputs` (`Topology::boundary_outputs`
+    sorted by path bytes: path, driver path, type, enumeration and the unified labels), `parameters`
+    (`Engine::params()` sorted by path bytes, stably: path, type, enumeration, value and the
+    static bounds), `load_warnings` (at most 64 codes) and `load_warnings_total`. A value is
+    `{kind, value}` in `oce catalog`'s spelling, a non-finite or negative-zero Real as `"0x"` and
+    its 16 hex digits, never `null`.
+  - **Exit** 0 when the document loads, warnings included; 1 for a text or wire file with an
+    error finding, with `validate`'s report (`oce id` still answers 2 for the same file, with the
+    same report as before); 2 for every refusal, a CXF document the engine refuses
+    (`not-loadable`, with its codes) and `report-too-large`.
+  - **The bound.** A report is held to `MAX_CHECK_REPORT_BYTES`, 32 MiB, exactly on the bytes
+    printed and counted while it is built: a report of 32 MiB is printed, one byte more is
+    refused with nothing else on stdout. The largest report of any tracked document is 52,511
+    bytes. `oce vocab` lists the new code. The bound holds the bytes printed exactly; memory is
+    a small multiple of them, measured and not pinned (in a debug build, 110 MB of peak resident
+    memory for a 32 MiB report, 54 MB for a run refused one byte past it).
+  - **`oce catalog`'s Real defaults share the spelling.** `default_json` and the new
+    `value_json` spell a Real one way, so a non-finite or negative-zero default would now print
+    as `"0x"` and its 16 hex digits where a NaN or an infinity printed `null`. No class has such a
+    default, and `oce catalog --json` is byte-identical before and after.
+  - **Identifiers are printed verbatim.** A report's paths are the model's identifiers as
+    loaded, with only JSON's own escapes, so a consumer that shows them escapes format and
+    bidirectional controls itself.
+  - **Evidence.** Transcripts per outcome class and for the six authored sequences kept beside
+    the emitter's goldens; every key held to its facade accessor over all 215 tracked CXF
+    documents by a second spelling (138 load, 77 refused); `check` and `id` agreeing over every
+    tracked authored fixture; the count held to the printed length for every pinned document;
+    the 32 MiB edge through the binary. No golden outside `crates/leverage/oce-cli` moves; there
+    `help_oce`, `usage_no_arguments`, `vocab_text` and `vocab_json` move, and
+    `usage_unknown_subcommand` now names `simulate`, since `check` is a command.
+- **Breaking, in place: an emitter namespace needs a scheme** (GitHub #841, issue #677).
+  `oce_author::emit`, and so `oce emit --namespace` and `oce id --namespace`, accepted `#`, `/`,
+  `:`, `_:`, `S231#` and `a#b/`, under which every IRI written is relative and the engine refuses
+  the document as `relative-iri`. A namespace must now start with a scheme by the engine's
+  absolute-IRI rule (a letter, then letters, digits, `+`, `-` or `.`, before its first `:`), and
+  that scheme must not be `S231`, the prefix the emitted context binds (an `S231:` namespace made
+  compact IRIs the engine expands into the vocabulary's namespace; `S231://…`, which the engine
+  does not split, is refused with it, conservatively). Refused as `EmitError::InvalidNamespace`,
+  `invalid-namespace` at the command line (exit 2), before anything is emitted; `urn:plant` keeps
+  its old refusal. A sweep of every printable character in four namespace shapes holds the rule to
+  the engine: every namespace it accepts loads without a warning, every one it refuses for its
+  scheme is refused as `relative-iri` and nothing else. `help_emit`, `help_id`, `vocab_text` and
+  `vocab_json` move.
+- **`oce emit` loads the bytes it writes: `oce_author::emit_validated`** (GitHub #841, issue
+  #677). Stage 2 of `oce emit` and `oce id` judged the document emitted under the default
+  namespace, not the one written under `--namespace`, so `emit` exited 0 with a document the
+  engine refused, and refused, as `document-too-large`, a document a shorter namespace brought
+  under the engine's size limit. `emit_validated(sequence, options)` emits under the caller's
+  options and runs both stages over exactly the bytes it returns, mapping each diagnostic back by
+  the caller's namespace; it refuses as `emit` does, in its order. `oce emit` and `oce id` call it.
+  `validate` is unchanged. Every `emit`, `id` and `validate` run transcript and every
+  `oce-author` golden is byte-identical.
+- **`oce-verify` builds a commissioning comparison on seconds since the window's start**
+  (GitHub #840, issue #795; design note `docs/design/funnel-window-time.md`, ruled by the owner
+  on 2026-11-28). Funnel's equality is `1e-10` relative to the largest time it is handed, so on
+  recorded model seconds its time tolerance grew with the window's distance from model time
+  zero: about 0.17 s at epoch seconds and 100 s at `1e12`. Measured on the code before this
+  change: at `1e12` s a trend equal to the engine failed under the funnel (for 19 s by change of
+  value, 25.5 s on a half-second grid), and at epoch seconds an unlogged pulse of 0.01 or 0.1 s
+  passed. Both paths (`sampling` and change of
+  value) and both envelopes now hand the envelope `x ⊖ start`, so funnel's equality is relative
+  to the window's length wherever it lies; `funnel()` and `aligned_grid()` are unchanged.
+  Every instant a receipt or `errors.csv` names is still the recorded one, read by index; a band
+  corner that becomes an instant is reported as `start ⊕ c'`; `exceedance_time_s` is a
+  difference on the shifted axis. `ltolx` is now a tolerance on the time since `start`. The
+  corner snap radius of a shifted window is `4 ε (L' + w) + 2.5 ε m` (`9.4e-7 s` for a day at
+  epoch seconds, from `1.5e-6 s`), which still snaps a step exactly one tolerance late in decimal
+  epoch seconds. **A window that starts at zero is not shifted**, so every golden receipt,
+  oracle line, bit golden and `oce` transcript is byte-identical; so are the two windows the
+  tests run away from zero (`start: 5`, and `5..42` on a grid). Evidence: a trend equal to the
+  engine passes, a step one second past `atolx` fails for the same time, and an unlogged pulse of
+  0.01 to 0.5 s fails, at 0, 1, 1e6, 1.7e9 and 1e12 s on both paths and both envelopes; six new
+  change-of-value cases and the grid oracle case at `2^40` equal `derive_run.py`'s independent
+  derivation bit for bit, and each power-of-two case equals its case at zero figure for figure
+  with its bound curves byte for byte; two new golden receipts; seven mutants, each caught. The
+  commissioning note now also states a tie the review found, unchanged by the shift: under
+  `aligned-grid` on a decimal grid (`sampling` 0.1 s, `atolx` 0.3, and `3 * 0.1` is
+  `0.30000000000000004`) a step exactly at the time tolerance is decided by rounding and can
+  fail, from zero as well; a false fail only.
+- **A commissioning window whose length is not finite is refused as `invalid-window`** (GitHub
+  #840, issue #795; the window-time note's ruling 9). The comparison is built on
+  `stop - start`, which `-1.7e308` to `1.7e308` overflows; the spec reader now refuses such a
+  window at the window, naming its length, so no replay starts. It is no limit on distance from
+  zero: `-1.7e308` to `-1.6e308` and `1.0e16` windows are read as before.
+- **`oce verify --commission --out --bounds` writes the bound files on seconds since the
+  window's start** (GitHub #840, issue #795; the window-time note's ruling 7).
+  `reference.csv`, `test.csv`, `lowerBound.csv` and `upperBound.csv` hold the envelope's own
+  axis, so pyfunnel run on the first two still draws the other two; `errors.csv` and the
+  receipt stay in model seconds, and a window at zero writes the same bytes as before.
+- **A vector set's `within` windows keep each tick's own time: the vectors note states why**
+  (GitHub #840, issue #827). The follow-up of #795 asked whether a tolerance window shares the
+  commissioning comparison's time-magnitude defect. It cannot reach it: a clock holds at most
+  2^24 ticks, so funnel's equality spans at most `1.68e-3` of a step, and two ticks are never
+  one point. Measured over 5,184 windows at the end of the longest clock against the same
+  windows moved to zero, on both envelopes, every self-enclosure outcome agrees and a verdict
+  differs only at a tie rounding decides on either axis (a value exactly on the band's edge, or
+  an `aligned-grid` `atolx` of exactly one decimal step). So no window is shifted, `ltolx` keeps
+  meaning the time since the clock's zero, and no receipt moves (`docs/design/vectors.md`, "The
+  time axis of a window"; `tests/tolerance_window_time.rs`).
+- **Breaking, in place: a vector receipt is always issued at 16 recorded failures and 16
+  recorded warnings** (GitHub #840, issue #563; owner ruling of 2026-11-28). A caller could lower
+  `VerifyLimits::max_recorded_failures` and `max_recorded_warnings`, which shortened the lists
+  inside the receipt and changed its `receipt_id` with nothing in the receipt saying why. The two
+  fields are gone; the caps are the receipt's constants `MAX_RECORDED_FAILURES` and
+  `MAX_RECORDED_WARNINGS`, 16 each, beside `MAX_LOAD_WARNINGS`, so a receipt's id depends on the
+  subject and the set alone, and a caller that keeps fewer shortens its own copy. Every remaining
+  `VerifyLimits` field refuses a run or leaves its receipt as the defaults issue it (a test
+  lowers eight of them to a set's needs and gets the same bytes). No golden receipt moves.
+- **`oce-verify` compares a commissioning reference with no `sampling` by change of value**
+  (GitHub #790, issue #746; design note `docs/design/commissioning.md`, "As landed: the
+  change-of-value comparison", ruled by the owner on 2026-11-22). Both series are step functions:
+  the engine's output held from frame to frame, a trend's from sample to sample. An output's
+  instants are the window's ends and every sample time in the window of the engine series, the
+  trend series and its indicators, and every uncovered-stretch end. A Boolean or Integer output
+  is compared exactly at each, which is exact in time, with no time tolerance (issue #794). A
+  Real output's funnel is built around the reference's step series (the held value carried to
+  each change, then the new value, so the funnel draws a step and not a ramp), the band's
+  corners inside the window join the instants, and each instant's exceedance is the largest
+  error over the stretch to the next. A corner within `4 ε (m + w)` of a series instant is read
+  as lying on it, so a step exactly one `x` tolerance late is decided by the inputs, never by
+  the funnel's normalisation (the review of GitHub #790 found 132 such false failures in 1,950
+  cases before it). `exceedance_time_s` is exact for a staircase band and an upper bound
+  otherwise; a step's vertical segment counts no time, and a value at exactly `stop` is judged
+  and adds none. A masked run reads from its first instant to where its last stretch ends. The
+  zero fill of masked instants is unchanged (#745). The band and the `--bounds` files are the
+  funnel port's (pyfunnel 2.1.1 accepts repeated `x`; the hostile differential case
+  `equal_times` is the evidence); the per-instant errors are not pyfunnel's. The two false
+  passes the review of GitHub #744 reproduced now fail: a trend step 3 s late under a 1 s `x`
+  tolerance (outside 0.95 K for 2.0 s from 11 s) and a Boolean toggling between two logged
+  points (a mismatch for 10.0 s from 10 s); so does a pulse the trend never logged. Each
+  output's points are bounded before the replay from the frames, trend samples and
+  indicator-file samples in the window, under the existing caps, so the funnel's own
+  `too-many-points` stays unreachable. Evidence: nineteen synthetic runs equal bit for bit to
+  `derive_run.py`'s independent derivation, a seeded differential of 400 cases against a 1/64 s
+  grid, three golden receipts, and mutants. A run with a `sampling` is unchanged, every golden and
+  transcript byte-identical.
+- **A commissioning receipt with no `sampling` says when each trend last logged:
+  `last_sample_t`** (GitHub #790, issue #746; owner ruling of 2026-11-22). Under change of value
+  a trend that stops logging is held to `stop`, so a dead logger reads as a value that did not
+  change; each output now records the time of the trend's last sample at or before `stop` that
+  the comparison held (earlier than `start` for a sample held from before it; absent for an
+  output with no instant). Written only without a `sampling`, so no receipt with one moves. A
+  limit on the gap is issue #793.
+- **`sampling-required` now refuses only an `aligned-grid` reference with no `sampling`**
+  (GitHub #790, issue #746; owner rulings of 2026-11-21 and 2026-11-22). A `funnel` reference
+  with no `sampling` runs by change of value. Under `aligned-grid` the band is the extremes at
+  its grid points joined by straight lines, which around a sparse step series covers a step's
+  old level across the gap and passed a pulse the trend never logged; such a reference is
+  refused before any file is read until a step-shaped grid band lands (issue #792).
+  **Breaking, in place:** `TimeRecord::sampling` is an `Option<SpecNumber>` (a receipt with no
+  `sampling` has no `time.sampling`), `OutputReport` gains `last_sample_t`, and
+  `VerifyErrorKind::SamplingRequired` keeps its place and code in `VERIFY_ERROR_CODES` with its
+  meaning narrowed to the `aligned-grid` case.
+- **`oce verify --commission` runs a spec whose `funnel` reference gives no `sampling`** (GitHub
+  #790, issue #746). The verb reads the reference's files and prints the library's receipt,
+  where it printed the `sampling-required` report and exited 2; an `aligned-grid` reference with
+  no `sampling` is still refused before any file is read, its transcript
+  `verify_commission_sampling_required` now that case. `oce vocab` describes the narrowed code.
+  Three new transcripts run references with no `sampling`, each stdout the library's golden
+  receipt byte for byte.
+- **`oce` reads and writes through directory handles everywhere** (GitHub #777, issue #771;
+  Unix). Three places in `crates/leverage/oce-cli` still reached a directory or a file by path
+  after their checks, so whoever could change the directories during a run could redirect them;
+  each predates GitHub #764, and the review of that PR reproduced each on macOS.
+  - **`verify --commission --out DIR`** wrote its curve files by path under `DIR/outputs/<k>/`:
+    `outputs` exchanged for a link while the first curve was synced sent the curves outside
+    `DIR`, exit 0, the report still listing them under `DIR`. The output checks now open `DIR`
+    once; `outputs/` and each `outputs/<k>/` are made with `mkdirat` and opened with
+    `openat(O_DIRECTORY | O_NOFOLLOW)` from their parent's handle, must be empty when opened and
+    must be owned by the user who owns the temporary file created inside (a directory another
+    user swapped in is refused; a process running as the same user is not stopped by that, and
+    can rewrite the outputs anyway); each curve and `receipt.json` is written relative to the
+    handle of its directory.
+  - **The atomic writer is handle-relative for every verb** (`emit -o`, `import -o`, `fmt
+    --write`, both forms of `verify --out`): the parent is opened once, following the caller's
+    links (as ruled on issue #758), the temporary file is created with `openat(O_CREAT | O_EXCL
+    | O_NOFOLLOW)`, renamed with `renameat` and, on a failure, removed with `unlinkat` from the
+    same handle, so a parent swapped during the write no longer leaves a `.oce-tmp` behind.
+  - **A document is read through its directory's handle** (a commissioning spec, a vector set):
+    the directory is opened once, the document is read from that handle (a link at the
+    document's own entry is still followed, so a spec that is a link reads the files beside the
+    link, the documented rule, now pinned by a test; the orchestrator's call on issue #771), and
+    every file it names is resolved against that same handle instead of reopening the directory
+    by its canonical path. A folder exchanged during the run paired a spec with another folder's
+    files; it cannot now. The canonicalization that honours a link inside the directory still
+    reads the directory by path: a folder swapped in after the pin can change which file
+    **inside** the pinned directory is read, never reach one outside it (an adversary test tries
+    every schedule).
+  - **`fmt --write` reads the file it rewrites from its directory's handle** (no link followed,
+    the handle a regular file with the identity checked), takes the new file's mode from that
+    handle rather than from whatever regular file is at the name when it writes, and renames
+    only if the entry still has the device and inode it read (`write-failed`, "the file changed
+    after it was read; nothing is written", otherwise). A file swapped in between that check and
+    the rename is replaced, never written through, and under contention the window is hit often:
+    the review exchanged the file flat out with another regular file in the same directory and
+    destroyed that file's content in 402 of 3,000 runs, each exiting 0 "rewritten" (756 before);
+    with a link swapped in, the link's entry was replaced in 195 runs and the file outside never
+    written. The orchestrator's call: merge with the window documented; issue #780 closes it with
+    an exchange-based compare-and-swap.
+  - **Measured** (before → after, the reviewer's reproductions as a harness through the built
+    binary): (i) `outputs` exchanged for a link while the first curve was
+    written sent the curves outside `DIR` in 200 of 200 runs on macOS and 198 of 200 on Linux,
+    and in none after; (ii) a document's folder exchanged flat out paired the document with the
+    other folder's file in 676 (spec) and 97 (vector set) of 2,000 runs on macOS, 455 and 427 on
+    Linux, and in none after; (iii) `fmt --write`'s file exchanged with a link wrote the outside
+    file's canonical text into the directory in 117 of 3,000 runs on macOS and 362 on Linux, and
+    in none after. Linux is the `rust:1.97.1-alpine` image on aarch64, by digest, with no
+    network; the CLI README has the table.
+  - **Breaking, in place:** a directory that can be searched but not listed (mode `--x` or
+    `-wx`) is refused where a path-based call passed through it, since the handles are opened
+    read-only (rustix offers no `O_SEARCH` on macOS; refused on every platform alike, the
+    orchestrator's call): a document's directory is `read-failed` "the directory `D` cannot be
+    listed (permission denied); oce reads a document only through its directory" (was a
+    successful read of the document), a write's parent is `write-failed` "... cannot be listed
+    (permission denied); oce writes a file only through its directory" (`fmt --write`'s parent
+    the same with "rewrites"), and a `--commission --out DIR` is `write-failed` "the output
+    directory cannot be read: permission denied" before the run. The orchestrator accepted this
+    on issue #771. For the same reason, **a `--commission --out` run under a umask that leaves the
+    directories it makes unreadable** (`umask 0477`; exit 0 before) is now `write-failed` at
+    `outputs`: "it was made but could not be opened (permission denied), and is removed; nothing
+    is written there". A directory made and not opened is removed again (it is empty), where the
+    first round of GitHub #777 said "it could not be created" and left it. A descriptor limit is
+    named "too many open files" in every refusal (it read "uncategorized error"). Also changed: a `--commission --out DIR` just under the
+    platform's path limit now has its curves written (each name is relative to its directory's
+    handle), where the longer names under it were `write-failed` (ENAMETOOLONG);
+    `commission_out_guards.rs`'s path-limit sweep now pins that. No other code, message or exit
+    status moves, and no transcript or golden is re-blessed.
+  - **Evidence.** Adversary tests try every schedule of the swap between the code's own calls,
+    each with the path-based code that came before as a control that some schedule must beat:
+    the writer (`atomic_write_tests.rs`: the parent swapped for a link, the write succeeding and
+    the rename failing), `--commission --out` (`commission_out_tests.rs`: `outputs` and `DIR`
+    itself swapped), the document and a named file (`contained_tests.rs`: no schedule pairs the
+    document with another folder's file, and the canonicalization limit above), and `fmt
+    --write` (`fmt_tests.rs`: a link and a wider-mode file swapped in). Typed refusals with the
+    tree left as it was: a read-only directory, every temporary name taken, a `DIR` removed
+    during the run, a directory made then replaced by a non-empty one, a directory owned by
+    another user, the entry changed after it was read. `tests/directory_handle_races.rs` races
+    each of the three through the binary and swaps a named pipe in for a document and for `fmt
+    --write`'s file under a hang guard. A test that needs an atomic exchange **fails** on a file
+    system without one unless `OCE_TESTS_ALLOW_NO_EXCHANGE=1` is set, when it skips with a note,
+    so a missing exchange never passes for a race that ran (CI's ext4 and APFS have it).
+    `tests/trailing_slashes.rs` pins `SPEC/`, `VECTORS/`, `fmt --write FILE/` and `-o OUT/`
+    (`not a directory`, nothing read through or written); `tests/commission_out_limits.rs` a
+    umask and a descriptor-limit sweep. Of 24 mutants of the change (23 single, one pair), 21 are
+    killed; the three that survive alone each have a stated cover: the last entry's
+    `O_NOFOLLOW` and its identity check each cover the other (the pair is killed), and the
+    temporary file's `O_NOFOLLOW` is covered by `O_EXCL` (it never follows a link at the name).
+    Follow-ups: #780 (the `fmt --write` window), #781 (inputs still opened by path without
+    `O_NONBLOCK`; setuid and sticky bits on a rewrite), #782 (unit-test scratch left on a
+    failure). Windows keeps the path-based reads and writes and says so (the CLI
+    README, "Writing a file" and "Reading a file a document names"); it type-checks
+    (`--target x86_64-pc-windows-msvc --all-targets`) and is untested.
+
+- **`oce import` names an enumeration through the engine's own lookup, and reads one typed in the
+  S231 namespace** (GitHub #779, issue #762). The importer resolves a member path and an
+  `isOfDataType` through `oce_api::enumeration_by_path` and `enumeration_by_iri`, so it accepts
+  exactly the canonical paths the engine accepts: an enumeration declared
+  `S231:Buildings.Controls.OBC.CDL.Types.ZeroTime` (CXF-Core's `EnumerationType`), refused as
+  `unknown-datatype` before, now reads as the engine reads it. A test holds the two readers to one
+  verdict over a generated set of contexts and spellings; the two differences left are general
+  (an untyped root parameter, #778; an expression on a block parameter) and listed in
+  `docs/design/importer.md`. `MatrixGain`'s `nin`/`nout` are `unknown-parameter` at stage 1, as in
+  the engine, and what `oce emit` writes for a `MatrixGain` loads.
+- **No `oce` verb writes through a symbolic link at its target, and a file a document names is
+  opened component by component without following one** (GitHub #764, issue #758; ruled by the
+  owner on 2026-11-22). **Breaking, in place**, for a symlinked output: `oce verify VECTORS --out
+  DIR` followed a link at `DIR/receipt.json` and overwrote the file it named, wherever it was,
+  and `emit -o`, `import -o` and `fmt --write` followed a link at their target by contract.
+  - **One rule for the target of every verb that writes** (`emit -o`, `import -o`, `fmt
+    --write`, both forms of `verify --out`): it must be absent or a regular file. A symbolic
+    link, dangling or not, a directory, a named pipe, a socket or a device is the new
+    `output-not-a-file`, exit 2, decided before anything is read, nothing written. The detail
+    names the path as given and the way out: for a path the caller named, the path of the file a
+    link names (`-o "$(realpath out)"`; `-o -` is stdout); for `DIR/receipt.json`, a name `oce`
+    chooses, remove or replace that entry. `-o /dev/null` (a device) is refused, where until then
+    the temporary file could not be created beside it.
+  - **Codes that move** (each now `output-not-a-file` unless said): `emit -o` and `import -o`:
+    a link to a file, inside or out (exit 0, written through), a link to the input
+    (`output-is-input`), a dangling link and a directory (`write-failed`), a named pipe (exit 0,
+    replaced by a regular file). `fmt --write`: a link (exit 0, its file rewritten), a dangling
+    link (`not-found`), a directory or a named pipe (`not-a-file`). The vector `--out`'s
+    `receipt.json`: a link, to an input or not (exit 0, written through), a dangling link and a
+    directory (`write-failed`), a named pipe (exit 0, replaced); a hard link to an input or an
+    input at that path (exit 0, the input replaced) is now `output-is-input`. `--commission
+    --out`'s `receipt.json`: a link, dangling or not, a directory and a named pipe
+    (`write-failed`), a link to an input (`output-is-input`). Unchanged: a regular
+    `receipt.json` (replaced by the vector form, `write-failed` for `--commission`), an existing
+    `outputs/` (`write-failed`), a hard link to an input for emit, import and `--commission`
+    (`output-is-input`).
+  - **One writer.** The link-following atomic writer is gone; every write renames a fresh
+    temporary file over the target's own directory entry, so a link planted after the check is
+    replaced, its target untouched. Only an existing regular file lends its permissions. On a
+    failure the temporary file is removed by its path, so a parent directory swapped during the
+    write can leave one `.oce-tmp` behind.
+  - **The vector `--out` refuses to replace what it read** (`output-is-input`, owner ruling): a
+    `DIR/receipt.json` that is the vector file, the subject or a mutant, by path, through a link
+    the input is named by or (Unix) as a hard link, after the reads and before the run. Until now
+    `oce verify out/receipt.json ... --out out` replaced the vector set with its receipt, exit 0.
+    It still replaces a regular `receipt.json` (owner ruling). An empty `--out` is now refused as
+    `--commission` refuses it (`write-failed`, a missing directory), before anything is read;
+    the vector form wrote `./receipt.json`.
+  - **Reads held inside the document's directory** (mutants, a spec's CXF, mapping and trend
+    files): on Unix each component below the directory is opened with `openat` and
+    `O_DIRECTORY | O_NOFOLLOW`, the last entry checked from its directory's handle and opened with
+    `O_NOFOLLOW | O_NONBLOCK` (cleared on the handle returned), so an intermediate directory
+    swapped for a link or a named pipe after the canonicalization is refused (`read-failed`), not
+    followed or waited on. Issue #758's harness swapped one 1,000,000 times: GitHub #757's
+    path-based checks read outside 135 times on macOS and 168,695 times on Linux, these opens
+    never; 3,000 binary runs on macOS read outside 141 times before and never after. `oce-cli`
+    gains the workspace's `rustix` as a Unix dependency beside `clap` and `serde_json` (owner
+    ruling; already in the lock, so only `oce-cli`'s entry in `Cargo.lock` moves); the crate stays
+    `forbid(unsafe_code)`. Windows has less, untested there: the entry is checked and the file
+    opened by path, and nothing ties the handle to the entry checked (std has no stable file
+    index).
+  - **What stayed open (issue #771, since closed by GitHub #777):** the directories `verify
+    --commission --out` creates under `DIR` (`outputs/`, `outputs/<k>/`) were reached by path, so
+    whoever could change `DIR` during the run could redirect the curve files (the review
+    reproduced it 50 times in 50); a document was read by path before its directory was resolved;
+    `fmt --write` read its input by path after the target check. Each predates this change.
+  - **Evidence.** `tests/output_targets.rs` holds all five writers to every kind of target with
+    every entry unchanged after a refusal, the way out each names, and an empty `--out`;
+    `src/commands/contained_tests.rs` tries every schedule of swaps between two of the reader's
+    calls (the directory itself, a directory one and two levels down, the last entry) and
+    requires the path-based control to be beaten and the walk never, swaps a named pipe in for a
+    directory and for the last entry under a hang guard, and checks the handle returned blocks;
+    `tests/read_containment_race.rs` races the swap through the binary (both skip with a note on
+    a file system with no atomic exchange); `commission_reads.rs` and `verify_mutant_paths.rs`
+    read through a document directory that is a link. Of 22 mutants of the change, 20 are killed;
+    the last open's `O_NOFOLLOW` and its identity check each survive alone because each covers
+    the other, and together they are killed. The path-limit sweep in
+    `tests/commission_out_guards.rs` now removes its long directories (they kept `git worktree
+    remove` from removing a worktree), and the test scratch clear fails loudly.
+  - **Transcripts and vocabulary.** `oce vocab` lists `output-not-a-file` and widens
+    `output-is-input` and `write-failed`; `help_emit`, `help_import`, `help_fmt`, `help_verify`,
+    `vocab_text` and `vocab_json` move with the text. The CLI README has the rule ("Writing a
+    file", "Reading a file a document names") and the measured table.
+
+- **The OBC §12.6 Building 33 worked example runs, on a `CoolingCoilValve` authored from the
+  vendored model, not vendored, and its verdict is `fail`** (GitHub #765, issue #755; design
+  note `docs/design/commissioning.md`, "As landed: the worked example"). Upstream's translation
+  does not load (#760), so by the owner's ruling the sequence is transcribed by hand from the
+  vendored `.mo` into the oce text form and emitted with `oce emit`
+  (`crates/leverage/oce-verify/tests/fixtures/commissioning/building33/`, with a line-by-line
+  table of what was transcribed and dropped). Every verdict is about that transcription, not
+  about upstream's translation.
+  - **The verdict**, recorded on the first run and not tuned (`atolx` 1 s and `rtoly` 0.01 from
+    §12.6's Fig. 12.12 caption; `atoly` 0, `rtolx` 0 and the 5 s grid the design note's): one day of
+    the six vendored trends at 5 s, `yCooVal` `fail`, worst exceedance 0.0209 at 65,965 s,
+    4,085 s outside the 1 s by 0.01 funnel between 61,770 and 67,755 s, inside it the rest of the
+    day. The receipt is a golden, and `oce verify --commission spec.json --data trended` prints it
+    byte for byte. OBC's Fig. 12.12 for the example, as we read the published SVG, shows its
+    error in the same afternoon (about 62,000 to 68,000 s, up to about 0.02); its text says only
+    "good agreement". The receipt's `frames` count the whole replay to 493,800 s, not the day
+    (#769).
+  - **The transcription, checked from outside it:** its parameters, connectors, blocks and 21
+    connections against what `derive_declarations.py` reads from the `.mo`; its valve signal bit
+    for bit against `derive_valve.py`, derived from the `.mo` and the CDL block sources, over 74
+    frames that take every branch the valve signal can show, in the engine's discrete time (a
+    reset shows at the next frame, #768), the PI's lower saturation and its anti-windup included;
+    eleven mutants, all caught by that derivation (the day's receipt alone catches five; the
+    line's upper clamp cannot show in the valve signal and only the structural check sees it);
+    and OpenModelica 1.25.1 running upstream's own verification model over
+    the day, which the engine stays within 0.0034 of, and which leaves the funnel over the same
+    stretch (`openmodelica/run_openmodelica.sh`, its output checked in).
+  - **The rulings it carries:** `uFanFee` mapped with no unit on either side (the raw percent
+    reaches the port; a unit on one side is refused, pinned by a test); `TOutDelta` as upstream
+    writes it (a 2 degF difference converted as an absolute temperature, so the cut-off never
+    turns off; on this day a corrected one changes no figure).
+  - **The funnel differential's Building 33 day** (decision 13): `funnel/recorded/building_33_day/`,
+    the run's two series, captured by the pinned pyfunnel; the run's five curves print as its
+    files byte for byte. `capture.py` reads the new `recorded/` set; the re-run rewrote the other
+    66 cases unchanged.
+  - **Docs:** `docs/verification-evidence.md` gains the day's verdict and what it does and does
+    not show; the root `README.md` M3 row; `docs/cdl-coverage.md` now says 7 of the 44 G36
+    translations load (#633, measured there), where it said none did; the entry of GitHub #761 below gives the
+    trends' real span, where it said three days (the vendored README's wording waits for the
+    next pin-path change, #763). Follow-ups filed from the review: #767 (`Line`'s `x2 > x1`
+    warning), #768 (`PIDWithReset` reset timing), #769 (frame counts by window), #770 (reference
+    outputs pinned to their inputs by digest).
+
+- **`oce verify --commission <SPEC>` runs one reference of a commissioning spec from the command
+  line** (GitHub #757, issue #664; design note `docs/design/commissioning.md`, "CLI",
+  decisions 21 and 33 to 37, "As landed: the verb"). Flags: `--reference <N>` (needed when the
+  spec has several references, else `reference-required`, listing each), `--out <DIR>`,
+  `--bounds` (with `--out`), `--data trended|synthetic`, `--deny-warnings`, `--timings`; the
+  vector flags are usage errors beside `--commission`, and the commissioning flags without it.
+  - **Reads.** The spec, then the reference's CXF, mapping file and trend sources, each resolved
+    inside the spec's directory (a link out is the new `file-outside-directory`) and bounded from
+    its metadata before a byte is read, under the library's own limits: the spec and the mapping
+    4 MiB, the CXF 8 MiB, a source 1 GiB (`input-too-large`), the mapping and the sources together
+    1 GiB (`source-refused`, cause `too-many-total-bytes`). A reference with no `cxf`, `window` or
+    `sampling` is refused by the library before any other file is read.
+  - **Output.** Stdout is the library's receipt, byte for byte (exit 0 pass, 1 `fail` or
+    `no_data`), or the report with the refusal under its own code (exit 2). With `--out`:
+    `DIR/outputs/<k>/errors.csv` for every compared output (`x,y`, `%.16g`; `nan` at an uncovered
+    instant, `inf` for a non-finite engine sample), under `--bounds` pyfunnel's four bound files
+    where an envelope was built, then `DIR/receipt.json`, each atomically; the report lists every
+    output's files under `curves`. `DIR` must exist, an existing `DIR/outputs` is `write-failed`,
+    a `DIR/receipt.json` that is an input is `output-is-input` and any other entry there (a link
+    included) is `write-failed`, all before the run; no file is written through a link, every file
+    is created owner-only, and a write that fails part-way lists what it wrote under `curves`. A
+    link swapped in at a file the reference names is refused (`read-failed`); the vector
+    `--out`'s link-following and the intermediate-directory race are issue #758.
+  - **Vocabulary.** `oce vocab` lists the spec reader's codes (`spec_codes`) and, as causes, the
+    source reader's, the unit table's and the engine refusal classes (`source_codes`,
+    `unit_codes`, `frame_refusal_codes`), each pinned to `oce-verify`'s list. `verify` prints two
+    usage lines, one per form. `help_verify`, `help_oce`, `usage_no_arguments` and the two `vocab`
+    transcripts move with the text; no vector run's transcript or receipt moves. The mutant reader's path rule is now shared
+    (`commands/contained.rs`), its refusals unchanged.
+  - **Evidence.** Transcripts per verdict and refusal class, the three verdicts' stdout equal to
+    `oce-verify`'s golden receipts, every `errors.csv` equal to the library's golden columns and
+    to `derive_run.py`'s derivation, seeded hostile bytes through the binary. The Building 33
+    worked example moved to issue #755, which waits on #661.
+
+- **`oce-verify` reads tolerance windows and issues the tolerance receipt** (GitHub #741, issue
+  #684; design note `docs/design/vectors.md`, decisions 38 to 50, "The tolerance build's
+  readings"). **Breaking, in place:** `oce/vectors/v1` gains four keys and `oce/receipt/v1` a
+  mode, both at revision 1 (standing rule 9); the workspace is already at 0.6.0 (GitHub #720), so
+  nothing is bumped. A 0.5.0 reader refuses a file using the keys as `unknown-key`.
+  - **`oce/vectors/v1`.** A window carries exactly one of `equals` or the pair `within` (the six
+    tolerance names, at least one, each finite and not negative, `ltolx` at most 1) and `of` (a
+    number, or a step list from the window's `from_s` to no later than its `to_s`); `when`, 1 to
+    16 names of Boolean inputs or outputs, goes with either; the set's optional `envelope` is
+    `funnel` (the default) or `aligned-grid`. A boolean in `of` is `wrong-type` and an integer
+    token past ±2^53 in a tolerance or an `of` value is `integer-out-of-range` (readings of
+    decision 39 and of the time rule). The canonical form writes the names the file wrote,
+    sorted; an absent name or envelope stays absent. The schema is regenerated with
+    `ToleranceWindow`, `Within`, `Of` and `OfStep`.
+  - **The run.** A tolerance window is judged on its ticks under the set's envelope, around its
+    expectation: masked ticks zeroed in both series, an out-of-range output (NaN, infinity, past
+    2^1000) failing its instant with the exceedance positive infinity, a self-enclosure call
+    first (its expectation against itself: `compare-refused` with the cause
+    `reference-outside-envelope`, `non-finite-envelope` or the port's code), then the judgement.
+    A `when` masks either window form; masked ticks count as `masked`, never `checked`. A
+    scenario whose `when` names an input keeps the inputs in its trace. The zero fill of a masked
+    tick stays, by owner ruling (2026-11-21): it shapes the band beside it under an `x`
+    tolerance or `rtoly`, as two pinned cases show; issue #745 revisits it.
+  - **`oce/receipt/v1`.** `ComparisonMode::Tolerance`; `Comparison { mode, envelope }` writes
+    `{ "mode": "tolerance", "envelope", "envelope_version" }` when a window of the set uses
+    `within` (`funnel@a12fa96` or `aligned-grid@1`), and `{ "mode": "exact" }` otherwise; the body's
+    `funnel_reference` (`expectation`) under the tolerance mode; the `tolerance-exceeded` failure
+    record with `expected`, `actual` and `exceedance`, also as a caught mutant's `failure`.
+  - **Codes.** Load: `unknown-envelope`, `invalid-tolerance`, `of-not-from-window-start`,
+    `of-step-after-window`, `when-empty`, `too-many-when-signals`. Bind: `when-unknown`,
+    `when-ambiguous`, `when-not-boolean`, `tolerance-on-discrete-output`, `too-many-points`
+    (each window against the point cap of the set's envelope, after the instant budget, and, by
+    owner ruling, an `aligned-grid` set's windows' ticks squared times one plus the mutants
+    against the new `VerifyLimits::max_total_aligned_grid_work`, 2^32). Run:
+    `compare-refused`, its cause from `COMPARE_REFUSAL_CAUSES`. `VerifyLimits` gains
+    `max_when_signals` (16) and `compare` (`CompareLimits`), both lower-only. `oce vocab` lists the
+    twelve; its `unknown-key` meaning no longer names `within` and `when`.
+  - **API.** `Window::equals` is an `Option`; `Window::within` (`Within`, `OfStep`) and
+    `Window::when`; `VectorSet::envelope`, `written_envelope`, `uses_tolerance`; `Comparison`
+    with private fields, built by `exact` and `tolerance`, read by `mode`, `envelope` and
+    `envelope_version`; `Receipt::funnel_reference`, read off the header.
+  - **What moved.** No receipt of a set without a tolerance window, and no `spec_id` of a set
+    without the keys, changes a byte; nothing is re-blessed but the schema and `oce vocab`'s two
+    transcripts. New goldens: four tolerance receipts (pass, failure, masked under
+    `aligned-grid`, all-masked `no_data`), each `receipt_id` also derived by
+    `tests/fixtures/derive_canonical.py --receipt`, and the canonical form of a set with every new
+    key. The port's tick-grid measurement holds on the 21 windows of the two in-repo rules
+    (`tests/tolerance_in_repo_rules.rs`).
+
+- **`oce-replay`'s `CsvSource` trims the spaces and tabs around a csv cell and a header name, so
+  the commissioning trend reader reads OBC §12.7.3's padded files as printed** (GitHub #739,
+  issue #733; replay note, "As built"; commissioning note, "As landed: the trend sources",
+  ruling 5).
+  - **The rule.** `CsvSource` trims ASCII spaces and tabs, and only those two bytes, around every
+    cell and header name `csv-core` reads unquoted, before the missing-token comparison, the
+    parse and the header match. A no-break space, a zero-width space, a byte-order mark, a
+    vertical tab and a form feed stay part of the cell. A quoted cell is kept as `csv-core`
+    unquotes it (`" a "` is ` a `); a byte outside the quotes is outside RFC 4180 and is kept as
+    `csv-core` reads it (`"1" ` is `1 `, ` "1"` is `"1"`), so its parse refuses it.
+    `max_cell_bytes` counts a cell before it is trimmed, padding included.
+  - **Breaking in place, for padded input only.** Unpadded input reads bit for bit as before, and
+    no golden moves. A padded unquoted cell, which was `BadCell` (a padded instant `BadInstant`),
+    reads as its trimmed text; a cell of padding alone or a padded token (` NA `) is missing (a
+    time `MissingTime`), where it was `BadCell`. A padded header name matches the name a caller
+    asks for, and a caller name written with the padding (`" uHea"`), which matched, is now
+    `MissingColumn`; two names equal once trimmed are `DuplicateColumn`; `ignored_columns`, and
+    so a trace's ignored columns and canonical bytes, list trimmed names. A missing token whose
+    first or last byte is a space or a tab, which matched its padded cell, is refused at
+    construction as the new `SourceError::PaddedMissingToken`: compared with trimmed cells it
+    could never match, and its sentinel (`-9999 ` on a Real, ` 1` on a Boolean, `0 ` on a time)
+    would have read as a value. It is refused, not trimmed, so an unpadded `-9999` cell under the
+    token `-9999 ` is not turned into a missing one.
+  - **`oce-verify`.** OBC §12.7.3's `reference_input.csv`, added verbatim as a fixture, reads as
+    an input source and as a `controllerOutput`, and its `indicator.csv` as an indicator source.
+    A mapping device name written with the padding (`" uHea"`) is now `column-missing` or
+    `unmapped-point`. A `controllerOutput`'s first header, which the reader takes from the bytes
+    before replay confirms it, is trimmed as replay trims.
+  - **Evidence.** Padded and unpadded twins of the §12.7.3 file; every edge of the rule (tabs,
+    padding alone, quoted padding, padding outside quotes, the five whitespace bytes that are not
+    padding, padded headers and duplicates, a tab-separated file); the cell cap one byte either
+    side of its edge with padding, at a lowered cap and at 256; a corpus read whole and split into
+    pieces of 1 to 9 bytes; 4,000 seeded arbitrary inputs that never panic and read the same split
+    five ways; 500 seeded files whose cells an independent model writes, read back as the model
+    says; hand mutants, every one caught.
+
+- **`oce-replay`'s `CsvSource` hands a column over as text, so a commissioning `bool` cell reads
+  `active` and `inactive`** (GitHub #739, issue #728; commissioning note, "Point mapping" and
+  "As landed: the trend sources", ruling 1).
+  - **Replay.** `CsvFormat::text_columns` (a new public field; `CsvFormat::seconds` leaves it
+    empty) names header columns whose cells `CsvSource::text_cells()` hands over unparsed after
+    each row, one `Option<&str>` per name in order, under the same caps, padding rule and missing
+    rule. A text column is resolved once (`MissingColumn` after the time and the mapped columns),
+    checked as UTF-8 after a row's time and mapped cells (`NotUtf8`), and is never an input
+    slot, so it stays among the ignored columns and a replay trace is the same byte for byte with
+    or without it. Replay gives no spelling a meaning; reading a row of text cells allocates
+    nothing once the buffers have grown.
+  - **`oce-verify`.** A `csv` file's `bool` device column is one of the text columns, read by
+    `boolean_from_text`: `true`, `false`, `active`, `inactive`, `1` and `0` read (as 0 and 1 into
+    a CDL `int`), and every other text (`0.5`, `True`, `yes`) is `cell-refused` caused by
+    `not-boolean-text`, where it was `bad-cell` (breaking in place). With several faulty cells
+    in one row the first refusal reported may now be another column, because replay parses the
+    Real columns before this crate reads the `bool` text cells: a Real cell that does not parse
+    after a bad `bool` cell is now `bad-cell` on the Real column, and a Real cell refused after
+    the parse (an infinity) before a bad `bool` cell is now `non-finite-number` on the Real
+    column, where both were `bad-cell` on the `bool` column; a bad `bool` cell before a Real
+    cell refused after the parse is still the `bool` column, now `cell-refused`. The
+    `expect(dead_code)` on `boolean_from_text` and `NotBooleanText` is gone. The merged-inputs and `controllerOutput`
+    goldens and the independent oracle are unchanged.
+  - **Evidence.** The six spellings, refusals with file, row and column, a `bool` column into a
+    CDL `int`, the missing rule with and without tokens, the order of refusals, the cell cap, the
+    state before the first row and after the last and after an error, an allocation count, a
+    trace compared with and without a text column; hand mutants, every one caught.
+
+- **A doubled byte-order mark reads one way whatever a reader returns per call** (GitHub #739).
+  `CsvSource`'s first fill reads seven bytes, or all there are, so `csv-core`, which strips a
+  second mark from its first input of three bytes or more, is handed the same first input from
+  every reader. Before, a reader of one byte per call kept the second mark as a cell's bytes
+  while a whole slice had it stripped; issue #733's split-independence test found it. Under a
+  `max_source_bytes` below seven an over-cap input is now refused at construction. Which refusal
+  an over-cap input gets first still depends on how far ahead the reader's calls buffered; it is
+  refused either way. The formats `oce/vectors/v1` and `oce/receipt/v1` and replay's trace bytes
+  are unchanged by all three entries.
+
+- **`oce diff` prints the structural diff of two sequences or two CXF documents** (GitHub
+  #738, issues #668, #725; design note `docs/design/diff.md`, "CLI", decisions 1, 10 and 16,
+  part 4 of 4). `oce diff <base> <head> [--from cxf|text|wire] [--no-renames] [--format
+  json|markdown]`, in `oce-cli` over `oce-diff` (a new leverage-to-leverage edge; `Cargo.lock`
+  moves by that one line).
+  - **Inputs.** Both sides are one form: `--from`, else each name by `oce id`'s rule (CXF for
+    `.jsonld` and `.cxf.json`, text for `.oce`, wire for any other `.json`; owner ruling of
+    2026-11-21). Two forms are the new tool code `mixed-forms`, `-` on both sides the new
+    `stdin-twice`. Each side is read at its form's bound from its metadata (4 MiB authored, 8 MiB
+    CXF). Authored sides are parsed and never validated, so an invalid draft is diffed; CXF sides
+    are each loaded into a throwaway engine (`not-loadable` with the engine's codes) and compared
+    with `diff_topology_with_ids`, whose refusals pass through under their own codes. Every
+    refusal about one side carries `at`, `base` or `head`.
+  - **Output and exit.** Exit 0 only when the diff is `equal`, 1 for any difference (a
+    `reordered`-only or comment-only diff included; `summary.graph_equal` answers "same
+    structure"), 2 for every refusal. Stdout is the `oce-report/1` report with the diff under
+    `diff`, exactly `Diff::to_json`'s data, or with `--format markdown` the Markdown table, for exit
+    0 and 1 alike; `render_text` goes to stderr under `--render`, each line escaped, and there is
+    no `--format human` (owner ruling of 2026-11-21). The verb writes no file. The report gains the
+    command keys `head`, `form` and `diff`; `oce vocab` gains `diff_codes`
+    (`oce_diff::DiffError::CODES`) and the two tool codes; the human rendering places a refusal at
+    its side's file.
+  - **Evidence.** 31 transcripts (`tests/diff_runs.rs`): an equal pair, each worked example's
+    envelope and table in the text form and its envelope as CXF, the stderr rendering, a
+    `reordered`-only pair, `--no-renames`, an invalid draft, stdin, every refusal class and two
+    usage errors, a refusal of each side rendered at that side's file among them. The oracle
+    (`tests/diff_files.rs`) holds the diff each report carries, with the envelope removed, to
+    `oce-diff`'s goldens byte for byte, and the table and stderr to its Markdown and text goldens,
+    for the text and the CXF form of every worked example; the wire form to the library's diff;
+    and each side's bound, `.cxf.json`, determinism, the base read, parsed, loaded and compared
+    before the head with each refusal naming its side, and the vocabulary. Hostile bytes on either
+    side, in each form and through stdin, are typed refusals about that side; a wire class's
+    format and separator characters, which `render_text` leaves as they are, are escaped on
+    stderr; and a failed stdout write renders the report, not the diff. Nineteen mutants of the
+    verb's logic, all killed (the review's four survivors by the tests of its round). The
+    review's four further items are issue #742. The transcripts `help_oce`, `usage_no_arguments`, `vocab_text` and `vocab_json`
+    move for the new command and codes, and `id_files`'s pinned fixture count for the three new
+    authored inputs.
+- **The review follow-ups of the blob comparison** (GitHub #738, issue #725).
+  `crates/leverage/README.md` names the CXF adapter and the blob comparison in `oce-diff`'s row.
+  A new aligned blob pair whose class tables differ (one class no block uses, after the last; the
+  facade's summary reads it and its decoder refuses it as `UnusedClass`) kills the mutant that
+  reads a block's class one place off within its table, which every earlier pair, sharing one
+  table, let survive. `DiffError::UnexpectedRefusal`'s rustdoc says it exists only because
+  `OcError` is `#[non_exhaustive]` and no integration path reaches it. `BlobComparison` stays
+  untagged: `oce diff` reads no blob, so whether it gains a `schema` key is left to whoever first
+  embeds it. The two slow CXF tests stay whole: in the `ci` profile under the full suite's load
+  they took 18.2 s (`cxf_cross_level`, every ordered pair) and 19.0 s (`cxf_corpus`, equal ids)
+  locally, and CI's leverage lane ran `oce-diff`'s whole suite in 18.7 s, well under half of the
+  120 s termination.
+- **`oce-verify` runs a commissioning reference and issues its receipt** (GitHub #744, issues
+  #662, #663; design note `docs/design/commissioning.md`, "As landed: the run, the comparison and
+  the receipt", parts 5 and 6 of 7). `run_commissioning(spec, reference, inputs, options)` returns
+  a `CommissionRun`: the receipt, the trace (inputs retained) and the exceedance columns
+  (`OutputCurves`, with the bound curves under `CommissionOptions::bounds`).
+  - **Bind**, every refusal before any frame. A reference needs a `sampling` (owner ruling of
+    2026-11-21, `sampling-required`; narrowed to `aligned-grid` by #746). Names resolve by replay's rule with no
+    prefix on mapping names. Each mapped point's CDL type, `cdl.unit` and unit row are held to
+    its port (owner rulings of 2026-11-21): `cdl.unit` must be the port's unit; a quantity
+    matches by its local name; a `ThermodynamicTemperature` port takes absolute rows and a
+    `TemperatureDifference` port takes difference rows; a port with no quantity takes any (gap
+    filed as #743). The compared outputs are those an `expected` source supplies, and the rest
+    are listed as unverified. Keys, indicators (at most 64 distinct, `too-many-indicators`) and
+    parameters follow; parameters are applied in passes, with the edited `content_id` in the
+    body only.
+  - **Bounds before the replay**: instants per output under the envelope's cap; the run's
+    `instants × (1 + indicators)` at most 16,777,216; the grid envelope's `instants²` at most
+    2^32 (`MAX_TOTAL_ALIGNED_GRID_WORK`); the trace's bytes at most `max_trace_bytes`; the
+    instants strictly increasing (`replay-failed`, cause `grid-not-increasing`).
+  - **Run**: one replay. A frame refused for a missing sample is recorded and its stretch
+    uncovered, found in one linear walk. An engine refusal is `frame-refused` or `run-refused`,
+    with no receipt.
+  - **Compare**: zero-order hold at the grid `start + k * s`, then `stop` when the grid does not
+    reach it. Masked and uncovered instants are zeroed in both series before the envelope. A
+    Real goes through `funnel` or `aligned-grid` at the instants (`FunnelResult::errors_at_test`,
+    `half_width` and `half_height` added); a Boolean or Integer is compared exactly. A
+    non-finite or out-of-range engine sample fails its output with no envelope.
+  - **The receipt**: `oce/receipt/v1` gains `kind: "commissioning"`
+    (`ReceiptKind::Commissioning`, `ReceiptBody::Commissioning(CommissioningBody)`, the note's
+    body and output tables) on the header's `tolerance` form GitHub #741 landed. No vector
+    receipt byte moved. Record caps are constants (`MAX_*`).
+  - **Codes**: `VERIFY_ERROR_CODES` gains `reference-out-of-range`, `reference-incomplete`, `spec-refused`, `unknown-indicator`,
+    `indicator-not-boolean`, `duplicate-output`, `frame-refused`, `too-many-sources`,
+    `too-many-outputs`, `source-refused`, `unit-refused`, `sampling-required` and
+    `too-many-indicators`, and `too-many-points` and `compare-refused` now cover a commissioning
+    run too. `UNIT_ERROR_CODES` gains
+    `difference-for-absolute` and `port-unit-mismatch`. `oce vocab` lists each (`oce-cli`'s
+    `verify_codes.rs` and its two `vocab_*` transcripts).
+  - **Evidence**:
+    - golden `pass`, `fail` and `no_data` receipts and their columns;
+    - an independent `derive_run.py` over a four-output case under each envelope, with an
+      off-grid stop and an uncovered stretch, and every golden's `receipt_id`;
+    - the funnel's figures derived by hand, and the engine checked against a plain frame loop;
+    - chunk-size, file-order and timings determinism, seeded hostile bytes, and a peak-allocation
+      test;
+    - the M3 gate row: a synthetic trend perturbed by 0.1 K fails with zero tolerances and
+      passes within its band (`data: synthetic`).
+
+- **`oce-diff` compares two compiled-schedule blobs as same or different** (GitHub #723, issue
+  #667; design note `docs/design/diff.md`, decisions 3 and 15, part 3 of 4).
+  `compare_blobs(base, head)` reads each side through `oce_api::inspect_blob`, base first, and
+  returns a `BlobComparison`; this crate parses no blob byte and never diffs a blob structurally.
+  - **Axes.** `same_bytes`; `content_id`, `same` or `different` when both headers record one and
+    `unknown` when either records none; `classes`, the class-table entries that differ by class
+    path (`added`, `removed`, `signature-changed`, sorted bytewise, a hash written as `0x` and
+    16 hex digits); and `initial_state`, `unknown` unless the block lists align by class at each
+    block id, then `same` or `different` by each position's state word count and initial-state
+    CRC. New closed `#[non_exhaustive]` types `Equality`, `ClassChange`, `BlobSide`;
+    `to_json()` writes the `Diff`'s spelling. Each axis is compared in full whatever the content
+    ids say, since a header's id is never recomputed.
+  - **Each side's verdict.** `BlobSide` carries the recorded content id and this build's
+    `decode_refusal` (the facade's typed `BlobError`, issue #680), written as `accepted`: a blob
+    this build refuses to run is still compared, and the comparison says so, so "same" is never
+    "runs here". A blob with no summary (empty, truncated or corrupted bytes, another engine
+    version's blob, an unregistered class) is the new `DiffError::UnreadableBlob`
+    (`unreadable-blob`) with the side and the facade's refusal; `unexpected-refusal` keeps a facade
+    error that is not a blob refusal, which `inspect_blob` documents it never returns.
+  - **Cost.** Two summaries, each the decoder's building pass, which is not bounded by the blob
+    length until GitHub #721 (issue #700); the crate README says to compare untrusted bytes only
+    under your own memory limit. The comparison itself is linear, pinned in counted work.
+  - **Evidence.** Every ordered pair of the facade's 46 blobs against a second implementation over
+    the facade's checked-in summaries; every class hash of an 11-class blob flipped (exactly that
+    class `signature-changed`, the side refused with `ClassSignatureMismatch`); a compiled
+    authoring pair with a changed `y_start` (`initial_state` and the content id differ, nothing
+    else); a cleared content id; empty, truncated, corrupted, unregistered and release-0.4.0 bytes
+    on each side, and every truncation and bit flip of one blob, held to the facade's own
+    refusal; three golden comparisons; the mirror over every pair. `oce-api` and the blob format
+    are untouched, and no blob golden moves.
+- **The commissioning verifier's trend sources: the `combiTimeTable` reader and frames at the
+  union of times** (GitHub #729, issue #660; commissioning note, "Sources, sampling and time",
+  decisions 15, 19, 25, 27, 28 and 42, and the owner's rulings of 2026-11-21). `oce-verify`
+  gains `TrendSources::read(spec, reference, &SpecInputs, &TrendLimits)`, which turns the bytes
+  of a reference's trend files into the merged inputs (`TrendInputs`, handed to replay as a
+  `ColumnarSource` with the spec's origin, `TimeBase::Recorded`, `DuplicateTime::Allow`, the
+  run-level `Refuse` and one `HoldLast { max_age }` override per column of a source with
+  `hold.maxAge`), the expected and indicator series (`TrendSeries`, finite samples in CDL units
+  and types, an indicator keeping its mapped name) and the receipt's `sources`, `mapping` and
+  `units.columns` records. `csv` is read by replay's `CsvSource`; `combiTimeTable` by a new
+  reader of OBC §12.5.1's `#1` text (C decimal numbers rounded correctly, `#` comments, several
+  matrices with `table`), not a `.mo` parser. Input sources merge on the union of their times,
+  the `i`-th row of a source at an instant filling the `i`-th frame there, independent of the
+  order of files and declarations. A `controllerOutput` with no `expected` is read as OBC
+  §12.7.3's csv. Every cell goes through its type rule and the unit table once; an infinity, a
+  decreasing time, a `0.5` in a Boolean column, an unknown or one-sided unit pair (before any row
+  is read) and two columns naming one device point in a role are typed `SourceError`s
+  (`SOURCE_ERROR_CODES`, 39 codes) with file, row and column. Bounded by `TrendLimits`: 256
+  sources, 1 GiB of a reference's files together (`too-many-total-bytes`, checked from the
+  lengths before any parse), and replay's caps on each file and on the merge, whose columns
+  cost frames times columns and are checked against the byte cap before they are allocated.
+  OBC §12.7.3's padded example csv files are refused until replay trims cells (#733), and a
+  `csv` Boolean reads `true`, `false`, `1` and `0` only until replay hands a text cell over
+  (#728). Both were lifted before a release by GitHub #739, the entries above.
+
+- **The commissioning verifier's unit table, `units/v1`, and the discrete type rules of point
+  mapping** (GitHub #716, issue #659, closes #714; commissioning note, "Point mapping", decisions
+  5, 19 and 24, and the owner's rulings of 2026-11-21). `oce-verify` gains
+  `convert_unit(from, to, x)`, which converts a trended reading from its device unit to its CDL
+  point's unit by a closed table of thirteen one-way pairs (`degF`, `degC` and `K` as readings;
+  `degF_delta` and `degC_delta` to `K` as temperature differences; `kPa`, the conventional
+  `inH2O` at 249.08891 Pa and `inH2O_60F` at 248.84 Pa to `Pa`; `cfm` and `L/s` to `m3/s`;
+  `percent` and `%` to `1`), each in the note's operation order with one rounding per step,
+  spellings compared byte for byte and identical spellings the identity with every bit kept.
+  Everything else is a typed `UnitError` (`unknown-pair`, `one-sided`, `empty-unit`, `overflow`,
+  `absolute-for-difference`; `UNIT_ERROR_CODES`), never a pass-through; `UNITS_TABLE` is
+  `units/v1`. A NaN or an infinity keeps its bits through every pair. A temperature difference
+  is its own unit: 2 `degF_delta` is 1.11 K where 2 `degF` is 256.48 K, so OBC Listing 12.2's
+  `setAdj` and `heaSetAdj` need `degF_delta`, and the binder (#662) refuses an absolute pair on a
+  `TemperatureDifference` port through the check this adds, and a `cdl.unit` other than the
+  port's. The note's table is corrected in place: the cfm factor is the exact `0.3048³ / 60`,
+  `0.0004719474432`, not the `0.00047194744832` it had written (#714), and `L/s` divides by
+  `1000.0`. The type rules (a number is a Boolean only when exactly 0 or 1, a text Boolean in six
+  exact spellings, an Integer only when integral and within `i32`, `false` and `true` as 0 and 1,
+  `int` to `float` widened exactly, `bool` to `float` refused) are crate-internal until the trend
+  sources (#660) call them. The goldens (`tests/fixtures/units/units_v1.txt`, 476 rows) come from
+  `derive_units.py`, which shares nothing with the crate, checks each constant against NIST SP 811
+  and SP 330's definitions in exact arithmetic and holds each pair to a bound against the exact
+  conversion; they are never blessed. No format, receipt, schema or existing golden changes, and
+  no run reads a trend yet.
+
+- **`oce-diff` compares two loaded CXF documents** (GitHub #715, issue #666;
+  design note `docs/design/diff.md`, part 2 of 4). `diff_topology(base, head, options)` takes the
+  facade's `Topology` views of two documents the caller loaded and returns the same `Diff` data
+  as the authoring diff, with `source: cxf`; it loads nothing and reads no CXF bytes.
+  - **Identity.** A block or boundary is its path with the root prefix (`model_id` and a `.`)
+    stripped, the name holding no `#`, `/` or `:`; a block is matched, renamed and rewired as at
+    the authoring level, its ports named by index through `oce_api::class_ports`. A path not so
+    named is refused with the new typed `DiffError` (`#[non_exhaustive]`, `code()`,
+    `DiffError::CODES`): `outside-root`, which also refuses a document the engine exported
+    (issue #717 is to make one diffable), and `unresolved-ports` for a block whose ports cannot
+    be named. A block with no instance IRI (`b<id>`) is matched
+    only by the rename pass and adds the new note `unnamed-blocks`.
+  - **Sections.** A changed ground parameter is `reparameterized` on its leaf, so a
+    sequence-parameter retune is one entry per leaf it reaches and `parameters_equal` is
+    `null`; a one-sided value is `parameter-defaulted` against the
+    catalog's literal default; an Integer against the equal Real is a change of value until
+    issue #683 (GitHub #720, in this section: no entry since). The interface compares each boundary's type, labels and, for an input, its
+    effective bounds. Order is never compared and nothing is `reordered`. A renamed root is a
+    `sequence-renamed` metadata entry, the one metadata a topology holds, so `metadata_equal` is
+    `false` beside it and `null` otherwise (owner ruling of 2026-11-21); the strict reader takes
+    a CXF diff in exactly those shapes.
+  - **Content ids.** `diff_topology_with_ids` takes the two documents' content ids beside the
+    topologies and gives the same result whatever ids it is given. Equal content ids and equal
+    sequence names never coexist with a graph or interface entry: the diff reads only facts
+    the id encodes, plus the root. Held over the content-id pin's 47 documents, each with four
+    re-spelled copies and a re-rooted copy (which keeps the id under another sequence name):
+    every pair within each family of six, and every pair of two families' originals.
+  - **Across the levels.** For two authoring models that emit and load, the CXF diff equals the
+    authoring diff of the models as loaded, held over every ordered pair of the 42 tracked
+    authoring fixtures that load and eleven edits of each; the note's worked examples have
+    golden CXF diffs. The cost is pinned in counted work at 16 units per topology element and
+    bit. The authoring diff and its goldens are unchanged; `oce-api` and the CLI are untouched.
+
+- **`oce-verify` reads the commissioning test spec and the point mapping** (GitHub #704, issue
+  #658). Part 1 of 7 of the commissioning verifier (OBC §12; design note
+  `docs/design/commissioning.md`, "Test-spec file" and "Point mapping"): the two files a
+  commissioning run reads, as typed values or typed refusals. No engine, no file access, no
+  comparison; `oce-cli`, `oce-api` and the vector format are untouched, and no version moves.
+  - **`CommissioningSpec`**, `oce/commissioning-spec/v1` (`COMMISSIONING_SPEC_SCHEMA`), a
+    strict-JSON superset of OBC §12.7 Listing 12.1: `from_json_bytes` and `from_json_str`. A
+    document with no `schema` is an LBL spec and is read as this format; any other tag is
+    `unknown-schema`. `//` and `/* */` comments outside strings are removed first, in one pass
+    that keeps every other byte in place, so a refusal's line and column are those of the text
+    as written; an open `/*` is `unterminated-comment`. Listing 12.1 loads as published, and so
+    does a copy with comments added.
+  - **Fields.** The LBL fields load unchanged. `generateJson`, `modelJsonDirectory`,
+    `runController` and `controller` take any strict JSON value, are never interpreted, and are
+    reported by `findings()` and `findings_for(reference)` as `lbl-field-ignored` (`Finding`:
+    `code`, `at`), top-level fields sorted by name and then each reference's, whatever the
+    file's key order. A `controllerOutput` beside an `expected` is reported the same way.
+    Added: `time.origin` (`oce_replay::TimeOrigin`), `ltolx` and `ltoly`, and per reference
+    `cxf`, `parameters`, `inputs`, `expected` and `indicatorSources`
+    (`TrendSource`: `path`, `format`, `table`, `timeColumn`, `columns`, `hold.maxAge`), `window`,
+    `envelope` (read as `oce_verify::Envelope`, the comparison's own type) and
+    `funnelReference` (`FunnelReference`, default `engine`). `window` and `cxf` are optional to
+    load and required to run, which is bind's refusal (#662).
+  - **Keys and precedence.** An `outputs` or `indicators` key is its reference's `sequence`, a
+    `.`, and a glob (`*` any run, `?` one character, anchored at both ends, nothing else
+    special, matched against the last `.`-segment of an output's canonical path) or an exact
+    name (resolved by `oce_replay::resolve_path`). Which override applies never depends on the
+    order of the file (owner's ruling, 2026-11-21): an exact key beats a glob field by field;
+    two keys of one kind that give one output's field different values are refused,
+    `conflicting-override`; the same value, or different fields, combine. Every indicator rule
+    that selects an output applies, each name once. The selection (`unmatched-key`,
+    `ambiguous-output`, `conflicting-override`, and a work bound checked before anything is
+    allocated, `work-limit-exceeded`) is in the crate and private until bind calls it (#662);
+    `PartialTolerances::overlaid` and `resolved` (the comparison's `Tolerances`) are public.
+  - **The canonical form** (`to_canonical_json`) always carries `schema`, and `spec_id` is
+    `spec:fnv1a128:` over it. Every object's keys are sorted, `outputs` and `indicators`
+    included, so a tool that reorders a spec changes neither its meaning nor its id.
+  - **`PointMapping`**: Listing 12.2's shape, from a file's bytes or inline, names kept as
+    written with no sequence prefix, `float`, `int` and `bool`, `duplicate-point` for a name
+    twice on one side, and no empty unit.
+  - **Bounds and codes.** `SpecLimits` (lowerable, never raised): 4 MiB, 256 parameters per
+    reference, 4,096 keys per `outputs`, `indicators` or `columns` map, 2^28 work units per key
+    selection; with the strict profile's nesting 8, strings 4,096 bytes and lists 65,536, which
+    the design note now records as landed. A load holds at most 32 bytes per document byte.
+    `SpecError` and `SpecErrorKind` with 31 kebab-case codes (`SPEC_ERROR_CODES`), the
+    strict-JSON ones spelled as the vector reader spells them and the last four found only at
+    bind; every sentence is at most 512 bytes of printable ASCII.
+  - **Inside the crate.** The strict cursor is generic over the kind it reports
+    (`strict::StrictKind`), so the two readers share one profile and each keeps its own codes;
+    no vector code, sentence or place moves. The path rule a mutant path is held to is one
+    function both readers call.
+
+- **`oce-verify` declares the funnel port's licence in its package metadata** (GitHub #706,
+  issue #703). The crate's `license` field is now `(MIT OR Apache-2.0) AND BSD-3-Clause-LBNL`
+  and no longer inherits the workspace's `MIT OR Apache-2.0`: `src/funnel/`, the port of LBNL
+  funnel that GitHub #687 added, is a derived work under funnel's licence, whose text has shipped
+  as `crates/leverage/oce-verify/LICENSE-funnel` since then. `BSD-3-Clause-LBNL` is that
+  licence's SPDX identifier: from "Redistribution and use" to the end, `LICENSE-funnel` is the
+  SPDX text word for word once case, line breaks and the section numbers are set aside; what
+  precedes it is funnel's copyright notice with the U.S. Government rights notice LBNL attaches.
+  `deny.toml` allows the identifier through a `[licenses]` exception for the crate `oce-verify`
+  only, not in the allow-list, so any other crate that declares it is still refused. No source,
+  fixture or licence file changes, `Cargo.lock` is unchanged, and `oce-cli`, which depends on
+  `oce-verify`, keeps `MIT OR Apache-2.0` for its own sources; the package policy reads no
+  licence and needed nothing. This supersedes the last sentence of the "Licence" item of the
+  entry below.
+
+- **Tolerance mode, part 1: the envelope arithmetic, a port of LBNL funnel proven against the
+  pinned `pyfunnel`, and the `aligned-grid` envelope beside it** (GitHub #687, issue #655;
+  commissioning note, "Envelope", decisions 1, 9, 12, 13 and 22). `oce-verify` gains the
+  arithmetic a tolerance comparison is made with, as a library surface. **No format this project
+  defines changes:** the vector format, its schema, the receipt and every golden receipt are
+  byte-identical, comparison in a run is still exact, `within`, `of` and `when` are still
+  `unknown-key`, and no CLI verb reaches the new functions (#656 and #663 do that).
+  - **`funnel(reference, test, &Tolerances, &CompareLimits)`** is funnel's C library at commit
+    `a12fa96` (`pyfunnel` 2.1.1; `FUNNEL_VERSION` is `"funnel@a12fa96"`), operation for
+    operation: rectangle half-sizes by the **maximum** of the absolute, range-relative and local
+    terms with the `rtol × magnitude` and `1e-10` fallbacks, `x` normalised by its magnitude
+    above `1e-5`, corners chosen by slope signs, loops cut at the intersection of the segments
+    around them, both bounds interpolated at the test's instants and held beyond their end, and
+    funnel's `equ` (`|a - b| <= 1e-10 × max(1, |a|, |b|)`) wherever it says "equal".
+  - **`aligned_grid(...)`** is `oce-conformance`'s `build_bounds` and `compare`, copied (that
+    crate is verification-only and never a dependency): summed tolerance terms, a grid of every
+    sample and rectangle edge, errors at the bounds' breakpoints as well.
+    `ALIGNED_GRID_VERSION` is `"aligned-grid@1"`. `Envelope` names the two, spelled `funnel` and
+    `aligned-grid`, and `Envelope::version` gives the matching version string, the one a receipt
+    will carry as `envelope_version`.
+  - **Types.** `Tolerances` (the six names vectors decision 9 fixes; no default), `Series<'a>`,
+    `Curve` (with `to_csv`, pyfunnel's file form), `FunnelResult` (the five curves, `compared`,
+    `max_error` and its `x`, `first_error_x`), `CompareLimits` (1,048,576 points for `funnel`,
+    32,768 for `aligned-grid`, 2^28 work units of loop removal; lowerable, never raisable) and
+    `CompareError` (`#[non_exhaustive]`, ten stable codes in `COMPARE_ERROR_CODES`).
+  - **`format_g16`** is C's `printf("%.16g")` as glibc writes it, from the exact decimal
+    expansion of the double and this crate's own rounding; no platform `printf` and no
+    standard-library float formatting decides a digit.
+  - **The proof is a differential fixture**, `crates/leverage/oce-verify/tests/fixtures/funnel/`:
+    funnel's own 17 test directories with its licence files, a hostile set of 49, and what
+    `pyfunnel==2.1.1` (wheel pinned by SHA-256, run once on x86_64 Linux by the committed capture
+    script) made of each. The port's five curves, printed with `format_g16`, equal pyfunnel's
+    five files **byte for byte** in all 60 cases pyfunnel writes curves for; the other six
+    (upstream's `fail2` and `fail6`, which funnel itself refuses, and four hostile ones) are
+    refused by the port at the same end. The claim is textual, because `%.16g` cannot round-trip
+    a double, so the port's bits are pinned too (66 hex-bit goldens, `OCE_BLESS_VERIFY`).
+    `format_g16` reproduces glibc's `snprintf` on 4,792 captured doubles. `aligned-grid` equals
+    goldens taken from `oce-conformance` bit for bit on 59 shared cases. No CI job runs Python or
+    reaches the network.
+  - **Where the port differs from funnel, funnel defines no result or would hide one.** A
+    non-finite sample, a decreasing `x` and a negative tolerance are refused with typed errors.
+    A local `x` tolerance above one can make funnel's loop removal read outside its arrays;
+    pyfunnel then writes curves computed from what it read, or crashes, and the port returns
+    `loop-removal-undefined`. A bound or an error that overflows is `non-finite-envelope`, because
+    a NaN bound compares as "inside". Loop removal runs under a work counter, never a clock: the
+    C copies both arrays for every loop it removes, the port edits a gap buffer, and a reference
+    whose searches are quadratic is refused with `work-limit-exceeded`.
+  - **Licence.** `src/funnel/` is a port of funnel's C and a derived work of it; funnel's
+    3-clause BSD licence with LBNL's enhancements clause and its copyright notice are reproduced
+    verbatim in `crates/leverage/oce-verify/LICENSE-funnel`, named in the module header and in the
+    root README's licence section. The crate's `license` field is unchanged (`publish = false`).
+  - **What a caller should know.** The work of loop removal grows with the `x` tolerance's width
+    in samples (9 units per point at one sample, 123 at 1,000 on a random walk), so a series near
+    the point cap under a tolerance thousands of samples wide is refused. On a tick grid from
+    `x = 0` a series is inside its own funnel for every `x` tolerance; funnel itself rejects an
+    identical series when several samples share an instant and there is no `x` tolerance, and
+    when `x` is more than about 1e10 times its step. pyfunnel's own output differs between its
+    x86_64 Linux and arm64 macOS libraries in 38 of the fixture's 306 files; the port pins the
+    x86_64 Linux result. The grid statements are tests.
+  - **Not here:** the Building 33 day of the differential set, captured with the same script in
+    #664 once the trends (#661) and an engine series (#663) exist.
+
+- **`oce import` turns a flat CXF document into the authoring form** (GitHub #688, issue #514).
+  `oce_author::import_cxf` had no command-line surface, and the library converts its corpus by
+  importing each committed rule. `oce import <FILE> [-o <OUT>] [--wire]` prints the sequence as
+  canonical text, or the canonical wire form with `--wire`, exit 0; with `-o` it writes the
+  document atomically and prints the `oce-report/1` report. `crates/leverage/oce-cli` only;
+  `oce-author` and the facade are unchanged. The prototype's v0 graph JSON is not exposed.
+  - **One input form, no judgement.** The verb reads CXF only: no `--from`, stdin needs none
+    and the file's name is not consulted. It validates nothing, so it never exits 1; a sequence
+    it writes may still be one `oce validate` or `oce emit` refuses.
+  - **The report** carries `output_form`, and, once the importer accepted the document, its
+    `dropped` and `normalised` lists in reading order; with `-o`, `output` and `bytes` once the
+    write succeeded. Never `stages`.
+  - **Refusals are exit 2.** An `ImportError` is reported under its own code
+    (`oce_author::IMPORT_ERROR_CODES`) with its subject as the error's `at`; the tool matches no
+    kind. `oce vocab` lists all thirty-one with their meanings as `import_codes` (a new key and
+    a new section of the text listing), and its meanings of exit 0 and exit 2 name the verb. An
+    over-size input is `input-too-large` (read at 8 MiB, `oce_api::MAX_CXF_BYTES`, from
+    metadata before a byte is read), and `unspellable` now also covers a sequence the output
+    form cannot spell.
+  - **A document is written only if `oce` reads it back.** The output form's reader runs over
+    what its writer produced, and anything that does not read back equal to the imported
+    sequence is `unspellable`, with nothing written. The wire writer is infallible and the CXF
+    importer bounds a document only by its size, so without this a 5,000-byte class path would
+    be written into a wire file the wire reader refuses.
+  - **An `-o` name that reads as another form is refused** (owner ruling of 2026-11-21): new
+    code `output-form-mismatch`, exit 2 before anything is read, nothing written. The form is
+    still chosen by `--wire` alone. The name is read by the rule `id` reads a file's name by
+    (`id::form_by_name`, now shared; no new copy of the rule, issue #678): `.oce` is text,
+    `.json` wire, `.jsonld` and `.cxf.json` CXF. So `-o rule.json` needs `--wire`,
+    `--wire -o rule.oce` is refused, a CXF name is refused for either form, and a name that
+    gives no form is accepted. With it, a file `import` writes under a form's name is read by
+    `validate`, `emit`, `fmt` and `id` by name in the form written.
+  - **The round trip, over every CXF fixture tracked under `crates/`.**
+    `tests/import_corpus.rs` runs `oce import`, then `oce emit` and `oce id`, over each
+    `.jsonld` and `.cxf.json` file and writes one row per document to
+    `tests/fixtures/import_corpus.tsv`, a blessed table: a new fixture is classified by one
+    `OCE_BLESS_CLI=1` run (owner ruling of 2026-11-21; `third_party/` is not walked, so a pin
+    advance does not touch the test). At this change, of 212 documents: 143 are refused under
+    a stable code (19 codes occur), and 69 import. Of those, 17 emit to the original's id; 37
+    to the id of the original with its root re-stamped (a name prefix such as `g36.source.`,
+    the importer note's decision 14), all 31 importable G36 fixtures among them; 1 to the id
+    of the original with its Integer literal on a Real parameter written as a Real (issue
+    #683, found here; ruled "normalise at load", after which that class goes); 2 load with a
+    warning, so `oce emit` answers no, and what the emitter alone writes has the original's
+    id; and 12 do not load in an engine and have no id to keep. The importer dropped 397
+    properties and normalised 1 over the 69. The test asserts one split by hand, the G36
+    catalog's (31 import, 15 refused), and fails on an id difference neither known cause
+    explains.
+  - **Tests.** `tests/import_refusals.rs` earns each of the 27 importer codes a CXF document
+    can earn, from a file and stdin and in both output forms, and names the 4 no run earns
+    (the v0 reader's three, and `too-large`, which the bounded read pre-empts).
+    `tests/import_files.rs` covers `-o`, the two forms against each other and against
+    `import_cxf`, the read-back refusals, the size bound, a Real's bits (`-0.0`, a subnormal)
+    through both forms and the Integer-literal case. `tests/output_guards.rs` holds the name
+    rule and feeds each written file back through `validate`, `fmt --check`, `emit` and `id`
+    by name. `tests/import_runs.rs` pins 21 transcripts (two in-repo fixtures and one refusal
+    per construct outside the authoring subset) and `tests/output_guards.rs` 3. Five existing
+    transcripts move: `help_oce` and `usage_no_arguments` list the command, `vocab_text` and
+    `vocab_json` gain the codes, and `help_emit` names the new `-o` rule.
+  - `input::read_named` is the one stdin-or-file bounded read, used by the authored loaders,
+    `id` and `import` (it replaces two inline copies).
+  - The CLI README has the verb's contract; the root README, the leverage README, the
+    architecture page, the importer note ("The `oce import` verb") and the authoring note's
+    CLI section name it, and `.agents/project-facts.md` says how a new fixture is classified.
+- **`oce emit -o` and `oce import -o` refuse to write over their own input** (GitHub #688;
+  owner ruling of 2026-11-21). `oce emit rule.oce -o rule.oce` replaced the authored sequence
+  with its CXF, atomically and without a word. An `-o` that is the input file is now
+  `output-is-input`, exit 2, decided before anything is read, with nothing written. One file
+  is file identity, not spelling: another spelling of the path, a symbolic link to it and, on
+  Unix, a hard link to it (one (device, inode), the rule the mutant reader already used, now
+  `commands/file_identity.rs` for both). On Windows one file is one canonical path, so a hard
+  link is not recognised there. An output that does not exist, a dangling link included, is no
+  file. `tests/output_guards.rs` covers both verbs; `oce vocab` lists the code.
+- **`oce emit -o` refuses a `.oce` or `.json` output name, and both `-o` guards check stdin**
+  (GitHub #712, issue #697). `oce emit e.oce -o y.oce` exited 0 and wrote CXF into `y.oce`,
+  which `oce validate y.oce` then failed to read. `emit -o` now refuses, before anything is
+  read, a name `id::form_by_name` reads as text or wire, under the existing
+  `output-form-mismatch` (exit 2, nothing written); `.jsonld`, `.cxf.json` and a name with no
+  known extension are accepted. On Unix `oce import - -o doc < doc` and
+  `oce emit - --from text -o doc < doc` are `output-is-input` too: file descriptor 0, when it is
+  a regular file, is compared by (device, inode) with the output (safe std, no new
+  dependency); on Windows stdin is not checked. A script that wrote `emit -o x.json` must name
+  the output `x.cxf.json` (the READMEs' examples did). `oce vocab` and `help_emit` name the new
+  rules.
+- **The rendering on stderr no longer writes a document's format, control or separator
+  characters to the terminal** (GitHub #688). `oce validate` and `oce emit` of a wire file
+  quote the file's own strings in a finding (`class-not-found` names the block's `class`), and
+  the wire reader refuses only control characters. So a class holding a right-to-left
+  override (U+202E), a zero-width space (U+200B) or a line separator (U+2028) reached the
+  terminal as it was under `--render`, where it can reorder, hide or split the line a person
+  reads. Every Unicode format (`Cf`) or control (`Cc`) character, and U+2028 and U+2029, in a
+  rendered line is now written as `\u{…}` with at least four upper-case hexadecimal digits
+  (`\u{202E}`), the spelling the engine's messages use, for every command; `import`, which
+  quotes a CXF node's `@id`, is covered by the same step. A backslash is written as it is, so
+  the rendering does not tell U+202E from the characters `\u{202E}` spelled out: the JSON
+  report is the exact form, and it is unchanged. No pinned rendering held such a character,
+  so no transcript moves. `tests/rendering.rs` is the regression test over `validate` and
+  `emit`; `tests/import_refusals.rs` covers a key and an `@id`.
+
+- **`oce-diff`, a structural diff of two authoring models** (GitHub #692, issue #665). A new
+  leverage crate, `crates/leverage/oce-diff` (design note `docs/design/diff.md`, part 1 of 4;
+  the CXF adapter, the blob comparison and the `oce diff` verb are #666 to #668). It depends on
+  `oce-api` and `oce-author` only, is `publish = false`, and is the workspace's 19th member and
+  ninth private one. The facade, `oce-author` and the CLI are unchanged.
+  - **`diff(base, head, options) -> Diff`.** Two `oce_author::Sequence` values in, plain serde
+    data out, tagged `oce-diff/1`: a summary (`equal`, `graph_equal`, `interface_equal`,
+    `parameters_equal`, `metadata_equal`, the block counts), closed-enum notes and four sections,
+    each sorted by subject, then kind, then the rest of the entry. Infallible, and it never
+    validates: a draft with a dangling connection or a repeated name is diffed as it stands.
+    It reads the catalog only for a parameter's literal default and type and loads no engine.
+  - **Identity.** The authored block name: the same name and class path is the same block, the
+    same name with another class path is `removed` plus `added`, and the blocks left over go
+    through the rename pass. `graph_equal` never depends on the pass.
+  - **The rename pass.** A candidate pair has the same class and the same assignments bit for
+    bit; a pair is accepted when its neighbourhood agrees through the current matching and each
+    side has exactly one candidate; `exact` or `high` confidence; at most 8 rounds, 2,048
+    unmatched blocks a side and 65,536 gated pairs (`MAX_RENAME_ROUNDS`,
+    `MAX_RENAME_CANDIDATES`, `MAX_RENAME_PAIRS`), past which the pass does not run and the diff
+    carries `rename-pass-skipped`. A round groups blocks by what they see, so its cost is the
+    links at the unmatched blocks, never the number of pairs.
+  - **Sections.** Graph: `added`, `removed`, `renamed`, `reparameterized`, `rewired`,
+    `reordered`, `parameter-defaulted`, every connection change once, at its target. Parameters:
+    `added`, `removed`, `changed`, `type-changed`, `reordered`, each with the assignments it
+    `affects`. Interface: `added`, `removed`, `type-changed`, `unit-changed`,
+    `quantity-changed`, `display-unit-changed`, `min-changed`, `max-changed`, `reordered`.
+    Metadata: `sequence-renamed`, `derived-from-changed`, `semantic-changed`, `comment-changed`,
+    `literal-respelled`.
+  - **Exact values.** A Real is its shortest round-trip spelling and its bits
+    (`{ "real": "0.6", "bits": "0x3fe3333333333333" }`), never a JSON number, so `-0.0` against
+    `0.0` and one NaN payload against another are differences.
+  - **Renderers.** `render_text` (one line per entry in the text form's syntax) and
+    `render_markdown` (a `Change | Subject | Was | Now` table), pure functions of the data.
+  - **The summary's flags.** A section flag (`graph_equal`, `parameters_equal`,
+    `interface_equal`) is true when its section holds no entry other than `reordered`, as the
+    note's decisions 5 and 16 have it: order is not semantic, and a script that wants "same
+    structure" reads `graph_equal`. `equal` is true only when every section is empty, so it is
+    not the four flags together.
+  - **Reading one back is strict.** Closed objects, every key required (`null` for a value that
+    may be absent), `schema` exactly `oce-diff/1`, a Real's spelling the spelling of its bits,
+    and the summary's flags what the sections give.
+  - **Where the note and the code met.** Six things followed from building it and are written
+    back to the note under "As landed": a boundary's `min` and `max` have kinds of their own
+    (the note predates them, and a bound on an input is inside the canonical content id);
+    `renamed` carries the block's assignments and a parameter `changed` its type, because the
+    text rendering the note shows needs both; a `reordered` graph entry names its list;
+    `derived_from` is `null`, not the word `none`; a comment is carried as the model holds it;
+    and the diff reads a parameter's type from the catalog as well as its literal default,
+    because an Integer literal against the equal Real is one value (`literal-respelled`) only
+    where a Real is expected.
+  - **Evidence.** The note's three worked examples and the literal variant as checked-in pairs
+    with golden JSON, text and Markdown; their expected entries typed by hand from the note; one
+    pair per kind of every section; both caps at their boundaries; every permutation of the
+    examples' blocks; a second implementation of the note's rename rules, pair by pair, agreeing
+    with the crate's on 135,168 enumerated pairs of small models; a single-field edit of every
+    field of the model reported in its section; and the cost at the text form's statement limits
+    and at the pair cap held in counted work.
+
+- **`oce id` prints the canonical content id of a CXF or authoring file** (GitHub #673, issue #513).
+  The id `Engine::content_id` mints (`oce:canon1:`, GitHub #474) had no command-line surface, and
+  the library stamps every card with it and compares the stamp with the tool's output.
+  `oce id <FILE> [--from cxf|text|wire] [--namespace <NS>] [--json]` prints the id and one line
+  feed on stdout and nothing else, exit 0. `crates/leverage/oce-cli` only; the facade is
+  unchanged.
+  - **Forms.** `--from` when given (required for stdin); else CXF for a name ending in `.jsonld`
+    or `.cxf.json`, text for `.oce`, wire for any other `.json`, as `verify` reads a subject's
+    name. A CXF document goes to a fresh engine untouched, read at 8 MiB
+    (`oce_api::MAX_CXF_BYTES`). A text or wire file is read at its form's 4 MiB and emitted
+    first exactly as `oce emit` would, both validation stages included, so `oce id FILE` is the
+    id of what `oce emit FILE` writes.
+  - **Refusals are exit 2 with the `oce-report/1` report; the verb never exits 1.** Three codes
+    are added to the tool's own, and `oce vocab` lists them: `not-loadable` (the engine refused
+    the document, with its codes under `diagnostic_codes`, or the authored file has an error
+    finding, with the findings in the report), `namespace-needs-authored` (`--namespace` beside
+    a CXF document, which is never rewritten) and `no-content-id` (the facade could not name a
+    loaded model; never expected). A malformed `--namespace` is `invalid-namespace`, as for
+    `emit`. A namespace never moves the id; one whose IRIs the engine refuses (`#` alone) leaves
+    the document with none, `not-loadable`. An emitted document larger than an engine loads is
+    `not-loadable` with the `document-too-large` finding `emit` reports. `oce vocab`'s meaning
+    of exit 2 names an input with no content id.
+  - **`--json`** prints the report in place of the id line, with `content_id` and `form`
+    (`stages` too after an authored file's validation). The report schema is still
+    `oce-report/1`: one more `command` value and its keys.
+  - **Two meanings in `oce vocab` are reworded** to cover the third form: `missing-from` and
+    `unknown-form`. Four transcripts move with the verb (`help_oce`, `usage_no_arguments`,
+    `vocab_text`, `vocab_json`); 25 are new.
+  - **Tests.** `tests/id_files.rs` holds every printed id to `Engine::content_id`: the 47
+    documents of the tracked pin file, both in-repo library rules, and each of the six
+    `oce-author` text fixtures against its committed CXF and the CXF `oce emit` writes, the two
+    that have a wire form against it as well. Over all 38 tracked authored fixtures `oce emit`
+    and `oce id` agree, with the counts pinned: 9 clean with equal ids, 14 where `emit` exits 1
+    and `id` 2 with the same findings, 13 refused by both under one code, and 2 `.cxf.json`
+    files the two verbs read in different forms by their name rules. It covers
+    stdin against a file, the name rule, the namespace, both size bounds from metadata and on
+    stdin, and hostile CXF. `tests/id_runs.rs` pins one transcript per input form and refusal.
+  - The CLI README has the verb's contract; the root README, the leverage README, the
+    architecture page and the content-id and authoring notes name it.
+- **A wire refusal names itself: `WireError::code()` and `WireError::location()`** (GitHub #654,
+  issue #495). `oce-author`'s wire reader was the one layer whose refusals a host had to name
+  by hand. `oce-cli` held the sixteen codes in a table of its own and matched the variants of
+  `WireError` to pick one, with a `wire-refused` fallback behind the wildcard arm that a
+  `#[non_exhaustive]` enum forces on another crate. A variant added in `oce-author` would have
+  compiled and been reported as `wire-refused`.
+  - `WireError::code(&self) -> &'static str` returns one of the sixteen codes in the new
+    `oce_author::WIRE_CODES`, one per variant in declaration order: `not-utf8`,
+    `byte-order-mark`, `input-too-large`, `nesting-too-deep`, `list-too-long`,
+    `string-too-long`, `duplicate-key`, `non-finite-number`, `integer-out-of-range`,
+    `control-character`, `unknown-key`, `missing-key`, `wrong-type`, `json-syntax`,
+    `bound-list-too-long`, `malformed-connection`. They are the strings the CLI already
+    reported.
+  - `WireError::location(&self) -> Option<Location>` returns the line and column a refusal
+    carries. `not-utf8`, `byte-order-mark`, `input-too-large` and `malformed-connection` have
+    none. The CLI derived this from the variants too, behind the same wildcard arm.
+  - An in-crate test pins the list against a match with no wildcard arm, so a variant without
+    a code does not compile and one without a row in the pinned list fails.
+    `tests/wire_codes.rs` produces every code from a document.
+  - `oce-cli` reports `code()` and `location()` and matches no variant. Its sixteen `WIRE_*`
+    constants, `input::wire_code` and the `wire-refused` code are gone; the meanings `oce vocab`
+    prints stay there, held to `WIRE_CODES` in order.
+  - Two CLI transcripts move, `vocab_text` and `vocab_json`: each loses the `wire-refused` row.
+    No run could produce that code, since every variant had its own. No other transcript
+    moves. A new test in `hostile_inputs.rs` holds the code, detail and span the tool prints
+    for one document per code to the literals it printed before this change, and passes
+    against the previous source as well.
+  - The `oce-author` README lists the codes; the CLI README points there.
+- **The importer's refusal of a giant list is pinned in allocations, not in elapsed time** (GitHub
+  #601, issue #578). `import_hostile.rs` asserted a 60 s ceiling over two refusals: 100,000
+  references to nodes that do not exist (`unresolved-reference`) and a 1,000,000-element array
+  value declared `(2)` (`array-shape`). `TESTING.md` rules out wall-clock assertions, and that
+  ceiling would not have noticed the importer becoming a hundred times slower. Both refusals
+  move to `tests/import_cost.rs`. It is a test binary of its own, because `allocation-counter`,
+  now an `oce-author` dev-dependency at the version the workspace already locks, links a
+  counting global allocator. Each refusal is measured at its size and at a sixteenth of it, with
+  the exact refusal asserted.
+  - **The reference list** costs at most three allocations per reference, which is what parsing
+    each `{"@id": …}` object costs, plus a fixed 1,024. Its peak memory is at most 24 bytes per
+    document byte and grows linearly between the sizes.
+  - **The array** is refused within 512 allocations at either size, so it is refused on its
+    length before any element becomes an assignment.
+
+  Two mutations fail their tests: copying each reference before the refusal, and naming each
+  element before the shape check. Not covered: work that allocates nothing, such as a scan of the
+  node index for each lookup, or that allocates once, such as converting every array element into
+  one buffer sized up front. A `serde_json` feature turned on anywhere in the workspace
+  (`preserve_order`, `arbitrary_precision`) would also move the counts, and the test says so. No
+  `oce-author` test reads the clock any more.
+- **A finding is placed on the statement it is about, even when its subject names several**
+  (GitHub #616, issue #585). `SourceMap::apply` resolved a finding's subject to every statement
+  it names and took the first, with the fixed header subjects `sequence` and `derived_from` ahead
+  of the declarations; only `duplicate-name` and `duplicate-parameter` were sent on to the
+  repeat. So `in derived_from : Real @min 2 @max 1` on line 4 had its `invalid-name` and
+  `crossed-bounds` placed at 2:14, the `none` operand, and `in sequence : Real` its
+  `invalid-name` at the sequence name. With a repeated name, every other finding about a repeat
+  was placed on the first declaration, and a repeat of a header word one declaration early.
+  `oce validate`, `oce emit` and `oce verify --subject` place through the same map. Every
+  `Finding` now carries, in a crate-private field, the position in the model the validator
+  reported it at, and the map is keyed by subject and position. A finding whose subject a caller
+  rewrote is placed on that subject's statement only when the subject names exactly one; when it
+  names several it keeps `None` rather than a guess among them, and one the text does not name
+  still keeps `None`. `Finding`'s `Debug` output shows the field, and two findings at different
+  positions are no longer equal, though they print and serialise alike (its rustdoc says so).
+  Three CLI transcripts move, one span each: the second `block lim` of `stage_one.oce` is the
+  one whose class is not found, so `validate_text_findings`, `validate_render_always` and
+  `emit_stage_one_refusal` now place that `class-not-found` at 9:7, not 8:7. Placing the
+  findings costs n·log n comparisons for a name repeated n times, each
+  repeat now its own key: 193,195 and 4,039,343 at 4,096 and 65,536 blocks, against 24,570 and
+  393,210 before, and within the bound `counted_tests.rs` holds. Every other count there is
+  unchanged. Two tests from the same review are tightened. `oce verify --subject` joins
+  `validate`, `emit` and `fmt` in the earlier-spelling refusal loop of `hostile_inputs.rs`, and
+  each command's text refusal is pinned at 2:1. The `extends` test in `wire_refusals.rs` now
+  pins where each of its three refusals stops.
+- **A receipt's `engine_version` is the engine version its build's blobs and snapshots record**
+  (GitHub #621, issue #593). `oce-verify` filled the field from
+  `CompatibilityDescriptor::oce_api_version()`, the facade's Cargo version, which keeps a
+  pre-release suffix. A compiled-schedule blob and a state snapshot carry
+  `oce_api::ENGINE_VERSION`, its major, minor and patch only. So a `0.6.0-rc.1` build would
+  have issued receipts saying `0.6.0-rc.1` beside blobs saying `0.6.0`. The field is now
+  `ENGINE_VERSION` spelled `major.minor.patch`: one meaning for one name. This follows the
+  owner's ruling of 2026-11-12, which amends the vectors note's decision 33 and its
+  receipt-table row. The two sources agree at every version without a suffix, so nothing
+  written by 0.5.0 changes bytes or meaning. The ruling bumps no version, no golden receipt
+  moves, and no `verify_*` CLI transcript moves; both bless switches leave the tree unchanged.
+  From now on, a version change of the pre-release suffix alone moves no receipt id; the note,
+  the README and the rustdoc say so where they said every bump does. The note's "Review
+  rulings" section records both rulings.
+  - A unit test in `src/bind_tests.rs` pins the spelling over constructed versions: `0.5.0`,
+    `0.10.0`, `1.0.0`, `0.0.0` and `u16::MAX` in each field, exact, with no padding and no
+    `v`.
+  - `receipt_goldens.rs` now reads the encoder version from the header of a blob the same
+    build writes for each golden's subject (offset 8, three little-endian `u16`), checks the
+    format at offset 4, and requires the receipt to name that version. A receipt filled with
+    `0.5.0-rc.1` fails it. At 0.5.0 the old source spells the same string, so this test tells
+    the two apart only on a pre-release build.
+  - The header test checks the Cargo version's major, minor and patch instead of the
+    descriptor's string.
+- **An engine finding about an array is placed on the array's first authored element** (GitHub
+  #625, issue #617). The emitter writes an array's elements as one node named by the
+  template's base (`m.k` for `k = [1.5, 2.5]`). Stage 2 maps an engine subject that names the
+  node to the array's first authored element and keeps `m.k` as the subject. The text
+  placement indexed only `m.k_1` and `m.k_2`, so such a finding kept no span.
+  - The placement now indexes each array's base at that same element: a list's first value,
+    or the first element assignment as written, whatever its index (`k_2 = …` before
+    `k_1 = …`). A matrix's base is indexed too (`g.K` at `K_1_1`). When the block has an
+    assignment named the base itself, stage 2 takes that one, and the base is not indexed at
+    an element.
+  - Stage 2 and the placement read the base through one helper, `element_base` in
+    `validate::catalog`, which replaces the inline template match in `validate::engine`.
+  - `SourceMap::locations("m.k")` now returns that element's location, where it returned
+    nothing. No other subject's locations change, and no golden or CLI transcript moves.
+  - No engine diagnostic reaches an array node after a clean stage 1 today, so the stage-2
+    test drives stage 2's own subject mapping with the node's IRI as the emitter writes it.
+    Both new tests fail against the previous index.
+  - Placing the findings of one block of 65,535 array elements costs 10,559,655 counted
+    comparisons, 1,048,571 more than before (one index lookup per element). The case is
+    pinned in `counted_tests.rs` at two sizes, within the bound the other shapes keep. Every
+    other count there is unchanged.
+
+### Verification
+
+- **`Utilities.OptimalStart` is replayed against the Buildings reference results** (GitHub #832,
+  issue #836). Four specializations of `Buildings.Controls.OBC.Utilities.OptimalStart` (heating
+  only, cooling only, both, neither), each `OptimalStartCalculation` instance a nested composite
+  holding the class's two protected constants, import with checked-in ModelGraph snapshots
+  (`oce-cxf`'s `resolve_utilities_optimal_start`, per PR); how they were made, the Buildings pin
+  and every difference from the pinned sources are in
+  `crates/oce-cxf/tests/fixtures/utilities/README.md`. `oce-conformance`'s
+  `utilities_optimal_start_lbnl` (the `conformance` binary, nightly) closes the loop with the
+  zone plant of three validation models (`OptimalStartCoolingPositiveStartTime`,
+  `OptimalStartCoolingNegativeStartTime`, `OptimalStartHeating`) and compares three signals with
+  their Dymola reference results at each model's 101 recorded instants: `optOn` exactly, the
+  plant's `TZon` within 5 mK (largest measured difference 3.41 mK) and `tOpt` within 3 s (largest
+  measured 2.37 s, from the engine's 1 s frames). `tOpt` updates once a day, at 04:00, and the test
+  checks that the engine's moves at no other frame; at the one reference sample that falls on
+  that instant (sample 76 of the negative-start trace, which holds the value before the update)
+  the engine's value at the frame before or at the instant is accepted, within the same band.
+  The two models that start at negative model time are replayed on a frame clock moved forward
+  by whole days, because `SampleTrigger` fires no instant before `t = 0` where the pinned
+  `SampleTrigger.mo` does (issue #835, to be fixed after `v0.6.0`); every time dependence of those
+  models has a one-day period, so the shift leaves the reference trace unchanged. What these traces
+  cannot see is listed in `docs/verification-evidence.md` ("OptimalStart against the Buildings
+  Dymola reference results"): parameters whose margins they never reach, and `tOpt`'s one value a
+  day, which makes each trace's 101 `tOpt` comparisons 8 to 10 independent values.
+
+- **Every registered block class is held to the kind its signature declares, on every output at
+  every frame** (GitHub #834, issue #532). `oce-graph` stores whatever variant a block emits and
+  load validation checks only a connector's type, so `FrameSlots::output_types()` (GitHub #525)
+  and `oce-verify`'s bind-time type check rested on a property nothing tested. `oce-blocks`'
+  `src/tests/emitted_output_kinds.rs` builds all 136 classes from the registry's own list (each
+  path listed once and resolving through `lookup` to its own entry) at the 2,407 tables
+  `emitted_output_tables.rs` derives: their defaults, every point of the mixed-feedthrough grid,
+  matrix and table shapes, array members, and the single and pair probes each class's rules admit.
+  A pinned list of declared parameters no table binds is empty and fails the suite when one
+  appears. It runs each table for 136 frames from three start times over each input kind's edges,
+  with the ports on equal, adjacent and spread edges, and then held values. The settled-event `w`
+  and `s` are included for the 311 tables whose block declares them. Every emission (2,042,856)
+  must be of its port's resolved kind and every declared output written at every frame. Every
+  class complies; no block changed. Four deliberate breaks each fail the suite, and each was
+  reverted: a `RealToInteger` that emits a Real only for a NaN input; a `Timer` that emits an
+  Integer on `passed` once it has passed; a `Divide` that emits an Integer when finite or infinite
+  inputs give NaN (`0 / 0`, `inf / -inf`); and a probe filter that admits nothing (111 parameters
+  listed). Two synthetic blocks are its standing positive controls. About 0.5 s in debug codegen.
+- **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
+  (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
+  with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with
+  `u = Not(SampleTrigger(2 s, shift 0.5))`, `clr = Xor(SampleTrigger(2 s, shift 0.5), a)` (the
+  new `ClearRisePilot`, `a` changing inside the sample's event) now equal OpenModelica 1.25.1 at
+  every frame; the register keeps the earlier engine tables
+  (`*.unstored_clear.engine.csv`). `settled_rule_differential.rs` asserts the acceptance bar
+  with no exempt column, and `latch_clear_state.rs` runs both shapes per PR and follows the
+  stored bit across snapshots and the blob entry. **Three columns are further from
+  OpenModelica than before**, registered as `DVG-000013`, which stays open (owner ruling,
+  2026-11-28: merged with it open, not accepted). Two are the order at the instant: the same
+  blocks with `a` from a held table, which OpenModelica changes in a time event of its own
+  just after the sample's (3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at
+  10.5 s), so its sample sees the old level (1 0 0 ... against the engine's 1 throughout;
+  frames 1 to 9, before frame 1). Under the host tick a level read at frame `k` is in effect
+  in the same event iteration as the frame's sample; the engine receives identical inputs for
+  both drivings, so no rule can match both. The third is frame snapping (`DVG-000005`'s
+  family): `MixedFallbackPilot`'s `Toggle` behind `SampleTrigger(1.5 s)`, an instant between
+  frames (frames 2 to 7, before 1 and 7); the earlier column matched only because a spurious
+  clear at frame 1 offset the parity of the off-grid toggle at frame 2.
+- **The settled-value rule against OpenModelica on the pinned Buildings classes** (GitHub
+  #805, issue #800). Three pilots (`PulseConsumersPilot`, `SampleTriggerPilot`,
+  `SampleTriggerOffGridPilot`; `regenerate.sh ... pulses`) run the Buildings classes, not
+  transcriptions, and `open_modelica_pulse_events.rs` compares the engine at every frame: every
+  consumer behind `Change` of a signal that changes on consecutive frames, `Not(Change)`,
+  `Or(Change, level)`, `SampleTrigger` at 1, 1.4 and 2 s and shifted, from an instant at the start
+  and from an off-grid start, `Not(SampleTrigger)`, `Latch` and `Toggle` reading the
+  initialisation pulse, and `TriggeredMovingMean` sampling twice at the start, equal OpenModelica
+  bit for bit (a timer within 1e-6, a mean within 1e-12). Four differences are registered,
+  documented limits: a cone with a `Pre` (`DVG-000003`, `DVG-000006`), two instants a frame
+  (`DVG-000004`) and an instant sampled at the next frame with that frame's value (`DVG-000005`).
+  The review of GitHub #805 added five pilot runs on the same classes: `InitNegatedPilot` and
+  `InitMixturesPilot`, each on and off the sample grid (every consumer at frame 0 behind
+  `Not(Change(x))`, `Not(Edge(x))` and `Not(SampleTrigger)`, and mixed cones at frame 0), and
+  `LatchClearPilot` (`Latch` and `Toggle` whose `clr` carries a pulse or a sample, and data
+  inputs carrying a converted pulse); every column agrees but five more registered, documented
+  shapes: a fallback cone at frame 0 (`DVG-000007`), a negated sample on `clr` (`DVG-000008`), a
+  data input carrying a converted pulse (`DVG-000009`), OpenModelica's reinit of a continuous
+  state when a negated sample falls (`DVG-000010`), a reset between frames on an off-grid run
+  (`DVG-000011`) and, from the second review, a `Pre` on one input of a two-input consumer
+  (`DVG-000012`, `MixedFallbackPilot`). In each the engine gives what it gave before this change
+  or differs at fewer frames, but frames inside `DVG-000008`'s shape (`Latch` and `Toggle`,
+  possibly several consecutive frames, never a whole column where the engine before this change
+  was right; storing `clr`'s previous settled value is issue #810) and `DVG-000006`'s frame 1. The differential test now also asserts the acceptance bar against a
+  model of Modelica's event iteration, and `settled_rule_census.rs` pins the path every consumer
+  of every loadable document in the crates takes. A seeded differential test (`oce-api`'s `settled_rule_differential.rs`, 3,000 random
+  graphs of every cone class over pulses, samples, levels and fallback leaves into `OnCounter`,
+  `TriggeredSampler`, `Latch` and `Toggle`, frame 0 included, against an independent model of the
+  rule) and a test per cone class through the facade (`settled_rule_classes.rs`: composite
+  boundary, vector element, pass-through and a `Pre` on a feedback path included) run per PR.
+  `DVG-000001` and `DVG-000002` move to `resolved` with their evidence kept. Building 33: the
+  engine resets at all nine changes of the enable (`valve_oracle.txt` and `derive_valve.py`
+  change at 387 and 392 s), and at the re-enable probe it reads 0, 0 and 0.015 against
+  OpenModelica's 0, 0.015 and 0.030 (`building_33_openmodelica_reenable.rs`). The Building 33
+  mutant that triggers the reset from the enable's level instead of its `Change` is now
+  equivalent, as it is in Modelica (both reset at every re-enable and the valve is 0 while
+  disabled), so it moves from the caught mutants to a test that says no behaviour can show it
+  (`building_33_mutants.rs`; ten caught mutants, two equivalent).
+
+- **OpenModelica agrees with the engine's trigger timing in all five event-triggered classes,
+  except where a pulse is true on two consecutive frames** (GitHub #796, issue #670). A pilot per
+  class under `tools/openmodelica-event-reference/events/` drives `CDL.Integers.OnCounter`,
+  `CDL.Discrete.TriggeredSampler`, `CDL.Discrete.TriggeredMax`, `CDL.Reals.IntegratorWithReset`
+  (with `u = 0`) and `CDL.Reals.PIDWithReset` (PI, with `Ti = 1e20` s so the integral is held) at
+  1 s frames with held inputs, once with the trigger true from the initial instant and once with
+  it rising at frame 1, in the pinned OpenModelica 1.25.1 image against the repository's
+  Buildings and MSL commits; `regenerate.sh` repeats the runs. At every frame of the ten scenarios
+  the engine equals OpenModelica exactly (`crates/oce-conformance/tests/open_modelica_event_triggers.rs`):
+  no event at frame 0 for a trigger already true, each event at its own frame, taking that frame's
+  inputs. Both readings the rule of GitHub #789 replaced, an event at frame 0 and an event shown
+  one frame late, differ from OpenModelica in every class. A ramp pilot shows
+  `IntegratorWithReset`, at a uniform frame step with held inputs, trailing OpenModelica by
+  exactly one frame of the input held at the last reset or the start, the same after a reset as
+  after the start, halving on finer frames (at uneven steps the difference is a sum over the
+  frames' step changes)
+  (`open_modelica_integrator_ramp.rs`); a reset frame that took its Euler step fails it. A
+  `Change` -> `OnCounter` pilot whose input changes on consecutive frames counts every change in
+  OpenModelica (to 9) and one per run of consecutive changes in the engine (to 6): `Change` holds
+  `true` for a frame under HostTick v1, so two consecutive pulses are one rising edge. That is
+  registered as known divergence `DVG-000002` and pinned (`open_modelica_event_pulses.rs`; that
+  test runs nightly, not per PR); issue #800 waits on the owner. The same limit is widest for
+  `CDL.Logical.Sources.SampleTrigger` at a period at or below the frame step: it is `true` on every
+  frame, so a `TriggeredSampler` it feeds never samples after frame 0 (at a 2 s period on 1 s frames
+  it samples each instant). An engine-only test pins that (`sample_trigger_event_inputs.rs`), and
+  `docs/execution-profile.md` and `SampleTrigger`'s rustdoc state it; no tool run backs it, so it
+  has no register entry. Each pilot ran once, on `linux/arm64`; these are not repeat-run or
+  cross-architecture cases like the four scoped Tier-3 ones. No block behaviour changed; the
+  classes' rustdoc says what OpenModelica gives.
+
+- **Upstream's `CoolingCoilValve` in OpenModelica resets at all nine changes of the enable on
+  the synthetic Building 33 frames, the engine at eight** (GitHub #796, issue #787). The pinned
+  image ran upstream's sequence, unmodified, on the 78 frames of `valve_oracle.txt` with each
+  frame's inputs held (`openmodelica/CoolingCoilValveFrames.mo`, `run_openmodelica_frames.sh`).
+  At the engine's eight resets (25, 207, 237, 257, 272, 292, 307 and 377 s), and wherever no
+  integral reaches the valve (31 of 78 frames), the engine equals OpenModelica to 1e-12; the
+  engine before GitHub #789 is 0.09, 0.045, 0.018 and 0.018 away at the four re-enables. At
+  382 s, a re-enable one frame after a disable, OpenModelica resets again and the engine does not
+  (`Change` true on both frames is one rising edge). The 78 frames hide it, their inputs at the two
+  frames being the same; rerun with the supply air at 290 K from 382 s
+  (`CoolingCoilValveReenableProbe.mo`) the engine reads 0.036, 0.051 and 0.066 at 382, 387 and
+  392 s against OpenModelica's 0, 0.015 and 0.030 (`building_33_openmodelica_reenable.rs`; known
+  divergence `DVG-000001`, issue #800). After each re-enable OpenModelica leads by one frame of
+  integral action (0.009), as after the start, which a reset frame taking its Euler step would
+  erase. Elsewhere the difference reaches 0.0277 (187 s), above the day's 0.01 band, pinned and
+  not bounded: at the frames' uneven 2 to 13 s steps no bound is claimed. On uniform 1/16, 1/32 and
+  1/64 s frames it halves with the step, to 7.2e-5, always at 187 s, and every reset is exact
+  (`building_33_openmodelica_frames.rs`). One scenario and its probe, one tool version, held
+  inputs; the frame-0 case is the event-trigger evidence above.
+
+- **The OBC §12.6 Building 33 commissioning material is vendored, verbatim and whole; its
+  sequence's translation does not load** (GitHub #761, issue #661).
+  `third_party/modelica-buildings-cdl/` gains the eight files of upstream's
+  `Buildings/Resources/Data/Utilities/Plotters/Examples/ControlsVerification_CoolingCoilValve/`
+  (six `CombiTimeTable` trends from LBNL Building 33, their `README.md` and `csv2mos.py`; the
+  5 s rows run to 376,910 s, about 4.36 days, then 600 s steps to 485,400 s, the supply air to
+  484,800 s and the fan feedback to 493,800 s, where upstream's README says "3 days"; corrected
+  by GitHub #765, issue #755), the sequence
+  `Buildings/Utilities/Plotters/Examples/BaseClasses/CoolingCoilValve.mo` and its modelica-json
+  translation under `cxf/`: 11,678,397 bytes, taking the tree from about 4.15 MB to about 15.8 MB. Neither pin moved (Buildings `a131864`, modelica-json `85721b82`), and
+  the library's license covers the trends as it covers the `.mo` sources.
+  - **Fidelity:** every new upstream file's Git blob OID equals upstream's at the pin, and
+    `.agents/revendor-upstream.sh` now reads the two new upstream cones (186 blob OIDs). The six
+    trends end their lines with CRLF upstream, so the root `.gitattributes` exempts their
+    directory from line-end normalisation, and a test fails on a normalised checkout. The new
+    `scripts/vendored_cxf/regenerate.sh` regenerates all 45 translations byte for byte inside a
+    digest-pinned `node:26.5.0-bookworm-slim` container.
+  - **The load probe:** the translation is refused with ten `grounding-failed` errors, from one
+    cause: modelica-json at the pin writes the string `undefined` as the value of every
+    parameter whose binding has a parenthesised sub-expression (`TOutCooCut`, `TOutDelta`,
+    `TSupHighLim`, `TSupHigLim`, `Ti`), and five bindings read those. The file is not edited;
+    the refusal is pinned in `vendored_corpus_delta.rs`, and issue #760 tracks the cause. By
+    the owner's ruling, the Building 33 worked example (#755) runs in its own pull request from
+    an in-repo transcription of the sequence.
+  - **Guards re-blessed:** the hash manifest and its tree-SHA constant; the manifest
+    verifier's whitelist, which takes `.mos`, `csv2mos.py` and a nested `README.md` only
+    directly inside the trend directory, with negative tests; the vendored-corpus delta (45
+    documents, the 44 earlier lines unchanged), the unit-IRI census and the tracked-`.jsonld`
+    count (226). No golden under `tools/golden-gen/goldens` moved.
+
+- **A gate fixture no longer reports a correct result as a failure when `grep -q` finishes before
+  `printf`** (GitHub #698, issue #693; #689 was the same defect).
+  The fixture harnesses tested a checker's output with `printf '%s\n' "$output" | grep -q …` under
+  `set -o pipefail`. `grep -q` exits at its first match. bash writes one line at a time, so a
+  `printf` with lines still to write then got a broken pipe and failed, the pipeline's status was
+  `printf`'s, and the match read as no match. It turned `CI OK` or a local gate red three times in
+  two days (on GitHub #676, #682 and #692), each time green on a re-run.
+  - **The fix:** every reader that can stop early now takes a here-string, which bash writes whole
+    before the reader starts, so no writer is left to fail: `grep -q … <<< "$output"`, with a
+    command's output captured into a variable first. The reader gets the same bytes, so `-F`, `-x`
+    and every anchor read as before, and no check tests anything else than it did.
+  - **The sites, 43:** 16 in five fixture harnesses (the verdict of `test-workflow-gates.sh`,
+    `test-check-default-no-db.sh`, `test-check-stale-crate-status.sh` and
+    `test-check-golden-gen-anti-tautology.sh`, and `has_line`, `has_text` and one `head` in
+    `test-check-no-secrets.sh`); 22 in five checkers (`check-workflow-gates.sh`,
+    `check-default-no-db.sh`, `check-golden-gen-anti-tautology.sh`,
+    `check-gate-script-coverage.sh`, `scripts/ci/check-no-std-entry-closure.sh`); the
+    `wasm32-wasip1` target test in `.agents/gate.sh`; and four `head -n 1` in `test-math-lint.sh`,
+    `emulate-firmware.sh` and `qemu.yml`. In `check-workflow-gates.sh` a refusal that listed more
+    than five lines could also lose the line naming its rule.
+  - **So it cannot return:** `check-workflow-gates.sh` refuses a pipe into a quiet grep or `head`
+    (`refuse_piped_early_exit_reader`) in every shell script under `.github/scripts/` and
+    `scripts/`, in the gate script and in every workflow but the frozen `ci.yml` and the two
+    OpenModelica evidence workflows, whose bytes are bound into recorded evidence and whose steps
+    run without `pipefail`. 21 new cases in `test-workflow-gates.sh` (402 → 423) hold it.
+    `test-workflow-gates.sh` and `test-check-no-secrets.sh` also check their own readers first,
+    on a planted output with the match on its first line and more after it than a pipe holds:
+    there the piped spelling fails on every run, not now and then.
+  - **Not changed:** the same pipe in `tools/openmodelica-line-reference/line/regenerate.sh` and
+    `tools/openmodelica-reliefs-reference/reliefs/regenerate.sh`, which are bound into that
+    evidence too. Their writer prints one short line, so nothing is left to cut off.
+
+- **Each run of the OpenModelica Line or Reliefs tool in the `oce-cxf` tests starts an executable
+  of its own, so those tests no longer fail now and then with `could not execute process …
+  (never executed)`** (GitHub #645, issues #642 and #640).
+  The `fixture_structural_oracle` tests of the Line and Reliefs evidence run their tool with
+  `cargo run`, about 40 times per run of the binary. Some call it directly; the rest go through
+  the tool's `assemble.sh`, `candidate_assembly_test.sh` and `verify_evidence.py`. All of them used
+  the tool's one `target/`. Every `cargo run` puts the executable it is about to start at
+  `target/debug/<bin>` again, then releases its build lock and starts it. On macOS that means
+  deleting the file and cloning it afresh from `deps/` on every run, even when nothing is rebuilt.
+  So one test's run could delete the executable while another's was starting it. Linux CI never
+  showed it: there a fresh build finds its hard link already in place and leaves it alone.
+  - **The evidence:** on macOS arm64, looped runs of `development` failed 14 times in 412:
+    - 7 of 312 under the machine's own load, under nextest and `cargo test`;
+    - 7 of 100 under added CPU load;
+    - on both tools and in 10 different tests. Each of the 13 failures whose output was kept
+      shows that signature.
+
+    A probe ran 300 `cargo build`s that compiled nothing while it started the executable in a
+    loop: 17 of 2,108 starts failed with `ENOENT`, and the file's inode changed on every build.
+  - **The fix:** each such run claims a `ToolArtifactDir`
+    (`crates/oce-cxf/tests/open_modelica_tool_artifacts/`), which sets two variables:
+    - `CARGO_TARGET_DIR`: a directory of the run's own, which holds the only executable it starts;
+    - `CARGO_BUILD_BUILD_DIR`: the tool's `target/`, so the tool is still compiled once, under
+      Cargo's lock.
+
+    The scripts inherit both variables and keep their bytes, which the recorded evidence pins.
+  - **After it:** the same loops failed 0 times in 900: 0 of 700 under the machine's own load and
+    0 of 200 under the same added load.
+  - **Its control:** `tool_runs_start_a_private_executable_and_leave_the_shared_one_in_place` runs
+    each tool twice through it. It requires that Cargo starts the run's own executable, and that the
+    one in the tool's `target/debug/` is still the same file afterwards. With the two variables
+    removed, the first assertion fails; on macOS the second fails too.
+  - **Its cost:** none measurable. Run back to back, the `oce-cxf` suite took 8.0–8.1 s against
+    8.6–9.3 s before, and the structural-oracle binary 2.6–2.9 s against 2.9–3.0 s.
+
+  `docs/ci-and-the-gate.md` and `.agents/project-facts.md` say which tests need it.
+
+- **The workflow-gate fixture suite runs its cases concurrently, so `gate behavior fixtures` is no
+  longer the per-PR gate's longest job** (GitHub #630, issue #627).
+  `test-workflow-gates.sh` ran its 348 cases one after another: its step took 323–335 s of a
+  379–393 s job on recent PRs, and 432 s with GitHub #624's 37 more, against 3.2–4.5 min for the
+  next-longest job. `run_case` now registers a case, and a bounded pool runs them:
+  - **Concurrency:** as many at once as the machine has CPUs (`getconf _NPROCESSORS_ONLN`; 2 when
+    unknown; `OCE_FIXTURE_JOBS` overrides), each in a subshell with its output in a file of its
+    own.
+  - **Reporting:** every case's output is printed in registration order, and the script exits 1
+    naming every failing case, not only the first.
+  - **Portability:** it uses no `wait -n`, so it runs on bash 3.2.
+  - **Isolation:** each case already built its own scratch tree and the checker only reads, so the
+    cases share no state.
+  - **The pool's own control:** six synthetic runs that finish out of order, with a failure planted
+    at the first, the middle, the last or no position. It must report exactly that failure, keep
+    each output whole and in order, and never run more than its bound. Copies of the runner that
+    drop a status, merge the outputs or ignore the bound each fail it.
+  - **Planted real failures:** flipping one real case at position 1, 174 or 348 exits 1 and names
+    only that case.
+
+  On the per-PR gate (runs 43167472832 and 43169110914, four CPUs) the step took 119 s and 178 s
+  against 323–335 s, and the job 166 s and 240 s against 379–393 s; the x86_64 release determinism
+  cell (265 s and 253 s) is the longest job again.
+  The timing rows in `docs/ci-and-the-gate.md` are updated.
+
+- **The workflow checker closes the four gaps GitHub #564 left open** (GitHub #624, issue #566).
+  `check-workflow-gates.sh` now refuses these; each passed it before:
+  - **(1) A dead step selector.** A selector that picks no cell of its job's matrix, so its step
+    never runs: a misspelled value (`matrix.codegen == 'relese'`), a key the matrix lacks, a
+    combination no cell has, any selector on a job with no matrix, or an unquoted YAML boolean in
+    the matrix against a quoted selector (GitHub compares those as numbers, so `true` never equals
+    `'true'`). The cells are expanded as GitHub expands them (cross product, then `include`
+    merging); a matrix with an `exclude` or an expression fails closed.
+  - **(2) Build or shell environment below the workflow level.** A `RUST*`, `CARGO_*`,
+    `NEXTEST_*`, `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PATH`, `GIT_DIR`, `GIT_WORK_TREE` or
+    `GIT_INDEX_FILE` key in a job or step `env:` (the rustdoc steps' `RUSTDOCFLAGS: "-D warnings"`
+    excepted), an inline assignment of any of those names, any write to `$GITHUB_ENV`, and a
+    `$GITHUB_PATH` write other than wasmtime's directory. The three `GIT_*` names would point the
+    no-secret scan at an empty repository, tree or index (issue #596). This covers
+    `strict-bit-matrix`, which no cross-file comparison reaches. The workflow-level `env:` is pinned
+    too, so a `RUSTFLAGS` added to all three files at once fails. The file-and-flag forms
+    (`cargo --config`, a written or the tracked `.cargo/config.toml`, the root `[profile.*]`
+    tables) are not covered; they are recorded on #595.
+  - **(3) A narrowed or softened nextest profile.** `.config/nextest.toml` is pinned line for line
+    (comment lines and blank lines aside), so a `default-filter` on `ci` or `ci-release`, a
+    `retries` above 0 in `default`, an override table or a setup script fails.
+  - **(4) A masked step status.** Each `run:` script is read whole. The rule refuses:
+    - an `exit` with no or a zero status, quoted or not;
+    - a `trap` whose action exits so, on `EXIT`, `ERR` or any signal;
+    - an `exec` of a command before the last command;
+    - a `&&` in any command but the last (errexit ignores it there: `cmd && true`, `cmd && :`,
+      `cmd && echo ok`);
+    - a background `&` (`cmd & wait`, `(cmd &)`).
+
+    Like the line-level rule it is a tripwire. What still passes is any context errexit does not
+    reach: a condition, `!`, a command substitution, a heredoc into `bash` without `-e`, a
+    shadowing function, a `&&` that ends a loop body, a called script.
+
+  **Failure messages.** Each new failure names its rule or pin in `check-workflow-gates.sh` and the
+  edit that resolves it. `docs/ci-and-the-gate.md` lists the legitimate edits that now need a
+  checker edit: a job-level `CARGO_TERM_COLOR` or `RUST_BACKTRACE`, an `exclude` on a job with
+  selectors, a second `$GITHUB_PATH` line, a mid-script `cd x && cmd`, and any key in the nextest
+  config.
+
+  **The fixture runner (GitHub #630) gains two guards:**
+  - **Early exit.** A run that ends with status 0 without the sentinel the pool appends after a
+    normal return (an `exit 0` in a case body or its mutation) fails with status 125. The pool's
+    own control checks this with an early `exit 0` among its synthetic runs.
+  - **Job count.** `OCE_FIXTURE_JOBS` is read as a decimal number, so `0`, `00` and any
+    non-number are refused alike, and the pool runs no more at once than there are cases.
+
+  No workflow or nextest setting changed. 54 new cases in `test-workflow-gates.sh` (348 → 402):
+  - **42 hostile cases,** each of which the checker passed before;
+  - **5 that pin the new message text;**
+  - **7 positive cases:**
+    - a live selector on an include-only matrix;
+    - a quoted boolean matrix value;
+    - `RUSTDOCFLAGS: "-D warnings"`;
+    - the wasmtime `$GITHUB_PATH` line;
+    - comment lines in the nextest config;
+    - scripts with a `&&` in an `if` condition or at the end, a nonzero `exit`, redirections, a
+      heredoc and quoted operators;
+    - a cleanup trap, a nonzero trap and `exec` of redirections.
+
+- **Every job that runs the oce-cxf or workspace suite prefetches the tool workspaces its tests
+  build offline** (GitHub #611, issue #610). The `release.yml` verify of tag `v0.5.0` (run
+  43129183575) failed 15 oce-cxf tests of the `fixture_structural_oracle` binary, all
+  `open_modelica_line_reference::*` and `open_modelica_reliefs_reference::*`. Those tests build a
+  tool workspace (`tools/openmodelica-line-reference`, `-reliefs-reference`, and the dependency-free
+  `-toggle-reference`) with `cargo run --offline --locked`. Each tool has a `Cargo.lock` of its own,
+  and two pin `rustix 1.1.4` while the root moved to 1.1.6 (GitHub #605), so a cargo home that has
+  built only the root workspace lacks it. `release.yml` keeps no cache. pr-gate and release-gate
+  stayed green only by restoring, through rust-cache's restore-key fallback, an entry saved before
+  #605: their key hashes only the root lockfile and the members' manifests, and a save prunes the
+  registry to the root's crates (pr-gate run 43132109525 of a PR that changed `Cargo.lock` then
+  failed the same way). The new `scripts/ci/prefetch-offline-tools.sh` runs
+  `cargo fetch --locked --manifest-path <tool>/Cargo.toml` for the three tools. pr-gate's
+  `crate-tests`, release-gate's `test-suite`, `release.yml`'s verify and `.agents/gate.sh` (before
+  its first oce-cxf step) run it before the tests. The Windows cells need none: the tests are
+  `#[cfg(unix)]`. `check-workflow-gates.sh` now reads `release.yml` too, and refuses any job in any
+  workflow but `ci.yml` that runs the oce-cxf suite, the workspace's or a bare `cargo test` from the
+  root without the prefetch as an earlier, unmasked step of its own, in every spelling its fixtures
+  try, and a gate script without the step before its first such test. Reproduced first: with a
+  `CARGO_HOME` holding only the root workspace's crates, the same 15 tests fail with the same error,
+  and after the prefetch all 94 tests of the three modules pass. No tool lockfile or evidence
+  manifest moves: the tools' rustix bump and the evidence regeneration it needs stay issue #604
+  (owner rulings of 2026-11-12: keep the `v0.5.0` tag and fix forward; prefetch now, bump later).
+
+- **The no-secret scan's private-key pattern matches again, for an RSA, EC or OpenSSH
+  private-key header, and a `git grep` that fails fails the scan** (GitHub #597, issue #524).
+  `.github/scripts/check-no-secrets.sh` passed its private-key pattern to `git grep` without
+  `-e`; the pattern begins with `-----`, so git read it as an option, printed its usage and
+  exited 129, the scan's `if` took that for "no match", and `>/dev/null 2>&1` hid the message.
+  The pattern matched nothing, in CI and in the pre-commit hook, and a run outside any repository
+  passed too. Every pattern now follows `-e`; only exit 1 counts as no match, and any status
+  above it fails the scan with exit 2, a line naming the pattern and git's status, and git's own
+  error left on stderr. `grep.fallbackToNoIndex` is forced off, so a config file, `git -c` or
+  `GIT_CONFIG_COUNT` that turns it on cannot make a run outside a repository search the
+  directory and pass. The patterns themselves are unchanged, and a corrected scan of the tracked
+  tree finds nothing. What the private-key pattern covers is unchanged too: a PKCS#8
+  (`BEGIN PRIVATE KEY`), DSA or encrypted header still passes, and its `PGP` alternative cannot
+  match an armored OpenPGP key, whose header ends in `PRIVATE KEY BLOCK`; issue #607 tracks that.
+  The new `test-check-no-secrets.sh` runs in scratch repositories. A clean tree, holding copies
+  of the scan and the fixture and 12 near misses (one character short of each quantifier of every
+  pattern), passes. Each of 23 planted values (every alternative; every pattern at the shortest
+  length it accepts; both ends of every range and every punctuation member of each class, where
+  the pattern reads them; text after each value) is reported as the one match under its own
+  label, naming the planted file, and passes once removed. The planted and near-miss labels must
+  each equal the scan's. A run outside a repository, a git that exits 129 on the private-key
+  pattern (a planted AWS key is still reported) and a run outside a repository with the fallback
+  on in each of the three forms all fail. 37 copies of the scan with a defect put back must each
+  fail a named check: `-e` removed, git's error sent to `/dev/null`, an error read as no match,
+  the scan as shipped, the fallback no longer forced off, and every pattern with a class
+  narrowed, an end anchor added, or a quantifier tightened or loosened. The fixture isolates
+  itself from the caller's repository, locale and git config, in files and in the environment
+  (`GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`), and checks that isolation against injected
+  config. Its values are assembled at run time from fragments, so it holds no match. It runs in
+  the `gate behavior fixtures` job of `pr-gate.yml` and `release-gate.yml` and in
+  `.agents/gate.sh`, and `check-workflow-gates.sh` requires it in both jobs as a whole line, with
+  eight hostile fixtures (deleted, commented out, moved to the no-secret job, given an argument,
+  masked, or run from another directory).
+
+- **The no-secret scan catches every PEM private-key header and the armored OpenPGP private
+  key** (GitHub #615, issue #607). The private-key pattern is now
+  `-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----`. Before, it was
+  `(RSA|EC|OPENSSH|PGP) PRIVATE KEY`. That passed PKCS#8's `PRIVATE KEY` (OpenSSL's default
+  output), `ENCRYPTED PRIVATE KEY` and `DSA PRIVATE KEY`, and its `PGP` alternative could not
+  match a real armored key, whose header ends in `PRIVATE KEY BLOCK`. Public-key and certificate
+  headers still pass, and no tracked file matches the wider pattern. `test-check-no-secrets.sh`
+  plants 80 values and keeps 26 near misses:
+  - **Planted values.** Between them, each pattern's values hold every member of each character
+    class where the pattern reads it, not only the ends of each range, so a hole anywhere in a
+    class misses one. Each value is as short as its pattern accepts and has text after it. Every
+    pattern also has one value at the start of its line and one after a word character.
+  - **Near misses.** Every pattern in the wrong case, one character short of every quantifier,
+    and the public-key, OpenPGP public-key and certificate headers.
+  - **Batching.** A pattern's values are planted together and must come back as one FAIL block,
+    each in its own file.
+  - **Defect copies.** There are now 72, up from 37. The new ones are `-i`, a hole in the middle
+    of a class, a start anchor, a required non-word character before the pattern, the `BLOCK`
+    form dropped, and the private-key label words made required or limited to one. Each must
+    fail a named check.
+
+### Documentation
+
+- **The README is written for users and open-source readers** (GitHub #852, issue #851). The root
+  `README.md` goes from 573 lines to 271, and from an engineering log to a front page: what the
+  engine is, how mature it is (pre-1.0: nothing frozen, no release schedule or support commitment)
+  and that it implements no fail-safe policy, who it is for, the Quickstart (its Rust block
+  unchanged, now after the clone-and-run commands, with a release tag to pin), the `oce` tool,
+  one-line lists of what works and what does not, the safety section (now with the non-finite
+  input default), a milestone table, the architecture diagram, a plain account of how it is
+  verified, the eleven pages to read first and how to contribute. Each claim on the first screen
+  carries its scope: exactness is qualified for Linux x86_64 and aarch64, the blob runs under
+  wasmtime per change and in QEMU nightly, and export follows a documented round-trip contract. The release-by-release narrative moves to a new page,
+  [`docs/status-and-roadmap.md`](docs/status-and-roadmap.md), listed in the documentation map and
+  the book, and the three third-party licence paragraphs move verbatim to a new root
+  [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md). The verification counts the README used to
+  carry, and every page its documentation table no longer lists, are on
+  [Verification and evidence](docs/verification-evidence.md) and the
+  [documentation map](docs/README.md), which now lists every page under `docs/`; the rest of the
+  removed detail already lived in the docs, the crate READMEs or this file.
+  - **Two checkers move with the text.** `scripts/product_contract/test_check.py` pinned the
+    README's bullets on the removed loaders and on `AssertLevel` byte for byte; it now pins their
+    replacements ("It loads CXF only…", "Assertions are warnings…"), and `check.py` still refuses
+    the stale placeholder-loader and public-`Error` bullets. `scripts/docs/test_check_links.py`
+    required the README's verification section to carry the strict-bit counts. It now requires
+    that section to link the evidence page; an exactness or frequency claim there ("bit for bit",
+    "exact", "every pull request", "every engine change", "strict-bit" and the like) to name Linux
+    and say where the rest runs ("nightly" or "release gate"); and a numeric tolerance detail to
+    carry the full qualified/unqualified and per-PR/release boundary. An exactness claim in the
+    README's opening must name Linux and link its evidence. Controls show that the summaries an
+    earlier draft used, and an unscoped determinism point, fail. The evidence page's summary is
+    held to the full boundary as before.
+  - **Claims corrected:** the CLI's verbs include `diff`; the external evidence includes the
+    closed-loop `Utilities.OptimalStart` replay against Dymola results (GitHub #832);
+    `docs/README.md` counted six evidence layers where the verification page counts eight; a
+    compiled-schedule blob running on a `no_std` target shipped in 0.4.0 and is no longer
+    described as work in progress; the per-PR determinism check is described as running for pull
+    requests that change the engine; the commissioning verifier is described as complete (all
+    seven parts); and the README no longer says that only the three-crate determinism subset and
+    the strict-bit subset run per PR, which left out the crate-suite and leverage jobs. Pointers in
+    `docs/cdl-coverage.md` and `docs/architecture.md` to the README's old verification section
+    now point at the evidence page, `THIRD-PARTY-NOTICES.md` names the Modelica Buildings licence
+    and where its text is, and `.agents/project-facts.md` lists the status page's version sentence
+    among what a version bump moves.
+
+- **The gate script's row is batched, and one PR may close several related issues** (owner
+  decision of 2026-11-21; process text only, no behaviour, surface or published claim; GitHub #737).
+  `AGENTS.md`, `CONTRIBUTING.md`, `.agents/project-facts.md`, `docs/ci-and-the-gate.md` and the PR
+  template now say that the per-PR proof is fmt, clippy and rustdoc on the changed crates, their
+  nextest suites and doctests and the evidence the issue asks for, with `CI OK` on the head as the
+  gate. The `docs`, `leverage` and engine rows of `bash .agents/gate.sh` run first-hand on
+  `development` after every few merges and before a release PR, and the result goes on the
+  milestone's tracking issue. A pin advance or a change to `.agents/gate.sh`,
+  `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` still runs `full` on its own PR, and a
+  workflow change still dispatches `release-gate.yml`. A PR may name several issues with
+  `Closes #A`, `Closes #B` when they share a feature or files.
+
+- **Design note for the upstream unit spellings** (GitHub #628, issue #622), ruled by the owner on
+  2026-11-12, with no code. `docs/design/unit-spellings.md` decides how the engine reads the unit
+  spellings modelica-json writes. Today the OBC §7.10 unit gate reads only `S231:unit`,
+  `S231:quantity` and `S231:displayUnit`, so the 484 `qudt:hasUnit` and 75 `S231:hasDisplayUnit`
+  in the vendored translations and CXF-Core pass through unread.
+  - **Spellings:** `qudt:hasUnit` and `S231:hasUnit` are read as `unit`, and
+    `S231:hasDisplayUnit` as `displayUnit`. Two spellings on one node are refused, even when they
+    agree.
+  - **Mapping:** a unit IRI goes through a closed static table in `oce-cxf`: modelica-json's
+    inverted, less the two entries that give `cfm` and `inH2O` another unit's IRI, plus the S231
+    fallback. The host sees Modelica strings, and an unmapped IRI is refused as outside the
+    subset.
+  - **Quantity kinds are not read.** modelica-json writes `PressureDifference` as `q:Pressure`,
+    and all 19 such uses in the translations mean it.
+  - **Export is unchanged**, and there is no 0.6.0 bump.
+  - **Measured** through the engine over 537 tracked and library documents: no real document
+    changes load outcome. One synthetic fixture newly fails. 19 point rows and 7 content ids move,
+    because those documents now carry units they always declared.
+  - **The work:** #631 reads the spellings in both readers and closes #622. #632, blocked by it,
+    unifies a root input's declared unit with the ports it drives: today 125 of 127 declared
+    in-repo root-input units never reach the host's point list. Closing that limit fails no
+    document, and gives 188 ports a unit across 40 documents. #633 corrects a stale test header
+    found while measuring.
+  - **Registration:** the note is listed in `docs/README.md` and the book.
+
 ## 0.5.0
 
 Prepared 2026-11-11 on `development`; the release date is the date the `v0.5.0` tag is cut from
@@ -1521,6 +6151,7 @@ publishable and eight private. The fixture and Tier-A provenance goldens
   `tools/openmodelica-reliefs-reference/Cargo.lock` also pin rustix 1.1.4, but no workflow
   advisory-checks those workspaces, and each lockfile's SHA-256 is bound into recorded OpenModelica
   evidence that only the manual native-arm64 workflows can regenerate (GitHub issue #604).
+
 - **The workflow checker closes five gaps, and the pin-advance row states its real reason**
   (GitHub #564, issue #555; follow-ups from the reviews of GitHub #547 and #557, and an owner
   rulings of 2026-11-10 and 2026-11-11). No workflow or gate command changed; the `full` proof

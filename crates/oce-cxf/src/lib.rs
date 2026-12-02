@@ -23,7 +23,12 @@ use oce_model::ModelGraph;
 
 mod arrays;
 mod bridge;
+mod document_budget;
+mod document_groundings;
 pub mod dto;
+mod dto_read;
+mod dto_read_objects;
+mod excerpt;
 mod expand;
 mod export;
 mod export_attrs;
@@ -31,6 +36,7 @@ mod export_defer;
 mod export_pass_through;
 #[cfg(test)]
 mod export_tests;
+mod format_controls;
 #[cfg(test)]
 mod g36_catalog_fixture_manifest;
 #[cfg(test)]
@@ -46,6 +52,9 @@ mod g36_catalog_package_guard;
 #[cfg(test)]
 mod g36_catalog_tests;
 mod ground;
+mod instance_path_budget;
+mod namespace_near_miss;
+mod parameter_reads;
 mod resolve;
 mod scope_chain;
 #[cfg(test)]
@@ -53,9 +62,15 @@ mod scope_chain_tests;
 #[cfg(test)]
 mod tests;
 mod translation_software;
+mod unit_iri;
 
+pub use document_budget::{
+    MAX_DOCUMENT_JSON_VALUES, MAX_DOCUMENT_LIST_ELEMENTS, MAX_DOCUMENT_NODES,
+};
 pub use dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany, TermAttr};
+pub use oce_diag::is_format_or_control;
 pub use resolve::{ImportMode, ResolveOptions, ValidationReport};
+pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, unit_of_iri};
 
 /// A CXF import/export error. Ingest failures in bounded parser and composite-lowering paths are
 /// typed. Composite boundary lowering rejects paths beyond 64 non-top hops or documents beyond
@@ -70,6 +85,14 @@ pub enum CxfError {
     Json(#[from] serde_json::Error),
     /// Validation produced one or more diagnostics, at least one of them an error (the shared
     /// [`oce_diag`] vocabulary, so a host sees one diagnostic shape across resolve + validate).
+    ///
+    /// An import's list holds at most 8 MiB (8,388,608 bytes) of message and subject text, a
+    /// subject counted for every diagnostic that carries it (GitHub issue #695). The first
+    /// diagnostic that does not fit ends the list, and its last entry is then one
+    /// [`oce_diag::DiagCode::ResourceLimitExceeded`] error, with no subject, whose message
+    /// starts with how many diagnostics were raised and are not listed and names the first of
+    /// them. An export's list is held to the same bound, its deferral warnings included
+    /// (issue #753).
     #[error("CXF validation failed with {} diagnostic(s)", .0.len())]
     Validation(Vec<oce_diag::Diagnostic>),
 }
@@ -79,6 +102,12 @@ pub enum CxfError {
 /// This is the low-level entry point for round-trip / inspection / editing. `parse_document`
 /// then serialize reproduces the input losslessly, modulo JSON key ordering / whitespace (RT-1).
 /// It assigns **no** semantics — interpretation happens in the resolver.
+///
+/// It builds each value once, with no buffered copy, and holds each list with no spare room
+/// (issue #847), but it applies no budget: every `@graph` element becomes a [`Node`] of 672 bytes,
+/// every list element a slot of up to 72 and every non-empty object held as plain JSON a map node
+/// of 632, so a caller parsing untrusted bytes bounds them first, as [`import_cxf`] does
+/// ([`MAX_DOCUMENT_NODES`], [`MAX_DOCUMENT_LIST_ELEMENTS`], [`MAX_DOCUMENT_JSON_VALUES`]).
 ///
 /// # Errors
 /// Returns [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
@@ -123,16 +152,70 @@ pub const MAX_DOCUMENT_EVAL_FUEL: u64 = 1 << 26;
 /// [`ResolveOptions::deny_warnings`] is set — returns [`CxfError::Validation`] instead, with the
 /// graph withheld because it may be structurally unsound.
 ///
+/// Expanding the document's tokens against its `@context` adds at most 8 MiB (8,388,608 bytes)
+/// to it (GitHub issue #709). A token read through a prefix is as long as the IRI the prefix
+/// binds, so each expansion is counted as its length less the length of the token as written,
+/// over every `@id`, reference, `@type`, `isOfDataType` and unit IRI node, and every property
+/// key that ends in `hasUnit` and is read through the `@context`, by a prefix or as a term. The
+/// first expansion that does not
+/// fit is refused with one [`oce_diag::DiagCode::ResourceLimitExceeded`] error whose subject is
+/// the node it is written on (the token as written, for a node's own `@id`); nothing after it is
+/// read, so the list holds that error and what was raised before it, sorted as every list is. A
+/// token written as an absolute IRI adds nothing.
+///
+/// The identities the graph holds and an export writes under its blocks' instance IRIs take at
+/// most 8 MiB (8,388,608 bytes; GitHub issue #807): every listing of a scalar parameter, whether
+/// its class declares the name or not, every padded output of a `hasInstance` instance and every
+/// input a boundary drives, each counted as the instance IRI as expanded, `.`, and the name or
+/// `in` and the position. One that does not fit is refused with a
+/// [`oce_diag::DiagCode::ResourceLimitExceeded`] error on the listing, the instance or the
+/// boundary input, before anything is built for it, and reserves nothing; an instance whose padded
+/// outputs do not fit ends the read, before lowering.
+///
+/// Three budgets are counted before the document is parsed, by one pass that builds nothing the
+/// reader holds: the `@graph` lists at most [`MAX_DOCUMENT_NODES`] nodes, 65,536 (issue #808,
+/// owner ruling of 2026-12-01); the lists the DTO models (`@type`, `S231:label`, the seven edges,
+/// `S231:value`, `min`, `max` and `nominal`, with every list nested in a value's) hold at most
+/// [`MAX_DOCUMENT_LIST_ELEMENTS`] elements in all, 1,048,576, the resolver's array element budget
+/// (issue #847); and the document holds at most [`MAX_DOCUMENT_JSON_VALUES`] values as plain JSON,
+/// 65,536 (issue #847, owner ruling of 2026-12-01): its `@context`'s members, the value
+/// of every key no field models and a term of no modeled shape, with every value inside each. A
+/// document past one is refused with one [`oce_diag::DiagCode::ResourceLimitExceeded`] error,
+/// with no subject, naming the first crossed, before anything is built.
+///
+/// # Memory
+/// The read holds one copy of the document (issue #808) and builds each of its values once, with
+/// no buffered copy, each list held with no spare room (issue #847). What each budget costs a read
+/// at most, measured (debug, a counting allocator; `docs/host-responsibilities.md` has the
+/// table): the nodes (2^15 + 2^16) × 672 bytes, 66,060,288, while the node array grows; the lists
+/// room for 2 × 2^20 slots of 72 bytes, 150,994,944, while the largest grows and is shrunk to its
+/// length (151,020,239 measured for a list of zeros at the budget, 215 bytes an element at any
+/// size where a list was 256); the values held as plain JSON about 640 bytes each, a map node and
+/// its slot, 41.0 MB for 100-deep maps at the budget (nested maps were 177 bytes a byte of
+/// document, about 1.5 GB at the 8 MiB admission). A term read as an IRI node or a typed literal
+/// holds no map for keys it does not write, so it costs what a bare string does. What the resolver
+/// builds comes on top, and the largest such term is an array parameter written out, which it
+/// expands at about 290 bytes an element within the same 2^20 (issue #864): a document at the
+/// facade's 8 MiB admission that writes one beside the most nodes and plain-JSON values the
+/// budgets admit reads at a peak of 413.0 MB (measured once; the parse alone of the costliest
+/// document the budgets admit, 258.6 MB).
+///
 /// # Errors
+/// - [`CxfError::Validation`] carrying one `resource-limit-exceeded` error if the document crosses
+///   [`MAX_DOCUMENT_NODES`], [`MAX_DOCUMENT_LIST_ELEMENTS`] or [`MAX_DOCUMENT_JSON_VALUES`] before
+///   any syntax error and before any value the count reads as the parse does (a number out of
+///   range, a string that is no UTF-8, nesting past 127 levels), which ends the count where it
+///   ends the parse. A value the count skips is checked for syntax alone.
 /// - [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
 /// - [`CxfError::Validation`] if resolution produced at least one error diagnostic.
 pub fn import_cxf(
     bytes: &[u8],
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
+    document_budget::refuse_past_budget(bytes)?;
     let doc = parse_document(bytes)?;
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
-        resolve::resolve(&doc, bytes, opts)
+        resolve::resolve(doc, bytes, opts)
     })
 }
 
@@ -203,6 +286,46 @@ pub fn import_cxf(
 /// graph whose every block is deferred has no runtime composite left to emit and is an error, not
 /// an empty document.
 ///
+/// # Memory
+/// There is no limit (issue #803). The document is written one node at a time into a buffer of
+/// exactly its size, which a first pass that only counts the bytes measures, and the plan holds
+/// every `@id` borrowed from the graph or in parts, so the peak is the bytes returned and a small
+/// share more: measured, 1.001 times for `CDL.Reals.PID` instances listing shared parameter nodes,
+/// 1.016 for many blocks, 1.026 for many minted ports, 1.034 for a `MatrixGain` whose `K` is 128 by
+/// 128 (1.72 MB for 1.67 MB, where the document built in full peaked at 58.7 MB), and up to about
+/// 1.16 for array elements whose paths are a dozen bytes, where the duplicate check's fixed size
+/// for each `@id` counts.
+///
+/// The bytes, each `@id` written as it is spelled, with `B` the bytes of a block's instance IRI:
+/// - each parameter, scalar or array element: `2 × (B + 1 + name) + 36 +` its value's text (a
+///   Real at most 24 bytes, a string's CDL literal at most 6 times its text plus 4);
+/// - each input port with no IRI of its own, as every input a boundary drives is:
+///   `3 × (B + 3 + digits) +` about 73;
+/// - each output port with no IRI of its own: `2 × (B + 4 + digits) +` about 62;
+/// - each block: `2 × B +` its type IRI `+` about 70;
+/// - each authored port, boundary and boundary-output IRI two or three times, as the document
+///   spells it.
+///
+/// For a model the facade loads, computed from those terms, not run: the identities the reader's
+/// instance path budget counts (8 MiB of parameter listings, padded outputs and boundary-driven
+/// inputs, each the instance IRI, `.` and its name or position; issue #807), written at most three
+/// times each, take at most 24 MiB; the blocks' `@id`s, at most 16 MiB (a document's instance
+/// IRIs take at most 8 MiB: each is spelled at least twice, against the 8 MiB document or the
+/// 8 MiB `@context` expansion budget); the array elements', held by the reader's array budgets,
+/// about 188 MiB (2^20 Real elements whose paths take 64 MiB), or 216 MiB with string elements at
+/// their budget. So about 256 MiB, where it was about 512 MiB. The rest of the document's text
+/// comes on top, in proportion to the document's own bytes: each block's type IRI and keys, each
+/// parameter's 36 bytes and value, about 73 bytes a minted input and 62 a padded output, and
+/// authored IRIs as the document spells them; measured with short IRIs, at most 2.65 times the
+/// document, so about 22 MiB at the 8 MiB admission and 12 MiB more for authored IRIs written
+/// through the `@context` expansion: about 290 MiB in all. A graph [`import_cxf`] returned is
+/// held to the same budgets, so the same 24 MiB and 216 MiB bound it, plus its blocks' IRIs and
+/// the rest of its document's text, which grow with that document since `import_cxf` admits one
+/// of any size. A hand-built graph is bounded
+/// only by these terms applied to the graph: one IRI shared by `N` parameters is written `2N`
+/// times, so bounding such a graph before exporting it is the host's responsibility
+/// (`docs/host-responsibilities.md`).
+///
 /// # Errors
 /// - [`CxfError::Validation`] with [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics
 ///   (subject identifies the offending block, connector owner, or declared boundary node) for
@@ -232,12 +355,19 @@ pub fn import_cxf(
 ///   and a connection that is not output→input reject either way, being attributable to no single
 ///   block's presence in the document. Deferred ordinary blocks —
 ///   enum-carrying ones and the cascade they reach alike — are a warning, not a rejection, and do
-///   NOT trigger this variant unless deferral is *total*, which leaves no block to emit. A reserved
-///   block carrying hidden state rejects independently of deferral. Never panics.
+///   NOT trigger this variant unless deferral is *total*, which leaves no block to emit, or their
+///   warnings end the list (below). A reserved block carrying hidden state rejects independently
+///   of deferral. Never panics.
+/// - [`CxfError::Validation`] whose last diagnostic is one
+///   [`oce_diag::DiagCode::ResourceLimitExceeded`] error, with no subject, when the export's
+///   findings and deferral warnings together pass 8 MiB of message and subject text (the
+///   [`oce_diag::DiagnosticList`] budget, issue #753): the findings and warnings that fit are
+///   listed before it in the order raised, and it counts the rest, which are never built. That
+///   error makes the export a refusal even when everything left out was a warning.
 /// - [`CxfError::Json`] if document serialization itself fails.
 pub fn export(model: &ModelGraph) -> Result<Vec<u8>, CxfError> {
-    let (doc, _warnings) = export::document(model)?;
-    write_document(&doc)
+    let (bytes, _warnings) = export::document_bytes(model)?;
+    Ok(bytes)
 }
 
 /// The result of [`export_with_report`]: the emitted CXF bytes plus the deferral warnings
@@ -263,7 +393,8 @@ pub struct ExportReport {
     /// for the enum-free survivor cone).
     pub bytes: Vec<u8>,
     /// The [`oce_diag::DiagCode::ExportDeferred`] warnings naming every deferred block (empty
-    /// when the whole graph was inside the export subset). Always `Warning` severity — never an
+    /// when the whole graph was inside the export subset), all of them: warnings past the list's
+    /// 8 MiB of text make the export an error instead. Always `Warning` severity — never an
     /// error, so a non-`Err` result here does not imply a clean graph.
     pub warnings: Vec<oce_diag::Diagnostic>,
 }
@@ -274,13 +405,18 @@ pub struct ExportReport {
 /// block (an enum-carrying block plus its transitive downstream consumers). Use this when a host
 /// needs to know which blocks were omitted; use [`export()`] when it does not.
 ///
+/// What it holds while it writes, and what bounds it, is as for [`export()`] (its `# Memory`).
+///
 /// # Errors
 /// - [`CxfError::Validation`] with [`oce_diag::DiagCode::ExportUnsupported`] error diagnostics
-///   for any error-severity subset failure (same surface as [`export()`]); ordinary enum deferrals
-///   are warnings and do NOT trigger this variant, while reserved hidden state rejects.
+///   for any error-severity subset failure (same surface as [`export()`]), with the deferral
+///   warnings raised before them; ordinary enum deferrals are warnings and on their own do NOT
+///   trigger this variant, while reserved hidden state rejects.
+/// - [`CxfError::Validation`] ending in one [`oce_diag::DiagCode::ResourceLimitExceeded`]
+///   error when the findings and warnings pass the list's 8 MiB of text (issue #753), as for
+///   [`export()`]: so this never returns `Ok` with warnings left out.
 /// - [`CxfError::Json`] if document serialization itself fails.
 pub fn export_with_report(model: &ModelGraph) -> Result<ExportReport, CxfError> {
-    let (doc, warnings) = export::document(model)?;
-    let bytes = write_document(&doc)?;
+    let (bytes, warnings) = export::document_bytes(model)?;
     Ok(ExportReport { bytes, warnings })
 }

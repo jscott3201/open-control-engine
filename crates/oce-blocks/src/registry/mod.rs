@@ -1,8 +1,10 @@
 //! Static class-path to constructor registry for native CDL block implementations.
 
 use alloc::sync::Arc;
+use alloc::vec;
+use alloc::vec::Vec;
 
-use oce_model::{ParamTable, SimpleController, Value, ZeroTime};
+use oce_model::{EnumClassId, ParamTable, SimpleController, Value, ZeroTime};
 
 use crate::source_pulse::SOURCE_PULSE_PARAM_RULES;
 use crate::{ParamRule, RegistryEntry};
@@ -88,6 +90,10 @@ mod catalog_tests;
 pub(crate) mod manifest;
 #[cfg(test)]
 mod manifest_tests;
+#[cfg(test)]
+mod matrix_elements_tests;
+#[cfg(test)]
+mod vector_elements_tests;
 
 /// Look up an elementary-block constructor by canonical class path. Unknown paths return `None`
 /// (an unresolved external / extension block — never a panic; R-IMPL-2).
@@ -206,7 +212,13 @@ fn find<'a>(params: &'a ParamTable, name: &str) -> Option<&'a Value> {
 }
 
 pub(crate) fn real_param(params: &ParamTable, name: &str, default: f64) -> f64 {
-    match find(params, name) {
+    real_or(find(params, name), default)
+}
+
+/// A Real parameter's value from its binding, `default` when unbound or of another kind: the
+/// reading [`real_param`] applies to a looked-up name, shared with [`vector_elements`].
+pub(crate) fn real_or(value: Option<&Value>, default: f64) -> f64 {
+    match value {
         Some(Value::Real(x)) => *x,
         // Modelica/CDL Int→Real promotion (§7.3.4): an integer literal bound to a `Real` parameter
         // is its real value. CXF may carry a bare integer (e.g. `y_start: 0`) for a Real parameter
@@ -220,17 +232,112 @@ pub(crate) fn real_param(params: &ParamTable, name: &str, default: f64) -> f64 {
 }
 
 pub(crate) fn bool_param(params: &ParamTable, name: &str, default: bool) -> bool {
-    match find(params, name) {
+    bool_or(find(params, name), default)
+}
+
+/// A Boolean parameter's value from its binding, `default` when unbound or of another kind.
+pub(crate) fn bool_or(value: Option<&Value>, default: bool) -> bool {
+    match value {
         Some(Value::Boolean(b)) => *b,
         _ => default,
     }
 }
 
 pub(crate) fn int_param(params: &ParamTable, name: &str, default: i64) -> i64 {
-    match find(params, name) {
+    int_or(find(params, name), default)
+}
+
+/// An Integer parameter's value from its binding, `default` when unbound or of another kind.
+pub(crate) fn int_or(value: Option<&Value>, default: i64) -> i64 {
+    match value {
         Some(Value::Integer(n)) => *n,
         _ => default,
     }
+}
+
+/// The bindings of a flattened vector parameter's elements `base_1` to `base_n`, read in one
+/// pass over `params` (GitHub #634): entry `i - 1` is the first binding of the exact name
+/// `base_i`, the one `find(params, &format!("{base}_{i}"))` returns, or `None`. Only the
+/// spelling that format writes is an element (decimal, no sign, no leading zero, from 1), and an
+/// index past `n` is not read, exactly as the per-index lookups did; the difference is cost. They
+/// built a name and scanned the whole table for every index up to `n`, so a block's table of
+/// `n` elements cost on the order of `n` squared comparisons and `n` allocations; this pass is
+/// one allocation and one comparison of each name's prefix.
+pub(crate) fn vector_elements<'a>(
+    params: &'a ParamTable,
+    base: &str,
+    n: usize,
+) -> Vec<Option<&'a Value>> {
+    let mut elements = vec![None; n];
+    for (name, value) in &params.values {
+        let Some(index) = name
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('_'))
+            .and_then(element_index)
+        else {
+            continue;
+        };
+        if let Some(slot) = elements.get_mut(index - 1)
+            && slot.is_none()
+        {
+            *slot = Some(value);
+        }
+    }
+    elements
+}
+
+/// The bindings of a flattened matrix parameter's cells `base_<row>_<col>`, rows `1..=rows` and
+/// columns `1..=cols`, read in one pass over `params` (GitHub #643): entry
+/// `(row - 1) * cols + (col - 1)`, row-major, is the first binding of the exact name
+/// `base_<row>_<col>`, the one `find(params, &format!("{base}_{row}_{col}"))` returns, or
+/// `None`. Each index is read as [`vector_elements`] reads one (decimal, no sign, no leading
+/// zero, from 1), a name with any other number of index fields is no cell, and a cell outside
+/// the shape is not read, exactly as the per-cell lookups did. They built a name and scanned the
+/// whole table for every cell, so a table of `rows × cols` cells cost on the order of its square
+/// in comparisons and one allocation per cell; this pass is one allocation of `rows × cols`
+/// slots and one comparison of each name's prefix. The caller bounds `rows × cols` (`MatrixGain`
+/// holds it to [`crate::MAX_RESOLVED_PORT_WIDTH`]); a product that overflows `usize` reads no
+/// cell and returns an empty table. Never panics.
+pub(crate) fn matrix_elements<'a>(
+    params: &'a ParamTable,
+    base: &str,
+    rows: usize,
+    cols: usize,
+) -> Vec<Option<&'a Value>> {
+    let Some(count) = rows.checked_mul(cols) else {
+        return Vec::new();
+    };
+    let mut cells = vec![None; count];
+    for (name, value) in &params.values {
+        let Some((row, col)) = name
+            .strip_prefix(base)
+            .and_then(|rest| rest.strip_prefix('_'))
+            .and_then(|rest| rest.split_once('_'))
+            .and_then(|(row, col)| Some((element_index(row)?, element_index(col)?)))
+        else {
+            continue;
+        };
+        if row > rows || col > cols {
+            continue;
+        }
+        // `1 <= row <= rows` and `1 <= col <= cols`, so the slot is below `rows * cols`.
+        if let Some(slot) = cells.get_mut((row - 1) * cols + (col - 1))
+            && slot.is_none()
+        {
+            *slot = Some(value);
+        }
+    }
+    cells
+}
+
+/// The index an element suffix spells, if it is the one decimal spelling of an index from 1:
+/// ASCII digits with no sign and no leading zero. A value too large for `usize` is no index.
+fn element_index(suffix: &str) -> Option<usize> {
+    let first = *suffix.as_bytes().first()?;
+    if !(b'1'..=b'9').contains(&first) || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    suffix.parse().ok()
 }
 
 pub(crate) fn string_param(params: &ParamTable, name: &str, default: &'static str) -> Arc<str> {
@@ -240,31 +347,44 @@ pub(crate) fn string_param(params: &ParamTable, name: &str, default: &'static st
     }
 }
 
+/// A `SimpleController` parameter's value: the member an enumeration value of
+/// `CDL.Types.SimpleController` names, `default` when unbound. Nothing else is read (the owner's
+/// ruling R2 on issue #734): an ordinal, a string or another enumeration's member is refused by
+/// the load gate and the blob decoder before a block is built, so the default stands only for an
+/// absent parameter. (Before, any enumeration value was read by its ordinal, another class's
+/// included, a dotted string by its last segment whatever its path, and every other value fell
+/// back to the default.)
 pub(super) fn controller_type_param(
     params: &ParamTable,
     name: &str,
     default: SimpleController,
 ) -> SimpleController {
     match find(params, name) {
-        Some(Value::Enum { ordinal: 1, .. }) => SimpleController::P,
-        Some(Value::Enum { ordinal: 2, .. }) => SimpleController::Pi,
-        Some(Value::Enum { ordinal: 3, .. }) => SimpleController::Pd,
-        Some(Value::Enum { .. }) => SimpleController::Pid,
-        Some(Value::String(s)) => SimpleController::from_qualified(s).unwrap_or(default),
-        _ => default,
+        Some(Value::Enum { class, ordinal }) if *class == EnumClassId::SIMPLE_CONTROLLER => {
+            match ordinal {
+                1 => Some(SimpleController::P),
+                2 => Some(SimpleController::Pi),
+                3 => Some(SimpleController::Pd),
+                4 => Some(SimpleController::Pid),
+                _ => None,
+            }
+        }
+        _ => None,
     }
+    .unwrap_or(default)
 }
 
+/// A `ZeroTime` parameter's value: the member an enumeration value of `CDL.Types.ZeroTime`
+/// names, `default` when unbound. Nothing else is read (the owner's ruling R2 on issue #734):
+/// the ordinal and string readings this had are refused by the load gate and the blob decoder.
 pub(super) fn zero_time_param(params: &ParamTable, name: &str, default: ZeroTime) -> ZeroTime {
     match find(params, name) {
-        Some(Value::Enum { ordinal, .. }) => ZeroTime::from_ordinal(*ordinal).unwrap_or(default),
-        Some(Value::Integer(ordinal)) => u32::try_from(*ordinal)
-            .ok()
-            .and_then(ZeroTime::from_ordinal)
-            .unwrap_or(default),
-        Some(Value::String(s)) => ZeroTime::from_qualified(s).unwrap_or(default),
-        _ => default,
+        Some(Value::Enum { class, ordinal }) if *class == EnumClassId::ZERO_TIME => {
+            ZeroTime::from_ordinal(*ordinal)
+        }
+        _ => None,
     }
+    .unwrap_or(default)
 }
 
 #[cfg(test)]
@@ -294,99 +414,87 @@ mod tests {
     }
 
     #[test]
-    fn controller_type_param_reads_grounded_enum_ordinals() {
-        let class = EnumClassId(9);
-        let cases = [
+    fn controller_type_reads_each_member_of_its_own_enumeration_and_nothing_else() {
+        let read = |value: Value| {
+            let params = ParamTable {
+                values: vec![(Arc::from("controllerType"), value)],
+            };
+            controller_type_param(&params, "controllerType", SimpleController::P)
+        };
+        for (ordinal, want) in [
             (1, SimpleController::P),
             (2, SimpleController::Pi),
             (3, SimpleController::Pd),
             (4, SimpleController::Pid),
-            (99, SimpleController::Pid),
-        ];
-        for (ordinal, want) in cases {
-            let params = ParamTable {
-                values: vec![(Arc::from("controllerType"), Value::Enum { class, ordinal })],
-            };
-            assert_eq!(
-                controller_type_param(&params, "controllerType", SimpleController::P),
-                want
-            );
+        ] {
+            let class = EnumClassId::SIMPLE_CONTROLLER;
+            assert_eq!(read(Value::Enum { class, ordinal }), want);
+        }
+        // Nothing else is a controller (ruling R2, issue #734): the load gate and the blob
+        // decoder refuse each of these, and the reader leaves the default for none of them to
+        // reach. Before, an ordinal fell back to the default, a dotted string was read by its last
+        // segment and another class's member by its ordinal.
+        for value in [
+            Value::Enum {
+                class: EnumClassId::SIMPLE_CONTROLLER,
+                ordinal: 99,
+            },
+            Value::Enum {
+                class: EnumClassId::SMOOTHNESS,
+                ordinal: 2,
+            },
+            Value::Integer(2),
+            Value::Integer(4),
+            Value::String(Arc::from("PI")),
+            Value::String(Arc::from(
+                "Buildings.Controls.OBC.CDL.Types.SimpleController.PID",
+            )),
+            Value::Real(2.0),
+        ] {
+            assert_eq!(read(value.clone()), SimpleController::P, "{value:?}");
         }
     }
 
     #[test]
-    fn controller_type_param_accepts_qualified_string_fallback() {
-        let params = ParamTable {
-            values: vec![(
-                Arc::from("controllerType"),
-                Value::String(Arc::from(
-                    "Buildings.Controls.OBC.CDL.Types.SimpleController.PID",
-                )),
-            )],
+    fn zero_time_reads_each_member_of_its_own_enumeration_and_nothing_else() {
+        let read = |value: Value| {
+            let params = ParamTable {
+                values: vec![(Arc::from("zerTim"), value)],
+            };
+            zero_time_param(&params, "zerTim", ZeroTime::NewYear(2016))
         };
         assert_eq!(
-            controller_type_param(&params, "controllerType", SimpleController::P),
-            SimpleController::Pid
-        );
-
-        let unknown = ParamTable {
-            values: vec![(
-                Arc::from("controllerType"),
-                Value::String(Arc::from(
-                    "Buildings.Controls.OBC.CDL.Types.SimpleController.X",
-                )),
-            )],
-        };
-        assert_eq!(
-            controller_type_param(&unknown, "controllerType", SimpleController::Pd),
-            SimpleController::Pd
-        );
-    }
-
-    #[test]
-    fn zero_time_param_reads_enum_integer_and_qualified_string_ordinals() {
-        let enum_params = ParamTable {
-            values: vec![(
-                Arc::from("zerTim"),
-                Value::Enum {
-                    class: EnumClassId::ZERO_TIME,
-                    ordinal: 11,
-                },
-            )],
-        };
-        assert_eq!(
-            zero_time_param(&enum_params, "zerTim", ZeroTime::NewYear(2016)),
+            read(Value::Enum {
+                class: EnumClassId::ZERO_TIME,
+                ordinal: 11,
+            }),
             ZeroTime::NewYear(2017)
         );
-
-        let int_params = ParamTable {
-            values: vec![(Arc::from("zerTim"), Value::Integer(44))],
-        };
         assert_eq!(
-            zero_time_param(&int_params, "zerTim", ZeroTime::NewYear(2016)),
-            ZeroTime::NewYear(2050)
-        );
-
-        let string_params = ParamTable {
-            values: vec![(
-                Arc::from("zerTim"),
-                Value::String(Arc::from(
-                    "Buildings.Controls.OBC.CDL.Types.ZeroTime.UnixTimeStampGMT",
-                )),
-            )],
-        };
-        assert_eq!(
-            zero_time_param(&string_params, "zerTim", ZeroTime::NewYear(2016)),
+            read(Value::Enum {
+                class: EnumClassId::ZERO_TIME,
+                ordinal: 2,
+            }),
             ZeroTime::UnixTimeStampGmt
         );
-
-        let invalid = ParamTable {
-            values: vec![(Arc::from("zerTim"), Value::Integer(45))],
-        };
-        assert_eq!(
-            zero_time_param(&invalid, "zerTim", ZeroTime::NewYear(2016)),
-            ZeroTime::NewYear(2016)
-        );
+        for value in [
+            Value::Integer(11),
+            Value::Integer(44),
+            Value::String(Arc::from("NY2017")),
+            Value::String(Arc::from(
+                "Buildings.Controls.OBC.CDL.Types.ZeroTime.UnixTimeStampGMT",
+            )),
+            Value::Enum {
+                class: EnumClassId::SMOOTHNESS,
+                ordinal: 2,
+            },
+            Value::Enum {
+                class: EnumClassId::ZERO_TIME,
+                ordinal: 45,
+            },
+        ] {
+            assert_eq!(read(value.clone()), ZeroTime::NewYear(2016), "{value:?}");
+        }
     }
 
     #[test]

@@ -34,6 +34,21 @@ Enumerate the input domain and hit every boundary and degenerate case:
   `rem`, `sign(0) == 0`, division by zero, `sqrt` of a negative.
 - **Empty / degenerate structure:** empty arrays, single-element arrays, zero connections,
   in-degree 0 vs 1 vs >1, self-loops, duplicate ids, missing required fields.
+- **Every block emits its declared kinds.** `oce-graph` stores whatever variant a block emits,
+  and load validation checks only a connector's type against the signature, so what
+  `FrameSlots::output_types()` reports rests on the blocks. `oce-blocks`'
+  `src/tests/emitted_output_kinds.rs` (issue #532) builds every class the registry lists, each
+  path listed once and resolving through `lookup` to its own entry, at the tables
+  `emitted_output_tables.rs` derives: its defaults, every point of the mixed-feedthrough grid
+  (structural widths `0..=3`, Booleans, enumeration members, selectors and masks), matrix and table
+  shapes, array members, and the single and pair probes its rules admit. Every declared parameter
+  is bound by some table unless a pinned, reviewed list names it (the list is empty). It runs each
+  for 136 frames from three start times: each input kind's edges (zeros of both signs, a
+  subnormal, 2^53, the 32- and 64-bit integer limits, both infinities, NaN of both signs) in four
+  phases that put the ports on the same edge, on adjacent edges both ways round and five apart,
+  then held values. Every emission must be of its port's resolved kind and every declared output
+  written at every frame. A class registered later is covered without an edit, and two synthetic
+  blocks are its permanent positive controls.
 - **Malformed input must produce a typed diagnostic, never a panic.** Expression nesting and
   construction are bounded by `MAX_NESTING_DEPTH` / `MAX_EXPR_NODES`, returning the specific
   `NestingTooDeep` / `ExpressionTooLarge` variant. Composite lowering is bounded by
@@ -44,10 +59,32 @@ Enumerate the input domain and hit every boundary and degenerate case:
   and boundary walks beyond 65,536 target examinations or 8 MiB of aggregate target-IRI bytes are
   rejected even if a smaller input of the same shape is accepted. Hostile *amplification* is
   bounded the same way (issue #365): a `containsBlock` child reached twice is `SharedInstance`,
-  array parameters beyond 1,048,576 elements per document and run state beyond
-  `oce_graph::MAX_STATE_WORDS` are `ResourceLimitExceeded`, and an evaluation beyond
-  `oce_expr::MAX_EVAL_FUEL` work units (or a document's bindings beyond
-  `oce_cxf::MAX_DOCUMENT_EVAL_FUEL` together) is `ExpressionTooExpensive`. Pin each such limit
+  array parameters beyond 1,048,576 elements per document or 64 MiB of element paths (issue
+  #710), array elements minted beyond 65,536 a document or 8 MiB of their paths (a broadcast,
+  an array expression, a further listing of an array node; issue #756), a `@graph` of more than
+  `oce_cxf::MAX_DOCUMENT_NODES` (65,536) nodes, more than `oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`
+  (1,048,576) elements in the lists of modeled properties and more than
+  `oce_cxf::MAX_DOCUMENT_JSON_VALUES` (65,536) values held as plain JSON, all counted before the
+  document is parsed (issues #808 and #847), and run state beyond `oce_graph::MAX_STATE_WORDS` are
+  `ResourceLimitExceeded`,
+  and an evaluation beyond `oce_expr::MAX_EVAL_FUEL` work units (or a document's bindings beyond
+  `oce_cxf::MAX_DOCUMENT_EVAL_FUEL` together) is `ExpressionTooExpensive`. The CXF reader's
+  diagnostics themselves are held to 8 MiB of message and subject text (issue #695), and so is
+  each validator pass's list (issue #726): the first one that does not fit ends the list, and a
+  closing `ResourceLimitExceeded` counts the rest.
+  A new loop that can raise many diagnostics about one long string raises them through
+  `DiagnosticList::raise` and gets a case in `crates/oce-api/tests/cxf_diagnostic_list_cost.rs`.
+  What `@context` expansion adds to one document is held to 8 MiB the same way (issue #709): an
+  expansion is counted as its length less its token's, and the first that does not fit is
+  `ResourceLimitExceeded`. A new place that reads a token through a prefix compares it in place
+  (`oce-cxf`'s `Iri`), joins it only through the document's `ExpansionBudget`, and gets a case in
+  `crates/oce-api/tests/cxf_context_expansion_cost.rs`. Allocation counts cannot see a reader
+  that scans the bound IRI for each token and allocates nothing, so such a reader is pinned by
+  a count of its work (`crates/oce-cxf/src/expansion_budget_tests.rs`).
+  A rule over the elements of a shape one parameter declares raises one finding for the shape's
+  absent elements and finds them from the bound ones (`oce-validate`'s `params_absent`), never
+  by walking the shape; `crates/oce-api/tests/validate_sparse_table_cost.rs` pins the cost.
+  Pin each such limit
   at its boundary (the limit accepted, one past it refused) and assert cost with deterministic
   measures — allocation counts and peak bytes, fuel units — never wall-clock time. Assert the
   *specific* `DiagCode` / error variant, not merely "an error occurred." Fuzz-grade hostility is
@@ -104,11 +141,16 @@ Worked examples of the bar, and where each stands:
   matrix requires the bytes identical across architectures and across debug and release
   codegen, per PR. **Landed**:
   `crates/oce-api/tests/fixtures/blob/` (46 `.oceb` files and `class_signatures.tsv`; GitHub #400,
-  [compiled-schedule blob](docs/compiled-schedule-blob.md)). Its hostile-input suites follow the
+  [compiled-schedule blob](docs/compiled-schedule-blob.md)) and
+  `crates/oce-api/tests/fixtures/blob_summary/` (46 `.json` files, what `oce_api::inspect_blob`
+  reports for each blob, compared byte for byte by the same binary; issue #448). Its hostile-input suites follow the
   bar above: one typed refusal per defect with mutations re-checksummed to reach the check under
   test, a seeded 10,000-case byte-mutation property test, a hostile-parameter fuzz over every
-  registry constructor (`crates/oce-blocks/tests/hostile_parameters.rs`), and an exact decoder
-  allocation count (`blob_allocations.rs`).
+  registry constructor (`crates/oce-blocks/tests/hostile_parameters.rs`), the same tables
+  measured against what each block reports it holds
+  (`crates/oce-blocks/tests/constructed_words.rs`) and assembled into whole models decoded
+  within the documented peak (`blob_hostile_parameter_models.rs`, issue #700), and an exact
+  decoder allocation count (`blob_allocations.rs`).
 - **One frame driver** — the facade, the core frame driver (`oce_graph::frame`) and the blob
   entry (`oce_graph::blob::Executable`) run every G36 fixture's 160 frames and the same bad frames,
   compared bit for bit after every frame and refusal
@@ -168,8 +210,25 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
 Detected disagreements may be recorded in
 `crates/oce-conformance/tests/fixtures/known_divergence/register.json` after human adjudication.
 The register is evidence only: membership does not change discrepancies, comparison settings,
-tier status, goldens, or test results. Its initial revision is empty because no current clean-room
-Nand discrepancy reproduces. A private test reader validates the closed schema and local evidence
+tier status, goldens, or test results. Its initial revision was empty because no clean-room Nand
+discrepancy reproduces; it now holds thirteen entries. `DVG-000001` and `DVG-000002`, the engine and
+OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
+the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
+on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. The other ten,
+`DVG-000003` to `DVG-000013`, are the limits that rule leaves (a cone with a `Pre`, at frame 0
+too; several sample instants in one frame; an event between frames shown at the next; a data
+input carrying a converted pulse; OpenModelica's reinit on a negated sample's fall; and the
+order of a sample and a host level at one instant), open and each pinned by a test that holds
+the engine to its registered evidence. All but `DVG-000013` are limits the owner accepted;
+that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28. The
+settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
+(3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
+event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
+(both shapes of issue #810 at OpenModelica's values, and the stored bit across snapshots and the
+blob entry), `settled_rule_census.rs` (the path every
+consumer in the crates takes) and
+`settled_rule_classes.rs` (every cone class through the facade). A
+private test reader validates the closed schema and local evidence
 digests; the existing `oce-cxf` `fixture_structural_oracle` binary runs the bounded per-PR sentinel.
 The separate OpenModelica evidence profiles execute four cases against OMC 1.25.1 and the pinned
 Buildings and MSL sources: exhaustive `CDL.Logical.Nand/all_boolean_input_pairs_evented`, the
@@ -195,6 +254,23 @@ runs the documented two-architecture assembler in a separate job, and uploads th
 candidate. Final retained validation is still required before fixture admission. The Python
 validator is POSIX-only. The Rust validator supplies the Windows path boundary and rejects reparse
 points, hardlinks, identity changes, and oversized files.
+
+Separately, one OpenModelica run per pilot checks the event timing of five event-triggered classes
+(`OnCounter`, `TriggeredSampler`, `TriggeredMax`, `IntegratorWithReset`, `PIDWithReset` in PI mode):
+a trigger true from the initial instant, and a control rising at frame 1, each compared exactly at
+ten frames, the integrators with their integral held (`open_modelica_event_triggers.rs`, issue #670;
+pilots and `regenerate.sh` under `tools/openmodelica-event-reference/`, provenance per pilot).
+`open_modelica_integrator_ramp.rs` compares `IntegratorWithReset` on a nonzero input: an exact
+one-frame lag at its uniform frame step with held inputs, the same after a reset as after the start,
+halving on finer frames. `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
+check the settled-value rule (issue #800), the second against the pinned Buildings classes. These
+runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
+a provenance record binds each one's pilot, simulation script, raw result and canonical tables by
+digest, and the class source OpenModelica ran to the vendored copy. `oce-verify`'s
+`building_33_openmodelica_frames.rs` compares upstream's `CoolingCoilValve` on 78 synthetic frames
+(issue #787): exact at every engine reset, a pinned, unbounded integration difference elsewhere,
+first-order convergence on uniform finer frames; `building_33_openmodelica_reenable.rs` checks the
+re-enable one frame after a disable, the resolved second divergence of issue #800.
 
 `CDL.Logical.Pre` is not an expected-green OpenModelica case. Its upstream same-time event iteration
 differs from the fixed HostTick v1 projection, which advances once per HostTick transition.

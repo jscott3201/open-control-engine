@@ -50,7 +50,7 @@ pub(super) fn sampled_model(class_path: &str, period: f64) -> ModelGraph {
         decl_order: 0,
         instance_iri: None,
     });
-    model
+    identified(model)
 }
 
 #[test]
@@ -133,14 +133,35 @@ fn one_checkpoint_branches_into_independently_loaded_engines() {
 }
 
 #[test]
-fn anonymous_hand_built_model_is_not_durable() {
+fn anonymous_hand_built_model_is_refused_at_load() {
+    // Until issue #817 this model loaded and only its snapshot was refused; a model with no
+    // content id and no durable snapshot is now refused by the load itself, at its first unnamed
+    // block, and the engine stays unloaded.
+    let mut model = build_accumulator_model().0;
+    for block in &mut model.blocks {
+        block.instance_iri = None;
+    }
+    for connector in &mut model.connectors {
+        connector.iri = None;
+    }
     let mut engine = Engine::new();
-    engine
-        .build_model_in_memory(build_accumulator_model().0, None)
-        .unwrap();
+    let error = engine
+        .build_model_in_memory(model, None)
+        .expect_err("an anonymous model has no content id");
+    assert!(
+        matches!(
+            error,
+            OcError::ContentId(crate::ContentIdError::UnnamedBlock { block: 0 })
+        ),
+        "{error:?}"
+    );
     assert!(matches!(
         engine.state_snapshot(),
-        Err(OcError::State(EngineStateError::IneligibleModel { .. }))
+        Err(OcError::State(EngineStateError::NoLoadedModel))
+    ));
+    assert!(matches!(
+        engine.content_id(),
+        Err(OcError::State(EngineStateError::NoLoadedModel))
     ));
 }
 
@@ -564,13 +585,13 @@ fn empty_authored_model_has_pinned_durable_bytes_and_fingerprint() {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     // Both pins carry the engine version (the header field, and the fingerprint and trailer that
-    // cover it), so they move with every workspace version bump: these are for 0.5.0.
+    // cover it), so they move with every workspace version bump: these are for 0.6.0.
     assert_eq!(
         fingerprint,
-        77_754_179_385_031_247_724_275_301_963_868_691_827
+        233_982_700_266_740_735_077_470_720_052_165_979_758
     );
     assert_eq!(
         actual,
-        "4f4345535441540001000000010000000000050000007600000000000000735d8ccc1a72883ae824ac5905e97e3a1400000075726e3a746573743a656d7074792d6d6f64656c0000000000000000002d00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000008bf2bf91acb2b1259833c77e66d9857a"
+        "4f43455354415400010000000100000000000600000076000000000000006eae75b4295dd89ebb12ced0cb6d07b01400000075726e3a746573743a656d7074792d6d6f64656c0000000000000000002d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000ea6d3b9aff1ae0ce5769030a7679276e"
     );
 }

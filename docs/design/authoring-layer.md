@@ -303,6 +303,14 @@ this at the deserializer, not field by field, so a struct added to the form is c
 change to the reader. The format stays at revision 1: no document the canonical writer produces
 changes.
 
+*Amended 2026-11-20 (issue #495):* every wire refusal names itself. `WireError::code()` returns one
+of the sixteen stable kebab-case codes in `WIRE_CODES` (one per variant, in declaration order,
+pinned in the crate against a match with no wildcard arm) and `WireError::location()` the line and
+column it carries, if any. A host branches on the code and matches no variant: `WireError` is
+`#[non_exhaustive]`, so a match outside the crate needs a wildcard arm, and that arm is how the
+CLI came to hold a `wire-refused` fallback for a refusal it did not know. The codes are the
+strings the CLI already reported; the crate README lists them.
+
 The JSON Schema is derived from the wire DTOs with `schemars`, a dependency of `oce-author` only,
 never of an engine crate. The `class` enum is generated from the non-reserved class paths of
 `oce_api::catalog()` (133 today, well under the 1,000-value cap of common decoders). A test
@@ -346,12 +354,12 @@ pre-empt where one exists. The table is a test fixture: gate item 3 is a table-d
 | `duplicate-name` | author-only | `duplicate-name` | 1 | `duplicate-id` |
 | `class-not-found` | engine | `unknown-class` | 1 | — |
 | `class-not-authorable` | author-only | `class-not-authorable` | 1 | — (reserved classes) |
-| `unknown-parameter` | author-only | `unknown-param` | 1 | none: the engine ignores an unknown name (#467; amended 2026-11-09) |
+| `unknown-parameter` | engine (amended 2026-11-22, issue #748) | `unknown-param` | 1 | — (the load gate refuses a name the class does not declare under the same code, at the block, naming the parameter; before #748 the engine ignored the name, #467). *Amended 2026-11-12, GitHub #635:* an element at index 0 (`k_0`), which stage 1 reads as no parameter of the class, the engine refuses as `parameter-out-of-range`, so for it this row pre-empts that code; so do a signed or zero-padded element index (`non-canonical-element-name`) and a name under a matrix's prefix that is no cell (`parameter-out-of-range`) |
 | `parameter-not-settable` | author-only | `unsupported-param` | 1 | — (reserved classes only; #440's settable flag) |
 | `duplicate-parameter` | author-only (amended 2026-11-09) | `duplicate-param` | 1 | `duplicate-id` (the repeated parameter node) |
 | `missing-required-parameter` | engine | `missing-required-param` | 1 | — |
 | `parameter-kind-mismatch` | engine | `param-type-mismatch` | 1 | — |
-| `parameter-out-of-range` | engine | `invalid-width` | 1 | — (catalog rules, widths included) |
+| `parameter-out-of-range` | engine | `invalid-width` | 1 | — (catalog rules, widths included; amended 2026-11-12, GitHub #626: also an array element past its block's resolved length, which the load gate refuses and stage 1 inherits through `class_ports`) |
 | `non-finite-parameter` | engine | — | 1 | — |
 | `unit-suffix-mismatch` | author-only (added 2026-11-11, issue #501) | — | 1 | none: a suffix is text-only and never reaches the engine (vocabulary note decision 14, ruling 6). A suffix that does not reduce to the block parameter's declared unit (`delayTime = 5 K`), a scaled one on a parameter that declares no unit or on a sequence parameter, or, in a model built in code, a suffix, written number and value that disagree or a suffix longer than the 256-byte token bound |
 | `unknown-enum-literal` | author-only (amended 2026-11-09) | — | 1 | `grounding-failed` |
@@ -396,7 +404,15 @@ parity test first ran against the emitter: `duplicate-parameter` and `unknown-en
 the flat emitter writes a repeated assignment as a second node with the same `@id` (`duplicate-id`)
 and the engine refuses an unknown member while grounding it (`grounding-failed`, recorded on #455),
 so both are author-only codes that pre-empt those engine codes; `unknown-parameter` pre-empts
-nothing, because the load gate ignores a parameter name it does not read (#467); and `unknown-port`
+nothing, because the load gate ignores a parameter name it does not read (#467) *(amended
+2026-11-12, GitHub #635: except an array element at index 0, such as `k_0`. Stage 1 reports it as
+`unknown-parameter`, because its own name check finds no such parameter; the load gate refuses
+it as `parameter-out-of-range`, outside the resolved array length. Both refuse, under different
+codes, so for that element the row pre-empts `parameter-out-of-range`. The parity table's
+`unknown-parameter` row stays `Silent`: its defect is a name no rule reads.)* *(amended
+2026-11-22, issue #748: the load gate now refuses a name the class does not declare as
+`unknown-parameter`, at the block, with the name first in backticks, so stage 2 maps it to the
+assignment and the row is an engine row, `Same`.)*; and `unknown-port`
 pre-empts `unresolved-reference`, because the emitter writes every port the catalog resolves, so a
 wrong port name is a dangling target rather than a port-name mismatch. Stage 2 also has two codes of
 its own: `document-too-large` (the emitter's size refusal after a clean stage 1) and `load-failed`.
@@ -409,7 +425,9 @@ rules: a target the connection list repeats is `single-assignment` at stage 1 (w
 written the engine loaded a block output beside a boundary input without a refusal, GitHub #472;
 it refuses it since GitHub #477, and stage 1 still reports the repeat first), and an Integer literal of magnitude above 2^53 on a Real
 parameter is `parameter-out-of-range` (it has no exact Real, so the engine would load a value the
-author never wrote).
+author never wrote). *Amended 2026-11-21, issue #683:* the engine refuses the same literal under
+the same code since 0.6.0, and holds every other Integer bound to a Real parameter as that Real,
+so the Integer and the Real spelling of one number are one loaded model and one content id.
 
 ## Emitter
 
@@ -427,7 +445,15 @@ hangs on the source node, with targets in authored connection order. Nothing is 
 **Identity.** Instance IRIs are `{namespace}{sequence}.{local}`. The namespace defaults to
 `urn:oce:author:` and `EmitOptions` overrides it for library round trips; it is never derived from
 a host path or a UUID-shaped value, and must end in `#`, `/` or `:` so the canonical content id's
-last-delimiter rule (GitHub #471) strips exactly the namespace. Block `@type` is the exporter's class base
+last-delimiter rule (GitHub #471) strips exactly the namespace. *(Amended 2026-12-01, issue
+#677:)* It must also start with a scheme, by the engine's absolute-IRI rule: everything before
+its first `:` is a letter, then letters, digits, `+`, `-` or `.`. Without one (`#`, `/`, `:`,
+`_:`, `S231#`, `a#b/`) every IRI written is relative and the engine refuses the document. The
+scheme must not be `S231`, the prefix the context binds: `S231:seq.x` is a compact IRI the engine
+expands into the vocabulary's namespace, so the document's IRIs would no longer start with the
+namespace stage 2 maps them back by. `S231://…` is refused with it, though the engine does not
+split a token whose suffix begins with `//`: a namespace that reads like the vocabulary's prefix
+serves no author and misleads a reader. Block `@type` is the exporter's class base
 `http://example.org#Buildings.Controls.OBC.` followed by the catalog class path (decision 10). The
 context is `{"S231": "http://data.ashrae.org/S231#"}`, the namespace the engine's exporter binds
 and the only one either importer reads (GitHub #527). The root node ends with the
@@ -476,7 +502,7 @@ with `clap` (derive) for consistent `--help`, suggestions and shell completions 
 | `oce fmt <file> [--check \| --write]` (amended 2026-11-09, #489: no `--to`) | Parse, then print the canonical text; wire input is printed as text (amended 2026-11-09, #489). `--check` prints the JSON report and exits 1 when the file is not canonical in its own form (amended 2026-11-09, #489). `--write` replaces a text file atomically and needs text input (amended 2026-11-09, #489). |
 | `oce validate <file> [--author-side]` (amended 2026-11-09, #489) | Both validator stages; `--author-side` skips the engine load. |
 | `oce emit <file> [-o <out>] [--namespace <iri>]` | Full validation, then the CXF bytes; refuses to write anything on an error finding. |
-| `oce check <file>` (amended 2026-11-09, #489: deferred, not dropped) | `validate`, then the throwaway load's report: input definitions, outputs, block count and the canonical content id (`Engine::content_id`). |
+| `oce check <file>` (amended 2026-11-09, #489: deferred, not dropped; amended 2026-12-01, #574: landed, its report is the [check note](check.md)'s) | `validate`, then the throwaway load's report: input definitions, outputs, block count and the canonical content id (`Engine::content_id`). |
 
 `.oce` files are text, `.json` files are wire; `--from text|wire` overrides and is required on
 stdin (`-`). Every command takes `--render auto|always|never` (amended 2026-11-09, #489, replacing
@@ -493,7 +519,32 @@ work defines the load report it would print, so M2 ships `emit`, `validate`, `fm
 `vocab`. *(Amended 2026-11-11, GitHub #573, issue #522:)* M3 adds `verify` ([vectors
 note](vectors.md), "CLI"). `oce check` stays deferred (vectors note decision 36): the receipt
 defines no load report. What binding needs (inputs with types and bounds, outputs, parameters) is
-what `oce check` should print, so it is cut as its own follow-up, #574.
+what `oce check` should print, so it is cut as its own follow-up, #574. *(Amended 2026-11-20,
+issue #513:)* M3 also adds `id`, which prints the canonical content id `oce check` would have
+reported, and nothing else ([content-id note](content-id.md), "Mapping table for the library re-stamp").
+`id` is a stated exception to the exit rule above, as a `verify` subject is ([vectors
+note](vectors.md), "CLI", "Forms"): an authored file with an error finding is exit **2**, not 1,
+because the verb asks for an id and such a file has none; it never exits 1. *(Amended
+2026-11-20, issue #514:)* M3 also adds `import`, the verb over the importer
+([importer note](importer.md), "The `oce import` verb"): `oce import <FILE> [-o <OUT>] [--wire]`
+reads flat CXF and writes canonical text or the wire form. It has one input form, so it takes no
+`--from`, and it validates nothing, so it never exits 1 either: exit 2 is a document the
+importer refuses or a sequence the output form cannot spell. *(Owner rulings of 2026-11-21,
+GitHub #688:)* `emit -o` and `import -o` refuse an output that is the input file itself
+(`output-is-input`), and `import -o` a name `oce` would read as another form than the one
+written (`output-form-mismatch`), for `emit` the CXF form (`.oce` and `.json` are refused,
+issue #697); both are exit 2 before anything is read. On Unix a regular file the shell opened as
+stdin counts as the input. *(Amended 2026-12-01, issue #677:)* `emit`'s stage 2 loads the
+bytes `emit` writes, emitted under `--namespace` (`oce_author::emit_validated`); it used to load
+the emission under the default namespace, so a namespace whose IRIs the engine refuses was
+written with exit 0. *(Amended 2026-12-01, issue #574, as vectors note decision 36 asked:)* M3
+adds `check`, the load report deferred above, settled in the [check note](check.md) (owner
+rulings of 2026-11-28, GitHub #818): `oce check <FILE> [--from cxf|text|wire] [--namespace
+<IRI>]` runs `id`'s pipeline through `id`'s own functions and prints the `oce-report/1` report
+with `content_id`, `block_count`, `inputs`, `outputs`, `parameters`, `load_warnings` and
+`load_warnings_total`, held to 32 MiB (`report-too-large`). Unlike `id` it keeps the exit rule
+above: an authored file's error findings are exit **1**, with `validate`'s report; a CXF document
+the engine refuses is exit 2.
 
 **Binaries above the facade.** The architecture page says the engine is library-only, with no binary
 target in `crates/`. The PR that adds this note narrows that sentence to the engine crates: leverage
@@ -822,3 +873,6 @@ The architect pass on the draft (owner consulted on 11, 12 and 20) ruled:
   `oce_vocab::SCALE_FACTORS`, the model gained `Assignment::scaled_from` and
   `SequenceParameter::scaled_from` (text-only, like the suffix), and stage 1 gained
   `unit-suffix-mismatch`, author-only, which the parity test pins as silent in the engine.
+- 2026-11-20 (issue #495): `WireError::code()` and `WireError::location()`, with the pinned
+  `WIRE_CODES` list, so the CLI reports the reader's own code and keeps no table or fallback of
+  its own ("Wire form" above).

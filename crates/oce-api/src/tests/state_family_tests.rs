@@ -176,6 +176,63 @@ fn edge_and_latch_state_continue_bit_exactly() {
 }
 
 #[test]
+fn every_latch_and_toggle_event_word_survives_capture_and_restore() {
+    // Word 1 is the event word: `u`'s previous `w` in bit 0, `clr`'s in bit 1 (issue #810).
+    // Host levels reach all four values; each is captured, restored into a fresh engine and
+    // continued one frame beside the uninterrupted run, through bytes and through a checkpoint.
+    let frames = [(true, false), (false, true), (true, true), (false, false)];
+    for class_path in ["CDL.Logical.Latch", "CDL.Logical.Toggle"] {
+        let graph = model(class_path, ParamTable::default());
+        let entries = |u: bool, clr: bool| {
+            let mut entries = inputs(&graph, false);
+            entries[0].1 = Value::Boolean(u);
+            entries[1].1 = Value::Boolean(clr);
+            entries
+        };
+        let mut seen = Vec::new();
+        for capture in 0..frames.len() {
+            let mut uninterrupted = Engine::new();
+            uninterrupted
+                .build_model_in_memory(graph.clone(), Some("urn:test:family-model"))
+                .unwrap();
+            for (tick, (u, clr)) in frames.iter().enumerate().take(capture + 1) {
+                advance(&mut uninterrupted, tick as f64, &entries(*u, *clr)).unwrap();
+            }
+            let (u, clr) = frames[capture];
+            assert_eq!(
+                uninterrupted.state.words[1],
+                u64::from(u) | u64::from(clr) << 1,
+                "{class_path} frame {capture}"
+            );
+            seen.push(uninterrupted.state.words[1]);
+            let snapshot = uninterrupted.state_snapshot().unwrap();
+            let decoded = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
+            let checkpoint = uninterrupted.checkpoint().unwrap();
+            let mut from_bytes = Engine::new();
+            let mut from_checkpoint = Engine::new();
+            for engine in [&mut from_bytes, &mut from_checkpoint] {
+                engine
+                    .build_model_in_memory(graph.clone(), Some("urn:test:family-model"))
+                    .unwrap();
+            }
+            from_bytes.restore_state(&decoded).unwrap();
+            from_checkpoint.restore_checkpoint(&checkpoint).unwrap();
+            assert_same_state(&uninterrupted, &from_bytes, class_path);
+            assert_same_state(&uninterrupted, &from_checkpoint, class_path);
+            // Continue with `clr` true and `u` true: a rise or not by the restored word.
+            let next = (capture + 1) as f64;
+            for engine in [&mut uninterrupted, &mut from_bytes, &mut from_checkpoint] {
+                advance(engine, next, &entries(true, true)).unwrap();
+            }
+            assert_same_state(&uninterrupted, &from_bytes, class_path);
+            assert_same_state(&uninterrupted, &from_checkpoint, class_path);
+            assert_eq!(uninterrupted.state.words, [0, 3], "{class_path}");
+        }
+        assert_eq!(seen, [1, 2, 3, 0], "{class_path}");
+    }
+}
+
+#[test]
 fn sampled_clock_state_continues_bit_exactly() {
     assert_family_round_trip(
         "CDL.Discrete.UnitDelay",
@@ -304,9 +361,11 @@ fn logical_timing_latch_and_proof_state_contracts_continue_bit_exactly() {
         "CDL.Logical.Proof",
     ] {
         let parameters = match class_path {
-            "CDL.Logical.TrueFalseHold" | "CDL.Logical.TrueHoldWithReset" => {
-                params(&[("trueHoldDuration", Value::Real(1.0))])
-            }
+            "CDL.Logical.TrueFalseHold" => params(&[("trueHoldDuration", Value::Real(1.0))]),
+            // `TrueHoldWithReset` declares `duration`. This table once gave it `trueHoldDuration`,
+            // which it does not declare, and the block ran on its default; the load gate now
+            // refuses the name (issue #748).
+            "CDL.Logical.TrueHoldWithReset" => params(&[("duration", Value::Real(1.0))]),
             "CDL.Logical.VariablePulse" => params(&[("period", Value::Real(1.0))]),
             "CDL.Logical.Proof" => params(&[
                 ("debounce", Value::Real(1.0)),
@@ -357,4 +416,110 @@ fn real_filter_comparator_and_controller_state_contracts_continue_bit_exactly() 
         )]),
         2,
     );
+}
+
+/// The classes whose events apply at the frame of the event (issue #768), continued from a
+/// snapshot taken after frame 0 (the next frame is a rising event), after the event frame itself
+/// (the next frame holds the trigger high) and after a falling frame (the next frame rises again).
+#[test]
+fn event_at_the_frame_classes_continue_bit_exactly_across_an_event_frame() {
+    let mode = |ordinal| {
+        params(&[(
+            "controllerType",
+            Value::Enum {
+                class: EnumClassId::SIMPLE_CONTROLLER,
+                ordinal,
+            },
+        )])
+    };
+    for capture_tick in 0..=2 {
+        assert_family_round_trip(
+            "CDL.Reals.IntegratorWithReset",
+            ParamTable::default(),
+            capture_tick,
+        );
+        assert_family_round_trip("CDL.Reals.PIDWithReset", mode(2), capture_tick);
+        assert_family_round_trip("CDL.Reals.PIDWithReset", mode(4), capture_tick);
+        assert_family_round_trip(
+            "CDL.Integers.OnCounter",
+            ParamTable::default(),
+            capture_tick,
+        );
+        assert_family_round_trip(
+            "CDL.Discrete.TriggeredSampler",
+            ParamTable::default(),
+            capture_tick,
+        );
+        assert_family_round_trip(
+            "CDL.Discrete.TriggeredMax",
+            ParamTable::default(),
+            capture_tick,
+        );
+    }
+}
+
+/// `TriggeredSampler` seeds `pre(trigger) = true`, so frame 0 samples nothing whatever its
+/// trigger. A snapshot taken before the first frame (restore compares its words with the
+/// `init_state` output) round-trips exactly, and the restored engine treats its next frame as
+/// frame 0. After a frame the word is still a canonical Boolean, and a word outside that domain is
+/// refused by the block's state contract, which capture and restore both run
+/// (`validate_payload`); the capture side is exercised here.
+#[test]
+fn triggered_sampler_pre_frame_snapshot_round_trips_and_frame_zero_samples_nothing() {
+    let graph = model(
+        "CDL.Discrete.TriggeredSampler",
+        params(&[("y_start", Value::Real(7.0))]),
+    );
+    let fresh = || {
+        let mut engine = Engine::new();
+        engine
+            .build_model_in_memory(graph.clone(), Some("urn:test:sampler-model"))
+            .unwrap();
+        engine
+    };
+    let original = fresh();
+    assert_eq!(original.state.words[1], 1, "init seeds pre(trigger) true");
+    let snapshot = original
+        .state_snapshot()
+        .expect("a pre-frame state is capturable");
+    let decoded = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
+    let mut restored = fresh();
+    restored.restore_state(&decoded).unwrap();
+    assert_eq!(restored.state.words, original.state.words);
+
+    // Frame 0 with the trigger already true: y_start, no sample, the trigger latched.
+    let u = "urn:test:CDL.Discrete.TriggeredSampler:input:0";
+    let trigger = "urn:test:CDL.Discrete.TriggeredSampler:input:1";
+    let output = |engine: &mut Engine, t: f64, value: f64, rising: bool| {
+        let frame = advance(
+            engine,
+            t,
+            &[(u, Value::Real(value)), (trigger, Value::Boolean(rising))],
+        )
+        .unwrap();
+        assert!(
+            frame.outputs().is_empty(),
+            "the single-block model has no boundary output"
+        );
+        // Connector 2 is the block's output (inputs 0 and 1 are declared first).
+        engine.state.values[2].clone()
+    };
+    for (t, value, high, want) in [
+        (0.0, 3.0, true, 7.0),
+        (0.1, 4.0, true, 7.0),
+        (0.2, 5.0, false, 7.0),
+        (0.3, 6.0, true, 6.0),
+    ] {
+        assert!(
+            output(&mut restored, t, value, high).bit_eq(&Value::Real(want)),
+            "t = {t}"
+        );
+        assert!(matches!(restored.state.words[1], 0 | 1));
+    }
+
+    // After a frame a non-Boolean word is not a state any frame produces: capture refuses it.
+    let mut advanced = fresh();
+    output(&mut advanced, 0.0, 3.0, false);
+    advanced.state.words[1] = 2;
+    assert!(advanced.state_snapshot().is_err());
 }

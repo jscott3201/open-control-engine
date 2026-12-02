@@ -24,7 +24,11 @@
 //! 5. **Block interface arity + connector type ↔ block-signature port-kind** agreement (AD-8, §7.8):
 //!    a block's port counts and each connector's declared value type must match the native block
 //!    class signature — the reason this crate depends on `oce-blocks`. Without it a malformed graph
-//!    could reach the hot-path readers/emitters and panic or silently coerce to a type-zero.
+//!    could reach the hot-path readers/emitters and panic or silently coerce to a type-zero. Each
+//!    block is constructed to read its signature and dropped, and those constructions are charged
+//!    to one [`oce_blocks::ConstructedBudget`]: the first block that takes them past
+//!    [`oce_blocks::MAX_CONSTRUCTED_WORDS`] is one [`oce_diag::DiagCode::ResourceLimitExceeded`]
+//!    error on it, and no later block is constructed or compared (issue #722).
 //! 6. **§7.10 attribute unification** (doc 02 §9 R13.1–R13.4): the unified attributes
 //!    (`quantity`, `unit`, `min`, `max`) must agree across a connected cluster, including declared
 //!    boundary outputs that alias a source connector (`shall`-error on conflict —
@@ -45,6 +49,21 @@
 //!    array/matrix/time-table shape diagnostics — so those surface only once the non-finite value
 //!    is fixed. The load fails either way. See [`parameter_value_is_finite`].
 //!
+//! # A bounded answer
+//!
+//! Each pass ([`validate`], [`unify_attributes`], [`validate_block_parameters`]) collects its
+//! diagnostics in one [`oce_diag::DiagnosticList`], the list the CXF reader holds too: at most
+//! [`oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES`] (8 MiB) of message and subject text, a subject counted
+//! for every diagnostic that carries it. The first diagnostic that does not fit ends the list;
+//! it and every later one are counted, and the pass's diagnostics close with one
+//! [`oce_diag::DiagCode::ResourceLimitExceeded`] error, after the sorted ones, that states the count
+//! and names the first left out. That error refuses the model even when everything left out was
+//! a warning, so a model never passes with warnings missing (issue #726, the ruling of GitHub #713
+//! for the reader's list). [`unify_and_validate`] returns its two passes' warnings together, so at
+//! most twice the budget. A rule that could raise a finding per element of a parameter-declared
+//! shape (a table's cells, a vector's defaulted elements) raises one finding for the shape
+//! instead, and its work is bounded by the parameters the block carries, never by the shape.
+//!
 //! It reports problems in the **shared `oce-diag` vocabulary** (AD-4) — the same
 //! [`oce_diag::Diagnostic`] the resolver emits — so `oce-api`'s `LoadReport.warnings` is one
 //! uniform stream with no dialect translation. It is **Group A** (no store, no database) and reads
@@ -57,14 +76,17 @@
 //! - [`unify_attributes`] — runs §7.10 unification, which **mutates** the graph (R13.2 propagates
 //!   one-sided unified attributes to unset connector and boundary-alias peers). Returns warnings /
 //!   [`ValidationError`] likewise. A failing call leaves all attributes unchanged.
-//! - [`unify_and_validate`] — the `oce-api` entry point: unify (so propagation lands before the
-//!   structural checks read the graph), then validate, concatenating the warning streams. Any
-//!   failure leaves all attributes unchanged.
+//! - [`check_label_budget`] — the budget on the labels connectors carry after unification
+//!   (issue #815), its own pass after [`validate`] so a document's own defects are reported first
+//!   (issue #817). Never mutates.
+//! - [`unify_and_validate`] — unify (so propagation lands before the structural checks read the
+//!   graph), validate, then the label budget, concatenating the warning streams. Any failure
+//!   leaves all attributes unchanged. `oce-api` runs the same three passes one at a time.
 //!
 //! The deep gate is implemented against hand-built and CXF-resolved graphs. Attribute extraction
 //! from CXF feeds this gate, and hand-built tests exercise the unification rules directly.
 
-use oce_diag::Diagnostic;
+use oce_diag::{Diagnostic, DiagnosticList};
 use oce_model::{ModelGraph, Value};
 
 mod rules;
@@ -103,7 +125,7 @@ pub fn parameter_value_is_finite(value: &Value) -> bool {
 /// # Errors
 /// Returns [`ValidationError`] if any `shall`-level rule is violated.
 pub fn validate(model: &ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     rules::check_arena_ids(model, &mut diags);
     rules::check_boundary_outputs(model, &mut diags);
     rules::check_finite_bounds(model, &mut diags);
@@ -142,7 +164,7 @@ pub fn validate_block_parameters(
         decl_order: 0,
         instance_iri: None,
     });
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     rules::check_block_params(&model, &mut diags);
     finish(&model, diags)
 }
@@ -161,12 +183,18 @@ pub fn validate_block_parameters(
 /// gather-then-decide cluster algorithm) and panic-free on any graph. Failure is transactional: no
 /// connector or boundary-output attribute propagation remains applied.
 ///
+/// The labels propagation gives each connector are not counted here: [`check_label_budget`] is
+/// its own pass, run after [`validate`] (issue #817). A caller of this function must run
+/// [`check_label_budget`] on the unified graph itself to keep the 8 MiB bound
+/// ([`unify_and_validate`] does). Propagation shares one allocation of each label, so a document
+/// past that budget costs nothing for each connector until it is counted.
+///
 /// # Errors
 /// Returns [`ValidationError`] if any Real attribute is non-finite, if any bound pair is crossed,
 /// or if any cluster declares
 /// conflicting unit, quantity, or bound values (R13.1).
 pub fn unify_attributes(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
-    let mut diags = Vec::new();
+    let mut diags = DiagnosticList::new();
     // Unification compares and propagates bounds, so a non-finite one is refused first: it is
     // the root cause, and a NaN bound would otherwise also surface as a bound mismatch.
     rules::check_finite_bounds(model, &mut diags);
@@ -177,10 +205,32 @@ pub fn unify_attributes(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Valid
     finish(model, diags)
 }
 
-/// The `oce-api` load entry point: [`unify_attributes`] (propagation lands first), then
-/// [`validate`], concatenating the warning streams (unification warnings first, then structural).
-/// Short-circuits to the first failing stage's [`ValidationError`]. Failure is transactional: no
-/// connector or boundary-output attribute propagation remains applied.
+/// Refuse a model whose connectors and declared boundary outputs carry more than 8 MiB of
+/// `unit`, `quantity` and `displayUnit` labels, as one
+/// [`oce_diag::DiagCode::ResourceLimitExceeded`] error naming the total and no subject
+/// (issue #815).
+///
+/// Meant to run after [`unify_attributes`] and [`validate`] (issue #817, owner ruling of
+/// 2026-11-28): a label one output spells and unification gives to `n` inputs counts `n + 1`
+/// times, and a document's own defects, which [`validate`] reports, win over the size of its
+/// labels. The count reads each label's length, never its text, and allocates nothing on
+/// success. The total does not depend on order. Never mutates; panic-free on any graph.
+///
+/// # Errors
+/// Returns [`ValidationError`] carrying the one `resource-limit-exceeded` error past the budget.
+pub fn check_label_budget(model: &ModelGraph) -> Result<(), ValidationError> {
+    let mut diags = DiagnosticList::new();
+    rules::check_label_budget(model, &mut diags);
+    if diags.is_empty() {
+        return Ok(());
+    }
+    finish(model, diags).map(drop)
+}
+
+/// [`unify_attributes`] (propagation lands first), then [`validate`], then
+/// [`check_label_budget`], concatenating the warning streams (unification warnings first, then
+/// structural). Short-circuits to the first failing stage's [`ValidationError`]. Failure is
+/// transactional: no connector or boundary-output attribute propagation remains applied.
 ///
 /// # Errors
 /// Returns [`ValidationError`] from whichever stage first finds a `shall`-level violation.
@@ -198,6 +248,7 @@ pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Val
     let result = (|| {
         let mut warnings = unify_attributes(model)?;
         let validate_warnings = validate(model)?;
+        check_label_budget(model)?;
         warnings.extend(validate_warnings);
         Ok(warnings)
     })();
@@ -212,12 +263,15 @@ pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Val
     result
 }
 
-/// Sort `diags` into the pinned deterministic order, then partition: any error fails the load
-/// (returning only the errors, for a correct `shall`-count), otherwise the (all-warning) stream is
-/// the success value.
-fn finish(model: &ModelGraph, diags: Vec<Diagnostic>) -> Result<Vec<Diagnostic>, ValidationError> {
+/// Sort the listed diagnostics into the pinned deterministic order and append the list's closing
+/// error, when the list ended, after them; then partition: any error fails the load (returning
+/// only the errors, for a correct `shall`-count), otherwise the (all-warning) stream is the
+/// success value. A list that ended always fails, since its closing error is an error.
+fn finish(model: &ModelGraph, diags: DiagnosticList) -> Result<Vec<Diagnostic>, ValidationError> {
     let conn_of_iri = rules::conn_of_iri(model);
-    let diags = rules::finalize_diags(diags, &conn_of_iri);
+    let (listed, closing) = diags.into_parts();
+    let mut diags = rules::finalize_diags(listed, &conn_of_iri);
+    diags.extend(closing);
     if oce_diag::has_errors(&diags) {
         let diagnostics = diags.into_iter().filter(Diagnostic::is_error).collect();
         Err(ValidationError { diagnostics })

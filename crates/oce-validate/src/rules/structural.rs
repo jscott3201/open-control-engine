@@ -9,8 +9,8 @@
 //! A malformed graph yields a [`DiagCode::MalformedDocument`] diagnostic, never an abort
 //! (`08` R-ERR-1 / the safety-critical testing standard).
 
-use oce_blocks::{PortKind, lookup};
-use oce_diag::{DiagCode, Diagnostic};
+use oce_blocks::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, PortKind, lookup};
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 use oce_model::{ConnectorId, Dir, ModelGraph, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -39,7 +39,7 @@ fn port_value_type(kind: PortKind) -> ValueType {
 ///
 /// These are malformed-document errors because `oce-graph` intentionally keeps BUILD/tick arena
 /// indexing lean and assumes validation has already proven these invariants.
-pub(crate) fn check_arena_ids(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_arena_ids(model: &ModelGraph, diags: &mut DiagnosticList) {
     let block_count = model.blocks.len();
     let connector_count = model.connectors.len();
 
@@ -95,7 +95,7 @@ pub(crate) fn check_arena_ids(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
 /// Every declared boundary output must reference an in-range `Out` connector and carry the
 /// attribute variant for that connector's value type. CXF resolution guarantees these invariants;
 /// this check protects callers that construct [`ModelGraph`] directly.
-pub(crate) fn check_boundary_outputs(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_boundary_outputs(model: &ModelGraph, diags: &mut DiagnosticList) {
     for output in &model.boundary_outputs {
         let Some(source) = model.connectors.get(output.source.0 as usize) else {
             diags.push(
@@ -145,7 +145,7 @@ fn check_block_port_ids(
     label: &str,
     ports: &[ConnectorId],
     connector_count: usize,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) {
     for (port_idx, cid) in ports.iter().enumerate() {
         if cid.0 as usize >= connector_count {
@@ -170,7 +170,7 @@ fn check_block_port_ids(
 /// input (`ModelGraph::external_inputs`, the AD-2 boundary-input elision), which legally has
 /// in-degree 0. In-degree ≥ 2 is always a `shall`-error — even for a connector that *is* in
 /// `external_inputs` (an external input driven from inside is doubly-assigned).
-pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut DiagnosticList) {
     let deg = in_degrees(model);
     let external: HashSet<u32> = model.external_inputs.iter().map(|c| c.0).collect();
     for c in &model.connectors {
@@ -213,7 +213,7 @@ pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut Vec<Diagno
 /// For every connection: `from` must be an `Out` connector, `to` an `In` connector, and the two
 /// must share a [`ValueType`] (CDL forbids implicit coercion, §7.10). An out-of-range endpoint is a
 /// [`DiagCode::MalformedDocument`] (and the connection is otherwise skipped — never indexed).
-pub(crate) fn check_connections(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_connections(model: &ModelGraph, diags: &mut DiagnosticList) {
     let n = model.connectors.len() as u32;
     for (idx, c) in model.connections.iter().enumerate() {
         if c.from.0 >= n || c.to.0 >= n {
@@ -277,13 +277,37 @@ pub(crate) fn check_connections(model: &ModelGraph, diags: &mut Vec<Diagnostic>)
 /// An **unknown** class path is skipped (it is `oce-api`'s `OcError::Load` to report, R-IMPL-2).
 /// Out-of-range port connector ids are reported by [`check_arena_ids`]; this rule still bounds them
 /// before indexing so the validator remains panic-free even if rules are refactored later.
-pub(crate) fn check_port_types(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
+///
+/// Each block is constructed to read its signature and dropped, and each construction is charged
+/// to one [`ConstructedBudget`] before the next (issue #722): the first block that takes the
+/// total past [`MAX_CONSTRUCTED_WORDS`] is refused with one `resource-limit-exceeded` error on
+/// it, and neither it nor any later block is compared or constructed, so the rule's work is
+/// bounded by the budget, never by the block count. The total is the one the facade's
+/// instantiation charges for the same model, so a model this rule passes is one that
+/// instantiation fits.
+pub(crate) fn check_port_types(model: &ModelGraph, diags: &mut DiagnosticList) {
     let n = model.connectors.len() as u32;
+    let mut probes = ConstructedBudget::new();
     for blk in &model.blocks {
         let Some(entry) = lookup(&blk.class_iri) else {
             continue; // unknown class → oce-api OcError::Load owns this
         };
         let probe = (entry.make)(&blk.params);
+        if let Err(requested) = probes.charge(probe.as_ref()) {
+            diags.push(
+                Diagnostic::error(
+                    DiagCode::ResourceLimitExceeded,
+                    format!(
+                        "constructed blocks too large: {requested} word(s) held by the blocks \
+                         through this block exceed the supported maximum \
+                         ({MAX_CONSTRUCTED_WORDS} words). Remedy: reduce table, matrix or vector \
+                         sizes, or split the model."
+                    ),
+                )
+                .with_subject(block_subject_of(blk)),
+            );
+            return;
+        }
         let sig = probe.resolved_signature();
         let (got_in, got_out) = (blk.inputs.len(), blk.outputs.len());
         let (want_in, want_out) = (sig.inputs.len(), sig.outputs.len());
@@ -324,7 +348,7 @@ pub(crate) fn check_port_types(model: &ModelGraph, diags: &mut Vec<Diagnostic>) 
 /// Compare one direction's worth of a block's port connectors against the signature port kinds.
 fn check_ports_dir(
     model: &ModelGraph,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
     n: u32,
     class_iri: &str,
     ports: &[ConnectorId],

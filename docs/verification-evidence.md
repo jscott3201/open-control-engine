@@ -17,7 +17,21 @@ two-input Boolean states; Toggle covers one exact stateful event schedule with i
 repeated rises, and clear priority; Line covers four limit modes across five finite input regions.
 Reliefs covers one seven-state exact-bit case for a composed G36 leaf. The global Tier-3 report
 remains skipped; no full-sequence, arbitrary Real, general tolerance, solver, or cross-architecture
-raw-byte claim follows from these cases.
+raw-byte claim follows from these cases. A fifth OpenModelica run, of upstream's Building 33
+verification model over one day, is a within-a-bound comparison for one commissioning example and
+none of these ([below](#commissioning-on-recorded-data-the-building-33-day)). Single runs, not
+repeated, check the event timing of five event-triggered classes exactly
+([below](#event-timing-against-openmodelica)) and upstream's Building 33 valve sequence on its 78
+synthetic frames, exact at every engine reset. Two of those runs found the engine and OpenModelica
+apart where a pulse is true on two consecutive frames; the settled-value rule of issue #800
+resolved both, and eight more pilots in ten runs, against the pinned Buildings classes, check that
+rule ([below](#pulses-on-event-inputs-against-openmodelica)), with ten registered differences
+(an eleventh, a negated sample on a `Latch`'s `clr`, is resolved by issue #810). One composite,
+`Utilities.OptimalStart`, is replayed in closed loop against the Dymola results the Buildings
+repository stores for three of its validation models, at 101 instants each: `optOn` exactly,
+`tOpt` within 3 s and the plant's `TZon` within 5 mK. No Dymola runs here, two of the three traces
+run on a clock moved by whole days (issue #835), and the comparison sees only what those traces
+exercise ([below](#optimalstart-against-the-buildings-dymola-reference-results)).
 
 `CDL.Logical.Pre` is outside those executed-reference claims. The engine's fixed
 [HostTick v1 profile](execution-profile.md) delays `Pre` by one HostTick transition rather than one
@@ -28,7 +42,7 @@ by an OpenModelica oracle, and no broader stateful conformance claim follows fro
 
 ## What can tell this engine it is wrong?
 
-Six evidence layers here are called "tests". They prove different things, and the most
+Eight evidence layers here are called "tests". They prove different things, and the most
 visible of them proves nothing about correctness at all.
 
 | Layer | Artifact | Count | Independent of the engine? |
@@ -36,9 +50,11 @@ visible of them proves nothing about correctness at all.
 | Tier-2 determinism goldens | `crates/oce-conformance/tests/fixtures/golden/g36_traces/` | 46 traces + 46 `.prov.json` | **No** — engine self-output, by construction |
 | Tier-A source references | `tools/golden-gen/goldens/` | 400 provenance records, 398 signal goldens | Yes — CI-enforced code-dependency firewall |
 | Tier-A HostTick profile references | `tools/golden-gen/goldens/G36/`, `tools/golden-gen/goldens/CDL/Logical/Pre/` | 22 signal goldens: 20 G36, 2 standalone `Pre` | Independent implementation of the engine profile; not a Modelica oracle |
-| Structural oracle | `third_party/modelica-buildings-cdl/cxf/` | 44 vendored translations; 31 comparable fixtures | Yes — an independent translation of the same upstream source |
+| Structural oracle | `third_party/modelica-buildings-cdl/cxf/` | 45 vendored translations (44 G36 and the Building 33 sequence); 31 comparable fixtures | Yes — an independent translation of the same upstream source |
 | Tier-1 per-block oracle comparisons | `crates/oce-conformance/tests/per_block_*.rs` | 16 suites; 285 CDL signal goldens: 264 existing exact plus 21 exact on qualified Linux, unchanged 1e-12 aligned band on unqualified targets; [bounded receipt](strict-bit-evidence.md) | Yes — Tier-A generator is outside the engine workspace |
 | Scoped Tier-3 cross-implementation differentials | `crates/oce-conformance/tests/fixtures/open_modelica/` | 4 named cases: 2 Boolean, 1 finite Real matrix, and 1 composed G36 leaf; global report skipped | Yes — pinned OpenModelica and Buildings execution |
+| Event timing against OpenModelica | `crates/oce-conformance/tests/fixtures/open_modelica/{integers_on_counter,discrete_triggered_*,reals_*_with_reset}/` | 5 classes, 2 ten-frame scenarios each, exact; an integrating ramp; 1 registered divergence (consecutive pulses); one run per pilot | Yes — pinned OpenModelica and Buildings execution, one run |
+| Dymola reference results, closed loop | `crates/oce-conformance/tests/fixtures/lbnl/` | 1 composite (`Utilities.OptimalStart`), 3 validation traces of 101 instants: `optOn` exact, `tOpt` within 3 s, the plant's `TZon` within 5 mK; nightly | Yes for the reference — Dymola output the Buildings repository stores, not run here; the plant is this repository's transcription |
 
 ### Tier-2 determinism goldens — they catch drift, not wrongness
 
@@ -343,8 +359,13 @@ committed and materialized file hashes are also recorded separately.
 
 All four regeneration paths disable container networking. The retained Line and Reliefs workflows
 are manual only after evidence capture; normal CI validates committed evidence and does not run
-Docker. No Dymola, Spawn, FMI, whole-sequence, or Integer external case exists. These four cases
-cannot make the engine-wide report pass.
+Docker. These four are the only scoped Tier-3 cases. The other OpenModelica runs on this page (the
+event timing of five classes, `Integers.OnCounter` among them, the pulse pilots and the Building 33
+runs) are outside that tier and are not repeated, and no Spawn or FMI external case exists. One
+whole composite is compared with Dymola output, `Utilities.OptimalStart` against the Buildings
+library's stored reference results, and no Dymola runs for it
+([below](#optimalstart-against-the-buildings-dymola-reference-results)). These four cases cannot
+make the engine-wide report pass.
 
 The Reliefs manual workflow produces and verifies one candidate native artifact per architecture,
 then runs the same two-architecture assembler used for ratification and uploads its candidate
@@ -359,6 +380,326 @@ Regeneration assumes a trusted host account, checkout, Docker client, Git and sh
 executable search path. Rust and Python artifact tools are pinned and recorded; that does not turn
 the rest of the host into sandbox inputs. The recorded sandbox limits the OpenModelica container;
 it does not defend against another process running as the invoking user.
+
+### Event timing against OpenModelica
+
+Five classes apply an event on a Boolean input: `Integers.OnCounter`, `Discrete.TriggeredSampler`,
+`Discrete.TriggeredMax`, `Reals.IntegratorWithReset` and `Reals.PIDWithReset`. The
+[execution profile](execution-profile.md#events-on-a-boolean-input) says none fires at frame 0
+for a trigger already true and each shows its event at the frame where its condition rises (issue
+#768). Every other reference for that rule (hand derivations, golden-gen, the Building 33
+derivation) implements the engine's discretisation; OpenModelica does not.
+
+**What ran.** A pilot model per class (`tools/openmodelica-event-reference/events/`) drives two
+instances at 1 s frames from tables with constant segments, so each input is held as the engine
+holds it: the trigger true from the initial instant, falling and rising again, and the control,
+the trigger false at the initial instant and rising at frame 1. Inputs change at the trigger's
+rising frames too (the sampled value, the reset value, the PI's error), so the comparison sees
+which frame's inputs an event takes. OpenModelica 1.25.1 ran each pilot once, in the
+digest-pinned container the other cases use, against the same Buildings and MSL commits, under
+cvode at tolerance 1e-6; `canonicalize.py` keeps, at each frame instant, the last row written
+within 1e-6 s of it, the values after any event there. `regenerate.sh` repeats the run; a
+provenance record per class binds the pilot, the raw result and both tables by SHA-256.
+
+**What it shows.** At all ten frames of all ten scenarios the engine, driven through the facade
+with the tables' inputs, equals OpenModelica exactly
+(`crates/oce-conformance/tests/open_modelica_event_triggers.rs`): every output is exact in both
+tools, because the integrator's input is 0 and the PI's integral time is 1e20 s, so its output
+is the proportional part plus the held or reset integral. OpenModelica fires no `when` at the
+initial instant: the one row it writes at t = 0 holds the initial-equation values. A
+recurrence of each class under the rule equals OpenModelica's output at every frame; the two
+readings the rule replaced, an event at frame 0 and an event shown one frame late, each differ
+from it in every class, and a reference rewritten under either fails the facade comparison at the
+first frame it changes.
+
+A sixth pilot integrates a nonzero, stepped input through `IntegratorWithReset` with two resets
+(`open_modelica_integrator_ramp.rs`). At its uniform 1 s frames, with inputs held between them, the
+engine trails OpenModelica by exactly one frame of the input held at the last reset or at the start
+(0.5, then 2), equals it at each reset frame, and on 1/16, 1/32 and 1/64 s frames the offset halves
+with the step. That one-frame lag is the same after a reset as after the start because the reset
+frame takes no Euler step (decision 4 of the [reset timing note](design/reset-timing.md)); a reset
+frame that took its step fails the test. OpenModelica shows the lag is uniform at a uniform step; it
+does not show the convention is the only right one. At uneven steps the difference after the reset
+(or start) at frame `r` is `k * [sum over j of u(j) * (dt(j) - dt(j+1)) - u(r) * dt(r+1)]`, the sum
+over the frames after `r`, not one frame of a single input.
+
+A seventh pilot counts, with `OnCounter`, the `Change` pulses of a signal that changes on
+consecutive frames (`open_modelica_event_pulses.rs`). OpenModelica counts each change (the count
+reaches 9); so does the engine since the settled-value rule of issue #800. Before it the engine
+counted one per run of consecutive changes (to 6): `DVG-000002`, now resolved, keeps that count as
+its evidence. **The test runs nightly, not per PR:** it is in `oce-conformance`'s `conformance`
+binary, which no per-PR job runs.
+
+### Pulses on event inputs against OpenModelica
+
+Eight pilots in ten runs (`tools/openmodelica-event-reference/events/PulseConsumersPilot.mo`,
+`SampleTriggerPilot.mo`, `SampleTriggerOffGridPilot.mo`, and from the review of GitHub #805
+`InitNegatedPilot.mo` and `InitMixturesPilot.mo`, each with an off-grid copy, and
+`LatchClearPilot.mo`, from its second review `MixedFallbackPilot.mo`, and from issue #810
+`ClearRisePilot.mo`; `regenerate.sh ... pulses`) run the
+**pinned Buildings classes**, not transcriptions, in the same container, at 1 s frames with each
+input held, and `crates/oce-conformance/tests/open_modelica_pulse_events.rs` drives the engine with
+the same blocks wired the same way (issue #800, design note
+[Event inputs fed by one-frame pulses](design/pulse-event-inputs.md)). Every compared signal equals
+OpenModelica at every frame, bit for bit, except a timer within 1e-6 (OpenModelica's table changes
+land about 1e-10 s after each frame) and a mean within 1e-12 (OpenModelica prints 16 significant
+digits), and ten registered known divergences:
+
+| Shape | Frame 0 | Agreement |
+| --- | --- | --- |
+| `Change(u)`, changes at 2, 3, 5, 7, 8, 9 s, into `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, `IntegratorWithReset`, `PIDWithReset`, `Latch.u`, `Toggle.u`, `TimerAccumulating.reset` | no event | every frame; each consecutive change is an event |
+| `Not(Change(u))`, `Or(Change(u), level)` into `OnCounter` | no event | every frame (OpenModelica 9 and 7 counts) |
+| `Latch`, `Toggle` behind `Change(x)`, `x` true from the start | `y = 1` (the initial equation reads the initialisation pulse) | every frame |
+| `SampleTrigger` at 1 and 2 s from an instant at t = 0 into `OnCounter`, `TriggeredSampler`, `TriggeredMax` (negative `u`), `IntegratorWithReset`, `PIDWithReset`, `TimerAccumulating.reset`, `Toggle`, `Latch` | the instant fires: a sample, `max(u, abs(u))`, a reset, a toggle | every frame |
+| `TriggeredMovingMean(n = 3)` behind `SampleTrigger(1 s)` | samples twice: `initial()` and the instant | every frame (2.8333 at 1 s) |
+| G36 `TrimAndRespond`'s hold latch: `Latch(u = SampleTrigger(1 s), clr = And(Not(hold), SampleTrigger(1 s)))`, hold true at 3 and 4 s | `y = 0` | every frame: latched at 3 and 4 s, where the rising edge never fired |
+| `Not(SampleTrigger(1 s))` into `TriggeredSampler` | no event | never samples, as in OpenModelica |
+| `SampleTrigger(1 s, shift 0.5 s)` into `OnCounter`; `SampleTrigger(1.4 s)` into `OnCounter` | — | every frame |
+| `SampleTrigger(1 s)` from an off-grid start (frames at 0.25 + k s) into `OnCounter`, `TriggeredSampler`, `Latch` | no instant, no event, `Latch` false | every frame |
+| `Or(Change(u), Pre(b))` into `OnCounter` (a fallback cone) | — | `DVG-000003`: 4 against 6 counts from 8 s |
+| `SampleTrigger(0.5 s)` into `OnCounter` (two instants a frame) | — | `DVG-000004`: 10 against 19 |
+| `SampleTrigger(1.4 s)` into `TriggeredSampler` | — | `DVG-000005`: the frame's `u`, not the instant's, at 2, 5 and 9 s |
+| `Pre(SampleTrigger(1 s))` into `OnCounter`, off-grid start | — | `DVG-000006`: 1 against 9 |
+| `Not(Change(x))`, `Not(Edge(x))` with `x(0)` true and false, `Not(SampleTrigger(1 s))`, on and off the grid, into every consumer | `x(0) = true`: fires (count 1, a sample, a reset, `Latch` and `Toggle` true); `x(0) = false` and `Not(SampleTrigger)`: nothing | every frame, but `IntegratorWithReset` and `PIDWithReset` behind `Not(SampleTrigger)` (`DVG-000010`: OpenModelica reinitialises when `sample()` falls after each instant) and two timers off the grid (`DVG-000011`: a reset between frames) |
+| `Or`, `Xor` of `Change(x1)` (an initialisation pulse) and `SampleTrigger(1 s)`; `And(Not(Change(x1)), SampleTrigger)`; `And(Not(Change(x1)), Not(SampleTrigger))`; a three-leaf mixture; `Or(Not(Change(x1)), level)`; on and off the grid, into `OnCounter`, `Latch`, `Toggle` | `i -> w -> s` | every frame |
+| `Or(Not(Change(x1)), Pre(false))` at frame 0 (a fallback cone) | OpenModelica fires | `DVG-000007`: the engine does not (frame 0 only) |
+| `Latch`, `Toggle` with `u = Not(Change(a))` and `clr = Change(a)` or `Change(b)`, and `u = Change(a)`, `clr = Not(Edge(a))` | — | every frame |
+| `Latch`, `Toggle` with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` | `y = 1` | every frame since issue #810 (`Latch` 1 throughout, `Toggle` 1 1 0 0 1 1 0 0 1 1): both blocks store `clr`'s previous `w` and clear on its rise. Before, the engine cleared a frame after each instant: `DVG-000008`, resolved, its engine tables kept |
+| `Latch`, `Toggle` with `u = Not(SampleTrigger(2 s, shift 0.5))`, `clr = Xor(SampleTrigger(2 s, shift 0.5), a)`, `a` = F,T,T,F,F,T,F,T,T,F, frames at 1.5 + k s, `a` changing inside the sample's own event (`ClearRisePilot`) | `y = 1` | every frame (1 throughout; 1 1 0 0 0 0 0 0 0 0 before issue #810) |
+| The same blocks with `a` from a held table: OpenModelica's `CombiTimeTable` changes in a time event of its own just after the sample's (3.5e-10 s after the frame at 2.5 s, growing to 1.15e-9 s at 10.5 s), so its sample sees the old level | `y = 1` | `DVG-000013`, open: the order at the instant. Under the host tick a level read at frame `k` is in effect in the same event iteration as the frame's sample. OpenModelica 1 0 0 0 0 0 0 0 0 0 against the engine's 1 throughout. No rule can match this row and the one above together: the engine's inputs are identical in both. **More frames apart than before issue #810** (1 to 9, before 1) |
+| `Toggle(u = SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s), SampleTrigger(3 s)))`, an instant between frames (`MixedFallbackPilot`) | `y = 1` | `DVG-000013`, open: frame snapping, as `DVG-000005`. OpenModelica 1 1 1 0 0 0 1 1 1 0 against 1 1 0 1 1 1 0 0 1 0. **More frames apart than before issue #810** (2 to 7, before 1 and 7): the earlier column matched only because a spurious clear at frame 1 offset the parity of the off-grid toggle at frame 2 |
+| Two-input consumers with one input on a fallback cone (`Latch(u = Change(a), clr = Pre(Not(Change(a))))`, `OnCounter(trigger = Change(b), reset = Edge(Change(b)))`, `Toggle(u = Not(SampleTrigger(3 s, shift 0.5)), clr = Pre(b))`) | — | every frame for the first two (the block keeps the rising edge on both inputs); the `Toggle` `DVG-000012` at frame 1, the `Pre` a frame late, as on every engine |
+| `BooleanToReal(Change(a))` as the data input of `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, `IntegratorWithReset`, `PIDWithReset`, trigger `Not(Change(a))` | — | `TriggeredMax`, `TriggeredMovingMean` every frame; the others `DVG-000009` (the block keeps the rising edge, one frame after OpenModelica's second iteration) |
+
+They are the limits the owner ruled on (decision 2): a cone with a `Pre` keeps the rising edge,
+several instants in one frame fire once (with a once-only warning), every event inside a frame
+interval is shown at the frame with the frame's values, and, from the review of GitHub #805, a
+data input carrying a converted pulse, and OpenModelica's reinit on a negated sample's fall (a
+negated sample on a `Latch`'s `clr`, the fifth of that review, is resolved by issue #810). Every
+pilot column was also run on the engine before the rule: none agrees with OpenModelica there and
+not here. Issue #810 is held to a narrower statement: the two shapes it names agree at every
+frame, and the three `DVG-000013` columns in the table are further from OpenModelica than
+before it, no longer by `clr`: two by the order of a sample and a host level at one instant,
+one by the snapping of an instant between frames. The owner ruled on 2026-11-28 to merge with
+that entry open; it is not accepted. They are documented in the
+[execution profile](execution-profile.md#conformance-boundary). These are single runs on
+`linux/arm64`; the engine side is checked bit for bit, the OpenModelica side by digest.
+
+**What these runs do not show:** `PIDWithReset`'s integration (the Building 33 frames below
+compare it), `PIDWithReset` with a derivative, other parameters, another tool or tool version, and
+repeat-identical or cross-architecture runs: each pilot ran once, on `linux/arm64`, and none of
+the four cases' OCI, projection-mutation or two-run checks apply. Two regenerations wrote
+byte-identical raw results, tables, logs (omc's timing lines are dropped) and records.
+
+### Commissioning on recorded data: the Building 33 day
+
+The commissioning verifier (OBC §12; [design note](design/commissioning.md)) has one worked
+example on recorded data: OBC §12.6's cooling-coil valve sequence against one day of LBNL
+Building 33's trends (issue #755). Its receipt is a golden
+(`crates/leverage/oce-verify/tests/fixtures/commissioning/building33/receipts/day.receipt.json`),
+and `oce verify --commission` prints it byte for byte.
+
+**What ran.** The sequence is a `CoolingCoilValve` **authored from the vendored model, not
+vendored**: upstream's modelica-json translation does not load (issue #760), so by the owner's
+ruling the example runs from a transcription of the vendored `.mo`, written in the oce text form
+and emitted with `oce emit`. **The verdict is about that transcription, not about upstream's
+translation.** The trends are the six vendored files, read in place. The spec is the design
+note's worked spec unchanged: the window 0 to 86,400 s from 2018-06-07 00:00 PDT, the funnel
+built around the engine series, no parameter edit. Of its tolerances, `atolx` 1 s and `rtoly`
+0.01 are §12.6's (Fig. 12.12's caption: 1 s in time, 1 % in y); `atoly` 0, `rtolx` 0 and the 5 s
+comparison grid are the design note's choices, 5 s being the trend interval.
+
+| Output | Status | Compared | Masked | Uncovered | Worst exceedance | First exceedance | Time outside the band |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `yCooVal` | **fail** | 17,281 | 0 | 0 | 0.020864709745257892 at 65,965 s | 61,770 s | 4,085 s (817 instants, 61,770 to 67,755 s) |
+
+The band is 1 s wide and 0.01 high everywhere (`half_width` 1.0, `half_height` 0.01): 1 % of the
+engine series' range, which spans 0 to 1 on this day. Outside 61,770 to 67,755 s, about 17:09 to
+18:49 local time, the trended valve is inside the band at every instant. The receipt's `frames`
+block (`executed` 2, `substituted` 75,566, `refused` 15) counts the whole replay, every frame the
+trend files hold to 493,800 s, not the compared day; the 15 refused frames lie at 485,400 to
+493,800 s, after the supply-air trend ends. Its `model` field names upstream's example model, as
+the spec writes it; only its `content_id` identifies the transcription that ran.
+
+**What the figures rest on.** Four checks, each from outside the authored file
+([fixture README](../crates/leverage/oce-verify/tests/fixtures/commissioning/building33/README.md)):
+
+- *Structure*: every parameter value, connector (type, unit, quantity, display unit, bounds),
+  block class, modifier and the 21 connections of the emitted CXF and the loaded engine equal
+  what a script read from the `.mo` with its own parser.
+- *Behaviour*: over 78 synthetic frames that take every branch the valve signal can show (PI
+  active, its upper saturation under the supply-air high limit and its lower saturation with the
+  anti-windup acting, the line clamped below, the outdoor-air and fan-feedback hysteresis, the
+  fan status, each reset, and a one-frame disable whose re-enable, on the next frame, is a second
+  `Change` event and a second reset), the engine's valve signal equals a derivation written from the `.mo`
+  and the vendored CDL block sources, bit for bit, under the engine's discrete-time convention.
+  One modifier cannot show in the valve signal for any input, the line's upper clamp
+  (`limitAbove`), because the PI's output never exceeds `yMax = 1`, the line's `f2`; only the
+  structural check sees it. Eleven mutants of the transcription (a swapped connection, a wrong
+  gain, a dropped limit, a lower PI limit below zero, reverse acting, …) are each caught by the
+  derivation; the day's receipt alone catches five, because on this day the high limit never
+  cuts the signal and the enable is on throughout.
+- *The continuous model*: OpenModelica 1.25.1, in the digest-pinned container the other
+  OpenModelica cases use, simulated upstream's own `ControlsVerification_CoolingCoilValve`,
+  unmodified at the pin, over the same day (cvode, tolerance 1e-6, trends interpolated linearly).
+  The engine's signal stays within **0.0034** of it at every 5 s instant (largest at 67,375 s),
+  well inside the band. This is one run on one architecture (`linux/arm64`), compared within a
+  bound, and none of the exact-bit, repeat-identical or two-architecture properties of the four
+  cases above is claimed for it.
+- *The continuous model at the resets* (issue #787): the same container ran upstream's
+  `CoolingCoilValve` on the 78 synthetic frames, each frame's inputs held. It reinitialises the
+  integrator at all nine changes of the enable, **and so does the engine**; at those the engine
+  equals it to 1e-12, as it does wherever the enable is off or the line cuts the PI (32 frames).
+  The engine before issue #768 was 0.09, 0.045, 0.018 and 0.018 away at the four re-enables. The
+  ninth, 382 s, is a re-enable one frame after a disable: `Change` is true at both frames, and
+  under the settled-value rule of issue #800 each is an event. Rerun with the supply air at 290 K
+  from 382 s, the engine reads 0, 0 and 0.015 at 382, 387 and 392 s against OpenModelica's 0,
+  0.015 and 0.030: the reset, then the one frame of integral action every engine reset trails by.
+  Before the rule it read 0.036, 0.051 and 0.066 (`DVG-000001`, resolved). After each
+  re-enable OpenModelica leads by one frame of integral action, 0.009, as after the start: the
+  reset frame's skipped Euler step. At the frames that carry the integral the difference reaches
+  0.0277 (187 s), above the day's 0.01 band; that figure is a pin, not a bound, and at those
+  uneven 2 to 13 s steps the engine integrates each frame's error over the interval before it,
+  error beyond forward Euler's that refining a uniform grid cannot separate. On a uniform grid of
+  1/16, 1/32 and 1/64 s the largest difference halves with each halving of the step, to 7.2e-5,
+  always at 187 s, and every reset is exact (the 382 s reset included, the two frames being apart
+  there). The stated bound #787 asked for holds only on those grids, and it is a sanity bound;
+  the halving and its location are the tests.
+- *The envelope*: the day's five funnel curves, `errors.csv` included, print byte for byte as
+  the pinned `pyfunnel==2.1.1` printed them for the same two series on x86_64 Linux, the
+  Building 33 day of the funnel differential (decision 13).
+
+**What OBC shows for the same example.** OBC §12.6's text says only that the computed and the trended signals
+"show good agreement, which is also demonstrated by verifying the time series with the funnel
+software", under the same tolerances. Its Fig. 12.12, as we read the published SVG
+(`funnel_valve_control.svg`, read 2026-11-22), plots the error over about 0 to 315,700 s: it is
+zero everywhere except about
+62,000 to 68,000 s on the first day, where it reaches about 0.02 (read from the plotted path; the
+axis tops out at 0.02). Our verdict differs from OBC's prose, not from OBC's figure. Run over
+OBC's whole window, 0 to 315,710 s (upstream's `StopTime`), the same spec gives the same worst
+instant and 4,120 s outside the band, 35 s more than the first day alone. And OpenModelica's run of
+upstream's own model, put through the same funnel against the same trend, leaves the band from
+the same first instant, 61,770 s, to 67,755 s (834 instants, worst 0.0234 at 67,335 s). We
+attribute the `fail` to the recorded controller's departure from the CDL sequence that afternoon,
+which §12.6 puts down to the ALC controller's discrete time step and its proprietary anti-windup,
+and not to the transcription. The basis: the transcription is at most 0.0034 from OpenModelica's
+run of upstream's model, which cannot account for an excess of 0.02 beyond a band 0.01 high, and
+that OpenModelica run fails over the same stretch. No tolerance was tuned; with the trend as the
+funnel's reference instead, the day fails too (worst 0.0210 at 65,965 s).
+
+**What an honest reader may conclude:**
+
+- the transcribed `CoolingCoilValve`, run by this engine, reproduces upstream's model as
+  OpenModelica runs it within 0.0034 over this day, and takes every branch its valve signal can
+  show as the `.mo` and the CDL sources say, under the engine's discrete-time convention: each
+  engine reset shows at the frame of its event, where OpenModelica's run of upstream's model on
+  the same frames agrees to 1e-12, a re-enable one frame after a disable included (issue #800);
+- under OBC §12.6's own tolerances, LBNL Building 33's recorded valve signal on 2018-06-07 leaves
+  the funnel for about 68 minutes of the late afternoon, by at most 0.021, and is inside it the
+  rest of the day, which is what OBC's Fig. 12.12 shows as we read the published SVG.
+
+**What they may not conclude:**
+
+- anything about upstream's modelica-json translation, which does not load;
+- anything about another building, another day, another controller or another sequence: this is
+  recorded data from one air handler on one day;
+- that the tolerances are right for commissioning in general: 1 s and 1 % are §12.6's choice for
+  this example, and a band 1 % high is tight for a signal a controller computes with a different
+  integrator;
+- that the fan feedback hysteresis is checked on this data. `uFanFee` declares no unit, so by the
+  owner's ruling the mapping gives it none on either side and the raw percent (60.9 to 72.5)
+  reaches a port whose thresholds are 0.05 and 0.15, where upstream's model scales it by 0.01
+  first. The hysteresis is on either way here; on a feedback between 0.15 % and 15 % the two
+  would disagree;
+- that the outdoor-air cut-off is checked on this data. Upstream converts its 2 degF hysteresis
+  delta as an absolute temperature (`TOutDelta` 256.48 K), so the cut-off's lower threshold is
+  26.67 K and, once on, it never turns off; the transcription keeps upstream's value. The day's
+  outdoor air (48.89 to 65.68 degF) starts above the 50 degF cut-off and never falls below 48 degF,
+  so the enable is on all day under upstream's delta and under a corrected one alike, and a test
+  finds every figure the same with the corrected threshold;
+- that the indicator was exercised: `cooValSta.uFanSta` masked nothing, because the fan was
+  enabled all day (masking keeps OBC §12.7.2's zero fill, #745).
+
+**What CI executes.** The day runs in the leverage lane with no slow-test override: about 0.8 s
+and a 36 MB peak for one run of the library in a debug build, about 0.7 s and 36 MB for the
+`oce` binary, and 0.1 s and 33 MB for a release `oce`, which prints the same receipt bytes. The
+replay runs every frame the trend files hold, 75,583 frames to 493,800 s, and compares only the
+window's instants; over OBC's whole window, 0 to 315,710 s, the debug binary takes 1.2 s and
+44 MB. In a parallel run of both crates' suites (debug), a test that runs the day once takes
+0.7 to 1.2 s, and the longest, five mutants of a day each, about 6 s, against the `ci` profile's
+60 s slow-test mark. No CI job runs Python, Docker, pyfunnel or
+OpenModelica: the derivations, the capture and the OpenModelica run are scripts checked in beside
+their outputs, and the tests read the outputs.
+
+### OptimalStart against the Buildings Dymola reference results
+
+`Buildings.Controls.OBC.Utilities.OptimalStart`, a composite of 9 to 71 leaves with one nested
+`OptimalStartCalculation` for each of heating and cooling it is configured to compute, is the one
+composite compared with the output of an external simulator (GitHub #832, issue #836). The
+Buildings repository stores Dymola results for its validation models; three are copied byte for
+byte at the repository's Buildings pin (`crates/oce-conformance/tests/fixtures/lbnl/`), and
+`crates/oce-conformance/tests/utilities_optimal_start_lbnl.rs` replays them.
+
+**What ran.** The heating-only and cooling-only specializations
+(`crates/oce-cxf/tests/fixtures/utilities/`, whose README says how they were made and how they
+differ from the pinned sources) run on 1 s frames in closed loop with a transcription of each
+validation model's zone plant: an integrator room, a PI-driven heating or cooling load, an
+outdoor sine and the occupancy schedule. Three traces, `OptimalStartCoolingPositiveStartTime`
+(9.6 days), `OptimalStartCoolingNegativeStartTime` (7.6 days) and `OptimalStartHeating` (9 days),
+are each compared at their 101 recorded instants:
+
+| Signal | Band | Largest measured difference (positive cooling, negative cooling, heating) |
+| --- | --- | --- |
+| `optOn` | exact | 0 |
+| `tOpt` | 3 s | 1.23 s, 1.22 s, 2.37 s |
+| the plant's `TZon` | 5 mK | 1.49 mK, 1.68 mK, 3.41 mK |
+
+The `tOpt` band comes from the frame: the time the calculation measures to reach the setpoint,
+and the instant `optOn` switches the plant, are each known to 1 s. `tOpt` changes once a day, at
+04:00, when the time to occupancy reaches `tOptMax`; the test checks that the engine's moves at
+no other frame. One reference sample falls on that instant (sample 76 of the negative-start
+trace) and holds the value before the update, as Dymola records an event; there, and only there,
+the engine's value at the frame before the instant is accepted too, within the same band, and
+each trace pins how many such samples it has.
+
+**What it does not show:**
+
+- **Negative start times.** The negative-start cooling and the heating models start at
+  `-660000 s` and `-172800 s`, where the engine's `SampleTrigger` fires no instant before `t = 0`
+  and the pinned `SampleTrigger.mo` does (issue #835, an open divergence). Those two traces run
+  on a frame clock moved forward by whole days; every time dependence of the models has a
+  one-day period, so the shift leaves the reference unchanged, but it means the engine is not
+  compared at negative time.
+- **Every parameter.** Only the 101 recorded instants are compared, 6,600 to 8,300 s apart, and
+  the traces never reach some of the margins the parameters set. Multiplying `uHigh` by 4,
+  `thrOptOn` by 20 or the constant `tReaMin` by 10, shortening `truHol`'s hold from 11 h to 1 h,
+  or moving `hysOpt.uLow` from -60 to -1 leaves every output and plant state of every frame of
+  all three traces bit-identical, and doubling `temSloDef` does on the heating trace, so no
+  comparison of these traces can see them. Moving the midnight trigger `samTri` by an hour
+  (`shift` 3600 s) or raising `reqStaUp.t` from 0 to 1 K passes the comparison as well. Doubling
+  `temSloDef` is caught on both cooling traces, a PI `Ti` three times larger in the plant on all
+  three and a heating room that starts 1 K warmer on its trace, the last two by `TZon` alone.
+- **101 independent `tOpt` values.** `tOpt` holds one value from one 04:00 update to the next,
+  so each trace's 101 `tOpt` comparisons test 8 to 10 independent values: 10 on the
+  positive-start cooling trace, 8 on the negative-start one, 10 on the heating trace, each the
+  initial 0 or one day's update.
+- **Dymola itself.** No Dymola runs here: the files are Dymola's output as the Buildings
+  repository stores it (`last-generated=2025-11-15`, no tool version recorded). The plant is
+  this repository's transcription of the validation models', not Buildings code; its `TZon`
+  matching Dymola's within 3.41 mK is the check on it.
+- **The fixtures' origin.** They are a flattening written outside this repository, checked
+  against the pinned `OptimalStart.mo` and `OptimalStartCalculation.mo` by block set, nets,
+  parameter values, conditional components and declared attributes; no modelica-json translation
+  of the class is compared.
+- **The other specializations.** `optimal_start_heating_cooling.jsonld` and
+  `optimal_start_none.jsonld` are imported and pinned as ModelGraph snapshots but not replayed,
+  though the Buildings repository has reference results for both of their validation models,
+  which start at `t = 0`.
+
+**What CI executes.** The import and its snapshots (`oce-cxf`'s `resolve_utilities_optimal_start`)
+run per PR in the `crate-tests` job. The replay is in `oce-conformance`'s `conformance` binary,
+which no per-PR job runs: it runs nightly in `release-gate.yml` and in `bash .agents/gate.sh
+full`, about 10 s a trace in a debug build.
 
 ---
 
@@ -517,6 +858,10 @@ If you are evaluating this engine, the defensible summary is:
 - Agreement with an **executed Buildings implementation** is bounded for one exhaustive
   `CDL.Logical.Nand` Boolean case, one stateful `CDL.Logical.Toggle` schedule, one finite
   `CDL.Reals.Line` matrix, and one composed G36 Reliefs leaf. Global Tier 3 remains skipped.
+- Agreement with **Dymola's stored results** is bounded for one composite,
+  `Utilities.OptimalStart`, in closed loop on three validation models at 101 instants each
+  (`optOn` exact, `tOpt` within 3 s, the plant's `TZon` within 5 mK), nightly; two of the three
+  run on a clock moved by whole days until the `SampleTrigger` divergence of issue #835 is fixed.
 
 The gate will tell you which broader checks it skipped. The scoped OMC artifacts do not change those
 disclosures.

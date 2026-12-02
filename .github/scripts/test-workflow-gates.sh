@@ -20,8 +20,39 @@
 # the heavy job set. The controls fail when a release cell or a comparison leaves pr-gate.yml,
 # when the Windows cell leaves the merge gate or any other job enters it, when a heavy job leaves
 # the release gate (with or without its `needs:` entry), when either workflow's events or branches
-# change, when the Windows job differs between the two files that run it, and when the gate
-# script loses a workspace-suite command the release gate now runs only through it.
+# change, when the Windows job differs between the two files that run it, when the gate
+# script loses a workspace-suite command the release gate now runs only through it, and when the
+# no-secret scan's fixtures (issue #524) leave the fixtures job of either file. A job that
+# runs the oce-cxf or the workspace suite without first prefetching the tool workspaces its tests
+# build offline (issue #610), in any spelling of the command, the prefetch missing, late, masked,
+# commented out or in another job, and a gate script without it, fail; a Windows job, an archived
+# run, another workspace and doctests need no prefetch. Issue #566:
+# - a step selector that picks no cell of its job's matrix fails, as do a selector on a job with
+#   no matrix and a matrix with an `exclude`;
+# - build or shell environment set below the workflow level fails: a job or step `env:` key, an
+#   inline assignment, a write to `$GITHUB_ENV`, or a `$GITHUB_PATH` other than wasmtime's;
+# - so do a workflow-level env other than the pinned one, and any key change to the nextest
+#   config;
+# - in a step script, a bare or zero `exit`, a `&&` before the last command and a background `&`
+#   fail.
+# Each has its positive twin. Issue #693: a gate script, CI script or workflow step that pipes into
+# a quiet grep or `head` fails, on one line or over a continuation; a here-string, a `||` list, a
+# reader that reads to the end and a comment pass. The verdict this file reaches on a case is
+# checked first as well (verdict_self_check), on a planted checker whose output is far larger than
+# a pipe holds with its OK or FAIL line first.
+#
+# The cases run concurrently (issue #627); run serially they made `gate behavior fixtures` the
+# per-PR gate's longest job. Each case builds and edits a scratch tree of its own under
+# "$tmp/<name>" (the names are unique), and the checker only reads, so no case can see another's
+# files. `run_case` only registers a case. run_registered_cases runs them, at most
+# `OCE_FIXTURE_JOBS` at a time, or as many as the machine has CPUs. Each case writes its output to
+# a file of its own, so no two interleave. Then everything is printed in registration order, and
+# the script exits 1 if any case failed, naming every failure, not only the first. A case that
+# ends with status 0 without finishing (an `exit 0` in its body or its mutation) fails too, since
+# the pool requires a sentinel after each run. `OCE_FIXTURE_JOBS` must be a positive number (`0`
+# and `00` are refused), and the pool runs no more at once than there are cases. The pool is
+# itself checked first, on synthetic cases that finish out of order with a failure planted at the
+# first, the middle and the last position, and with an early `exit 0`.
 
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -38,6 +69,13 @@ write_positive() {
   crates_dir="$4"
   mkdir -p "$dir"
   cat > "$dir/pr-gate.yml" <<'EOF'
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: short
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 on:
   pull_request:
     branches: [development]
@@ -74,7 +112,11 @@ jobs:
   golden-gen-hygiene:
     needs: changes
     if: needs.changes.outputs.core == 'true'
+    defaults:
+      run:
+        working-directory: tools/golden-gen
     steps:
+      - run: cargo test --locked
       - run: cargo run --release --locked
   build:
     needs: changes
@@ -130,6 +172,7 @@ jobs:
     steps:
       - run: bash .github/scripts/test-check-default-no-db.sh
       - run: bash .github/scripts/test-check-golden-gen-anti-tautology.sh
+      - run: bash .github/scripts/test-check-no-secrets.sh
       - run: bash .github/scripts/test-check-stale-crate-status.sh
       - run: bash .github/scripts/check-stale-crate-status.sh
       - run: bash .github/scripts/check-workflow-gates.sh
@@ -257,6 +300,7 @@ jobs:
         with:
           tool: nextest@0.9.143
       - run: rm -f target/nextest/ci/junit.xml
+      - run: bash scripts/ci/prefetch-offline-tools.sh
       - run: >-
           cargo nextest run -p oce-graph -p oce-validate -p oce-model -p oce-cxf -p oce-store --locked --profile ci --no-tests=fail
       - run: test -s target/nextest/ci/junit.xml
@@ -361,6 +405,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 env:
   CHECKOUT_REF: ${{ github.event_name == 'schedule' && 'development' || (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.sha || github.ref }}
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: short
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
   test-suite:
     steps:
@@ -372,6 +422,8 @@ jobs:
           tool: nextest@0.9.143
       - name: Clear the cached nextest report
         run: rm -f target/nextest/ci/junit.xml
+      - name: Prefetch the tool workspaces the tests build offline
+        run: bash scripts/ci/prefetch-offline-tools.sh
       - run: cargo nextest run --workspace --locked --profile ci --no-tests=fail
       - run: cargo test --workspace --doc --locked
       - run: test -s target/nextest/ci/junit.xml
@@ -409,6 +461,7 @@ jobs:
     steps:
       - run: bash .github/scripts/test-check-default-no-db.sh
       - run: bash .github/scripts/test-check-golden-gen-anti-tautology.sh
+      - run: bash .github/scripts/test-check-no-secrets.sh
       - run: bash .github/scripts/test-check-stale-crate-status.sh
       - run: bash .github/scripts/check-stale-crate-status.sh
   golden-gen-firewall:
@@ -509,7 +562,7 @@ jobs:
       - run: |
           for file in determinism-{x86_64,aarch64}-{debug,release}/blobs-*.bin; do
             size="$(wc -c < "$file" | tr -d ' ')"
-            if [ "$size" != 123329 ]; then
+            if [ "$size" != 123098 ]; then
               exit 1
             fi
           done
@@ -584,6 +637,12 @@ concurrency:
   cancel-in-progress: false
 env:
   CHECKOUT_REF: ${{ github.sha }}
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: short
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
 EOF
     awk '/^  std-build-windows:$/ { copy = 1 } /^  ci-ok:$/ { copy = 0 } copy' "$dir/release-gate.yml"
@@ -603,6 +662,10 @@ EOF
   # above the block is the look-alike that writes the shared `ci-release` report.
   cat > "$(dirname "$dir")/gate.sh" <<'EOF'
 # Comment lines never count: cargo nextest run --workspace --locked --profile ci-release-workspace --cargo-profile release --no-tests=fail
+step 'prefetch the offline tool workspaces' bash scripts/ci/prefetch-offline-tools.sh
+step 'structural oracle (input hygiene)' \
+  cargo nextest run -p oce-cxf --locked --profile ci \
+  -E 'binary(fixture_structural_oracle)' --no-tests=fail
 if release_codegen; then
   step 'determinism subset (release codegen)' \
     cargo nextest run -p oce-api -p oce-blocks -p oce-expr --locked --profile ci-release \
@@ -619,12 +682,49 @@ if [ "$MODE" = full ]; then
   step 'compiled-schedule blob matrix artifact' blob_matrix_artifact
 fi
 EOF
+  # A script directory (issue #693): the checker reads every shell script under it for a pipe into
+  # an early-exiting reader. This one tests text the way the scripts here do.
+  mkdir -p "$(dirname "$dir")/scripts/ci"
+  cat > "$(dirname "$dir")/scripts/ci/check-fixture.sh" <<'EOF'
+# A comment never counts: printf '%s\n' "$text" | grep -q needle
+text="$(printf 'one\ntwo\n')"
+grep -q -- two <<< "$text"
+head -n 1 <<< "$text" | sed 's/^/  /'
+EOF
   cat > "$(dirname "$dir")/nextest.toml" <<'EOF'
+# The real file's keys, which the checker pins line for line (issue #566); comments and blank
+# lines may differ.
+nextest-version = { required = "0.9.143", recommended = "0.9.143" }
+
+[profile.default]
+fail-fast = true
+retries = 0
+flaky-result = "fail"
+slow-timeout = { period = "60s", terminate-after = 2, on-timeout = "fail" }
+leak-timeout = { period = "2s", result = "fail" }
+global-timeout = "15m"
+
+[test-groups]
+constructed-budget = { max-threads = 2 }
+
+[[profile.default.overrides]]
+filter = 'package(oce-api) & (test(/^blob_constructed_budget::/) | test(/^blob_peak_allocation::/) | test(/^blob_summary_allocations::/) | test(/^cxf_constructed_budget::/) | test(/^blob_hostile_parameter_models::/) | test(=blob_element_shapes::a_complete_matrix_past_the_port_width_is_outside_its_shape))'
+test-group = 'constructed-budget'
+
 [profile.ci]
 fail-fast = false
+failure-output = "immediate-final"
+success-output = "never"
+status-level = "fail"
+final-status-level = "slow"
 
 [profile.ci.junit]
 path = "junit.xml"
+report-name = "open-control-ci"
+store-success-output = false
+store-failure-output = true
+report-skipped = "ignored"
+flaky-fail-status = "failure"
 
 [profile.ci-release]
 inherits = "ci"
@@ -648,6 +748,35 @@ jobs:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
       - run: bash scripts/ci/emulate-firmware.sh
+EOF
+  # release.yml (issue #610): the tag verify runs the workspace suite with no cache at all, so it
+  # prefetches the offline tool workspaces first. A doctest-only job and another package selection
+  # need no prefetch; a step-level `if:` elsewhere in the job is the workflow's own tag check.
+  cat > "$dir/release.yml" <<'EOF'
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
+      - name: tag matches workspace version
+        if: github.event_name == 'push'
+        run: test -n "$TAG"
+      - name: prefetch the tool workspaces the tests build offline
+        run: bash scripts/ci/prefetch-offline-tools.sh
+      - name: tests
+        run: cargo test --workspace --locked
+  doctests:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo test --workspace --doc --locked
+  facade:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo nextest run -p oce-api --locked --profile ci --no-tests=fail
 EOF
   cat > "$dir/advisories.yml" <<'EOF'
 on:
@@ -699,7 +828,9 @@ EOF
 EOF
 }
 
-run_case() {
+# Runs one case and exits non-zero, having said why, if it does not hold. It runs in a subshell of
+# its own (run_pool), so its exit ends only that case.
+run_one_case() {
   name="$1"
   expected="$2"
   mutate="$3"
@@ -721,6 +852,7 @@ run_case() {
     OCE_FIRMWARE_DIR="$tmp/$name/firmware" \
     OCE_GATE_SCRIPT="$tmp/$name/gate.sh" \
     OCE_NEXTEST_CONFIG="$tmp/$name/nextest.toml" \
+    OCE_SHELL_SCRIPT_DIRS="$tmp/$name/scripts" \
     bash "$SCRIPT" 2>&1
   )"
   status=$?
@@ -733,7 +865,7 @@ run_case() {
         printf '%s\n' "$output"
         exit 1
       fi
-      if ! printf '%s\n' "$output" | grep -q '^OK:'; then
+      if ! grep -q '^OK:' <<< "$output"; then
         echo "FAIL: workflow fixture '$name' passed without the OK line"
         printf '%s\n' "$output"
         exit 1
@@ -745,12 +877,12 @@ run_case() {
         printf '%s\n' "$output"
         exit 1
       fi
-      if ! printf '%s\n' "$output" | grep -q '^FAIL:'; then
+      if ! grep -q '^FAIL:' <<< "$output"; then
         echo "FAIL: workflow fixture '$name' failed without a FAIL line"
         printf '%s\n' "$output"
         exit 1
       fi
-      if [ -n "$expected_message" ] && ! printf '%s\n' "$output" | grep -Fq -- "$expected_message"; then
+      if [ -n "$expected_message" ] && ! grep -Fq -- "$expected_message" <<< "$output"; then
         echo "FAIL: workflow fixture '$name' failed without expected message substring: $expected_message"
         printf '%s\n' "$output"
         exit 1
@@ -761,6 +893,230 @@ run_case() {
       exit 1
       ;;
   esac
+}
+
+# `run_case NAME EXPECTED MUTATE [MESSAGE]` registers a case; run_registered_cases runs it.
+cases=0
+run_case() {
+  cases=$((cases + 1))
+  case_name[$cases]="$1"
+  case_expected[$cases]="$2"
+  case_mutate[$cases]="$3"
+  case_message[$cases]="${4:-}"
+}
+
+# `run_pool RUNNER COUNT DIR JOBS` runs `RUNNER i` for i = 1..COUNT, at most JOBS at a time (and
+# never more than COUNT), each in a subshell of its own with its stdout and stderr in DIR/i.out, and
+# sets pool_status[i] to its exit status. It waits in the order it started the runs, so a slow run
+# holds back the next start, never a result. Bash 3.2 has no `wait -n`; a background subshell does
+# not run the EXIT trap. A run that returns normally gets a sentinel line after its output, which
+# the pool then removes. A run that ends with status 0 but without the sentinel left through an
+# `exit 0` somewhere in its body before its checks finished, and its status is set to 125, so it
+# fails like any other.
+pool_sentinel='-- workflow fixture run finished --'
+run_pool() {
+  local runner="$1" count="$2" jobs="$4" i=1 waited=0
+  pool_out="$3"
+  [ "$jobs" -le "$count" ] || jobs="$count"
+  mkdir -p "$pool_out"
+  pool_pid=()
+  pool_status=()
+  while [ "$i" -le "$count" ]; do
+    ( "$runner" "$i"; printf '%s\n' "$pool_sentinel" ) > "$pool_out/$i.out" 2>&1 < /dev/null &
+    pool_pid[$i]=$!
+    if [ $((i - waited)) -ge "$jobs" ]; then
+      waited=$((waited + 1))
+      pool_wait "$waited"
+    fi
+    i=$((i + 1))
+  done
+  while [ "$waited" -lt "$count" ]; do
+    waited=$((waited + 1))
+    pool_wait "$waited"
+  done
+}
+pool_wait() {
+  local file="$pool_out/$1.out"
+  if wait "${pool_pid[$1]}"; then pool_status[$1]=0; else pool_status[$1]=$?; fi
+  if [ "$(tail -n 1 "$file")" = "$pool_sentinel" ]; then
+    sed '$d' "$file" > "$file.tmp"
+    mv "$file.tmp" "$file"
+  elif [ "${pool_status[$1]}" = 0 ]; then
+    pool_status[$1]=125
+  fi
+}
+
+# The pool's own control: six synthetic runs, each finishing before the one started ahead of it,
+# two at a time. With a failure planted at the first, the middle, the last or no position, or one
+# run leaving through `exit 0` before it finishes, the statuses must be exactly that (7 for the
+# failure, 125 for the early exit) and the outputs whole and in start order. Each run also counts
+# the runs alive as it starts, which the bound keeps at two or fewer: the pool leaves at most two
+# runs unwaited, and a run that is alive has not been waited for.
+synthetic_run() {
+  touch "$pool_marks/alive.$1"
+  ls "$pool_marks" | grep -c '^alive\.' > "$pool_marks/seen.$1"
+  sleep "0.0$((7 - $1))"
+  rm -f "$pool_marks/alive.$1"
+  echo "synthetic run $1 started"
+  if [ "$1" = "$planted" ]; then
+    echo "synthetic run $1 failed"
+    exit 7
+  fi
+  if [ "$1" = "$early" ]; then
+    exit 0
+  fi
+  echo "synthetic run $1 passed"
+}
+pool_self_check() {
+  local scenario planted early want got statuses i most
+  for scenario in failure-1 failure-3 failure-6 none early-4; do
+    planted=none
+    early=none
+    case "$scenario" in
+      failure-*) planted="${scenario#failure-}" ;;
+      early-*) early="${scenario#early-}" ;;
+    esac
+    pool_marks="$tmp/pool-check-$scenario-marks"
+    mkdir -p "$pool_marks"
+    run_pool synthetic_run 6 "$tmp/pool-check-$scenario" 2
+    most="$(cat "$pool_marks"/seen.* | sort -n | tail -n 1)"
+    if [ "$most" -gt 2 ]; then
+      echo "FAIL: the case runner ran $most synthetic runs at once with a bound of two"
+      exit 1
+    fi
+    want=""
+    got=""
+    statuses=""
+    for i in 1 2 3 4 5 6; do
+      if [ "$i" = "$planted" ]; then
+        want="$want|synthetic run $i started|synthetic run $i failed"
+        statuses="$statuses 7"
+      elif [ "$i" = "$early" ]; then
+        want="$want|synthetic run $i started"
+        statuses="$statuses 125"
+      else
+        want="$want|synthetic run $i started|synthetic run $i passed"
+        statuses="$statuses 0"
+      fi
+      if [ -f "$tmp/pool-check-$scenario/$i.out" ]; then
+        got="$got|$(tr '\n' '|' < "$tmp/pool-check-$scenario/$i.out" | sed 's/|$//')"
+      else
+        got="$got|(run $i wrote no output file)"
+      fi
+    done
+    if [ "$got" != "$want" ] || [ " ${pool_status[*]}" != "$statuses" ]; then
+      echo "FAIL: the case runner's control ($scenario):"
+      echo "  outputs  $got"
+      echo "  expected $want"
+      echo "  statuses ${pool_status[*]} (expected$statuses)"
+      exit 1
+    fi
+  done
+}
+
+# The verdict's own control (issue #693). run_one_case used to test the checker's output with
+# `printf '%s\n' "$output"` piped into a quiet grep. The grep exits at its first match; a printf
+# still writing then fails on the broken pipe, and under pipefail the match read as no match, so a
+# case that behaved correctly was reported as failed whenever the reader won the race. Here the
+# race is not left to timing: a planted checker prints its OK or FAIL line first and then far more
+# than a pipe holds, so a writer feeding a reader that stops at the first line can never finish.
+# run_one_case must accept those two runs, and must still refuse a run whose output lacks the OK
+# line, the FAIL line or the expected message, with the line start and the literal reading of the
+# message both kept: `note: OK:` is not an OK line, and `a.c` does not match `abc`.
+planted_checker() {
+  mkdir -p "$tmp/verdict-check"
+  {
+    printf '%s\n' "$2"
+    echo "awk 'BEGIN { for (i = 0; i < 20000; i++) print \"filler line \" i \" of a planted checker, to overfill a pipe\" }'"
+    printf '%s\n' "$3"
+    printf 'exit %s\n' "$4"
+  } > "$tmp/verdict-check/$1.sh"
+}
+verdict_self_check() {
+  local name expected status first last message want got
+  while IFS='|' read -r name expected status first last message want; do
+    planted_checker "$name" "$first" "$last" "$status"
+    got=accepted
+    (
+      SCRIPT="$tmp/verdict-check/$name.sh"
+      run_one_case "verdict-check-$name" "$expected" noop "$message"
+    ) > "$tmp/verdict-check/$name.out" 2>&1 || got=refused
+    if [ "$got" != "$want" ]; then
+      echo "FAIL: the case verdict's control ($name): run_one_case $got a planted checker run that must be $want"
+      sed -n '1,5s/^/  /p' "$tmp/verdict-check/$name.out"
+      exit 1
+    fi
+  done <<'EOF'
+ok-line-first|pass|0|echo 'OK: planted'|:||accepted
+fail-line-first|fail|1|echo 'FAIL: planted refusal (a.c)'|:|planted refusal (a.c)|accepted
+ok-line-last|pass|0|:|echo 'OK: planted'||accepted
+fail-line-last|fail|1|:|echo 'FAIL: planted refusal'|planted refusal|accepted
+no-ok-line|pass|0|echo 'note: OK: planted'|:||refused
+no-fail-line|fail|1|echo 'note: FAIL: planted refusal'|:|planted refusal|refused
+message-read-as-a-pattern|fail|1|echo 'FAIL: planted refusal (abc)'|:|planted refusal (a.c)|refused
+message-absent|fail|1|echo 'FAIL: planted refusal'|:|another refusal|refused
+EOF
+}
+
+# How many cases run at once: OCE_FIXTURE_JOBS when set, else the CPU count, else 2. A value is
+# read as a decimal number, so `007` is 7, and anything that is not a positive number (`0`, `00`,
+# `-1`, `x`) is refused. run_pool caps it at the number of cases.
+fixture_jobs() {
+  local jobs="${OCE_FIXTURE_JOBS:-}"
+  if [ -n "$jobs" ]; then
+    case "$jobs" in
+      *[!0-9]*) jobs=0 ;;
+      *) jobs=$((10#$jobs)) ;;
+    esac
+    if [ "$jobs" -lt 1 ]; then
+      echo "BUG: OCE_FIXTURE_JOBS must be a positive integer, not '$OCE_FIXTURE_JOBS'" >&2
+      return 1
+    fi
+  else
+    jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)"
+    case "$jobs" in
+      '' | *[!0-9]*) jobs=2 ;;
+      *) jobs=$((10#$jobs)) ;;
+    esac
+    [ "$jobs" -ge 1 ] || jobs=2
+  fi
+  echo "$jobs"
+}
+
+run_registered_case() {
+  run_one_case "${case_name[$1]}" "${case_expected[$1]}" "${case_mutate[$1]}" "${case_message[$1]}"
+}
+
+# Runs every registered case through the pool, then prints what each printed, in registration
+# order, and exits 1 naming every case that failed.
+run_registered_cases() {
+  local jobs failed=0 i
+  if [ "$cases" -eq 0 ]; then
+    echo "BUG: no workflow fixture case is registered"
+    exit 1
+  fi
+  jobs="$(fixture_jobs)" || exit 1
+  [ "$jobs" -le "$cases" ] || jobs="$cases"
+  run_pool run_registered_case "$cases" "$tmp/results" "$jobs"
+  i=1
+  while [ "$i" -le "$cases" ]; do
+    cat "$tmp/results/$i.out"
+    if [ "${pool_status[$i]}" = 125 ]; then
+      echo "FAIL: workflow fixture '${case_name[$i]}' ended with status 0 before its checks finished (an exit 0 in the case or its mutation)"
+    fi
+    if [ "${pool_status[$i]}" != 0 ]; then
+      failed=$((failed + 1))
+      if [ "${pool_status[$i]}" != 125 ] && [ ! -s "$tmp/results/$i.out" ]; then
+        echo "FAIL: workflow fixture '${case_name[$i]}' exited ${pool_status[$i]} and printed nothing"
+      fi
+    fi
+    i=$((i + 1))
+  done
+  if [ "$failed" -ne 0 ]; then
+    echo "FAIL: $failed of $cases workflow fixture cases failed (above)"
+    exit 1
+  fi
+  echo "ran $cases workflow fixture cases, $jobs at a time"
 }
 
 noop() {
@@ -1118,6 +1474,253 @@ drop_wasmtime_installer_fixtures() {
 # A required command that survives only in a comment is not run.
 required_command_only_in_a_comment() {
   edit_pr_gate "$1" 's/^      - run: bash scripts\/ci\/test-proof-row.sh$/      # - run: bash scripts\/ci\/test-proof-row.sh/'
+}
+
+# The no-secret scan's fixtures (issue #524) run in the fixtures job of both files, as the line
+# itself: not deleted, commented out, moved to another job, given an argument, masked, or replaced
+# by a script of the same name somewhere else.
+no_secret_fixture_line='^      - run: bash \.github\/scripts\/test-check-no-secrets\.sh$'
+no_secret_fixtures_dropped() {
+  edit_pr_gate "$1" "/$no_secret_fixture_line/d"
+}
+
+release_gate_no_secret_fixtures_dropped() {
+  edit_release_gate "$1" "/$no_secret_fixture_line/d"
+}
+
+no_secret_fixtures_only_in_a_comment() {
+  edit_pr_gate "$1" "s/$no_secret_fixture_line/      # - run: bash .github\/scripts\/test-check-no-secrets.sh/"
+}
+
+# Still in the file, in the always-on no-secret job, so a whole-file pattern would be satisfied.
+no_secret_fixtures_in_another_job() {
+  edit_pr_gate "$1" -e "/$no_secret_fixture_line/d" \
+    -e 's/^      - run: bash \.github\/scripts\/check-no-secrets\.sh$/&\n      - run: bash .github\/scripts\/test-check-no-secrets.sh/'
+}
+
+release_gate_no_secret_fixtures_in_another_job() {
+  edit_release_gate "$1" -e "/$no_secret_fixture_line/d" \
+    -e 's/^      - run: bash \.github\/scripts\/check-no-secrets\.sh$/&\n      - run: bash .github\/scripts\/test-check-no-secrets.sh/'
+}
+
+no_secret_fixtures_with_a_trailing_argument() {
+  edit_pr_gate "$1" "s/$no_secret_fixture_line/      - run: bash .github\/scripts\/test-check-no-secrets.sh --help/"
+}
+
+release_gate_no_secret_fixtures_masked() {
+  edit_release_gate "$1" "s/$no_secret_fixture_line/      - run: bash .github\/scripts\/test-check-no-secrets.sh || true/"
+}
+
+no_secret_fixtures_from_another_directory() {
+  edit_pr_gate "$1" "s/$no_secret_fixture_line/      - run: bash scripts\/ci\/test-check-no-secrets.sh/"
+}
+
+# The checker gaps of issue #566. `add_step FILE JOB TEXT` inserts TEXT (lines joined by \n) as
+# the first step of JOB in the fixture's FILE; `add_both_steps` does it in pr-gate.yml and
+# release-gate.yml alike, for the jobs the two must run identically.
+add_step() {
+  awk -v job="  $2:" -v text="$3" '
+    $0 == job { inside = 1 }
+    inside && /^    steps:$/ { print; print text; inside = 0; next }
+    { print }
+  ' "$1" > "$1.tmp"
+  mv "$1.tmp" "$1"
+}
+add_both_steps() {
+  add_step "$1/pr-gate.yml" "$2" "$3"
+  add_step "$1/release-gate.yml" "$2" "$3"
+}
+
+# 1. A step selector must pick a cell of its job's matrix.
+selector_naming_no_value() {
+  for workflow in "$1/pr-gate.yml" "$1/release-gate.yml"; do
+    awk '!done && $0 == "      - if: matrix.codegen == \047release\047" { print "      - if: matrix.codegen == \047relese\047"; done = 1; next } { print }' \
+      "$workflow" > "$workflow.tmp"
+    mv "$workflow.tmp" "$workflow"
+  done
+}
+selector_naming_no_key() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix "      - if: matrix.platform == 'linux'\n        run: echo selected"
+}
+selector_on_a_job_without_a_matrix() {
+  edit_pr_gate "$1" "s/$no_secret_fixture_line/      - if: matrix.os == 'never'\n        run: bash .github\/scripts\/test-check-no-secrets.sh/"
+}
+selector_combination_no_cell_has() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    "      - if: matrix.arch == 'x86_64' && matrix.runner == 'ubuntu-24.04-arm'\n        run: echo selected"
+}
+selector_naming_no_include_entry() {
+  add_both_steps "$1" determinism-compare "      - if: matrix.foreign == 'riscv64'\n        run: echo selected"
+}
+selector_on_a_matrix_with_an_exclude() {
+  edit_pr_gate "$1" '/^  strict-bit-matrix:$/,/^  strict-bit-compare:$/ s/^        include:$/        exclude:\n          - runner: ubuntu-latest\n            codegen: release\n&/'
+  add_step "$1/pr-gate.yml" strict-bit-matrix "      - if: matrix.codegen == 'debug'\n        run: echo selected"
+}
+# Live selectors: an include-only key, and a key the includes add beside one of the cross product.
+selectors_that_pick_a_cell() {
+  add_both_steps "$1" determinism-compare \
+    "      - if: matrix.arch == 'aarch64' && matrix.foreign == 'x86_64'\n        run: echo selected"
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    "      - if: matrix.arch == 'x86_64' && matrix.codegen == 'debug'\n        run: echo selected"
+}
+
+# 2. Nothing below the workflow level changes what is built or how bash runs.
+job_env_on_a_job_only_pr_gate_runs() {
+  edit_pr_gate "$1" 's/^  strict-bit-matrix:$/&\n    env:\n      RUSTFLAGS: --cap-lints=allow/'
+}
+step_env_cargo_profile_override() {
+  edit_pr_gate "$1" 's/^          CELL_CODEGEN: \${{ matrix.codegen }}$/&\n          CARGO_PROFILE_RELEASE_OPT_LEVEL: "0"/'
+}
+step_env_nextest_retries() {
+  edit_pr_gate "$1" 's/^          OCE_ROUND_TRIP_EXPECT: target\/round-trip-recorded\/round-trip$/&\n          NEXTEST_RETRIES: "3"/'
+}
+step_env_bash_env() {
+  edit_pr_gate "$1" '/^  portable-snapshot-macos:$/,/^  [^ ]/ s/^          OCE_PORTABLE_STATE_OUT: target\/portable-state-debug.bin$/&\n          BASH_ENV: .github\/exit-zero.sh/'
+}
+step_env_path() {
+  edit_pr_gate "$1" 's/^          OCE_ROUND_TRIP_EXPECT: target\/round-trip-recorded\/round-trip$/&\n          PATH: fake-tools/'
+}
+rustdoc_flags_weakened() {
+  edit_pr_gate "$1" 's/^      - run: cargo doc --no-deps --workspace --lib --document-private-items --locked$/      - env:\n          RUSTDOCFLAGS: --cap-lints=allow\n        run: cargo doc --no-deps --workspace --lib --document-private-items --locked/'
+}
+rustdoc_flags_deny_warnings() {
+  edit_pr_gate "$1" 's/^      - run: cargo doc --no-deps --workspace --lib --document-private-items --locked$/      - env:\n          RUSTDOCFLAGS: "-D warnings"\n        run: cargo doc --no-deps --workspace --lib --document-private-items --locked/'
+}
+github_env_write() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - run: echo "OCE_SKIP=1" >> "$GITHUB_ENV"'
+}
+github_env_bash_env_write() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - run: echo "BASH_ENV=$RUNNER_TEMP/exit-zero.sh" >> "$GITHUB_ENV"'
+}
+github_path_write() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - run: echo "$RUNNER_TEMP/fake-tools" >> "$GITHUB_PATH"'
+}
+github_path_wasmtime_directory() {
+  add_step "$1/pr-gate.yml" blob-round-trip-wasm '      - run: echo "$PWD/target/wasmtime-bin" >> "$GITHUB_PATH"'
+}
+inline_build_assignment() {
+  edit_pr_gate "$1" 's/^          wasmtime --version$/          export NEXTEST_PROFILE=default\n&/'
+}
+flow_style_step_env() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - env: { OCE_FLOW: "1" }\n        run: echo flow'
+}
+workflow_env_in_all_three_files() {
+  for workflow in pr-gate merge-gate release-gate; do
+    sed 's/^  CARGO_TERM_COLOR: always$/&\n  RUSTFLAGS: --cap-lints=allow/' "$1/$workflow.yml" > "$1/$workflow.yml.tmp"
+    mv "$1/$workflow.yml.tmp" "$1/$workflow.yml"
+  done
+}
+
+# 3. The nextest profiles every gate command runs under are pinned to the line.
+nextest_edit() {
+  config="$(dirname "$1")/nextest.toml"
+  shift
+  sed "$@" "$config" > "$config.tmp"
+  mv "$config.tmp" "$config"
+}
+ci_profile_default_filter() { nextest_edit "$1" 's/^\[profile\.ci\]$/&\ndefault-filter = "package(oce-diag)"/'; }
+ci_release_profile_default_filter() {
+  nextest_edit "$1" 's/^\[profile\.ci-release\]$/&\ndefault-filter = "package(oce-diag)"/'
+}
+default_profile_retries() { nextest_edit "$1" 's/^retries = 0$/retries = 2/'; }
+ci_profile_override_table() {
+  config="$(dirname "$1")/nextest.toml"
+  printf '%s\n' '[[profile.ci.overrides]]' 'filter = "all()"' 'retries = 3' >> "$config"
+}
+setup_script_table() {
+  config="$(dirname "$1")/nextest.toml"
+  printf '%s\n' '[scripts.setup.prime]' 'command = "true"' >> "$config"
+}
+nextest_comments_and_blank_lines() {
+  nextest_edit "$1" -e 's/^\[profile\.ci\]$/\n# The per-PR profile.\n&/' -e 's/^retries = 0$/# A flaky pass is a failure.\n&\n/'
+}
+
+# 4. What a step's script returns, read whole.
+exit_zero_ahead_of_the_command() {
+  edit_pr_gate "$1" 's/^          cmp linux-x86_64\/portable-state-debug.bin macos-arm64\/portable-state-debug.bin$/          exit 0\n&/'
+}
+bare_exit_ahead_of_the_command() {
+  edit_pr_gate "$1" 's/^          cmp linux-x86_64\/portable-state-debug.bin macos-arm64\/portable-state-debug.bin$/          exit\n&/'
+}
+exit_zero_in_a_case_arm() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          case "$RUNNER_OS" in\n            Linux) exit 0 ;;\n          esac\n          echo checked'
+}
+and_true_before_the_last_command() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          cmp target/a.bin target/b.bin && true\n          echo compared'
+}
+and_colon_before_the_last_command() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          cmp target/a.bin target/b.bin && :\n          echo compared'
+}
+and_list_before_the_last_command() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          cmp target/a.bin target/b.bin && echo same\n          echo compared'
+}
+folded_and_list_then_another_command() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: >-\n          cmp target/a.bin target/b.bin &&\n          cmp target/c.bin target/d.bin; echo compared'
+}
+background_then_wait() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - run: cmp target/a.bin target/b.bin & wait'
+}
+background_in_a_subshell() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - run: (cmp target/a.bin target/b.bin &)'
+}
+# What the rule must leave alone: a && in an if condition, a && list that is the last command of
+# its step (inside an if body, or over a continuation), an exit with a nonzero or a variable
+# status, redirections, a heredoc body and quoted text.
+step_scripts_that_mask_nothing() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          if [ -n "$CELL_ARCH" ] && [ -n "$CELL_CODEGEN" ]; then\n            echo both >&2\n          fi\n          status=0\n          cat <<'"'"'EOF'"'"' 2>&1\n          exit 0\n          cmd && true\n          EOF\n          echo "cmd && true; exit 0 &" &> /dev/null\n          if [ "$status" != 0 ]; then\n            exit "$status"\n          fi\n          if true; then\n            cmp a b &&\n              echo same\n          fi'
+}
+
+# The fix round of GitHub #624 (its review's findings 2 to 5).
+exit_zero_quoted() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - run: |\n          exit "0"\n          echo checked'
+}
+trap_exit_zero_on_exit() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          trap '"'"'exit 0'"'"' EXIT\n          echo checked'
+}
+trap_exit_zero_on_err() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          trap "exit" ERR\n          echo checked'
+}
+exec_before_the_last_command() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix '      - run: |\n          exec true\n          echo checked'
+}
+# A cleanup trap, a trap that exits nonzero, an exec of redirections only and an exec as the last
+# command mask nothing.
+traps_and_execs_that_mask_nothing() {
+  add_step "$1/pr-gate.yml" strict-bit-matrix \
+    '      - run: |\n          trap '"'"'rm -f target/scratch'"'"' EXIT\n          trap '"'"'exit 1'"'"' ERR\n          exec 2>&1\n          exec echo checked'
+}
+inline_path_assignment() {
+  edit_pr_gate "$1" 's/^          wasmtime --version$/          export PATH="$PWD\/fake-tools:$PATH"\n&/'
+}
+inline_env_assignment() {
+  edit_pr_gate "$1" 's/^          wasmtime --version$/          export ENV=.github\/exit-zero.sh\n&/'
+}
+step_env_git_index_file() {
+  edit_pr_gate "$1" 's/^          OCE_ROUND_TRIP_EXPECT: target\/round-trip-recorded\/round-trip$/&\n          GIT_INDEX_FILE: .git\/empty-index/'
+}
+step_env_git_dir() {
+  edit_pr_gate "$1" '/^  portable-snapshot-macos:$/,/^  [^ ]/ s/^          OCE_PORTABLE_STATE_OUT: target\/portable-state-debug.bin$/&\n          GIT_DIR: empty.git/'
+}
+job_env_git_work_tree() {
+  edit_pr_gate "$1" 's/^  strict-bit-matrix:$/&\n    env:\n      GIT_WORK_TREE: empty/'
+}
+# GitHub compares an unquoted YAML boolean with a quoted selector as numbers, so `true` never
+# equals `'true'`; the same letters quoted in the matrix are a string, and equal.
+boolean_matrix_value_against_a_quoted_selector() {
+  edit_pr_gate "$1" '/^  strict-bit-matrix:$/,/^  strict-bit-compare:$/ s/^        codegen: \[debug, release\]$/&\n        cached: [true, false]/'
+  add_step "$1/pr-gate.yml" strict-bit-matrix "      - if: matrix.cached == 'true'\n        run: echo cached"
+}
+quoted_boolean_matrix_value() {
+  edit_pr_gate "$1" '/^  strict-bit-matrix:$/,/^  strict-bit-compare:$/ s/^        codegen: \[debug, release\]$/&\n        cached: ["true", "false"]/'
+  add_step "$1/pr-gate.yml" strict-bit-matrix "      - if: matrix.cached == 'true'\n        run: echo cached"
 }
 
 # An event filter beside `branches:` lets the event skip commits the branch list says it runs on,
@@ -1673,7 +2276,7 @@ drop_blob_architecture_comparison() {
 }
 
 drop_blob_size_requirement() {
-  edit_pr_gate "$1" '/if \[ "\$size" != 123329 \]; then/d'
+  edit_pr_gate "$1" '/if \[ "\$size" != 123098 \]; then/d'
 }
 
 # The release gate's own triggers (issue #545: a push to `development` is merge-gate.yml's), the
@@ -2487,6 +3090,156 @@ remove_crates_dir() {
   rm -rf "$crates_dir"
 }
 
+# The offline tool workspaces (issue #610). The tag verify of v0.5.0, with no cache, failed the
+# oce-cxf tests that build tool workspaces with `cargo --offline`; every job that runs the oce-cxf
+# or the workspace suite must run the prefetch script, as a whole unmasked step, before it.
+
+# `sed` over the fixture's release.yml.
+edit_release_yml() {
+  dir="$1"
+  shift
+  sed "$@" "$dir/release.yml" > "$dir/release.yml.tmp"
+  mv "$dir/release.yml.tmp" "$dir/release.yml"
+}
+
+# Append one job to the fixture's release.yml, `printf %b`-escaped. Its job set is pinned by no
+# other rule, so it is where a job that dodges the prefetch rule can land.
+release_yml_job() {
+  printf '%b' "$2" >> "$1/release.yml"
+}
+
+# One release.yml job of a single `run:` step, on `runs-on: $2`.
+release_yml_run_job() {
+  release_yml_job "$1" "  dodge:\n    runs-on: $2\n    steps:\n      - run: $3\n"
+}
+
+crate_tests_without_prefetch() {
+  edit_pr_gate "$1" '/^      - run: bash scripts\/ci\/prefetch-offline-tools\.sh$/d'
+}
+
+crate_tests_prefetch_after_the_suite() {
+  awk '
+    /^      - run: bash scripts\/ci\/prefetch-offline-tools\.sh$/ { next }
+    { print }
+    /-p oce-store --locked --profile ci --no-tests=fail$/ { print "      - run: bash scripts/ci/prefetch-offline-tools.sh" }
+  ' "$1/pr-gate.yml" > "$1/pr-gate.yml.tmp"
+  mv "$1/pr-gate.yml.tmp" "$1/pr-gate.yml"
+}
+
+test_suite_without_prefetch() {
+  edit_release_gate "$1" -e '/^      - name: Prefetch the tool workspaces the tests build offline$/d' \
+    -e '/^        run: bash scripts\/ci\/prefetch-offline-tools\.sh$/d'
+}
+
+release_verify_without_prefetch() {
+  edit_release_yml "$1" -e '/^      - name: prefetch the tool workspaces the tests build offline$/d' \
+    -e '/^        run: bash scripts\/ci\/prefetch-offline-tools\.sh$/d'
+}
+
+release_verify_prefetch_after_the_tests() {
+  awk '
+    /^      - name: prefetch the tool workspaces the tests build offline$/ { next }
+    /^        run: bash scripts\/ci\/prefetch-offline-tools\.sh$/ { next }
+    { print }
+    /^        run: cargo test --workspace --locked$/ { print "      - run: bash scripts/ci/prefetch-offline-tools.sh" }
+  ' "$1/release.yml" > "$1/release.yml.tmp"
+  mv "$1/release.yml.tmp" "$1/release.yml"
+}
+
+# Insert `$2` as a key of the prefetch step of the fixture's release.yml.
+release_verify_prefetch_step_key() {
+  awk -v key="$2" '
+    { print }
+    /^      - name: prefetch the tool workspaces the tests build offline$/ { print "        " key }
+  ' "$1/release.yml" > "$1/release.yml.tmp"
+  mv "$1/release.yml.tmp" "$1/release.yml"
+}
+
+release_verify_prefetch_continues_on_error() {
+  release_verify_prefetch_step_key "$1" 'continue-on-error: true'
+}
+
+release_verify_prefetch_behind_a_condition() {
+  release_verify_prefetch_step_key "$1" "if: github.event_name == 'push'"
+}
+
+release_verify_prefetch_or_true() {
+  edit_release_yml "$1" 's/^        run: bash scripts\/ci\/prefetch-offline-tools\.sh$/& || true/'
+}
+
+release_verify_prefetch_in_a_comment() {
+  edit_release_yml "$1" 's/^        run: bash scripts\/ci\/prefetch-offline-tools\.sh$/        # run: bash scripts\/ci\/prefetch-offline-tools.sh/'
+}
+
+prefetch_in_another_job() {
+  release_yml_job "$1" '  prefetcher:\n    runs-on: ubuntu-latest\n    steps:\n      - run: bash scripts/ci/prefetch-offline-tools.sh\n'
+  release_yml_run_job "$1" ubuntu-latest 'cargo nextest run -p oce-cxf --locked --profile ci'
+}
+
+offline_suite_by_long_package() { release_yml_run_job "$1" ubuntu-latest 'cargo test --package oce-cxf --locked'; }
+offline_suite_by_package_equals() { release_yml_run_job "$1" ubuntu-latest 'cargo nextest run --package=oce-cxf --locked'; }
+offline_suite_by_joined_p() { release_yml_run_job "$1" ubuntu-latest 'cargo test -poce-cxf --locked'; }
+offline_suite_under_a_toolchain() { release_yml_run_job "$1" ubuntu-latest 'cargo +1.97.1 test --workspace --locked'; }
+offline_suite_bare_at_the_root() { release_yml_run_job "$1" ubuntu-latest 'cargo test --locked'; }
+offline_suite_by_alias_t() { release_yml_run_job "$1" ubuntu-latest 'cargo t --workspace'; }
+offline_suite_by_nextest_r() { release_yml_run_job "$1" ubuntu-latest 'cargo nextest r --workspace'; }
+offline_suite_by_the_nextest_binary() { release_yml_run_job "$1" ubuntu-latest 'cargo-nextest nextest run --workspace'; }
+offline_suite_by_all() { release_yml_run_job "$1" ubuntu-latest 'cargo test --all --locked'; }
+offline_suite_quoted() { release_yml_run_job "$1" ubuntu-latest '"cargo test --workspace --locked"'; }
+offline_suite_behind_an_env_prefix() { release_yml_run_job "$1" ubuntu-latest 'RUST_BACKTRACE=1 cargo test --workspace'; }
+offline_suite_on_an_expression_runner() { release_yml_run_job "$1" '${{ matrix.os }}' 'cargo nextest run --workspace'; }
+
+offline_suite_over_a_continuation() {
+  release_yml_job "$1" '  dodge:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          cargo nextest run --locked \\\n            -p oce-cxf --profile ci\n'
+}
+
+offline_suite_in_a_folded_block() {
+  release_yml_job "$1" '  dodge:\n    runs-on: ubuntu-latest\n    steps:\n      - run: >-\n          cargo nextest run --locked\n          -p oce-cxf --profile ci\n'
+}
+
+offline_suite_under_the_root_directory() {
+  release_yml_job "$1" '  dodge:\n    runs-on: ubuntu-latest\n    defaults:\n      run:\n        working-directory: .\n    steps:\n      - run: cargo test --locked\n'
+}
+
+offline_suite_under_a_step_root_directory() {
+  release_yml_job "$1" '  dodge:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test --locked\n        working-directory: ./\n'
+}
+
+windows_job_needs_no_prefetch() { release_yml_run_job "$1" windows-2022 'cargo nextest run --workspace --locked'; }
+archive_run_needs_no_prefetch() {
+  release_yml_run_job "$1" ubuntu-latest 'cargo nextest run --archive-file suite.tar.zst --workspace-remap . --profile ci'
+}
+manifest_path_needs_no_prefetch() {
+  release_yml_run_job "$1" ubuntu-latest 'cargo test --manifest-path tools/golden-gen/Cargo.toml --locked'
+}
+step_directory_needs_no_prefetch() {
+  release_yml_job "$1" '  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: cargo test --locked\n        working-directory: tools/golden-gen\n'
+}
+prefetch_earlier_in_the_same_block() {
+  release_yml_job "$1" '  both:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          bash scripts/ci/prefetch-offline-tools.sh\n          cargo nextest run -p oce-cxf --locked\n'
+}
+
+gate_script_without_prefetch() {
+  edit_gate_script "$1" "/^step 'prefetch the offline tool workspaces' bash scripts\/ci\/prefetch-offline-tools\.sh$/d"
+}
+
+gate_script_prefetch_after_the_oracle() {
+  script="$(dirname "$1")/gate.sh"
+  {
+    grep -v "^step 'prefetch the offline tool workspaces'" "$script"
+    echo "step 'prefetch the offline tool workspaces' bash scripts/ci/prefetch-offline-tools.sh"
+  } > "$script.tmp"
+  mv "$script.tmp" "$script"
+}
+
+gate_script_prefetch_or_true() {
+  edit_gate_script "$1" "s/^step 'prefetch the offline tool workspaces' bash scripts\/ci\/prefetch-offline-tools\.sh$/& || true/"
+}
+
+gate_script_prefetch_in_a_comment() {
+  edit_gate_script "$1" "s/^step 'prefetch the offline tool workspaces'/# &/"
+}
+
 run_case positive pass noop
 run_case missing-release-nextest fail remove_release_nextest \
   "gate.sh full block does not open with exactly the workspace suite"
@@ -2630,6 +3383,91 @@ run_case wasmtime-installer-fixtures-dropped fail drop_wasmtime_installer_fixtur
   "pr-gate.yml job gate-fixtures is missing required gate pattern: run the wasmtime installer destination fixtures on every PR"
 run_case required-command-only-in-a-comment fail required_command_only_in_a_comment \
   "pr-gate.yml job gate-fixtures is missing required gate pattern: run the local proof-row fixtures on every PR"
+run_case no-secret-fixtures-dropped fail no_secret_fixtures_dropped \
+  "pr-gate.yml job gate-fixtures is missing required gate pattern: run the no-secret scan fixtures on every PR"
+run_case no-secret-fixtures-only-in-a-comment fail no_secret_fixtures_only_in_a_comment \
+  "pr-gate.yml job gate-fixtures is missing required gate pattern: run the no-secret scan fixtures on every PR"
+run_case no-secret-fixtures-in-another-job fail no_secret_fixtures_in_another_job \
+  "pr-gate.yml job gate-fixtures is missing required gate pattern: run the no-secret scan fixtures on every PR"
+run_case no-secret-fixtures-with-a-trailing-argument fail no_secret_fixtures_with_a_trailing_argument \
+  "pr-gate.yml job gate-fixtures is missing required gate pattern: run the no-secret scan fixtures on every PR"
+run_case no-secret-fixtures-from-another-directory fail no_secret_fixtures_from_another_directory \
+  "pr-gate.yml job gate-fixtures is missing required gate pattern: run the no-secret scan fixtures on every PR"
+run_case release-gate-no-secret-fixtures-dropped fail release_gate_no_secret_fixtures_dropped \
+  "release-gate.yml job gate-fixtures is missing required gate pattern: release gate runs the no-secret scan fixtures"
+run_case release-gate-no-secret-fixtures-in-another-job fail release_gate_no_secret_fixtures_in_another_job \
+  "release-gate.yml job gate-fixtures is missing required gate pattern: release gate runs the no-secret scan fixtures"
+run_case release-gate-no-secret-fixtures-masked fail release_gate_no_secret_fixtures_masked \
+  "release-gate.yml job gate-fixtures is missing required gate pattern: release gate runs the no-secret scan fixtures"
+# Issue #566.
+selector_message="has a step selector that picks no cell of its job's matrix, so the step never runs"
+run_case selector-naming-no-value fail selector_naming_no_value "$selector_message"
+run_case selector-naming-no-key fail selector_naming_no_key "$selector_message"
+run_case selector-on-a-job-without-a-matrix fail selector_on_a_job_without_a_matrix "(the job has no matrix)"
+run_case selector-combination-no-cell-has fail selector_combination_no_cell_has "(no cell of the job matrix has it)"
+run_case selector-naming-no-include-entry fail selector_naming_no_include_entry "(no cell of the job matrix has it)"
+run_case selector-on-a-matrix-with-an-exclude fail selector_on_a_matrix_with_an_exclude \
+  "(the job matrix is not one this check can read)"
+run_case selectors-that-pick-a-cell pass selectors_that_pick_a_cell
+env_message="sets build or shell environment below the workflow level"
+run_case job-env-on-a-job-only-pr-gate-runs fail job_env_on_a_job_only_pr_gate_runs "$env_message"
+run_case step-env-cargo-profile-override fail step_env_cargo_profile_override "$env_message"
+run_case step-env-nextest-retries fail step_env_nextest_retries "$env_message"
+run_case step-env-bash-env fail step_env_bash_env "$env_message"
+run_case step-env-path fail step_env_path "$env_message"
+run_case rustdoc-flags-weakened fail rustdoc_flags_weakened "$env_message"
+run_case rustdoc-flags-deny-warnings pass rustdoc_flags_deny_warnings
+run_case github-env-write fail github_env_write "(a write to GITHUB_ENV)"
+run_case github-env-bash-env-write fail github_env_bash_env_write "(a write to GITHUB_ENV)"
+run_case github-path-write fail github_path_write "(a write to GITHUB_PATH other than the wasmtime directory)"
+run_case github-path-wasmtime-directory pass github_path_wasmtime_directory
+run_case inline-build-assignment fail inline_build_assignment "(an inline assignment that changes what is built or how bash runs)"
+run_case flow-style-step-env fail flow_style_step_env "(a flow-style env this check cannot read)"
+run_case workflow-env-in-all-three-files fail workflow_env_in_all_three_files \
+  "pr-gate.yml workflow-level env is not exactly its pinned lines"
+nextest_message="nextest.toml is not exactly its pinned lines"
+run_case ci-profile-default-filter fail ci_profile_default_filter "$nextest_message"
+run_case ci-release-profile-default-filter fail ci_release_profile_default_filter "$nextest_message"
+run_case default-profile-retries fail default_profile_retries "$nextest_message"
+run_case ci-profile-override-table fail ci_profile_override_table "$nextest_message"
+run_case setup-script-table fail setup_script_table "$nextest_message"
+run_case nextest-comments-and-blank-lines pass nextest_comments_and_blank_lines
+mask_message="contains a refused gate pattern: a masked step status"
+run_case exit-zero-ahead-of-the-command fail exit_zero_ahead_of_the_command "(exit with no status or a zero status)"
+run_case bare-exit-ahead-of-the-command fail bare_exit_ahead_of_the_command "(exit with no status or a zero status)"
+run_case exit-zero-in-a-case-arm fail exit_zero_in_a_case_arm "(exit with no status or a zero status)"
+run_case and-true-before-the-last-command fail and_true_before_the_last_command "$mask_message"
+run_case and-colon-before-the-last-command fail and_colon_before_the_last_command "$mask_message"
+run_case and-list-before-the-last-command fail and_list_before_the_last_command "$mask_message"
+run_case folded-and-list-then-another-command fail folded_and_list_then_another_command "$mask_message"
+run_case background-then-wait fail background_then_wait "(a background &)"
+run_case background-in-a-subshell fail background_in_a_subshell "(a background &)"
+run_case step-scripts-that-mask-nothing pass step_scripts_that_mask_nothing
+# The fix round of GitHub #624.
+run_case exit-zero-quoted fail exit_zero_quoted "(exit with no status or a zero status)"
+run_case trap-exit-zero-on-exit fail trap_exit_zero_on_exit "(a trap that exits with no status or a zero status)"
+run_case trap-exit-zero-on-err fail trap_exit_zero_on_err "(a trap that exits with no status or a zero status)"
+run_case exec-before-the-last-command fail exec_before_the_last_command "(an exec before the step last command"
+run_case traps-and-execs-that-mask-nothing pass traps_and_execs_that_mask_nothing
+run_case inline-path-assignment fail inline_path_assignment "(an inline assignment that changes what is built or how bash runs)"
+run_case inline-env-assignment fail inline_env_assignment "(an inline assignment that changes what is built or how bash runs)"
+run_case step-env-git-index-file fail step_env_git_index_file "$env_message"
+run_case step-env-git-dir fail step_env_git_dir "$env_message"
+run_case job-env-git-work-tree fail job_env_git_work_tree "$env_message"
+run_case boolean-matrix-value-against-a-quoted-selector fail boolean_matrix_value_against_a_quoted_selector \
+  "(the matrix value is a YAML boolean, which GitHub never finds equal to a quoted selector; quote it in the matrix)"
+run_case quoted-boolean-matrix-value pass quoted_boolean_matrix_value
+# Each message says which rule in which file holds the pin, and what edit resolves it.
+run_case selector-message-names-its-rule fail selector_naming_no_value \
+  "The rule is require_live_matrix_selectors in .github/scripts/check-workflow-gates.sh. Give the selector a key and value"
+run_case env-message-names-its-rule fail step_env_cargo_profile_override \
+  "The rule is require_build_env_untouched in .github/scripts/check-workflow-gates.sh. Set such a variable in the workflow-level env:"
+run_case workflow-env-message-names-its-pin fail workflow_env_in_all_three_files \
+  "(pinned_workflow_env in .github/scripts/check-workflow-gates.sh: change the pin and the env: of all three gating workflows together)"
+run_case nextest-message-names-its-pin fail ci_profile_default_filter \
+  "The pin is pinned_nextest_config in .github/scripts/check-workflow-gates.sh; change it in the same PR as the file."
+run_case masked-status-message-names-its-rule fail and_true_before_the_last_command \
+  "The rule is refuse_masked_step_status in .github/scripts/check-workflow-gates.sh. Make a && chain the step's last command"
 run_case merge-gate-push-with-a-paths-filter fail merge_gate_push_with_a_paths_filter \
   "merge-gate.yml push trigger carries a filter other than branches: (got: branches paths )"
 run_case merge-gate-push-with-paths-ignore fail merge_gate_push_with_paths_ignore \
@@ -2829,7 +3667,7 @@ run_case release-gate-cross-architecture-comparison-dropped fail drop_release_ga
 run_case blob-architecture-comparison-dropped fail drop_blob_architecture_comparison \
   "pr-gate.yml job determinism-compare is missing required gate pattern: compare compiled-schedule blob bytes across architectures"
 run_case blob-size-unchecked fail drop_blob_size_requirement \
-  "refuse a compiled-schedule blob artifact that is not the 123329 bytes of the goldens"
+  "refuse a compiled-schedule blob artifact that is not the 123098 bytes of the goldens"
 run_case release-gate-with-development-push fail release_gate_with_development_push \
   "release-gate.yml push trigger does not name branches [main] (got: [main, development])"
 run_case release-gate-push-to-development-only fail release_gate_push_to_development_only \
@@ -3092,4 +3930,148 @@ run_case wasm-leg-out-of-ci-ok fail wasm_leg_out_of_ci_ok \
 run_case release-gate-without-wasm-runtime fail release_gate_without_wasm_runtime \
   "the executed full gate script has the wasm32-wasip1 target its round trip runs on"
 
+OFFLINE_PREFETCH_MESSAGE='runs the oce-cxf or workspace suite, whose OpenModelica checks build tool workspaces offline'
+OFFLINE_GATE_MESSAGE='the whole line, before its first oce-cxf or workspace test step'
+run_case crate-tests-without-prefetch fail crate_tests_without_prefetch "$OFFLINE_PREFETCH_MESSAGE"
+run_case crate-tests-prefetch-after-the-suite fail crate_tests_prefetch_after_the_suite "$OFFLINE_PREFETCH_MESSAGE"
+run_case test-suite-without-prefetch fail test_suite_without_prefetch "$OFFLINE_PREFETCH_MESSAGE"
+run_case release-verify-without-prefetch fail release_verify_without_prefetch "$OFFLINE_PREFETCH_MESSAGE"
+run_case release-verify-prefetch-after-the-tests fail release_verify_prefetch_after_the_tests "$OFFLINE_PREFETCH_MESSAGE"
+run_case release-verify-prefetch-continues-on-error fail release_verify_prefetch_continues_on_error "$OFFLINE_PREFETCH_MESSAGE"
+run_case release-verify-prefetch-behind-a-condition fail release_verify_prefetch_behind_a_condition "$OFFLINE_PREFETCH_MESSAGE"
+run_case release-verify-prefetch-or-true fail release_verify_prefetch_or_true "$OFFLINE_PREFETCH_MESSAGE"
+run_case release-verify-prefetch-in-a-comment fail release_verify_prefetch_in_a_comment "$OFFLINE_PREFETCH_MESSAGE"
+run_case prefetch-in-another-job fail prefetch_in_another_job "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-by-long-package fail offline_suite_by_long_package "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-by-package-equals fail offline_suite_by_package_equals "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-by-joined-p fail offline_suite_by_joined_p "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-under-a-toolchain fail offline_suite_under_a_toolchain "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-bare-at-the-root fail offline_suite_bare_at_the_root "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-by-alias-t fail offline_suite_by_alias_t "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-by-nextest-r fail offline_suite_by_nextest_r "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-by-the-nextest-binary fail offline_suite_by_the_nextest_binary "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-by-all fail offline_suite_by_all "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-quoted fail offline_suite_quoted "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-behind-an-env-prefix fail offline_suite_behind_an_env_prefix "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-on-an-expression-runner fail offline_suite_on_an_expression_runner "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-over-a-continuation fail offline_suite_over_a_continuation "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-in-a-folded-block fail offline_suite_in_a_folded_block "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-under-the-root-directory fail offline_suite_under_the_root_directory "$OFFLINE_PREFETCH_MESSAGE"
+run_case offline-suite-under-a-step-root-directory fail offline_suite_under_a_step_root_directory "$OFFLINE_PREFETCH_MESSAGE"
+run_case windows-job-needs-no-prefetch pass windows_job_needs_no_prefetch
+run_case archive-run-needs-no-prefetch pass archive_run_needs_no_prefetch
+run_case manifest-path-needs-no-prefetch pass manifest_path_needs_no_prefetch
+run_case step-directory-needs-no-prefetch pass step_directory_needs_no_prefetch
+run_case prefetch-earlier-in-the-same-block pass prefetch_earlier_in_the_same_block
+run_case gate-script-without-prefetch fail gate_script_without_prefetch "$OFFLINE_GATE_MESSAGE"
+run_case gate-script-prefetch-after-the-oracle fail gate_script_prefetch_after_the_oracle "$OFFLINE_GATE_MESSAGE"
+run_case gate-script-prefetch-or-true fail gate_script_prefetch_or_true "$OFFLINE_GATE_MESSAGE"
+run_case gate-script-prefetch-in-a-comment fail gate_script_prefetch_in_a_comment "$OFFLINE_GATE_MESSAGE"
+
+
+# Pipes into early-exiting readers (issue #693). The planted lines are put together here from two
+# halves, so that this file, which the rule reads, holds no such pipe itself.
+plant_in_fixture_script() {
+  printf '%s %s\n' "$2" "$3" >> "$(dirname "$1")/scripts/ci/check-fixture.sh"
+}
+script_pipes_into_quiet_grep() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" 'grep -q two'
+}
+script_pipes_into_quiet_fixed_grep() {
+  plant_in_fixture_script "$1" "if ! printf '%s\\n' \"\$text\" |" 'grep -Fq -- "$needle"; then exit 1; fi'
+}
+script_pipes_into_grep_with_quiet_apart() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" 'grep -F -q -- two'
+}
+script_pipes_into_grep_quiet_spelled_out() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" 'grep --quiet two'
+}
+script_pipes_into_quiet_egrep() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" 'egrep -q two'
+}
+script_pipes_into_head() {
+  plant_in_fixture_script "$1" 'line="$(grep -n two <<< "$text" |' 'head -n 1)"'
+}
+script_pipes_both_streams_into_quiet_grep() {
+  plant_in_fixture_script "$1" 'tool --version |&' 'grep -q two'
+}
+script_pipe_split_before_quiet_grep() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\"" '|'
+  plant_in_fixture_script "$1" ' ' 'grep -q two'
+}
+script_pipe_continued_before_quiet_grep() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" '\'
+  plant_in_fixture_script "$1" ' ' 'grep -q two'
+}
+script_pipe_leads_the_quiet_grep_line() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\"" '\'
+  plant_in_fixture_script "$1" '  |' 'grep -q two'
+}
+nested_script_pipes_into_quiet_grep() {
+  mkdir -p "$(dirname "$1")/scripts/docs/deeper"
+  printf '%s %s\n' "printf '%s\\n' \"\$text\" |" 'grep -q two' > "$(dirname "$1")/scripts/docs/deeper/check.sh"
+}
+gate_script_pipes_into_quiet_grep() {
+  printf '%s %s\n' 'if ! rustup target list --installed |' 'grep -qx wasm32-wasip1; then exit 1; fi' >> "$(dirname "$1")/gate.sh"
+}
+workflow_step_pipes_into_head() {
+  printf '      - run: %s %s\n' 'qemu-system-arm --version |' 'head -n 1' >> "$1/qemu.yml"
+}
+script_directory_missing() {
+  mv "$(dirname "$1")/scripts" "$(dirname "$1")/scripts-moved"
+}
+script_directory_without_a_script() {
+  rm "$(dirname "$1")/scripts/ci/check-fixture.sh"
+}
+script_quiet_grep_after_an_or_list() {
+  plant_in_fixture_script "$1" 'test -n "$text" ||' 'grep -q two "$0"'
+}
+script_pipes_into_readers_that_read_to_the_end() {
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" 'grep -c two'
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" "sed 's/^/  /'"
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" 'grep -v -- -q'
+  plant_in_fixture_script "$1" "printf '%s\\n' \"\$text\" |" 'headline'
+}
+script_pipe_in_a_comment() {
+  plant_in_fixture_script "$1" "  # printf '%s\\n' \"\$text\" |" 'grep -q two'
+}
+script_other_than_shell_pipes_into_quiet_grep() {
+  printf '%s %s\n' "printf '%s\\n' \"\$text\" |" 'grep -q two' > "$(dirname "$1")/scripts/ci/notes.txt"
+}
+evidence_workflow_pipes_into_quiet_grep() {
+  printf 'jobs:\n  evidence:\n    steps:\n      - run: %s %s\n' 'docker image inspect "$IMAGE" |' 'grep -Fq "$IMAGE"' \
+    > "$1/openmodelica-line-evidence.yml"
+  cp "$1/openmodelica-line-evidence.yml" "$1/openmodelica-reliefs-evidence.yml"
+}
+
+EARLY_READER_MESSAGE='pipes into a reader that stops before the end of its input'
+run_case script-pipes-into-quiet-grep fail script_pipes_into_quiet_grep "$EARLY_READER_MESSAGE"
+run_case script-pipes-into-quiet-grep-names-the-line fail script_pipes_into_quiet_grep \
+  "  5: printf '%s\\n' \"\$text\" | grep"
+run_case script-pipes-into-quiet-fixed-grep fail script_pipes_into_quiet_fixed_grep "$EARLY_READER_MESSAGE"
+run_case script-pipes-into-grep-with-quiet-apart fail script_pipes_into_grep_with_quiet_apart "$EARLY_READER_MESSAGE"
+run_case script-pipes-into-grep-quiet-spelled-out fail script_pipes_into_grep_quiet_spelled_out "$EARLY_READER_MESSAGE"
+run_case script-pipes-into-quiet-egrep fail script_pipes_into_quiet_egrep "$EARLY_READER_MESSAGE"
+run_case script-pipes-into-head fail script_pipes_into_head "$EARLY_READER_MESSAGE"
+run_case script-pipes-both-streams-into-quiet-grep fail script_pipes_both_streams_into_quiet_grep "$EARLY_READER_MESSAGE"
+run_case script-pipe-split-before-quiet-grep fail script_pipe_split_before_quiet_grep "$EARLY_READER_MESSAGE"
+run_case script-pipe-continued-before-quiet-grep fail script_pipe_continued_before_quiet_grep "$EARLY_READER_MESSAGE"
+run_case script-pipe-leads-the-quiet-grep-line fail script_pipe_leads_the_quiet_grep_line "$EARLY_READER_MESSAGE"
+run_case nested-script-pipes-into-quiet-grep fail nested_script_pipes_into_quiet_grep \
+  "scripts/docs/deeper/check.sh $EARLY_READER_MESSAGE"
+run_case gate-script-pipes-into-quiet-grep fail gate_script_pipes_into_quiet_grep "gate.sh $EARLY_READER_MESSAGE"
+run_case workflow-step-pipes-into-head fail workflow_step_pipes_into_head "qemu.yml $EARLY_READER_MESSAGE"
+run_case script-directory-missing fail script_directory_missing \
+  "read for pipes into early-exiting readers, is missing"
+run_case script-directory-without-a-script fail script_directory_without_a_script \
+  "to read for pipes into early-exiting readers"
+run_case script-quiet-grep-after-an-or-list pass script_quiet_grep_after_an_or_list
+run_case script-pipes-into-readers-that-read-to-the-end pass script_pipes_into_readers_that_read_to_the_end
+run_case script-pipe-in-a-comment pass script_pipe_in_a_comment
+run_case script-other-than-shell-pipes-into-quiet-grep pass script_other_than_shell_pipes_into_quiet_grep
+run_case evidence-workflow-pipes-into-quiet-grep pass evidence_workflow_pipes_into_quiet_grep
+
+pool_self_check
+verdict_self_check
+run_registered_cases
 echo "OK: workflow gate fixtures passed."

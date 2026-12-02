@@ -1102,12 +1102,6 @@
       "S231:label": "enaRel",
       "S231:hasParameter": [
         {
-          "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.nout"
-        },
-        {
-          "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.nin"
-        },
-        {
           "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.K_1_1"
         },
         {
@@ -4654,22 +4648,6 @@
       }
     },
     {
-      "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.nout",
-      "@type": "S231:Parameter",
-      "S231:isOfDataType": {
-        "@id": "S231:Integer"
-      },
-      "S231:value": 4
-    },
-    {
-      "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.nin",
-      "@type": "S231:Parameter",
-      "S231:isOfDataType": {
-        "@id": "S231:Integer"
-      },
-      "S231:value": 2
-    },
-    {
       "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.K_1_1",
       "@type": "S231:Parameter",
       "S231:isOfDataType": {
@@ -5106,7 +5084,7 @@
       "@id": "http://example.org#g36.source.multizone_vav_relief_fan_group.conP.controllerType",
       "@type": "S231:Parameter",
       "S231:isOfDataType": {
-        "@id": "S231:http://example.org#Buildings.Controls.OBC.CDL.Types.SimpleController"
+        "@id": "http://example.org#Buildings.Controls.OBC.CDL.Types.SimpleController"
       },
       "S231:value": "Buildings.Controls.OBC.CDL.Types.SimpleController.P"
     },

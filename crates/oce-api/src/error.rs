@@ -93,9 +93,27 @@ pub enum OcError {
         /// The dotted instance path of the parameter.
         path: String,
     },
-    /// A `set_param` on a structural (conditional-instance) parameter — reload required (CDL §7.7.4).
+    /// An edit that changes the block structure the frozen schedule was built from.
+    ///
+    /// From `set_param`: a structural (conditional-instance) parameter, or a value that changes
+    /// the block's schedule shape: its port counts, its feedthrough, which inputs it reads when it
+    /// fires, or an input's event role (such as `PIDWithReset.controllerType` into or out of the
+    /// modes with an integrator, or between P and PD). The edit is not staged; nothing else is
+    /// pending because of it.
+    ///
+    /// From `resume` (issue #791): the pending edits make a re-instantiated block run before the
+    /// producer of an input it now reads when it fires, an edit no `set_param` check refused.
+    /// `path` is then the block's first edited parameter in table order: it identifies the
+    /// block, not which of its edits is the cause. The engine stays halted with every edit
+    /// pending; withdraw every pending edit to that block (set each back) and resume, or reload.
+    ///
+    /// The message says "reload required" in both cases (CDL §7.7.4): an edit of this kind takes
+    /// effect only through a reload of a document that declares it. After a `resume` refusal the
+    /// engine is also usable again once the block's pending edits are withdrawn.
     #[error(
-        "parameter '{path}' is structural (conditional-instance); reload required (CDL §7.7.4)"
+        "parameter '{path}' is structural (conditional-instance), or this value changes the \
+         block's schedule shape (its feedthrough, or which inputs it reads when it fires); reload \
+         required (CDL §7.7.4)"
     )]
     ParamStructural {
         /// The dotted instance path of the parameter.
@@ -202,14 +220,26 @@ pub enum OcError {
     #[error("input value outside declared domain for '{0}'")]
     InputDomain(String),
     /// A checkpoint, snapshot, or restore failure.
+    ///
+    /// Also a load's refusal of a model no durable snapshot can be taken of (issue #817, owner
+    /// ruling of 2026-11-28), carrying the [`crate::EngineStateError::IneligibleModel`]
+    /// [`crate::Engine::state_snapshot`] would return: the last refusal before the engine commits,
+    /// recorded by a receipt at stage `Projection`. The engine keeps its prior model. Only a
+    /// hand-built model reaches it; no public load path builds one.
     #[error(transparent)]
     State(#[from] crate::state::EngineStateError),
     /// The loaded executable cannot be compiled to a compiled-schedule blob, or the blob it
-    /// produced did not decode ([`crate::Engine::compile_blob`]).
+    /// produced did not decode ([`crate::Engine::compile_blob`]); or bytes given to
+    /// [`crate::inspect_blob`] are not a blob this build reads.
     #[error("compiled-schedule blob: {0}")]
     Blob(#[from] crate::BlobError),
-    /// The loaded model has no canonical content id ([`crate::Engine::content_id`]): a hand-built
-    /// model no public load path produces, such as one with an unnamed block.
+    /// A model has no canonical content id ([`crate::ContentIdError`]).
+    ///
+    /// A load refuses such a model with it (issue #817, owner ruling of 2026-11-28), before any
+    /// block is constructed, and a receipt records the refusal at stage `Validation`; the engine
+    /// keeps its prior model. Only a hand-built model reaches it, such as one with an unnamed
+    /// block; no public load path builds one. [`crate::Engine::content_id`] returns it for the
+    /// same reasons.
     #[error("canonical content id: {0}")]
     ContentId(#[from] crate::ContentIdError),
 }

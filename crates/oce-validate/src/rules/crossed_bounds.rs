@@ -23,11 +23,11 @@
 //!   carry the boundary's path), so a declaration `min` above a target's `max` also empties the
 //!   domain. That is reported once, on the boundary path, when no single member is crossed itself.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic};
-use oce_model::{Attrs, Dir, ModelGraph};
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use oce_model::{Attrs, ConnectorId, Dir, ModelGraph};
 
 use super::subject_of;
 
@@ -156,7 +156,7 @@ fn tighter(a: Option<f64>, b: Option<f64>, pick: fn(f64, f64) -> f64) -> Option<
 /// One diagnostic per crossed attribute set, subject = the connector's or declaration's authored
 /// identity; a combined-domain crossing adds one more on the boundary path only when none of its
 /// members was already reported. Reads attributes only; total and panic-free on any graph.
-pub(crate) fn check_crossed_bounds(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
+pub(crate) fn check_crossed_bounds(model: &ModelGraph, diags: &mut DiagnosticList) {
     for connector in &model.connectors {
         report(&connector.attrs, "connector", &subject_of(connector), diags);
     }
@@ -169,7 +169,7 @@ pub(crate) fn check_crossed_bounds(model: &ModelGraph, diags: &mut Vec<Diagnosti
     check_combined_input_domains(model, diags);
 }
 
-fn report(attrs: &Attrs, owner: &str, subject: &Arc<str>, diags: &mut Vec<Diagnostic>) {
+fn report(attrs: &Attrs, owner: &str, subject: &Arc<str>, diags: &mut DiagnosticList) {
     let Some(bounds) = Bounds::of(attrs).filter(|bounds| bounds.crossed()) else {
         return;
     };
@@ -191,22 +191,40 @@ fn report(attrs: &Attrs, owner: &str, subject: &Arc<str>, diags: &mut Vec<Diagno
 /// boundary target carries the boundary's IRI), keep the groups that a host supplies (an external
 /// input among the members), fold in the matching boundary declaration, and refuse an empty
 /// intersection. Grouping is by `BTreeMap`, so the emission order is the path order.
-fn check_combined_input_domains(model: &ModelGraph, diags: &mut Vec<Diagnostic>) {
-    let mut groups: BTreeMap<&str, (bool, Vec<&Attrs>)> = BTreeMap::new();
+fn check_combined_input_domains(model: &ModelGraph, diags: &mut DiagnosticList) {
+    // Each group's position in `members_of`, by path. A group is found by the address and length
+    // of the path's allocation first, which name the same text: every input a boundary input
+    // drives shares the boundary's IRI, so each but the first joins its group without the path
+    // being compared again, where a lookup by text cost the path's length for each (issue #811).
+    let mut position_of: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut position_of_allocation: HashMap<(*const u8, usize), usize> = HashMap::new();
+    let mut members_of: Vec<(bool, Vec<&Attrs>)> = Vec::new();
+    // A set, so each input asks at a fixed cost: searching the list for every input was quadratic
+    // in a boundary's fan-out (issue #811).
+    let external_inputs: BTreeSet<ConnectorId> = model.external_inputs.iter().copied().collect();
     for connector in &model.connectors {
         let (Dir::In, Some(iri)) = (connector.dir, connector.iri.as_deref()) else {
             continue;
         };
-        let entry = groups.entry(iri).or_default();
-        entry.0 |= model.external_inputs.contains(&connector.id);
+        let at = *position_of_allocation
+            .entry((iri.as_ptr(), iri.len()))
+            .or_insert_with(|| {
+                *position_of.entry(iri).or_insert_with(|| {
+                    members_of.push((false, Vec::new()));
+                    members_of.len() - 1
+                })
+            });
+        let entry = &mut members_of[at];
+        entry.0 |= external_inputs.contains(&connector.id);
         entry.1.push(&connector.attrs);
     }
     for input in &model.boundary_inputs {
-        if let Some(entry) = groups.get_mut(input.iri.as_ref()) {
-            entry.1.push(&input.attrs);
+        if let Some(&at) = position_of.get(input.iri.as_ref()) {
+            members_of[at].1.push(&input.attrs);
         }
     }
-    for (path, (external, members)) in groups {
+    for (path, at) in position_of {
+        let (external, members) = std::mem::take(&mut members_of[at]);
         if !external || members.len() < 2 {
             continue;
         }
@@ -251,7 +269,7 @@ pub(crate) fn check_propagated_cluster(
     root: u32,
     connectors: usize,
     boundary_outputs: usize,
-    diags: &mut Vec<Diagnostic>,
+    diags: &mut DiagnosticList,
 ) {
     let Some(source) = model.connectors.get(root as usize) else {
         return;

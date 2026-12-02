@@ -20,8 +20,15 @@ That script is the single source of truth for gate commands. Every other documen
 points at it. Run it in the form above and read the real output — a summary of a
 gate is a claim about a gate, and this engine controls physical equipment.
 
-**Run the row your PR's paths select, on the final head, and paste its tail** (issue #545, owner
-decision of 2026-11-10; before it every PR owed `full`, 30 minutes cold). The first four lines
+**The row your PR's paths select is batched** (owner decision of 2026-11-21): the per-PR proof is
+fmt, clippy and rustdoc on the changed crates, their nextest suites and doctests, and the evidence
+the issue asks for, run first-hand on the final head with the real tails pasted, and `CI OK` on the
+head is the gate. Whoever is landing runs the row first-hand on `development` after every few
+merges and before a release PR, and records the result on the milestone's tracking issue; a red
+batch run is fixed forward or reverted before the next merge. A pin advance or a change to
+`.agents/gate.sh`, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` still runs `full` on
+its own PR. The rows themselves come from issue #545, owner decision of 2026-11-10 (before it every
+PR owed `full`, 30 minutes cold). The first four lines
 above are the four rows, lightest first, and each runs everything the one before it runs.
 `scripts/ci/proof-row.sh` maps changed paths to a row using the lane classifier and holds the
 exact path lists, and every gate run ends by printing the row the checkout needs beside the row
@@ -43,7 +50,7 @@ so those changes are ordinary engine-lane changes and owe `bash .agents/gate.sh`
 for reproducing a red release cell locally. Four rules go with the table:
 
 - A rebase onto `development` with no conflicts needs `CI OK` reported on the new head, not a
-  local re-run. A rebase with conflicts, or a fix round, re-runs the row.
+  local re-run. A rebase with conflicts, or a fix round, re-runs the changed crates' suites.
 - No row runs every crate's suite. Run the tests of each crate the PR changes:
   `cargo nextest run -p <crate> --locked --profile ci --no-tests=fail`, and
   `cargo test -p <crate> --doc --locked` for its doctests.
@@ -200,9 +207,12 @@ Pin-advance PRs — any change under `third_party/**` or to the pin constants �
 run per PR, `oce-cxf`'s `g36_catalog_tests` in the `crate tests` job and `oce-blocks`'s
 `registry::catalog_tests` in the determinism subset. What a pin advance gets only from `full`, or
 from the nightly after it has landed, is
-`oce-conformance`'s `conformance` binary, three of whose modules read the vendored tree and
-the reference catalog, that crate's `clean_room` unit tests and `open_modelica_nand` binary, which
-pin the vendored `Nand.mo` by path, line and equation, and the doctests.
+`oce-conformance`'s `conformance` binary, six of whose modules read vendored files
+(`g36_freeze_protection_heating_coil_continuous_time`, `g36_reference_frame_rate_labels` and
+`g36_reference_provenance_labels`, which also reads the reference catalog;
+`open_modelica_event_triggers`, and `open_modelica_event_pulses` and `open_modelica_integrator_ramp`
+through its `vendored_source`), that crate's `clean_room` unit tests and `open_modelica_nand`
+binary, which pin the vendored `Nand.mo` by path, line and equation, and the doctests.
 
 **Confirm the checks ran.** GitHub Actions runs the whole per-PR gate on every PR, drafts
 included, and `CI OK` is the one status that summarizes it. A PR with no checks is easy to
@@ -262,7 +272,11 @@ seeded threads and byte-compares every output.
 
 `crates/oce-api/tests/fixtures/blob/` holds one `OCEB` blob per G36 catalog fixture (46) and
 `class_signatures.tsv`, the per-class signature hash of every registered class (GitHub #400).
-`tests/blob_goldens.rs` re-encodes and compares them byte for byte. Four kinds of change move them,
+`tests/blob_goldens.rs` re-encodes and compares them byte for byte. Beside it,
+`tests/fixtures/blob_summary/` holds one `.json` per blob: what `oce_api::inspect_blob` reports
+for it (issue #448), compared byte for byte by the same binary. A summary moves when its blob's
+engine version, content id, class table, a class hash, a block's state length or initial-state
+CRC, or an I/O path does, and the same switch re-blesses both. Four kinds of change move them,
 deliberately:
 
 - **A workspace version bump.** The header carries the encoder's engine version and the decoder
@@ -321,15 +335,17 @@ their meanings too. So the first PR after a
 release tag that changes a format's bytes or meaning does three things: it bumps
 `workspace.package.version` on `development` to the next milestone's version, if it is not bumped
 already; it re-blesses; and it includes a test that an artefact of the previous layout is refused
-with a typed error (`tests/blob_old_layout.rs` and `tests/state_old_layout.rs` are the pattern).
+with a typed error (`tests/blob_old_layout.rs` and `tests/state_old_layout.rs` are the pattern;
+`tests/engine_0_5_0_artefacts.rs` is the one for a change of meaning with no change of layout,
+issue #683, with a 0.5.0 blob and a 0.5.0 snapshot).
 A version bump is not a release: it cuts no tag
 and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
 `[workspace.dependencies]`) and `Cargo.lock`, the 46 blob goldens (version bytes
-and CRC), `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
+and CRC) and their 46 summaries under `blob_summary/` (the `engine_version` line), `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
-worked hex in `docs/design/compiled-schedule-blob.md`, the sentence in the root `README.md` that
-names the version `development` carries, and the version literals in
+worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root `README.md` and in
+`docs/status-and-roadmap.md` that name the version `development` carries, and the version literals in
 `blob_goldens.rs`, `compatibility.rs`, `compatibility_tests.rs`, `replay_codec.rs`,
 `scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. It also moves the
 three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
@@ -337,8 +353,12 @@ and trailer carry the version: the empty-model bytes and fingerprint in `state_t
 portable-vector checksum in `state_format_golden_tests.rs`. Each failing assertion prints the new
 value; the vectors beside the checksum are built there without the codec, so copy the values in
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
-(`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`) are artefacts of earlier
-layouts and never move. It also moves the five golden receipts under
+(`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`)
+and the two blobs beside them (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`) are artefacts of
+earlier layouts or versions and never move. A bump also moves the "another version" literals so
+they stay different from the current one (`compatibility_tests.rs` names the next minor), and
+the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
+length whose low six bytes spell the version: 393,216 for 0.6.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch.
@@ -435,7 +455,34 @@ blessed transcript that breaks the contract still fails. Since issue #522 the `v
 transcripts embed `oce-verify` receipts, which carry the engine version: a workspace version bump,
 or anything that moves an `oce-verify` golden receipt, moves them too. `tests/replay_gate.rs`
 compares the binary's stdout with `oce-verify`'s golden receipts in place, so it fails until those
-are re-blessed in `oce-verify`.
+are re-blessed in `oce-verify`. Since issue #664 the `verify_commission_*` transcripts run over a
+scratch copy of `oce-verify`'s commissioning run fixture (`tests/fixtures/commissioning/run/`),
+and `tests/commission_runs.rs` and `tests/commission_files.rs` hold the binary's receipts and
+`errors.csv` files to that fixture's golden receipts and exceedance columns: anything that moves
+one of those goldens moves these transcripts and fails those tests until both are re-blessed.
+
+Since issue #514 a new CXF fixture in any crate moves this crate too. `tests/import_corpus.rs`
+runs `oce import`, then `oce emit` and `oce id`, over every `.jsonld` and `.cxf.json` file git
+tracks under `crates/` and writes one row per document (its class, the class's detail, the
+importer's dropped and normalised counts, the path) to `tests/fixtures/import_corpus.tsv`. So
+adding, removing or renaming a tracked CXF fixture in a crate fails that test until the table is
+re-blessed: `git add` the fixture (the corpus is `git ls-files`), run
+`OCE_BLESS_CLI=1 cargo nextest run -p oce-cli --test import_corpus`, run it again without the
+switch, read the new row and say in the PR what class the fixture landed in. Nothing else is
+edited by hand: the test counts only the G36 catalog's split (31 import, 15 refused), which moves
+only when the importer's subset does. `third_party/` is not walked, so a pin advance does not
+touch this test. The run fails, and a bless does not help, when a round trip's content id
+differs for a reason other than the one the test knows (the root's name prefix): that is a
+finding to report, not a row. A change to what the importer accepts, to the emitter or to the
+content id moves rows the same way. (Until issue #683 an Integer literal on a Real parameter was
+a second known reason, with a class of its own; the engine holds such a literal as a Real since
+0.6.0, so both spellings have one id.) The `import_*` transcripts read G36
+corpus fixtures and `oce-cxf` contract fixtures in place, so an edit to one of those moves its
+transcript. So do the `check_*` transcripts (issue #574), which also read `oce-api`'s
+`pass_through.jsonld` and AHU-0016 rule and print every key of the load report, so a change to a
+port's labels, a parameter's value or a load warning of those documents moves them too;
+`tests/check_files.rs` holds `oce check` to the facade over every tracked CXF document, so a new
+fixture is checked there without an edit.
 
 ## The `oce-vocab` data files move with catalog names and the vendored CXF-Core
 
@@ -465,8 +512,11 @@ keywords outside the strict profile; `tests/schema_conformance.rs` holds each cl
 to the keys the reader knows, so a key added to a shape needs its arm in `src/decode.rs` and its
 row in that test's `OBJECTS` table. A shape or a doc comment in `src/dto.rs` moves the schema.
 Regenerate with `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, run it again without the
-switch, and say in the PR what moved and why. That switch rewrites the schema and the golden
-receipts, and nothing else.
+switch, and say in the PR what moved and why. That switch rewrites the schema, the golden
+receipts, the funnel port's bit goldens and the two trend-source goldens under
+`tests/fixtures/commissioning/trends/` (`merged.golden.txt`, `controller_output.golden.txt`;
+issue #660), and nothing else. That directory's `trends_oracle.txt` is written by hand-run
+`derive_trends.py` and never blessed.
 
 `tests/fixtures/receipts/*.receipt.json` are the golden receipts (issue #520): the pass receipts of
 the two in-repo library rules (vector files and `rule.cxf.jsonld` subjects read in place from
@@ -502,6 +552,104 @@ byte, which is why `scripts/ci/classify-changes.sh` lists `docs/design/vectors.m
 test reads (an edit to the note runs the determinism lane); copy the block again when it changes. A new `VectorErrorKind`
 does not build until `VECTOR_ERROR_CODES` lists its code in order, and needs its case in
 `tests/error_codes.rs`.
+
+`tests/fixtures/commissioning/` holds the commissioning readers' fixtures (issue #658), and none
+of them is blessed either. `listing_12_1.json` and `listing_12_2.json` are OBC §12.7 Listings
+12.1 and 12.2 verbatim (the directory's README records the page and the day it was read), and
+`tests/commissioning/listings.rs` pins their bytes: never edit them. `building_33.json` is the
+JSON block of the commissioning note's worked spec, copied by hand, as `oce-author`'s
+`wire_example.json` is: no test reads that note, so it is not on the classifier's test-read list,
+and when the block changes the fixture is copied again. `canonical/*.json` and the `spec_id`
+literals in `tests/commissioning/canonical_form.rs` come from
+`tests/fixtures/commissioning/derive_canonical.py`, a second implementation run by hand; the
+canonical writer, the number spelling, the comment rule or a fixture moves them. A new
+`SpecErrorKind` does not build until `SPEC_ERROR_CODES` lists its code in order, and needs its
+case in `tests/commissioning/error_codes.rs`. `tests/commissioning/` is one test binary: a new
+file there is a `mod` line in its `main.rs`, in name order, and a test fails on a file that is
+not declared.
+
+## The funnel port carries funnel's licence
+
+`crates/leverage/oce-verify/src/funnel/` is a statement-by-statement port of LBNL funnel's C, so
+it is a derived work under funnel's licence (3-clause BSD with LBNL's enhancements clause), not
+only under this repository's. `crates/leverage/oce-verify/LICENSE-funnel` is that licence and
+copyright notice, verbatim; the module header and the funnel entry of the root
+`THIRD-PARTY-NOTICES.md` (which the root README's licence section points to) point to it.
+Keep the three together when the module moves, and the fourth with them: `oce-verify`'s `license`
+field is `(MIT OR Apache-2.0) AND BSD-3-Clause-LBNL`, stated in the manifest rather than inherited
+from the workspace (issue #703), with no `license-file` beside it, since the expression is
+standard SPDX and Cargo wants one of the two. `BSD-3-Clause-LBNL` is the SPDX identifier of
+funnel's licence: `LICENSE-funnel` from "Redistribution and use" to its end is the SPDX text, with
+the sections numbered. `deny.toml` allows the identifier through `[licenses] exceptions` for the
+crate `oce-verify` alone, never in `allow`, so `cargo deny check licenses` (the `cargo-deny` job)
+fails if another crate, a registry dependency included, declares it, and fails if the exception
+is dropped while the field stays. That check reads each crate's own field and nothing transitive:
+`oce-cli`, which depends on `oce-verify`, keeps the workspace's `MIT OR Apache-2.0`. Nothing checks
+that the field matches the sources: the package policy has no licence rule, so a module that moves
+to another crate takes the field and the exception's crate name with it by hand.
+
+## The funnel fixture is captured, not blessed; only its bit goldens are
+
+`crates/leverage/oce-verify/tests/fixtures/funnel/` is the differential fixture of the funnel port
+(issue #655): funnel's own 17 test directories and a hostile set, with what the pinned
+`pyfunnel==2.1.1` wrote for each under `expected/`, and glibc's `%.16g` of 4,792 doubles under
+`printf/`. Those come from `capture/capture.sh`, run by hand on x86_64 Linux (the wheel's library
+there has no fused multiply-add), and are regenerated **only by an issue that says so**; no CI job
+runs Python or installs pyfunnel, and no switch rewrites them. The comparison is `%.16g` text
+equality, byte for byte, with no numeric tolerance: if the port stops matching, the port is wrong.
+
+`funnel/golden/*.txt` are different: the port's own five curves per case as hex bits, written by
+`OCE_BLESS_VERIFY` like the receipts. A change to the port's arithmetic moves them; bless them
+only after the differential test passes, and say in the PR which cases moved and why.
+
+`tests/fixtures/aligned_grid/conformance/*.txt` are the bounds `oce-conformance` builds for the
+smaller cases, as bits, taken once with `aligned_grid/capture/conformance_bounds.rs` (run as an
+example of that crate, by hand). `oce-verify` copies that envelope and may not depend on the
+crate, so these goldens are what holds the copy to the original; they are never blessed. Adding
+a hostile case moves three pinned counts (`tests/support/funnel_cases.rs`,
+`tests/funnel_differential.rs`, `tests/aligned_grid.rs`) and the fixture README's tables. Four of
+upstream's input files end their lines with CRLF, so the fixture has a `.gitattributes` that
+marks `upstream/` and `expected/` as bytes.
+
+## The `oce-diff` goldens move with the catalog and the diff's own surface
+
+`crates/leverage/oce-diff/tests/fixtures/examples/` holds five pairs of authoring text
+(`*.base.oce`, `*.head.oce`: the diff note's three worked examples, the literal variant of the
+first, and `every_kind`, whose diff holds every kind of every section) and three goldens for each:
+the diff as JSON, as text and as a Markdown table (`*.diff.json`, `*.diff.txt`, `*.diff.md`; issue
+#665). `tests/example_goldens.rs` compares them byte for byte. The pairs are written by hand and
+never blessed. The goldens move in three cases:
+
+- a catalog change of any kind: every diff records `oce_api::catalog_content_id`, so the
+  `catalog` line of all five JSON goldens moves, and nothing else does unless a literal default
+  or a parameter type the pairs rest on moved too;
+- a change to the diff's data (a field, a kind, the sort) or to what it reports;
+- a change to a renderer's template.
+
+Regenerate with `OCE_BLESS_DIFF=1 cargo nextest run -p oce-diff`, run it again without the switch,
+and say in the PR which files moved and why. The switch never touches the two oracles.
+`tests/note_examples.rs` holds the worked examples' expected JSON, text and table rows typed by
+hand from `docs/design/diff.md`. When the note's examples change, copy them there by hand; when
+that test fails, the note or the code is wrong, not the test. `tests/rename_oracle.rs` holds a
+second implementation of the note's rename rules, pair by pair, and pinned counts over its
+enumerated families; a change to the rules changes both implementations, and the counts are
+re-derived from the reference, never from the crate. No test reads the note, so editing
+it is a docs-only change. The format stays `oce-diff/1` until 1.0.0 (issue #509): it changes in
+place and the goldens are re-blessed.
+
+What a diff costs is pinned in counted work by the unit tests of `src/work.rs` (key comparisons
+and elements visited, compiled into the crate's own test build), as `oce-author` pins validation.
+A new index, group or sort over the models is keyed by `Counted`, or the bound cannot see it.
+
+The blob comparison's three goldens, `tests/fixtures/blobs/*.comparison.json` (issue #667), are
+rewritten by the same switch. They record content ids and class signature hashes, so an engine
+change moves them: the content id's encoding, a class signature of `ahu_economizer` or of
+`CDL.Reals.AddParameter`, or what the authoring pair beside them compiles to. No engine version
+is written in them, so a workspace version bump does not. Its tests read the facade's blob
+goldens, blob summaries and `blob_legacy.oceb` in place under `crates/oce-api/tests/fixtures/`
+and pin three counts over them: the aligned and the class-changing ordered pairs of the 46 blobs
+(`tests/blob_axes.rs`), which a new G36 fixture or a change to a blob's class table moves, and
+the resealed bit flips of one blob that still have a summary (`tests/blob_refusals.rs`).
 
 ## The frame driver lives in `oce-graph`, and its run digests move with behaviour
 
@@ -556,6 +704,36 @@ release once and afterwards only re-verifies it; `cargo clean` removes it, and t
 downloads it again). That job runs the documentation checks `docs-pages.yml` also runs; that
 workflow is path-filtered and not required, and still builds and publishes the site from `main`.
 
+## Tests that build a tool workspace offline need the prefetch
+
+Some oce-cxf tests (the OpenModelica evidence checks of `fixture_structural_oracle`) build
+`tools/openmodelica-line-reference`, `tools/openmodelica-reliefs-reference` and
+`tools/openmodelica-toggle-reference` with `cargo run --offline --locked`. Each tool has a
+`Cargo.lock` of its own, which no build of the root workspace fetches. A rust-cache entry is keyed
+on the root lockfile and pruned to the root's crates, so it need not hold the tools' crates either.
+After GitHub #605 moved the root to rustix 1.1.6, the tag verify of `v0.5.0` (no cache) failed 15 of
+these tests on the tools' rustix 1.1.4 (issue #610).
+
+`bash scripts/ci/prefetch-offline-tools.sh` fetches the tools' crates. pr-gate's `crate-tests`,
+release-gate's `test-suite`, `release.yml`'s verify and `.agents/gate.sh` run it before the tests.
+`check-workflow-gates.sh` refuses a non-Windows job that runs the oce-cxf or workspace suite
+without it, and a gate script without it. To run these suites by hand on a fresh cargo home, run
+the script first.
+
+A new test that builds another tool workspace offline adds the tool to the script's list. Changing
+either tool lockfile is issue #604: their digests are bound into recorded OpenModelica evidence.
+`release.yml` is byte-pinned by `scripts/package_policy/release_workflow.py` (digest) and
+`test_validate.py` (golden), so a change to it updates both in the same PR.
+
+A test that runs the Line or Reliefs tool, directly or through its `assemble.sh`,
+`candidate_assembly_test.sh` or `verify_evidence.py`, claims a `ToolArtifactDir`
+(`crates/oce-cxf/tests/open_modelica_tool_artifacts/`) and runs the command through its `isolate`.
+Every `cargo run` re-places the executable it starts, and on macOS deletes and clones it even when
+nothing is rebuilt. So parallel tests sharing the tool's `target/` failed now and then with
+`could not execute process … (never executed)` (issues #640 and #642). The run gets a
+`CARGO_TARGET_DIR` of its own over the tool's shared `target/` as `CARGO_BUILD_BUILD_DIR`. The
+scripts keep their `cargo run`, because the evidence pins their bytes.
+
 ## Clippy lints the default feature set
 
 `cargo clippy --workspace --all-targets --locked -- -D warnings`, matching CI.
@@ -574,6 +752,40 @@ a developer path or an identifier pasted into a committed file is a leak that ha
 be scrubbed from history rather than simply deleted.
 
 Keep absolute paths out of committed files, including scripts and doc examples.
+
+Until issue #524 the private-key pattern matched nothing: it begins with `-----`, so `git grep`
+read it as an option, exited 129, and the scan took that for a clean tree. Each pattern now goes
+after `-e`, and only `git grep`'s "no match" (exit 1) counts as clean: an error fails the scan
+with exit 2, naming the pattern and git's status, with git's own message left on stderr (so the
+scan also fails outside a repository, where `grep.fallbackToNoIndex`, forced off, would otherwise
+let git search the directory). Since issue #607 the private-key pattern matches every PEM
+private-key header (`PRIVATE KEY`, `ENCRYPTED PRIVATE KEY`, `RSA`, `DSA`, `EC`, `OPENSSH` and any
+other label of upper-case words before `PRIVATE KEY`) and the armored OpenPGP key's
+`PRIVATE KEY BLOCK`, and no public-key or certificate header. `.github/scripts/test-check-no-secrets.sh`
+plants matches for every pattern in a scratch repository and requires each to be reported under
+its own label. Between them a pattern's values hold every member of each character class where
+the pattern reads it, each value as short as the pattern accepts and with text after it, one at
+the start of its line and one after a word character. It keeps near misses in the clean tree (one
+character short of every quantifier, each pattern in the wrong case, the public-key and
+certificate headers), holds both lists of labels equal to the scan's, and puts a defect back in
+72 copies of the scan, each of which must fail a named check: among them `-i`, and every pattern
+with a class narrowed at an end and with a hole in the middle, a start anchor, a required
+non-word character before it, an end anchor, and a quantifier tightened or loosened. Its values
+are assembled at run time from fragments, so the fixture file itself holds no match; build any
+new one the same way, and keep `sk-` out of case names (a name such as `…-sk-after-a-word-…` is
+itself a match). A new pattern needs planted values and near misses there, or the fixture fails,
+and a change to a pattern's meaning moves the values, near misses and weakened copies that pin it.
+
+## Test text with a here-string, never a pipe into `grep -q`
+
+In a gate script, a CI script or a workflow step, write `grep -q -- "$needle" <<< "$text"`, and
+capture a command's output into a variable first. Do not write
+`printf '%s\n' "$text" | grep -q …` or `some-command | head -n 1`. `grep -q` and `head` stop
+reading early, the writer then fails on the broken pipe, and under `pipefail` a match reads as no
+match: issue #693, three false reds in two days. `check-workflow-gates.sh` refuses the piped
+spelling (`refuse_piped_early_exit_reader`) in `.github/scripts/`, `scripts/`, `.agents/gate.sh`
+and the workflows; [CI and the gate](../docs/ci-and-the-gate.md#every-pull-request-runs-the-gate) has what it reads
+and what it does not.
 
 ## Working directories are gitignored
 
@@ -611,5 +823,5 @@ a pull request, requires the `CI OK` status from `pr-gate.yml`, and requires the
 date with `development` before merging; everything lands by squash-merge through a GitHub PR. A PR
 that falls behind is updated and its gate re-runs, because that run is the only one the change
 gets. An update that merges or rebases cleanly needs that CI run and no local one; one with
-conflicts re-runs the PR's local proof row. A fix round pushes to the **same** branch — never a second PR for the same
+conflicts, or a fix round, re-runs the changed crates' suites. A fix round pushes to the **same** branch — never a second PR for the same
 work.

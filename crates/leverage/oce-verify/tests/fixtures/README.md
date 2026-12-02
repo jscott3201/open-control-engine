@@ -6,29 +6,52 @@
 | `canonical/every_field.json` | The canonical form of that set. | `derive_canonical.py`, by hand |
 | `canonical/AHU-0016.json`, `canonical/AHU-0004.json` | The canonical forms of the two in-repo library rules' vector files (`crates/oce-api/tests/fixtures/library_rules/<rule>/vectors.json`, read in place by the tests). | `derive_canonical.py`, by hand |
 | `note/worked_example.json` | The JSON block of the design note's "The vector format" section (`docs/design/vectors.md`), copied verbatim; `tests/closed_objects.rs` reads the note and fails when the two differ, and loads it whole, its one mutant included. | copy the block again when the test says the note changed |
-| `derive_canonical.py` | The independent derivation of the canonical goldens and their ids. | nobody: it is the reference |
+| `derive_canonical.py` | The independent derivation of the canonical goldens and their ids, and, with `--receipt`, of a golden receipt's `receipt_id`. | nobody: it is the reference |
 | `receipts/AHU-0016.receipt.json`, `receipts/AHU-0004.receipt.json` | The pass receipts of the two in-repo library rules, run in place (the vector files and the `rule.cxf.jsonld` subjects under `crates/oce-api/tests/fixtures/library_rules/`). | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
 | `receipts/both_open_900.vectors.json` | AHU-0016's vector file with one edit: `both_open`'s first window ends at 900 s instead of 840 s, the tick at which the persistence timer fires. `tests/receipt_goldens.rs` holds it equal to the in-place file in every other respect. | nobody: edit it by hand |
 | `receipts/both_open_900.receipt.json` | Its receipt against AHU-0016: the fail golden, one `value-mismatch` at 900 s. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
 | `receipts/empty_expect.vectors.json` | One scenario with AHU-0016's `both_open` inputs and an empty `expect`. | nobody: edit it by hand |
 | `receipts/empty_expect.receipt.json` | Its receipt against AHU-0016: the `no_data` golden. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
+| `sets/tolerance_every_key.json` | A hand-written set that uses every key of the tolerance windows (issue #684) in an awkward spelling: the set's `envelope`, a `within` with all six names out of order (`-0`, `1e-4`, `0.00001`, an integer `ltolx` of 1), an `of` step list with an integer, a real and a `-0.0` value and a step between ticks, an `of` number written `2.5e1`, `when` lists on both window forms, `\u` escapes in names. | nobody: edit it by hand |
+| `canonical/tolerance_every_key.json` | The canonical form of that set. | `derive_canonical.py`, by hand |
+| `receipts/tolerance_pass.vectors.json`, `receipts/tolerance_fail.vectors.json`, `receipts/tolerance_masked.vectors.json`, `receipts/tolerance_no_data.vectors.json` | Four sets of tolerance windows against `subjects/signals.cxf.json`: a pass (a step inside a quarter degree and one tick, beside an exact window), a failure (an output one tick late with no time tolerance, and a NaN from `0 / 0`), a masked window under `aligned-grid` (an exact window masked too), and an all-masked `no_data` scenario. | nobody: edit it by hand |
+| `receipts/tolerance_*.receipt.json` | Their receipts, the `tolerance` header's goldens. Each `receipt_id` is also pinned in `tests/receipt_goldens.rs` as `derive_canonical.py --receipt` derives it. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
 | `subjects/signals.cxf.json` | A subject for the run's tests: Real, Integer and Boolean inputs, two inputs ending in `T` and two outputs ending in `y` (ambiguous suffixes), an input bounded to `[0, 10]`, an unused input (one load warning), a `CDL.Utilities.Assert`, a `CDL.Reals.Divide` (a NaN from `0 / 0`) and pass-through outputs (a `-0.0` reaches an output with its sign). Named `.cxf.json` so the workspace's `.jsonld` census does not move. | nobody: edit it by hand |
 | `subjects/hysteresis.cxf.json` | One `CDL.Reals.Hysteresis` (`uLow` 1, `uHigh` 2), for the parameter passes. | nobody: edit it by hand |
+| `subjects/plant.cxf.json` | The commissioning run's sequence (issues #662 and #663): `TSet = T + dT` through a `CDL.Reals.Add`, with `T` declared `K`/`ThermodynamicTemperature` and `dT` `K`/`TemperatureDifference`, and Boolean, Integer and bounded Real (`[0, 10]`, unit `1`) pass-throughs. | nobody: edit it by hand |
 | `receipts/AHU-0016.mutants.receipt.json` | The receipt of `AHU-0016/vectors.json` against AHU-0016 with its three mutants: two caught, one survivor. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
 | `AHU-0016/vectors.json` | AHU-0016's vector file plus its `mutants` list. `tests/mutant_mode.rs` holds its clock and scenarios equal to the facade's in-place copy, which lists no mutant. | nobody: edit it by hand |
 | `AHU-0016/mutants/threshold_inclusive.cxf.json` | AHU-0016's rule with each `Reals.GreaterThreshold` (`u > 5`) replaced by a `Not` over a `Reals.LessThreshold` (`u >= 5`). Caught by `threshold_edge`. | nobody: a hand edit of the rule |
 | `AHU-0016/mutants/no_persistence.cxf.json` | AHU-0016's rule with `persist.delayTime` 900 s to 0 s. Caught by `both_open`. | nobody: a hand edit of the rule |
 | `AHU-0016/mutants/late_alarm.cxf.json` | AHU-0016's rule with `persist.delayTime` 900 s to 930 s. Survives by design: no window asserts the tick at 900 s. | nobody: a hand edit of the rule |
-| `subjects/gate.cxf.json`, `subjects/gate_multiand.cxf.json` | A `Reals.GreaterThreshold` into a `Logical.Not` that carries an Integer parameter `nin` its class does not declare, which the subject admits as settable, and a mutant of it whose `gate` is a `Logical.MultiAnd`, where `nin` is structural: `mutant-param-refused` with the cause `param-structural`. | nobody: edit it by hand |
+| `subjects/gate.cxf.json`, `subjects/gate_multiand.cxf.json` | A `Reals.GreaterThreshold` into a `Logical.Not` that carries an Integer parameter `nin` its class does not declare, which the engine refuses at load as `unknown-parameter` (issue #748; before, it loaded and admitted `gate.nin` as settable), and a copy whose `gate` is a `Logical.MultiAnd`, where `nin` is structural: an edit of it is `param-refused` with the cause `param-structural`. | nobody: edit it by hand |
 | `subjects/threshold.cxf.json`, `subjects/threshold_integer.cxf.json` | A `Reals.GreaterThreshold` on one Real input, and a mutant of it reading the same input through `Conversions.RealToInteger` and an `Integers.GreaterThreshold`, whose `cmp.t` is an Integer: `mutant-param-refused` with the cause `param-type`. | nobody: edit it by hand |
 | `subjects/twin_asserts.cxf.json` | Two `CDL.Utilities.Assert` instances on one Boolean input, both with the message `b is false`, so a frame with the input false emits two equal warnings: the one-to-one pairing of diagnostic expectations with warnings. | nobody: edit it by hand |
+| `units/units_v1.txt` | The bit goldens of the closed unit table `units/v1` (issue #659): for each of its thirteen pairs, the output bits at the zeros, the extremes, the subnormals, the infinities, five NaN payloads, a spread of magnitudes, the overflow edge, three inputs where a fused multiply-add would round differently and the design note's known points, beside the exact conversion rounded once and its distance in ulps (476 rows). `tests/unit_table.rs` holds `convert_unit` to them bit for bit. | `units/derive_units.py`, by hand; never blessed |
+| `units/derive_units.py` | The independent derivation of those goldens: every constant checked against its base definitions (NIST SP 811 and SP 330) in exact rational arithmetic, each pair evaluated in the note's order in Python's binary64, and a second, exact derivation (for a temperature, SP 811's own form) rounded once. | nobody: it is the reference |
+| `funnel/` | The funnel differential fixture (issue #655): funnel's own 17 test directories with its licence files, the hostile set, what the pinned `pyfunnel==2.1.1` made of every case, glibc's `%.16g` of 4,792 doubles, the capture script with its pins and provenance, and the port's bit goldens. [`funnel/README.md`](funnel/README.md) has the file-by-file table and the SHA-256 of every vendored file. | `funnel/capture/capture.sh` by hand, on x86_64 Linux, only by an issue that says so; `funnel/golden/` by `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
+| `aligned_grid/conformance/<case>.txt` | The `aligned-grid` parity goldens: the bounds, errors and figures of `oce-conformance`'s `build_bounds` and `compare`, as hex bits, for the 59 cases of the funnel fixture whose reference has at most 41 points. `tests/aligned_grid.rs` holds the copy in `oce-verify` equal to them byte for byte. | `aligned_grid/capture/conformance_bounds.rs`, by hand, only by an issue that says so |
+| `aligned_grid/capture/conformance_bounds.rs` | The capture of those goldens: a complete example of `oce-conformance`, kept here because `oce-verify` may not depend on that crate. It is part of no build; its header says how to run it. | nobody: it is the reference |
+| `commissioning/` | The commissioning readers' fixtures (issue #658): OBC §12.7 Listings 12.1 and 12.2 verbatim, a commented copy of Listing 12.1, the Building 33 worked spec, a spec that uses every key, their canonical forms and the script that derives those. [`commissioning/README.md`](commissioning/README.md) has the provenance and the commands. `commissioning/run/` is the run's fixture (issues #662 and #663): a spec of the `plant` subject, its mapping, three trend files, `oracle_outputs.csv`, the golden receipts and exceedance columns under `receipts/`, and `derive_run.py` with its output `oracle.txt`. | the goldens: `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`; `oracle.txt`: `python3 -I derive_run.py . > oracle.txt` in that directory, by hand |
+
+## The envelope fixtures: one blessed directory, the rest captured
+
+Only `funnel/golden/` is written by the bless switch: it is the port's own output, pinned bit for
+bit, and proves nothing about funnel by itself. Everything else under `funnel/` and
+`aligned_grid/` comes from outside the code it checks, and no switch rewrites it:
+`funnel/expected/` and `funnel/printf/glibc.tsv` from the pinned pyfunnel and glibc,
+`aligned_grid/conformance/` from `oce-conformance`. The parity goldens were taken on arm64 macOS.
+The original leaves the smaller of `+0.0` and `-0.0`, and the larger, to the platform's `min` and
+`max`, which differ between x86_64 and arm64 and between debug and release (issue #686);
+`oce-verify`'s copy fixes them (`-0.0` and `+0.0`). None of the 59 goldens depends on the choice:
+substituting each platform's behaviour for the copy's rule leaves all of them unchanged.
 
 ## The golden receipts are blessed
 
-Unlike the canonical goldens, a receipt can only be produced by running the engine, so the five
+Unlike the canonical goldens, a receipt can only be produced by running the engine, so the nine
 `*.receipt.json` goldens are written by the crate's bless switch and reviewed. Each embeds the
 engine version (inside its `receipt_id`) and its subject's content id, so a workspace version
-bump re-blesses all five, and so does re-vendoring either rule (#517), which also re-makes the
+bump re-blesses all nine (and the four tolerance ids pinned beside them are derived again), and so does re-vendoring either rule (#517), which also re-makes the
 three mutants. Their `receipt_id` is not
 taken on trust: `tests/receipt_goldens.rs` cuts the `receipt_id` line and the `timings` block out
 of each golden's text and hashes the rest with a second FNV-1a-128, which must give the id the
@@ -64,4 +87,8 @@ python3 -I derive_canonical.py \
   ../../../../oce-api/tests/fixtures/library_rules/AHU-0016/vectors.json canonical/AHU-0016.json
 python3 -I derive_canonical.py \
   ../../../../oce-api/tests/fixtures/library_rules/AHU-0004/vectors.json canonical/AHU-0004.json
+python3 -I derive_canonical.py sets/tolerance_every_key.json canonical/tolerance_every_key.json
+for name in pass fail masked no_data; do
+  python3 -I derive_canonical.py --receipt receipts/tolerance_$name.receipt.json
+done
 ```
