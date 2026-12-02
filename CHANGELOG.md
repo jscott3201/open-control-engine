@@ -99,7 +99,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
     **`Stage` is unchanged and no known-divergence entry is registered here**: by the owner's
     rulings of 2026-12-02 the divergence is registered as `DVG-000015` in a change of its own,
     the NaN run is outside it (issues #363, #653), a load-time warning for `holdDuration = 0`
-    is issue #879, and whether and how `Stage` changes is decided separately.
+    is issue #879, and `Stage` is to change, by a design note first (issue #874).
   - No block, golden or format changed. The test is in the `conformance` binary (nightly).
 
 - **The declared-kind sweep adds strides of two and three, any two ports on adjacent edges and

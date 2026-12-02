@@ -517,7 +517,7 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
         stage_outputs(2, 3.0, 0, &from_above),
         [0, 0, 0, 2, 2, 2, 1, 1]
     );
-    // "In this engine a hold up to the frame period also stops following after its first
+    // "In this engine a hold up to the frame period acts as a zero hold after its first
     // event": u crosses the stage 2 threshold every frame, and a hold of one frame period
     // gives the zero hold's output; a 2 s hold follows u.
     let crossing = [0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6];

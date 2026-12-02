@@ -559,8 +559,8 @@ under `OCE_BLESS_STAGE=1`), and the test holds each differing run to exactly its
 **`Stage` is unchanged and this change registers no known-divergence entry.** By the owner's
 rulings of 2026-12-02 the evidence lands alone, the divergence is registered as `DVG-000015` in
 a change of its own, the NaN run is outside that entry (issues #363 and #653), a load-time
-warning for `holdDuration = 0` is issue #879, and whether and how `Stage` changes is decided
-separately on issue #874.
+warning for `holdDuration = 0` is issue #879, and `Stage` is to change, the shape
+decided in a design note first, on issue #874.
 
 **What this run does not show:** a hold that is not a whole number of frames (an event between
 frames is shown at the next frame, as `DVG-000005`), `h` other than the default `0.02 / n`,
