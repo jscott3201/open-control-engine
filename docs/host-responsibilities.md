@@ -952,7 +952,7 @@ resolver builds is held to its own budgets. The terms, measured (debug, `allocat
 | Nodes | 66,060,288 bytes while the node array grows to the node budget, 44,040,192 once read | measured at the budget |
 | Lists the DTO models | 150,994,944 bytes while the largest is shrunk to its length, 75,497,472 held once read | measured at the budget: 151,020,239 |
 | Values held as plain JSON | about 640 bytes each, 41.0 MB for the costliest at the budget | measured at the budget |
-| The rest of what a node writes (its boxed values and terms, its strings) | about 5 bytes a byte of document at most | measured per node |
+| The rest of what a node writes (its boxed values and terms, its strings) | about 5.5 bytes a byte of document at most: a boxed member is 72 bytes for at least the 13 bytes of `"S231:min":0,`, a string its own bytes | computed |
 | An array parameter written out, which the resolver expands into a parameter each within the same 2^20 elements (the array rows above) | about 290 bytes an element, the list included: 301,986,420 measured for a `MatrixGain` whose `K` is 1022 by 1022, a 4.5 MB document | measured per element at 16,384 to 65,536 and once at 1,044,484 |
 
 **So the reader's worst case at the 8 MiB admission is about 413 MB.** Measured once (not in the

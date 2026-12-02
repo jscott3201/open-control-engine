@@ -4,8 +4,9 @@
 //! on it: a `@graph` element is a [`Node`](crate::dto::Node) of 672 bytes even when it is `{}`, an
 //! element of a list a slot of up to 72 bytes even when it is `0,`, and a non-empty JSON object in
 //! a key no field models a map node of 632 bytes even when it is `{"":0}`. Each costs the read
-//! hundreds of times its bytes (two to four times that while an array grows by doubling), so the
-//! facade's 8 MiB admission alone would let a read reach gigabytes. Three budgets bound them:
+//! tens to hundreds of times its bytes (up to three times that while a list grows by doubling and
+//! is shrunk), so the facade's 8 MiB admission alone let a read reach gigabytes. Three budgets
+//! bound them:
 //!
 //! - [`MAX_DOCUMENT_NODES`]: the elements of the first top-level `@graph` (issue #808);
 //! - [`MAX_DOCUMENT_LIST_ELEMENTS`]: the elements of the lists the DTO models, `@type`,
