@@ -1011,6 +1011,41 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **Breaking: an empty `@context` term and the term `_` are refused** (GitHub #859, issue #612,
+  owner ruling of 2026-12-01). JSON-LD 1.1 refuses an empty term as an invalid term definition and
+  reads a `_:` token as a blank node identifier, never through a term; the engine accepted both, so
+  under `"": "http://example.org#"` an `@id` spelled `:R.con` loaded, under `""` bound to the S231
+  namespace the key `:unit` was read as `S231:unit`, and under `"_": "http://example.org#"` the type
+  `_:Buildings.Controls.OBC.CDL.Reals.Sources.Constant` loaded as that class. An empty term is now
+  `malformed-document`, subject the empty term, and `_` is `non-subset-construct`, subject `_`, each
+  raised where the context is read and before any token is. No tracked, vendored or library
+  document binds either.
+- **Breaking: a leaf whose `@type` names no class is refused at import** (GitHub #859, issue
+  #612). A type whose fragment after the last `#` is empty once the `Buildings.Controls.OBC.`
+  package is taken off (`http://example.org#`, `urn:x#`, `…#Buildings.Controls.OBC.`, `ex:` with
+  `ex` bound) imported through `oce_cxf::import_cxf` with an empty class path, and only the facade
+  refused it, later, at the content id (`UnregisteredClass`, with no diagnostic). It is now
+  `class-not-found`, subject the block, the type quoted in at most 64 bytes.
+- **Breaking: a typed literal whose datatype is no absolute IRI is refused as `relative-iri`**
+  (GitHub #859, issue #612, owner ruling of 2026-12-01). A value's datatype was read by its last
+  `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}` loaded as a double with no IRI at
+  all. A typed literal under `S231:value`, `S231:min`, `S231:max` or `S231:nominal` (each element of
+  an array value among them) or under `S231:unit`, `S231:quantity` or `S231:displayUnit` is now held
+  to the absolute form every typing token is, as written, never expanded: `relative-iri`, subject
+  the node, the datatype quoted in at most 64 bytes. Measured first: none of the 1,452 typed
+  literals in the tracked and vendored documents or the 737 in the library is relative.
+- **Breaking: a typed literal's datatype is read only as an exact XML Schema IRI** (GitHub #859,
+  issue #612, owner ruling of 2026-12-01). Grounding read the datatype by its fragment after the
+  last `#` or `/`, so `http://example.org#double`, `urn:x/double`, `xsd:foo/double` and
+  `urn:x:y/boolean` were read as XML Schema types, `7` under `http://evil.example/integer` loaded as
+  the Real 7.0 on a Real parameter, and an XML Schema IRI with a bidi control inside it loaded. A
+  value is now grounded only under `http://www.w3.org/2001/XMLSchema#` followed by `double`,
+  `float`, `decimal`, `integer`, `int`, `long` or `boolean`, written in full, the set the authoring
+  importer already reads; any other absolute datatype (`xsd:double`, bound or not, since a datatype
+  is never expanded) is `grounding-failed`, subject the parameter, as an unknown datatype was. Its
+  message quoted the datatype whole, a megabyte and any bidi control as written; it now quotes it
+  in at most 64 bytes with each format or control character written `\u{…}`. Every one of the
+  2,189 typed literals in the tracked, vendored and library documents is written so.
 - **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
   (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
   `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed
