@@ -34,18 +34,28 @@
 //! driver. An active port that drives another (a nested output whose own driver was dropped,
 //! feeding `sub.u`) is a live driver, so a chain is refused once, where its driver was dropped.
 //!
-//! **Past the walk's bound** (issue #855): the side of a pruned node is read by a walk through
-//! pruned containers that takes at most [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops
-//! ([`CompositeOrientation::walk_through_pruned`]). An inactive end related to an active nested
-//! port, or a pruned node listing one as its output, whose side that walk cannot reach is
-//! neither a driver to count nor an end whose direction can be checked: the port is refused as
-//! `malformed-document` (`composite/nesting-too-deep`), whatever else drives it. Only a chain of
-//! about 64 pruned containers, and a connection across them, makes one.
+//! **A side the walk cannot tell** (issue #855): the side of a pruned node is read by a walk
+//! through pruned containers ([`CompositeOrientation::walk_through_pruned`]). An inactive end
+//! related to an active nested port, or a pruned node listing one as its output, whose side that
+//! walk cannot tell is neither a driver to count nor an end whose direction can be checked, so
+//! the port is refused as `malformed-document`, the port as subject, whatever else drives it:
 //!
-//! Cost: one pass over the authored edges, each relation with an inactive end classified with at
-//! most two bounded walks; one pass over the pruned listers of the boundary ports; one refusal
-//! per port and kind, each subject one copy of an `@id`, raised through the bounded diagnostic
-//! list.
+//! - past the walk's bound of [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops, with the
+//!   `composite/nesting-too-deep` tag (only a connection across about 64 pruned containers
+//!   makes one);
+//! - where the node, or a pruned composite it sits in, is listed by more than one composite
+//!   (owner ruling of 2026-12-01). The containment walk does not enter pruned nodes, so nothing
+//!   else refuses such a listing, and it is refused only here, at a nested boundary: a disabled
+//!   node listed twice that meets no nested port is dropped with its edges as before
+//!   (GitHub #194).
+//!
+//! Active containment that is no tree is already refused (`shared-instance`,
+//! `composite/contains-cycle`), so it adds nothing here.
+//!
+//! Cost: one pass over the authored edges, each distinct relation with an inactive end
+//! classified with one bounded walk; one bounded walk per pruned lister of a boundary port; one
+//! refusal per port and kind, each subject one copy of an `@id`, raised through the bounded
+//! diagnostic list.
 
 use oce_diag::DiagnosticList;
 
@@ -54,18 +64,44 @@ use super::inactive::Sideless;
 use super::*;
 
 /// Why a nested boundary port is refused here.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 enum Finding {
     /// Every driver it had was dropped; `input` tells an input from an output.
     Dropped { input: bool },
     /// An inactive node related to it sits past the walk's bound.
     TooDeep,
+    /// An inactive node related to it, or a pruned composite that node sits in, is listed by
+    /// more than one composite.
+    ListedTwice,
+}
+
+impl Finding {
+    /// The refusal a side the walk cannot tell makes, if any: none for active containment that
+    /// is no tree, which is refused where the containment walk meets it.
+    fn of_sideless(reason: Sideless) -> Option<Self> {
+        match reason {
+            Sideless::TooDeep => Some(Self::TooDeep),
+            Sideless::ListedTwice => Some(Self::ListedTwice),
+            Sideless::NotATree => None,
+        }
+    }
+}
+
+/// What the pruned nodes listing one nested port as their own output tell about it.
+#[derive(Clone, Copy, Debug, Default)]
+struct ListerSides {
+    /// One sits on the side the port is driven from.
+    drove: bool,
+    /// The side of one sits past the walk's bound.
+    too_deep: bool,
+    /// One, or a pruned composite it sits in, is listed by more than one composite.
+    listed_twice: bool,
 }
 
 impl CompositeOrientation {
     /// Refuse every active nested composite boundary port whose every driver was dropped, and
-    /// every one related to an inactive node past the walk's bound, in `@graph` order (see the
-    /// module documentation).
+    /// every one related to an inactive node whose side the walk cannot tell, in `@graph` order
+    /// (see the module documentation).
     pub(in crate::resolve) fn refuse_dropped_nested_drivers(
         &self,
         canonical: &CanonicalConnections<'_>,
@@ -74,7 +110,7 @@ impl CompositeOrientation {
         let endpoints = &canonical.endpoints;
         let mut dropped: HashSet<EndpointIx> = HashSet::new();
         let mut live: HashSet<EndpointIx> = HashSet::new();
-        let mut too_deep: HashSet<EndpointIx> = HashSet::new();
+        let mut sideless: HashSet<(EndpointIx, Finding)> = HashSet::new();
         // A relation authored again classifies as it did: each distinct one is walked once.
         let mut classified: HashSet<(EndpointIx, EndpointIx)> = HashSet::new();
         for &(source, target) in canonical.authored() {
@@ -118,10 +154,12 @@ impl CompositeOrientation {
                         Ok(true) if polarity == Polarity::Source => {
                             dropped.insert(active);
                         }
-                        Err(Sideless::TooDeep) => {
-                            too_deep.insert(active);
+                        Ok(_) => {}
+                        Err(reason) => {
+                            if let Some(finding) = Finding::of_sideless(reason) {
+                                sideless.insert((active, finding));
+                            }
                         }
-                        Ok(_) | Err(Sideless::Ambiguous) => {}
                     }
                 }
                 (true, true) => {}
@@ -139,9 +177,9 @@ impl CompositeOrientation {
                     Some((endpoint.position, endpoint.iri, Finding::Dropped { input }))
                 }),
         );
-        refused.extend(too_deep.iter().map(|&port| {
+        refused.extend(sideless.iter().map(|&(port, finding)| {
             let endpoint = endpoints.get(port);
-            (endpoint.position, endpoint.iri, Finding::TooDeep)
+            (endpoint.position, endpoint.iri, finding)
         }));
         // A pruned node on the driven side listing the port as its own output drove it.
         refused.extend(
@@ -151,14 +189,17 @@ impl CompositeOrientation {
                     Some((port.as_str(), self.nested_owner(port)?, listers))
                 })
                 .flat_map(|(port, boundary, listers)| {
-                    let (drove, deep) = self.listers_sides(boundary, listers);
+                    let sides = self.listers_sides(boundary, listers);
                     let drove =
-                        drove && !endpoints.lookup(port).is_some_and(|ix| live.contains(&ix));
+                        sides.drove && !endpoints.lookup(port).is_some_and(|ix| live.contains(&ix));
                     let position = self.position(port);
                     let input = boundary.1;
                     [
                         drove.then_some((position, port, Finding::Dropped { input })),
-                        deep.then_some((position, port, Finding::TooDeep)),
+                        sides.too_deep.then_some((position, port, Finding::TooDeep)),
+                        sides
+                            .listed_twice
+                            .then_some((position, port, Finding::ListedTwice)),
                     ]
                 })
                 .flatten(),
@@ -185,27 +226,34 @@ impl CompositeOrientation {
                              ({MAX_COMPOSITE_NESTING_DEPTH})"
                         ),
                     ),
+                    Finding::ListedTwice => Diagnostic::error(
+                        DiagCode::MalformedDocument,
+                        "the side of an inactive conditional node connected to this nested \
+                         composite port cannot be derived: more than one composite lists it, or \
+                         a disabled composite it sits in, in containsBlock",
+                    ),
                 };
                 diagnostic.with_subject(port.to_owned())
             });
         }
     }
 
-    /// Whether any of the pruned nodes `listers`, each listing the nested boundary port
-    /// `boundary` as its own output, sits on the side the port is driven from, and whether the
-    /// walk cannot reach the side of any of them; stops once both are known.
-    fn listers_sides(&self, boundary: (NodeIx, bool), listers: &[NodeIx]) -> (bool, bool) {
-        let (mut drove, mut deep) = (false, false);
+    /// What the pruned nodes `listers`, each listing the nested boundary port `boundary` as its
+    /// own output, tell about it ([`ListerSides`]); stops once everything is known.
+    fn listers_sides(&self, boundary: (NodeIx, bool), listers: &[NodeIx]) -> ListerSides {
+        let mut sides = ListerSides::default();
         for &lister in listers {
             match self.on_driven_side(boundary, lister) {
-                Ok(on_side) => drove |= on_side,
-                Err(sideless) => deep |= sideless == Sideless::TooDeep,
+                Ok(on_side) => sides.drove |= on_side,
+                Err(Sideless::TooDeep) => sides.too_deep = true,
+                Err(Sideless::ListedTwice) => sides.listed_twice = true,
+                Err(Sideless::NotATree) => {}
             }
-            if drove && deep {
+            if sides.drove && sides.too_deep && sides.listed_twice {
                 break;
             }
         }
-        (drove, deep)
+        sides
     }
 
     /// Whether `location` sits on the side the nested boundary port `(owner, input)` is driven

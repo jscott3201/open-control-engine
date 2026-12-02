@@ -588,3 +588,22 @@ fn long_disabled_interior_driver_fanned_out_to_a_nested_output_is_refused_once()
     );
     assert_eq!(outcome, nested_output_refused_and_y_undriven("sub.y"));
 }
+
+/// Probe L2 (deep review of GitHub #860): `sub.y` is both listed as an output by the pruned
+/// child `sub.d1` and driven by the disabled child `sub.d2`. Two dropped drivers of one port are
+/// one refusal.
+#[test]
+fn nested_output_listed_and_driven_by_disabled_children_is_refused_once() {
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite("sub", &["sub.d1", "sub.d2"], &[], &["sub.y"]));
+    let mut lister = constant("sub.d1", &[], true);
+    lister[0]["S231:hasOutput"] = references(&["sub.d1.y", "sub.y"]);
+    graph.extend(lister);
+    graph.extend(constant("sub.d2", &["sub.y"], true));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        nested_output_refused_and_y_undriven("sub.y")
+    );
+}

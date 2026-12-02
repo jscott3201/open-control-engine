@@ -243,25 +243,25 @@ impl CompositeOrientation {
     }
 
     /// Whether `item` sits strictly inside `composite`, walking active parents and the parents of
-    /// pruned nodes. [`Sideless::Ambiguous`] for non-tree containment or a pruned node two
-    /// composites list; [`Sideless::TooDeep`] for a walk that takes
-    /// [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops without reaching `composite` or the top, which
-    /// only a chain of pruned containers can make: the containment walk refuses an active chain
-    /// that deep before this index is built.
+    /// pruned nodes. [`Sideless::NotATree`] for active containment that is no tree;
+    /// [`Sideless::ListedTwice`] where a pruned node on the way is listed by more than one
+    /// composite; [`Sideless::TooDeep`] for a walk that takes [`MAX_COMPOSITE_NESTING_DEPTH`] + 1
+    /// hops without reaching `composite` or the top, which only a chain of pruned containers can
+    /// make: the containment walk refuses an active chain that deep before this index is built.
     pub(super) fn walk_through_pruned(
         &self,
         item: NodeIx,
         composite: NodeIx,
     ) -> Result<bool, Sideless> {
         if !self.tree {
-            return Err(Sideless::Ambiguous);
+            return Err(Sideless::NotATree);
         }
         let mut cursor = item;
         for _ in 0..=MAX_COMPOSITE_NESTING_DEPTH {
             let parent = match self.node_parents.get(&cursor) {
                 Some(&parent) => parent,
                 None => match self.pruned_parents.get(&cursor) {
-                    Some(&parent) => parent.ok_or(Sideless::Ambiguous)?,
+                    Some(&parent) => parent.ok_or(Sideless::ListedTwice)?,
                     None => return Ok(false),
                 },
             };
@@ -276,10 +276,15 @@ impl CompositeOrientation {
 
 /// Why [`CompositeOrientation::walk_through_pruned`] cannot tell which side of a composite a node
 /// sits on.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) enum Sideless {
-    /// Containment is not a tree, or a pruned node on the way is listed by two composites.
-    Ambiguous,
+    /// Active containment is not a tree: a child two composites list, or a cycle, each refused
+    /// where the containment walk meets it (`shared-instance`, `composite/contains-cycle`).
+    NotATree,
+    /// A pruned node on the way is listed by more than one composite (owner ruling of
+    /// 2026-12-01, issue #855). The containment walk does not enter pruned nodes, so nothing
+    /// else refuses that.
+    ListedTwice,
     /// The walk took [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops through pruned containers without
     /// reaching the composite or the top (issue #855).
     TooDeep,

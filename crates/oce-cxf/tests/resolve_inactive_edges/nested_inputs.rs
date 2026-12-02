@@ -526,3 +526,31 @@ fn nested_input_at_the_deepest_nesting_is_refused_where_its_driver_was_dropped()
         nested_input_refused_and_block_input_undriven(&input, &format!("{gain_name}.u"))
     );
 }
+
+/// Probe L1 (deep review of GitHub #860): `sub.u` is listed as an output by two pruned nodes,
+/// first in `@graph` one INSIDE `sub`, on the side `sub.u` drives, then one outside, on the side
+/// it is driven from. Every lister is read, not only the first: the outside one drove it.
+#[test]
+fn nested_input_listed_by_pruned_nodes_on_both_sides_is_refused_for_the_outside_one() {
+    let mut graph = root(&["sub", "dis"], &[], &["y"]);
+    graph.extend(composite(
+        "sub",
+        &["sub.src", "sub.in"],
+        &["sub.u"],
+        &["sub.y"],
+    ));
+    graph.extend(constant("sub.src", &[], false));
+    let mut inside = constant("sub.in", &[], true);
+    inside[0]["S231:hasOutput"] = references(&["sub.in.y", "sub.u"]);
+    graph.extend(inside);
+    let mut outside = constant("dis", &[], true);
+    outside[0]["S231:hasOutput"] = references(&["dis.y", "sub.u"]);
+    graph.extend(outside);
+    graph.push(real_in("sub.u", &["sub.y"], false));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        nested_input_refused_and_y_undriven("sub.u")
+    );
+}

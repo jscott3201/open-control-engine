@@ -1046,9 +1046,24 @@ so far, and no tag is cut by the bump.
   bounded: a 1 MiB disabled driver 200 pruned levels down, fanned out to 65,535 copies of a
   nested output, is refused in about the time the same document takes at depth 64 (2.4 s in a
   debug build, where the base took 3.3 s to load it). No tracked or library document changes
-  outcome. A disabled node that two composites list in `containsBlock`, wired across a nested
-  boundary, still has no side and is neither counted nor refused here
-  (`docs/host-responsibilities.md` says so).
+  outcome.
+- **Breaking: a disabled node listed by more than one composite is refused where it meets a
+  nested composite's port** (GitHub #860, issue #855; owner ruling of 2026-12-01). An active node
+  two composites list in `containsBlock` is refused as `shared-instance`, but the containment walk
+  does not enter pruned nodes, so a disabled one listed twice was refused by nothing, and the walk
+  that tells a disabled node's side of a nested composite could not tell its side: wired to a
+  nested input or output it was neither counted as a dropped driver nor checked for direction,
+  and the document loaded with only the warning its missing wiring left (the deep review's
+  probes Q18, Q18b, Q18g). A nested port connected to such a node, to a child of a disabled
+  composite listed so, or listed as its own output by one, is now refused as
+  `malformed-document`, the port as subject, whatever else drives it ("the side of an inactive
+  conditional node connected to this nested composite port cannot be derived: more than one
+  composite lists it, or a disabled composite it sits in, in containsBlock"). Only at a nested
+  boundary: a disabled node listed twice that meets no nested port is dropped with its edges as
+  before (GitHub #194; the three `false_guard_*` totality fixtures still load cleanly), and one
+  wired to a block input or a root output keeps that end's own refusal. An active node listed
+  twice adds nothing beside its `shared-instance` refusal. No tracked or library document changes
+  outcome.
 - **Breaking: a typing token whose expansion is no absolute IRI is refused as `relative-iri`**
   (GitHub #854, issue #636; owner rulings of 2026-11-28 and 2026-12-01). A `@type` value or an
   `isOfDataType` reference that did not expand was kept as written and never refused: a leaf typed

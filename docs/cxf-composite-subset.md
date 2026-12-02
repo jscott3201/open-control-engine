@@ -137,10 +137,19 @@ else drives it (issue #855). Only a connection across a chain of pruned composit
 nesting bound does not count, makes one: a disabled block at the bottom of 65 pruned composites
 inside the port's composite, or of 64 under the root for a port it drives from outside (the walk
 follows that one to the top). A deep pruned chain that no connection crosses, or one wired only
-to flat ports, is dropped as before. One shape still has no side and
-no refusal: a pruned node that two composites list in `containsBlock`, wired across a nested
-boundary, is neither counted nor checked, and the document loads with the findings the missing
-wiring leaves (an active node listed twice is refused as `shared-instance`; a pruned one is not).
+to flat ports, is dropped as before.
+
+The walk cannot tell the side of a pruned node that more than one composite lists in
+`containsBlock` either, nor of one inside a pruned composite listed so. An active node listed
+twice is refused as `shared-instance` where the containment walk reaches it again, but that walk
+does not enter pruned nodes. Such a node connected to an active nested port, or listing one as
+its own output, is refused the same way at the nested boundary (owner ruling of 2026-12-01,
+issue #855): `malformed-document` "the side of an inactive conditional node connected to this
+nested composite port cannot be derived: more than one composite lists it, or a disabled
+composite it sits in, in containsBlock", the port as subject, whatever else drives it. Only
+there: a pruned node listed twice that meets no nested port is dropped with its edges as before
+(GitHub #194), so one wired to a block input leaves it to single assignment and one wired to a
+root output leaves it to the root rule.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 

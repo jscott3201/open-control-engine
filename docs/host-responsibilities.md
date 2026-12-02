@@ -888,11 +888,10 @@ never had a driver is not refused, and the root output it feeds warns as any und
 does. A disabled node too deep for the importer to tell which side of a nested composite it sits
 on (beneath a chain of about 64 pruned composites, wired across it; the exact bound is in
 [Active nodes](cxf-composite-subset.md#active-nodes)) is refused too, as `malformed-document`
-with the `composite/nesting-too-deep` tag naming the nested port (issue #855). One shape still
-loads with only the warning the missing wiring leaves: a disabled node that two composites list
-in `containsBlock`, wired across a nested composite's boundary, has no side to count or check,
-so a host should treat an `undriven-boundary-output` warning on a document with a disabled node
-as it treats the refusal. The input side mirrors the warning: a
+with the `composite/nesting-too-deep` tag naming the nested port (issue #855), and so is one
+whose side cannot be told because more than one composite lists it in `containsBlock` (owner
+ruling of 2026-12-01), as `malformed-document` naming the nested port. None of these shapes
+loads with only the warning any more. The input side mirrors the warning: a
 root `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
 an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for
