@@ -484,13 +484,14 @@ fn the_coverage_counts_are_the_design_notes() {
             "Time"
         ]
     );
-    // Curation: twelve classes named, thirteen notes, four descriptions (thirteen classes and six
-    // descriptions before issue #773 removed `MatrixGain`'s curated `nin` and `nout`).
+    // Curation: thirteen classes named, fourteen notes, four descriptions (issue #773 removed
+    // `MatrixGain` with its curated `nin` and `nout`; issue #874 added `Integers.Stage`'s
+    // zero-hold pitfall).
     let curated_file = curated();
-    assert_eq!(curated_file.classes.len(), 12);
+    assert_eq!(curated_file.classes.len(), 13);
     assert_eq!(
         classes.iter().map(|class| class.notes.len()).sum::<usize>(),
-        13
+        14
     );
     let descriptions: usize = curated_file
         .classes
