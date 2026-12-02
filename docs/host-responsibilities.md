@@ -919,8 +919,16 @@ on (beneath a chain of about 64 pruned composites, wired across it; the exact bo
 with the `composite/nesting-too-deep` tag naming the nested port (issue #855), and so is one
 whose side cannot be told because more than one composite lists it in `containsBlock` (owner
 ruling of 2026-12-01), as `malformed-document` with the `composite/shared-inactive-instance` tag
-naming the nested port. None of these shapes
-loads with only the warning any more. The input side mirrors the warning: a
+naming the nested port. None of these shapes loads with only the warning any more. A connection
+between an input and an output of one nested composite is read as a pass-through inside it.
+Exterior feedback from such a composite's output to its own input, written in its parent, has the
+same two IRIs in flat CXF. Where the composite's other connections do not settle which reading is
+meant, the connection is refused as `direction-mismatch` naming the input (issue #862, owner
+ruling of 2026-12-01; see
+[Rule 6](cxf-composite-subset.md#rule-6--boundary-elision-rejects-generic-diagnostics)). Before,
+such feedback loaded with the output it fed undriven. A model that needs that feedback cannot be
+loaded until composite lowering (M7). An emitter can route it through a block at the parent level
+instead. The input side mirrors the warning: a
 root `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
 input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
 an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for

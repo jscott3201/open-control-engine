@@ -42,6 +42,7 @@ mod diagnostics;
 mod dropped_drivers;
 mod endpoints;
 mod inactive;
+mod same_composite;
 
 use endpoints::Endpoint;
 pub(super) use endpoints::{CanonicalConnections, EndpointIx, LoweringEndpoints, SharedIris};
@@ -102,6 +103,10 @@ pub(super) struct CompositeOrientation {
     /// Each active port a pruned node lists as its own output, with every such pruned node
     /// (`dropped_drivers`): the port was reinstated for an active composite that declares it.
     pruned_output_listers: HashMap<String, Vec<NodeIx>>,
+    /// Each disabled output of a nested composite a pruned node lists as its own output, with
+    /// every such pruned node (`same_composite`): a disabled output's drivers are often disabled
+    /// with it.
+    disabled_output_listers: HashMap<String, Vec<NodeIx>>,
 }
 
 impl CompositeOrientation {

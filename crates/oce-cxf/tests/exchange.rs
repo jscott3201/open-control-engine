@@ -120,6 +120,7 @@ mod resolve_property_keys;
 mod resolve_reference_keys;
 mod resolve_relative_typing_tokens;
 mod resolve_reserved_context_terms;
+mod resolve_same_composite_relations;
 mod resolve_term_controls;
 mod resolve_term_shapes;
 mod resolve_type_near_miss;

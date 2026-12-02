@@ -25,21 +25,21 @@ mod nested_inputs;
 const M: &str = "http://example.org#p";
 const CONSTANT: &str = "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant";
 const GAIN: &str = "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter";
-const UNDRIVEN: &str = "input is undriven (in-degree 0)";
+pub(crate) const UNDRIVEN: &str = "input is undriven (in-degree 0)";
 
-fn id(local: &str) -> String {
+pub(crate) fn id(local: &str) -> String {
     format!("{M}.{local}")
 }
 
-fn reference(local: &str) -> Value {
+pub(crate) fn reference(local: &str) -> Value {
     json!({ "@id": id(local) })
 }
 
-fn references(locals: &[&str]) -> Value {
+pub(crate) fn references(locals: &[&str]) -> Value {
     Value::Array(locals.iter().map(|local| reference(local)).collect())
 }
 
-fn guard(node: &mut Value) {
+pub(crate) fn guard(node: &mut Value) {
     node["S231:isConditionalComponent"] = json!(true);
     node["S231:conditionalExpression"] = json!("have");
 }
@@ -57,16 +57,16 @@ fn port(kind: &str, name: &str, to: &[&str], guarded: bool) -> Value {
     node
 }
 
-fn real_in(name: &str, to: &[&str], guarded: bool) -> Value {
+pub(crate) fn real_in(name: &str, to: &[&str], guarded: bool) -> Value {
     port("S231:RealInput", name, to, guarded)
 }
 
-fn real_out(name: &str, to: &[&str], guarded: bool) -> Value {
+pub(crate) fn real_out(name: &str, to: &[&str], guarded: bool) -> Value {
     port("S231:RealOutput", name, to, guarded)
 }
 
 /// A `Constant` block `name` whose output drives `to`, disabled when `guarded`.
-fn constant(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
+pub(crate) fn constant(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
     let mut block = json!({ "@id": id(name), "@type": CONSTANT,
         "S231:hasParameter": reference(&format!("{name}.k")),
         "S231:hasOutput": reference(&format!("{name}.y")) });
@@ -81,7 +81,7 @@ fn constant(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
 }
 
 /// A `MultiplyByParameter` block `name` whose output drives `to`, disabled when `guarded`.
-fn gain(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
+pub(crate) fn gain(name: &str, to: &[&str], guarded: bool) -> Vec<Value> {
     let mut block = json!({ "@id": id(name), "@type": GAIN,
         "S231:hasParameter": reference(&format!("{name}.k")),
         "S231:hasInput": reference(&format!("{name}.u")),
@@ -104,7 +104,7 @@ fn have(owner: &str) -> Value {
 }
 
 /// The root composite with its children and declared boundary ports, and its guard parameter.
-fn root(children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
+pub(crate) fn root(children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
     let mut node = json!({ "@id": M, "@type": "S231:Block",
         "S231:containsBlock": references(children),
         "S231:hasParameter": { "@id": format!("{M}.have") } });
@@ -134,7 +134,12 @@ fn sub(u_guarded: bool, y_guarded: bool, y_to: &[&str]) -> Vec<Value> {
 }
 
 /// A composite `name` holding `children`, with its own guard parameter `have = false`.
-fn composite(name: &str, children: &[&str], inputs: &[&str], outputs: &[&str]) -> Vec<Value> {
+pub(crate) fn composite(
+    name: &str,
+    children: &[&str],
+    inputs: &[&str],
+    outputs: &[&str],
+) -> Vec<Value> {
     let mut node = json!({ "@id": id(name), "@type": "S231:Block",
         "S231:containsBlock": references(children),
         "S231:hasParameter": { "@id": format!("{}.have", id(name)) } });
@@ -148,12 +153,12 @@ fn composite(name: &str, children: &[&str], inputs: &[&str], outputs: &[&str]) -
 }
 
 /// `node` with `S231:isConnectedTo` set to `to`.
-fn wired(mut node: Value, to: &[&str]) -> Value {
+pub(crate) fn wired(mut node: Value, to: &[&str]) -> Value {
     node["S231:isConnectedTo"] = references(to);
     node
 }
 
-fn document(graph: Vec<Value>) -> Value {
+pub(crate) fn document(graph: Vec<Value>) -> Value {
     json!({ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": graph })
 }
 
@@ -161,7 +166,7 @@ fn document(graph: Vec<Value>) -> Value {
 /// `(source, target)`, each external input as `(owning block, boundary input)`, each boundary
 /// output as `(output, driving connector)`.
 #[derive(Debug, PartialEq)]
-enum Outcome {
+pub(crate) enum Outcome {
     Loaded {
         connections: Vec<(String, String)>,
         external_inputs: Vec<(String, String)>,
@@ -180,7 +185,7 @@ fn connector_iri(graph: &ModelGraph, id: oce_model::ConnectorId) -> String {
         .to_owned()
 }
 
-fn import(document: &Value) -> Outcome {
+pub(crate) fn import(document: &Value) -> Outcome {
     let bytes = serde_json::to_vec(document).expect("serialize");
     match import_cxf(&bytes, &ResolveOptions::default()) {
         Ok((graph, report)) => Outcome::Loaded {
@@ -223,20 +228,20 @@ fn import(document: &Value) -> Outcome {
     }
 }
 
-fn error(code: DiagCode, message: &str, subject: &str) -> Diagnostic {
+pub(crate) fn error(code: DiagCode, message: &str, subject: &str) -> Diagnostic {
     Diagnostic::error(code, message).with_subject(id(subject))
 }
 
-fn warning(code: DiagCode, message: &str, subject: &str) -> Diagnostic {
+pub(crate) fn warning(code: DiagCode, message: &str, subject: &str) -> Diagnostic {
     Diagnostic::warning(code, message).with_subject(id(subject))
 }
 
-fn edge(source: &str, target: &str) -> (String, String) {
+pub(crate) fn edge(source: &str, target: &str) -> (String, String) {
     (id(source), id(target))
 }
 
 /// A model that loads with no diagnostic, these connections and `y` driven by `y_source`.
-fn clean_load(connections: Vec<(String, String)>, y_source: &str) -> Outcome {
+pub(crate) fn clean_load(connections: Vec<(String, String)>, y_source: &str) -> Outcome {
     Outcome::Loaded {
         connections,
         external_inputs: Vec::new(),

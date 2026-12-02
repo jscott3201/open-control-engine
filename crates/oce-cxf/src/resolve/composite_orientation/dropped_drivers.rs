@@ -117,10 +117,13 @@ impl CompositeOrientation {
         // A relation authored again classifies as it did: each distinct one is walked once.
         let mut classified: HashSet<(EndpointIx, EndpointIx)> = HashSet::new();
         for &(source, target) in canonical.authored() {
-            if !classified.insert((source, target)) {
+            let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
+            // A relation with no nested boundary port is no concern here: flat documents build no
+            // per-relation set.
+            let roles = [source_port, target_port].map(|port| self.nested_role(port.role));
+            if roles == [None, None] || !classified.insert((source, target)) {
                 continue;
             }
-            let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
             match (source_port.inactive, target_port.inactive) {
                 (false, false) => {
                     let nested = [source, target]
@@ -263,7 +266,7 @@ impl CompositeOrientation {
     /// Whether `location` sits on the side the nested boundary port `(owner, input)` is driven
     /// from: outside `owner` for an input; `owner` itself (its own interface) or inside it for an
     /// output. `Err` where the walk through pruned containers cannot tell.
-    fn on_driven_side(
+    pub(super) fn on_driven_side(
         &self,
         (owner, input): (NodeIx, bool),
         location: NodeIx,
@@ -274,7 +277,7 @@ impl CompositeOrientation {
 
     /// The owner of the active port `port` and whether it is an input, when it is a boundary port
     /// of an active nested composite: one lowering erases, claimed by that composite alone.
-    fn nested_boundary(&self, port: &Endpoint<'_>) -> Option<(NodeIx, bool)> {
+    pub(super) fn nested_boundary(&self, port: &Endpoint<'_>) -> Option<(NodeIx, bool)> {
         if port.inactive || !port.elided {
             return None;
         }
@@ -282,7 +285,7 @@ impl CompositeOrientation {
     }
 
     /// [`Self::nested_boundary`] by IRI, for an active port no authored edge names.
-    fn nested_owner(&self, port: &str) -> Option<(NodeIx, bool)> {
+    pub(super) fn nested_owner(&self, port: &str) -> Option<(NodeIx, bool)> {
         if self.top_inputs.contains(port) || self.top_outputs.contains(port) {
             return None;
         }
@@ -290,7 +293,7 @@ impl CompositeOrientation {
     }
 
     /// The owner and direction of a boundary role of a composite other than the root.
-    fn nested_role(&self, role: Option<Option<Role>>) -> Option<(NodeIx, bool)> {
+    pub(super) fn nested_role(&self, role: Option<Option<Role>>) -> Option<(NodeIx, bool)> {
         match role {
             Some(Some(Role::BoundaryInput(owner))) if Some(owner) != self.root => {
                 Some((owner, true))
