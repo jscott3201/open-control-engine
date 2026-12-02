@@ -143,9 +143,10 @@ code was run.
 
 ## 3. Non-finite input, and parameters the validator refuses
 
-The lemma needs `h >= 0` and the proof a non-NaN `u`. Outside that the rule is still the same
-fixed arithmetic, so it ends and is deterministic; what it yields is **pinned, not claimed equal
-to any tool**.
+The lemma needs `h >= 0`, and the claim of equality with a tool needs a non-NaN `u`: under IEEE
+comparisons the argument of section 2.1 goes through for NaN too, but what a tool's relations
+answer for NaN is the tool's own. Outside that the rule is still the same fixed arithmetic, so it
+ends and is deterministic; what it yields is **pinned, not claimed equal to any tool**.
 
 - **`u` NaN.** Every comparison is false, so both checks become false, the condition is
   `t >= tNext`, and a firing selects `y = 0` (`stage_for_u`, as today) with the lower threshold
@@ -249,15 +250,16 @@ from settled ones without `u`.
 - **`tools/golden-gen/src/integers_stage.rs` changes in step.** Its `stage_y` is the same
   single evaluation as the block and would otherwise remain a reference for the old behaviour.
   It is rewritten to the rule, written from `Stage.mo` and this note and not from the block, and
-  gains scenarios that tell the two apart (section 7), which raises the provenance count of 422
+  gains scenarios that tell the two apart (section 8), which raises the provenance count of 422
   and every literal that pins it.
 - **Tests that pin the previous behaviour** and are rewritten: in
   `blocks/integers_stage_tests.rs`, `emitted_trace_and_state_words_are_deterministic` (the
   words) and GitHub #878's
   `a_hold_up_to_the_frame_period_acts_as_a_zero_hold_once_an_event_has_fired`, whose trace at
-  holds 0.5 and 1 s becomes OpenModelica's `0 1 2 1 2 1 2 2 1 1 1 2 1 2 ...` and at hold 0
-  `0 1 2 2 ...` (the script); its two neighbours (a start above `h`, a 2 s hold) keep their
-  outputs. `stage.engine.csv` is rewritten with `OCE_BLESS_STAGE=1`. The block's rustdoc section
+  a 1 s hold becomes OpenModelica's `0 1 2 1 2 1 2 2 1 1 1 2 1 2 ...` and at hold 0
+  OpenModelica's `0 1 2 2 ...`; at 0.5 s the script gives the 1 s trace (a hold that ends
+  between frames, so section 2.3 applies and no tool run stands behind it). Its two neighbours
+  (a start above `h`, a 2 s hold) keep their outputs. `stage.engine.csv` is rewritten with `OCE_BLESS_STAGE=1`. The block's rustdoc section
   "Known difference from a Modelica tool", the `pitfall` note on `holdDuration` in `oce-vocab`
   with its `engine_agreement` test, and the `open_modelica_stage.rs` paragraph of `TESTING.md`
   lose the single-evaluation difference. `integer_stage_future_deadline_continues_bit_exactly`
@@ -292,7 +294,7 @@ the ones with a `when` clause, or built from one, are below.
 | `Logical.TrueDelay` | Source has the shape (`elsewhen time >= pre(t_next)`, and every branch assigns `t_next`). Engine does not share it: it keeps a dwell timer and tests it as a level, with no stored condition. |
 | `Logical.TrueFalseHold` | Source has the shape (the third condition reads `pre(entryTimeTrue)` and `pre(entryTimeFalse)`, which the body assigns). Engine does not share it: held value and dwell timer, a level test. |
 | `Logical.TimerAccumulating` | Source has the shape (`elsewhen u and time >= t + pre(entryTime) - pre(yAcc)`; the `reset` branch assigns both while `u` can be true). Engine does not share it: `passed` is a level test on the accumulated time. |
-| `Logical.Timer` | The threshold branch reads `pre(entryTime)`, assigned only by `when u`, before which `u`, and so that condition, was false. Does not share; the engine tests a level. |
+| `Logical.Timer` | The threshold branch reads `pre(entryTime)`, which only `when u` changes, and before `u` rises that condition is false. Does not share; the engine tests a level. |
 | `Utilities.SunRiseSet` | Source has the shape (`when time >= pre(nextSunRise)` assigns `nextSunRise`). Engine does not share it, and has the reverse: a level test each frame where upstream has an edge. They differ only if the computed next instant is not after `time`; not examined (follow-up B). |
 | `Logical.Toggle` | Conditions read `pre(y)`, which the body assigns, but each also needs `change(u)`, false in any second evaluation, so nothing re-fires; the engine stores `y` and the previous inputs, not a condition. Does not share. Compared with OpenModelica under issue #810. |
 | `Logical.Latch`, `Integers.OnCounter`, `Discrete.TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, `Reals.IntegratorWithReset`, `Reals.Ramp` | The condition is a Boolean input. Does not share; feedback into it through the graph is the `algebraic-loop` refusal and the pulse rule. |
@@ -309,9 +311,11 @@ No other class needs this rule. Proposed follow-up issues, none fixed here:
 - **B.** `SunRiseSet`: decide from `computeSunRise` and `computeSunSet` whether the returned
   instant can be at or before `time` (a `timZon` far from `lon`), where upstream's `when` would
   never fire again and the engine recomputes at each frame.
-- **C.** `TrueDelay`, `TrueFalseHold` and `TimerAccumulating` have no OpenModelica pilot for a
-  delay or hold at or below the frame period, or for a reset while `u` is true. The reading above
-  says they agree; a pilot run would make that evidence.
+- **C.** No pilot under `tools/openmodelica-event-reference/events/` instantiates `TrueDelay`
+  or `TrueFalseHold`, and the ones with a `TimerAccumulating` reset it with `t = 100`, so
+  `passed` is never set before a reset. A delay or hold at or below the frame period, and a
+  reset after `passed`, are where the source's shape would show. The reading above says the
+  engine agrees; a pilot run would make that evidence.
 
 ## 8. Test plan
 
