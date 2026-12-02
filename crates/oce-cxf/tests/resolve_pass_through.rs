@@ -563,6 +563,12 @@ fn unconsumed_nested_pass_through_is_symmetric_and_reports_only_the_unread_root_
         .as_object_mut()
         .expect("sub output node")
         .remove("S231:isConnectedTo");
+    // `sub.y`'s only driver is the pass-through: with the fixture's `sub.gain.y → sub.y` kept it
+    // would have two (issue #862 refuses that relation, read either way it drives a port twice).
+    node_mut(&mut forward, ".sub.gain.y")
+        .as_object_mut()
+        .expect("sub gain output node")
+        .remove("S231:isConnectedTo");
     let forward_graph = import_with_unread_root_input(&forward);
 
     let mut reverse = forward.clone();

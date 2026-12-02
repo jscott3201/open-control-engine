@@ -172,6 +172,9 @@ pub(super) fn lower<'a>(
     let nested_port_types =
         super::nested_boundaries::check(doc, by_id, specialization, &boundary, &canonical, diags);
     boundary.refuse_dropped_nested_drivers(&canonical, diags);
+    // Two ports of one nested composite are read as an interior pass-through; a relation flat
+    // CXF does not decide between that and exterior feedback is refused here (issue #862).
+    boundary.refuse_unreadable_same_composite_relations(&canonical, diags);
     // Step 9 checks the directions of an edge with an inactive end where that end has one; a
     // port the inactive nodes' declarations give two is refused here, wherever its edges go.
     refuse_undirected_inactive_ends(

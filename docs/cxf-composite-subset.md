@@ -446,6 +446,30 @@ silently removes a relation: an input driven twice still rejects. Authoring the 
 both endpoints collapses when either spelling required re-anchoring. In particular, both directions
 between one composite's input and output denote one pass-through relation, not a boundary cycle.
 
+**Two ports of one nested composite (issue #862; owner ruling of 2026-12-01).** A relation
+between an input `u` and an output `y` of the same nested composite is read as that interior
+pass-through, `u` driving `y`. But flat CXF writes exterior feedback, `connect(sub.y, sub.u)` in
+the composite's parent, with the same two IRIs, and CDL §7.10 gives `connect` no argument order,
+so the authored direction does not tell them apart. The relation is kept only where the
+pass-through is the one consistent reading, or where both readings give the same model and the
+same findings. That holds with `u` active when either:
+
+- nothing else drives `y` from inside the composite (no other connection, no disabled driver, no
+  pruned node listing `y` as its own output); or
+- `u` has a live driver outside the composite and every other driver of `y` from inside is
+  disabled (complementary guards).
+
+Otherwise it is refused as `direction-mismatch`, "connection between an input and an output of
+one nested composite cannot be read: it is a pass-through inside the composite or feedback outside
+it, and the composite's other connections do not decide which", the input as subject, once per
+input. That covers active feedback whose output is driven from inside (`sub.src.y → sub.yd`,
+`sub.yd → sub.u`), the same from a disabled `sub.yd`, and a relation that drives a port twice
+either way. A relation with a disabled input is removed with it under either reading and keeps
+today's outcome. Two inputs, two outputs and a port related to itself stay refused as
+contradictory. The root has no outside, so a root pass-through is outside the rule. Reading
+exterior feedback, and the input–input and output–output shapes, waits for composite lowering
+(M7). The [design note](design/same-composite-relations.md) enumerates every case.
+
 The boundary walk preserves canonical target order and duplicate multiplicity below its resource
 limits. It checks an active-path cycle or missing boundary node before the hop limit, so those
 shapes retain their `UnresolvedReference` outcome at the boundary. The target-examination budget

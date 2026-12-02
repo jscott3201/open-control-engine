@@ -42,6 +42,7 @@ mod diagnostics;
 mod dropped_drivers;
 mod endpoints;
 mod inactive;
+mod same_composite;
 
 use endpoints::Endpoint;
 pub(super) use endpoints::{CanonicalConnections, EndpointIx, LoweringEndpoints, SharedIris};

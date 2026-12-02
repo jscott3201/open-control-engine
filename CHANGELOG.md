@@ -1011,6 +1011,28 @@ so far, and no tag is cut by the bump.
 
 ### CXF import and export
 
+- **Breaking: a relation between an input and an output of one nested composite that flat CXF
+  does not decide is refused** (GitHub #XXXX, issue #862; owner ruling of 2026-12-01). The
+  importer reads a relation between two ports of the same nested composite as the interior
+  pass-through `u → y`, but flat CXF writes exterior feedback, `connect(sub.yd, sub.u)` in the
+  composite's parent, with the same two IRIs, and CDL §7.10 gives `connect` no argument order.
+  So feedback lost its driver: with `sub.src.y → sub.yd` and `sub.u → sub.y → y` (the review of
+  GitHub #860, probe F1), the document loaded with `y` undriven and only a warning, and the same
+  with `sub.yd` disabled (Q14) escaped the nested-input refusal of issue #855. A relation that also
+  drove `sub.u` from outside loaded with no diagnostic at all, `sub.yd`'s inside driver silently
+  lost. Such a relation, with its input active, is now kept only where the pass-through is the one
+  consistent reading or both readings give the same model and findings: nothing else drives the
+  output from inside, or the input has a live driver outside and every other inside driver of the
+  output is disabled. Otherwise it is refused as `direction-mismatch` ("connection between an
+  input and an output of one nested composite cannot be read: …"), the input as subject, once per
+  input. A relation with a disabled input, two inputs, two outputs and a port related to itself
+  keep today's outcome, and a root pass-through is outside the rule. Reading exterior feedback
+  correctly waits for composite lowering (M7). The design note
+  `docs/design/same-composite-relations.md` enumerates every case. No tracked or library
+  document changes outcome: the corpus holds 23 relations between two ports of one composite,
+  all on the root. One test document in `resolve_pass_through.rs` drove a nested output twice
+  beside its pass-through; the test now removes the second driver and still pins what it was
+  written for.
 - **Breaking: a nested composite's input whose every driver outside it is disabled is refused**
   (GitHub #860, issue #855; the input side of the owner ruling of 2026-12-01 on issue #849). A
   nested composite's input is erased by lowering, so a dropped driver of it was not traced:
