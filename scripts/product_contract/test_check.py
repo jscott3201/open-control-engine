@@ -240,30 +240,128 @@ class TraceabilityTests(unittest.TestCase):
                 self.change_cell("PC-006", 7, value)
                 self.rejects(message)
 
-    def test_removed_ignored_and_duplicate_rust_test_declarations_refuse(self):
-        path = self.root / "crates/oce-api/src/tests/pre_execution_profile_tests.rs"
+    SEED = "parameter_seed_is_first_call_output_and_equal_time_calls_advance_memory"
+    SEED_PATH = "crates/oce-api/src/tests/pre_execution_profile_tests.rs"
+    SEED_NEEDLE = f"#[test]\nfn {SEED}()"
+    PY_TEST = "test_report_is_an_independent_byte_golden"
+    PY_NEEDLE = f"    def {PY_TEST}(self):\n"
+
+    def rust_seed(self):
+        path = self.root / self.SEED_PATH
         original = path.read_text()
-        needle = "#[test]\nfn parameter_seed_is_first_call_output_and_equal_time_calls_advance_memory()"
-        self.assertIn(needle, original)
-        for replacement in (needle.replace("#[test]", "// test removed"),
-                            needle.replace("#[test]", "#[test]\n#[ignore]")):
+        self.assertEqual(original.count(self.SEED_NEEDLE), 1)
+        return path, original
+
+    def test_removed_and_duplicate_rust_test_declarations_refuse(self):
+        path, original = self.rust_seed()
+        for replacement in (self.SEED_NEEDLE.replace("#[test]", "// test removed"),
+                            self.SEED_NEEDLE.replace("#[test]", "#[cfg_attr(test, test)]"),
+                            self.SEED_NEEDLE.replace("#[test]", "#[test]\nconst MARK: u8 = 0;")):
             with self.subTest(replacement=replacement):
-                path.write_text(original.replace(needle, replacement))
-                self.rejects("unique test declaration")
-        path.write_text(original + "\n" + needle + " {}\n")
-        self.rejects("ambiguous anchor, 2 declarations: crates/oce-api/src/tests/"
-                     "pre_execution_profile_tests.rs#parameter_seed_is_first_call_output")
+                path.write_text(original.replace(self.SEED_NEEDLE, replacement))
+                self.rejects(f"unique test declaration required: {self.SEED_PATH}#{self.SEED}")
+        path.write_text(original + "\n" + self.SEED_NEEDLE + " {}\n")
+        self.rejects(f"ambiguous anchor, 2 declarations: {self.SEED_PATH}#{self.SEED}")
+
+    def test_rust_test_hidden_in_comments_literals_or_macro_bodies_is_absent(self):
+        # Rename the real test, then leave a lexically perfect copy where no compiler sees a test.
+        path, original = self.rust_seed()
+        renamed = original.replace(f"fn {self.SEED}()", f"fn {self.SEED}_renamed()")
+        copy = f"#[test]\nfn {self.SEED}() {{}}\n"
+        for hiding in (
+            "".join(f"// {line}\n" for line in copy.splitlines()),
+            f"/* outer /* nested */\n{copy}*/\n",
+            f"const HIDDEN: &str = \"\n{copy}\";\n",
+            f"const HIDDEN: &str = r##\"\n\"#\n{copy}\"##;\n",
+            f"const HIDDEN: &[u8] = br#\"\n{copy}\"#;\n",
+            f"macro_rules! hidden {{\n    () => {{\n        {copy}    }};\n}}\n",
+        ):
+            with self.subTest(hiding=hiding):
+                path.write_text(renamed + "\n" + hiding)
+                self.rejects(f"anchor not found: {self.SEED_PATH}#{self.SEED}")
+        # The same hidden copies beside the real test are not a second declaration.
+        for hiding in (f"/* {copy} */\n", f"const C: char = '\"';\nconst S: &str = \"\n{copy}\";\n"):
+            with self.subTest(beside=hiding):
+                path.write_text(original + "\n" + hiding)
+                self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_rust_test_attributes_doc_comments_and_comments_are_accepted_in_any_order(self):
+        path, original = self.rust_seed()
+        fn = f"fn {self.SEED}()"
+        for form in (f"#[test]\n#[should_panic]\n{fn}", f"#[test]\n/// A doc line.\n{fn}",
+                     f"#[test] // a trailing note\n{fn}", f"#[allow(clippy::float_cmp)]\n#[test]\n{fn}",
+                     f"/// Doc first.\n#[test]\n// note\n#[cfg_attr(miri, allow(unused))]\n{fn}",
+                     f"#[test]\n#[should_panic(expected = \"a ] in a string\")]\n{fn}"):
+            with self.subTest(form=form):
+                path.write_text(original.replace(self.SEED_NEEDLE, form))
+                self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_accepted_gaps_ignored_cfg_gated_and_body_skipped_tests_still_pass(self):
+        # Recorded gaps, not endorsements: the locator is lexical and does not tell an ignored or
+        # cfg-gated test, or one skipped from its body, from a running one. PC-037 cites an
+        # #[ignore]d test that the strict-bit fan-in runs. Tightening this is a deliberate change.
+        path, original = self.rust_seed()
+        fn = f"fn {self.SEED}()"
+        for form in (f"#[ignore]\n#[test]\n{fn}", f"#[test]\n#[ignore = \"by design\"]\n{fn}",
+                     f"#[cfg(any())]\n#[test]\n{fn}"):
+            with self.subTest(form=form):
+                path.write_text(original.replace(self.SEED_NEEDLE, form))
+                self.assertEqual(self.run_fixture(), GOLDEN)
+        path.write_text(original)
+        source = self.root / "scripts/product_contract/test_check.py"
+        text = source.read_text()
+        source.write_text(text.replace(self.PY_NEEDLE,
+                                       self.PY_NEEDLE + "        self.skipTest('body skip')\n", 1))
+        self.assertEqual(self.run_fixture(), GOLDEN)
 
     def test_python_test_declaration_is_not_just_a_label(self):
         path = self.root / "scripts/product_contract/test_check.py"
         original = path.read_text()
-        needle = "    def test_report_is_an_independent_byte_golden(self):"
-        self.assertIn(needle, original)
-        path.write_text(original.replace(needle, "    def renamed_property(self):"))
-        self.rejects("anchor not found: scripts/product_contract/test_check.py"
-                     "#test_report_is_an_independent_byte_golden")
-        path.write_text(original.replace(needle, "    @unittest.skip('hidden')\n" + needle, 1))
-        self.rejects("unique test declaration required")
+        self.assertIn(self.PY_NEEDLE, original)
+        path.write_text(original.replace(self.PY_NEEDLE, "    def renamed_property(self):\n", 1))
+        self.rejects(f"anchor not found: scripts/product_contract/test_check.py#{self.PY_TEST}")
+        renamed = original.replace(self.PY_NEEDLE, "    def renamed_property(self):\n", 1)
+        for value, message in (
+            (original.replace(self.PY_NEEDLE, "    @unittest.skip('hidden')\n" + self.PY_NEEDLE, 1),
+             "unique test declaration required"),
+            (original.replace("\nclass TraceabilityTests(", "\n@unittest.skip('hidden')\nclass TraceabilityTests(", 1),
+             "unique test declaration required"),
+            (original.replace(self.PY_NEEDLE, "    if False:\n    " + self.PY_NEEDLE.replace("\n", "\n    "), 1),
+             "unique test declaration required"),
+            (original.replace(self.PY_NEEDLE, f"    def {self.PY_TEST}(self, extra):\n", 1),
+             "unique test declaration required"),
+            (renamed + f"\n'''\nclass Hidden:\n{self.PY_NEEDLE}        pass\n'''\n", "anchor not found"),
+            (renamed + f"\n# class Hidden:\n#{self.PY_NEEDLE}", "anchor not found"),
+        ):
+            with self.subTest(message=message, value=value[-80:]):
+                path.write_text(value)
+                self.rejects(message)
+
+    def test_shell_declarations_hidden_in_comments_strings_or_heredocs_are_absent(self):
+        path = self.root / ".github/scripts/check-default-no-db.sh"
+        original = path.read_text()
+        self.assertEqual(original.count("\nFACADE_STORAGE="), 1)
+        renamed = original.replace("\nFACADE_STORAGE=", "\nFACADE_STORAGE_RENAMED=")
+        for hiding in ("# FACADE_STORAGE='x'\n", "cat <<EOF\nFACADE_STORAGE='x'\nEOF\n",
+                       "cat <<-'END'\n\tFACADE_STORAGE='x'\n\tEND\n",
+                       "echo \"\nFACADE_STORAGE=x\n\"\n", "echo '\nFACADE_STORAGE=x\n'\n"):
+            with self.subTest(hiding=hiding):
+                path.write_text(renamed + hiding)
+                self.rejects("anchor not found: .github/scripts/check-default-no-db.sh#FACADE_STORAGE")
+                path.write_text(original + hiding + "grep -c x <<< \"$FACADE_STORAGE\"\n")
+                self.assertEqual(self.run_fixture(), GOLDEN)
+
+    def test_shell_function_forms_resolve(self):
+        path = self.root / ".github/scripts/check-default-no-db.sh"
+        original = path.read_text()
+        path.write_text(original + "function form_bare {\n  :\n}\nform_one_liner() { :; }\n"
+                        "function form_parens() {\n  :\n}\nform_next_line ()\n{\n  :\n}\n")
+        for name in ("form_bare", "form_one_liner", "form_parens", "form_next_line"):
+            with self.subTest(name=name):
+                self.change_cell("PC-006", 6, f"[source](../.github/scripts/check-default-no-db.sh#{name})")
+                self.assertEqual(self.run_fixture(), GOLDEN)
+        self.change_cell("PC-006", 6, "[source](../.github/scripts/check-default-no-db.sh#form)")
+        self.rejects("anchor not found")
 
     def cited_source_paths(self):
         """Every non-Markdown file the contract cites through a named anchor."""

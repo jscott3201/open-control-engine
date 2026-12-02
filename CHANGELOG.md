@@ -4514,18 +4514,25 @@ so far, and no tag is cut by the bump.
 - **The product contract cites its evidence by name, not by line number** (GitHub #870, issue
   #846). `docs/product-contract.md` pinned each test and source citation to a line range, so an
   edit anywhere above a cited test moved the pin and failed the contract check (GitHub #838 hit it
-  three times). A source-file fragment is now the name of one item: a test link's fragment is the
-  test's own name, and a grounding link's names a Rust fn, struct, const or other item, a Python
-  def, class or module-level name, or a shell function or top-level variable. The checker
-  (`scripts/product_contract/check.py`) resolves the name to exactly one declaration in the file
-  and refuses, with the citation in the message, a name with no declaration or with more than
-  one, a line-number fragment, and a fragment on a file type it cannot read declarations from;
-  every other check it made stays. All 138 line-pinned links are converted (124 test links, 14
-  grounding links); several grounding ranges had drifted off the item they named, and PC-015's
-  parameter-lifecycle and state-precondition ranges become the methods they meant (`halt`,
-  `set_param`, `resume`; `capture_preconditions`, `restore_preconditions`). No source file gains
-  a marker. The contract moves to revision 30, traceability only; its hostile tests add found,
-  missing, ambiguous, missing-file and edit-above-every-anchor controls.
+  three times). A source-file fragment is now the name of one item. A test link's fragment is the
+  test's own name. A grounding link's fragment names a Rust fn, struct, enum, union, trait, mod,
+  type, const, static or macro_rules macro; a Python def, class or module-level name; a shell
+  function written `name()`, `function name` or `function name()`; or a column-0 shell variable.
+  The checker (`scripts/product_contract/check.py`) blanks comments and string literals first
+  (Rust macro_rules bodies and shell here-documents too), then resolves the name to exactly one
+  declaration. It refuses, with the citation in the message, a name with no declaration or with
+  more than one, a line-number fragment, and a fragment on a file type it cannot read
+  declarations from. A cited test is located lexically. In Rust, a `test` attribute counts among
+  any attributes, doc comments and comments above the fn, in either order. In Python, the test is
+  an undecorated method taking only self in an undecorated module-level class, so a class-level
+  skip or a method under `if False:` is refused. An ignored or cfg-gated test is not told apart
+  from one that runs, and the hostile tests record that as an accepted gap. PC-037 cites an
+  ignored test that the strict-bit fan-in runs. All 138 line-pinned links are converted: 124 test
+  links, and 14 grounding links that become 21 named links. Two of those ranges had drifted off
+  their items. PC-015's parameter-lifecycle and state-precondition ranges, and PC-004's and
+  PC-030's admission range, become the items they meant. The no-DB pass-4 comment header is
+  re-targeted to the `FACADE_STORAGE` pattern. No source file gains a marker. The contract moves
+  to revision 30, traceability only.
 - **The README is written for users and open-source readers** (GitHub #852, issue #851). The root
   `README.md` goes from 573 lines to 271, and from an engineering log to a front page: what the
   engine is, how mature it is (pre-1.0: nothing frozen, no release schedule or support commitment)
