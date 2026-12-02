@@ -535,16 +535,16 @@ also warns at the initial instant that `y = pre_y_start = 0` violates the output
 `min = 1`. The block's rustdoc, its vocabulary note (`oce catalog`) and
 `crates/oce-blocks/src/integers_stage_tests.rs` say and pin the same.
 
-**Where the engine differs: open, not registered.** On 5 of the 30 runs the engine does not
-equal OpenModelica:
+**Where the engine differs: `DVG-000015`, open, and the NaN run.** On 5 of the 30 runs the
+engine does not equal OpenModelica:
 
-| Run | OpenModelica | Engine |
-| --- | --- | --- |
-| `n = 4`, hold 0, `u` = 0, .3, .5, .6, .8, .9, 1, 1, .9, .8, .6, .5, .3, 0, 0, 0, .3, .6, .9, 1 | 0 2 2 3 4, then 4 to the end | 0 2 2 2 2 2 2 2 2 2 2 2 2 1, then 1 to the end |
-| `n = 2`, hold 0, `u` = 0, .2, .6, .2, .6, .2, .6, .6, .2, .2, 0, .6, 0, .6, … | 0 1 2, then 2 | 0 1 1 1 2, then 2 |
-| the same `u`, hold 1 s (the frame period) | 0 1 2 1 2 1 2 2 1 1 1 2 1 2, then 2: follows `u` | 0 1 1 1 2, then 2: **stops at the top stage** |
-| `n = 2`, hold 2 s, `u` inside the hysteresis band of 0.5 after an event (.495, .495, .6, .6, .495) | … 1 1 1 2 2 1 … | … 1 1 1 1 2 2 … (frames 5 and 7) |
-| `n = 2`, hold 0, `u` = 0, NaN, .8, .8, 1, … | 0 0 2, then 2 | 0 at every frame |
+| Run | OpenModelica | Engine | Register |
+| --- | --- | --- | --- |
+| `n = 4`, hold 0, `u` = 0, .3, .5, .6, .8, .9, 1, 1, .9, .8, .6, .5, .3, 0, 0, 0, .3, .6, .9, 1 | 0 2 2 3 4, then 4 to the end | 0 2 2 2 2 2 2 2 2 2 2 2 2 1, then 1 to the end | `DVG-000015` |
+| `n = 2`, hold 0, `u` = 0, .2, .6, .2, .6, .2, .6, .6, .2, .2, 0, .6, 0, .6, … | 0 1 2, then 2 | 0 1 1 1 2, then 2 | `DVG-000015` |
+| the same `u`, hold 1 s (the frame period) | 0 1 2 1 2 1 2 2 1 1 1 2 1 2, then 2: follows `u` | 0 1 1 1 2, then 2: **stops at the top stage** | `DVG-000015` |
+| `n = 2`, hold 2 s, `u` inside the hysteresis band of 0.5 after an event (.495, .495, .6, .6, .495) | … 1 1 1 2 2 1 … | … 1 1 1 1 2 2 … (frames 5 and 7) | `DVG-000015` |
+| `n = 2`, hold 0, `u` = 0, NaN, .8, .8, 1, … | 0 0 2, then 2 | 0 at every frame | outside it (issues #363, #653) |
 
 The first four have one cause. A Modelica tool iterates an event until no discrete variable
 changes: after the `when` fires it evaluates `checkUpper`, `checkLower` and
@@ -567,11 +567,15 @@ are all false and fire to 0, and OpenModelica's run stays put and then stages.
 
 The engine's outputs are kept in `stage.engine.csv` beside OpenModelica's (the test writes it
 under `OCE_BLESS_STAGE=1`), and the test holds each differing run to exactly its frames.
-**`Stage` is unchanged and this change registers no known-divergence entry.** By the owner's
-rulings of 2026-12-02 the evidence lands alone, the divergence is registered as `DVG-000015` in
-a change of its own, the NaN run is outside that entry (issues #363 and #653), a load-time
-warning for `holdDuration = 0` is issue #879, and `Stage` is to change, the shape
-decided in a design note first, on issue #874.
+**`Stage` is unchanged, and the four NaN-free runs that differ are registered open as
+`DVG-000015`**, with both tables as its evidence, bound by digest. By the owner's rulings of
+2026-12-02 on issue #874 the evidence landed alone (GitHub #878) and the divergence is registered
+in a change of its own; it is not an accepted limit. `Stage` is to equal OpenModelica on the 28
+NaN-free runs by a block-level settled-value rule, its design note first (GitHub #881), and that
+fix will mark the entry resolved. The four runs name the entry in the test, and a test beside
+them fails if the entry is marked resolved while they name it, or if they stop naming it while
+it is open. The NaN run is pinned by the same test and is outside that entry (issues #363 and
+#653), and a load-time warning for `holdDuration = 0` is issue #879.
 
 **What this run does not show:** a hold that is not a whole number of frames (an event between
 frames is shown at the next frame, as `DVG-000005`), `h` other than the default `0.02 / n`,

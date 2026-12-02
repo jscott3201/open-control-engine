@@ -152,6 +152,24 @@ and a gate that accepted any text would restore exactly the false assurance desc
   `docs/design/sample-trigger-negative-start.md` will resolve the entry. The register holds
   fourteen entries, eleven of them open. Two regenerations of all thirteen pulse runs, the ten
   earlier ones included, were byte-identical. No behaviour, version or golden changes.
+- **`DVG-000015` registers, open, that `Integers.Stage` evaluates its `when` once per frame where
+  OpenModelica iterates the event to a fixed point** (GitHub #887, issue #874). On four of the 28
+  NaN-free runs of GitHub #878 the engine differs from the pinned `Stage.mo` in OpenModelica
+  1.25.1: after the `when` fires, the tool evaluates the checks again with the new thresholds and
+  `tNext`, so the condition can fall inside the event and rise at a later frame, and in the
+  engine, once an event has fired, a `holdDuration` up to the frame period behaves like 0. The
+  entry's scope is those four runs at their exact frames: `sampled_ramp` at hold 0 (frames 3 to
+  19), `alternate` at hold 0 (2 and 3) and at hold 1 s (2, 5, 8, 9, 10 and 12), and `band_two`
+  at hold 2 s (5 and 7). It binds the committed `stage.engine.csv` and `stage.canonical.csv` by
+  digest. The `not_a_number` run at hold 0 also differs; it stays pinned by the same test and is
+  outside the entry by the owner's ruling (issues #363 and #653). `open_modelica_stage.rs` (the
+  `conformance` binary, nightly) names `DVG-000015` on the four runs, and a new test there fails
+  if the entry is marked resolved while they name it, or if they stop naming it while it is open;
+  that check is now one helper in `known_divergence.rs`, which `open_modelica_pulse_events.rs`
+  uses too. The owner ruled on 2026-12-02 to fix it, by a block-level settled-value rule whose
+  design note comes first (GitHub #881), and to register it first, in a PR of its own; the fix
+  will resolve the entry. The register holds fifteen entries, twelve of them open. No behaviour,
+  version or golden changes.
 ### CXF import and export
 
 - **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter

@@ -67,7 +67,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use oce_api::{Engine, Value};
 use oce_conformance::CombiTimeTable;
 
-use crate::known_divergence::reader::{State, read_register};
+use crate::known_divergence;
 use crate::open_modelica_event_triggers::{IMAGE, columns, sha256};
 use crate::pulse_event_documents::{self, Doc};
 use crate::pulse_event_init_documents;
@@ -546,7 +546,6 @@ fn every_registered_pulse_divergence_binds_both_tables_by_digest() {
 #[test]
 fn registered_rows_name_exactly_the_open_entries_this_file_compares() {
     const HERE: &str = "crates/oce-conformance/tests/open_modelica_pulse_events.rs";
-    let register = read_register(REGISTER.as_bytes()).expect("the register validates");
     let named: BTreeSet<&str> = pilots()
         .into_iter()
         .flat_map(|pilot| pilot.expect.iter())
@@ -555,22 +554,7 @@ fn registered_rows_name_exactly_the_open_entries_this_file_compares() {
             Expect::Exact | Expect::Within(_) => None,
         })
         .collect();
-    for id in &named {
-        let entry = register
-            .entries
-            .iter()
-            .find(|entry| entry.id == *id)
-            .unwrap_or_else(|| panic!("{id} is registered"));
-        assert_eq!(entry.state, State::Open, "{id} is open while rows name it");
-        assert_eq!(entry.comparison_reference, HERE, "{id} is compared here");
-    }
-    let open_here: BTreeSet<&str> = register
-        .entries
-        .iter()
-        .filter(|entry| entry.state == State::Open && entry.comparison_reference == HERE)
-        .map(|entry| entry.id.as_str())
-        .collect();
-    assert_eq!(named, open_here, "every open entry compared here has rows");
+    known_divergence::assert_rows_name_exactly_the_open_entries_compared_in(HERE, &named);
     assert!(named.contains(NEGATIVE_START));
 }
 
