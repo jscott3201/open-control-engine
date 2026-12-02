@@ -296,6 +296,9 @@ fn the_budget_bounds_the_cheapest_nodes_at_the_admission() {
         panic!("nodes with no @id are refused");
     };
     assert_eq!(diagnostics[0].code, DiagCode::MissingConnectorId);
+    // The 22 MiB is an allowance for the refusals as measured (21,149,132 bytes for them), which
+    // moves with the length of the diagnostic's message: it is not a bound on anything. What
+    // holds a node to its size exactly is `a_node_is_held_in_496_bytes`.
     let held_and_refused = MAX_DOCUMENT_NODES as u64 * 496 + 22 * 1_024 * 1_024;
     assert!(
         reader.bytes_max <= held_and_refused,

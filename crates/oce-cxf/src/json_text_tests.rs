@@ -331,6 +331,42 @@ fn a_value_too_deep_to_read_back_is_not_held() {
 }
 
 #[test]
+fn a_text_built_past_the_nesting_limit_fails_to_write_and_never_panics() {
+    // `serde_json::Value` in memory has no nesting limit, so reading a text from one can build a
+    // text `serde_json` will not read back. Every way out of it is an error.
+    let mut value = Value::Null;
+    for _ in 0..200 {
+        value = Value::Array(vec![value]);
+    }
+    let text = serde_json::from_value::<JsonText>(value.clone()).expect("no limit in memory");
+    assert_eq!(
+        text.as_str(),
+        serde_json::to_string(&value).expect("writes")
+    );
+    let unread = text.to_value().expect_err("too deep to read back");
+    assert!(unread.to_string().contains("recursion limit"), "{unread}");
+    assert!(serde_json::to_string(&text).is_err());
+    assert!(serde_json::to_value(&text).is_err());
+    assert!(!format!("{text:?}").is_empty());
+    assert_eq!((text.as_string(), text.members()), (None, None));
+
+    // Held by a document, it refuses the write with the typed error.
+    let mut document =
+        crate::parse_document(br#"{"@context":{},"@graph":[{"@id":"urn:n"}]}"#).expect("parses");
+    document.graph[0].other.insert("k", text.clone());
+    assert!(matches!(
+        crate::write_document(&document),
+        Err(crate::CxfError::Json(_))
+    ));
+    document.graph[0].other.remove("k");
+    document.other.insert("k", text);
+    assert!(matches!(
+        crate::write_document(&document),
+        Err(crate::CxfError::Json(_))
+    ));
+}
+
+#[test]
 #[cfg(target_pointer_width = "64")]
 fn a_text_is_held_in_one_fat_pointer() {
     assert_eq!(std::mem::size_of::<JsonText>(), 16);

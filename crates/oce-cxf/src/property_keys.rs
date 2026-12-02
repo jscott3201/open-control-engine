@@ -72,13 +72,15 @@
 //! DTO itself is never rewritten: `parse_document` and `write_document` stay lossless (RT-1), and
 //! export always writes the compact spelling.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use oce_diag::{DiagCode, Diagnostic};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as Json};
+
+use crate::json_members::JsonMembers;
 
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::malformed_key::{self, ColonDefect, colon_defect, without_whitespace};
@@ -736,6 +738,10 @@ impl KeyScope<'_> {
 /// Rename each alias to its compact key and re-read the node through the DTO, so the value takes
 /// exactly the serde path the compact spelling takes. Refuses a second spelling of one property;
 /// `explicit` reports whether the node was authored with a key the DTO dropped (`null`, `[]`).
+///
+/// Only the aliases' own values are parsed for the re-read: every other key no field models is
+/// set aside as the text it is held as and put back unchanged (issue #875), so the node's
+/// pass-through content costs the rewrite nothing. A node the rewrite refuses is left as it was.
 fn rewrite(
     node: &mut Node,
     aliases: &[Alias],
@@ -743,14 +749,43 @@ fn rewrite(
     explicit: &mut dyn FnMut(&str) -> bool,
     diags: &mut DiagnosticList,
 ) {
-    let mut object = match serde_json::to_value(&*node) {
+    let renamed: BTreeSet<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
+    let (picked, mut kept): (Vec<_>, Vec<_>) = node
+        .other
+        .take_written()
+        .into_iter()
+        .partition(|(key, _)| renamed.contains(&**key));
+    node.other = JsonMembers::from_written(picked.clone());
+    match reread(node, aliases, subject, explicit, diags) {
+        Some(mut normalized) => {
+            kept.extend(normalized.other.take_written());
+            normalized.other = JsonMembers::from_written(kept);
+            *node = normalized;
+        }
+        None => {
+            kept.extend(picked);
+            node.other = JsonMembers::from_written(kept);
+        }
+    }
+}
+
+/// [`rewrite`] on a node that holds, of the keys no field models, the aliases alone: the node
+/// re-read with each alias renamed, or `None` with the refusal raised.
+fn reread(
+    node: &Node,
+    aliases: &[Alias],
+    subject: &str,
+    explicit: &mut dyn FnMut(&str) -> bool,
+    diags: &mut DiagnosticList,
+) -> Option<Node> {
+    let mut object = match serde_json::to_value(node) {
         Ok(Json::Object(object)) => object,
         Ok(_) | Err(_) => {
             diags.push(malformed(
                 subject,
                 format!("node `{subject}` could not be re-read to normalize its property keys"),
             ));
-            return;
+            return None;
         }
     };
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
@@ -779,13 +814,13 @@ fn rewrite(
         claimed.insert(alias.term, &alias.key);
     }
     if duplicate {
-        return;
+        return None;
     }
     for alias in aliases {
         rename(&mut object, &alias.key, alias.term);
     }
     match serde_json::from_value::<Node>(Json::Object(object)) {
-        Ok(normalized) => *node = normalized,
+        Ok(normalized) => Some(normalized),
         Err(error) => {
             let keys: Vec<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
             diags.push(malformed(
@@ -796,6 +831,7 @@ fn rewrite(
                     keys.join("`, `")
                 ),
             ));
+            None
         }
     }
 }

@@ -998,8 +998,10 @@ resolver builds is held to its own budgets. The terms, measured (debug, `allocat
 | The rest of what a node writes (its boxed values and terms, its strings) | about 4 bytes a byte of document at most: a boxed term is 56 bytes for at least the 15 bytes of `"S231:unit":"",` (3.7 a byte; 72 bytes, 4.8 a byte, before issue #875), a boxed value 32 bytes for at least the 13 bytes of `"S231:min":0,` (2.5 a byte; 72 bytes, 5.5 a byte, before issue #864), a string its own bytes. A term written as an IRI node or a typed literal holds no map for keys it does not write, so it costs what a bare string does; it kept an empty map node of 632 bytes for each until the review of GitHub #861 | computed; measured per node for the three term shapes, 1,737 to 1,747 bytes a node each (2,311 to 2,322 before issue #875; 4,200 to 4,216 with the map node kept) |
 | An array parameter written out, which the resolver expands into a parameter each within the same 2^20 elements (the array rows above) | about 121 bytes an element, the list included: 126,597,696 measured for a `MatrixGain` whose `K` is 1022 by 1022, a 4.5 MB document (301,986,420, 289 an element, before issue #864). An element holds its list slot (32 bytes), its row of the model's parameter table (40 bytes, and its name, an `Arc<str>` of 16 bytes and the name's) and, while its instance is resolved, a 4-byte slot of the sibling scope's name index, kept at most half full, and an 8-byte cell for its binding, which an expression that reads the element fills once (56 bytes on the heap). Before issue #864 the sibling scope held a second copy of every row, 72 bytes and a `HashMap` entry, whose old and new buckets were held at once while it grew: about 147 bytes of the 289 | measured per element at 16,384 to 65,536 (`cxf_written_array_cost.rs`: 144, 131 and 130) and once at 1,044,484 |
 
-**So the reader's worst case at the 8 MiB admission is about 186 MB** (issue #875; about 238 MB
-before it, and about 413 MB before issue #864). Measured once each (not in the suites, for their
+**So the costliest document found at the 8 MiB admission reads at about 186 MB** (issue #875;
+about 238 MB for the costliest found before it, and about 413 MB before issue #864). That is
+the largest peak a search found, not a proof of the maximum, and issue #886 carries the work
+that would add headroom. Measured once each (not in the suites, for their
 size), every document within a few hundred bytes of the admission, with the same document on the
 base of issue #875 (`36a793b4`) beside it:
 
@@ -1018,7 +1020,14 @@ at validation, the parameter being none of its class's). The first row is the co
 found, not a proof of the maximum: the search varied the split of the 8 MiB between the written
 array, a broadcast array, real blocks and nodes that only fill the node budget, and the shape of
 the plain-JSON values (16,000 blocks in place of 12,000 read at 185,829,892, and 6,000 at
-183,427,849). A document the
+183,427,849). The value budget spent on 65,535 prefix terms of the `@context`, in place of keys
+on a node, read lower: 181,940,570 beside the first row's array, broadcast and blocks, and
+180,002,508 beside `K` as 1022 × 1022 zeros. A key written by its IRI on the node that holds the
+plain-JSON values (which the reader renames by re-reading that node) changes none of the peaks:
+the first row with one read at 185,977,757, the second at 184,573,555. The re-read parses that
+key's value alone since issue #875; a re-read of the whole node, the first form of that change,
+held every value of the node parsed twice over, 82,294,014 bytes for 648 maps nested 100 deep
+where the read is now 854,512, though below the peak of each row here. A document the
 resolver refuses node by node (a missing or relative `@id`, a repeated one, an extension block, a
 reference with a key beside its `@id`) is refused before any array is expanded and peaks at its
 parse, about 100 to 104 MB with the same array written; 17,000 blocks whose bindings each fail to
@@ -1033,7 +1042,7 @@ What the worst case holds: the model's own parameter table, 66 bytes an element 
 and what the nodes write and the resolver builds for the blocks. The plain-JSON values, 41 MB of
 it before issue #875, are now their text. The budget stays (owner ruling of 2026-12-01), and the
 200 MB the owner set as the target is met with about 14 MB to spare on the costliest document
-found. Not done, because the target is met without them (issue #875 lists both): dropping the
+found. Not done here, and carried by issue #886: dropping the
 8-byte cell an element or the name index for derived positions, about 8 MB each, and freeing the
 parsed list after its last listing, about 34 MB. A numeric-only list slot in the parsed document
 would not lower the worst case, since `K` written as strings reads lower than `K` written as
@@ -1337,8 +1346,8 @@ all three counted before the document is parsed (each `resource-limit-exceeded`)
 evaluation past 2^24 deterministic work units per expression or 2^26 per document
 (`grounding-failed`). Those limits bound growth, not absolute footprint — a maximal admissible
 document can still need about 186 MB to read, the largest part an array parameter written out that the
-resolver expands (measured once at the admission; issues #847, #864 and #875) — so isolation stays your
-obligation.
+resolver expands (the costliest document a search found at the admission, measured once, not a proven
+maximum; issues #847, #864 and #875) — so isolation stays your obligation.
 Receipt admission refusals use the existing `Import` stage, with byte counts only and no input
 content, source error or structured diagnostics in the `OcError`; `OperationFailure` still exposes
 that original error through its normal source chain. Legacy malformed-input errors remain unchanged.

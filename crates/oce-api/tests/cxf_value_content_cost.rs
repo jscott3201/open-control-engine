@@ -330,7 +330,8 @@ fn a_json_value_costs_the_read_its_text_and_no_map_node() {
     };
     assert_per_unit(&members, 4_096, 80);
     // The same members written in descending key order, which the reader moves into order once
-    // the object ends: one copy more of the object's text. [measured: 67 to 71]
+    // the object ends: one copy more of the object's text, 10 bytes a member here. A second
+    // copy would cost 10 more and fail the ceiling. [measured: 67 to 71]
     let descending = Shape {
         name: "members in descending order",
         build: |n| {
@@ -345,7 +346,7 @@ fn a_json_value_costs_the_read_its_text_and_no_map_node() {
         },
         loads: true,
     };
-    assert_per_unit(&descending, 4_096, 80);
+    assert_per_unit(&descending, 4_096, 74);
     // Many keys no field models on one node, a unit a key: a member of 32 bytes, its key and
     // its text, room for three members while the list grows. [measured: 132 to 137]
     let keys = Shape {
@@ -371,6 +372,46 @@ fn a_json_value_costs_the_read_its_text_and_no_map_node() {
         loads: false,
     };
     assert_per_unit(&literals, 4_096, 80);
+}
+
+#[test]
+fn a_key_written_by_its_iri_costs_its_node_no_parse_of_the_values_beside_it() {
+    // A node that writes a modeled key by its IRI is re-read with the key renamed. The re-read
+    // parses that key's value alone: the plain-JSON values beside it stay the text they are
+    // held as. Parsed and written for the re-read, as they were, each 100-deep map held two
+    // map nodes of 632 bytes a level at once, about 1,250 bytes a value. A unit is a value.
+    // [measured: 9 to 12 with the key and without; at the value budget, 648 such maps beside
+    // a one-element `MatrixGain`, the read peaked at 854,512 bytes with the key and 854,348
+    // without, where the whole-node re-read peaked at 82,294,014]
+    warm_up();
+    let plain = Shape {
+        name: "100-deep maps in one node",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","x":[{}]}}"#,
+                repeat(&nested(100), n / 101)
+            ))
+        },
+        loads: true,
+    };
+    let aliased = Shape {
+        name: "100-deep maps beside a key written by its IRI",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","http://data.ashrae.org/S231#label":"l","x":[{}]}}"#,
+                repeat(&nested(100), n / 101)
+            ))
+        },
+        loads: true,
+    };
+    let (_, without) = per_unit(&plain, 4_040, Peak::Read);
+    let (_, with) = per_unit(&aliased, 4_040, Peak::Read);
+    for (with, without) in with.iter().zip(&without) {
+        assert!(
+            *with <= without + 4,
+            "{with} bytes a value beside the key against {without} without it"
+        );
+    }
 }
 
 #[test]

@@ -25,7 +25,15 @@ use crate::json_members::JsonMembers;
 /// The text is exactly what `serde_json::to_string` gives for the `serde_json::Value` the same
 /// input reads as: no whitespace, an object's members sorted by key with the last of a repeated
 /// key kept, numbers and strings in `serde_json`'s spelling. Two values are equal when their
-/// texts are.
+/// texts are, so a type that holds one and derives equality ([`crate::TypedLiteral`],
+/// [`crate::TermAttr`], [`crate::IriRef`]) compares text: `-0.0` and `0.0` differ, as do `1.0`
+/// and `1`.
+///
+/// "What `serde_json::to_string` gives for the `Value`" holds for `serde_json`'s default map
+/// and number representation, which is what this workspace builds. Cargo unifies features, so a
+/// host build that turns on `serde_json`'s `preserve_order` changes what a `Value` writes while
+/// this text stays sorted by key, and one that turns on `arbitrary_precision` changes how
+/// `serde_json` holds and hands over a number, and so the spelling this text takes for it.
 ///
 /// A value of this type parses when it was built by the reader from JSON text `serde_json`
 /// accepted, from a `serde_json::Value` that was checked ([`JsonText::from_value`]), or from a

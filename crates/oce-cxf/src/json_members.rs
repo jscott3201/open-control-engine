@@ -18,7 +18,7 @@ use crate::json_text::JsonText;
 use crate::json_text_read::{text_of, write_scalar};
 
 /// One member: its key and its value's text.
-type Member = (Box<str>, JsonText);
+pub(crate) type Member = (Box<str>, JsonText);
 
 /// The members of a JSON object that no field models, each value held as its [`JsonText`].
 ///
@@ -65,6 +65,12 @@ impl JsonMembers {
         }
         written.shrink_to_fit();
         Self(Some(Box::new(written)))
+    }
+
+    /// The members themselves, in key order, leaving none: what [`JsonMembers::from_written`]
+    /// takes back.
+    pub(crate) fn take_written(&mut self) -> Vec<Member> {
+        self.0.take().map_or_else(Vec::new, |members| *members)
     }
 
     /// The members as a slice, in key order.
