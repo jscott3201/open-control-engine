@@ -1,0 +1,714 @@
+//! `CDL.Integers.Stage` with a `holdDuration` that is not a whole number of frames against
+//! OpenModelica 1.25.1 running the pinned `Stage.mo` (issues #874 and #883).
+//!
+//! Two pilots (`tools/openmodelica-event-reference/events/`, `regenerate.sh ... stage-off-grid`):
+//!
+//! - `StageOffGridPilot`: thirty 1 s frames, holds of 0.3, 0.5, 1.5 and 2.5 s, over traces that
+//!   cross thresholds, sit in a hysteresis band and reach and leave the top stage, at `n` = 2, 4
+//!   and 8, with `h` at both validated bounds (`0.001 / n` and `0.5 / n`), the counterexample and
+//!   the late expiry of `docs/design/stage-settled-state.md` section 2.3, and a start below `-h`
+//!   at `holdDuration = 0`, 1.5 s and 2 s (the last a whole number of frames, as a control).
+//! - `StageTenthFramePilot`: two hundred 0.1 s frames, holds of one, three and ten frames, where
+//!   `time + holdDuration` need not be a frame instant in `f64`.
+//!
+//! **How the input is held.** `u` changes at a frame instant and is constant until the next. As
+//! in `open_modelica_stage.rs` each trace drives every `Stage` twice, from a variable set inside
+//! the frame's own sample event (`<trace>_s<hold>`) and from a held table (`<trace>_t<hold>`),
+//! and the two copies agree at every frame of every run, so neither drive makes an event of its
+//! own. Between two frames OpenModelica goes on evaluating `time >= pre(tNext)` on the held
+//! value: it fires the `when` at the hold's end wherever that falls. `<stem>.firings.csv` lists
+//! every firing of each sample-driven copy with its instant, read off the protected `tNext`
+//! (`canonicalize.py`). The frame comparison keeps the last row within 1e-6 s of the frame.
+//!
+//! **The engine** runs the same block with the same parameters through the facade, one
+//! evaluation at each frame. `<stem>.engine.csv` is its output over every run, written by this
+//! file: run `OCE_BLESS_STAGE_OFF_GRID=1 cargo nextest run -p oce-conformance --test conformance
+//! -E 'test(open_modelica_stage_off_grid)'` to rewrite both tables from the engine, then run
+//! again without the variable. A rewrite that moves a column moves the pinned differing frames
+//! too. At 0.1 s frames the engine is run on three clocks, because the frame instant itself
+//! differs in the last place between them: the table's instants (`k / 10`, the decimal a host
+//! would read), `k * 0.1`, and 0.1 added `k` times.
+//!
+//! **This file is an oracle for** what OpenModelica does with the pinned class on these inputs,
+//! at the frames and between them, and for where the engine's frame-sampled output equals it.
+//! **It is not an oracle for** which of the two is right when they differ: by the owner's ruling
+//! of 2026-12-02 on issue #874 a hold that is not a multiple of the frame period is accepted as
+//! frame sampling, and whether these differences get a known-divergence entry of their own is
+//! not decided here. Nothing is registered and `Stage` is unchanged. The claim that ruling rests
+//! on is tested in `open_modelica_stage_hold_claim.rs`, with the equations that explain each
+//! difference.
+//!
+//! This file is in the `conformance` binary, which no per-PR job runs (nightly
+//! `release-gate.yml` and `gate.sh full`).
+
+use std::collections::BTreeMap;
+
+use oce_api::{Engine, Value};
+use oce_conformance::CombiTimeTable;
+
+use crate::block_harness::{BlockCase, I, Param, ParamValue, Port, R, build_cxf, case};
+use crate::open_modelica_event_triggers::{IMAGE, columns, sha256, vendored_source};
+
+const TEMPLATE: &[u8] = include_bytes!(
+    "../../../tools/openmodelica-event-reference/events/simulate_stage_off_grid.mos"
+);
+/// `canonicalize.py` takes a row within this many seconds of a frame instant as the frame's.
+pub(crate) const WINDOW: f64 = 1e-6;
+
+/// How the engine's output must relate to OpenModelica's over one run, on the table's clock.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Expect {
+    /// Equal at every frame.
+    Equal,
+    /// Different at exactly the frames of these inclusive ranges.
+    Differs(&'static [(usize, usize)]),
+    /// Different at exactly this many frames, the first and the last of them given.
+    DiffersAt {
+        frames: usize,
+        first: usize,
+        last: usize,
+    },
+}
+
+/// The clock the engine's frames are stamped with.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Clock {
+    /// The canonical table's frame instants, `k / rate` as the nearest `f64`.
+    Table,
+    /// `k * 0.1`.
+    Product,
+    /// 0.1 added `k` times.
+    Sum,
+}
+
+impl Clock {
+    /// The suffix of this clock's columns in the engine table.
+    pub(crate) fn suffix(self) -> &'static str {
+        match self {
+            Clock::Table => "",
+            Clock::Product => "_product",
+            Clock::Sum => "_sum",
+        }
+    }
+}
+
+/// One `Stage` of a pilot: its hold as written in the pilot, and the expectation.
+pub(crate) struct Run {
+    pub(crate) hold: &'static str,
+    pub(crate) expect: Expect,
+}
+
+impl Run {
+    /// The hold in seconds.
+    pub(crate) fn seconds(&self) -> f64 {
+        self.hold.parse().expect("a hold")
+    }
+
+    /// The hold in tenths of a second, two digits: the instance and column suffix.
+    pub(crate) fn tag(&self) -> String {
+        format!("{:02}", self.tenths())
+    }
+
+    /// The hold in tenths of a second; every hold of the two pilots is a whole number of them.
+    pub(crate) fn tenths(&self) -> u32 {
+        let tenths = (self.seconds() * 10.0).round();
+        assert!(
+            (tenths / 10.0 - self.seconds()).abs() < 1e-12,
+            "{}",
+            self.hold
+        );
+        tenths as u32
+    }
+}
+
+/// One input trace and the `Stage` parameters every run of it shares.
+pub(crate) struct Trace {
+    pub(crate) stem: &'static str,
+    pub(crate) instance: &'static str,
+    pub(crate) n: i64,
+    /// `h` as written in the pilot, or `None` for the class default `0.02 / n`.
+    pub(crate) h: Option<&'static str>,
+    pub(crate) pre_y_start: i64,
+    pub(crate) runs: Vec<Run>,
+}
+
+impl Trace {
+    /// The hysteresis as a number.
+    pub(crate) fn hysteresis(&self) -> f64 {
+        match self.h {
+            Some(h) => h.parse().expect("h"),
+            None => 0.02 / self.n as f64,
+        }
+    }
+
+    /// The engine case of one run: the pilot's parameters, `h` only where the pilot sets it.
+    fn case(&self, pilot: &Pilot, run: &Run) -> BlockCase {
+        const U: Port = Port { name: "u", kind: R };
+        const Y: Port = Port { name: "y", kind: I };
+        let leak = |text: String| -> &'static str { Box::leak(text.into_boxed_str()) };
+        let mut params = vec![
+            Param {
+                name: "n",
+                value: ParamValue::Integer(leak(self.n.to_string())),
+            },
+            Param {
+                name: "holdDuration",
+                value: ParamValue::Real(run.hold),
+            },
+            Param {
+                name: "pre_y_start",
+                value: ParamValue::Integer(leak(self.pre_y_start.to_string())),
+            },
+        ];
+        if let Some(h) = self.h {
+            params.push(Param {
+                name: "h",
+                value: ParamValue::Real(h),
+            });
+        }
+        case(
+            leak(format!(
+                "openmodelica_integers_{}_{}_hold_{}",
+                pilot.stem,
+                self.stem,
+                run.tag()
+            )),
+            "CDL.Integers.Stage",
+            "external",
+            &[U],
+            Vec::leak(params),
+            &[Y],
+        )
+    }
+}
+
+/// One pilot: its committed files, its frames and its traces.
+pub(crate) struct Pilot {
+    pub(crate) name: &'static str,
+    pub(crate) stem: &'static str,
+    pub(crate) frames: usize,
+    /// Frames per second: 1 or 10.
+    pub(crate) rate: usize,
+    pub(crate) clocks: &'static [Clock],
+    canonical: &'static str,
+    firings: &'static str,
+    engine: &'static str,
+    provenance: &'static str,
+    raw: &'static [u8],
+    run_log: &'static str,
+    source: &'static str,
+    pub(crate) traces: Vec<Trace>,
+}
+
+macro_rules! pilot {
+    ($name:literal, $stem:literal, $frames:literal, $rate:literal, $clocks:expr, $traces:expr) => {
+        Pilot {
+            name: $name,
+            stem: $stem,
+            frames: $frames,
+            rate: $rate,
+            clocks: $clocks,
+            canonical: include_str!(concat!(
+                "fixtures/open_modelica/integers_stage/",
+                $stem,
+                ".canonical.csv"
+            )),
+            firings: include_str!(concat!(
+                "fixtures/open_modelica/integers_stage/",
+                $stem,
+                ".firings.csv"
+            )),
+            engine: include_str!(concat!(
+                "fixtures/open_modelica/integers_stage/",
+                $stem,
+                ".engine.csv"
+            )),
+            provenance: include_str!(concat!(
+                "fixtures/open_modelica/integers_stage/",
+                $stem,
+                ".provenance.json"
+            )),
+            raw: include_bytes!(concat!(
+                "fixtures/open_modelica/integers_stage/",
+                $stem,
+                ".raw.csv"
+            )),
+            run_log: include_str!(concat!(
+                "fixtures/open_modelica/integers_stage/",
+                $stem,
+                ".run.log"
+            )),
+            source: include_str!(concat!(
+                "../../../tools/openmodelica-event-reference/events/",
+                $name,
+                ".mo"
+            )),
+            traces: $traces,
+        }
+    };
+}
+
+fn trace(
+    stem: &'static str,
+    instance: &'static str,
+    (n, h, pre_y_start): (i64, Option<&'static str>, i64),
+    runs: &[(&'static str, Expect)],
+) -> Trace {
+    Trace {
+        stem,
+        instance,
+        n,
+        h,
+        pre_y_start,
+        runs: runs
+            .iter()
+            .map(|(hold, expect)| Run {
+                hold,
+                expect: *expect,
+            })
+            .collect(),
+    }
+}
+
+/// The two pilots: thirty 1 s frames, then two hundred 0.1 s frames.
+#[rustfmt::skip]
+pub(crate) fn pilots() -> [Pilot; 2] {
+    use Expect::{Differs, DiffersAt, Equal};
+    [
+        pilot!("StageOffGridPilot", "stage_off_grid", 30, 1, &[Clock::Table], vec![
+            trace("cross", "cross", (2, None, 0), &[
+                ("0.3", Differs(&[(6, 8), (11, 12), (16, 17), (20, 21), (26, 27)])),
+                ("0.5", Differs(&[(5, 8), (10, 12), (16, 17), (19, 21), (23, 23), (25, 27)])),
+                ("1.5", Differs(&[(3, 3), (16, 16), (18, 19), (24, 25)])),
+                ("2.5", Differs(&[(3, 5), (14, 14), (17, 20), (22, 23)])),
+            ]),
+            trace("ramp", "ramp", (4, None, 0), &[
+                ("0.3", Differs(&[(14, 22), (25, 27)])),
+                ("0.5", Differs(&[(13, 22), (24, 27), (29, 29)])),
+                ("1.5", Differs(&[(3, 3), (23, 24), (27, 27)])),
+                ("2.5", Differs(&[(3, 5), (8, 8), (13, 14), (16, 18), (24, 29)])),
+            ]),
+            trace("counterexample", "counterexample", (2, None, 0), &[
+                ("0.3", Differs(&[(6, 6), (11, 12), (16, 16), (19, 19), (29, 29)])),
+            ]),
+            trace("late_expiry", "lateExpiry", (2, None, 0), &[
+                ("2.5", Differs(&[(3, 4), (6, 7), (9, 9), (18, 20), (22, 22), (25, 25)])),
+            ]),
+            trace("top_stage", "topStage", (2, None, 0), &[
+                ("0.3", Differs(&[(12, 13), (20, 22), (28, 29)])),
+                ("0.5", Differs(&[(11, 13), (20, 22), (27, 29)])),
+                ("1.5", Differs(&[(27, 27)])),
+                ("2.5", Differs(&[(12, 12), (20, 20), (23, 23), (27, 27)])),
+            ]),
+            trace("h_low", "hLow", (2, Some("0.0005"), 0), &[
+                ("0.5", Differs(&[(5, 6), (13, 23), (25, 29)])),
+                ("1.5", Differs(&[(4, 4), (14, 14), (16, 16), (22, 22), (24, 24), (28, 28)])),
+            ]),
+            trace("h_high", "hHigh", (2, Some("0.25"), 0), &[
+                ("0.5", Differs(&[(4, 6), (13, 18), (20, 21), (23, 23), (28, 28)])),
+                ("1.5", Differs(&[(4, 4), (19, 20), (24, 24)])),
+            ]),
+            trace("eight", "eight", (8, None, 0), &[
+                ("0.3", Differs(&[(2, 16), (20, 27)])),
+                ("0.5", Differs(&[(2, 16), (20, 27)])),
+                ("1.5", Differs(&[(2, 4), (8, 8), (14, 16), (20, 22), (26, 28)])),
+                ("2.5", Differs(&[(3, 9), (12, 12), (20, 27)])),
+            ]),
+            trace("start_low", "startLow", (2, None, 1), &[
+                ("0.0", Equal),
+                ("1.5", Differs(&[(2, 2), (4, 4), (8, 8), (10, 10), (15, 16), (18, 18), (24, 24), (29, 29)])),
+                ("2.0", Equal),
+            ]),
+        ]),
+        pilot!("StageTenthFramePilot", "stage_tenth_frame", 200, 10,
+            &[Clock::Table, Clock::Product, Clock::Sum], vec![
+            trace("cycle", "cycle", (8, None, 0), &[
+                ("0.1", DiffersAt { frames: 147, first: 2, last: 199 }),
+                ("0.3", DiffersAt { frames: 81, first: 87, last: 194 }),
+                ("1.0", Equal),
+            ]),
+            trace("alternate", "alternate", (2, None, 0), &[
+                ("0.1", DiffersAt { frames: 99, first: 2, last: 198 }),
+                ("0.3", DiffersAt { frames: 56, first: 87, last: 194 }),
+                ("1.0", Equal),
+            ]),
+            trace("top_stage", "topStage", (2, None, 0), &[
+                ("0.1", DiffersAt { frames: 54, first: 31, last: 180 }),
+                ("0.3", Differs(&[(170, 170)])),
+                ("1.0", Equal),
+            ]),
+        ]),
+    ]
+}
+
+/// One firing of the `when` in OpenModelica: its instant, and `u`, `y` and `tNext` after it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Firing {
+    pub(crate) time: f64,
+    pub(crate) u: f64,
+    pub(crate) y: f64,
+    pub(crate) t_next: f64,
+}
+
+fn csv_rows(text: &str, header: &str) -> Vec<Vec<String>> {
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some(header));
+    lines
+        .map(|line| line.split(',').map(str::to_owned).collect())
+        .collect()
+}
+
+impl Pilot {
+    /// The canonical table as named columns, a value per frame.
+    pub(crate) fn reference(&self) -> BTreeMap<String, Vec<f64>> {
+        let table = CombiTimeTable::parse(self.canonical).expect("the canonical table");
+        let (names, rows) = columns(&table);
+        assert_eq!(rows.len(), self.frames);
+        let named: BTreeMap<String, Vec<f64>> = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.clone(), rows.iter().map(|row| row[index]).collect()))
+            .collect();
+        assert_eq!(named.len(), names.len(), "column names are distinct");
+        for (k, time) in named["time"].iter().enumerate() {
+            assert_eq!(*time, k as f64 / self.rate as f64, "frame {k}");
+        }
+        named
+    }
+
+    /// Every firing of each sample-driven instance, by column name, in time order.
+    pub(crate) fn firings(&self) -> BTreeMap<String, Vec<Firing>> {
+        let mut firings: BTreeMap<String, Vec<Firing>> = BTreeMap::new();
+        for row in csv_rows(self.firings, "column,time,u,y,t_next") {
+            let number = |index: usize| -> f64 { row[index].parse().expect("a number") };
+            firings.entry(row[0].clone()).or_default().push(Firing {
+                time: number(1),
+                u: number(2),
+                y: number(3),
+                t_next: number(4),
+            });
+        }
+        for list in firings.values() {
+            assert!(list.windows(2).all(|pair| pair[0].time < pair[1].time));
+        }
+        firings
+    }
+
+    /// `<stem>.engine.csv`: `time`, then `<trace>_e<hold><clock>` per run and clock.
+    pub(crate) fn recorded_engine(&self) -> BTreeMap<String, Vec<f64>> {
+        let mut lines = self.engine.lines();
+        let names: Vec<&str> = lines.next().expect("a header").split(',').collect();
+        let rows: Vec<Vec<f64>> = lines
+            .map(|line| {
+                line.split(',')
+                    .map(|field| field.parse().expect("a number"))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(rows.len(), self.frames);
+        names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| {
+                (
+                    (*name).to_owned(),
+                    rows.iter().map(|row| row[index]).collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// The frame instants on a clock.
+    pub(crate) fn instants(&self, clock: Clock) -> Vec<f64> {
+        match clock {
+            Clock::Table => (0..self.frames)
+                .map(|k| k as f64 / self.rate as f64)
+                .collect(),
+            Clock::Product => (0..self.frames).map(|k| k as f64 * 0.1).collect(),
+            Clock::Sum => (0..self.frames)
+                .scan(0.0, |time, _| {
+                    let now = *time;
+                    *time += 0.1;
+                    Some(now)
+                })
+                .collect(),
+        }
+    }
+
+    /// The engine's `y` at every frame of a run, loaded from the run's document and fed `u`.
+    fn engine_outputs(&self, trace: &Trace, run: &Run, clock: Clock, u: &[f64]) -> Vec<f64> {
+        let case = trace.case(self, run);
+        let mut engine = Engine::new();
+        let (report, _) = engine
+            .load_cxf(build_cxf(&case).as_bytes())
+            .unwrap_or_else(|error| panic!("{} loads: {error:?}", case.slug));
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let point = format!("http://example.org#{}.u", case.slug);
+        self.instants(clock)
+            .iter()
+            .zip(u)
+            .map(|(time, value)| {
+                let entries = [(point.as_str(), Value::Real(*value))];
+                let frame = engine.prepare_frame(*time, &entries).expect("prepares");
+                let done = engine.execute_frame(frame).expect("executes");
+                let outputs = done.outputs();
+                assert_eq!(outputs.len(), 1, "{outputs:?}");
+                match &outputs[0].1 {
+                    Value::Integer(y) => *y as f64,
+                    other => panic!("{} at {time}: {other:?}", case.slug),
+                }
+            })
+            .collect()
+    }
+
+    /// The engine table as the engine writes it.
+    fn engine_table(&self) -> String {
+        let reference = self.reference();
+        let mut header = vec!["time".to_owned()];
+        let mut outputs = Vec::new();
+        for trace in &self.traces {
+            let u = &reference[&format!("{}_u", trace.stem)];
+            for run in &trace.runs {
+                for clock in self.clocks {
+                    header.push(engine_column(trace, run, *clock));
+                    outputs.push(self.engine_outputs(trace, run, *clock, u));
+                }
+            }
+        }
+        let mut text = header.join(",");
+        text.push('\n');
+        for (k, time) in reference["time"].iter().enumerate() {
+            text.push_str(&format!("{time:?}"));
+            for run in &outputs {
+                text.push_str(&format!(",{}", run[k]));
+            }
+            text.push('\n');
+        }
+        text
+    }
+}
+
+/// The engine table's column of one run on one clock.
+pub(crate) fn engine_column(trace: &Trace, run: &Run, clock: Clock) -> String {
+    format!("{}_e{}{}", trace.stem, run.tag(), clock.suffix())
+}
+
+/// The frames at which two outputs differ.
+pub(crate) fn differing_frames(a: &[f64], b: &[f64]) -> Vec<usize> {
+    assert_eq!(a.len(), b.len());
+    (0..a.len()).filter(|k| a[*k] != b[*k]).collect()
+}
+
+fn expand(ranges: &[(usize, usize)]) -> Vec<usize> {
+    assert!(ranges.windows(2).all(|pair| pair[0].1 + 1 < pair[1].0));
+    ranges
+        .iter()
+        .flat_map(|(first, last)| *first..=*last)
+        .collect()
+}
+
+#[test]
+fn openmodelica_gives_one_output_whichever_way_the_input_is_driven() {
+    for pilot in pilots() {
+        let reference = pilot.reference();
+        let mut runs = 0;
+        for trace in &pilot.traces {
+            for run in &trace.runs {
+                let label = format!("{} {} hold {}", pilot.stem, trace.stem, run.hold);
+                let sample = &reference[&format!("{}_s{}", trace.stem, run.tag())];
+                let table = &reference[&format!("{}_t{}", trace.stem, run.tag())];
+                assert!(
+                    sample
+                        .iter()
+                        .all(|y| y.fract() == 0.0 && (0.0..=trace.n as f64).contains(y)),
+                    "{label}: {sample:?}"
+                );
+                assert_eq!(sample, table, "{label}");
+                runs += 1;
+            }
+            let u = &reference[&format!("{}_u", trace.stem)];
+            assert!(u.iter().all(|value| value.is_finite()), "{}", trace.stem);
+        }
+        // time, then per trace its u and two columns per run.
+        assert_eq!(reference.len(), 1 + pilot.traces.len() + 2 * runs);
+        assert_eq!(runs, if pilot.rate == 1 { 25 } else { 9 });
+    }
+}
+
+#[test]
+fn the_engine_tables_are_what_the_engine_writes() {
+    for pilot in pilots() {
+        let table = pilot.engine_table();
+        if std::env::var_os("OCE_BLESS_STAGE_OFF_GRID").is_some() {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/open_modelica/integers_stage")
+                .join(format!("{}.engine.csv", pilot.stem));
+            std::fs::write(path, &table).expect("bless");
+            continue;
+        }
+        assert_eq!(
+            table, pilot.engine,
+            "{}: the engine table moved",
+            pilot.stem
+        );
+    }
+}
+
+#[test]
+fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
+    let mut equal = Vec::new();
+    for pilot in pilots() {
+        let reference = pilot.reference();
+        let recorded = pilot.recorded_engine();
+        for trace in &pilot.traces {
+            let u = &reference[&format!("{}_u", trace.stem)];
+            for run in &trace.runs {
+                let label = format!("{} {} hold {}", pilot.stem, trace.stem, run.hold);
+                let openmodelica = &reference[&format!("{}_s{}", trace.stem, run.tag())];
+                // The engine's output is the committed table's (held as text too, by
+                // `the_engine_tables_are_what_the_engine_writes`), and a second run repeats it.
+                let engine = pilot.engine_outputs(trace, run, Clock::Table, u);
+                assert_eq!(
+                    engine,
+                    recorded[&engine_column(trace, run, Clock::Table)],
+                    "{label}"
+                );
+                assert_eq!(
+                    engine,
+                    pilot.engine_outputs(trace, run, Clock::Table, u),
+                    "{label}"
+                );
+                let frames = differing_frames(&engine, openmodelica);
+                match run.expect {
+                    Expect::Equal => {
+                        assert_eq!(&engine, openmodelica, "{label}");
+                        equal.push(label);
+                    }
+                    Expect::Differs(ranges) => {
+                        assert!(!ranges.is_empty(), "{label}");
+                        assert_eq!(
+                            frames,
+                            expand(ranges),
+                            "{label}: {engine:?} against {openmodelica:?}"
+                        );
+                    }
+                    Expect::DiffersAt {
+                        frames: count,
+                        first,
+                        last,
+                    } => {
+                        assert_eq!(
+                            (frames.len(), frames.first(), frames.last()),
+                            (count, Some(&first), Some(&last)),
+                            "{label}: {frames:?}"
+                        );
+                    }
+                }
+            }
+        }
+        let clocks = pilot.clocks.len();
+        let runs: usize = pilot.traces.iter().map(|trace| trace.runs.len()).sum();
+        assert_eq!(recorded.len(), 1 + runs * clocks, "{}", pilot.stem);
+    }
+    // Of the 34 runs the engine equals OpenModelica at every frame on five: the start below
+    // `-h` at `holdDuration = 0` (neither stages) and at a hold of two frames, and the three
+    // runs at 0.1 s frames whose hold is ten frames, on the table's clock.
+    assert_eq!(
+        equal,
+        [
+            "stage_off_grid start_low hold 0.0",
+            "stage_off_grid start_low hold 2.0",
+            "stage_tenth_frame cycle hold 1.0",
+            "stage_tenth_frame alternate hold 1.0",
+            "stage_tenth_frame top_stage hold 1.0",
+        ]
+    );
+}
+
+#[test]
+fn each_run_s_provenance_binds_the_pilot_the_tables_and_the_vendored_class() {
+    for pilot in pilots() {
+        let record: serde_json::Value =
+            serde_json::from_str(pilot.provenance).expect("provenance JSON");
+        let field = |key: &str| record[key].as_str().expect(key).to_owned();
+        for (key, value) in [
+            ("class", "CDL.Integers.Stage"),
+            ("omc", "OpenModelica 1.25.1"),
+            ("image", IMAGE),
+            ("architecture", "arm64"),
+            (
+                "buildings_commit",
+                "a131864e4c4df22ebcd52bb8da439de0087ac365",
+            ),
+            ("buildings_tree", "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09"),
+            ("msl_commit", "7a4bf7de77a3986e8eb1e88cbb515d646f78f834"),
+            ("msl_tree", "43d7d8fc1a991358e9e5e91976e27cdc4280173f"),
+            (
+                "class_source",
+                "Buildings/Controls/OBC/CDL/Integers/Stage.mo",
+            ),
+        ] {
+            assert_eq!(field(key), value, "{key}");
+        }
+        assert_eq!(
+            field("pilot"),
+            format!(
+                "tools/openmodelica-event-reference/events/{}.mo",
+                pilot.name
+            )
+        );
+        assert_eq!(field("raw"), format!("{}.raw.csv", pilot.stem));
+        assert_eq!(field("pilot_sha256"), sha256(pilot.source.as_bytes()));
+        assert_eq!(field("simulate_template_sha256"), sha256(TEMPLATE));
+        assert_eq!(field("raw_sha256"), sha256(pilot.raw));
+        assert_eq!(
+            field("canonical_sha256"),
+            sha256(pilot.canonical.as_bytes())
+        );
+        assert_eq!(field("firings_sha256"), sha256(pilot.firings.as_bytes()));
+        // The class OpenModelica simulated is the vendored copy, byte for byte.
+        assert_eq!(
+            field("class_source_sha256"),
+            sha256(vendored_source("CDL.Integers.Stage"))
+        );
+        assert!(
+            pilot
+                .run_log
+                .contains("The simulation finished successfully.")
+        );
+        // The pilot declares each instance with the parameters this file gives the engine,
+        // and samples at the frame period.
+        let mut declared = 0;
+        for trace in &pilot.traces {
+            for run in &trace.runs {
+                for source in ["S", "T"] {
+                    let h = trace.h.map(|h| format!(", h={h}")).unwrap_or_default();
+                    let pre = match trace.pre_y_start {
+                        0 => String::new(),
+                        start => format!(", pre_y_start={start}"),
+                    };
+                    let declaration = format!(
+                        "Buildings.Controls.OBC.CDL.Integers.Stage {}{source}{}(n={}, holdDuration={}{h}{pre});",
+                        trace.instance,
+                        run.tag(),
+                        trace.n,
+                        run.hold
+                    );
+                    assert!(pilot.source.contains(&declaration), "{declaration}");
+                    declared += 1;
+                }
+            }
+        }
+        let declarations = pilot
+            .source
+            .matches("  Buildings.Controls.OBC.CDL.Integers.Stage ")
+            .count();
+        assert_eq!(declarations, declared);
+        let period = if pilot.rate == 1 { "1.0" } else { "0.1" };
+        assert!(
+            pilot
+                .source
+                .contains(&format!("when sample({period}, {period}) then"))
+        );
+    }
+}

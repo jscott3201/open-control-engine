@@ -287,7 +287,20 @@ pins a difference frame for frame instead: four are a consequence of the HostTic
 single evaluation per frame, and the fifth, the NaN run, differs for another reason (the tool's
 own relation handling). There it is evidence of the difference, not an oracle for the engine.
 It says nothing about a hold that is not a whole number of frames, a non-default `h` or `n`
-above 4. These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
+above 4: `open_modelica_stage_off_grid.rs` runs those (issues #874 and #883), 34 runs over two
+pilots, holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames and of one, three and ten frames at 0.1 s
+frames, with every firing of the tool's `when` between frames kept beside the frame projection.
+It is an oracle for what OpenModelica does with the pinned class on those inputs, and for the
+five runs where the engine equals it (a start below `-h` at a zero hold among them); on the
+other 29 it pins the differing frames and is evidence of frame sampling, not an oracle for the
+engine. `open_modelica_stage_hold_claim.rs` beside it holds the equations that explain each
+difference (the pinned class in continuous time is OpenModelica, once a frame the engine) and
+tests the claim the owner's ruling rests on: it is an oracle for "the engine never changes `y`
+sooner than the hold", which holds on every run, and it pins the 39 engine changes that do not
+come at the first frame at or after an OpenModelica firing, 35 of them at a frame where
+OpenModelica is still holding. It is not an oracle for the engine after the `Stage` fix, nor
+for a tolerance on the expiry comparison (it counts, for issue #883, how often the engine waits
+a frame at 0.1 s frames where OpenModelica fires). These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
 a provenance record binds each one's pilot, simulation script, raw result and canonical tables by
 digest, and the class source OpenModelica ran to the vendored copy. `oce-verify`'s
 `building_33_openmodelica_frames.rs` compares upstream's `CoolingCoilValve` on 78 synthetic frames

@@ -21,6 +21,13 @@ The pulse-event pilots (`PULSE_PILOTS`, issue #800) and `StagePilot` (`STAGE_TRA
 twenty frames, one table `stage.canonical.csv` with each trace's `u` and OpenModelica's `y` per
 hold duration and per way of driving the input) are projected the same way, but keep the last
 row at frame 0 as at every other frame.
+
+The two Stage pilots whose hold is not tied to the frame grid (`STAGE_FRAME_PILOTS`, issues #874
+and #883) get two tables each. `<stem>.canonical.csv` is the frame projection, as above, with the
+frame instants `k / rate`. `<stem>.firings.csv` lists every firing of the `when` of each
+sample-driven instance, at whatever instant OpenModelica took it: a row of the result where the
+instance's `tNext` differs from the row before is a firing, and the line holds the column name,
+the row's time, and `u`, `y` and `tNext` in that row. It is read off the result alone.
 """
 
 import csv
@@ -252,7 +259,83 @@ def stage_main(pilot, result, output):
         handle.write(text)
 
 
+# The Stage pilots of issues #874 and #883 whose hold is not tied to the frame grid: pilot ->
+# (file stem, frames, frames per second, [(trace stem, instance prefix, hold tags)]). A hold tag
+# is the hold in tenths of a second, two digits. The canonical table gets each trace's `u`, then
+# per hold `<stem>_s<tag>` (driven inside the frame's sample event) and `<stem>_t<tag>` (driven
+# from the held table).
+FOUR_HOLDS = ("03", "05", "15", "25")
+FRAME_HOLDS = ("01", "03", "10")
+STAGE_FRAME_PILOTS = {
+    "StageOffGridPilot": ("stage_off_grid", 30, 1, [
+        ("cross", "cross", FOUR_HOLDS),
+        ("ramp", "ramp", FOUR_HOLDS),
+        ("counterexample", "counterexample", ("03",)),
+        ("late_expiry", "lateExpiry", ("25",)),
+        ("top_stage", "topStage", FOUR_HOLDS),
+        ("h_low", "hLow", ("05", "15")),
+        ("h_high", "hHigh", ("05", "15")),
+        ("eight", "eight", FOUR_HOLDS),
+        ("start_low", "startLow", ("00", "15", "20")),
+    ]),
+    "StageTenthFramePilot": ("stage_tenth_frame", 200, 10, [
+        ("cycle", "cycle", FRAME_HOLDS),
+        ("alternate", "alternate", FRAME_HOLDS),
+        ("top_stage", "topStage", FRAME_HOLDS),
+    ]),
+}
+
+
+def stage_frames_main(pilot, result, output):
+    with open(result, newline="") as handle:
+        rows = list(csv.reader(handle))
+    header = rows[0]
+    data = [(float(row[0]), row) for row in rows[1:]]
+    stem, frames, rate, traces = STAGE_FRAME_PILOTS[pilot]
+    columns = []
+    for trace, instance, tags in traces:
+        columns.append(("{}_u".format(trace), "{}S{}.u".format(instance, tags[0])))
+        for tag in tags:
+            columns.append(("{}_s{}".format(trace, tag), "{}S{}.y".format(instance, tag)))
+            columns.append(("{}_t{}".format(trace, tag), "{}T{}.y".format(instance, tag)))
+    index = [header.index(source) for _, source in columns]
+    lines = []
+    for k in range(frames):
+        frame = k / rate
+        near = [row for time, row in data if abs(time - frame) <= WINDOW]
+        if not near:
+            raise SystemExit("{}: no row within {} s of t = {}".format(pilot, WINDOW, frame))
+        # Every copy of a trace must have been fed the same input at the frame.
+        for trace, instance, tags in traces:
+            fed = {near[-1][header.index("{}{}{}.u".format(instance, source, tag))]
+                   for tag in tags for source in "ST"}
+            if len(fed) != 1:
+                raise SystemExit(
+                    "{}: {} is fed {} at t = {}".format(pilot, trace, sorted(fed), frame))
+        values = [repr(float(near[-1][i])) for i in index]
+        lines.append(" ".join([repr(frame)] + values))
+    text = "#1\n# columns: time {}\ndouble openmodelica_integers_{}({},{})\n{}\n".format(
+        " ".join(column for column, _ in columns), stem, frames, len(columns) + 1,
+        "\n".join(lines))
+    with open(os.path.join(output, "{}.canonical.csv".format(stem)), "w", newline="\n") as handle:
+        handle.write(text)
+    firings = ["column,time,u,y,t_next"]
+    for trace, instance, tags in traces:
+        for tag in tags:
+            u, y, t_next = (header.index("{}S{}.{}".format(instance, tag, variable))
+                            for variable in ("u", "y", "tNext"))
+            for (_, before), (time, row) in zip(data, data[1:]):
+                if row[t_next] != before[t_next]:
+                    firings.append("{}_s{},{}".format(trace, tag, ",".join(
+                        repr(float(value)) for value in (time, row[u], row[y], row[t_next]))))
+    with open(os.path.join(output, "{}.firings.csv".format(stem)), "w", newline="\n") as handle:
+        handle.write("\n".join(firings) + "\n")
+
+
 def main(pilot, result, output):
+    if pilot in STAGE_FRAME_PILOTS:
+        stage_frames_main(pilot, result, output)
+        return
     if pilot == "StagePilot":
         stage_main(pilot, result, output)
         return

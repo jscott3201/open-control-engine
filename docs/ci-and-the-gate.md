@@ -485,11 +485,11 @@ on 2026-11-10 (comment on #545), with the dispatch rule below, after the review 
 proposed it, and ruled on again on 2026-11-10 and 2026-11-11 (issue #555). It exists because
 the script's `full`-only steps run in no lighter mode, which is also why the two files only those
 steps exercise are in it, and because a pin advance has tests that no per-PR job runs:
-`oce-conformance`'s `conformance` binary, seven of whose modules read vendored files
+`oce-conformance`'s `conformance` binary, eight of whose modules read vendored files
 (`g36_freeze_protection_heating_coil_continuous_time`, `g36_reference_frame_rate_labels` and
 `g36_reference_provenance_labels`, which also reads the reference catalog;
-`open_modelica_event_triggers`, and `open_modelica_event_pulses`, `open_modelica_integrator_ramp`
-and `open_modelica_stage` through its `vendored_source`); that crate's `clean_room` unit tests and `open_modelica_nand`
+`open_modelica_event_triggers`, and `open_modelica_event_pulses`, `open_modelica_integrator_ramp`,
+`open_modelica_stage` and `open_modelica_stage_off_grid` through its `vendored_source`); that crate's `clean_room` unit tests and `open_modelica_nand`
 binary, which do not read the vendored files but pin the vendored `Nand.mo` by path, line and
 equation; and the
 doctests. An earlier reason given here, that the G36 half of the pin guard runs
