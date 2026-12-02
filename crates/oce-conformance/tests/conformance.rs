@@ -118,6 +118,7 @@ mod open_modelica_integrator_ramp;
 mod open_modelica_line;
 mod open_modelica_pulse_events;
 mod open_modelica_reliefs;
+mod open_modelica_stage;
 mod open_modelica_toggle;
 mod per_block_conversions;
 mod per_block_discrete;

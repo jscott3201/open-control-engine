@@ -48,6 +48,42 @@ fn threshold(stage_idx: i64, n: i64) -> f64 {
 ///
 /// The block is stateful but direct-feedthrough: once `time >= pre(tNext)`, the current `u` can
 /// update and emit `y` on the same tick.
+///
+/// # A zero hold can stop following the input
+///
+/// The source's `when` fires on a rising edge of
+/// `time >= pre(tNext) and (checkUpper or not checkLower)`. With `holdDuration = 0` the first
+/// operand is always true, and the second becomes true for good at the top stage `n` (the upper
+/// and lower thresholds coincide), at 0 after a negative sample (the upper threshold is then at
+/// or below the lower), and from the start when `u` begins above `h` (both thresholds start at
+/// 0, and nothing fires at the first tick).
+/// From then on `y` never changes, whatever `u` does. That is upstream's behaviour, not this
+/// implementation's: OpenModelica 1.25.1 running the pinned `Stage.mo` gives the same outputs
+/// (issue #874; `oce-conformance`'s `open_modelica_stage.rs`). A hold makes `time >= pre(tNext)`
+/// fall at each event and rise when the hold ends, so the block looks at `u` again.
+///
+/// # Known difference from a Modelica tool
+///
+/// The engine runs the HostTick v1 execution profile (`docs/execution-profile.md`): every frame
+/// evaluates the schedule once and advances state once, with "no hidden same-time evaluation,
+/// event queue processing, rollback, or fixed-point search" (the profile's words; see also
+/// `docs/architecture.md`). So this block evaluates the equations once a tick and stores that
+/// evaluation's `checkUpper`, `checkLower` and `when` condition. A Modelica tool iterates the
+/// event: after the `when` fires it evaluates them again with the new thresholds and `tNext`,
+/// so the condition can fall inside the event. The difference is a consequence of the profile.
+/// On the traces of issue #874 it shows in three ways:
+///
+/// - Once an event has fired, a `holdDuration` up to the tick period behaves like 0 here: the
+///   stored condition was true at the firing tick, and `time >= tNext` is true at every later
+///   tick, so no edge follows at the next tick (OpenModelica follows `u`). Before any event a nonzero hold is not like 0: it
+///   breaks the start-above-`h` latch at the first tick at or past the hold.
+/// - At `holdDuration = 0` this block can stop at its first event where OpenModelica goes on to
+///   the top stage.
+/// - A sample inside a hysteresis band right after an event is read from the other side of the
+///   band.
+///
+/// The same test pins both sides. That this block changes is ruled on that issue (owner
+/// ruling of 2026-12-02); how is a design note first; `integers_stage_tests.rs` pins the hold boundary as it is today.
 #[derive(Clone, Copy, Debug)]
 pub struct IntegerStage {
     /// Maximum number of stages.

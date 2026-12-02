@@ -24,7 +24,9 @@
 # SampleTriggerPilot, SampleTriggerOffGridPilot, and from the review of GitHub #805
 # InitNegatedPilot, InitMixturesPilot, their off-grid copies, LatchClearPilot and
 # MixedFallbackPilot, and from issue #810 ClearRisePilot) into
-# pulse_events/, with simulate_pulses.mos. No test runs this script; the tests read those files.
+# pulse_events/, with simulate_pulses.mos. With `stage` it runs only StagePilot (issue #874:
+# CDL.Integers.Stage at holdDuration = 0 and above, twenty frames) into integers_stage/, with
+# simulate_stage.mos. No test runs this script; the tests read those files.
 # Docker images and libraries are left as they are.
 set -eu
 
@@ -37,8 +39,8 @@ SETTINGS='cvode, tolerance 1e-6, 0 to 10 s, output every 1 s'
 PROJECTION='at each frame instant 0 to 9 s, the last row within 1e-6 s of it'
 COMMAND='docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos'
 
-if [ "$#" -ne 2 ] && { [ "$#" -ne 3 ] || [ "$3" != pulses ]; }; then
-  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses]' >&2
+if [ "$#" -ne 2 ] && { [ "$#" -ne 3 ] || { [ "$3" != pulses ] && [ "$3" != stage ]; }; }; then
+  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses|stage]' >&2
   exit 2
 fi
 ONLY="${3:-}"
@@ -170,6 +172,51 @@ JSON
   echo "wrote pulse_events/$stem.provenance.json"
 }
 
+# run_stage_pilot: run StagePilot (issue #874) from 0 to 20 s with simulate_stage.mos and write
+# its result, log, canonical table and record under integers_stage/.
+run_stage_pilot() {
+  pilot=StagePilot
+  source='Buildings/Controls/OBC/CDL/Integers/Stage.mo'
+  out="$FIXTURES/integers_stage"
+  mkdir -p "$out"
+  work=$(mktemp -d)
+  sed "s/@PILOT@/$pilot/g" "$HERE/simulate_stage.mos" > "$work/run.mos"
+  docker run --rm --pull=never --network none --memory 4g --cpus 4 \
+    --user "$(id -u):$(id -g)" -e HOME=/work \
+    -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
+    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1
+  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$out/stage.run.log"
+  grep -q 'The simulation finished successfully' "$out/stage.run.log" \
+    || { cat "$out/stage.run.log" >&2; exit 1; }
+  cp "$work/${pilot}_res.csv" "$out/stage.raw.csv"
+  rm -rf "$work"
+  python3 -I "$HERE/canonicalize.py" "$pilot" "$out/stage.raw.csv" "$out"
+  cat > "$out/stage.provenance.json" <<JSON
+{
+  "class": "CDL.Integers.Stage",
+  "pilot": "tools/openmodelica-event-reference/events/$pilot.mo",
+  "pilot_sha256": "$(sha "$HERE/$pilot.mo")",
+  "simulate_template_sha256": "$(sha "$HERE/simulate_stage.mos")",
+  "image": "$IMAGE",
+  "omc": "$OMC_VERSION",
+  "architecture": "$ARCHITECTURE",
+  "buildings_commit": "$BUILDINGS_COMMIT",
+  "buildings_tree": "$BUILDINGS_TREE",
+  "msl_commit": "$MODELICA_COMMIT",
+  "msl_tree": "$MODELICA_TREE",
+  "class_source": "$source",
+  "class_source_sha256": "$(sha "$BUILDINGS/$source")",
+  "settings": "cvode, tolerance 1e-6, 0 to 20 s, output every 1 s",
+  "projection": "at each frame instant 0 to 19 s, the last row within 1e-6 s of it",
+  "command": "$COMMAND",
+  "raw": "stage.raw.csv",
+  "canonical_sha256": "$(sha "$out/stage.canonical.csv")",
+  "raw_sha256": "$(sha "$out/stage.raw.csv")"
+}
+JSON
+  echo "wrote integers_stage/stage.provenance.json"
+}
+
 CDL='Buildings/Controls/OBC/CDL'
 L="$CDL/Logical"
 CONSUMERS="$L/Change.mo $CDL/Discrete/TriggeredSampler.mo $CDL/Discrete/TriggeredMax.mo \
@@ -192,6 +239,10 @@ CLEAR="$L/Change.mo $L/Not.mo $L/Edge.mo $L/Sources/SampleTrigger.mo $L/Latch.mo
 MIXED="$L/Change.mo $L/Not.mo $L/Pre.mo $L/Latch.mo $L/Edge.mo $CDL/Integers/OnCounter.mo \
   $L/Sources/SampleTrigger.mo $L/Toggle.mo $L/Nor.mo"
 RISE="$L/Sources/SampleTrigger.mo $L/Not.mo $L/Xor.mo $L/Latch.mo $L/Toggle.mo"
+if [ "$ONLY" = stage ]; then
+  run_stage_pilot
+  exit 0
+fi
 if [ "$ONLY" = pulses ]; then
   # shellcheck disable=SC2086
   run_pulse_pilot PulseConsumersPilot 0.0 consumers $CONSUMERS

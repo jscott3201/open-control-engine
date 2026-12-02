@@ -204,9 +204,9 @@ fn the_text_of_every_class_is_exactly_what_its_json_says() {
     assert_eq!(port_units, (21, 11));
     assert_eq!(parameter_units, (47, 39));
     // 94 of the 99 parameters with a range (96 of 101 before issue #773 removed `MatrixGain`'s
-    // ranged `nin` and `nout`), all 13 notes, and the four classes without links (the three
+    // ranged `nin` and `nout`), all 14 notes, and the four classes without links (the three
     // reserved identities and `TrueHoldWithReset`).
-    assert_eq!((ranges, notes, unlinked), (94, 13, 4));
+    assert_eq!((ranges, notes, unlinked), (94, 14, 4));
 }
 
 #[test]

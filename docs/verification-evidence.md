@@ -491,6 +491,83 @@ repeat-identical or cross-architecture runs: each pilot ran once, on `linux/arm6
 the four cases' OCI, projection-mutation or two-run checks apply. Two regenerations wrote
 byte-identical raw results, tables, logs (omc's timing lines are dropped) and records.
 
+### `Integers.Stage` with a zero hold against OpenModelica
+
+`CDL.Integers.Stage` turns a Real between 0 and 1 into a number of stages, and `holdDuration = 0`
+is an admitted value of a required parameter. Until issue #874 nothing tested it at `n` above 1,
+and the block's goldens come from a re-derivation of the same equations.
+
+**What ran.** `StagePilot.mo` (`tools/openmodelica-event-reference/events/`,
+`regenerate.sh ... stage`) runs the **pinned `Stage.mo`** in the same container, at twenty 1 s
+frames with `u` held: fifteen traces, each into one `Stage` at `holdDuration = 0` and one at a
+hold above 0, at `n` = 1, 2 and 4. Each NaN-free trace drives every `Stage` twice, from a variable
+set inside the frame's own sample event and from a held table; the two agree at every frame.
+`crates/oce-conformance/tests/open_modelica_stage.rs` drives the engine through the facade with
+the same parameters and inputs.
+
+**A staging command that stops following its input.** OpenModelica confirms that these are the
+source's own behaviour, and the engine equals it at every frame:
+
+| Trace (`holdDuration = 0`) | OpenModelica and the engine |
+| --- | --- |
+| `n = 2`, `u` = 0, .2, .2, .6, .6, then 0 but for one frame | 0 1 1 2, then 2 to the end: **the top stage is never left** |
+| `u = 0.8` from the start, `n` = 1, 2 and 4; and `n = 2` with `u` moving afterwards | `pre_y_start` at every frame: **a start above `h` never stages** |
+| `n = 4`, `pre_y_start = 2`, `u` = .5, -.1, .5, 1, 1, 1, 1, .3, … | 2 at every frame |
+| `n = 2`, `pre_y_start = 1`, `u` = 0, -.1, .6, .6, .2, 1, … | 1, then 0 to the end: **0 is never left** |
+| `n = 1`, `u` = 0, .5, 1, -.1, .5, 0, 1, -.1, … | 0, then 1 to the end |
+
+The `when` fires on a rising edge of `time >= pre(tNext) and (checkUpper or not checkLower)`.
+With a zero hold the first operand is always true, and at the top stage, at 0, or from a start
+above `h` the second is true for good, so no edge follows. The same traces with a hold of 2 to
+5 s follow `u` in both tools (the hold makes `time >= pre(tNext)` fall and rise). OpenModelica
+also warns at the initial instant that `y = pre_y_start = 0` violates the output's declared
+`min = 1`. The block's rustdoc, its vocabulary note (`oce catalog`) and
+`crates/oce-blocks/src/integers_stage_tests.rs` say and pin the same.
+
+**Where the engine differs: open, not registered.** On 5 of the 30 runs the engine does not
+equal OpenModelica:
+
+| Run | OpenModelica | Engine |
+| --- | --- | --- |
+| `n = 4`, hold 0, `u` = 0, .3, .5, .6, .8, .9, 1, 1, .9, .8, .6, .5, .3, 0, 0, 0, .3, .6, .9, 1 | 0 2 2 3 4, then 4 to the end | 0 2 2 2 2 2 2 2 2 2 2 2 2 1, then 1 to the end |
+| `n = 2`, hold 0, `u` = 0, .2, .6, .2, .6, .2, .6, .6, .2, .2, 0, .6, 0, .6, … | 0 1 2, then 2 | 0 1 1 1 2, then 2 |
+| the same `u`, hold 1 s (the frame period) | 0 1 2 1 2 1 2 2 1 1 1 2 1 2, then 2: follows `u` | 0 1 1 1 2, then 2: **stops at the top stage** |
+| `n = 2`, hold 2 s, `u` inside the hysteresis band of 0.5 after an event (.495, .495, .6, .6, .495) | … 1 1 1 2 2 1 … | … 1 1 1 1 2 2 … (frames 5 and 7) |
+| `n = 2`, hold 0, `u` = 0, NaN, .8, .8, 1, … | 0 0 2, then 2 | 0 at every frame |
+
+The first four have one cause. A Modelica tool iterates an event until no discrete variable
+changes: after the `when` fires it evaluates `checkUpper`, `checkLower` and
+`time >= pre(tNext)` again with the new thresholds and `tNext`, so the condition can fall inside
+the event and rise at a later frame. The engine runs the
+[HostTick v1 execution profile](execution-profile.md), which "performs no hidden same-time
+evaluation, event queue processing, rollback, or fixed-point search": every frame evaluates the
+schedule once and advances state once ([architecture](architecture.md), "The current runtime"),
+so the block keeps the firing evaluation's condition and checks. The difference is a consequence
+of that profile. In the engine, **once an event has fired**, a `holdDuration` up to the frame
+period behaves like 0; before any event it does not, because a nonzero hold already breaks the
+start-above-`h` latch at the first frame at or past the hold (`oce-blocks` pins both, and that a
+hold longer than the frame period follows `u`). At a zero hold the engine can stop at its first
+event, and a sample in a hysteresis band right after an event is read from the other side of the
+band. The test carries the pinned equations as a recurrence, to tell the two readings apart:
+iterated to a fixed point it equals OpenModelica at every
+frame of the 28 NaN-free runs, evaluated once a frame it equals the engine. The fifth is the
+tool's own: what a relation answers for NaN is not the language's, the engine's IEEE comparisons
+are all false and fire to 0, and OpenModelica's run stays put and then stages.
+
+The engine's outputs are kept in `stage.engine.csv` beside OpenModelica's (the test writes it
+under `OCE_BLESS_STAGE=1`), and the test holds each differing run to exactly its frames.
+**`Stage` is unchanged and this change registers no known-divergence entry.** By the owner's
+rulings of 2026-12-02 the evidence lands alone, the divergence is registered as `DVG-000015` in
+a change of its own, the NaN run is outside that entry (issues #363 and #653), a load-time
+warning for `holdDuration = 0` is issue #879, and `Stage` is to change, the shape
+decided in a design note first, on issue #874.
+
+**What this run does not show:** a hold that is not a whole number of frames (an event between
+frames is shown at the next frame, as `DVG-000005`), `h` other than the default `0.02 / n`,
+`n` above 4, another tool or tool version, or another architecture: one pilot, run on
+`linux/arm64`; two regenerations wrote byte-identical files. The test is in `oce-conformance`'s
+`conformance` binary, which runs nightly, not per PR.
+
 ### Commissioning on recorded data: the Building 33 day
 
 The commissioning verifier (OBC §12; [design note](design/commissioning.md)) has one worked
