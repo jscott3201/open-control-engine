@@ -4138,6 +4138,25 @@ so far, and no tag is cut by the bump.
   Integer on `passed` once it has passed; a `Divide` that emits an Integer when finite or infinite
   inputs give NaN (`0 / 0`, `inf / -inf`); and a probe filter that admits nothing (111 parameters
   listed). Two synthetic blocks are its standing positive controls. About 0.5 s in debug codegen.
+- **The declared-kind sweep puts any two ports on adjacent edges, every Integer edge against every
+  Real one, and builds `Stage` at two and three stages** (GitHub #PRNUM, issue #844). The four
+  phases of GitHub #834 offset each port linearly, so `inf` against `-inf`, `0` against `-0` and
+  NaN against `-NaN` met on consecutive ports only, and an Integer edge met a Real edge only where
+  the two lists happened to line up: a `Line` that broke its kind for `inf` and `-inf` on ports 0
+  and 2 (or 1 and 3), for `0` and `-0` on the same pairs, or for NaN and `-NaN` on ports 0 and 4,
+  and a `RealExtractor` that broke it for index `i64::MIN` selecting NaN, all passed. The sweep now
+  runs ten phases: every port of a kind on one edge through every pair of a Real and an Integer
+  edge; eight that put the ports whose index has one bit set (then clear) one edge ahead, so any
+  two of the first 16 ports meet on adjacent edges both ways round; and the ports five apart. The
+  widest instance has 9 inputs, and the suite fails if one passes 16. A quarter joins the Real
+  edges, and the list opens on a ramp to one. A product rule's Real is probed at each bound over
+  each Integer probe, so `Stage` is built at `n` of 2 and 3 with `h` at both bounds of
+  `0.001 <= h * n <= 0.5`, and a test holds that the sweep steps it through every stage. The probe
+  filter is pinned to refuse what each rule kind refuses, and a declared parameter with a literal
+  default now counts as varied only when some table binds it off that default (two distinct
+  members for an enumeration); every one still is. Each of those breaks now fails the suite, as
+  does making the filter ignore any of nine rule kinds; each was reverted. 2,418 tables, 749 frames
+  each, 11,275,446 emissions; no block changed. TESTING.md says what the phases now cover.
 - **`DVG-000008` is resolved against OpenModelica, and `DVG-000013` is registered open**
   (GitHub #821, issue #810). On the pinned Buildings classes, `Latch` and `Toggle`
   with `u = SampleTrigger(2 s)`, `clr = Not(SampleTrigger(2 s))` (`LatchClearPilot`) and with

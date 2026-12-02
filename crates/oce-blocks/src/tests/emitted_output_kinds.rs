@@ -23,18 +23,22 @@
 //! `emit_from_state` then `update_state` for an `[S]` one. Time advances by [`TIME_STEPS`], a
 //! repeated timestamp included, and every frame must be one the block's time state represents.
 //! Each input follows its port's kind: an edge sweep over every value of [`REAL_EDGES`],
-//! [`INTEGER_EDGES`] or [`BOOLEAN_PATTERN`] in one phase per entry of [`STRIDES`] (every port on
-//! the same edge, so `0 / 0`, `inf / inf` and NaN against NaN meet; each port one edge after the
-//! previous port's, and one before it, so `inf` meets `-inf` both ways round; and five apart), then
-//! runs of held values ([`REAL_HOLDS`], [`INTEGER_HOLDS`], [`BOOLEAN_HOLDS`]) so timers, delays
-//! and samplers elapse. A class that declares settled event inputs runs once more with the `w` and
-//! `s` Booleans the graph appends after its inputs, through all four combinations.
+//! [`INTEGER_EDGES`] or [`BOOLEAN_PATTERN`] in the [`PHASES`], then runs of held values
+//! ([`REAL_HOLDS`], [`INTEGER_HOLDS`], [`BOOLEAN_HOLDS`]) so timers, delays and samplers elapse.
+//! The product phase holds every port of a kind on the same edge, so `0 / 0`, `inf / inf` and NaN
+//! against NaN meet, and walks every pair of a Real and an Integer edge, so an index of `i64::MIN`
+//! meets a NaN it selects. The split phases put the ports whose index has one bit set (or clear)
+//! one edge ahead of the rest, so any two of the first [`SPLIT_PORTS`] ports, consecutive or not,
+//! meet on adjacent edges both ways round: `inf` against `-inf`, `0` against `-0`, NaN against
+//! `-NaN`. The stride phase puts the ports five edges apart. A class that declares settled event
+//! inputs runs once more with the `w` and `s` Booleans the graph appends after its inputs, through
+//! all four combinations.
 //!
 //! # What is not
 //!
 //! Widths above 3, two probes at once beyond a rule's pair, probes on a shaped table, the
-//! parameters in `emitted_output_tables`' pinned unvaried list, and input sequences other than this
-//! one program are not covered: a block that emitted a wrong kind only on a path these leave
+//! parameters in `emitted_output_tables`' pinned unvaried list, two ports of one kind on edges
+//! neither equal, adjacent nor a stride apart in their list, and input sequences other than this one program are not covered: a block that emitted a wrong kind only on a path these leave
 //! unvisited would be missed.
 
 use std::collections::BTreeSet;
@@ -44,14 +48,71 @@ use super::emitted_output_tables::{label, tables};
 use super::mixed_feedthrough_grid::table;
 use crate::{BlockSignature, PortNaming, RegistryEntry, registry};
 
-/// Per-port offsets of the sweep's phases, in edges: every port on the same edge, each port one
-/// after the previous one, one before it, and five apart.
-const STRIDES: [isize; 4] = [0, 1, -1, 5];
-/// Frames of one sweep phase: one per entry of the longest edge list, so every port takes every
-/// edge value of its kind in each phase.
+/// One phase of the edge sweep: where each input port stands, in edges of its kind's list, at each
+/// frame of the phase.
+#[derive(Clone, Copy, Debug)]
+enum Phase {
+    /// Every port of a kind on the same edge, through every pair of a Real and an Integer edge:
+    /// the Real edge advances once per pass over the Integer edges, the Boolean pattern every frame.
+    Product,
+    /// Every port on the frame's edge but those whose index has bit `bit` set (clear, when
+    /// `flipped`), which are one edge ahead: across the bits and both flips, each ordered pair of
+    /// ports below [`SPLIT_PORTS`] meets on adjacent edges both ways round.
+    Split {
+        /// The bit of the port index that puts a port ahead.
+        bit: usize,
+        /// Whether the ports with the bit clear are the ones ahead.
+        flipped: bool,
+    },
+    /// Port `p` is `stride * p` edges ahead of the frame's edge.
+    Stride(isize),
+}
+
+/// Bits of the port index the [`Phase::Split`] phases split on.
+const SPLIT_BITS: usize = 4;
+/// Input ports the split phases pair: every instance the sweep builds has at most this many.
+const SPLIT_PORTS: usize = 1 << SPLIT_BITS;
+
+/// The phases of the edge sweep, in order: the product, each bit's split and its flip, and ports
+/// five edges apart.
+const PHASES: [Phase; 2 * SPLIT_BITS + 2] = {
+    let mut phases = [Phase::Product; 2 * SPLIT_BITS + 2];
+    let mut bit = 0;
+    while bit < SPLIT_BITS {
+        phases[2 * bit + 1] = Phase::Split {
+            bit,
+            flipped: false,
+        };
+        phases[2 * bit + 2] = Phase::Split { bit, flipped: true };
+        bit += 1;
+    }
+    phases[2 * SPLIT_BITS + 1] = Phase::Stride(5);
+    phases
+};
+
+/// Frames of a split or stride phase: one per entry of the longest edge list, so every port takes
+/// every edge value of its kind in each phase.
 const PHASE_STEPS: usize = REAL_EDGES.len();
+/// Frames of the product phase: one per pair of a Real and an Integer edge.
+const PRODUCT_STEPS: usize = REAL_EDGES.len() * INTEGER_EDGES.len();
+
+/// Frames of `phase`.
+const fn phase_steps(phase: Phase) -> usize {
+    match phase {
+        Phase::Product => PRODUCT_STEPS,
+        Phase::Split { .. } | Phase::Stride(_) => PHASE_STEPS,
+    }
+}
+
 /// Frames of the edge sweep.
-const SWEEP_STEPS: usize = STRIDES.len() * PHASE_STEPS;
+const SWEEP_STEPS: usize = {
+    let (mut index, mut steps) = (0, 0);
+    while index < PHASES.len() {
+        steps += phase_steps(PHASES[index]);
+        index += 1;
+    }
+    steps
+};
 /// Frames of held inputs after the sweep.
 const HOLD_STEPS: usize = 24;
 /// Frames each held input value lasts.
@@ -69,15 +130,19 @@ const TIME_STEPS: [f64; 12] = [
 /// model time as seconds from an epoch).
 const ORIGINS: [f64; 3] = [0.0, -86_400.0, 1.7e9];
 
-/// Real inputs of the sweep: zero of both signs, units, rounding ties, the 32- and 64-bit integer
-/// limits a conversion saturates at, 2^53 (past it `f64` skips integers), the smallest subnormal
-/// and normal, the largest finite of both signs, both infinities and NaN of both signs.
-const REAL_EDGES: [f64; 28] = [
+/// Real inputs of the sweep: zero of both signs, a quarter, units, rounding ties, the 32- and
+/// 64-bit integer limits a conversion saturates at, 2^53 (past it `f64` skips integers), the
+/// smallest subnormal and normal, the largest finite of both signs, both infinities and NaN of both
+/// signs. The list opens with a ramp from zero through a quarter and a half to one, which the
+/// product phase holds each value of for a pass over the Integer edges, so a multi-stage `Stage`
+/// steps up through each stage before any later edge sends it to its top.
+const REAL_EDGES: [f64; 29] = [
     0.0,
     -0.0,
+    0.25,
+    0.5,
     1.0,
     -1.0,
-    0.5,
     -0.5,
     1.5,
     2.5,
@@ -152,19 +217,37 @@ fn emitted_kind(value: &Value) -> Option<PortKind> {
     }
 }
 
-/// Input `port`'s value at frame `step`: the edge sweep, one phase per stride, then held runs.
+/// Input `port`'s value at frame `step`: the edge sweep, phase by phase, then held runs.
 fn input_value(kind: PortKind, port: usize, step: usize) -> Value {
-    if step < SWEEP_STEPS {
-        let stride = STRIDES[step / PHASE_STEPS];
-        let offset = (step % PHASE_STEPS) as isize + stride * port as isize;
-        let at = |len: usize| offset.rem_euclid(len as isize) as usize;
+    let mut local = step;
+    for phase in PHASES {
+        let steps = phase_steps(phase);
+        if local >= steps {
+            local -= steps;
+            continue;
+        }
+        let edge = |len: usize| {
+            let offset = match phase {
+                Phase::Product => match kind {
+                    PortKind::Real => local / INTEGER_EDGES.len(),
+                    PortKind::Integer | PortKind::Boolean => local,
+                },
+                Phase::Split { bit, flipped } => {
+                    local + usize::from(((port >> bit) & 1 == 1) != flipped)
+                }
+                Phase::Stride(stride) => {
+                    (local as isize + stride * port as isize).rem_euclid(len as isize) as usize
+                }
+            };
+            offset % len
+        };
         return match kind {
-            PortKind::Real => Value::Real(REAL_EDGES[at(REAL_EDGES.len())]),
-            PortKind::Integer => Value::Integer(INTEGER_EDGES[at(INTEGER_EDGES.len())]),
-            PortKind::Boolean => Value::Boolean(BOOLEAN_PATTERN[at(BOOLEAN_PATTERN.len())]),
+            PortKind::Real => Value::Real(REAL_EDGES[edge(REAL_EDGES.len())]),
+            PortKind::Integer => Value::Integer(INTEGER_EDGES[edge(INTEGER_EDGES.len())]),
+            PortKind::Boolean => Value::Boolean(BOOLEAN_PATTERN[edge(BOOLEAN_PATTERN.len())]),
         };
     }
-    let index = (step - SWEEP_STEPS) / HOLD_RUN + port;
+    let index = local / HOLD_RUN + port;
     match kind {
         PortKind::Real => Value::Real(REAL_HOLDS[index % REAL_HOLDS.len()]),
         PortKind::Integer => Value::Integer(INTEGER_HOLDS[index % INTEGER_HOLDS.len()]),
@@ -172,7 +255,8 @@ fn input_value(kind: PortKind, port: usize, step: usize) -> Value {
     }
 }
 
-/// What the runs found: frames run and refused, values emitted, and every breach of the property.
+/// What the runs found: frames run and refused, values emitted, and every breach of the property;
+/// with `integers` set, every Integer value emitted too.
 #[derive(Default)]
 struct Tally {
     frames: usize,
@@ -180,6 +264,7 @@ struct Tally {
     emissions: usize,
     kinds: BTreeSet<&'static str>,
     breaches: Vec<String>,
+    integers: Option<BTreeSet<i64>>,
 }
 
 /// Run `block` for [`STEPS`] frames from `origin` and record each breach: an emitted variant other
@@ -240,6 +325,9 @@ fn drive(
                 return;
             };
             written[port] = true;
+            if let (Some(integers), Value::Integer(n)) = (tally.integers.as_mut(), &value) {
+                integers.insert(*n);
+            }
             match emitted_kind(&value) {
                 Some(emitted) if emitted == *kind => {
                     tally.kinds.insert(match emitted {
@@ -299,7 +387,7 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
     );
 
     let mut tally = Tally::default();
-    let (mut built, mut settled_tables) = (0, 0);
+    let (mut built, mut settled_tables, mut widest) = (0, 0, 0);
     let mut instance_kinds = BTreeSet::new();
     for (entry, published) in entries.iter().zip(catalog) {
         // The catalog publishes the default instance's output kinds; the property is about them.
@@ -313,6 +401,7 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
             let block = (entry.make)(&params);
             let signature = block.resolved_signature();
             arities.insert((signature.inputs.len(), signature.outputs.len()));
+            widest = widest.max(signature.inputs.len());
             drop(signature);
             instance_kinds.insert(block.kind() == BlockKind::Stateful);
             let label = label(entry.class_path, &point);
@@ -339,13 +428,19 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
         }
     }
     println!(
-        "classes={} tables={built} settled_tables={settled_tables} frames={} emissions={}",
+        "classes={} tables={built} settled_tables={settled_tables} widest={widest} frames={} \
+         emissions={}",
         entries.len(),
         tally.frames,
         tally.emissions
     );
     // Not vacuous: every frame ran, both execution classes and all three kinds were exercised.
     assert_eq!(tally.refused, 0, "frames refused for their time");
+    // The split phases pair every two ports only below `SPLIT_PORTS`.
+    assert!(
+        widest <= SPLIT_PORTS,
+        "an instance has {widest} inputs; raise SPLIT_BITS"
+    );
     assert_eq!(instance_kinds.len(), 2, "both [A] and [S] instances");
     assert_eq!(tally.kinds.len(), 3, "emitted kinds {:?}", tally.kinds);
     assert!(settled_tables > 0, "no settled event input");
@@ -357,24 +452,113 @@ fn every_registered_class_emits_its_declared_kind_on_every_output_at_every_frame
     );
 }
 
-#[test]
-fn the_sweep_meets_equal_and_adjacent_edges_on_two_ports() {
-    let pairs: BTreeSet<(u64, u64)> = (0..SWEEP_STEPS)
+/// A swept value as comparable bits: a Real's bit pattern, an Integer's, a Boolean as 0 or 1.
+fn value_bits(value: &Value) -> u64 {
+    match value {
+        Value::Real(x) => x.to_bits(),
+        Value::Integer(n) => n.cast_unsigned(),
+        Value::Boolean(b) => u64::from(*b),
+        other => panic!("{other:?} is never swept"),
+    }
+}
+
+/// The pairs of values ports `first` (of kind `a`) and `second` (of kind `b`) hold together at
+/// some frame of the edge sweep.
+fn met_pairs(a: PortKind, first: usize, b: PortKind, second: usize) -> BTreeSet<(u64, u64)> {
+    (0..SWEEP_STEPS)
         .map(|step| {
-            let bits = |port| match input_value(PortKind::Real, port, step) {
-                Value::Real(x) => x.to_bits(),
-                other => panic!("{other:?}"),
-            };
-            (bits(0), bits(1))
+            let left = value_bits(&input_value(a, first, step));
+            (left, value_bits(&input_value(b, second, step)))
         })
-        .collect();
-    let met = |a: f64, b: f64| pairs.contains(&(a.to_bits(), b.to_bits()));
+        .collect()
+}
+
+#[test]
+fn the_sweep_meets_equal_and_adjacent_edges_on_every_two_ports() {
+    let reals: Vec<u64> = REAL_EDGES.iter().map(|x| x.to_bits()).collect();
+    let integers: Vec<u64> = INTEGER_EDGES.iter().map(|n| n.cast_unsigned()).collect();
+    for first in 0..SPLIT_PORTS {
+        for second in (0..SPLIT_PORTS).filter(|&port| port != first) {
+            let at = format!("ports {first} and {second}");
+            // Each edge against itself and against its neighbours on either side, which puts
+            // `inf` against `-inf`, `0` against `-0` and NaN against `-NaN` both ways round.
+            for (kind, edges) in [(PortKind::Real, &reals), (PortKind::Integer, &integers)] {
+                let pairs = met_pairs(kind, first, kind, second);
+                for (index, &edge) in edges.iter().enumerate() {
+                    let next = edges[(index + 1) % edges.len()];
+                    for pair in [(edge, edge), (edge, next), (next, edge)] {
+                        assert!(pairs.contains(&pair), "{kind:?} {at}: {pair:?}");
+                    }
+                }
+            }
+            // Every Integer edge against every Real edge, as an index meets the value it selects.
+            let pairs = met_pairs(PortKind::Integer, first, PortKind::Real, second);
+            for &integer in &integers {
+                for &real in &reals {
+                    assert!(pairs.contains(&(integer, real)), "{at}: {integer} {real}");
+                }
+            }
+        }
+    }
+    // The pairs a delta review named, spelled out.
     let infinity = f64::INFINITY;
-    assert!(met(0.0, 0.0) && met(-0.0, -0.0) && met(infinity, infinity));
-    assert!(met(infinity, -infinity) && met(-infinity, infinity));
-    assert!(met(f64::NAN, f64::NAN) && met(f64::NAN, -f64::NAN));
-    // No phase repeats a pair another phase drove: each adds one pair per edge.
-    assert_eq!(pairs.len(), STRIDES.len() * PHASE_STEPS);
+    let named = [(0.0, -0.0), (infinity, -infinity), (f64::NAN, -f64::NAN)];
+    for (first, second) in [(0, 2), (1, 3), (0, 4)] {
+        let pairs = met_pairs(PortKind::Real, first, PortKind::Real, second);
+        for (a, b) in named {
+            assert!(pairs.contains(&(a.to_bits(), b.to_bits())), "{a} {b}");
+            assert!(pairs.contains(&(b.to_bits(), a.to_bits())), "{b} {a}");
+        }
+    }
+    let pairs = met_pairs(PortKind::Integer, 0, PortKind::Real, 1);
+    assert!(pairs.contains(&(i64::MIN.cast_unsigned(), f64::NAN.to_bits())));
+}
+
+/// `Stage` is built at two and three stages, with the hysteresis at the bounds of its
+/// `0.001 <= h * n <= 0.5` rule, and the sweep steps it through every stage of each.
+#[test]
+fn stage_is_driven_through_every_stage_at_two_and_three_stages() {
+    let entry = registry::lookup("CDL.Integers.Stage").expect("registered");
+    let mut reached: std::collections::BTreeMap<i64, BTreeSet<i64>> = Default::default();
+    let mut built = BTreeSet::new();
+    for point in tables(entry) {
+        let n = match point.iter().find(|(name, _)| name == "n") {
+            Some((_, Value::Integer(n))) => *n,
+            Some((_, other)) => panic!("n = {other:?}"),
+            None => continue,
+        };
+        if let Some((_, Value::Real(h))) = point.iter().find(|(name, _)| name == "h") {
+            built.insert((n, h.to_bits()));
+        }
+        let params = table(&point);
+        let block = (entry.make)(&params);
+        let mut tally = Tally {
+            integers: Some(BTreeSet::new()),
+            ..Tally::default()
+        };
+        drive(block.as_ref(), &params, 0.0, false, "Stage", &mut tally);
+        assert!(tally.breaches.is_empty(), "{:?}", tally.breaches);
+        reached
+            .entry(n)
+            .or_default()
+            .extend(tally.integers.expect("recorded"));
+    }
+    for n in [2, 3] {
+        for bound in [0.001, 0.5] {
+            let h = bound / n as f64;
+            assert!(
+                built.contains(&(n, h.to_bits())),
+                "never built at n = {n}, h = {h}"
+            );
+        }
+    }
+    for n in [1, 2, 3] {
+        let stages: BTreeSet<i64> = (0..=n).collect();
+        let at = reached
+            .get(&n)
+            .unwrap_or_else(|| panic!("never built at n = {n}"));
+        assert!(at.is_superset(&stages), "n = {n} reached {at:?}");
+    }
 }
 
 /// A block that breaks the property three ways at every frame: a Real on its Integer port, its

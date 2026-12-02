@@ -41,13 +41,19 @@ Enumerate the input domain and hit every boundary and degenerate case:
   path listed once and resolving through `lookup` to its own entry, at the tables
   `emitted_output_tables.rs` derives: its defaults, every point of the mixed-feedthrough grid
   (structural widths `0..=3`, Booleans, enumeration members, selectors and masks), matrix and table
-  shapes, array members, and the single and pair probes its rules admit. Every declared parameter
-  is bound by some table unless a pinned, reviewed list names it (the list is empty). It runs each
-  for 136 frames from three start times: each input kind's edges (zeros of both signs, a
-  subnormal, 2^53, the 32- and 64-bit integer limits, both infinities, NaN of both signs) in four
-  phases that put the ports on the same edge, on adjacent edges both ways round and five apart,
-  then held values. Every emission must be of its port's resolved kind and every declared output
-  written at every frame. A class registered later is covered without an edit, and two synthetic
+  shapes, array members, and the single and pair probes its rules admit (a product rule's Real is
+  probed at each bound divided by each Integer probe, so `Stage` is built at two and three stages
+  and stepped through every stage of each). Every declared parameter is bound by some table, off
+  its default where the default is a literal, unless a pinned, reviewed list names it (the list is
+  empty), and the probe filter is pinned to refuse what each rule kind refuses. It runs each for
+  749 frames from three start times: each input kind's edges (zeros of both signs, a quarter, a
+  subnormal, 2^53, the 32- and 64-bit integer limits, both infinities, NaN of both signs) in ten
+  phases, then held values. One phase holds every port of a kind on one edge through every pair of
+  a Real and an Integer edge; eight put any two of the first 16 ports, consecutive or not, on
+  adjacent edges both ways round (`inf` against `-inf`, `0` against `-0`, NaN against `-NaN`);
+  one puts the ports five edges apart. Two ports of one kind on edges further apart in their list
+  meet only five apart. Every emission must be of its port's resolved kind and every declared
+  output written at every frame. A class registered later is covered without an edit, and two synthetic
   blocks are its permanent positive controls.
 - **Malformed input must produce a typed diagnostic, never a panic.** Expression nesting and
   construction are bounded by `MAX_NESTING_DEPTH` / `MAX_EXPR_NODES`, returning the specific
