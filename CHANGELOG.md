@@ -66,6 +66,33 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to revision 30, traceability only.
 ### Verification
 
+- **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
+  upstream's behaviour, and the engine differs from the tool where an event needs a second
+  evaluation** (GitHub #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned
+  OpenModelica 1.25.1 container (`regenerate.sh ... stage`): fifteen traces at twenty 1 s frames,
+  each at `holdDuration = 0` and at a hold above 0, at `n` = 1, 2 and 4, every NaN-free trace
+  driven twice (inside the frame's sample event and from a held table, which agree).
+  `open_modelica_stage.rs` drives the engine with the same parameters and inputs.
+  - **Confirmed as upstream's, and now pinned and documented.** At `holdDuration = 0`
+    OpenModelica and the engine agree frame for frame that the output never leaves the top stage
+    `n`, never leaves 0 after a negative sample, and stays at `pre_y_start` when `u` starts
+    above `h` (at `n` = 1, 2 and 4); with a hold of 2 to 5 s both follow `u`. `oce-blocks` pins
+    those traces, the block's rustdoc states them, and the vocabulary gains a `pitfall` note on
+    `holdDuration` (14 notes over 12 classes), checked against a loaded engine.
+  - **Different, open, not registered.** On 5 of the 30 runs the engine does not equal
+    OpenModelica. Four have one cause: the tool iterates an event to a fixed point, so after the
+    `when` fires the condition can fall and rise again later, and the engine evaluates once a
+    frame. In the engine a `holdDuration` up to the frame period therefore behaves like 0
+    (`n = 2`, hold 1 s, `u` crossing 0.5 every frame: OpenModelica follows, the engine stops at
+    the top stage), a zero hold can stop at its first event where OpenModelica goes on to the top
+    stage, and a sample in a hysteresis band right after an event is read from the other side.
+    The pinned equations iterated to a fixed point equal OpenModelica on all 28 NaN-free runs;
+    evaluated once they equal the engine. The fifth is a NaN sample, where a relation's answer
+    is the tool's own. The test holds each run to exactly its differing frames and keeps the
+    engine's outputs in `stage.engine.csv`. **`Stage` is unchanged and no known-divergence
+    entry is registered**: fix or keep is the owner's decision on the issue.
+  - No block, golden or format changed. The test is in the `conformance` binary (nightly).
+
 - **The declared-kind sweep adds strides of two and three, any two ports on adjacent edges and
   every Integer edge against every Real one, builds `Stage` at two and three stages, and pins
   every refusing rule kind of its probe filter** (GitHub #869, issue #844). The sweep of GitHub

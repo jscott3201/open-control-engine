@@ -129,6 +129,18 @@
       "notes": []
     },
     {
+      "class": "CDL.Integers.Stage",
+      "descriptions": [],
+      "notes": [
+        {
+          "evidence": "OpenModelica 1.25.1 on the pinned Stage.mo gives the same outputs (issue #874): crates/oce-conformance/tests/open_modelica_stage.rs, crates/oce-blocks/src/integers_stage_tests.rs; checked against a loaded engine by oce-vocab's engine_agreement tests",
+          "kind": "pitfall",
+          "subject": "holdDuration",
+          "text": "With holdDuration = 0 the output can stop following u for good, as in the Modelica source: it stays at pre_y_start when u starts above h, and it never leaves the top stage n, or 0 after a negative u. Give holdDuration a value longer than the frame period: the block then looks at u again each time a hold ends."
+        }
+      ]
+    },
+    {
       "class": "CDL.Discrete.Sampler",
       "descriptions": [],
       "notes": [

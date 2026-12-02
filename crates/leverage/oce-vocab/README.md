@@ -119,7 +119,7 @@ Curation is **additive** in v1:
 | `kind` | What it says | Seeded example |
 | --- | --- | --- |
 | `convention` | A library convention that differs from the class default | `Logical.TrueDelay.delayOnInit = true` |
-| `pitfall` | Something that looks right and is not | `Discrete.Sampler` is not a delay |
+| `pitfall` | Something that looks right and is not | `Discrete.Sampler` is not a delay; `Integers.Stage` with `holdDuration = 0` can stop following its input |
 | `port-order` | Which input is which | `Reals.Subtract` gives `u1 - u2` |
 | `loop` | Whether a feedback loop through the class alone is an algebraic loop | `Logical.Pre` and `Discrete.UnitDelay` break one; `Latch`, `TrueDelay`, `TrueFalseHold`, `Sampler` and `ZeroOrderHold` do not |
 | `units` | A unit convention the declarations do not carry | none yet (v2) |
@@ -131,7 +131,8 @@ A note is advice an agent acts on, so every seeded claim the engine can decide i
 a loaded engine in `tests/vocabulary/engine_agreement.rs`: each `loop` note against a self-loop
 through the class, each `port-order` note against a frame with the inputs swapped, the
 `delayOnInit` convention against both settings, `TrueHoldWithReset`'s descriptions and the
-`Sampler` pitfall against a run of frames. Add a case there with a new note of those kinds.
+`Sampler` and `Stage` pitfalls against runs of frames. Add a case there with a new note of those
+kinds.
 
 ## The view
 
@@ -247,5 +248,5 @@ string in both files to plain agent-facing text: no absolute path, no UUID-shape
 
 Units in use: `s`, `rad`, `1`, `K`, `1/s`, `Hz`, `J/kg`, `Pa`. Every generated description, unit
 and quantity is found in its vendored `.mo` declaration, and every unit and quantity a public
-declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 13 notes over
-11 classes and 6 descriptions over 2. Unit conventions for the unit-free connectors are v2.
+declaration carries is generated (`tests/vocabulary/declared_units.rs`). Curated: 14 notes over
+12 classes and 6 descriptions over 2. Unit conventions for the unit-free connectors are v2.

@@ -584,6 +584,11 @@ pub(crate) fn vendored_source(class: &str) -> &'static [u8] {
             "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Logical/Change.mo"
         );
     }
+    if class == "CDL.Integers.Stage" {
+        return include_bytes!(
+            "../../../third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Integers/Stage.mo"
+        );
+    }
     classes()
         .into_iter()
         .find(|evidence| evidence.case.class_path == class)

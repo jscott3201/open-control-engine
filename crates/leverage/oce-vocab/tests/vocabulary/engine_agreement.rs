@@ -2,8 +2,9 @@
 //!
 //! A curated note is advice an agent acts on, so each seeded claim that the engine can decide
 //! is decided here: which classes break an algebraic loop, which input is which, what
-//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave and what `Sampler` does
-//! between sample instants. Each case is one block in a flat CXF document, loaded with
+//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave, what `Sampler` does
+//! between sample instants and where `Stage` with a zero hold stops following its input. Each
+//! case is one block in a flat CXF document, loaded with
 //! `Engine::load_cxf` and run with complete frames.
 
 use std::collections::BTreeMap;
@@ -460,6 +461,74 @@ fn sampler_passes_the_input_at_sample_instants_and_holds_in_between() {
     }
 }
 
+/// `Stage`'s output over one-second frames from 0 s, each holding one of `inputs`.
+fn stage_outputs(n: i64, hold: f64, pre_y_start: i64, inputs: &[f64]) -> Vec<i64> {
+    let parameters = [
+        ("n", Value::Integer(n)),
+        ("holdDuration", real(hold)),
+        ("pre_y_start", Value::Integer(pre_y_start)),
+    ];
+    let mut stage = loaded("CDL.Integers.Stage", &parameters);
+    inputs
+        .iter()
+        .enumerate()
+        .map(
+            |(k, u)| match frame(&mut stage, k as f64, &[("u", real(*u))], "y") {
+                Value::Integer(y) => y,
+                other => panic!("frame {k}: {other:?}"),
+            },
+        )
+        .collect()
+}
+
+#[test]
+fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
+    let stage = class_vocab("CDL.Integers.Stage").expect("a class");
+    let pitfall = stage
+        .notes_about("holdDuration")
+        .find(|note| note.kind == NoteKind::Pitfall)
+        .expect("the pitfall note");
+    assert!(
+        pitfall
+            .text
+            .starts_with("With holdDuration = 0 the output can stop following u for good")
+    );
+
+    // "It never leaves the top stage n": at the top stage from 3 s, u is 0 from 5 s but for one
+    // frame.
+    let to_the_top = [
+        0.0, 0.2, 0.2, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0,
+    ];
+    assert_eq!(
+        stage_outputs(2, 0.0, 0, &to_the_top),
+        [0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+    );
+    // "A value longer than the frame period: the block then looks at u again each time a hold
+    // ends": a 5 s hold at these 1 s frames leaves the top stage.
+    assert_eq!(
+        stage_outputs(2, 5.0, 0, &to_the_top),
+        [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1]
+    );
+    // "It stays at pre_y_start when u starts above h", whatever u does next.
+    let from_above = [0.8, 0.8, 0.3, 0.8, 0.8, 0.1, 0.1, 0.9];
+    assert_eq!(stage_outputs(2, 0.0, 0, &from_above), [0; 8]);
+    assert_eq!(stage_outputs(4, 0.0, 2, &from_above), [2; 8]);
+    assert_eq!(
+        stage_outputs(2, 3.0, 0, &from_above),
+        [0, 0, 0, 2, 2, 2, 1, 1]
+    );
+    // "Or 0 after a negative u".
+    let through_zero = [0.0, -0.1, 0.6, 0.6, 0.2, 1.0, 0.0, 0.6];
+    assert_eq!(
+        stage_outputs(2, 0.0, 1, &through_zero),
+        [1, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(
+        stage_outputs(2, 2.0, 1, &through_zero),
+        [1, 1, 2, 2, 1, 1, 1, 2]
+    );
+}
+
 #[test]
 fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
     // A new note of a kind the engine can decide needs a case above; this pins the set so one
@@ -475,7 +544,7 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 1),
+            (NoteKind::Pitfall, 2),
             (NoteKind::PortOrder, 4),
             (NoteKind::Loop, 7),
         ]

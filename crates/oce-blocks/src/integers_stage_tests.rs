@@ -214,6 +214,124 @@ fn emitted_trace_and_state_words_are_deterministic() {
     assert_eq!(first.1, second.1);
 }
 
+/// A `Stage` with the source's default hysteresis, `h = 0.02 / n`.
+fn stage_with_default_hysteresis(n: i64, hold_duration: f64, pre_y_start: i64) -> IntegerStage {
+    IntegerStage {
+        n,
+        hold_duration,
+        h: 0.02 / n as f64,
+        pre_y_start,
+    }
+}
+
+/// The outputs over one-second frames from 0 s, each holding one of `inputs`.
+fn outputs_at_one_second_frames(stage: &IntegerStage, inputs: &[f64]) -> Vec<i64> {
+    let steps: Vec<(f64, f64)> = inputs
+        .iter()
+        .enumerate()
+        .map(|(frame, u)| (frame as f64, *u))
+        .collect();
+    run(stage, &steps).0
+}
+
+// The four tests below pin behaviour of the source's own equations that a reader would not
+// expect: with `holdDuration = 0` the `when` condition `checkUpper or not checkLower` can become
+// true for good, and the output then stops following `u`. OpenModelica 1.25.1 running the pinned
+// `Stage.mo` gives these outputs frame for frame (issue #874; `oce-conformance`'s
+// `open_modelica_stage.rs`, traces `top_latch`, `start_high_*`, `negative`, `zero_entry` and
+// `one_stage`).
+
+#[test]
+fn zero_hold_never_leaves_the_top_stage_and_a_hold_does() {
+    let mut inputs = vec![0.0, 0.2, 0.2, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7];
+    inputs.resize(20, 0.0);
+    let zero_hold = stage_with_default_hysteresis(2, 0.0, 0);
+    let mut stuck_at_the_top = vec![0, 1, 1];
+    stuck_at_the_top.resize(20, 2);
+    assert_eq!(
+        outputs_at_one_second_frames(&zero_hold, &inputs),
+        stuck_at_the_top
+    );
+    let held = stage_with_default_hysteresis(2, 5.0, 0);
+    assert_eq!(
+        outputs_at_one_second_frames(&held, &inputs),
+        [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1]
+    );
+}
+
+#[test]
+fn zero_hold_keeps_pre_y_start_when_the_input_starts_above_the_hysteresis() {
+    for n in [1, 2, 4] {
+        let zero_hold = stage_with_default_hysteresis(n, 0.0, 0);
+        assert_eq!(
+            outputs_at_one_second_frames(&zero_hold, &[0.8; 20]),
+            [0; 20],
+            "n={n}"
+        );
+        // With a hold the first event is at the hold's end, and takes the stage of `u`.
+        let held = stage_with_default_hysteresis(n, 3.0, 0);
+        let mut staged = vec![0, 0, 0];
+        staged.resize(20, n);
+        assert_eq!(
+            outputs_at_one_second_frames(&held, &[0.8; 20]),
+            staged,
+            "n={n}"
+        );
+    }
+    // Whatever the input does afterwards.
+    let mut moving = vec![0.8, 0.8, 0.3, 0.8, 0.8, 0.1, 0.1, 0.9, 0.9];
+    moving.resize(20, 0.3);
+    let zero_hold = stage_with_default_hysteresis(2, 0.0, 0);
+    assert_eq!(outputs_at_one_second_frames(&zero_hold, &moving), [0; 20]);
+    let held = stage_with_default_hysteresis(2, 3.0, 0);
+    let mut staged = vec![0, 0, 0, 2, 2, 2];
+    staged.resize(20, 1);
+    assert_eq!(outputs_at_one_second_frames(&held, &moving), staged);
+    // A start value other than 0 is kept the same way, through a negative sample too.
+    let mut negative = vec![0.5, -0.1, 0.5, 1.0, 1.0, 1.0, 1.0, 0.3, 0.3, 0.3, 0.3, 0.3];
+    negative.resize(20, 0.0);
+    let zero_hold = stage_with_default_hysteresis(4, 0.0, 2);
+    assert_eq!(outputs_at_one_second_frames(&zero_hold, &negative), [2; 20]);
+    let held = stage_with_default_hysteresis(4, 3.0, 2);
+    assert_eq!(
+        outputs_at_one_second_frames(&held, &negative),
+        [2, 2, 2, 4, 4, 4, 4, 4, 4, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1]
+    );
+}
+
+#[test]
+fn zero_hold_never_leaves_zero_after_a_negative_sample_and_a_hold_does() {
+    let mut inputs = vec![0.0, -0.1, 0.6, 0.6, 0.2, 1.0, 0.0, 0.6, 0.6, -0.1];
+    inputs.resize(20, 0.7);
+    let zero_hold = stage_with_default_hysteresis(2, 0.0, 1);
+    let mut stuck_at_zero = vec![1];
+    stuck_at_zero.resize(20, 0);
+    assert_eq!(
+        outputs_at_one_second_frames(&zero_hold, &inputs),
+        stuck_at_zero
+    );
+    let held = stage_with_default_hysteresis(2, 2.0, 1);
+    assert_eq!(
+        outputs_at_one_second_frames(&held, &inputs),
+        [1, 1, 2, 2, 1, 1, 1, 2, 2, 0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+    );
+}
+
+#[test]
+fn zero_hold_single_stage_turns_on_once_and_a_hold_turns_it_off_again() {
+    let mut inputs = vec![0.0, 0.5, 1.0, -0.1, 0.5, 0.0, 1.0, -0.1, -0.1];
+    inputs.resize(20, 0.5);
+    let zero_hold = stage_with_default_hysteresis(1, 0.0, 0);
+    let mut stuck_on = vec![0];
+    stuck_on.resize(20, 1);
+    assert_eq!(outputs_at_one_second_frames(&zero_hold, &inputs), stuck_on);
+    let held = stage_with_default_hysteresis(1, 2.0, 0);
+    assert_eq!(
+        outputs_at_one_second_frames(&held, &inputs),
+        [0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+    );
+}
+
 /// The source equations' literal stage search (the loop `stage_for_u` replaced), kept here as
 /// the oracle for the exact binary search.
 fn literal_source_stage(n: i64, u: f64) -> i64 {
