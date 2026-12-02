@@ -56,17 +56,18 @@
 //! `DVG-000014`: `SampleTrigger` fires no instant before `t = 0`, where the pinned
 //! `SampleTrigger.mo` fires every point of its lattice from the run's start on. In the two runs
 //! that start on an instant, every count is behind OpenModelica's at every frame by the instants
-//! before zero, and every sampler holds its `y_start` until the first frame at or after zero and
+//! before zero, and every sampler holds its `y_start` until the engine's first instant and
 //! equals OpenModelica from there; in the off-grid run they part from the first frame after
 //! OpenModelica's first instant. Those pilots' held table moves an eighth of a frame after each
 //! frame, so an instant between frames samples the value the engine reads at the next frame, and
 //! frame snapping (`DVG-000005`) does not show in them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oce_api::{Engine, Value};
 use oce_conformance::CombiTimeTable;
 
+use crate::known_divergence::reader::{State, read_register};
 use crate::open_modelica_event_triggers::{IMAGE, columns, sha256};
 use crate::pulse_event_documents::{self, Doc};
 use crate::pulse_event_init_documents;
@@ -109,7 +110,10 @@ macro_rules! fixture {
     };
 }
 
-/// A pilot of the review round of GitHub #805, its files named by `stem` and its `.mo` by `mo`.
+/// A `Pilot` built from its fixtures `fixtures/open_modelica/pulse_events/<stem>.canonical.csv`,
+/// `.engine.csv`, `.raw.csv` and `.provenance.json`, its source
+/// `tools/openmodelica-event-reference/events/<mo>.mo`, its engine document `doc` and the
+/// expectation of each compared column, `expect`.
 macro_rules! init_pilot {
     ($stem:literal, $doc:expr, $mo:literal, $expect:expr) => {
         Pilot {
@@ -534,6 +538,40 @@ fn every_registered_pulse_divergence_binds_both_tables_by_digest() {
             );
         }
     }
+}
+
+/// The `Registered` rows track the register: every id a row names is an open entry compared
+/// here, and every open entry compared here has rows. A change that resolves an entry and keeps
+/// its rows fails, and so does one that drops the rows and leaves the entry open.
+#[test]
+fn registered_rows_name_exactly_the_open_entries_this_file_compares() {
+    const HERE: &str = "crates/oce-conformance/tests/open_modelica_pulse_events.rs";
+    let register = read_register(REGISTER.as_bytes()).expect("the register validates");
+    let named: BTreeSet<&str> = pilots()
+        .into_iter()
+        .flat_map(|pilot| pilot.expect.iter())
+        .filter_map(|(_, expect)| match expect {
+            Expect::Registered(id, _) => Some(*id),
+            Expect::Exact | Expect::Within(_) => None,
+        })
+        .collect();
+    for id in &named {
+        let entry = register
+            .entries
+            .iter()
+            .find(|entry| entry.id == *id)
+            .unwrap_or_else(|| panic!("{id} is registered"));
+        assert_eq!(entry.state, State::Open, "{id} is open while rows name it");
+        assert_eq!(entry.comparison_reference, HERE, "{id} is compared here");
+    }
+    let open_here: BTreeSet<&str> = register
+        .entries
+        .iter()
+        .filter(|entry| entry.state == State::Open && entry.comparison_reference == HERE)
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(named, open_here, "every open entry compared here has rows");
+    assert!(named.contains(NEGATIVE_START));
 }
 
 /// An engine table's columns by name: `time,<name>,...` then one row per frame.

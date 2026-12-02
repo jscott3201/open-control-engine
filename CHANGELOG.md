@@ -107,13 +107,15 @@ and a gate that accepted any text would restore exactly the false assurance desc
   every trigger (periods 1, 1.5, 2 and 3 s at shift 0; period 1 s shifted by 0.5 and -0.5, period
   2 s by 0.5 and 2.5), and from -4.25 s, an instant of none, with the held input moving an eighth
   of a frame after each frame so that frame snapping does not show. Every count is behind
-  OpenModelica's by the instants before zero, and every sampler holds `y_start` until the first
-  frame at or after zero and equals OpenModelica from there. `open_modelica_pulse_events.rs` (the
+  OpenModelica's by the instants before zero, and every sampler holds `y_start` until the
+  engine's first instant and equals OpenModelica from there. `open_modelica_pulse_events.rs` (the
   `conformance` binary, nightly) holds the 32 differing columns to the committed engine tables as
-  `DVG-000014` rows. The owner ruled on 2026-12-01 to fix it after `v0.6.0` and to register it
-  first, in a PR of its own; the build of `docs/design/sample-trigger-negative-start.md` resolves
-  the entry. The register holds fourteen entries. Two regenerations of all thirteen pulse runs,
-  the ten earlier ones included, were byte-identical. No behaviour, version or golden changes.
+  `DVG-000014` rows, and a new test there requires every id those rows name to be an open entry
+  and every open entry that names the file as its comparison to have rows. The owner ruled on
+  2026-12-01 to fix it after `v0.6.0` and to register it first, in a PR of its own; the build of
+  `docs/design/sample-trigger-negative-start.md` will resolve the entry. The register holds
+  fourteen entries, eleven of them open. Two regenerations of all thirteen pulse runs, the ten
+  earlier ones included, were byte-identical. No behaviour, version or golden changes.
 ### CXF import and export
 
 - **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter

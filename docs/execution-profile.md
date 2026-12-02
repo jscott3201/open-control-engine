@@ -204,11 +204,11 @@ first frame after the restore, as that build read it at every frame.
 fires no instant before `t = 0`: a run that starts at negative time fires first at
 `t = mod(shift, period)`, and a start on a negative instant does not fire at frame 0, where the
 pinned `SampleTrigger.mo` fires every instant from the start on (`DVG-000014`, open; issue #835
-fixes it after `v0.6.0`). A run that starts at `t >= 0` is not affected. A frame
-that spans several of its instants fires once; the first time that happens it warns, once per
-instance: the state word records it (an unwarned word is the index, `-1` before the first
-instant; a warned one `-(index + 2)`, for an index of at least 1), so a snapshot carries it and a
-`resume` (which re-seeds state) re-arms it.
+will fix it after `v0.6.0`). A run that starts at `t >= 0` is not affected by this divergence.
+A frame that spans several of its instants fires once; the first time that happens it warns,
+once per instance: the state word records it (an unwarned word is the index, `-1` before the
+first instant; a warned one `-(index + 2)`, for an index of at least 1), so a snapshot carries it
+and a `resume` (which re-seeds state) re-arms it.
 
 **What a host must keep.** At most one instant of a `SampleTrigger` per frame interval (a frame
 step at or below its `period`), and at most one change of a `Change`'s input per frame interval,
@@ -265,7 +265,7 @@ authorize actuation.
 
 **Pulses on an event input follow the settled-value rule above**, checked against OpenModelica
 1.25.1 running the pinned Buildings classes
-(`crates/oce-conformance/tests/open_modelica_pulse_events.rs`, nine pilot runs): every consumer class
+(`crates/oce-conformance/tests/open_modelica_pulse_events.rs`, thirteen pilot runs): every consumer class
 behind `Change` of a signal that changes on consecutive frames, `Not(Change)`, `Or(Change, level)`,
 `SampleTrigger` at 0.5, 1, 1.4 and 2 s from an instant at the start and from an off-grid start,
 `Not(SampleTrigger)`, G36 `TrimAndRespond`'s hold latch (`Latch` with `u` a sample and `clr`
@@ -277,12 +277,12 @@ level), and `Latch` and `Toggle` reading the initialisation pulse, equal OpenMod
 at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, OpenModelica's printed
 precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
 (`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
-`DVG-000001` and `DVG-000002`, are resolved, and so is `DVG-000008` (issue #810, below). Ten
-remain, registered
+`DVG-000001` and `DVG-000002`, are resolved, and so is `DVG-000008` (issue #810, below). Eleven
+remain open, registered
 (`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here:
-nine as the owner ruled (decision 2), and `DVG-000013`, which is open and not accepted. In each
-the engine gives what it gave before this rule or differs from OpenModelica at fewer frames,
-but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
+nine as the owner ruled (decision 2), and `DVG-000013` and `DVG-000014`, which are open and not
+accepted. In each the engine gives what it gave before this rule or differs from OpenModelica at
+fewer frames, but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
   `Or(Change(u), Pre(b))` counts one event where OpenModelica counts three; behind
@@ -331,6 +331,17 @@ but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 - `DVG-000010`: OpenModelica reinitialises `IntegratorWithReset` and `PIDWithReset` when a negated
   sample's `sample()` falls after its instant, in continuous time, though no when-only class
   behind the same signal fires there; the engine fires none of them.
+- `DVG-000014`, **open** (owner ruling 1 of 2026-12-01 on issue #835: fix it after `v0.6.0`;
+  registered open until fixed; not accepted): `SampleTrigger` fires no instant before `t = 0`
+  (above). `SampleTriggerNegativeStartPilot` and `SampleTriggerNegativeStartShiftedPilot` start
+  on an instant of every trigger, at -6 s and -5.5 s: every `OnCounter` count is behind
+  OpenModelica's at every frame by the instants before zero (period 1 s from -6 s: 0, 0, 0, 0,
+  0, 0, 1, 2, 3, 4 against 1 to 10). `SampleTriggerNegativeStartOffGridPilot` starts at
+  -4.25 s, an instant of none: each count parts from the first frame after OpenModelica's first
+  instant. In all three each `TriggeredSampler` holds `y_start` until the engine's first
+  instant and equals OpenModelica from there. The build of the
+  [design note](design/sample-trigger-negative-start.md) will resolve the entry against the
+  same runs.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
 `Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a
