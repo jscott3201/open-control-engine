@@ -636,7 +636,9 @@ timing of `OnCounter`, `TriggeredSampler`, `TriggeredMax`, `IntegratorWithReset`
 frames (issue #787). Two of them showed the engine and OpenModelica apart where a pulse such as
 `Change` is true on two consecutive frames; the settled-value rule of issue #800 resolved both, and
 eight pilots against the pinned Buildings classes check it, with ten registered differences that
-are documented limits ([execution profile](execution-profile.md#pulses-on-an-event-input)). The Line and Reliefs results do not cover arbitrary Real
+are documented limits ([execution profile](execution-profile.md#pulses-on-an-event-input)).
+Three more runs, from negative start times, register that `SampleTrigger` fires no instant before
+`t = 0` where the pinned source does (`DVG-000014`, open until issue #835's fix). The Line and Reliefs results do not cover arbitrary Real
 inputs, general tolerances, solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is
 explicitly excluded from an expected-green OpenModelica differential under HostTick v1. The global
 Tier-3 report remains skipped, and no number on this page stands in for that deferred coverage.

@@ -5,7 +5,7 @@ mod date;
 #[path = "known_divergence/producer_tests.rs"]
 mod producer_tests;
 #[path = "known_divergence/reader.rs"]
-mod reader;
+pub(crate) mod reader;
 #[path = "known_divergence/repository.rs"]
 mod repository;
 #[path = "known_divergence/repository_tests.rs"]

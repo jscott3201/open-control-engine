@@ -1,7 +1,9 @@
 //! The engine's CXF documents for the pulse-event pilots of issue #800
 //! (`tools/openmodelica-event-reference/events/PulseConsumersPilot.mo`, `SampleTriggerPilot.mo`,
-//! `SampleTriggerOffGridPilot.mo`): the same CDL blocks wired the same way, the pilots' table
-//! columns as the model's inputs, and the compared signals as its outputs.
+//! `SampleTriggerOffGridPilot.mo`) and the negative-start pilots of issue #835
+//! (`SampleTriggerNegativeStartPilot.mo`, `SampleTriggerNegativeStartShiftedPilot.mo`,
+//! `SampleTriggerNegativeStartOffGridPilot.mo`): the same CDL blocks wired the same way, the
+//! pilots' table columns as the model's inputs, and the compared signals as its outputs.
 
 /// One block of a document: its local name, CDL class path after `Buildings.Controls.OBC.`, its
 /// parameters `(name, JSON value)`, and its ports `(name, kind)`.
@@ -568,4 +570,93 @@ pub(crate) fn sample_trigger_off_grid() -> Doc {
             ("cPre", I, "cPre.y"),
         ],
     }
+}
+
+/// One `SampleTrigger` of the negative-start pilots (issue #835) and what it feeds: an
+/// `OnCounter` (`y_start = 0`, `reset` false) and a `TriggeredSampler` (`y_start = 7`, `u = uR`).
+struct Lattice {
+    blocks: [Blk; 3],
+    wires: [(&'static str, &'static str); 4],
+    outputs: [(&'static str, &'static str, &'static str); 2],
+}
+
+/// `lattice!(trigger, counter, sampler, period, shift)`: the trigger into its counter and sampler.
+macro_rules! lattice {
+    ($s:literal, $c:literal, $t:literal, $period:literal, $shift:literal) => {
+        Lattice {
+            blocks: [
+                sample_trigger($s, $period, $shift),
+                counter0($c),
+                sampler($t),
+            ],
+            wires: [
+                (concat!($s, ".y"), concat!($c, ".trigger")),
+                ("fal.y", concat!($c, ".reset")),
+                ("uR", concat!($t, ".u")),
+                (concat!($s, ".y"), concat!($t, ".trigger")),
+            ],
+            outputs: [($c, I, concat!($c, ".y")), ($t, R, concat!($t, ".y"))],
+        }
+    };
+}
+
+/// The triggers of phase 0: periods 1, 1.5, 2 and 3 s, shift 0.
+fn phase_zero() -> [Lattice; 4] {
+    [
+        lattice!("s1", "c1", "t1", "1.0", "0.0"),
+        lattice!("s15", "c15", "t15", "1.5", "0.0"),
+        lattice!("s2", "c2", "t2", "2.0", "0.0"),
+        lattice!("s3", "c3", "t3", "3.0", "0.0"),
+    ]
+}
+
+/// The triggers of phase 0.5 s: period 1 s with shift 0.5 and -0.5, period 2 s with shift 0.5 and
+/// 2.5 (a shift above the period).
+fn phase_half() -> [Lattice; 4] {
+    [
+        lattice!("s1h", "c1h", "t1h", "1.0", "0.5"),
+        lattice!("s1n", "c1n", "t1n", "1.0", "-0.5"),
+        lattice!("s2h", "c2h", "t2h", "2.0", "0.5"),
+        lattice!("s2a", "c2a", "t2a", "2.0", "2.5"),
+    ]
+}
+
+/// A negative-start pilot's document: `fal`, then each trigger with its counter and sampler; the
+/// counts, then the samples, as outputs.
+fn negative_start(model: &'static str, lattices: impl IntoIterator<Item = Lattice>) -> Doc {
+    let mut blocks = vec![constant_bool("fal", "false")];
+    let (mut wires, mut outputs, mut samples) = (Vec::new(), Vec::new(), Vec::new());
+    for lattice in lattices {
+        blocks.extend(lattice.blocks);
+        wires.extend(lattice.wires);
+        let [count, sample] = lattice.outputs;
+        outputs.push(count);
+        samples.push(sample);
+    }
+    outputs.extend(samples);
+    Doc {
+        model,
+        blocks,
+        wires,
+        inputs: vec![("uR", R)],
+        outputs,
+    }
+}
+
+/// `SampleTriggerNegativeStartPilot`: the phase-0 triggers, frames at -6 + k s.
+pub(crate) fn sample_trigger_negative_start() -> Doc {
+    negative_start("pulse_sample_trigger_negative_start", phase_zero())
+}
+
+/// `SampleTriggerNegativeStartShiftedPilot`: the phase-0.5 triggers, frames at -5.5 + k s.
+pub(crate) fn sample_trigger_negative_start_shifted() -> Doc {
+    negative_start("pulse_sample_trigger_negative_start_shifted", phase_half())
+}
+
+/// `SampleTriggerNegativeStartOffGridPilot`: all eight triggers, frames at -4.25 + k s.
+pub(crate) fn sample_trigger_negative_start_off_grid() -> Doc {
+    negative_start(
+        "pulse_sample_trigger_negative_start_off_grid",
+        phase_zero().into_iter().chain(phase_half()),
+    )
 }
