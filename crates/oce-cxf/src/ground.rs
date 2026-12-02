@@ -233,9 +233,7 @@ fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Va
         CxfValue::Bool(b) => Ok(Value::Boolean(*b)),
         CxfValue::Int(i) => Ok(Value::Integer(*i)),
         CxfValue::Float(f) => Ok(Value::Real(*f)),
-        CxfValue::Typed {
-            value, datatype, ..
-        } => ground_typed(value, datatype),
+        CxfValue::Typed(typed) => ground_typed(&typed.value, &typed.datatype),
         CxfValue::Expr(text) => {
             if let Some(value) = g36_integer_constant(text) {
                 return Ok(Value::Integer(value));
@@ -329,11 +327,7 @@ mod tests {
     }
 
     fn typed(value: &str, datatype: &str) -> CxfValue {
-        CxfValue::Typed {
-            value: value.to_owned(),
-            datatype: datatype.to_owned(),
-            extra: std::collections::BTreeMap::new(),
-        }
+        CxfValue::typed(value, datatype)
     }
 
     #[test]

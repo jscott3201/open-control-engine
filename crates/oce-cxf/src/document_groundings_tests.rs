@@ -327,11 +327,7 @@ fn exactly_the_expression_values_of_nodes_two_owners_list_are_shared() {
         .collect();
     let groundings = DocumentGroundings::of(&doc.graph, &by_id);
     let expression = CxfValue::Expr("1 + 1".to_owned());
-    let typed = CxfValue::Typed {
-        value: "1".to_owned(),
-        datatype: "http://www.w3.org/2001/XMLSchema#double".to_owned(),
-        extra: std::collections::BTreeMap::new(),
-    };
+    let typed = CxfValue::typed("1", "http://www.w3.org/2001/XMLSchema#double");
     for (id, shared) in [
         ("urn:a", true),
         ("urn:b", false),

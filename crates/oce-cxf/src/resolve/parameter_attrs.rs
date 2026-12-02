@@ -78,12 +78,9 @@ impl CheckedParameters {
                 Some(CxfValue::List(_)) => "a list",
                 Some(CxfValue::Bool(_)) => "a boolean",
                 Some(CxfValue::Expr(text)) if blank(text) => BLANK_STRING,
-                Some(CxfValue::Typed { value, .. }) if blank(value) => BLANK_VALUE,
+                Some(CxfValue::Typed(typed)) if blank(&typed.value) => BLANK_VALUE,
                 Some(
-                    CxfValue::Int(_)
-                    | CxfValue::Float(_)
-                    | CxfValue::Typed { .. }
-                    | CxfValue::Expr(_),
+                    CxfValue::Int(_) | CxfValue::Float(_) | CxfValue::Typed(_) | CxfValue::Expr(_),
                 )
                 | None => continue,
             };
