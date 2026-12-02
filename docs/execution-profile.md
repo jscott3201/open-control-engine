@@ -200,7 +200,11 @@ word has bit 1 clear, so a `clr` that was true before the snapshot is read as ri
 first frame after the restore, as that build read it at every frame.
 
 `SampleTrigger` emits `true` at frame 0 only when the start is one of its instants (within
-`1e-9 · period`, the tolerance of its index; Modelica rounds its first instant to 1e-6 s). A frame
+`1e-9 · period`, the tolerance of its index; Modelica rounds its first instant to 1e-6 s). It
+fires no instant before `t = 0`: a run that starts at negative time fires first at
+`t = mod(shift, period)`, and a start on a negative instant does not fire at frame 0, where the
+pinned `SampleTrigger.mo` fires every instant from the start on (`DVG-000014`, open; issue #835
+fixes it after `v0.6.0`). A run that starts at `t >= 0` is not affected. A frame
 that spans several of its instants fires once; the first time that happens it warns, once per
 instance: the state word records it (an unwarned word is the index, `-1` before the first
 instant; a warned one `-(index + 2)`, for an index of at least 1), so a snapshot carries it and a

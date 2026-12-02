@@ -98,6 +98,22 @@ and a gate that accepted any text would restore exactly the false assurance desc
     on ports 0 and 2, the filter ignoring each of the 21 refusing kinds, and the filter refusing
     under each of the six admitting kinds all fail the suite; each was reverted. 2,418 tables, 7,155,438 frames, 13,157,196 emissions; no block changed.
     The sweep takes about 4.3 s in debug codegen, from 0.5 s.
+- **`DVG-000014` registers, open, that `SampleTrigger` fires no instant before `t = 0`, against
+  OpenModelica** (issue #835). The pinned `SampleTrigger.mo` anchors its first instant at
+  `integer(start/period)*period + mod(shift, period)`, so a run that starts at negative time fires
+  the negative points of its lattice; the engine fires nothing until `t = mod(shift, period)`.
+  Three pilots in the pinned image (OpenModelica 1.25.1, `tools/openmodelica-event-reference/`)
+  run `SampleTrigger` into `OnCounter` and `TriggeredSampler` from -6 s and -5.5 s, an instant of
+  every trigger (periods 1, 1.5, 2 and 3 s at shift 0; period 1 s shifted by 0.5 and -0.5, period
+  2 s by 0.5 and 2.5), and from -4.25 s, an instant of none, with the held input moving an eighth
+  of a frame after each frame so that frame snapping does not show. Every count is behind
+  OpenModelica's by the instants before zero, and every sampler holds `y_start` until the first
+  frame at or after zero and equals OpenModelica from there. `open_modelica_pulse_events.rs` (the
+  `conformance` binary, nightly) holds the 32 differing columns to the committed engine tables as
+  `DVG-000014` rows. The owner ruled on 2026-12-01 to fix it after `v0.6.0` and to register it
+  first, in a PR of its own; the build of `docs/design/sample-trigger-negative-start.md` resolves
+  the entry. The register holds fourteen entries. Two regenerations of all thirteen pulse runs,
+  the ten earlier ones included, were byte-identical. No behaviour, version or golden changes.
 ### CXF import and export
 
 - **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter

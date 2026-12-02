@@ -26,7 +26,9 @@ synthetic frames, exact at every engine reset. Two of those runs found the engin
 apart where a pulse is true on two consecutive frames; the settled-value rule of issue #800
 resolved both, and eight more pilots in ten runs, against the pinned Buildings classes, check that
 rule ([below](#pulses-on-event-inputs-against-openmodelica)), with ten registered differences
-(an eleventh, a negated sample on a `Latch`'s `clr`, is resolved by issue #810). One composite,
+(an eleventh, a negated sample on a `Latch`'s `clr`, is resolved by issue #810). Three more runs
+there, from negative start times, register that `SampleTrigger` fires no instant before `t = 0`,
+where the pinned source does (`DVG-000014`, open until issue #835's fix). One composite,
 `Utilities.OptimalStart`, is replayed in closed loop against the Dymola results the Buildings
 repository stores for three of its validation models, at 101 instants each: `optOn` exactly,
 `tOpt` within 3 s and the plant's `TZon` within 5 mK. No Dymola runs here, two of the three traces
@@ -436,14 +438,16 @@ Eight pilots in ten runs (`tools/openmodelica-event-reference/events/PulseConsum
 `SampleTriggerPilot.mo`, `SampleTriggerOffGridPilot.mo`, and from the review of GitHub #805
 `InitNegatedPilot.mo` and `InitMixturesPilot.mo`, each with an off-grid copy, and
 `LatchClearPilot.mo`, from its second review `MixedFallbackPilot.mo`, and from issue #810
-`ClearRisePilot.mo`; `regenerate.sh ... pulses`) run the
+`ClearRisePilot.mo`; `regenerate.sh ... pulses`), and three runs of issue #835 that start before
+`t = 0` (`SampleTriggerNegativeStartPilot.mo`, `SampleTriggerNegativeStartShiftedPilot.mo`,
+`SampleTriggerNegativeStartOffGridPilot.mo`), run the
 **pinned Buildings classes**, not transcriptions, in the same container, at 1 s frames with each
 input held, and `crates/oce-conformance/tests/open_modelica_pulse_events.rs` drives the engine with
 the same blocks wired the same way (issue #800, design note
 [Event inputs fed by one-frame pulses](design/pulse-event-inputs.md)). Every compared signal equals
 OpenModelica at every frame, bit for bit, except a timer within 1e-6 (OpenModelica's table changes
 land about 1e-10 s after each frame) and a mean within 1e-12 (OpenModelica prints 16 significant
-digits), and ten registered known divergences:
+digits), and eleven registered known divergences:
 
 | Shape | Frame 0 | Agreement |
 | --- | --- | --- |
@@ -470,6 +474,7 @@ digits), and ten registered known divergences:
 | `Toggle(u = SampleTrigger(1.5 s), clr = Nor(SampleTrigger(2 s), SampleTrigger(3 s)))`, an instant between frames (`MixedFallbackPilot`) | `y = 1` | `DVG-000013`, open: frame snapping, as `DVG-000005`. OpenModelica 1 1 1 0 0 0 1 1 1 0 against 1 1 0 1 1 1 0 0 1 0. **More frames apart than before issue #810** (2 to 7, before 1 and 7): the earlier column matched only because a spurious clear at frame 1 offset the parity of the off-grid toggle at frame 2 |
 | Two-input consumers with one input on a fallback cone (`Latch(u = Change(a), clr = Pre(Not(Change(a))))`, `OnCounter(trigger = Change(b), reset = Edge(Change(b)))`, `Toggle(u = Not(SampleTrigger(3 s, shift 0.5)), clr = Pre(b))`) | — | every frame for the first two (the block keeps the rising edge on both inputs); the `Toggle` `DVG-000012` at frame 1, the `Pre` a frame late, as on every engine |
 | `BooleanToReal(Change(a))` as the data input of `TriggeredSampler`, `TriggeredMax`, `TriggeredMovingMean`, `IntegratorWithReset`, `PIDWithReset`, trigger `Not(Change(a))` | — | `TriggeredMax`, `TriggeredMovingMean` every frame; the others `DVG-000009` (the block keeps the rising edge, one frame after OpenModelica's second iteration) |
+| `SampleTrigger` at periods 1, 1.5, 2 and 3 s from -6 s, and at phase 0.5 s (period 1 s shifted by 0.5 and -0.5, period 2 s by 0.5 and 2.5) from -5.5 s, both starts an instant; all eight from -4.25 s, an instant of none; each into `OnCounter` and `TriggeredSampler`, the held input moving an eighth of a frame after each frame | OpenModelica fires where the start is an instant; the engine does not | `DVG-000014`, open (issue #835): the engine fires no instant before `t = 0`. Every count is behind by the instants before zero (period 1 s from -6 s: 0 0 0 0 0 0 1 2 3 4 against 1 to 10), and every sampler holds `y_start` until the first frame at or after zero and equals OpenModelica from there |
 
 They are the limits the owner ruled on (decision 2): a cone with a `Pre` keeps the rising edge,
 several instants in one frame fire once (with a once-only warning), every event inside a frame
@@ -481,7 +486,12 @@ not here. Issue #810 is held to a narrower statement: the two shapes it names ag
 frame, and the three `DVG-000013` columns in the table are further from OpenModelica than
 before it, no longer by `clr`: two by the order of a sample and a host level at one instant,
 one by the snapping of an instant between frames. The owner ruled on 2026-11-28 to merge with
-that entry open; it is not accepted. They are documented in the
+that entry open; it is not accepted. `DVG-000014` is no limit of the rule either: the owner ruled
+on 2026-12-01 to fix it after `v0.6.0`
+([design note](design/sample-trigger-negative-start.md)) and to register it open first, in a PR
+of its own. Its runs' held input moves just after each frame, so an instant between frames
+samples the value the engine reads at the next frame and frame snapping does not show in them.
+They are documented in the
 [execution profile](execution-profile.md#conformance-boundary). These are single runs on
 `linux/arm64`; the engine side is checked bit for bit, the OpenModelica side by digest.
 
@@ -489,7 +499,8 @@ that entry open; it is not accepted. They are documented in the
 compare it), `PIDWithReset` with a derivative, other parameters, another tool or tool version, and
 repeat-identical or cross-architecture runs: each pilot ran once, on `linux/arm64`, and none of
 the four cases' OCI, projection-mutation or two-run checks apply. Two regenerations wrote
-byte-identical raw results, tables, logs (omc's timing lines are dropped) and records.
+byte-identical raw results, tables, logs (omc's timing lines are dropped) and records; for issue
+#835 two more regenerations of all thirteen runs did too.
 
 ### Commissioning on recorded data: the Building 33 day
 
@@ -666,7 +677,7 @@ each trace pins how many such samples it has.
 
 - **Negative start times.** The negative-start cooling and the heating models start at
   `-660000 s` and `-172800 s`, where the engine's `SampleTrigger` fires no instant before `t = 0`
-  and the pinned `SampleTrigger.mo` does (issue #835, an open divergence). Those two traces run
+  and the pinned `SampleTrigger.mo` does (issue #835, registered open as `DVG-000014`). Those two traces run
   on a frame clock moved forward by whole days; every time dependence of the models has a
   one-day period, so the shift leaves the reference unchanged, but it means the engine is not
   compared at negative time.
@@ -861,7 +872,8 @@ If you are evaluating this engine, the defensible summary is:
 - Agreement with **Dymola's stored results** is bounded for one composite,
   `Utilities.OptimalStart`, in closed loop on three validation models at 101 instants each
   (`optOn` exact, `tOpt` within 3 s, the plant's `TZon` within 5 mK), nightly; two of the three
-  run on a clock moved by whole days until the `SampleTrigger` divergence of issue #835 is fixed.
+  run on a clock moved by whole days until the `SampleTrigger` divergence of issue #835
+  (`DVG-000014`) is fixed.
 
 The gate will tell you which broader checks it skipped. The scoped OMC artifacts do not change those
 disclosures.
