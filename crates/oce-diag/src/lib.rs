@@ -177,10 +177,12 @@ pub enum DiagCode {
     /// context-shape validation runs before slot expansion, and a document declaring `@base`
     /// is refused there as [`DiagCode::NonSubsetConstruct`] before this code can fire.
     ///
-    /// A typing token (a `@type` value or an `isOfDataType` reference) is refused with this code
-    /// on the same routes (issue #636, owner ruling of 2026-12-01): a bare class path such as
+    /// A typing token, a node's `@type` value or its `isOfDataType` reference (never the `@type`
+    /// of a typed literal, a value object's datatype), is refused with this code on the same
+    /// routes (issue #636, owner ruling of 2026-12-01): a bare class path such as
     /// `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
-    /// `2024://x`, `:x`), or whitespace anywhere in it, surrounding whitespace included. A more
+    /// `:x`), a first `:` followed by `//` under a prefix that is no scheme, bound or not
+    /// (`2024://x`), or whitespace anywhere in it, surrounding whitespace included. A more
     /// specific refusal of the same token wins, one diagnostic a token: a format or control
     /// character in it, an S231 term or look-alike once its surrounding whitespace is trimmed, a
     /// namespace mismatch ([`DiagCode::VocabularyNamespaceMismatch`]), or a term the S231

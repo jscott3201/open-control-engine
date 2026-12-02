@@ -360,12 +360,13 @@ fn what_is_two_edits_from_a_modeled_key_in_another_way_still_passes_through() {
         "http://example.org/S231#Unit",
         "http://example.org/s231#unit",
         "ex:Unit",
-        // Another authority or scheme, and the path in another case. (`https:` with the path in
-        // another case is a near miss of the namespace since issue #830.)
+        // Another authority or scheme, or a dot segment, and the path in another case. (`https:`
+        // or an empty segment with the path in another case is a near miss of the namespace
+        // since issue #830.)
         "http://www.data.ashrae.org/s231#unit",
         "http://data.ashrae.org:8080/s231#unit",
         "ftp://data.ashrae.org/s231#unit",
-        "http://data.ashrae.org//s231#unit",
+        "http://data.ashrae.org/./s231#unit",
         // A path that is not the namespace's in any case.
         "http://data.ashrae.org/s231p#unit",
         "http://data.ashrae.org/s2310#unit",
@@ -489,7 +490,9 @@ fn a_bare_name_that_is_no_modeled_name_and_a_prefixed_one_still_pass_through() {
         "units",
         "Unitt",
         "description",
-        "un it",
+        // Whitespace inside a key that is no modeled name without it either. (`un it` is
+        // refused since issue #830: `resolve_malformed_property_keys.rs`.)
+        "un its",
         "comment",
         "ex:unit",
         "ex:Unit",

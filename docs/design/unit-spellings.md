@@ -445,7 +445,10 @@ rejected is under [Rulings](#rulings).
      of the near-miss class (`https://qudt.org/schema/QUDT#hasUnit`), and `hasUnit` in another
      letter case in the unit vocabulary (`unit:HasUnit`) or with its path in another case
      (`http://qudt.org/vocab/Unit#hasUnit`), are near misses too, refused as
-     `vocabulary-namespace-mismatch`.
+     `vocabulary-namespace-mismatch`; and since the owner ruling of 2026-12-01 so is an empty
+     path segment, alone or with another edit (`http://qudt.org//schema/qudt#hasUnit`), and a
+     key with whitespace inside it that is one of these without it (`qudt: hasUnit`,
+     `malformed-document`).
    - **A node with a `@context` of its own** is refused for that scoped context alone
      (`non-subset-construct`): what its keys would mean under it is not judged.
    - **One recogniser.** Which spellings of a namespace are that near is decided once, by
