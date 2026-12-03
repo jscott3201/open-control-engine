@@ -330,6 +330,9 @@ enum Beside {
     Crossed(Option<u32>),
 }
 
+/// A change of `y`: its frame and how it sits beside OpenModelica.
+type Placed = (usize, Beside);
+
 /// Every change of `y` of one run set beside OpenModelica's output and firings.
 fn beside(case: &Case<'_>, time: &[f64], y: &[f64]) -> Vec<(usize, Beside)> {
     let tool = &case.openmodelica;
@@ -413,7 +416,7 @@ fn an_engine_change_meets_trails_or_leads_openmodelica_at_the_pinned_frames() {
     // 1 s frames, per run: changes that meet OpenModelica's, the longest run of frames at
     // which the two outputs differ, and every other change as (frame, how).
     #[rustfmt::skip]
-    let pinned: &[(&str, usize, usize, &[(usize, Beside)])] = &[
+    let pinned: &[(&str, usize, usize, &[Placed])] = &[
         ("cross hold 0.3", 2, 3, &[]),
         ("cross hold 0.5", 2, 4, &[]),
         ("cross hold 1.5", 7, 2, &[(4, Later(10)), (17, Later(10)), (26, Later(25))]),
@@ -513,7 +516,7 @@ fn settled_at_each_frame_the_model_of_the_fixed_engine_still_leads_and_trails() 
         ("2.0", ([10, 0, 0, 0, 0], 0, 0), 0),
         ("2.5", ([10, 9, 10, 3, 5], 45, 20), 8),
     ];
-    let mut by_hold: Vec<(&str, Vec<(usize, Beside)>, usize)> = pinned
+    let mut by_hold: Vec<(&str, Vec<Placed>, usize)> = pinned
         .iter()
         .map(|(hold, ..)| (*hold, Vec::new(), 0))
         .collect();
