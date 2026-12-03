@@ -108,7 +108,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   and the hash covers a class's shape, not its tick. The engine never changes stage sooner than `holdDuration` after its own last change; at a hold
   that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
   an accepted limit that `docs/execution-profile.md` quotes.
-- **A `Stage` with `holdDuration = 0` loads with a warning** (GitHub #PRNUM, issue #879). CDL
+- **A `Stage` with `holdDuration = 0` loads with a warning** (GitHub #895, issue #879). CDL
   admits the value, so the load is not refused, but `y` can then latch for good, in the engine
   and in OpenModelica alike: at `pre_y_start` when `u` starts above `h` or below `-h`, at the top
   stage `n`, and at 0 after `u < 0`; at `n = 1` the first change is the last. The load gate's
