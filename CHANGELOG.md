@@ -137,12 +137,22 @@ and a gate that accepted any text would restore exactly the false assurance desc
   accepted ticks to an accepted region, but for 316 runs into that class, each asserted to be
   exactly it, and every accepted region whose stored time the hold moves fires one hold later,
   but for 43 of the block's own tie latch, which arises only at times past
-  `holdDuration * 2^53` (a positive `tNext` the hold cannot move, one tie step behind). The
-  facade's restore and capture paths and the decoded blob's restore refuse each new case. What a region that passes can still do, since neither the input nor the time of the
-  last firing is stored: with its condition word false, bring the next change sooner than
-  `holdDuration` after the last change before the restore, once; hold a wrong stage in `0..=n`
-  with its own thresholds until the next firing; carry any pair of check words the condition
-  word agrees with; and, at a stored time the hold cannot move, enter the block's own latch.
+  `holdDuration * 2^53` (a positive `tNext` the hold cannot move, and a stored time in its
+  binade at which the hold is exactly half an ulp of both, `tNext`'s significand even and the
+  stored time's odd). The facade's restore and capture paths and the decoded blob's restore
+  refuse each new case. What a region that passes can still do, since neither the input nor
+  the time of the last firing is stored: with its condition word false, bring the next change
+  sooner than `holdDuration` after the last change before the restore, once; hold a wrong stage
+  in `0..=n` with its own thresholds until the next firing; carry any pair of check words the
+  condition word agrees with; and, at a stored time the hold cannot move, enter the block's own
+  latch. One freeze remains open to a host: a snapshot whose own clock is a time the hold
+  cannot move, with its condition word true, passes every check, being the block's own latch
+  at its own time (a run at `-1e300` s with `n = 2` and a 1 s hold writes
+  `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`). The restore bounds only the clock's magnitude and
+  the frame driver takes a later frame at an ordinary time; from then `y` stays latched, for
+  good where the upper threshold is not above the lower, and every later capture is refused.
+  It takes a host that restores a snapshot whose clock is that far from the present; the clock
+  and a snapshot's authenticity are the host's (`docs/host-responsibilities.md`).
   `state_contract_revision` stays 1, and no class signature, blob, content id, frame digest or
   golden moves.
 

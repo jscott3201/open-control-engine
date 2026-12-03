@@ -7,8 +7,9 @@
 //! time, or whose stage or thresholds the block cannot write, each refused on the restore path
 //! with the target left at its load state, and on the decoded blob's; a snapshot latched behind a
 //! far-past `tNext` at a time the hold moves, refused the same way (check 4, owner ruling of
-//! 2026-12-03); and the one run the block writes into that latch, which capture refuses while
-//! the engine runs on.
+//! 2026-12-03); the one run the block writes into that latch, which capture refuses while the
+//! engine runs on; and what the contract still admits, a snapshot latched at a clock the hold
+//! cannot move, which restores and stays latched once the host moves to an ordinary time.
 //!
 //! The model is [`DOCUMENT`]: one `Stage` with `n = 2`, `holdDuration = 1 s` and the default
 //! `h = 0.01`, from the boundary input `u` to the boundary output `y`, run here one frame a
@@ -521,5 +522,39 @@ fn a_run_latched_at_a_far_past_time_cannot_be_captured_once_the_hold_moves_its_t
             assert_eq!(frame(engine, t, u), 0);
         }
         assert!(engine.state_snapshot().is_err());
+    }
+}
+
+#[test]
+fn a_snapshot_latched_at_a_clock_the_hold_cannot_move_restores_and_stays_latched_later() {
+    // What the contract still admits (the deep review of 867bdc1c): a snapshot whose own clock
+    // is a time the hold cannot move, with word 6 true. A run at -1e300 s fires to the top stage
+    // and latches there, and its snapshot passes every check, as the block's own latch at its own
+    // time must. Restored, the restore bounds only the clock's magnitude, and the frame driver
+    // takes a host frame at 1000 s; from then `y` stays at 2 whatever the input, and every capture
+    // is refused by check 4. Only a host that restores a snapshot whose clock is that far from
+    // the present reaches it (`docs/host-responsibilities.md`: the clock and a snapshot's
+    // authenticity are the host's).
+    let far = -1e300_f64;
+    let mut source = loaded();
+    assert_eq!(frame(&mut source, far, 0.0), 0);
+    assert_eq!(frame(&mut source, far, 0.8), 2);
+    let half = 0.5_f64.to_bits();
+    assert_eq!(
+        source.state_words(),
+        [2, far.to_bits(), half, half, 1, 1, 1, far.to_bits()]
+    );
+    let snapshot = source
+        .state_snapshot()
+        .expect("the latch at its own clock captures");
+    let mut restored = loaded();
+    restored.restore_state(&snapshot).expect("and restores");
+    for (k, u) in [0.0, -1.0, 0.3, 0.49, 0.51, 2.0, -0.5, 0.0]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(frame(&mut restored, 1000.0 + k as f64, u), 2, "{u}");
+        assert_eq!(restored.state_words()[6], 1);
+        assert_refused_naming(restored.state_snapshot().map(drop), FAR_PAST_LATCH);
     }
 }

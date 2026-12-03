@@ -42,12 +42,12 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// times are finite and never go back (the frame driver refuses a regression; a restore sets
 /// the previous time to word 7), and a repeated time is a frame like any other. So every region
 /// the block writes passes those five checks, whether it ran from its first frame or from a
-/// restored region this function accepted, but for two kinds of hold no load path admits: a
-/// NaN or `-inf` hold (only a direct construction holds a non-finite one; the loader and the
-/// blob decoder refuse it), and a negative hold whose sum with a frame time rounds to `-inf` (a
-/// blob, which executes a hold of `-f64::MAX` as written, at a frame at `-1e300`). Both write a
-/// `tNext` that check 1 refuses. Check 2 is `docs/design/stage-settled-state.md` section 5's
-/// equality; the others read the parameters:
+/// restored region this function accepted, except at a NaN or `-inf` hold, which only a direct
+/// construction holds (the loader and the blob decoder refuse a non-finite one), or a negative
+/// hold whose sum with a frame time overflows to `-inf` (a blob's `-f64::MAX`, which it
+/// executes as written, at a frame at `-1e300`). Both write a `tNext` that check 1 refuses.
+/// Check 2 is `docs/design/stage-settled-state.md` section 5's equality; the others read the
+/// parameters:
 ///
 /// - **Check 3.** A frame stores word 6 true in three ways. The first frame stores
 ///   `t >= t + hold and …` with `tNext = t + hold`; a firing frame stores its settled condition,
@@ -112,7 +112,7 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 ///
 /// The block itself is latched in such a run, as at every time the hold cannot move: it fires
 /// again only if the input brings the checks to upper false and lower true, which never
-/// happens at stage 0, at the top stage or before the first firing (Liveness, below).
+/// happens where the upper threshold is not above the lower (Liveness, below).
 ///
 /// # Liveness
 ///
@@ -131,15 +131,17 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// cannot move. Like every latch, it fires again only once the input brings the checks to
 /// upper false and lower true, and from a latched state (whose stored checks are not that
 /// pair) only an upper threshold above the lower admits such an input: never at stage 0, at
-/// the top stage or before the first firing.
+/// the top stage or before the first firing, nor, for `n` above about `2^53`, at a middle
+/// stage whose two thresholds round to the same `f64` (`n = 2^60`, `y = 2^55`).
 ///
 /// The argument asks nothing of the other regions, each for its reason: a hold of 0 (the block
 /// latches at every time, as `Stage.mo` does), a negative hold (only a blob or a direct
 /// construction carries one), a stored time the hold cannot move (of magnitude at least
 /// `hold * 2^53`, where `t1` is word 7 itself and the block, once it fires, latches on its
-/// own), and a `t1` past the frame driver's bound on `|t|` (`f64::MAX / 4`, so no later frame
-/// exists). `integers_stage_state_closure_tests.rs` probes every accepted region it draws or
-/// writes.
+/// own; a latch there that the host carries to a time the hold moves is the freeze the last
+/// section discloses), and a `t1` past the frame driver's bound on `|t|` (`f64::MAX / 4`, so
+/// no later frame exists). `integers_stage_state_closure_tests.rs` probes every accepted
+/// region it draws or writes.
 ///
 /// # What a region that passes can still do
 ///
@@ -157,8 +159,18 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// - The check words in any pair word 6 agrees with: a wrong pair shifts the next firing by as
 ///   long as `u` stays inside a hysteresis band.
 /// - Word 6 true at a stored time the hold cannot move (at a hold of 0, at every time), or at a
-///   positive `tNext` the hold cannot move, one tie step behind: the block's own latch, entered
-///   where the block might not have entered it.
+///   positive `tNext` the hold cannot move and a stored time in its binade at which the hold is
+///   exactly half an ulp of both, `tNext`'s significand even and word 7's odd (Liveness, above):
+///   the block's own latch, entered where the block might not have entered it.
+/// - That latch carried by the host to a time the hold moves. A snapshot whose own clock (word
+///   7) is a time the hold cannot move, with word 6 true, passes every check, as the block's own
+///   latch at its own time must: a run at `-1e300` s with `n = 2` and a 1 s hold writes
+///   `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`. The restore bounds only the clock's magnitude,
+///   and the frame driver takes a later frame at an ordinary time. From then the block stays
+///   latched, for good wherever the upper threshold is not above the lower (at the top stage
+///   here), and check 4 refuses every later capture. It takes a host that restores a snapshot
+///   whose clock is that far from the present; the clock and a snapshot's authenticity are the
+///   host's (`docs/host-responsibilities.md`). `oce-api`'s `stage_settled_state.rs` pins it.
 pub(crate) fn validate_integer_stage(
     region: &[u64],
     prev_t: f64,

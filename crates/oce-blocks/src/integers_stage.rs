@@ -127,13 +127,15 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 ///   issue #874 wrote this shape once a firing's hold had run; restored, the block would miss
 ///   the firing owed at the end of that hold, and at the top stage keep its stage for good;
 /// - the condition word true at a negative `tNext` the hold cannot move, behind a stored time
-///   the hold moves (owner ruling of 2026-12-03). Where no input can make the condition fall
-///   (at stage 0, at the top stage and before the first firing, where the upper threshold is
-///   not above the lower) `y` would stay for good. This is the one refusal of a state the block writes: a run that starts or fires at a
-///   negative time the hold cannot move, always before `-holdDuration * 2^53` (at 1 s the
-///   nearest such time is `-(2^53 + 4)` s, about 285 million years before time 0; at 1 ns any
-///   time before `-2^24` s, about 194 days), latches there and, once it stands at a time the
-///   hold moves, can no longer be captured or restored;
+///   the hold moves (owner ruling of 2026-12-03). Where no input can make the condition fall,
+///   which is wherever the upper threshold is not above the lower (for example at stage 0, at
+///   the top stage, before the first firing, and, for `n` above about `2^53`, at a middle stage
+///   whose two thresholds round to the same `f64`), `y` would stay for good. This is the one
+///   refusal of a state the block writes: a run that starts or fires at a negative time the
+///   hold cannot move, always before `-holdDuration * 2^53` (at 1 s the nearest such time is
+///   `-(2^53 + 4)` s, about 285 million years before time 0; at 1 ns any time before `-2^24` s,
+///   about 194 days), latches there and, once it stands at a time the hold moves, can no
+///   longer be captured or restored;
 /// - `tNext` more than one hold after the stored time, which would freeze `y`. `+inf` is such a
 ///   `tNext` except where `word 7 + holdDuration` itself rounds to `+inf`, where the block
 ///   stores `+inf` and the restore accepts it;
@@ -146,7 +148,18 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 /// last change before the restore; a wrong stage in `0..=n` with its own thresholds, emitted
 /// until the next firing; any pair of check words the condition word agrees with; and the
 /// condition word true at a stored time the hold cannot move (at a hold of 0, at every time),
-/// or at a positive `tNext` the hold cannot move one tie step behind: the block's own latch.
+/// or at a positive `tNext` the hold cannot move and a stored time in its binade at which the
+/// hold is exactly half an ulp of both (`tNext`'s significand even, the stored time's odd):
+/// the block's own latch.
+///
+/// One freeze remains open to a host. A snapshot whose own clock is a time the hold cannot
+/// move, with the condition word true, passes every check, being the block's own latch at its
+/// own time (a run at `-1e300` s with `n = 2` and a 1 s hold writes
+/// `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`). The restore bounds only the clock's magnitude,
+/// and the frame driver takes a later frame at an ordinary time; from then `y` stays latched,
+/// for good where the upper threshold is not above the lower, and every later capture is
+/// refused. It takes a host that restores a snapshot whose clock is that far from the present:
+/// the clock and a snapshot's authenticity are the host's (`docs/host-responsibilities.md`).
 ///
 /// # Non-finite input
 ///

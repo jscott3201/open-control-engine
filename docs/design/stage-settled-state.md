@@ -383,10 +383,12 @@ refuse what the block wrote.
   `word 7 + holdDuration != word 7`. The review found that the first check passes word 6 true
   at a `tNext` far in the past (`-1e300`, say) with word 7 at an ordinary time: the hold cannot
   move that `tNext`, the bound below has no lower side, and where no input can make the
-  condition fall (at stage 0, at the top stage and before the first firing, where the upper
-  threshold is not above the lower) `y` then stays for good at any hold. No sound check refuses it, because the block writes it: by the first
-  check's argument, word 6 true means `tNext` is the time `s` of the first frame or the last
-  firing, which the hold cannot move, and word 6 has been true since. So the block writes a
+  condition fall, which is wherever the upper threshold is not above the lower (for example at
+  stage 0, at the top stage, before the first firing, and, for `n` above about `2^53`, at a
+  middle stage whose two thresholds round to the same `f64`), `y` then stays for good at any
+  hold. No sound check refuses it, because the block writes it: by the first check's argument,
+  word 6 true means `tNext` is the time `s` of the first frame or the last firing, which the
+  hold cannot move, and word 6 has been true since. So the block writes a
   refused region exactly when a run starts or fires at a negative `s` the hold cannot move,
   latches there and later stands at a time the hold moves, with nothing else refused (a run that
   starts at or after 0 never stores a negative `tNext`). The hold cannot move a negative `s`
@@ -408,10 +410,10 @@ refuse what the block wrote.
   range" with the thresholds added: an upper threshold far above and a lower one far below make
   the condition false for every finite `u`, which froze `y` as a `tNext` of `+inf` did.
 
-The three sound checks pass every region the block writes but at holds no load path admits: a
-NaN or `-inf` hold (a direct construction only) and a negative hold whose sum with a frame time
-overflows to `-inf` (a blob's `-f64::MAX` at a frame at `-1e300`), each of which writes a `tNext`
-the contract's domain refuses.
+The three sound checks pass every region the block writes, except at a NaN or `-inf` hold,
+which only a direct construction holds, or a negative hold whose sum with a frame time overflows
+to `-inf` (a blob's `-f64::MAX`, which it executes as written, at a frame at `-1e300`); each
+writes a `tNext` the contract's domain refuses.
 
 Two checks were considered and rejected. A lower bound on `tNext` with word 6 false: a run that
 started earlier writes any `tNext` up to the bound, and the "hurried" words of the tests are such
@@ -426,26 +428,38 @@ next firing by as long as `u` stays in a band.
 With the four checks, every region that passes and whose stored time the hold moves fires at the
 frame one hold later, given an input past the thresholds (2, or -1 at the top stage), unless its
 word 6 is true, and then it is the block's own tie latch: a positive `tNext` the hold cannot
-move, at least `holdDuration * 2^53`, the hold exactly half an ulp of `tNext` and of word 7,
-which the hold moves to a time it cannot move (1 s at `2^53`, then a frame at `2^53 + 2`). The
+move, at least `holdDuration * 2^53`, and a word 7 in its binade at which the hold is exactly
+half an ulp of both, `tNext`'s significand even and word 7's odd (1 s at `2^53`, then a frame at
+`2^53 + 2`, `2^53 + 6` or `2^53 + 1000002`); the hold moves word 7 to a time it cannot move. The
 argument asks nothing at a hold of 0 (the block latches at every time, as `Stage.mo` does), at a
 negative hold, at a stored time the hold cannot move, or where one hold later is past the frame
-driver's bound on `|t|`. A latch is left only once the input brings the checks to upper false and
-lower true, which no input does where the upper threshold is not above the lower. A region that passes can still bring
-the next change sooner than `holdDuration` after the last change before the restore, once, with
-word 6 false; hold a wrong stage in `0..=n` with its own thresholds until the next firing; carry
-any check pair word 6 agrees with; and, at a stored time the hold cannot move, enter the block's
-own latch. The proof by test is the seeded sweep (every region of its 4,000 traces is accepted)
+driver's bound on `|t|`. A latch is left only once the input brings the checks to upper false
+and lower true, which no input does where the upper threshold is not above the lower.
+
+A region that passes can still bring the next change sooner than `holdDuration` after the last
+change before the restore, once, with word 6 false; hold a wrong stage in `0..=n` with its own
+thresholds until the next firing; carry any check pair word 6 agrees with; and, at a stored
+time the hold cannot move, enter the block's own latch. One freeze remains open to a host. A
+snapshot whose own clock is a time the hold cannot move, with word 6 true, passes every check,
+being the block's own latch at its own time (a run at `-1e300` s with `n = 2` and a 1 s hold
+writes `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`). The restore bounds only the clock's magnitude,
+and the frame driver takes a later frame at an ordinary time; from then `y` stays latched, for
+good where the upper threshold is not above the lower, and check 4 refuses every later capture.
+It takes a host that restores a snapshot whose clock is that far from the present; the clock and
+a snapshot's authenticity are the host's (`docs/host-responsibilities.md`).
+
+The proof by test is the seeded sweep (every region of its 4,000 traces is accepted)
 and 20,000 drawn regions at nine stage counts up to `i64::MAX`, starts at far-past times and
 frames that jump to 0 s and 1000 s (`integers_stage_state_closure_tests.rs`): every one of the
 3,489 accepted ticks up to three frames and is accepted again, but for 316 runs into the far-past
 latch, each asserted to be exactly that class, and every accepted region whose stored time the
 hold moves fires one hold later, but for 43 tie latches. `integers_stage_state_latch_tests.rs`
 pins the class, its edge at each worked hold, the tie latches at `±2^53` and the stages no input
-moves once latched. `oce-api`'s
-`stage_settled_state.rs` refuses each new case on the facade's restore path, leaving the target
-at its load state, and on the decoded blob's, and shows capture refusing the far-past latch a run
-writes while the engine runs on.
+moves once latched. `oce-api`'s `stage_settled_state.rs` refuses each new case on the facade's
+restore path, leaving the target at its load state, and on the decoded blob's; shows capture
+refusing the far-past latch a run writes while the engine runs on; and pins the freeze above: a
+snapshot captured at `-1e300` s restores, stays at the top stage from a frame at 1000 s on, and
+cannot be captured.
 
 **What moves, and what does not.**
 
