@@ -157,6 +157,23 @@ fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
     Ok(())
 }
 
+/// Validate a `CDL.Integers.Stage` region: eight words with a finite or `+inf` `tNext`, finite
+/// thresholds, Boolean check and condition words, the previous time, and the condition word
+/// equal to the condition of words 1, 4, 5 and 7 (`docs/design/stage-settled-state.md`,
+/// section 5).
+///
+/// The words are checked against one another only, not against the instance's parameters, so
+/// a region the block never writes can pass. Each case below is pinned as accepted in
+/// `integers_stage_state_tests.rs`, and issue #892 adds checks that read the parameters:
+/// - word 6 true with the hold already run, at a hold that moves the clock. A snapshot that a
+///   0.7.0 development build wrote before issue #874's build has this shape once a firing's hold
+///   has run. Restored, the block misses the firing owed at the end of that hold and fires
+///   next on a rising edge of the condition; where the two thresholds coincide (the top stage)
+///   the condition never falls, so `y` keeps its stage;
+/// - word 0 any `i64`, emitted as `y` until the next firing;
+/// - `tNext` far in the future or `+inf`, which freezes `y`;
+/// - `tNext` in the past, which lets one change come sooner than `holdDuration` after the last;
+/// - thresholds that are not the stage's, and word 4 flipped while word 5 is false.
 fn validate_integer_stage(region: &[u64], prev_t: f64) -> Result<(), String> {
     expect_len(region, 8)?;
     let t_next = f64::from_bits(region[1]);
@@ -168,7 +185,17 @@ fn validate_integer_stage(region: &[u64], prev_t: f64) -> Result<(), String> {
     bool_word(region, 4)?;
     bool_word(region, 5)?;
     bool_word(region, 6)?;
-    prev_word(region, 7, prev_t)
+    prev_word(region, 7, prev_t)?;
+    // Every update stores the condition of its own time, `tNext` and checks (in a firing frame,
+    // the settled evaluation's: docs/design/stage-settled-state.md), so word 6 is a function of
+    // words 1, 4, 5 and 7. The other words are not derivable, and edits to them stay accepted.
+    let condition =
+        crate::integers_stage::when_condition(prev_t, t_next, region[4] == 1, region[5] == 1);
+    if (region[6] == 1) == condition {
+        Ok(())
+    } else {
+        Err("when-condition word differs from the condition of its time, next-event and check words".into())
+    }
 }
 
 fn validate_timer(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
@@ -444,6 +471,8 @@ mod tests {
             ("CDL.Discrete.UnitDelay", 4, 2),
             ("CDL.Integers.OnCounter", 3, 0),
             ("CDL.Integers.Stage", 7, PREV_T_UNSET),
+            // The stored `when` condition disagreeing with the time, `tNext` and check words.
+            ("CDL.Integers.Stage", 6, 1),
             ("CDL.Logical.Pre", 0, 2),
             ("CDL.Logical.Latch", 0, 2),
             ("CDL.Logical.Proof", 19, 2),
@@ -559,6 +588,13 @@ mod tests {
         let mut bad_stage = stage;
         bad_stage[1] = f64::NEG_INFINITY.to_bits();
         assert!(validate_integer_stage(&bad_stage, prev_t).is_err());
+        // An elapsed `tNext` with `checkUpper` set makes the condition true, so word 6 must be 1.
+        let mut elapsed = stage;
+        elapsed[1] = 1.0f64.to_bits();
+        elapsed[4] = 1;
+        assert!(validate_integer_stage(&elapsed, prev_t).is_err());
+        elapsed[6] = 1;
+        assert!(validate_integer_stage(&elapsed, prev_t).is_ok());
 
         let sun = [0, 0, 0, 1, 0];
         assert!(validate_sun_rise_set(&sun).is_ok());

@@ -6,13 +6,13 @@ use oce_model::{ParamTable, Value};
 
 use super::{Block, BlockKind, Ctx, IntegerStage, NoopDiagnostics, PortKind, lookup};
 
-fn init_region(block: &dyn Block) -> Vec<u64> {
+pub(crate) fn init_region(block: &dyn Block) -> Vec<u64> {
     let mut region = vec![0u64; block.state_len()];
     block.init_state(&mut region, &ParamTable::default());
     region
 }
 
-fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> i64 {
+pub(crate) fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> i64 {
     let diag = NoopDiagnostics;
     let cx = Ctx::new(t, &diag);
     let inputs = [Value::Real(u)];
@@ -28,7 +28,7 @@ fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> i64 {
     }
 }
 
-fn run(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<i64>, Vec<u64>) {
+pub(crate) fn run(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<i64>, Vec<u64>) {
     let mut region = init_region(block);
     let trace = steps
         .iter()
@@ -37,7 +37,7 @@ fn run(block: &dyn Block, steps: &[(f64, f64)]) -> (Vec<i64>, Vec<u64>) {
     (trace, region)
 }
 
-fn parameter_table(values: &[(&str, Value)]) -> ParamTable {
+pub(crate) fn parameter_table(values: &[(&str, Value)]) -> ParamTable {
     ParamTable {
         values: values
             .iter()
@@ -192,6 +192,21 @@ fn n_one_uses_single_zero_threshold() {
     assert_eq!(got, [0, 1, 1]);
 }
 
+/// The eight state words after one frame: `y`, `tNext`, the upper and lower thresholds, the
+/// stored `checkUpper`, `checkLower` and `when` condition, and the frame's time.
+fn words(y: i64, t_next: f64, upper: f64, lower: f64, checks: [u64; 3], t: f64) -> Vec<u64> {
+    vec![
+        y.cast_unsigned(),
+        t_next.to_bits(),
+        upper.to_bits(),
+        lower.to_bits(),
+        checks[0],
+        checks[1],
+        checks[2],
+        t.to_bits(),
+    ]
+}
+
 #[test]
 fn emitted_trace_and_state_words_are_deterministic() {
     let stage = IntegerStage {
@@ -212,10 +227,37 @@ fn emitted_trace_and_state_words_are_deterministic() {
     let second = run(&stage, &steps);
     assert_eq!(first.0, second.0);
     assert_eq!(first.1, second.1);
+    assert_eq!(first.0, [0, 0, 2, 2, 1, 1]);
+    // The words after every frame, derived by hand from `Stage.mo` and the settled-state rule.
+    // The two firing frames (1.5 s and 3 s) store the checks against the thresholds they assign
+    // and the condition against the `tNext` they assign: false, where the single evaluation
+    // before issue #874 stored `checkUpper` true and the condition true at 1.5 s.
+    let mut region = init_region(&stage);
+    let mut after = Vec::new();
+    for &(t, u) in &steps {
+        tick(&stage, &mut region, t, u);
+        after.push(region.clone());
+    }
+    assert_eq!(
+        after,
+        [
+            words(0, 1.5, 0.0, 0.0, [0, 1, 0], 0.0),
+            words(0, 1.5, 0.0, 0.0, [1, 1, 0], 1.0),
+            words(2, 3.0, 0.5, 0.25, [0, 1, 0], 1.5),
+            words(2, 3.0, 0.5, 0.25, [0, 1, 0], 2.0),
+            words(1, 4.5, 0.25, 0.0, [0, 1, 0], 3.0),
+            words(1, 4.5, 0.25, 0.0, [0, 1, 0], 3.5),
+        ]
+    );
+    assert_eq!(first.1, after[5]);
 }
 
 /// A `Stage` with the source's default hysteresis, `h = 0.02 / n`.
-fn stage_with_default_hysteresis(n: i64, hold_duration: f64, pre_y_start: i64) -> IntegerStage {
+pub(crate) fn stage_with_default_hysteresis(
+    n: i64,
+    hold_duration: f64,
+    pre_y_start: i64,
+) -> IntegerStage {
     IntegerStage {
         n,
         hold_duration,
@@ -225,7 +267,7 @@ fn stage_with_default_hysteresis(n: i64, hold_duration: f64, pre_y_start: i64) -
 }
 
 /// The outputs over one-second frames from 0 s, each holding one of `inputs`.
-fn outputs_at_one_second_frames(stage: &IntegerStage, inputs: &[f64]) -> Vec<i64> {
+pub(crate) fn outputs_at_one_second_frames(stage: &IntegerStage, inputs: &[f64]) -> Vec<i64> {
     let steps: Vec<(f64, f64)> = inputs
         .iter()
         .enumerate()
@@ -334,7 +376,7 @@ fn zero_hold_single_stage_turns_on_once_and_a_hold_turns_it_off_again() {
 
 /// `u` crossing the stage 2 threshold on consecutive one-second frames (`alternate` in
 /// `open_modelica_stage.rs`).
-fn input_crossing_a_threshold_every_frame() -> Vec<f64> {
+pub(crate) fn input_crossing_a_threshold_every_frame() -> Vec<f64> {
     let mut inputs = vec![
         0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6, 0.0,
     ];
@@ -342,26 +384,34 @@ fn input_crossing_a_threshold_every_frame() -> Vec<f64> {
     inputs
 }
 
-/// **Known difference from OpenModelica, issue #874.** Once an event has fired, a hold as long
-/// as the frame period (or shorter) leaves this block where a zero hold leaves it: the `when`
-/// condition stored at the firing frame is true, and it is true again at the next frame, so no
-/// rising edge follows. OpenModelica running the pinned `Stage.mo` follows `u` on this trace
-/// (0 1 2 1 2 1 2 2 1 1 1 2 1 2 ...), because it evaluates the condition again inside the
-/// event, where the new `tNext` makes it false. This test pins the engine as it is under the
-/// HostTick v1 profile; the fix is tracked by that issue and will change these outputs.
+/// A hold of one frame period follows `u` across the stage 2 threshold, as OpenModelica running
+/// the pinned `Stage.mo` does (`alternate` at a 1 s hold in `open_modelica_stage.rs`): the frame
+/// that fires stores the condition against the `tNext` it assigns, which is false, so the next
+/// frame at or after the hold's end has a rising edge. Before issue #874 the block stored the
+/// first evaluation's condition, true, and stopped at the top stage (0 1 1 1 2 2 ...). A hold of
+/// half a frame gives the same output (every frame is at or after the hold's end; that hold is
+/// off the frame grid, where no tool run stands behind this output). A zero hold stops at the
+/// top stage, as in OpenModelica: there the condition is true for good.
 #[test]
-fn a_hold_up_to_the_frame_period_acts_as_a_zero_hold_once_an_event_has_fired() {
+fn a_hold_of_one_frame_period_follows_the_input_and_a_zero_hold_stops_at_the_top_stage() {
     let inputs = input_crossing_a_threshold_every_frame();
-    let mut stops_at_the_top = vec![0, 1, 1, 1];
-    stops_at_the_top.resize(20, 2);
-    for hold in [0.0, 0.5, 1.0] {
+    let mut follows = vec![0, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2, 1];
+    follows.resize(20, 2);
+    for hold in [0.5, 1.0] {
         let stage = stage_with_default_hysteresis(2, hold, 0);
         assert_eq!(
             outputs_at_one_second_frames(&stage, &inputs),
-            stops_at_the_top,
+            follows,
             "hold {hold}"
         );
     }
+    let mut stops_at_the_top = vec![0, 1];
+    stops_at_the_top.resize(20, 2);
+    let zero_hold = stage_with_default_hysteresis(2, 0.0, 0);
+    assert_eq!(
+        outputs_at_one_second_frames(&zero_hold, &inputs),
+        stops_at_the_top
+    );
 }
 
 #[test]
@@ -390,8 +440,8 @@ fn a_hold_longer_than_the_frame_period_follows_an_input_crossing_a_threshold() {
     let inputs = input_crossing_a_threshold_every_frame();
     let stage = stage_with_default_hysteresis(2, 2.0, 0);
     // An event at most every 2 s, each taking the stage of its frame's `u`: the output leaves
-    // the top stage at 8 s and comes back to it at 11 s. (This run is the engine alone: the
-    // OpenModelica pilot holds this trace at 0 and 1 s.)
+    // the top stage at 8 s and comes back to it at 11 s. (The OpenModelica pilot holds this
+    // trace at 0 and 1 s only; the equations iterated to a fixed point give this output too.)
     assert_eq!(
         outputs_at_one_second_frames(&stage, &inputs),
         [0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2]

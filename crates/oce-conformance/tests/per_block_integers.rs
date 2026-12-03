@@ -207,6 +207,79 @@ const STAGE_UNCLAMPED_ZERO: &[Param] = &[
     },
 ];
 
+// The settled-state scenarios (issue #874): runs where the equations iterated to a fixed point
+// differ from one evaluation an instant.
+const STAGE_N4_ZERO_HOLD_DEFAULT_H: &[Param] = &[
+    Param {
+        name: "n",
+        value: ParamValue::Integer("4"),
+    },
+    Param {
+        name: "holdDuration",
+        value: ParamValue::Real("0.0"),
+    },
+    Param {
+        name: "h",
+        value: ParamValue::Real("0.005"),
+    },
+];
+const STAGE_N2_ZERO_HOLD: &[Param] = &[
+    Param {
+        name: "n",
+        value: ParamValue::Integer("2"),
+    },
+    Param {
+        name: "holdDuration",
+        value: ParamValue::Real("0.0"),
+    },
+    Param {
+        name: "h",
+        value: ParamValue::Real("0.01"),
+    },
+];
+const STAGE_N2_FRAME_HOLD: &[Param] = &[
+    Param {
+        name: "n",
+        value: ParamValue::Integer("2"),
+    },
+    Param {
+        name: "holdDuration",
+        value: ParamValue::Real("1.0"),
+    },
+    Param {
+        name: "h",
+        value: ParamValue::Real("0.01"),
+    },
+];
+const STAGE_N2_TWO_FRAME_HOLD: &[Param] = &[
+    Param {
+        name: "n",
+        value: ParamValue::Integer("2"),
+    },
+    Param {
+        name: "holdDuration",
+        value: ParamValue::Real("2.0"),
+    },
+    Param {
+        name: "h",
+        value: ParamValue::Real("0.01"),
+    },
+];
+const STAGE_N8_FRAME_HOLD: &[Param] = &[
+    Param {
+        name: "n",
+        value: ParamValue::Integer("8"),
+    },
+    Param {
+        name: "holdDuration",
+        value: ParamValue::Real("1.0"),
+    },
+    Param {
+        name: "h",
+        value: ParamValue::Real("0.0025"),
+    },
+];
+
 // This table covers registered `CDL.Integers` blocks with checked-in reference tables.
 const CASES: &[BlockCase] = &[
     case(
@@ -419,6 +492,46 @@ const CASES: &[BlockCase] = &[
         INTEGER_Y,
     ),
     case(
+        "integers_stage_sampled_ramp_zero_hold",
+        "CDL.Integers.Stage",
+        "Stage/sampled_ramp_zero_hold",
+        STAGE_INPUTS,
+        STAGE_N4_ZERO_HOLD_DEFAULT_H,
+        INTEGER_Y,
+    ),
+    case(
+        "integers_stage_alternate_zero_hold",
+        "CDL.Integers.Stage",
+        "Stage/alternate_zero_hold",
+        STAGE_INPUTS,
+        STAGE_N2_ZERO_HOLD,
+        INTEGER_Y,
+    ),
+    case(
+        "integers_stage_alternate_frame_hold",
+        "CDL.Integers.Stage",
+        "Stage/alternate_frame_hold",
+        STAGE_INPUTS,
+        STAGE_N2_FRAME_HOLD,
+        INTEGER_Y,
+    ),
+    case(
+        "integers_stage_band_two_two_frame_hold",
+        "CDL.Integers.Stage",
+        "Stage/band_two_two_frame_hold",
+        STAGE_INPUTS,
+        STAGE_N2_TWO_FRAME_HOLD,
+        INTEGER_Y,
+    ),
+    case(
+        "integers_stage_eight_stages_frame_hold",
+        "CDL.Integers.Stage",
+        "Stage/eight_stages_frame_hold",
+        STAGE_INPUTS,
+        STAGE_N8_FRAME_HOLD,
+        INTEGER_Y,
+    ),
+    case(
         "integers_constant",
         "CDL.Integers.Sources.Constant",
         "Sources/Constant",
@@ -446,6 +559,11 @@ const STATEFUL_INTEGERS_SLUGS: &[&str] = &[
     "integers_stage_hysteresis_hold",
     "integers_stage_hold_duration",
     "integers_stage_unclamped_zero",
+    "integers_stage_sampled_ramp_zero_hold",
+    "integers_stage_alternate_zero_hold",
+    "integers_stage_alternate_frame_hold",
+    "integers_stage_band_two_two_frame_hold",
+    "integers_stage_eight_stages_frame_hold",
 ];
 
 #[test]

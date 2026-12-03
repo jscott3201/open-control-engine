@@ -64,7 +64,11 @@ for which classes can trigger it and the remedies.
 Repeating a timestamp does not repeat an observation of the same transition. Every successful call
 advances state again. Time-dependent blocks see zero elapsed time, but call-based state still
 changes. The engine performs no hidden same-time evaluation, event queue processing, rollback, or
-fixed-point search.
+fixed-point search. A class listed here may store, in its one update, the values its own equations
+settle to at the instant, by a fixed number of evaluations proven in its design note, reading only
+its frame inputs and its own state; the schedule is still evaluated once. Classes:
+`Integers.Stage` ([below](#integersstage)). The settled-value rule for pulses is not on that list:
+it settles which value of an event input a block compares, not how often a block evaluates.
 
 Ordinary refusal preserves the full execution image, including connector values, clocks, words,
 restore readiness and sequence. Previously retained completed diagnostics are unchanged. There
@@ -245,6 +249,46 @@ one linear pass over the wiring (and the blob decoder repeats it: no blob byte c
 each frame evaluates every logic block of an active cone twice more, once per block however many
 consumers share it, into buffers sized at load.
 
+## `Integers.Stage`
+
+`Stage.mo`'s `when` condition, `time >= pre(tNext) and (checkUpper or not checkLower)`, reads three
+variables the same `when` assigns: `tNext` and, through the two checks, both thresholds. A Modelica
+tool evaluates the equations again at the instant until nothing changes, so after a firing the
+checks are taken against the new thresholds and the condition against the new `tNext`. The block
+stores those settled values in its one update (issue #874; design note
+[`Stage` stores its settled state](design/stage-settled-state.md)):
+
+| Boundary | HostTick v1 behavior |
+| --- | --- |
+| First frame | Initialisation, as the source's: `y = pre_y_start`, `tNext = t + holdDuration`, both thresholds 0, `pre(checkUpper) = false`, `pre(checkLower) = true`. Nothing fires; the frame's checks and condition are stored. |
+| A frame that does not fire | One evaluation: each check from its stored value and threshold, then the condition. They are stored as computed; a second evaluation would change nothing (the design note's lemma, for `h >= 0`). |
+| A frame that fires | The condition is true and the stored one false. `y`, `tNext = t + holdDuration` and the two thresholds are assigned once, and the frame emits that `y`. The two checks and the condition are then computed once more, against the new thresholds and `tNext`, and those are stored. Two evaluations are the fixed point: a third changes nothing, and the `when` fires at most once at an instant. There is no loop and no bound to reach. |
+| Repeated `t_now` | A new transition. With the same `u` all eight state words stay bit-identical; with another `u` the checks follow it, and nothing fires before `tNext`. |
+| State | Eight words, as before: `y`, `tNext`, the two thresholds, the two checks, the condition, the previous time. After every frame `word 6 == (word 7 >= word 1 and (word 4 or not word 5))`, and a restore refuses a region that breaks it. The layout and `state_contract_revision` are unchanged; a snapshot of engine 0.6.0, which stored the first evaluation, is refused by its version. |
+| Expiry | `t >= tNext`, exact in `f64` (issue #883 decides a tolerance for the dwell-time classes together). |
+| Non-finite `u` | NaN makes every comparison false: both checks fall, and a firing selects stage 0 with the lower threshold kept. Pinned, not claimed equal to any tool (issues #363 and #653). |
+
+`holdDuration = 0` keeps upstream's latches: at the top stage `n`, at 0 after a negative sample,
+and from the start when `u` begins above `h` or below `-h`, the condition stays true and `y` never
+changes again, in the engine and in OpenModelica alike. Issue #879 adds a load-time warning.
+
+**A hold that is not a multiple of the frame period** (owner ruling of 2026-12-02 on issue #874).
+The engine fires only at a frame at or after `tNext`, so its effective hold is the authored one
+rounded up to the frame grid, never down. A tool fires at the expiry, between frames, on the sample
+it holds, and at the top stage it fires again every `holdDuration`. The accepted limit:
+
+> The engine never changes stage sooner than `holdDuration` after its own last change (exact, by
+> construction). Against a Modelica tool, a hold that is not a multiple of the frame period gives a
+> different firing sequence; no bound on how far apart the two are is claimed, and the measured
+> maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are
+> observations. A hold that is a multiple of the frame period is the documented way to follow the
+> tool.
+
+"Exact" is to within the clock's rounding: the comparison is in `f64`, and the tightest elapsed
+time between two changes, less the hold, is about -1.05e-15 s, on accumulated time. At a frame
+period that is not a power of two a nominal whole-frame hold can also end an ulp past the frame it
+names, and the engine then waits one more frame (issue #883).
+
 ## Host observation
 
 `get_output` and `watch` are latest-state, non-receipt inspections. Load, restore and parameter
@@ -302,12 +346,10 @@ level), and `Latch` and `Toggle` reading the initialisation pulse, equal OpenMod
 at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, OpenModelica's printed
 precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
 (`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
-`DVG-000001` and `DVG-000002`, are resolved, and so are `DVG-000008` (issue #810, below) and
-`DVG-000014` (issue #835, below). Eleven
-remain open, registered
+`DVG-000001` and `DVG-000002`, are resolved, and so are `DVG-000008` (issue #810, below),
+`DVG-000014` (issue #835, below) and `DVG-000015` (issue #874, below). Ten remain open, registered
 (`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here:
-nine as the owner ruled (decision 2), and `DVG-000013` and `DVG-000015`, which are
-open and not accepted. In each the engine gives what it gave before this rule or differs from
+nine as the owner ruled (decision 2), and `DVG-000013`, which is open and not accepted. In each the engine gives what it gave before this rule or differs from
 OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
@@ -366,20 +408,29 @@ OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the columns of 
   (`<stem>.clamped_index.engine.csv`): every count was behind OpenModelica's by the instants
   before zero (period 1 s from -6 s: 0, 0, 0, 0, 0, 0, 1, 2, 3, 4 against 1 to 10), and each
   sampler held `y_start` until the first instant at or after zero.
-- `DVG-000015`, **open** (owner rulings of 2026-12-02 on issue #874: fix it, by a block-level
-  settled-value rule whose design note comes first, GitHub #881; registered open in its own PR
-  until the fix; not accepted): `Integers.Stage` evaluates its `when` once per frame, under the
-  single evaluation of HostTick v1 above, where OpenModelica running the pinned `Stage.mo`
-  iterates the event to a fixed point, so that after the `when` fires its condition can fall
-  inside the event and rise again at a later frame. In the engine, once an event has fired, a
-  `holdDuration` up to the frame period behaves like 0. Four of the 28 NaN-free runs of
-  `crates/oce-conformance/tests/open_modelica_stage.rs` show it: `n = 2` with `u` alternating
-  across 0.5, at a 1 s hold (the frame period; OpenModelica follows `u`, the engine stops at the
-  top stage) and at hold 0; `n = 4` on a sampled ramp at hold 0 (the engine can stop at its
-  first event where OpenModelica goes on to the top stage); and `n = 2` at a 2 s hold, a sample
-  in the hysteresis band right after an event read from the other side (two frames). The run
-  with a NaN sample also differs and is pinned by the same test, outside this entry (issues
-  #363 and #653). The fix will resolve the entry against the same runs.
+- `DVG-000015`, **resolved** by issue #874: `Integers.Stage` evaluated its `when` once per frame
+  and stored that evaluation's checks and condition, where OpenModelica running the pinned
+  `Stage.mo` iterates the event to a fixed point; once an event had fired, a `holdDuration` up to
+  the frame period behaved like 0. The block now stores its settled state
+  ([above](#integersstage)), and 29 of the 30 runs of
+  `crates/oce-conformance/tests/open_modelica_stage.rs`, every NaN-free one, equal OpenModelica at
+  every frame. The entry's four are among them: `n = 2` with `u` alternating across 0.5 at a 1 s
+  hold (the frame period; the engine stopped at the top stage, it now follows `u`) and at hold 0,
+  `n = 4` on a sampled ramp at hold 0 (the engine stopped at stage 2, it now reaches the top
+  stage), and `n = 2` at a 2 s hold with a sample in the hysteresis band right after an event.
+  The register keeps the engine table from before the change
+  (`stage.single_evaluation.engine.csv`). The run with a NaN sample still differs at hold 0,
+  frames 2 to 19, pinned by the same test and outside the entry (issues #363 and #653).
+
+**`Integers.Stage` with a hold off the frame grid is covered by no entry.**
+`crates/oce-conformance/tests/open_modelica_stage_off_grid.rs` runs `Stage` in OpenModelica at
+holds of 0.3, 0.5, 1.5 and 2.5 s on 1 s frames and of one, three and ten frames on 0.1 s frames
+(34 runs over two pilots), and `open_modelica_stage_hold_claim.rs` asserts that the engine equals
+the pinned equations settled at each frame on every run and clock. The six runs at half a frame,
+the two that start below `-h` (holds of 0 and 2 s) and the three at ten 0.1 s frames equal
+OpenModelica on the table's clock. The other 23 differ: the 17 on 1 s frames by the accepted limit
+above, the six at one and three 0.1 s frames by clock arithmetic (issue #883). `DVG-000016`, an
+accepted and documented limit, is to be registered for them in its own PR.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
 `Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a

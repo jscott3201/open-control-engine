@@ -1,0 +1,21 @@
+{
+  "class_path": "CDL.Integers.Stage",
+  "scenario": "band_two_two_frame_hold",
+  "signal": "y",
+  "tier": "A",
+  "source": "closed-form from CDL spec (_spec/03,02,01; CDL §7.x); independent re-derivation",
+  "value_kind": "Integer",
+  "compare_regime": "exact (atoly=0)",
+  "n_samples": 20,
+  "n_reference_columns": 3,
+  "reference_csv": "reference.csv",
+  "reference_columns": ["time", "u", "y"],
+  "inputs": [
+    { "name": "u", "value_kind": "Real", "values": [0.0, 0.2, 0.2, 0.495, 0.495, 0.6, 0.6, 0.495, 0.495, 0.2, 0.505, 0.505, 0.49, 0.3, 0.3, 0.52, 0.52, 0.2, 0.2, 0.2] }
+  ],
+  "input": "scenario=band_two_two_frame_hold; n=2, holdDuration=2, h=0.01; u=[0,0.2,0.2,0.495,0.495,0.6,0.6,0.495,0.495,0.2,0.505,0.505,0.49,0.3,0.3,0.52,0.52,0.2,0.2,0.2] (OpenModelica pilot trace band_two)",
+  "reference_rule": "a sample inside the hysteresis band after a firing is read against the checks settled at the firing: u=0.495 at 3 s is not above staThr[2]+h for the settled checkUpper=false, so no event fires at 4 s and u=0.6 at 5 s selects y=2",
+  "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
+  "generator": "golden-gen 0.0.0",
+  "depends_on_oce_blocks": false
+}

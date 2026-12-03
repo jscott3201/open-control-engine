@@ -133,10 +133,10 @@
       "descriptions": [],
       "notes": [
         {
-          "evidence": "OpenModelica 1.25.1 on the pinned Stage.mo gives the same outputs (issue #874): crates/oce-conformance/tests/open_modelica_stage.rs, crates/oce-blocks/src/integers_stage_tests.rs; checked against a loaded engine by oce-vocab's engine_agreement tests",
+          "evidence": "OpenModelica 1.25.1 on the pinned Stage.mo gives the same outputs at holds of 0 and of whole frames (issue #874): crates/oce-conformance/tests/open_modelica_stage.rs and open_modelica_stage_off_grid.rs; checked against a loaded engine by oce-vocab's engine_agreement tests",
           "kind": "pitfall",
           "subject": "holdDuration",
-          "text": "With holdDuration = 0 the output can stop following u for good, as in the Modelica source: it stays at pre_y_start when u starts above h, and it never leaves the top stage n, or 0 after a negative u. In this engine a hold up to the frame period acts as a zero hold after its first event, where the source follows. Use a holdDuration longer than the frame period."
+          "text": "At holdDuration = 0, as in Stage.mo, y can latch for good: at pre_y_start if u starts outside [-h, h], at the top stage n, or at 0 after u < 0. It never changes stage sooner than holdDuration after its own last change. A hold that is a multiple of the frame period is the documented way to follow a Modelica tool; another hold gives a different firing sequence, no bound claimed on how far from it."
         }
       ]
     },

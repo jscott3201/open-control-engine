@@ -154,6 +154,7 @@ mod settled_rule_documents;
 mod settled_rule_graphs;
 #[path = "support/settled_rule_modelica.rs"]
 mod settled_rule_modelica;
+mod stage_settled_state;
 mod state_contract;
 mod state_old_layout;
 mod topology;

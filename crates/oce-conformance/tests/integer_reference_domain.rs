@@ -61,7 +61,7 @@ fn every_cdl_integer_reference_cell_is_portable_and_matches_provenance() {
     let mut paths = Vec::new();
     provenance_paths(&root, &mut paths);
     paths.sort();
-    assert_eq!(paths.len(), 289, "CDL provenance census must not go silent");
+    assert_eq!(paths.len(), 294, "CDL provenance census must not go silent");
     let mut errors = BTreeSet::new();
     let mut signals = 0;
     let mut integer_inputs = BTreeSet::new();
@@ -147,7 +147,7 @@ fn every_cdl_integer_reference_cell_is_portable_and_matches_provenance() {
             }
         }
     }
-    assert_eq!(signals, 287);
+    assert_eq!(signals, 292);
     assert_eq!(
         integer_inputs.len(),
         51,
@@ -155,7 +155,7 @@ fn every_cdl_integer_reference_cell_is_portable_and_matches_provenance() {
     );
     assert_eq!(
         integer_outputs.len(),
-        59,
+        64,
         "Integer output type census changed"
     );
     assert!(
