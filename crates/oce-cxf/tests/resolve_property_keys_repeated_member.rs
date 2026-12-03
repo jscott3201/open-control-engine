@@ -499,7 +499,7 @@ fn a_term_with_a_repeated_member_is_refused_with_or_without_an_alias_beside_it()
         let expected = written_twice(SOURCE_PORT, &format!("S231:{term}"), repeated);
         for doc in [&plain, &with_alias] {
             let raised: Vec<_> = refusal(doc).into_iter().map(triple).collect();
-            assert_eq!(raised, [expected.clone()], "{term}");
+            assert_eq!(raised, std::slice::from_ref(&expected), "{term}");
         }
     }
 }

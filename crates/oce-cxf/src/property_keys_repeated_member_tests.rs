@@ -10,10 +10,13 @@ use super::tests::authored;
 use super::*;
 use crate::TermAttr;
 
+/// A value's description, its text, and the key it first writes twice in key order with its
+/// count (`None` for a well-formed value).
+type ValueCase = (&'static str, &'static str, Option<(&'static str, usize)>);
+
 /// Values of every shape a modeled field reads, each with a member written twice somewhere in
-/// it (with the key first written twice in key order and its count), and the well-formed
-/// controls beside them.
-const VALUES: [(&str, &str, Option<(&str, usize)>); 19] = [
+/// it, and the well-formed controls beside them.
+const VALUES: [ValueCase; 19] = [
     (
         "a typed literal's @value",
         r#"{"@value":"1","@value":"2","@type":"t"}"#,

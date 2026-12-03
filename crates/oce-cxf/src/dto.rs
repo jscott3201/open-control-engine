@@ -15,7 +15,7 @@
 //! beside the value built from it. The impls take the same variant for every input the derived
 //! ones took, in the same arm order each type's doc describes, but for an object that writes a
 //! key twice, which the derived impls read as its last value: the impls refuse it, or, under
-//! [`crate::parse_document`], list it (issues #898 and #899, [`crate::repeated_members`]).
+//! [`crate::parse_document`], list it (issues #898 and #899, `repeated_members.rs`).
 //!
 //! A value no field models is held as its canonical JSON text, a [`JsonText`], and the keys of an
 //! object that no field models as a [`JsonMembers`] (issue #875): the text `serde_json` writes for
