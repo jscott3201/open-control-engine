@@ -288,8 +288,16 @@ or a host `NO_EVAL` window, is host frame policy.
   sound in every respect and refused by its version field, from `from_bytes` and on the host's
   restore path; equal to this build's capture restamped 0.5.0 by hand; and refused by its
   trailer, then its fingerprint, when only the version bytes are edited.
-- `tests/engine_0_6_0_artefacts.rs`: the same for the snapshot release 0.6.0 wrote of a model
-  with a `SampleTrigger` (issue #835).
+- `tests/engine_0_6_0_artefacts.rs`: the snapshot release 0.6.0 wrote of a model with a
+  `SampleTrigger` (issue #835), sound in every respect and refused by its version field, from
+  `from_bytes` and on the host's restore path, and by its trailer, then its fingerprint, when
+  only the version bytes are edited. Unlike the 0.5.0 file it does not equal this build's
+  capture restamped: stamped with this version by hand it is refused with
+  `IncompatibleExecution` at the trigger's state length, one word then and two now, and this
+  build's capture of the same state is eight bytes longer.
+- `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
+  for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
+  `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
 - `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
   diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
 - `src/tests/state_format_golden_tests.rs`, `state_tests.rs`, `state_io.rs`: independent full

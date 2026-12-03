@@ -7,10 +7,23 @@
 //! fired. The block's own rule and its state contract are pinned in `oce-blocks`
 //! (`logical_tests.rs`, `sample_trigger_rule`).
 
-use oce_api::{Engine, EngineStateSnapshot, Value};
+use std::cell::Cell;
+
+use oce_api::{Engine, EngineStateError, EngineStateSnapshot, OcError, Value};
 use oce_graph::blob::Executable;
 
 use crate::settled_event_state::{frame, loaded};
+use crate::state_old_layout::snapshot_bytes::{reseal, restore_from_bytes};
+
+/// Counts the warnings a decoded blob's frame emits.
+#[derive(Default)]
+struct Warnings(Cell<usize>);
+
+impl oce_blocks::Diagnostics for Warnings {
+    fn warn(&self, _source: &str, _message: &str, _t: f64) {
+        self.0.set(self.0.get() + 1);
+    }
+}
 
 /// The sampler's output and the warnings of each frame at `times`.
 fn samples(engine: &mut Engine, times: &[f64]) -> Vec<(f64, usize)> {
@@ -68,6 +81,7 @@ fn the_decoded_blob_runs_the_same_frames_before_zero() {
     let mut executable = Executable::from_blob(&blob).expect("decodes");
     let inputs = executable.inputs().to_vec();
     assert_eq!(engine.state_words(), executable.state_words(), "at load");
+    let mut warned = 0;
     for (t, u) in [
         (-4.25, false),
         (-3.25, true),
@@ -76,7 +90,7 @@ fn the_decoded_blob_runs_the_same_frames_before_zero() {
         (0.0, true),
         (2.5, false),
     ] {
-        let (count, latch, sample, _) = frame(&mut engine, t, u);
+        let (count, latch, sample, warnings) = frame(&mut engine, t, u);
         let values: Vec<Value> = inputs
             .iter()
             .map(|input| {
@@ -87,9 +101,13 @@ fn the_decoded_blob_runs_the_same_frames_before_zero() {
                 }
             })
             .collect();
+        let sink = Warnings::default();
         executable
-            .execute_frame(t, &values, &oce_blocks::NoopDiagnostics)
+            .execute_frame(t, &values, &sink)
             .expect("executes");
+        // The same warnings at the same frames: the span from -3.25 s to -2 s, and no other.
+        assert_eq!(sink.0.get(), warnings, "warnings at t {t}");
+        warned += warnings;
         let outs: Vec<Value> = executable.output_values().cloned().collect();
         let paths: Vec<&str> = executable.outputs().iter().map(|o| o.path).collect();
         let at =
@@ -100,6 +118,7 @@ fn the_decoded_blob_runs_the_same_frames_before_zero() {
         // The raw state words agree after every frame, the trigger's index and flags among them.
         assert_eq!(engine.state_words(), executable.state_words(), "t {t}");
     }
+    assert_eq!(warned, 1, "the run spans two instants in one frame once");
 }
 
 #[test]
@@ -166,4 +185,67 @@ fn the_span_warning_before_zero_survives_capture_and_restore() {
     let mut target = loaded();
     target.restore_state(&not_yet).expect("restores");
     assert_eq!(samples(&mut target, &[2.0, 6.0]), [(12.0, 1), (16.0, 0)]);
+}
+
+/// A snapshot at -3.5 s, where the trigger holds index -4 and `started`, and where its two
+/// state words sit in the bytes.
+fn capture_at_minus_3_5() -> (Vec<u8>, usize) {
+    let mut source = loaded();
+    samples(&mut source, &[-4.5, -3.5]);
+    let bytes = source.state_snapshot().expect("captures").into_bytes();
+    let mut region = (-4i64).to_le_bytes().to_vec();
+    region.extend_from_slice(&1u64.to_le_bytes());
+    let found: Vec<usize> = (0..bytes.len() - 15)
+        .filter(|&at| bytes[at..at + 16] == region[..])
+        .collect();
+    assert_eq!(found.len(), 1, "the trigger's region is found once");
+    (bytes, found[0])
+}
+
+#[test]
+fn a_restore_refuses_a_corrupted_trigger_region_at_a_negative_index() {
+    let (bytes, at) = capture_at_minus_3_5();
+    let target_at_load = loaded().state_snapshot().unwrap().into_bytes();
+    let restore = |index: i64, flags: u64| {
+        let mut edited = bytes.clone();
+        edited[at..at + 8].copy_from_slice(&index.to_le_bytes());
+        edited[at + 8..at + 16].copy_from_slice(&flags.to_le_bytes());
+        reseal(&mut edited);
+        let mut target = loaded();
+        let result = restore_from_bytes(&mut target, &edited);
+        if result.is_err() {
+            assert_eq!(
+                target.state_snapshot().unwrap().as_bytes(),
+                target_at_load.as_slice(),
+                "a refused restore leaves the target at its load state"
+            );
+        }
+        result
+    };
+    // Controls: the bytes as captured, and the same region already warned, both restore.
+    restore(-4, 1).expect("the captured region restores");
+    restore(-4, 3).expect("a warned region at a negative index restores");
+    // Refused, each with the typed error that names the trigger and the broken invariant.
+    for (index, flags, invariant) in [
+        (-5, 1, "does not match model time"),
+        (-3, 1, "does not match model time"),
+        (4, 1, "does not match model time"),
+        (-1, 1, "does not match model time"),
+        (0, 1, "does not match model time"),
+        (i64::MIN, 1, "does not match model time"),
+        (i64::MAX, 3, "does not match model time"),
+        (-4, 0, "not started"),
+        (-4, 2, "not started"),
+        (-4, 1 | 1 << 2, "outside its two flags"),
+        (-4, 3 | 1 << 63, "outside its two flags"),
+        (-4, u64::MAX, "outside its two flags"),
+    ] {
+        match restore(index, flags) {
+            Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+                assert!(block.ends_with("pulse_snapshot.s1"), "{block}");
+                assert!(detail.contains(invariant), "{index} {flags:#x}: {detail}");
+            }
+            other => panic!("index {index}, flags {flags:#x}: {other:?}"),
+        }
+    }
 }

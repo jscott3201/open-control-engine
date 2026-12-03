@@ -99,31 +99,71 @@ fn release_0_5_0_blob_is_refused_by_its_engine_version() {
 }
 
 #[test]
-fn release_0_5_0_blob_holds_the_integer_where_this_build_writes_the_real() {
+fn release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_the_sample_triggers_state() {
     // Why the version moved to 0.6.0: the two encodings of one document have the same length,
-    // and the 0.5.0 one holds the parameter as an Integer 2 (tag 1, little-endian `i64`) where
-    // this build writes the Real 2.0 (tag 0, the bits of the `f64`). Since 0.7.0 the class
-    // signature of `SampleTrigger` differs too (its state took a second word, issue #835), so
-    // the parameter is no longer the only difference; it is found by its own bytes.
+    // and the 0.5.0 one holds a parameter as the Integer 2 (tag 1, little-endian `i64`) where
+    // this build writes the Real 2.0 (tag 0, the bits of the `f64`). Since 0.7.0 the
+    // `SampleTrigger` the sequence holds has two state words (issue #835), which moves three
+    // more fields. Outside the version, the content id and the trailer, those four are every
+    // difference, listed here byte for byte.
     assert_eq!(RELEASE_0_5_0.len(), SAME_DOCUMENT_NOW.len());
+    let (then, now) = (RELEASE_0_5_0, SAME_DOCUMENT_NOW);
+    let trailer = then.len() - 4;
+    let differing: Vec<usize> = (0..trailer)
+        .filter(|index| !VERSION_BYTES.contains(index) && !CONTENT_ID_BYTES.contains(index))
+        .filter(|&index| then[index] != now[index])
+        .collect();
+
+    // 1. The class signature hash of `SampleTrigger`: the eight bytes after its class path.
+    let path = b"CDL.Logical.Sources.SampleTrigger";
+    let paths: Vec<usize> = (0..now.len() - path.len())
+        .filter(|&at| &now[at..at + path.len()] == path)
+        .collect();
+    assert_eq!(paths.len(), 1, "one class record for SampleTrigger");
+    let hash = paths[0] + path.len()..paths[0] + path.len() + 8;
+    assert_ne!(then[hash.clone()], now[hash.clone()]);
+
+    // 2. The parameter value: tag and eight value bytes.
     let mut real = vec![0u8];
     real.extend_from_slice(&2.0f64.to_bits().to_le_bytes());
     let mut integer = vec![1u8];
     integer.extend_from_slice(&2i64.to_le_bytes());
-    let moved: Vec<usize> = (52..RELEASE_0_5_0.len() - 13)
-        .filter(|&at| RELEASE_0_5_0[at..at + 9] == integer && SAME_DOCUMENT_NOW[at..at + 9] == real)
+    let moved: Vec<usize> = (hash.end..trailer - 9)
+        .filter(|&at| then[at..at + 9] == integer[..] && now[at..at + 9] == real[..])
         .collect();
     assert_eq!(
         moved.len(),
         1,
         "one parameter value moved from Integer to Real"
     );
-    // The content id covers the parameter, so it moved with it.
-    assert_ne!(
-        RELEASE_0_5_0[CONTENT_ID_BYTES],
-        SAME_DOCUMENT_NOW[CONTENT_ID_BYTES]
-    );
-    assert_eq!(SAME_DOCUMENT_NOW[VERSION_BYTES], {
+    let parameter = moved[0]..moved[0] + 9;
+
+    // 3 and 4. The trigger's state word count, 1 then and 2 now, and the CRC of its initial
+    // state after it: the last differences before the trailer.
+    let count = *differing
+        .iter()
+        .find(|&&index| index >= parameter.end)
+        .expect("the state word count moved");
+    let count = count..count + 4;
+    assert_eq!(then[count.clone()], 1u32.to_le_bytes());
+    assert_eq!(now[count.clone()], 2u32.to_le_bytes());
+    let crc = count.end..count.end + 4;
+    assert_ne!(then[crc.clone()], now[crc.clone()]);
+
+    // Nothing else differs.
+    let known = [&hash, &parameter, &count, &crc];
+    for index in &differing {
+        assert!(
+            known.iter().any(|range| range.contains(index)),
+            "byte {index} differs outside the four known fields"
+        );
+    }
+    for range in known {
+        assert!(differing.iter().any(|index| range.contains(index)));
+    }
+    // The content id covers the parameter and the class's state length, so it moved with them.
+    assert_ne!(then[CONTENT_ID_BYTES], now[CONTENT_ID_BYTES]);
+    assert_eq!(now[VERSION_BYTES], {
         let version = ENGINE_VERSION;
         let mut field = [0u8; 6];
         field[..2].copy_from_slice(&version.major.to_le_bytes());

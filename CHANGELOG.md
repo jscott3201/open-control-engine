@@ -114,8 +114,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
   (`<stem>.clamped_index.engine.csv`), and a test holds each to the frames where it parted.
   The register has fifteen entries, eleven open. The two `Utilities.OptimalStart` replays whose
   Dymola references start at `-172800 s` and `-660000 s` run on the reference's own clock, not
-  one moved by whole days, and match `tOpt`, `optOn` and `TZon` at 101 of 101 instants; at
-  those start times the engine before the fix matched `tOpt` at 67 and 37.
+  one moved by whole days, and match `tOpt`, `optOn` and `TZon` at 101 of 101 instants. Issue
+  #850 measured `tOpt` at those start times on the engine before the fix: 67 and 37 of 101
+  (not re-measured in this change).
 - **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
   upstream's behaviour, and the engine differs from the tool where an event needs a second
   evaluation** (GitHub #878, issue #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned

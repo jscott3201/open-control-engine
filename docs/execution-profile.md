@@ -215,10 +215,13 @@ warns.
 tolerance is the same on both sides of an instant, so a run whose first frame lies up to
 `1e-9 · period` after a lattice point fires at that frame: up to 1e-9 s at a 1 s period and
 8.64e-5 s at a daily one. The pinned source does not: its first instant is at or after the
-start. Two cases reach it: `period = 86400`, `shift = -5e-5` started at `t = 0` (the lattice
-point 5e-5 s before zero is inside the window), and `shift = -1e-17` at `period = 1`, whose
-floored modulo gives a phase equal to the period, so the lattice point `k = -1` is zero itself.
-Both fire at frame 0 here (`crates/oce-blocks/src/logical_tests.rs`,
+start. This holds for every lattice point, of any `k`, and was already so for the instants at
+or after zero (a start at `t = 1e-10` with `period = 1` fired before issue #835 and fires now).
+What issue #835 adds are the starts just after a lattice point below zero. Two are pinned:
+`period = 86400`, `shift = -5e-5` started at `t = 0` (the lattice point 5e-5 s before zero is
+inside the window), and `shift = -1e-17` at `period = 1`, whose floored modulo gives a phase
+equal to the period, so the lattice point `k = -1` is zero itself. Both fire at frame 0 here
+and did not before (`crates/oce-blocks/src/logical_tests.rs`,
 `a_first_frame_just_after_an_instant_fires`). No comparison against OpenModelica covers the
 window: at the pilots' solver tolerance of 1e-6 it cannot be resolved.
 

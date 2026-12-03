@@ -33,9 +33,10 @@
 //! its history on a midnight `SampleTrigger`, and the pinned `SampleTrigger.mo` anchors its first
 //! instant at `integer(time/period)*period + mod(shift, period)` of the start time, so it fires
 //! the midnights before `t = 0`. The engine did not until issue #835 (it fired its first instant
-//! at `t = mod(shift, period)`), and at their true start times these two replays then matched
-//! `tOpt` at 67 and 37 of the 101 instants; they ran on a frame clock moved forward by whole
-//! days instead. Both now match at all 101 on the reference's own clock.
+//! at `t = mod(shift, period)`), so these two replays ran on a frame clock moved forward by
+//! whole days. Issue #850 measured them at their true start times on that engine: `tOpt`
+//! matched at 67 and 37 of the 101 instants (figures from that issue, not re-measured here).
+//! Both now match at all 101 on the reference's own clock.
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;

@@ -92,9 +92,7 @@ pub(crate) fn validate_sample_trigger(
     expect_len(region, 2)?;
     let flags = region[SAMPLE_TRIGGER_FLAGS_WORD];
     if flags & !(SAMPLE_TRIGGER_STARTED | SAMPLE_TRIGGER_WARNED) != 0 {
-        return Err(format!(
-            "flag word {flags:#x} has a bit outside its two flags"
-        ));
+        return Err(format!("flag word {flags} has a bit outside its two flags"));
     }
     if flags & SAMPLE_TRIGGER_STARTED == 0 {
         return Err("sample index is not started after a completed tick".into());
