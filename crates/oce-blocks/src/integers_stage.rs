@@ -96,7 +96,8 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 /// implementation's: OpenModelica 1.25.1 running the pinned `Stage.mo` gives the same outputs
 /// (issue #874; `oce-conformance`'s `open_modelica_stage.rs` and
 /// `open_modelica_stage_off_grid.rs`). A hold makes `time >= pre(tNext)` fall at each event and
-/// rise when the hold ends, so the block looks at `u` again.
+/// rise when the hold ends, so the block looks at `u` again. CDL admits the value, so a model
+/// with such an instance loads, with the load warning `stage-zero-hold` (issue #879) on it.
 ///
 /// # A hold that is not a multiple of the frame period
 ///

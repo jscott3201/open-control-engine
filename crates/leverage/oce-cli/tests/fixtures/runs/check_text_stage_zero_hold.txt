@@ -1,0 +1,40 @@
+exit: 1
+--- stdout
+{
+  "command": "check",
+  "errors": [],
+  "findings": [
+    {
+      "code": "stage-zero-hold",
+      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; a hold that moves the frame clock re-arms the block after each change",
+      "origin": "engine",
+      "severity": "error",
+      "span": {
+        "column": 42,
+        "line": 12
+      },
+      "subject": "cooSta.holdDuration"
+    },
+    {
+      "code": "stage-zero-hold",
+      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; a hold that moves the frame clock re-arms the block after each change",
+      "origin": "engine",
+      "severity": "error",
+      "span": {
+        "column": 42,
+        "line": 13
+      },
+      "subject": "heaSta.holdDuration"
+    }
+  ],
+  "form": "text",
+  "input": "tests/fixtures/inputs/stage_zero_hold.oce",
+  "ok": false,
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

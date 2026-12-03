@@ -539,6 +539,17 @@ also warns at the initial instant that `y = pre_y_start = 0` violates the output
 `min = 1`. The block's rustdoc, its vocabulary note (`oce catalog`) and
 `crates/oce-blocks/src/integers_stage_tests.rs` say and pin the same.
 
+**The load warns** (issue #879). A model with a `Stage` at `holdDuration = 0` loads with the
+warning `stage-zero-hold`, one for each such instance, its subject the instance and its message
+the latches above; CDL admits the value, so the load is not refused. The test above holds every
+run to it: each run at a zero hold loads with exactly that warning, each run at a positive hold
+with none, and the outputs are the ones in the tables. The vocabulary note cannot cite the code
+(it is two bytes under its 400-byte bound, and its ruled sentences stay whole), so `oce-vocab`'s
+`engine_agreement.rs` holds the note's pitfall to the warning instead. At `n = 1` both thresholds
+are 0 at either stage, so the first change is the last (`one_stage`: 0, then 1 to the end), and the
+warning covers it too. It reads the hold as grounded at load: a positive hold too small to move the
+frame clock behaves like 0 at run time but is not warned, since that depends on the clock.
+
 **Where the engine differed: `DVG-000015`, resolved, and the NaN run.** On 5 of the 30 runs the
 engine before issue #874's build did not equal OpenModelica. Since that build it equals
 OpenModelica on the first four, and differs on the NaN run alone:
@@ -580,8 +591,8 @@ digest, and the test checks that the kept table still differs from OpenModelica 
 entry's frames while the engine now equals it there. By the owner's rulings of 2026-12-02 the
 evidence landed alone (GitHub #878), the divergence was registered open in a change of its own
 (GitHub #887), and the fix followed its design note (GitHub #881). The NaN run is pinned by the
-same test and is outside any entry (issues #363 and #653), and a load-time warning for
-`holdDuration = 0` is issue #879.
+same test and is outside any entry (issues #363 and #653), and the load-time warning for
+`holdDuration = 0`, `stage-zero-hold`, came with issue #879.
 
 **What this run does not show:** a hold that is not a whole number of frames (the next
 subsection, registered as `DVG-000016`), `h` other than the default `0.02 / n`,

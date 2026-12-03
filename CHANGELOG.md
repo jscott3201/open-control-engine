@@ -108,6 +108,28 @@ and a gate that accepted any text would restore exactly the false assurance desc
   and the hash covers a class's shape, not its tick. The engine never changes stage sooner than `holdDuration` after its own last change; at a hold
   that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
   an accepted limit that `docs/execution-profile.md` quotes.
+- **A `Stage` with `holdDuration = 0` loads with a warning** (GitHub #PRNUM, issue #879). CDL
+  admits the value, so the load is not refused, but `y` can then latch for good, in the engine
+  and in OpenModelica alike: at `pre_y_start` when `u` starts above `h` or below `-h`, at the top
+  stage `n`, and at 0 after `u < 0`; at `n = 1` the first change is the last. The load gate's
+  parameter pass raises the new advisory code `DiagCode::StageZeroHold` (`stage-zero-hold`) once
+  for each such instance, its subject the instance's flattened `@id`, with the message
+  "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop
+  following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at
+  the top stage `n`, or at 0 after `u < 0`; a hold that moves the frame clock re-arms the block
+  after each change". It reads the hold as grounded at load: `0.0`, `-0.0`, an Integer `0` and a
+  binding that evaluates to 0 warn, and any positive hold does not, even one too small to move the
+  frame clock, since which holds those are depends on the clock (issue #883). `Engine::load_cxf`,
+  `Engine::load_cxf_with_receipt` and `oce_validate::validate_block_parameters` all raise it
+  (`oce_api::class_ports`, which reads only that check's errors, and so `oce catalog --param`,
+  do not report it); the warning changes nothing the block does. `oce check` of such a CXF
+  document lists it in `load_warnings` and answers yes; the authoring layer makes every engine
+  warning an error finding, so `oce check`, `validate`, `emit` and `id` of a text or wire
+  sequence with such a `Stage` answer no, with the finding at its `holdDuration` assignment, and
+  `--deny-warnings` on `oce verify` and `oce commission` answers no. It is raised beside the
+  class rules, not as one, so no class signature hash, content id, blob or golden moves. The
+  vocabulary note has no room for the code (it is 398 of its 400 bytes);
+  `docs/verification-evidence.md` and the block's rustdoc cite it.
 
 ### Documentation
 

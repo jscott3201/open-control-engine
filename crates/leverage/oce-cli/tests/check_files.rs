@@ -343,7 +343,7 @@ fn check_and_id_agree_over_every_tracked_authored_fixture() {
     // Pinned, so that a fixture added later is classified here.
     assert_eq!(
         (loads, answered_no, refused, fixtures.len()),
-        (12, 15, 14, 41)
+        (12, 16, 14, 42)
     );
 }
 
