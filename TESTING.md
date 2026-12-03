@@ -221,7 +221,7 @@ Detected disagreements may be recorded in
 `crates/oce-conformance/tests/fixtures/known_divergence/register.json` after human adjudication.
 The register is evidence only: membership does not change discrepancies, comparison settings,
 tier status, goldens, or test results. Its initial revision was empty because no clean-room Nand
-discrepancy reproduces; it now holds fourteen entries. `DVG-000001` and `DVG-000002`, the engine and
+discrepancy reproduces; it now holds fifteen entries. `DVG-000001` and `DVG-000002`, the engine and
 OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
 on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. The other ten,
@@ -235,7 +235,11 @@ that one, registered by issue #810, was merged open by the owner's ruling of 202
 pinned `SampleTrigger.mo` does (issue #835). The owner ruled on 2026-12-01 to fix it after
 `v0.6.0` and to register it open first; three OpenModelica runs that start at negative time are
 its evidence, in the same test, until the build of
-[its design note](docs/design/sample-trigger-negative-start.md) resolves it. The
+[its design note](docs/design/sample-trigger-negative-start.md) resolves it. Nor is
+`DVG-000015`: `Integers.Stage` evaluates its `when` once per frame, where the pinned `Stage.mo`
+in OpenModelica iterates the event to a fixed point (issue #874). The owner ruled on 2026-12-02 to
+fix it and to register it open first; four NaN-free runs of `open_modelica_stage.rs` are its
+evidence until the fix resolves it; the file's run with a NaN sample is outside it. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
 (3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
 event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
@@ -284,8 +288,9 @@ the second also runs `SampleTrigger` from negative start times (issue #835, `DVG
 `Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the zero-hold
 latches (top stage, 0, a start above `h`), where the engine equals OpenModelica; on five runs it
 pins a difference frame for frame instead: four are a consequence of the HostTick v1 profile's
-single evaluation per frame, and the fifth, the NaN run, differs for another reason (the tool's
-own relation handling). There it is evidence of the difference, not an oracle for the engine.
+single evaluation per frame, registered open as `DVG-000015`, and the fifth, the NaN run, differs
+for another reason (the tool's own relation handling) and is outside that entry. There it is
+evidence of the difference, not an oracle for the engine.
 It says nothing about a hold that is not a whole number of frames, a non-default `h` or `n`
 above 4: `open_modelica_stage_off_grid.rs` runs those (issues #874 and #883), 34 runs over two
 pilots, holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames and of one, three and ten frames at 0.1 s
