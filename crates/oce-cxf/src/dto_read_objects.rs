@@ -129,6 +129,99 @@ fn read_field<'de, A: MapAccess<'de>>(
     Ok(())
 }
 
+/// Whether `node` writes the modeled key `key`: the field holds what a write does not skip.
+/// `false` for a key that is not one of [`NODE_KEYS`].
+pub(crate) fn writes_field(node: &Node, key: &str) -> bool {
+    let Some(index) = NODE_KEYS.iter().position(|name| *name == key) else {
+        return false;
+    };
+    match index {
+        0 => true,
+        1 => node.r#type.is_some(),
+        2 => !node.has_input.is_empty(),
+        3 => !node.has_output.is_empty(),
+        4 => !node.has_parameter.is_empty(),
+        5 => !node.has_constant.is_empty(),
+        6 => !node.contains_block.is_empty(),
+        7 => !node.has_instance.is_empty(),
+        8 => !node.is_connected_to.is_empty(),
+        9 => node.is_of_data_type.is_some(),
+        10 => node.label.is_some(),
+        11 => node.access.is_some(),
+        12 => node.value.is_some(),
+        13 => node.min.is_some(),
+        14 => node.max.is_some(),
+        15 => node.nominal.is_some(),
+        16 => node.unit.is_some(),
+        17 => node.quantity.is_some(),
+        18 => node.display_unit.is_some(),
+        19 => node.is_final.is_some(),
+        20 => node.is_array.is_some(),
+        21 => node.n_dims.is_some(),
+        22 => node.size_dims.is_some(),
+        23 => node.fmu_path.is_some(),
+        24 => node.is_conditional.is_some(),
+        25 => node.cond_expr.is_some(),
+        _ => node.is_replaceable.is_some(),
+    }
+}
+
+/// Move the field of the modeled key `key` from `from` to `into`, whose own goes the other way.
+/// Nothing moves for a key that is not one of [`NODE_KEYS`].
+pub(crate) fn move_field(from: &mut Node, into: &mut Node, key: &str) {
+    use std::mem::swap;
+    let Some(index) = NODE_KEYS.iter().position(|name| *name == key) else {
+        return;
+    };
+    match index {
+        0 => swap(&mut from.id, &mut into.id),
+        1 => swap(&mut from.r#type, &mut into.r#type),
+        2 => swap(&mut from.has_input, &mut into.has_input),
+        3 => swap(&mut from.has_output, &mut into.has_output),
+        4 => swap(&mut from.has_parameter, &mut into.has_parameter),
+        5 => swap(&mut from.has_constant, &mut into.has_constant),
+        6 => swap(&mut from.contains_block, &mut into.contains_block),
+        7 => swap(&mut from.has_instance, &mut into.has_instance),
+        8 => swap(&mut from.is_connected_to, &mut into.is_connected_to),
+        9 => swap(&mut from.is_of_data_type, &mut into.is_of_data_type),
+        10 => swap(&mut from.label, &mut into.label),
+        11 => swap(&mut from.access, &mut into.access),
+        12 => swap(&mut from.value, &mut into.value),
+        13 => swap(&mut from.min, &mut into.min),
+        14 => swap(&mut from.max, &mut into.max),
+        15 => swap(&mut from.nominal, &mut into.nominal),
+        16 => swap(&mut from.unit, &mut into.unit),
+        17 => swap(&mut from.quantity, &mut into.quantity),
+        18 => swap(&mut from.display_unit, &mut into.display_unit),
+        19 => swap(&mut from.is_final, &mut into.is_final),
+        20 => swap(&mut from.is_array, &mut into.is_array),
+        21 => swap(&mut from.n_dims, &mut into.n_dims),
+        22 => swap(&mut from.size_dims, &mut into.size_dims),
+        23 => swap(&mut from.fmu_path, &mut into.fmu_path),
+        24 => swap(&mut from.is_conditional, &mut into.is_conditional),
+        25 => swap(&mut from.cond_expr, &mut into.cond_expr),
+        _ => swap(&mut from.is_replaceable, &mut into.is_replaceable),
+    }
+}
+
+/// Make each edge `node` holds as an empty list [`OneOrMany::None`]: what reading the node back
+/// from what it writes gives, since a write skips an empty edge.
+pub(crate) fn drop_empty_edges(node: &mut Node) {
+    for edge in [
+        &mut node.has_input,
+        &mut node.has_output,
+        &mut node.has_parameter,
+        &mut node.has_constant,
+        &mut node.contains_block,
+        &mut node.has_instance,
+        &mut node.is_connected_to,
+    ] {
+        if edge.is_empty() {
+            *edge = OneOrMany::None;
+        }
+    }
+}
+
 /// A node that writes nothing: every field at the default an absent key takes.
 fn empty_node() -> Node {
     Node {

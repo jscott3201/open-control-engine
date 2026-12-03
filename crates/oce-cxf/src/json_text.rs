@@ -32,8 +32,10 @@ use crate::json_members::JsonMembers;
 /// "What `serde_json::to_string` gives for the `Value`" holds for `serde_json`'s default map
 /// and number representation, which is what this workspace builds. Cargo unifies features, so a
 /// host build that turns on `serde_json`'s `preserve_order` changes what a `Value` writes while
-/// this text stays sorted by key, and one that turns on `arbitrary_precision` changes how
-/// `serde_json` holds and hands over a number, and so the spelling this text takes for it.
+/// this text stays sorted by key. One that turns on `arbitrary_precision` breaks the reader:
+/// `serde_json` then hands every number to a visitor as a one-member map under a private key,
+/// which this type's reader, like the DTO's other hand-written readers, takes for an object
+/// and writes as one. This crate is neither built nor tested with that feature.
 ///
 /// A value of this type parses when it was built by the reader from JSON text `serde_json`
 /// accepted, from a `serde_json::Value` that was checked ([`JsonText::from_value`]), or from a

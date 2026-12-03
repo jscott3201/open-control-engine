@@ -1022,12 +1022,18 @@ array, a broadcast array, real blocks and nodes that only fill the node budget, 
 the plain-JSON values (16,000 blocks in place of 12,000 read at 185,829,892, and 6,000 at
 183,427,849). The value budget spent on 65,535 prefix terms of the `@context`, in place of keys
 on a node, read lower: 181,940,570 beside the first row's array, broadcast and blocks, and
-180,002,508 beside `K` as 1022 × 1022 zeros. A key written by its IRI on the node that holds the
-plain-JSON values (which the reader renames by re-reading that node) changes none of the peaks:
-the first row with one read at 185,977,757, the second at 184,573,555. The re-read parses that
-key's value alone since issue #875; a re-read of the whole node, the first form of that change,
-held every value of the node parsed twice over, 82,294,014 bytes for 648 maps nested 100 deep
-where the read is now 854,512, though below the peak of each row here. A document the
+180,002,508 beside `K` as 1022 × 1022 zeros. A key written by its IRI is read into its field
+by a rewrite of the node, and since issue #875 the rewrite reads that key's value alone: neither
+the node's modeled fields nor its other plain-JSON values are written or read again. With such a
+key on the node that holds the plain-JSON values the first row reads at 185,977,757 and the
+second at 184,573,555, as without one; on the node that holds the written array, `K` as
+1022 × 1022 zeros with the keys and the filler nodes reads at 180,556,103, where a re-read of the
+whole node, the first form of that change, read it at 195,173,157 (the array held three times
+over while the node was re-read), more than any row here. One cost stays by construction: the
+value under the key written by its IRI is parsed once for the read, a map node of 632 bytes an
+object in it, so 648 maps nested 100 deep under such a key (the value budget) read at 41,320,715
+bytes beside a one-element `MatrixGain` (82,619,604 re-read whole), and at 184,573,553 in the
+second row's document, below its peak. A document the
 resolver refuses node by node (a missing or relative `@id`, a repeated one, an extension block, a
 reference with a key beside its `@id`) is refused before any array is expanded and peaks at its
 parse, about 100 to 104 MB with the same array written; 17,000 blocks whose bindings each fail to

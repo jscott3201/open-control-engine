@@ -177,7 +177,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
   `serde_json::Value` maps; the costliest document found at the 8 MiB admission reads at about
   186 MB, where the costliest found before read at about 238 MB** (GitHub #875). Those are the
   largest peaks a search found, not a proven maximum; issue #886 carries the remaining headroom
-  work (freeing the parsed list after its last listing, the cell vector). `CxfDocument::other`, `Node::other`, `IriRef::other`,
+  work (freeing the parsed list after its last listing, the cell vector).
+  `CxfDocument::other`, `Node::other`, `IriRef::other`,
   `TypedLiteral::extra` and the `extra` of `TermAttr::Typed` and `TermAttr::Iri` were
   `BTreeMap<String, serde_json::Value>` and are `JsonMembers`; `Context::Map` holds a
   `JsonMembers`, `Context::List` a `Vec<JsonText>`, and `TermAttr::Other` a `JsonText`. A
@@ -209,14 +210,19 @@ and a gate that accepted any text would restore exactly the false assurance desc
     base, the same with its plain-JSON values as maps nested 100 deep, at 184,573,559
     (238,430,833). The value budget spent on 65,535 `@context` prefix terms reads lower,
     181,940,570. The 200 MB target of issue #864 is met on every document tried with no limit
-    changed. `docs/host-responsibilities.md` has the table and what the search varied. `cxf_value_content_cost.rs` and `cxf_node_cost.rs` pin each
+    changed. `docs/host-responsibilities.md` has the table and what the search varied.
+    `cxf_value_content_cost.rs` and `cxf_node_cost.rs` pin each
     cost at 1x, 2x and 4x.
   - **A key written by its IRI.** A node that spells a modeled key by its full IRI or through
-    another prefix is re-read with the key renamed. The re-read now parses the values of those
-    keys alone and puts every other key no field models back as the text it was held as, with
-    the same result byte for byte and the same refusals; a re-read of the whole node would
-    have parsed every such value twice over (82,294,014 bytes for 648 maps nested 100 deep
-    beside one such key, where the read is 854,512).
+    another prefix has that key's value read into its field. The rewrite now parses the values
+    of those keys alone: the node's modeled fields and its other keys no field models are
+    neither written nor read again, with the same result byte for byte and the same refusals.
+    A re-read of the whole node held everything on it parsed twice over: 82,294,014 bytes for
+    648 maps nested 100 deep beside one such key, where the read is 854,512, and 195,173,157
+    for a `MatrixGain` whose `K` is 1022 × 1022 zeros with such a key on the parameter's node,
+    where the read is 180,556,103. The value under such a key is still parsed once to be
+    read, a map node of 632 bytes an object in it: 41,320,715 bytes for the same maps under
+    the key (82,619,604).
 - **Breaking: `Node::access`, `Node::size_dims`, `Node::fmu_path` and `Node::cond_expr` are
   `Option<Box<str>>`, and a node is 496 bytes, where it was 672** (GitHub #875). The four
   were `Option<String>`, 24 bytes each on every node though most nodes write none of them; a

@@ -118,27 +118,50 @@ fn by_iri(term: &str) -> String {
     format!("http://data.ashrae.org/S231#{term}")
 }
 
-/// A node that writes `aliased` by IRI beside keys no field models, in shapes whose text is not
-/// what was written: members out of order, a repeated key, numbers `serde_json` respells.
-fn node_with_aliases(aliased: &[(&str, &str)]) -> (Node, Vec<Alias>) {
-    let mut written = String::from(
-        r#"{"@id":"urn:n","S231:quantity":"q","zz":[1.0,1e5,-0.0,{"b":1,"a":{"":[]},"b":2}],"#,
-    );
-    written.push_str(r#""a":"é","http://example.org#k":{"@id":"x"},"m":18446744073709551616"#);
-    for (term, value) in aliased {
-        written.push_str(&format!(r#","{}":{value}"#, by_iri(term)));
+/// One key the rewrite renames: the key as written, the modeled term it names, its JSON value.
+type Spelled = (&'static str, &'static str, &'static str);
+
+/// What a node writes beside its aliases: modeled fields of every shape (an edge written as
+/// `[]`, references and a typed literal with keys of their own, a list value) and keys no field
+/// models whose text is not what was written (members out of order, a repeated key, numbers
+/// `serde_json` respells, keys that sort before and after every alias).
+const BESIDE: &str = concat!(
+    r#""@id":"urn:n","@type":["t","u"],"S231:quantity":"q","S231:hasOutput":[],"#,
+    r#""S231:hasParameter":[{"@id":"p","k":{"z":1,"a":[2.0]}},{"@id":"q"}],"#,
+    r#""S231:max":{"@value":"1","@type":"d","e":[1.0,{"b":1,"a":2}]},"S231:isArray":true,"#,
+    r#""S231:nominal":[1,[2.50,"x"],1e3],"S231:isOfDataType":{"@id":"S231:Real"},"#,
+    r#""zz":[1.0,1e5,-0.0,{"b":1,"a":{"":[]},"b":2}],"A":"x","#,
+    r#""http://example.org#k":{"@id":"x"},"m":18446744073709551616"#,
+);
+
+/// A node that writes [`BESIDE`], `more`, and each of `spelled`, with the aliases the rewrite
+/// is handed for them, in the order of the node's keys as [`Translator::aliases_of`] gives them.
+fn node_with_aliases(more: &str, spelled: &[Spelled]) -> (Node, Vec<Alias>) {
+    let mut written = format!("{{{BESIDE}{more}");
+    for (key, _, value) in spelled {
+        written.push_str(&format!(r#","{key}":{value}"#));
     }
     written.push('}');
     let node: Node = serde_json::from_str(&written).expect("the node reads");
-    let aliases = MODELED_TERMS
-        .iter()
-        .filter(|term| aliased.iter().any(|(written, _)| written == *term))
-        .map(|term| Alias {
-            key: by_iri(term),
-            term,
+    let aliases = node
+        .other
+        .keys()
+        .filter_map(|held| {
+            let (key, term, _) = spelled.iter().find(|(key, ..)| *key == held)?;
+            Some(Alias {
+                key: (*key).to_owned(),
+                term,
+            })
         })
         .collect();
     (node, aliases)
+}
+
+/// Move `key`'s value to the compact `S231:<term>` key.
+fn rename(object: &mut Map<String, Json>, key: &str, term: &str) {
+    if let Some(value) = object.remove(key) {
+        object.insert(format!("S231:{term}"), value);
+    }
 }
 
 /// The rewrite as it was before issue #875: the whole node written to a `serde_json::Value`,
@@ -157,67 +180,162 @@ fn written(node: &Node) -> String {
     serde_json::to_string(node).expect("the node writes")
 }
 
+const LABEL: &str = "http://data.ashrae.org/S231#label";
+const UNIT: &str = "http://data.ashrae.org/S231#unit";
+
 #[test]
-fn a_rewrite_parses_the_aliases_alone_and_gives_the_node_a_whole_reread_gave() {
-    for aliased in [
-        vec![("label", r#""l""#)],
-        vec![
-            ("label", r#""l""#),
-            ("min", "1.50"),
-            ("value", "[1,[2.0,\"x\"]]"),
-        ],
-        vec![
-            ("unit", r#"{"@id":"u","extra":{"z":1,"a":2}}"#),
-            ("isFinal", "true"),
-        ],
-        vec![("hasInput", r#"[{"@id":"a"},{"@id":"b","k":[{}]}]"#)],
-    ] {
-        let (mut node, aliases) = node_with_aliases(&aliased);
+fn a_rewrite_reads_the_aliases_alone_and_gives_the_node_a_whole_reread_gave() {
+    let every_term: Vec<(String, &str)> = MODELED_TERMS
+        .iter()
+        .filter(|term| !BESIDE.contains(&format!("S231:{term}\"")))
+        .map(|term| (by_iri(term), *term))
+        .collect();
+    let every_term: Vec<Spelled> = every_term
+        .iter()
+        .map(|(key, term)| {
+            let value = match *term {
+                "isFinal" | "isConditionalComponent" | "isReplaceable" => "true",
+                "numberDimensions" => "2",
+                "hasInput" | "hasConstant" | "containsBlock" | "hasInstance" | "isConnectedTo" => {
+                    r#"[{"@id":"a"},{"@id":"b","k":[{}]}]"#
+                }
+                "displayUnit" | "unit" => r#"{"@id":"u","extra":{"z":1,"a":2}}"#,
+                "value" | "min" => "1.50",
+                _ => r#""x""#,
+            };
+            (&*key.clone().leak(), *term, value)
+        })
+        .collect();
+    let cases: [(&str, Vec<Spelled>); 9] = [
+        ("", vec![(LABEL, "label", r#""l""#)]),
+        ("", every_term),
+        // The second spellings: they sort before every lowercase key, and after `A`.
+        (
+            "",
+            vec![("S231:hasUnit", "unit", r#"{"@id":"u","z":{"b":1,"a":2}}"#)],
+        ),
+        ("", vec![("qudt:hasUnit", "unit", r#""degC""#)]),
+        (
+            "",
+            vec![(
+                "S231:hasDisplayUnit",
+                "displayUnit",
+                r#"{"@value":"1","@type":"d","e":0}"#,
+            )],
+        ),
+        // Values of every shape a field reads, an empty list and a list in a list among them.
+        (
+            "",
+            vec![
+                (LABEL, "label", r#"["a","b"]"#),
+                ("urn:v", "value", "[1,[2.0,\"x\"],[]]"),
+            ],
+        ),
+        (
+            "",
+            vec![
+                ("urn:i", "hasInput", "[]"),
+                ("urn:c", "hasConstant", r#"{"@id":"c"}"#),
+            ],
+        ),
+        // A node that holds a `@context` of its own, which is refused later, not here.
+        (
+            r#","@context":{"p":"urn:p#","q":{"@id":"x"}}"#,
+            vec![(UNIT, "unit", r#""K""#)],
+        ),
+        // Modeled fields far larger than the alias: none is written or read again.
+        (
+            r#","S231:value":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]"#,
+            vec![(LABEL, "label", r#""l""#)],
+        ),
+    ];
+    for (more, spelled) in cases {
+        let (mut node, aliases) = node_with_aliases(more, &spelled);
+        assert_eq!(aliases.len(), spelled.len(), "{spelled:?}");
+        let kept = node.other.len() - aliases.len();
         let whole = reread_whole(&node, &aliases).expect("re-reads");
         let mut diags = DiagnosticList::new();
         rewrite(&mut node, &aliases, "urn:n", &mut |_| false, &mut diags);
-        assert_eq!(diags.raised(), 0, "{aliased:?}");
-        assert_eq!(written(&node), written(&whole), "{aliased:?}");
-        assert_eq!(format!("{node:?}"), format!("{whole:?}"), "{aliased:?}");
+        assert_eq!(diags.raised(), 0, "{spelled:?}");
+        assert_eq!(written(&node), written(&whole), "{spelled:?}");
+        assert_eq!(format!("{node:?}"), format!("{whole:?}"), "{spelled:?}");
         for alias in &aliases {
             assert!(!node.other.contains_key(&alias.key), "{} moved", alias.key);
         }
-        assert_eq!(node.other.len(), 4, "the other keys stay: {:?}", node.other);
+        assert_eq!(
+            node.other.len(),
+            kept,
+            "the other keys stay: {:?}",
+            node.other
+        );
     }
 }
 
-/// A refused rewrite: the aliased keys and their values, a compact key the authored node held
-/// that the DTO dropped, and what the refusal says.
-type Refused = (
-    &'static [(&'static str, &'static str)],
-    Option<&'static str>,
-    &'static str,
-);
-
 #[test]
 fn a_refused_rewrite_leaves_the_node_as_it_was_read() {
-    // A value that does not fit its field, and a property spelled twice (the compact key the
-    // node already holds, and two aliases of one term): each refused as before, once a cause.
-    let cases: [Refused; 3] = [
+    // Each refused as the whole re-read refused it, once a cause, with the node untouched: a
+    // value that does not fit its field (alone, and after one that fits); a term the node
+    // already holds a modeled value for; a compact key the authored node held that the DTO
+    // dropped; and two aliases of one term, which name the first of them.
+    let fits = |keys: &str, error: &str| {
+        format!(
+            "node `urn:n` carries a modeled property written as `{keys}` whose value does not \
+             fit the modeled field: {error}"
+        )
+    };
+    let twice = |term: &str, first: &str, second: &str| {
+        format!(
+            "node `urn:n` writes `S231:{term}` twice, as `{first}` and as `{second}`; a property \
+             must have exactly one spelling"
+        )
+    };
+    let cases: [(Vec<Spelled>, Option<&str>, Vec<String>); 6] = [
         (
-            &[("numberDimensions", r#""x""#)],
+            vec![("urn:d", "numberDimensions", r#""x""#)],
             None,
-            "does not fit the modeled field",
+            vec![fits("urn:d", "invalid type: string \"x\", expected i64")],
         ),
         (
-            &[("quantity", r#""q2""#)],
+            vec![(LABEL, "label", r#""l""#), ("urn:f", "isFinal", "[1]")],
             None,
-            "writes `S231:quantity` twice",
+            vec![fits(
+                &format!("{LABEL}`, `urn:f"),
+                "invalid type: sequence, expected a boolean",
+            )],
         ),
         (
-            &[("label", r#""l""#)],
+            vec![("urn:q", "quantity", r#""q2""#)],
+            None,
+            vec![twice("quantity", "S231:quantity", "urn:q")],
+        ),
+        (
+            vec![(LABEL, "label", r#""l""#)],
             Some("S231:label"),
-            "writes `S231:label` twice",
+            vec![twice("label", "S231:label", LABEL)],
+        ),
+        (
+            vec![("S231:hasUnit", "unit", r#""a""#), (UNIT, "unit", r#""b""#)],
+            None,
+            vec![twice("unit", "S231:hasUnit", UNIT)],
+        ),
+        (
+            vec![
+                ("S231:hasUnit", "unit", r#""a""#),
+                (UNIT, "unit", r#""b""#),
+                ("qudt:hasUnit", "unit", r#""c""#),
+                ("urn:q", "quantity", r#""q2""#),
+            ],
+            None,
+            vec![
+                twice("unit", "S231:hasUnit", UNIT),
+                twice("unit", "S231:hasUnit", "qudt:hasUnit"),
+                twice("quantity", "S231:quantity", "urn:q"),
+            ],
         ),
     ];
-    for (aliased, explicit, message) in cases {
-        let (mut node, aliases) = node_with_aliases(aliased);
-        let before = written(&node);
+    for (spelled, explicit, messages) in cases {
+        let (mut node, aliases) = node_with_aliases("", &spelled);
+        let before = (written(&node), format!("{node:?}"));
         let whole = reread_whole(&node, &aliases);
         let mut diags = DiagnosticList::new();
         rewrite(
@@ -228,13 +346,15 @@ fn a_refused_rewrite_leaves_the_node_as_it_was_read() {
             &mut diags,
         );
         let (listed, _) = diags.into_parts();
-        assert_eq!(listed.len(), 1, "{listed:?}");
-        assert_eq!(listed[0].code, DiagCode::MalformedDocument);
-        assert!(listed[0].message.contains(message), "{}", listed[0].message);
-        if let Err(error) = whole {
-            assert!(listed[0].message.ends_with(&error.to_string()), "{error}");
+        let raised: Vec<&str> = listed.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(raised, messages, "{spelled:?}");
+        for diagnostic in &listed {
+            assert_eq!(diagnostic.code, DiagCode::MalformedDocument);
+            assert_eq!(diagnostic.subject.as_deref(), Some("urn:n"));
         }
-        assert_eq!(written(&node), before, "{aliased:?}");
-        assert_eq!(node.other.len(), 4 + aliases.len());
+        if let Err(error) = whole {
+            assert!(raised[0].ends_with(&error.to_string()), "{error}");
+        }
+        assert_eq!((written(&node), format!("{node:?}")), before, "{spelled:?}");
     }
 }
