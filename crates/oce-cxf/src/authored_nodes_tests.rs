@@ -130,7 +130,7 @@ fn the_text_written_down_hands_a_reader_the_documents_own_tokens() {
     agree(b"\"\xff\"");
     agree(b"{\"\xc3\x28\":1}");
     // The pinned spellings: members in the order written and each repeat kept, where the
-    // canonical text a `JsonText` holds sorts them and keeps the last.
+    // canonical text a `JsonText` holds sorts them and refuses a repeat (issues #898 and #899).
     for (input, text) in [
         (r#"{"b":1,"a":2}"#, r#"{"b":1,"a":2}"#),
         (
@@ -162,10 +162,15 @@ fn generated_values_written_down_hand_a_reader_their_own_tokens() {
     for _ in 0..4_000 {
         let mut input = String::new();
         generator.value(5, &mut input);
-        let text = agree(input.as_bytes()).expect("generated text is JSON");
-        // A text that keeps a repeated key the canonical text would have dropped.
-        let canonical: crate::JsonText = serde_json::from_str(&input).expect("reads");
-        repeated += usize::from(canonical.as_str().len() < text.len());
+        agree(input.as_bytes()).expect("generated text is JSON");
+        // A text that keeps a repeated key, which the canonical text refuses.
+        if let Err(error) = serde_json::from_str::<crate::JsonText>(&input) {
+            assert!(
+                error.to_string().starts_with("an object writes the key `"),
+                "{input}: {error}"
+            );
+            repeated += 1;
+        }
     }
     // [measured: 365 of the 4,000]
     assert!(repeated > 300, "{repeated}");

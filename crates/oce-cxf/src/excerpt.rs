@@ -37,15 +37,18 @@ pub(crate) fn named_keys(keys: &JsonMembers) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::repeated_members::Place;
     use oce_diag::EXCERPT_BYTES;
 
     #[test]
     fn keys_are_named_up_to_four_each_as_an_excerpt() {
         let keys = |names: &[&str]| -> JsonMembers {
-            names
+            let members = names
                 .iter()
-                .map(|name| ((*name).to_owned(), crate::JsonText::null()))
-                .collect()
+                .map(|name| (Box::<str>::from(*name), crate::JsonText::null()))
+                .collect();
+            JsonMembers::from_written::<serde_json::Error>(members, Place::Nested)
+                .expect("no key twice")
         };
         assert_eq!(named_keys(&keys(&["a"])), "the key `a`");
         assert_eq!(named_keys(&keys(&["b", "a"])), "the keys `a`, `b`");

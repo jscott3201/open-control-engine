@@ -262,9 +262,10 @@ fn remote_context_refusal(reference: &str) -> Diagnostic {
     .with_subject(reference.to_owned())
 }
 
-/// Merge one inline context map's entries into `table`. Entries are processed in order and a
-/// later binding for the same term overrides an earlier one (JSON-LD context processing
-/// order), which is what gives a list of maps its later-wins semantics.
+/// Merge one inline context map's entries into `table`. A map binds a term once (the parse
+/// refuses a term bound twice in one map: issues #898 and #899); a binding here overrides one an
+/// earlier map of a list made (JSON-LD context processing order), which is what gives a list of
+/// maps its later-wins semantics.
 fn merge_context_entries<'a>(
     entries: impl Iterator<Item = (&'a str, &'a JsonText)>,
     table: &mut PrefixTable,

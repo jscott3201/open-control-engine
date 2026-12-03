@@ -3,14 +3,15 @@
 //! property, as the document wrote it (issues #383, #751 and #890).
 //!
 //! The DTO holds a key no field models as its canonical text ([`crate::JsonText`]): an object's
-//! members sorted by key, the last of a repeated key kept. That is what such a key is held as. It
-//! is not what a modeled field's reader reads: the readers see each member as written and refuse
-//! a repeat where one matters (a reference's `@id`, a typed literal's `@value` and `@type`, a
-//! term's `@value`, `@type` and `@id`). So the property-key rewrite reads the value of a key that
-//! names a modeled property from what this pass writes down of it, never from the canonical text,
-//! and the value meets the reader the compact spelling's value meets, token for token (issue
-//! #890: read from the canonical text, a member written twice reached the reader once and the
-//! value loaded where the compact spelling's was refused).
+//! members sorted by key. That is what such a key is held as. It is not what a modeled field's
+//! reader reads: the readers see each member as written. So the property-key rewrite reads the
+//! value of a key that names a modeled property from what this pass writes down of it, never from
+//! the canonical text, and the value meets the reader the compact spelling's value meets, token
+//! for token (issue #890: read from the canonical text, which then kept the last of a member
+//! written twice, such a member reached the reader once and the value loaded where the compact
+//! spelling's was refused). Since issues #898 and #899 [`crate::parse_document`] refuses a
+//! document that writes any member twice, so the keys and values this pass reads for
+//! [`crate::import_cxf`] never repeat one; it still keeps a repeat as written for any caller.
 //!
 //! **One pass.** [`AuthoredGraph::read`] reads the document once, as the parse did: every key of a
 //! node is kept, and every value is skipped by its syntax alone (`serde_json`'s `ignore_value`),

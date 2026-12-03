@@ -181,6 +181,12 @@ fn constructed_too_large(iri: &str, requested: u64) -> Diagnostic {
     .with_subject(iri.to_owned())
 }
 
+/// `diags`, a refusal list raised before any connector exists, in the order every refusal list
+/// is sorted in: by subject, then code, then message, the closing error of a list that ended last.
+pub(crate) fn sorted_refusals(diags: DiagnosticList) -> Vec<Diagnostic> {
+    finalize_diags(diags, &HashMap::new())
+}
+
 /// Resolve a CXF document into the flat [`ModelGraph`] (doc 04 §7.1). See the module docs for the
 /// determinism and boundary-elision contracts.
 ///
@@ -197,7 +203,7 @@ pub(crate) fn resolve(
     // whose identity tokens cannot be canonicalized is refused here with typed diagnostics.
     let expanded = match crate::expand::expand_owned(doc, Some(raw)) {
         Ok(expanded) => expanded,
-        Err(diags) => return Err(CxfError::Validation(finalize_diags(diags, &HashMap::new()))),
+        Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
     let doc = &expanded;
     let mut diags = DiagnosticList::new();

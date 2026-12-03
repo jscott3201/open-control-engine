@@ -3,7 +3,6 @@
 use serde_json::{Map, Value as Json};
 
 use super::*;
-use crate::TermAttr;
 use crate::json_text::JsonText;
 
 /// What the authored bytes say of the one node `written`, every key's value written down: what
@@ -134,14 +133,15 @@ type Spelled = (&'static str, &'static str, &'static str);
 
 /// What a node writes beside its aliases: modeled fields of every shape (an edge written as
 /// `[]`, references and a typed literal with keys of their own, a list value) and keys no field
-/// models whose text is not what was written (members out of order, a repeated key, numbers
-/// `serde_json` respells, keys that sort before and after every alias).
+/// models whose text is not what was written (members out of order, numbers `serde_json`
+/// respells, keys that sort before and after every alias). A repeated key, which it wrote until
+/// issues #898 and #899, is refused by the node's reader now.
 const BESIDE: &str = concat!(
     r#""@id":"urn:n","@type":["t","u"],"S231:quantity":"q","S231:hasOutput":[],"#,
     r#""S231:hasParameter":[{"@id":"p","k":{"z":1,"a":[2.0]}},{"@id":"q"}],"#,
     r#""S231:max":{"@value":"1","@type":"d","e":[1.0,{"b":1,"a":2}]},"S231:isArray":true,"#,
     r#""S231:nominal":[1,[2.50,"x"],1e3],"S231:isOfDataType":{"@id":"S231:Real"},"#,
-    r#""zz":[1.0,1e5,-0.0,{"b":1,"a":{"":[]},"b":2}],"A":"x","#,
+    r#""zz":[1.0,1e5,-0.0,{"b":1,"a":{"":[]},"c":2}],"A":"x","#,
     r#""http://example.org#k":{"@id":"x"},"m":18446744073709551616"#,
 );
 
@@ -433,60 +433,37 @@ fn a_refused_rewrite_leaves_the_node_as_it_was_read() {
 }
 
 #[test]
-fn a_term_with_a_repeated_member_stays_unread_where_a_whole_reread_read_it() {
-    // The one place the rewrite differs from the whole-node re-read it replaces. A term whose
-    // `@value`, `@type` or `@id` is written twice is no typed literal and no IRI node: it is
-    // held as `TermAttr::Other`, its text with each member once, and the resolver refuses it.
-    // The whole re-read wrote that text and read it back, where it is a typed literal or an
-    // IRI node, so the same term loaded on a node that also wrote any key by its IRI. The
-    // rewrite leaves the field as it was read, which is what a node without such a key holds.
-    for (term, repeated) in [
-        ("unit", r#"{"@value":"K","@value":"K","@type":"t"}"#),
-        ("displayUnit", r#"{"@value":"Q","@type":"t","@type":"t"}"#),
-        ("displayUnit", r#"{"@id":"unit:DEG_C","@id":"unit:DEG_C"}"#),
-        ("unit", r#"{"@id":"a","@id":"b","k":1}"#),
+fn a_term_with_a_repeated_member_is_refused_by_the_reader_before_any_rewrite() {
+    // Until issues #898 and #899 this was the one place the rewrite differed from the
+    // whole-node re-read it replaced: a term whose `@value`, `@type` or `@id` is written twice
+    // was held as `TermAttr::Other`, its text with each member once, which the whole re-read
+    // read back as a typed literal or an IRI node. The node's reader refuses the repeat now, so
+    // neither reads it.
+    for (term, repeated, key) in [
+        (
+            "unit",
+            r#"{"@value":"K","@value":"K","@type":"t"}"#,
+            "@value",
+        ),
+        (
+            "displayUnit",
+            r#"{"@value":"Q","@type":"t","@type":"t"}"#,
+            "@type",
+        ),
+        (
+            "displayUnit",
+            r#"{"@id":"unit:DEG_C","@id":"unit:DEG_C"}"#,
+            "@id",
+        ),
+        ("unit", r#"{"@id":"a","@id":"b","k":1}"#, "@id"),
     ] {
-        let more = format!(r#","S231:{term}":{repeated}"#);
-        let (mut node, aliases, graph) = node_with_aliases(&more, &[(LABEL, "label", r#""l""#)]);
-        // (`S231:quantity`, the third field of this kind, is what `BESIDE` writes: the
-        // crate's `resolve_property_keys` tests hold all three through `import_cxf`.)
-        let held = |node: &Node| match term {
-            "unit" => node.unit.clone(),
-            _ => node.display_unit.clone(),
-        };
-        assert!(matches!(held(&node).as_deref(), Some(TermAttr::Other(_))));
-        let whole = reread_whole(&node, &aliases).expect("re-reads");
+        let written = format!(r#"{{{BESIDE},"S231:{term}":{repeated},"{LABEL}":"l"}}"#);
+        let error = serde_json::from_str::<Node>(&written).expect_err("refused");
         assert!(
-            matches!(
-                held(&whole).as_deref(),
-                Some(TermAttr::Typed { .. } | TermAttr::Iri { .. })
-            ),
-            "the whole re-read read `{term}` as a term: {:?}",
-            held(&whole)
-        );
-        let mut diags = DiagnosticList::new();
-        rewrite(
-            &mut node,
-            &aliases,
-            "urn:n",
-            &mut |_| false,
-            &|key| graph.value(0, key),
-            &mut diags,
-        );
-        assert_eq!(diags.raised(), 0);
-        // What the node reads as with the compact key in place of the alias.
-        let compact = format!(r#"{{{BESIDE}{more},"S231:label":"l"}}"#);
-        let compact: Node = serde_json::from_str(&compact).expect("reads");
-        assert_eq!(
-            format!("{:?}", held(&node)),
-            format!("{:?}", held(&compact)),
-            "{term}"
-        );
-        assert_eq!(written(&node), written(&compact), "{term}");
-        assert_ne!(
-            format!("{:?}", held(&node)),
-            format!("{:?}", held(&whole)),
-            "{term}"
+            error.to_string().starts_with(&format!(
+                "an object writes the key `{key}` 2 times; an object may write a key once"
+            )),
+            "{term}: {error}"
         );
     }
 }

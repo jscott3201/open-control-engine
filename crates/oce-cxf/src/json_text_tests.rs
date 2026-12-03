@@ -1,18 +1,110 @@
 //! [`JsonText`] against `serde_json::Value`, the form it replaces (issue #875): the text the
 //! reader writes token by token is what `serde_json` writes for the value the same input parses
-//! as, for hostile input too, and an input one refuses the other refuses.
+//! as, for hostile input too, and an input one refuses the other refuses, but for one difference:
+//! an object that writes a key twice, which the `Value` holds as its last value, the reader
+//! refuses (issues #898 and #899). Which inputs write a key twice is decided by a reader of its
+//! own here ([`RepeatOracle`]), not by the code under test.
 
+use std::collections::BTreeSet;
+use std::fmt;
+
+use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 
 use super::JsonText;
 
+/// Reads any JSON value and says whether an object in it writes a key twice, by a set of the keys
+/// of each object: an oracle independent of the sort the reader finds a repeat by.
+pub(crate) struct RepeatOracle(pub(crate) bool);
+
+impl<'de> Deserialize<'de> for RepeatOracle {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(RepeatOracleVisitor)
+    }
+}
+
+/// [`RepeatOracle`]'s visitor.
+struct RepeatOracleVisitor;
+
+impl<'de> Visitor<'de> for RepeatOracleVisitor {
+    type Value = RepeatOracle;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("any JSON value")
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<RepeatOracle, E> {
+        Ok(RepeatOracle(false))
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<RepeatOracle, E> {
+        Ok(RepeatOracle(false))
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<RepeatOracle, E> {
+        Ok(RepeatOracle(false))
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<RepeatOracle, E> {
+        Ok(RepeatOracle(false))
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<RepeatOracle, E> {
+        Ok(RepeatOracle(false))
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<RepeatOracle, E> {
+        Ok(RepeatOracle(false))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<RepeatOracle, A::Error> {
+        let mut repeated = false;
+        while let Some(RepeatOracle(inside)) = seq.next_element()? {
+            repeated |= inside;
+        }
+        Ok(RepeatOracle(repeated))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<RepeatOracle, A::Error> {
+        let (mut keys, mut repeated) = (BTreeSet::new(), false);
+        while let Some(key) = map.next_key::<String>()? {
+            repeated |= !keys.insert(key);
+            let RepeatOracle(inside) = map.next_value()?;
+            repeated |= inside;
+        }
+        Ok(RepeatOracle(repeated))
+    }
+}
+
+/// Whether `input`, which `serde_json` reads, writes a key twice in an object.
+pub(crate) fn writes_a_key_twice(input: &[u8]) -> bool {
+    serde_json::from_slice::<RepeatOracle>(input).is_ok_and(|oracle| oracle.0)
+}
+
+/// What the reader's refusal of an object that writes a key twice starts with.
+const WRITTEN_TWICE: &str = "an object writes the key `";
+
 /// The text the reader holds for `input`, and what `serde_json` writes for the `Value` it parses
-/// as: equal, or both refusals.
+/// as: equal, or both refusals; or, for an input that writes a key twice, the reader's refusal of
+/// the repeat where the `Value` holds the last value (`None` then too).
 fn agree(input: &[u8]) -> Option<String> {
     let text = serde_json::from_slice::<JsonText>(input);
     let value = serde_json::from_slice::<Value>(input);
     match (text, value) {
+        (Err(text), Ok(_)) if writes_a_key_twice(input) => {
+            assert!(
+                text.to_string().starts_with(WRITTEN_TWICE),
+                "{}: {text}",
+                String::from_utf8_lossy(input)
+            );
+            None
+        }
         (Ok(text), Ok(value)) => {
+            assert!(
+                !writes_a_key_twice(input),
+                "{}",
+                String::from_utf8_lossy(input)
+            );
             let written = serde_json::to_string(&value).expect("a value writes");
             assert_eq!(text.as_str(), written, "{}", String::from_utf8_lossy(input));
             Some(written)
@@ -121,11 +213,31 @@ fn the_text_is_what_serde_json_writes_for_the_parsed_value() {
     // Bytes that are no UTF-8, in a string and in a key.
     agree(b"\"\xff\"");
     agree(b"{\"\xc3\x28\":1}");
+    // The pinned refusals of a key written twice, each naming the first such key in key order
+    // where the object ends; the `Value` kept the last.
+    for (input, refusal) in [
+        (r#"{"a":1,"b":2,"a":3,"b":4,"a":5}"#, ("a", 3, 31)),
+        (r#"{"a":1,"\u0061":2}"#, ("a", 2, 18)),
+        (r#"{"x":[{"q":1,"q":2}]}"#, ("q", 2, 19)),
+    ] {
+        assert_eq!(agree(input.as_bytes()), None);
+        let (key, count, column) = refusal;
+        assert_eq!(
+            serde_json::from_str::<JsonText>(input)
+                .expect_err("refused")
+                .to_string(),
+            format!(
+                "an object writes the key `{key}` {count} times; an object may write a key once, \
+                 and a repeat would silently keep only one of the values at line 1 column {column}"
+            ),
+            "{input}"
+        );
+    }
     // The pinned spellings, so the comparison is not two readers agreeing on a wrong text.
     for (input, text) in [
         (r#"{"b":1,"a":2}"#, r#"{"a":2,"b":1}"#),
-        (r#"{"a":1,"b":2,"a":3,"b":4,"a":5}"#, r#"{"a":5,"b":4}"#),
-        (r#"{"a":1,"\u0061":2}"#, r#"{"a":2}"#),
+        (r#"{"c":1,"b":2,"a":3}"#, r#"{"a":3,"b":2,"c":1}"#),
+        (r#"{"b":1,"\u0061":2}"#, r#"{"a":2,"b":1}"#),
         (
             r#" [ 1e2 , 1.50 , -0 , "\u0041" ] "#,
             r#"[100.0,1.5,-0.0,"A"]"#,
@@ -148,7 +260,8 @@ fn nesting_is_refused_where_serde_json_refuses_it() {
 }
 
 /// A deterministic generator of JSON text with repeated and unordered keys, odd spacing and
-/// every scalar spelling: a linear congruential sequence, so a failure reproduces.
+/// every scalar spelling: a linear congruential sequence, so a failure reproduces. About half of
+/// what it writes holds an object that writes a key twice.
 pub(crate) struct Generator(pub(crate) u64);
 
 impl Generator {
@@ -231,26 +344,84 @@ impl Generator {
     }
 }
 
+/// `value` as JSON text with the first key of the first object that has one (depth first, in key
+/// order) written once more, its value `null`: the same document with one member written twice.
+fn with_one_member_twice(value: &Value, done: &mut bool, out: &mut String) {
+    match value {
+        Value::Array(elements) => {
+            out.push('[');
+            for (index, element) in elements.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                with_one_member_twice(element, done, out);
+            }
+            out.push(']');
+        }
+        Value::Object(members) => {
+            let twice = (!*done).then(|| members.keys().next()).flatten();
+            *done |= twice.is_some();
+            out.push('{');
+            for (index, (key, member)) in members.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(key).expect("a key writes"));
+                out.push(':');
+                with_one_member_twice(member, done, out);
+            }
+            if let Some(key) = twice {
+                out.push(',');
+                out.push_str(&serde_json::to_string(key).expect("a key writes"));
+                out.push_str(":null");
+            }
+            out.push('}');
+        }
+        scalar => out.push_str(&serde_json::to_string(scalar).expect("a scalar writes")),
+    }
+}
+
 #[test]
-fn generated_values_read_as_serde_json_writes_them() {
+fn generated_values_read_as_serde_json_writes_them_and_a_key_written_twice_is_refused() {
     let mut generator = Generator(875);
-    let (mut objects, mut reordered) = (0, 0);
+    let (mut objects, mut reordered, mut repeated, mut duplicated) = (0, 0, 0, 0);
     for _ in 0..4_000 {
         let mut input = String::new();
         generator.value(5, &mut input);
-        let written = agree(input.as_bytes()).expect("generated text is JSON");
+        let Some(written) = agree(input.as_bytes()) else {
+            // An object in it writes a key twice: refused, which `agree` checked.
+            assert!(writes_a_key_twice(input.as_bytes()), "{input}");
+            repeated += 1;
+            continue;
+        };
         objects += usize::from(written.contains('{'));
-        // A text that differs from its input with the spacing removed was reordered, had a
-        // repeated key dropped or a scalar respelled.
+        // A text that differs from its input with the spacing removed was reordered or had a
+        // scalar respelled.
         let spaceless: String = input.split_whitespace().collect();
         reordered += usize::from(spaceless != written);
         // The same tokens through `serde_json::Value`'s deserializer, the path a node re-read
         // for its property keys takes.
         let value: Value = serde_json::from_str(&input).expect("parses");
-        let through: JsonText = serde_json::from_value(value).expect("reads");
+        let through: JsonText = serde_json::from_value(value.clone()).expect("reads");
         assert_eq!(through.as_str(), written);
+        // The same document with one member written once more is refused, naming that key.
+        let (mut twice, mut done) = (String::new(), false);
+        with_one_member_twice(&value, &mut done, &mut twice);
+        if done {
+            duplicated += 1;
+            let refusal = serde_json::from_str::<JsonText>(&twice).expect_err(&twice);
+            assert!(
+                refusal.to_string().starts_with(WRITTEN_TWICE),
+                "{twice}: {refusal}"
+            );
+            assert_eq!(agree(twice.as_bytes()), None, "{twice}");
+        }
     }
-    assert!(objects > 400 && reordered > 400, "{objects}, {reordered}");
+    // [measured: 485, 1,026, 377 and 346 of the 4,000]
+    assert!(
+        objects > 400 && reordered > 400 && repeated > 300 && duplicated > 300,
+        "{objects}, {reordered}, {repeated}, {duplicated}"
+    );
 }
 
 #[test]
@@ -295,8 +466,7 @@ fn a_string_and_an_object_are_read_out_of_their_text() {
     );
 
     let object: JsonText =
-        serde_json::from_str(r#"{"b":{"y":1,"x":[2]},"a":"s","b":{"x":1},"":null}"#)
-            .expect("reads");
+        serde_json::from_str(r#"{"b":{"y":1,"x":[2]},"a":"s","":null}"#).expect("reads");
     assert!(object.is_object() && !object.is_string());
     assert_eq!(object.as_string(), None);
     let members = object.members().expect("an object");
@@ -304,7 +474,10 @@ fn a_string_and_an_object_are_read_out_of_their_text() {
         .iter()
         .map(|(key, value)| (key, value.as_str()))
         .collect();
-    assert_eq!(held, [("", "null"), ("a", r#""s""#), ("b", r#"{"x":1}"#)]);
+    assert_eq!(
+        held,
+        [("", "null"), ("a", r#""s""#), ("b", r#"{"x":[2],"y":1}"#)]
+    );
     assert_eq!(members.to_object(), object);
 
     for other in ["null", "1", "[1]", "true"] {

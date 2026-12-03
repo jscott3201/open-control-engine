@@ -73,6 +73,7 @@ mod cxf_empty_block_class;
 mod cxf_namespace_and_label;
 mod cxf_nested_boundary_units;
 mod cxf_property_key_spellings;
+mod cxf_repeated_members;
 mod cxf_shared_parameter_identity;
 mod cxf_unit_spellings;
 mod declared_output_lookup;

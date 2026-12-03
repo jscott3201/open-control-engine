@@ -150,11 +150,10 @@ fn a_spelling_refused_as_a_binding_is_refused_as_an_identity_when_its_prefix_is_
     // and a legal durable identity.
     for spelling in ["1st:x", "2024:x", ":x"] {
         let mut binding_diags = DiagnosticList::new();
-        let context = Context::Map(
-            [("ex".to_owned(), text(serde_json::json!(spelling)))]
-                .into_iter()
-                .collect(),
-        );
+        let context = Context::Map(crate::JsonMembers::of_distinct([(
+            "ex".to_owned(),
+            text(serde_json::json!(spelling)),
+        )]));
         prefix_table(&context, &mut binding_diags);
         assert_eq!(binding_diags.len(), 1, "{spelling}: {binding_diags:?}");
         assert_eq!(binding_diags[0].code, DiagCode::NonSubsetConstruct);
@@ -275,11 +274,10 @@ fn a_binding_value_with_an_empty_or_whitespace_remainder_is_refused() {
     // keys no canonical absolute spelling can reach.
     for value in ["urn:", "ab:c d", "ab:c\nd"] {
         let mut diags = DiagnosticList::new();
-        let context = Context::Map(
-            [("ex".to_owned(), text(serde_json::json!(value)))]
-                .into_iter()
-                .collect(),
-        );
+        let context = Context::Map(crate::JsonMembers::of_distinct([(
+            "ex".to_owned(),
+            text(serde_json::json!(value)),
+        )]));
         prefix_table(&context, &mut diags);
         assert_eq!(diags.len(), 1, "{value:?}: {diags:?}");
         assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
@@ -311,11 +309,10 @@ fn binding_acceptance_and_identity_acceptance_agree_when_no_prefix_is_declared()
         "mailto:a@b.example",
     ] {
         let mut binding_diags = DiagnosticList::new();
-        let context = Context::Map(
-            [("ex".to_owned(), text(serde_json::json!(token)))]
-                .into_iter()
-                .collect(),
-        );
+        let context = Context::Map(crate::JsonMembers::of_distinct([(
+            "ex".to_owned(),
+            text(serde_json::json!(token)),
+        )]));
         prefix_table(&context, &mut binding_diags);
         let accepted_as_binding = binding_diags.is_empty();
         let loadable_as_identity = identity(token, &table(&[])).is_ok();
@@ -337,18 +334,14 @@ fn double_slash_suffix_is_never_treated_as_a_curie() {
 #[test]
 fn at_keyword_context_entries_are_skipped_not_refused() {
     let mut diags = DiagnosticList::new();
-    let context = Context::Map(
-        [
-            ("@version".to_owned(), text(serde_json::json!(1.1))),
-            ("@protected".to_owned(), text(serde_json::json!(true))),
-            (
-                "ex".to_owned(),
-                text(serde_json::Value::String("http://example.org#".to_owned())),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-    );
+    let context = Context::Map(crate::JsonMembers::of_distinct([
+        ("@version".to_owned(), text(serde_json::json!(1.1))),
+        ("@protected".to_owned(), text(serde_json::json!(true))),
+        (
+            "ex".to_owned(),
+            text(serde_json::Value::String("http://example.org#".to_owned())),
+        ),
+    ]));
     let table = prefix_table(&context, &mut diags);
     assert!(diags.is_empty(), "keywords must not refuse: {diags:?}");
     assert_eq!(table.len(), 1);
@@ -358,14 +351,10 @@ fn at_keyword_context_entries_are_skipped_not_refused() {
 #[test]
 fn non_string_context_term_is_refused_as_malformed_document() {
     let mut diags = DiagnosticList::new();
-    let context = Context::Map(
-        [(
-            "ex".to_owned(),
-            text(serde_json::json!({ "@id": "http://example.org#" })),
-        )]
-        .into_iter()
-        .collect(),
-    );
+    let context = Context::Map(crate::JsonMembers::of_distinct([(
+        "ex".to_owned(),
+        text(serde_json::json!({ "@id": "http://example.org#" })),
+    )]));
     prefix_table(&context, &mut diags);
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].code, DiagCode::MalformedDocument);
@@ -411,20 +400,16 @@ fn remote_context_references_are_refused_in_both_shapes() {
 fn identity_changing_context_keywords_are_refused_naming_the_keyword() {
     for keyword in ["@base", "@import", "@vocab"] {
         let mut diags = DiagnosticList::new();
-        let context = Context::Map(
-            [
-                (
-                    keyword.to_owned(),
-                    text(serde_json::json!("http://example.org/")),
-                ),
-                (
-                    "ex".to_owned(),
-                    text(serde_json::Value::String("http://example.org#".to_owned())),
-                ),
-            ]
-            .into_iter()
-            .collect(),
-        );
+        let context = Context::Map(crate::JsonMembers::of_distinct([
+            (
+                keyword.to_owned(),
+                text(serde_json::json!("http://example.org/")),
+            ),
+            (
+                "ex".to_owned(),
+                text(serde_json::Value::String("http://example.org#".to_owned())),
+            ),
+        ]));
         prefix_table(&context, &mut diags);
         assert_eq!(diags.len(), 1, "{keyword}: {diags:?}");
         assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
@@ -440,11 +425,10 @@ fn non_absolute_prefix_bindings_are_refused_naming_the_term() {
     // relative-path, and digit-led-scheme spellings all refuse.
     for value in ["", "example.org/", "../up#", "1st:x"] {
         let mut diags = DiagnosticList::new();
-        let context = Context::Map(
-            [("ex".to_owned(), text(serde_json::json!(value)))]
-                .into_iter()
-                .collect(),
-        );
+        let context = Context::Map(crate::JsonMembers::of_distinct([(
+            "ex".to_owned(),
+            text(serde_json::json!(value)),
+        )]));
         prefix_table(&context, &mut diags);
         assert_eq!(diags.len(), 1, "{value:?}: {diags:?}");
         assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
@@ -463,11 +447,10 @@ fn absolute_prefix_bindings_pass_the_scheme_predicate() {
     // 3986-valid scheme and is not an active prefix in this context.
     for value in ["http://example.org#", "urn:oce:names#", "S231:x"] {
         let mut diags = DiagnosticList::new();
-        let context = Context::Map(
-            [("ex".to_owned(), text(serde_json::json!(value)))]
-                .into_iter()
-                .collect(),
-        );
+        let context = Context::Map(crate::JsonMembers::of_distinct([(
+            "ex".to_owned(),
+            text(serde_json::json!(value)),
+        )]));
         let table = prefix_table(&context, &mut diags);
         assert!(diags.is_empty(), "{value:?}: {diags:?}");
         assert_eq!(table["ex"], value);

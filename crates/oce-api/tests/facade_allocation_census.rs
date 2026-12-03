@@ -53,6 +53,7 @@ mod cxf_node_cost;
 mod cxf_parameter_value_cost;
 mod cxf_pass_through_attribute_cost;
 mod cxf_pass_through_key_cost;
+mod cxf_repeated_member_cost;
 mod cxf_shared_parameter_cost;
 mod cxf_value_content_cost;
 mod cxf_written_array_cost;

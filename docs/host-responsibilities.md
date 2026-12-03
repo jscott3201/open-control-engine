@@ -424,7 +424,8 @@ identity. Because keys are canonical, a document re-serialized between compact a
 spellings keeps its point paths; a relative `@id` that no `@context` can canonicalize is refused
 at load with a typed `relative-iri` diagnostic rather than admitted under a spelling-dependent
 key, and so is a relative `@type` or `isOfDataType` token (issue #636, below). The supported `@context` form is an inline prefix map — a single map, or a list of maps
-merged in order with later bindings winning; a remote context reference, `@base`, `@import`,
+merged in order with later bindings winning (one map binds a term once: a term bound twice in
+one map is refused, [below](#a-member-written-twice)); a remote context reference, `@base`, `@import`,
 `@vocab`, prefix bindings that are not absolute IRIs, and term definitions that use another active
 prefix are refused at load as non-subset constructs rather than silently ignored. The last case is
 a nested compact IRI; it includes an absolute-looking value such as `urn:oce:names#` when the same
@@ -457,14 +458,18 @@ Property keys are expanded against the same `@context` (issue #383). A modeled p
 of the `S231:` terms the importer reads — is the same property whether it is keyed compactly
 (`S231:min`), by its full IRI in the S231 namespace, by another prefix bound to that namespace, or
 by a declared term. Its value is read the same way under every spelling, from the document's bytes
-as written, so whatever the compact key refuses is refused under the others (issue #890). That
-includes a member written twice anywhere in the value: under the compact key a typed literal or a
-reference that repeats `@value`, `@type` or `@id` is a parse error, and a `unit`, `quantity` or
-`displayUnit` that does is `S231:unit is not a string, typed literal, or IRI node — malformed
-term`. Under any other spelling the first is refused as `malformed-document`, subject the node,
-"carries a modeled property written as `<key>` whose value does not fit the modeled field" with
-the parse's own message, and the second with the same diagnostic. Until issue #890 the other
-spellings kept the last of the two and loaded it. Write each member once.
+as written, so whatever the compact key refuses is refused under the others (issue #890). A member
+written twice anywhere in the value is refused under every spelling, by the parse, before any key
+is read ([below](#a-member-written-twice)). Under any spelling but the compact one the value is
+held as written, and the refusal names the key: `malformed-document`, subject the node, "an object
+in the value of the node's key `<key>` writes the key `<member>` 2 times; …". Under the compact key
+the field's own reader gives it: the same diagnostic naming `S231:<term>` (a `unit`, `quantity` or
+`displayUnit`, or a key beside a reference's `@id` or a typed literal's `@value`), or the parse
+error the compact key always gave (a typed literal that repeats `@value` or `@type`, a reference
+that repeats `@id`). Two spellings of one repeat can so be refused in different words; both
+refuse. Until issue #890 the other spellings kept the last of the two and loaded it, and until
+issues #898 and #899 they were refused with the compact key's message after the parse. Write each
+member once.
 
 A unit and a display unit have further spellings, the ones modelica-json and `CXF-Core.jsonld`
 write (issue #631, [unit spellings](design/unit-spellings.md), owner rulings of 2026-11-12). Each
@@ -956,6 +961,46 @@ identity: key by authored name, never by position.
 Point histories persisted under the earlier positional `conn#<N>` keys are disposable, not
 migratable: an index is not traceable to an authored connector after the document that produced it
 changes.
+
+### A member written twice
+
+A document that writes one key twice in one JSON object, at any depth, is refused at load
+(issues #898 and #899): a node's key, a key of any object inside a value, a key beside a
+reference's `@id` or a typed literal's `@value`, a term bound twice in one map of the `@context`
+(the map, or one map of a list), a key inside a term's definition, and a key of the document
+itself. JSON leaves such an object's meaning to each reader (RFC 8259 §4), and the engine read the
+last value: `{"lo": "http://data.ashrae.org/S231#max", "lo": "http://data.ashrae.org/S231#min"}`
+in the `@context` made `"lo": 5.0` a port's `min`, and with the two bindings swapped its `max`.
+The engine never picks one of two values the author wrote. Keys are compared after JSON
+unescaping, byte for byte, with no Unicode normalization: `"\u006co"` is `lo`, while a precomposed
+`ö` and an `o` with a combining diaeresis are two keys. A key written twice with the same value is
+refused too.
+
+The refusal is `oce_cxf::parse_document`'s, so `import_cxf` and both facade load entry points give
+it, and nothing is loaded: `malformed-document`, one diagnostic for each key of each object that
+writes it more than once, naming the key (64 bytes of it at most, invisible characters escaped;
+a node's own key is the exception, named whole and as written, as that refusal already did),
+how many times it is written, and where, sorted as every refusal list is and held to the list's
+budget ([A refusal list is a bounded answer](#a-refusal-list-is-a-bounded-answer)). The subject is
+the node for a repeat on a node or in one of its values (its `@id`, or `@graph[<i>]` when it wrote
+none); the term for a term bound twice in a `@context` map, and for a repeat inside a term's
+definition in the `@context` map; none for a repeat inside an entry of a `@context` list or at the
+document's top level. A node's own key written twice keeps the message it had when the resolver
+refused it ("node `<id>` writes the key `<key>` 3 times; a key may appear once per node, and a
+repeat would silently keep only one of the values"), with its code and subject.
+
+Two things change for such a document. First, the parse errors a repeat met before are returned
+first and unchanged (`CxfError::Json`, no code and no subject): a modeled key written twice on a
+node (`duplicate field`), a reference's `@id`, `@context` or `@graph` written twice, and a typed
+literal that writes `@value` or `@type` twice. Second, a document refused for a repeat is refused
+for its repeats alone: no node is resolved, so a document that also has other defects lists only
+the repeats, where it listed every defect when the resolver refused a node's own repeated key.
+
+A term bound in two maps of a `@context` list is not a repeat and is unchanged: the maps are merged
+in order and the later binding wins, as JSON-LD 1.1 processes a list of contexts.
+`[{"lo": "…#max"}, {"lo": "…#min"}]` reads `lo` as `min`; `[{"S231": "http://example.org/foreign#"},
+{"S231": "http://data.ashrae.org/S231#"}]` loads as if `S231` were bound once, and the other order
+is refused for binding `S231` to a foreign namespace.
 
 ## Ingest resource bounds
 

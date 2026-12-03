@@ -263,6 +263,7 @@ found one that both had missed, the last row below (#679).
 | a `unit` or `displayUnit` IRI node the unit table does not map | `non-subset-construct` | `wrong-shape` naming the key |
 | two spellings of `unit` or `displayUnit` on one node | `malformed-document` | `two-spellings` |
 | `qudt:hasQuantityKind` | an unread pass-through key | `unknown-key` |
+| a key written twice in one object, at any depth, a term bound twice in one `@context` map included | `malformed-document` naming the key (issues #898 and #899; until then the last value was read, or, for a modeled key, the document failed to parse) | `not-strict-json` |
 | `qudt:hasUnit` with no `qudt` binding | `malformed-document` (issue #675) | `unknown-key` |
 | `hasUnit` in a near miss of a QUDT schema namespace or in the QUDT unit vocabulary, in any letter case there, through a `qudt` binding or by full IRI | `vocabulary-namespace-mismatch` (issue #675; the unit vocabulary's letter case since issue #830) | `unknown-key` naming the `@context` term, or the full-IRI key |
 | a `qudt` or `unit` prefix bound to any other IRI, a near miss of a QUDT namespace included | accepted: the engine does not judge the binding, and a key or identifier through it is whatever it expands to (for any namespace but the S231 one, an unread key and an unmapped identifier; a `hasUnit` key through a near miss of a QUDT namespace is refused, the row above) | `unknown-key` naming the term, whatever the nodes write |

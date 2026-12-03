@@ -6,25 +6,32 @@
 //! for its first key. This one is a pointer, 8 bytes, that is null when there are no members, and
 //! a list of 32 bytes a member otherwise: a key and a [`JsonText`].
 //!
-//! It reads as the map did: members in key order (byte order of the key, as `String` orders),
-//! one member a key, the last written winning.
+//! It reads as the map did, members in key order (byte order of the key, as `String` orders), one
+//! member a key, with one difference: an object that writes a key twice, which the map read as
+//! its last value, is refused (issues #898 and #899; [`crate::repeated_members`]).
 
 use std::fmt;
 
-use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
+use serde::de::{self, Deserialize, Deserializer, MapAccess, Visitor};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use crate::json_text::JsonText;
 use crate::json_text_read::{text_of, write_scalar};
+use crate::repeated_members::{self, Place};
 
 /// One member: its key and its value's text.
 pub(crate) type Member = (Box<str>, JsonText);
 
 /// The members of a JSON object that no field models, each value held as its [`JsonText`].
 ///
-/// It reads as a `BTreeMap<String, serde_json::Value>` did: members in key order (byte order of
-/// the key), one member a key, the last written winning. It is one pointer, null when there are
-/// no members, and a list of 32 bytes a member otherwise.
+/// It reads as a `BTreeMap<String, serde_json::Value>` did, members in key order (byte order of
+/// the key) and one member a key, but an object that writes a key twice, which the map read as
+/// its last value, is refused. It is one pointer, null when there are no members, and a list of
+/// 32 bytes a member otherwise.
+///
+/// It is built by reading an object ([`Deserialize`]) or a member at a time ([`JsonMembers::insert`],
+/// which replaces a key's value and returns the one replaced). It has no `FromIterator`: collecting
+/// members could only keep one of two values under one key, and the reader never does.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct JsonMembers(
     /// `None` when there are no members, so an empty one allocates nothing; otherwise sorted by
@@ -43,34 +50,67 @@ impl JsonMembers {
         Self(None)
     }
 
-    /// The members of `written`, in the order written: sorted by key, the last of a repeated key
-    /// kept, held with no spare room.
-    pub(crate) fn from_written(mut written: Vec<Member>) -> Self {
+    /// The members of `written`, an object at `place`, in the order written: sorted by key and
+    /// held with no spare room. A key written more than once is reported to
+    /// [`repeated_members`] with its count, in key order, and held once: inside
+    /// [`crate::parse_document`] the repeat is recorded and the document refused, so the member
+    /// held is never read.
+    ///
+    /// # Errors
+    /// `E::custom`, at the first key written more than once, outside `parse_document`.
+    pub(crate) fn from_written<E: de::Error>(
+        mut written: Vec<Member>,
+        place: Place,
+    ) -> Result<Self, E> {
         if written.is_empty() {
-            return Self(None);
+            return Ok(Self(None));
         }
         let ascending = written.windows(2).all(|pair| pair[0].0 < pair[1].0);
         if !ascending {
-            // Stable, so the members of one key stay in the order written.
             written.sort_by(|a, b| a.0.cmp(&b.0));
-            // `dedup_by` drops the later of two equal neighbours: swap first, so the later
-            // member's value is the one kept.
-            written.dedup_by(|later, earlier| {
-                let repeated = later.0 == earlier.0;
-                if repeated {
-                    std::mem::swap(later, earlier);
+            // The members of one key are neighbours once sorted: each run longer than one is a
+            // key written more than once.
+            let mut run = 0;
+            for end in 1..=written.len() {
+                if written
+                    .get(end)
+                    .is_some_and(|member| member.0 == written[run].0)
+                {
+                    continue;
                 }
-                repeated
-            });
+                if end - run > 1 {
+                    repeated_members::found::<E>(place, &written[run].0, end - run)?;
+                }
+                run = end;
+            }
+            written.dedup_by(|later, earlier| later.0 == earlier.0);
         }
         written.shrink_to_fit();
-        Self(Some(Box::new(written)))
+        Ok(Self(Some(Box::new(written))))
     }
 
-    /// The members themselves, in key order, leaving none: what [`JsonMembers::from_written`]
-    /// takes back.
-    pub(crate) fn take_written(&mut self) -> Vec<Member> {
-        self.0.take().map_or_else(Vec::new, |members| *members)
+    /// The members `pairs`, each key once: what a test builds where a read would. Panics when a
+    /// key is given twice.
+    #[cfg(test)]
+    pub(crate) fn of_distinct(pairs: impl IntoIterator<Item = (String, JsonText)>) -> Self {
+        let written = pairs
+            .into_iter()
+            .map(|(key, value)| (key.into_boxed_str(), value))
+            .collect();
+        Self::from_written::<serde::de::value::Error>(written, Place::Nested)
+            .expect("each key is given once")
+    }
+
+    /// Keep only the members whose key `keep` holds to; a list left empty is released.
+    pub(crate) fn retain_keys(&mut self, mut keep: impl FnMut(&str) -> bool) {
+        if let Some(members) = self.0.as_mut() {
+            members.retain(|(key, _)| keep(key));
+            if members.is_empty() {
+                self.0 = None;
+            } else {
+                members.shrink_to_fit();
+            }
+        }
     }
 
     /// The members as a slice, in key order.
@@ -120,7 +160,7 @@ impl JsonMembers {
     }
 
     /// Set `key` to `value`, returning the value it replaces. Linear in the number of members
-    /// (the list is kept sorted): collect many members with [`FromIterator`] instead.
+    /// (the list is kept sorted): read many members as an object ([`Deserialize`]) instead.
     pub fn insert(&mut self, key: &str, value: JsonText) -> Option<JsonText> {
         match self.position(key) {
             Ok(index) => self
@@ -169,18 +209,6 @@ impl JsonMembers {
     }
 }
 
-impl FromIterator<(String, JsonText)> for JsonMembers {
-    /// The members in the order given, the last of a repeated key kept.
-    fn from_iter<I: IntoIterator<Item = (String, JsonText)>>(members: I) -> Self {
-        Self::from_written(
-            members
-                .into_iter()
-                .map(|(key, value)| (key.into_boxed_str(), value))
-                .collect(),
-        )
-    }
-}
-
 impl fmt::Debug for JsonMembers {
     /// A map of each key to its parsed value's `Debug`, as the field printed when it was a
     /// `BTreeMap<String, serde_json::Value>`.
@@ -201,6 +229,8 @@ impl Serialize for JsonMembers {
 }
 
 impl<'de> Deserialize<'de> for JsonMembers {
+    /// Reads a JSON object as its members. An object that writes a key twice, at its top or in
+    /// any value, is refused.
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_map(MembersVisitor)
     }
@@ -221,7 +251,7 @@ impl<'de> Visitor<'de> for MembersVisitor {
         while let Some(key) = map.next_key::<String>()? {
             written.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
         }
-        Ok(JsonMembers::from_written(written))
+        JsonMembers::from_written(written, Place::Nested)
     }
 }
 
