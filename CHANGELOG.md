@@ -157,6 +157,31 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to revision 30, traceability only.
 ### Verification
 
+- **`DVG-000016` registers, open, the accepted limit of `Integers.Stage` at a hold off the frame
+  grid** (GitHub #893, issue #874). With a `holdDuration` that is not a multiple of the frame
+  period the engine can act on an expired hold only at the next frame, where OpenModelica's
+  `when` fires at the hold's end itself, between frames (and again every hold at the top stage),
+  so after one such difference the two fire on different sequences. The owner ruled on
+  2026-12-02 to register it as an entry of its own, not the `DVG-000005` kind, after the `Stage`
+  fix (GitHub #891) re-blessed the off-grid engine tables; the entry's disposition quotes the
+  ruled limit in full ("The engine never changes stage sooner than `holdDuration` after its own
+  last change (exact, by construction)", no bound against the tool claimed, a hold that is a
+  multiple of the frame period the documented way to follow it). Its scope is the 17 runs of
+  `StageOffGridPilot` that differ, every one at a hold of 0.3, 1.5 or 2.5 s on 1 s frames, at
+  the frames `open_modelica_stage_off_grid.rs` pinned; those rows now name it. The six runs of
+  `StageTenthFramePilot` that differ are outside it: their holds are one and three 0.1 s frames,
+  on the grid, and they differ by `f64` clock arithmetic alone (issue #883), so they stay pinned
+  outside every entry. A new test in `open_modelica_stage_hold_claim.rs` shows the two causes
+  never mix: settled at each frame on an exact clock, the pinned equations give OpenModelica's
+  output on every run whose hold is a whole number of frames, and the engine's on every 1 s run.
+  The entry binds both pilots' engine and OpenModelica tables by digest, and a test in
+  `open_modelica_stage_off_grid.rs` holds the rows to the register both ways, a registered run
+  to a hold off the grid and an unregistered difference to one on it, and the evidence to the
+  committed tables. Nine mutations of the register, the rows and the exact clock each fail one
+  of these tests. `known_divergence.rs` gains the read of an entry's evidence that
+  `open_modelica_stage.rs` now uses too. `DVG-000015`'s resolved disposition names the new
+  entry where it said no entry covered these runs. The register holds sixteen entries, eleven of
+  them open. No behaviour, version, table or golden changes.
 - **`DVG-000015` is resolved: `Integers.Stage` equals OpenModelica on every NaN-free run of
   `StagePilot`** (GitHub #891, issue #874). The entry's four runs now compare exactly in
   `open_modelica_stage.rs`, 29 of its 30 runs in all; the run with a NaN sample still differs at

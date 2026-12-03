@@ -1,5 +1,6 @@
-//! Evidence-policy tests for the private known-divergence register reader, and the check that
-//! holds a comparison file's registered rows to the register.
+//! Evidence-policy tests for the private known-divergence register reader, the check that holds
+//! a comparison file's registered rows to the register, and the read of an entry's evidence that
+//! a comparison file holds to its tables.
 
 use std::collections::BTreeSet;
 
@@ -64,4 +65,25 @@ pub(crate) fn assert_rows_name_exactly_the_open_entries_compared_in(
         *named, open_here,
         "every open entry compared in {here} has rows"
     );
+}
+
+/// The state of the registered entry `id` and its evidence as `(path, sha256)` pairs in the
+/// register's order, for a comparison file to hold against the tables it reads.
+///
+/// # Panics
+///
+/// If the register does not validate or `id` is not registered.
+pub(crate) fn registered_evidence(id: &str) -> (State, Vec<(String, String)>) {
+    let register = read_register(REGISTER).expect("the register validates");
+    let entry = register
+        .entries
+        .iter()
+        .find(|entry| entry.id == id)
+        .unwrap_or_else(|| panic!("{id} is registered"));
+    let evidence = entry
+        .evidence
+        .iter()
+        .map(|evidence| (evidence.path.clone(), evidence.sha256.clone()))
+        .collect();
+    (entry.state, evidence)
 }

@@ -583,8 +583,8 @@ evidence landed alone (GitHub #878), the divergence was registered open in a cha
 same test and is outside any entry (issues #363 and #653), and a load-time warning for
 `holdDuration = 0` is issue #879.
 
-**What this run does not show:** a hold that is not a whole number of frames (an event between
-frames is shown at the next frame, as `DVG-000005`), `h` other than the default `0.02 / n`,
+**What this run does not show:** a hold that is not a whole number of frames (the next
+subsection, registered as `DVG-000016`), `h` other than the default `0.02 / n`,
 `n` above 4, another tool or tool version, or another architecture: one pilot, run on
 `linux/arm64`; two regenerations wrote byte-identical files. The test is in `oce-conformance`'s
 `conformance` binary, which runs nightly, not per PR. The next subsection runs holds off the
@@ -600,8 +600,10 @@ that the engine's effective hold is the authored one rounded up to the frame gri
 changes faster than authored. This run puts the tool under that argument, and the owner revised
 the accepted limit on it the same day (below). It landed as evidence only (GitHub #888), before
 the `Stage` fix; the fix (issue #874) re-blessed the engine's two tables, and the figures below are
-the fixed engine's, with the earlier engine's beside them where they moved. **No register entry
-covers these runs**: `DVG-000016` is to be registered for them in its own PR.
+the fixed engine's, with the earlier engine's beside them where they moved. **The 17 runs on 1 s
+frames that differ are registered as `DVG-000016`**, an accepted and documented limit
+(GitHub #893; the owner's ruling below); the six on 0.1 s frames that differ are outside it, by
+clock arithmetic alone (issue #883).
 
 **What ran.** Two pilots in the same container (`regenerate.sh ... stage-off-grid`,
 `simulate_stage_off_grid.mos`), the pinned `Stage.mo` in each:
@@ -698,6 +700,13 @@ Three things separate the engine from OpenModelica:
 3. *Clock arithmetic* (issue #883, below). Every hold of the 0.1 s pilot is a whole number of
    frames, so this is all that separates that pilot.
 
+The first two are a hold off the frame grid; the third is not, and the test checks that the two
+kinds never mix on one run. Settled at each frame on an exact clock (time in tenths of a second),
+the equations give OpenModelica's output on every run whose hold is a whole number of frames, so
+on the six 0.1 s runs that differ the `f64` clock is the whole cause; and at 1 s frames the exact
+clock gives the engine's output on every run, so each of the 17 1 s runs that differ does so by
+its hold alone.
+
 Before issue #874's build a fourth cause governed the engine wherever the hold was at most the
 frame period: *the single evaluation* of `DVG-000015`, now resolved (0.3 and 0.5 s at 1 s frames,
 where the engine changed `y` at most four times in thirty frames, 0.1 s at 0.1 s frames, and one
@@ -770,9 +779,19 @@ In this run's terms: the longest lead is 1.5 s (`late_expiry` at 2.5 s, frame 6,
 OpenModelica had not moved in that frame interval); the longest OpenModelica took to follow at
 all is 2.0 s, after a crossing (the same run, frame 3). Of the 23 trails 4 are longer than the
 hold, 1 equals it and 18 are shorter; the longest is 4.5 s. The measured maxima are the fixed
-engine's as well as the earlier engine's. No register entry covers these runs: the `Stage` fix
-has re-blessed the two off-grid engine tables, so their evidence shows frame sampling alone,
-and `DVG-000016`, an accepted and documented limit, is to be registered for them in its own PR.
+engine's as well as the earlier engine's.
+
+**`DVG-000016`, open, an accepted and documented limit** (GitHub #893). The 17 runs on 1 s frames
+that differ, every one at a hold of 0.3, 1.5 or 2.5 s, are registered under this ruling, after
+the `Stage` fix re-blessed the two off-grid engine tables, so the evidence shows frame sampling
+alone. By the owner's ruling it is an entry of its own, not the `DVG-000005` kind: there the
+count of samples agrees, here firing counts differ widely. Its disposition quotes the limit
+above, and it binds the engine's and OpenModelica's tables of both pilots by digest, the 0.1 s
+pair as the control on the frame grid. `open_modelica_stage_off_grid.rs` names the entry on each
+of the 17 runs at their exact frames, and fails if an open entry compared there has no rows, if
+a row names an entry that is not open there, if a registered run's hold is on the frame grid or
+a difference outside the entry is off it, or if a bound table's digest moves. The six runs at
+0.1 s frames that differ are outside the entry (below).
 
 **By hold.** These figures were first computed on the settled recurrence, as a model of the
 engine after the fix (GitHub #888). The engine now equals that recurrence on every run and
@@ -811,7 +830,10 @@ OpenModelica's on the three clocks, and 41, 93 and 95 do not (before issue #874'
 and 60 met and 40, 93 and 95 did not). At a hold of one frame OpenModelica fires 199 times, at
 every frame from the first; the engine, which fired 29 times there before the fix, now differs
 from it at 25 frames of `cycle` from frame 3 on, where a one-frame hold ends an ulp past the next
-frame on the table's clock.
+frame on the table's clock. The six runs here that differ on the table's clock are not
+`DVG-000016`: every hold is a whole number of frames, and on an exact clock the engine's rule
+gives OpenModelica's output on all nine. They stay pinned frame for frame, outside every entry,
+for issue #883.
 
 **What this run does not show:** a bound on how far the engine trails
 OpenModelica or on how long the two outputs differ (the figures above are what these traces
