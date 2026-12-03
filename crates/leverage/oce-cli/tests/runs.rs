@@ -180,6 +180,23 @@ fn validate_answers_yes_with_a_zero_hold_and_renders_its_warning_findings() {
 }
 
 #[test]
+fn validate_answers_no_on_a_zero_hold_beside_an_error_finding_and_lists_both() {
+    // The unused input is an error finding; the advice is listed beside it, and the verdict
+    // counts both.
+    case(
+        "validate_stage_zero_hold_with_error",
+        1,
+        &[
+            "validate",
+            "--render",
+            "always",
+            &input("stage_zero_hold_unused_input.oce"),
+        ],
+        b"",
+    );
+}
+
+#[test]
 fn validate_renders_a_refusal_on_stderr_when_asked() {
     case(
         "validate_render_refusal",

@@ -133,16 +133,18 @@ and a gate that accepted any text would restore exactly the false assurance desc
   finding at the `holdDuration` assignment, origin `engine`; every other engine warning stays an
   error finding, and a warning the table in `validate/engine_severity.rs` does not list is an
   error. `oce_author::emit_validated` returns the bytes beside such a finding, and a sequence
-  with it and an error finding is refused with both reported. Exit codes for a text or wire
-  sequence whose only findings are `stage-zero-hold`: `oce check` 0 (the load keys, the warning
-  in `load_warnings`, the finding in `findings`); `oce validate` 0 ("no error finding; N warning
-  finding(s)"); `oce emit` 0 with the CXF written (the finding is in the report on stdout under
-  `-o`, else only in the stderr rendering); `oce id` 0 with the id (the finding under `--json`);
-  `oce verify` runs such a text or wire subject, which it refused before as `subject-load-failed`
-  (exit 2), and under `--deny-warnings` answers no, exit 1, on the load warning, as
-  `--deny-warnings` on `oce verify --commission` does for a CXF reference. Beside an error finding: `check`, `validate` and `emit` exit
-  1 (nothing written), and `id` exits 2 (`not-loadable`). `oce check` of a CXF document is
-  unchanged: exit 0 with the warning in `load_warnings`. The authoring verbs take no
+  with it and an error finding is refused with both reported. A failed load always has an
+  error finding: stage 2 adds `load-failed` to a failure whose records hold no coded error (none
+  at all, only informational records, or only the advice). A hold-0 `Stage` raised no warning
+  before, so the exit codes for a text or wire sequence whose only findings are
+  `stage-zero-hold` are unchanged, and each verb now shows the finding. `oce check` exits 0, with
+  the finding in `findings` and the warning in `load_warnings`. `oce validate` exits 0 ("no error
+  finding; N warning finding(s)"). `oce emit` exits 0 and writes the CXF; the finding is in the
+  report on stdout under `-o`, and otherwise only in the stderr rendering. `oce id` exits 0 with
+  the id, and shows the finding under `--json`. `oce verify` runs such a subject as before, its
+  receipt now counts the load warning, and so `--deny-warnings` now answers no (exit 1), as on
+  `oce verify --commission` for a CXF reference. Beside an error finding, `check`, `validate` and
+  `emit` exit 1 (nothing written) and `id` exits 2 (`not-loadable`). The authoring verbs take no
   `--deny-warnings`. The `Stage` vocabulary note's evidence cites the code (`warns:
   stage-zero-hold`), held to the engine by `oce-vocab`'s `engine_agreement.rs`.
 

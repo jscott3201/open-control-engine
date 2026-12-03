@@ -382,7 +382,7 @@ pre-empt where one exists. The table is a test fixture: gate item 3 is a table-d
 | `undriven-boundary-output` | engine (warning → error) | — | 2 | — |
 | `stage-zero-hold` | engine (warning → warning; added 2026-12-03, issue #879, decision 14 as amended) | — | 2 | — |
 | `document-too-large` | author-only (added 2026-11-09) | — | 2 | — (the emitted document exceeds `MAX_CXF_BYTES`) |
-| `load-failed` | engine (added 2026-11-09) | — | 2 | — (a refusal that carries no coded diagnostic) |
+| `load-failed` | engine (added 2026-11-09) | — | 2 | — (a refusal that carries no coded error: no coded diagnostic, or since issue #879 only informational records and `stage-zero-hold` advice, so a failed load always has an error finding) |
 | any other `DiagCode` | engine | — | 2 | passed through verbatim |
 
 `parameter-out-of-range` also covers, author-side only, a String value the wire form cannot carry

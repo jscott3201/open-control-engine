@@ -47,8 +47,8 @@ const STAGE_CLASS: &str = "CDL.Integers.Stage";
 const HOLD_DURATION: &str = "holdDuration";
 
 /// What the warning says, after naming the class: the consequence, the four latches and the
-/// remedy. "Longer than zero, such as one frame period" rather than "positive": a hold too small
-/// to move the frame clock behaves like 0 (the module header).
+/// remedy. The example, one frame period, is what steers away from a hold too small to move the
+/// frame clock, which behaves like 0 (the module header).
 const CONSEQUENCE: &str = "so `y` can latch for good and stop following `u`, as in the source \
      `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 \
      after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block \

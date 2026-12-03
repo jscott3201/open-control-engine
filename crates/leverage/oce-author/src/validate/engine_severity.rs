@@ -11,8 +11,9 @@
 //! **How a new engine warning is made to choose.** `DiagCode` is `#[non_exhaustive]` and
 //! another crate's, so no `match` here can be exhaustive over it. The table is held to the
 //! engine's sources instead: `engine_severity_tests.rs` reads every `Diagnostic::warning(…)`
-//! call under `crates/oce-*/src` and fails until the code it raises has a row here, and fails on
-//! a call whose code it cannot read. A warning whose code has no row, which only an engine newer
+//! call under `crates/oce-*/src` outside test files and `#[cfg(test)]` items, fails until the
+//! code it raises has a row here, fails on a call whose code it cannot read, and fails on a row
+//! no such call raises (a stale row). A warning whose code has no row, which only an engine newer
 //! than this table can raise, is an error finding: decision 14's rule, failing closed.
 
 use oce_api::{DiagCode, DiagnosticSeverity};

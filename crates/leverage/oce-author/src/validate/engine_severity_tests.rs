@@ -1,6 +1,6 @@
 //! The severity of each engine diagnostic's finding (decision 14 as amended for issue #879):
-//! the table pinned row for row, held to the warnings the engine's sources raise, and the
-//! mapping over every severity.
+//! the table pinned row for row, held to the warnings the engine's sources raise outside test
+//! files and `#[cfg(test)]` items, and the mapping over every severity.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -95,7 +95,8 @@ fn crates_dir() -> PathBuf {
 }
 
 /// Every `.rs` file under `dir`, test files and `tests` directories left out (a test may raise
-/// any code as a warning to exercise a list; the engine never does).
+/// any code as a warning to exercise a list; the engine never does). The test items inside a
+/// source file are left out by [`without_test_items`].
 fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
     let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
@@ -131,6 +132,132 @@ fn engine_sources() -> Vec<PathBuf> {
         sources(&krate.join("src"), &mut found);
     }
     found
+}
+
+/// Whether `byte` can be part of an identifier.
+fn is_ident(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// The end of the string, raw string or character literal, or the comment, that starts at
+/// `bytes[at]`, or `None` when nothing of the kind starts there (a lifetime's `'` included).
+fn skipped_from(bytes: &[u8], at: usize) -> Option<usize> {
+    let find = |from: usize, needle: &[u8]| {
+        bytes
+            .get(from..)
+            .and_then(|rest| rest.windows(needle.len()).position(|w| w == needle))
+            .map_or(bytes.len(), |p| from + p + needle.len())
+    };
+    match (bytes[at], bytes.get(at + 1).copied()) {
+        (b'/', Some(b'/')) => Some(find(at, b"\n")),
+        (b'/', Some(b'*')) => Some(find(at + 2, b"*/")),
+        (b'"', _) => {
+            let mut i = at + 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += if bytes[i] == b'\\' { 2 } else { 1 };
+            }
+            Some(i + 1)
+        }
+        (b'r', Some(b'"' | b'#')) => {
+            let before = |k: usize| at >= k && is_ident(bytes[at - k]);
+            if before(1) && !(bytes[at - 1] == b'b' && !before(2)) {
+                return None;
+            }
+            let hashes = bytes[at + 1..].iter().take_while(|&&b| b == b'#').count();
+            if bytes.get(at + 1 + hashes) != Some(&b'"') {
+                return None;
+            }
+            let mut close = vec![b'"'];
+            close.extend(std::iter::repeat_n(b'#', hashes));
+            Some(find(at + 2 + hashes, &close))
+        }
+        (b'\'', Some(b'\\')) => Some(find(at + 2, b"'")),
+        (b'\'', Some(lead)) => {
+            let width = match lead {
+                0xF0.. => 4,
+                0xE0.. => 3,
+                0xC0.. => 2,
+                _ => 1,
+            };
+            (bytes.get(at + 1 + width) == Some(&b'\'')).then_some(at + 2 + width)
+        }
+        _ => None,
+    }
+}
+
+/// `text` with every item a `#[cfg(test)]` line gates blanked out, its newlines kept so that
+/// line numbers still name the source's: an inline test module, a `mod` a `#[path]` points at, a
+/// test-only function, `impl`, `use`, `thread_local!` or statement. The item runs from the
+/// attribute to the end of its first `{…}` block, or to its `;` when that comes first; braces
+/// inside strings, raw strings, characters and comments are not counted.
+fn without_test_items(text: &str) -> String {
+    const GATE: &str = "#[cfg(test)]";
+    let bytes = text.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut from = 0;
+    while let Some(found) = text[from..].find(GATE) {
+        let at = from + found;
+        let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        if !text[line_start..at].trim().is_empty() {
+            from = at + GATE.len();
+            continue;
+        }
+        let (mut i, mut depth, mut end) = (at + GATE.len(), 0usize, bytes.len());
+        while i < bytes.len() {
+            if let Some(next) = skipped_from(bytes, i) {
+                i = next;
+                continue;
+            }
+            match bytes[i] {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        end = i + 1;
+                        break;
+                    }
+                }
+                b';' if depth == 0 => {
+                    end = i + 1;
+                    break;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        for byte in &mut out[at..end] {
+            if *byte != b'\n' {
+                *byte = b' ';
+            }
+        }
+        from = end;
+    }
+    String::from_utf8(out).expect("only ASCII bytes were replaced, each by a space")
+}
+
+#[test]
+fn test_items_are_blanked_and_the_code_around_them_kept() {
+    let text = "fn raise() { Diagnostic::warning(DiagCode::A, \"}\") }\n\
+                #[cfg(test)]\n\
+                #[path = \"x_tests.rs\"]\n\
+                mod x_tests;\n\
+                #[cfg(test)]\n\
+                fn helper<'a>(s: &'a str) -> char { let _ = r#\"{\"#; '{' }\n\
+                fn after() { Diagnostic::warning(DiagCode::B, \"x\") }\n\
+                fn body() {\n    #[cfg(test)]\n    count();\n    keep();\n}\n\
+                #[cfg(test)]\n\
+                mod tests {\n    // a } in a comment\n    fn t() { Diagnostic::warning(DiagCode::C, \"{\"); }\n}\n\
+                fn last() {}\n";
+    let kept = without_test_items(text);
+    assert_eq!(kept.lines().count(), text.lines().count());
+    let calls: Vec<_> = warning_calls(&kept).into_iter().flatten().collect();
+    assert_eq!(calls, ["A", "B"]);
+    for gone in ["x_tests", "helper", "count", "mod tests", "DiagCode::C"] {
+        assert!(!kept.contains(gone), "{gone}:\n{kept}");
+    }
+    for kept_item in ["fn after()", "keep();", "fn last() {}"] {
+        assert!(kept.contains(kept_item), "{kept_item}:\n{kept}");
+    }
 }
 
 /// The code each `Diagnostic::warning(` call in `text` raises, as the variant name; a call whose
@@ -189,11 +316,17 @@ fn the_table_lists_exactly_the_codes_the_engine_raises_as_warnings() {
     let mut raised = BTreeSet::new();
     let mut unreadable = Vec::new();
     let mut hand_built = Vec::new();
+    let mut test_only = BTreeSet::new();
     let files = engine_sources();
     assert!(files.len() > 100, "the engine's sources were found");
     for path in &files {
-        let text = std::fs::read_to_string(path).expect("UTF-8 source");
+        let source = std::fs::read_to_string(path).expect("UTF-8 source");
+        let text = without_test_items(&source);
         let shown = shown(path);
+        // A raise in a `#[cfg(test)]` item is no raise site: a row kept only by one is stale.
+        if warning_calls(&source).len() > warning_calls(&text).len() {
+            test_only.insert(shown.clone());
+        }
         for call in warning_calls(&text) {
             match call {
                 Ok(variant) => {
@@ -217,6 +350,12 @@ fn the_table_lists_exactly_the_codes_the_engine_raises_as_warnings() {
         hand_built,
         ["oce-diag/src/lib.rs: Self::new(Severity::Warning, code, message)"],
         "a warning built without `Diagnostic::warning`"
+    );
+    // The two inline test modules that raise warnings are left out of `raised` (each table row
+    // has a raise site outside every test item, or the comparison below fails).
+    assert!(
+        test_only.contains("oce-api/src/error.rs") && test_only.contains("oce-diag/src/lib.rs"),
+        "{test_only:?}"
     );
     let listed: BTreeSet<String> = ENGINE_WARNINGS
         .iter()
