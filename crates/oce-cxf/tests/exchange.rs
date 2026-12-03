@@ -117,6 +117,7 @@ mod resolve_pass_through;
 mod resolve_port_binding;
 mod resolve_probe_budget;
 mod resolve_property_keys;
+mod resolve_property_keys_repeated_member;
 mod resolve_reference_keys;
 mod resolve_relative_typing_tokens;
 mod resolve_reserved_context_terms;

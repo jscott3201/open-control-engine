@@ -737,9 +737,12 @@ impl KeyScope<'_> {
     }
 }
 
-/// Move each alias's value to the field its compact key names, read through the DTO from a
-/// `serde_json::Value` so it takes exactly the serde path the compact spelling takes. Refuses a
-/// second spelling of one property; `explicit` reports whether the node was authored with a key
+/// Move each alias's value to the field its compact key names, read through the DTO's own
+/// reader for that field, from a `serde_json::Value` of what the node holds for the alias.
+/// That is the compact spelling's path but for one thing: the value was held as text first,
+/// which keeps the last of a repeated member, so a term or reference that repeats one is read
+/// here where the compact spelling refuses it (issue #890, older than this rewrite and not
+/// changed by it). Refuses a second spelling of one property; `explicit` reports whether the node was authored with a key
 /// the DTO dropped (`null`, `[]`).
 ///
 /// Only the aliases' own values are parsed, each into one `serde_json::Value` that the read
@@ -748,8 +751,13 @@ impl KeyScope<'_> {
 /// over). An aliased value costs the rewrite its parsed form, a map node of 632 bytes an object
 /// in it, until it is read. A node the rewrite refuses is left as it was.
 ///
-/// The node is left as a re-read of the whole of it left it: an edge the node wrote as `[]`,
-/// which a write drops, is `OneOrMany::None`.
+/// The node's other fields are left as read, with one change a re-read of the whole node also
+/// made: an edge the node wrote as `[]`, which a write drops, is `OneOrMany::None`. The whole
+/// re-read made one more, which this does not (GitHub #882): a `unit`, `quantity` or
+/// `displayUnit` whose `@value`, `@type` or `@id` is written twice is held as
+/// `TermAttr::Other` and refused by the resolver, and re-read from what the node writes, where
+/// each member is there once, it became a typed literal or an IRI node and loaded. Such a term
+/// is now refused on a node with an alias as it is on any other.
 fn rewrite(
     node: &mut Node,
     aliases: &[Alias],

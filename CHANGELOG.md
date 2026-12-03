@@ -226,7 +226,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - **Breaking: the DTO holds a value no field models as its canonical text
   (`oce_cxf::JsonText`) and such keys as `oce_cxf::JsonMembers`, where it held
   `serde_json::Value` maps; the costliest document found at the 8 MiB admission reads at about
-  186 MB, where the costliest found before read at about 238 MB** (GitHub #875). Those are the
+  186 MB, where the costliest found before read at about 238 MB** (GitHub #882, issue #875). Those are the
   largest peaks a search found, not a proven maximum; issue #886 carries the remaining headroom
   work (freeing the parsed list after its last listing, the cell vector).
   `CxfDocument::other`, `Node::other`, `IriRef::other`,
@@ -267,15 +267,28 @@ and a gate that accepted any text would restore exactly the false assurance desc
   - **A key written by its IRI.** A node that spells a modeled key by its full IRI or through
     another prefix has that key's value read into its field. The rewrite now parses the values
     of those keys alone: the node's modeled fields and its other keys no field models are
-    neither written nor read again, with the same result byte for byte and the same refusals.
+    neither written nor read again. The node it leaves and every refusal it raises are what
+    the whole re-read gave, held by a differential test over every modeled term, with the one
+    exception the next entry records.
     A re-read of the whole node held everything on it parsed twice over: 82,294,014 bytes for
     648 maps nested 100 deep beside one such key, where the read is 854,512, and 195,173,157
     for a `MatrixGain` whose `K` is 1022 × 1022 zeros with such a key on the parameter's node,
     where the read is 180,556,103. The value under such a key is still parsed once to be
     read, a map node of 632 bytes an object in it: 41,320,715 bytes for the same maps under
     the key (82,619,604).
+- **A `unit`, `quantity` or `displayUnit` that repeats `@value`, `@type` or `@id` is refused on
+  a node that also writes a key by its IRI, as it is on any other node** (GitHub #882, issue
+  #875). `"S231:unit": {"@value":"K","@value":"K","@type":"…#string"}` is no typed literal and
+  no IRI node, and the reader refuses it: `S231:unit is not a string, typed literal, or IRI
+  node — malformed term`. On a node that also spelled any modeled key by its full IRI or
+  through another prefix (`"http://data.ashrae.org/S231#label":"o"`), the same term loaded,
+  with unit `K`: renaming that key re-read the whole node from what it writes, where each
+  member is there once. The rename now reads the renamed key's value alone, so the term is
+  refused with the same diagnostic either way. A document that relied on this must write each
+  member once. Measured first-hand on `development` at `76f48e0d` (loads) and on this change
+  (refused), for all three terms.
 - **Breaking: `Node::access`, `Node::size_dims`, `Node::fmu_path` and `Node::cond_expr` are
-  `Option<Box<str>>`, and a node is 496 bytes, where it was 672** (GitHub #875). The four
+  `Option<Box<str>>`, and a node is 496 bytes, where it was 672** (GitHub #882, issue #875). The four
   were `Option<String>`, 24 bytes each on every node though most nodes write none of them; a
   boxed string is 16. Read one with `as_deref()` as before; build one with `Some("…".into())`.
   With the pointer `JsonMembers` costs a node and each reference it holds (the entry above), the
@@ -283,7 +296,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   budget (66,060,288), and a node 1,218 to 1,227 bytes at 10,000 to 40,000 nodes (1,651 to
   1,659). 65,536 `{}` nodes, each refused for its missing `@id`, now peak after the parse, at the
   nodes held and their refusals: 53,654,988 bytes (66,060,952).
-- **The value budget's refusal says what the reader holds** (GitHub #875). A document past
+- **The value budget's refusal says what the reader holds** (GitHub #882, issue #875). A document past
   `oce_cxf::MAX_DOCUMENT_JSON_VALUES` was refused with "the reader holds each in a map or list of
   its own, so it counts them before it builds any"; the message now reads "the reader keeps each
   as text to write it back, so it counts them before it reads any". The code
