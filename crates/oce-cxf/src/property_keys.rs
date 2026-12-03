@@ -46,9 +46,9 @@
 //!   `S231:unit` beside `qudt:hasUnit` — are refused (`malformed-document`) rather than one being
 //!   chosen, even when their values agree. A compact key the DTO cannot represent (an explicit
 //!   `null` or `[]`) counts: it is read from the authored JSON.
-//! - **Any key written twice on one node** — a repeated expanded spelling, or a repeated
-//!   pass-through key — is refused (`malformed-document`): JSON parsing keeps one of the values
-//!   silently. (A repeated compact modeled key is already a parse error.)
+//! - **A key written twice on one node**, in any spelling, never reaches this pass:
+//!   [`crate::parse_document`] refuses a document that writes any member twice, at any depth
+//!   (issues #898 and #899; a repeated compact modeled key is a `duplicate field` parse error).
 //! - **Whitespace near misses** — a key that names a modeled property only after trimming
 //!   surrounding whitespace (`"S231:min "`, `"qudt:hasUnit "`), or is a refused `hasUnit` key
 //!   only then, since the trimmed key is matched like any other — are refused
@@ -78,7 +78,6 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use crate::authored_nodes::AuthoredGraph;
 use crate::dto_read_objects;
-use crate::json_members::JsonMembers;
 
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::malformed_key::{self, ColonDefect, colon_defect, without_whitespace};
@@ -144,11 +143,11 @@ struct Alias {
 }
 
 /// What the authored bytes say of `doc`'s nodes ([`AuthoredGraph`]), or `None` without them. The
-/// DTO cannot show any of the three things this is read for: a key written twice (serde keeps
-/// one value), a compact key whose value it dropped (`null`, `[]`), and the value of a key that
-/// names a modeled property as written, a member written twice included (issue #890). The value
-/// of every key [`names_modeled_property`] holds for is written down; every other value is
-/// skipped by its syntax, and nothing is built for it.
+/// DTO cannot show either of the two things this is read for: a compact key whose value it
+/// dropped (`null`, `[]`), and the value of a key that names a modeled property as written (issue
+/// #890). The value of every key [`names_modeled_property`] holds for is written down; every
+/// other value is skipped by its syntax, and nothing is built for it. A key or member written
+/// twice is not among them: the parse refused the document (issues #898 and #899).
 fn authored_graph(raw: Option<&[u8]>, table: &PrefixTable) -> Option<AuthoredGraph> {
     AuthoredGraph::read(raw?, &|key| names_modeled_property(key, table))
 }
@@ -162,25 +161,14 @@ fn names_modeled_property(key: &str, table: &PrefixTable) -> bool {
         && matches!(expand_key(key, table), KeyExpansion::Own(_))
 }
 
-/// Each key `keys` holds more than once, with its count, in key order.
-fn repeated_keys(keys: &[String]) -> BTreeMap<&str, usize> {
-    let mut counts = BTreeMap::new();
-    for key in keys {
-        *counts.entry(key.as_str()).or_insert(0_usize) += 1;
-    }
-    counts.retain(|_, count| *count > 1);
-    counts
-}
-
 /// Move every non-compact spelling of a modeled property into its typed field, in place.
 ///
-/// `raw` is the authored JSON. With it, a node that writes any key more than once — modeled or
-/// pass-through — is refused (`malformed-document`): JSON parsing silently keeps one of the
-/// values, and a safety-critical import must not pick one. Each key moved into a field is read
-/// from it too, as written ([`rewrite`]); without it, a node with such a key is refused instead.
-/// Diagnostics are appended in `@graph` order, then key order, so the refusal list is
-/// deterministic. A node with any refusal keeps its pass-through map untouched; the caller returns
-/// the refusals before any later stage reads the document.
+/// `raw` is the authored JSON. Each key moved into a field is read from it, as written
+/// ([`rewrite`]); without it, a node with such a key is refused instead. A node that writes a key
+/// twice is not seen here: [`crate::parse_document`] refused the document. Diagnostics are
+/// appended in `@graph` order, then key order, so the refusal list is deterministic. A node with
+/// any refusal keeps its pass-through map untouched; the caller returns the refusals before any
+/// later stage reads the document.
 pub(super) fn normalize(
     doc: &mut CxfDocument,
     table: &PrefixTable,
@@ -196,22 +184,6 @@ pub(super) fn normalize(
             node.id.clone()
         };
         let keys = authored.as_ref().map_or(&[][..], |graph| graph.keys(index));
-        let repeated = repeated_keys(keys);
-        if !repeated.is_empty() {
-            for (key, count) in repeated {
-                diags.raise(|| {
-                    malformed(
-                        &subject,
-                        format!(
-                            "node `{subject}` writes the key `{key}` {count} times; a key may \
-                             appear once per node, and a repeat would silently keep only one of \
-                             the values"
-                        ),
-                    )
-                });
-            }
-            continue;
-        }
         let scope = KeyScope {
             table,
             subject: &subject,
@@ -740,19 +712,18 @@ impl KeyScope<'_> {
 /// from the value as the document wrote it.
 ///
 /// `written` gives an alias's value as written ([`AuthoredGraph::value`]): every token in the
-/// order the document wrote it, a member written twice included. The aliases' values are read as
-/// the node `{"S231:<term>": <value as written>, …}`, compact keys in key order, by
+/// order the document wrote it. The aliases' values are read as the node
+/// `{"S231:<term>": <value as written>, …}`, compact keys in key order, by
 /// `serde_json::from_str::<Node>`, the reader [`crate::parse_document`] reads a node by. So each
 /// value meets the field reader the compact spelling's value meets, token for token, at every
-/// depth, and is read or refused as the compact spelling's is (issue #890). A term the reader
-/// holds as `TermAttr::Other` (a typed literal or IRI node whose `@value`, `@type` or `@id` is
-/// written twice) is held so here too, and the resolver refuses it with the diagnostic the
-/// compact spelling gets. A value the reader refuses is refused here as `malformed-document`,
-/// naming the aliased keys and quoting the reader's message without its line and column (they
-/// are positions in that node, not in the document): the resolver-side twin of the parse error
-/// the compact spelling raises. Before issue #890 the value was read from its canonical text
-/// ([`crate::JsonText`]), which keeps the last of a repeated member, so a value that repeats one
-/// loaded here where the compact spelling's was refused.
+/// depth, and is read or refused as the compact spelling's is (issue #890). A value the reader
+/// refuses is refused here as `malformed-document`, naming the aliased keys and quoting the
+/// reader's message without its line and column (they are positions in that node, not in the
+/// document): the resolver-side twin of the parse error the compact spelling raises. Before issue
+/// #890 the value was read from its canonical text ([`crate::JsonText`]), which then kept the last
+/// of a repeated member, so a value that repeated one loaded here where the compact spelling's was
+/// refused. Since issues #898 and #899 no value written twice reaches this pass: the parse refuses
+/// a document that writes any member twice, under any key.
 ///
 /// Refuses a second spelling of one property; `explicit` reports whether the node was authored
 /// with a key the DTO dropped (`null`, `[]`). An alias with no value as written (a document read
@@ -768,10 +739,9 @@ impl KeyScope<'_> {
 /// The node's other fields are left as read, with one change a re-read of the whole node also
 /// made: an edge the node wrote as `[]`, which a write drops, is `OneOrMany::None`. The whole
 /// re-read made one more, which this does not (GitHub #882): a `unit`, `quantity` or
-/// `displayUnit` whose `@value`, `@type` or `@id` is written twice is held as
-/// `TermAttr::Other` and refused by the resolver, and re-read from what the node writes, where
-/// each member is there once, it became a typed literal or an IRI node and loaded. Such a term
-/// is now refused on a node with an alias as it is on any other.
+/// `displayUnit` whose `@value`, `@type` or `@id` is written twice, re-read from what the node
+/// writes, where each member is there once, became a typed literal or an IRI node and loaded.
+/// Such a term is now refused by the parse (issues #898 and #899).
 fn rewrite<'w>(
     node: &mut Node,
     aliases: &[Alias],
@@ -788,9 +758,7 @@ fn rewrite<'w>(
         dto_read_objects::move_field(&mut read, node, &format!("S231:{}", alias.term));
     }
     let renamed: BTreeSet<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
-    let mut kept = node.other.take_written();
-    kept.retain(|(key, _)| !renamed.contains(&**key));
-    node.other = JsonMembers::from_written(kept);
+    node.other.retain_keys(|key| !renamed.contains(key));
 }
 
 /// The aliases' values of `node` read as a node that writes each, as written, under its compact

@@ -491,6 +491,65 @@ and a gate that accepted any text would restore exactly the false assurance desc
   version or golden changes.
 ### CXF import and export
 
+- **A `@context` map that binds one term twice is refused; the reader read the last binding**
+  (GitHub #PRNUM, issue #898). With `"lo": "http://data.ashrae.org/S231#max", "lo":
+  "http://data.ashrae.org/S231#min"` in the `@context`, a port's `"lo": 5.0` loaded as its `min`,
+  and with the two bindings swapped as its `max`, with no diagnostic. The parse now refuses the
+  document as `malformed-document`, subject the term: "a map of the `@context` binds the term
+  `lo` 2 times; a map may bind a term once, and a repeat would silently keep only one of the
+  bindings". So it does in either order, for one IRI written twice, for an escaped spelling of
+  the term (`"\u006co"` is `lo`: keys are compared after JSON unescaping, byte for byte, with no
+  Unicode normalization), and in one map of a `@context` list. **Unchanged, and now pinned by
+  tests and stated in `docs/host-responsibilities.md`:** a term bound in two maps of a
+  `@context` list is not a repeat, and the later binding wins, as JSON-LD 1.1 merges a list of
+  contexts. `[{"lo": "…#max"}, {"lo": "…#min"}]` reads `lo` as `min`, and `[{"S231":
+  "http://example.org/foreign#"}, {"S231": "http://data.ashrae.org/S231#"}]` loads as the
+  single binding does (the other order is refused for binding `S231` to a foreign namespace).
+- **A member written twice in any object of a CXF document is refused by the parse, at any
+  depth; the reader kept the last value** (GitHub #PRNUM, issue #899). Wherever no field models
+  a key, an object that wrote it twice was read as its last value: in a pass-through value at any
+  depth (`"documentation": {"info": 1, "info": 2}` loaded with `info` 2), in a list inside one,
+  beside a reference's `@id` or a typed literal's `@value`, in a term's definition in the
+  `@context`, and at the document's top level. `oce_cxf::parse_document`, and through it
+  `import_cxf` and both facade load entry points, now refuses such a document with
+  `CxfError::Validation`: one `malformed-document` error for each key of each object that writes
+  it more than once, naming the key (at most 64 bytes of it, invisible characters escaped), how
+  many times and where, subject the node for a repeat on a node or in its values, sorted and held
+  to the refusal list's budget. Nothing is loaded. Export, `write_document` and every golden are
+  unchanged, and every CXF document the repository tracks still loads.
+  - **Behaviour changes beside the refusal.** A node's own key written twice was refused by the
+    resolver (GitHub #897); the parse refuses it now, with the same code, subject and message.
+    A document refused for a repeat is refused for its repeats alone, so one that also has other
+    defects now lists only the repeats. A modeled property written by its full IRI, another
+    prefix or a second spelling, with a member written twice in its value, was refused after the
+    parse with the compact key's message ("carries a modeled property written as `<key>` whose
+    value does not fit the modeled field: …", or `S231:unit is not a string, typed literal, or
+    IRI node — malformed term`); the parse now refuses it as "an object in the value of the
+    node's key `<key>` writes the key `<member>` 2 times; …", and the compact key gives the same
+    message naming `S231:<term>`, or the parse error it gave before. Two spellings of one repeat
+    can so be refused in different words; both refuse. The parse errors a repeat met before
+    come first and are unchanged: a modeled key written twice (`duplicate field`), a reference's
+    `@id`, `@context` or `@graph` written twice, and a typed literal that writes `@value` or
+    `@type` twice.
+  - **Surface.** `oce_cxf::JsonMembers` no longer implements `FromIterator`: collecting members
+    could only keep one of two values under one key. Its `Deserialize`, and `JsonText`'s, refuse
+    an object that writes a key twice with a `serde` error when read outside `parse_document`.
+    `JsonMembers::insert` still replaces a key's value: it is an update, not a read.
+  - **How.** The reader sorts each object it holds as text or as members already, and a key
+    written twice is two equal neighbours there: it is found with no allocation and no second
+    pass. `parse_document` installs a recorder for the parse (thread-local, as
+    `oce_expr::with_eval_budget` is; put back when the parse returns and when it unwinds, one per
+    thread and per nested parse) that lists each repeat when its node, the `@context` or the
+    document ends, under its subject. Without one, the reader refuses the first repeat, so no
+    path keeps one of two values. Its list keeps no record past the refusal list's budget: a
+    million repeats are refused with one closing count. `property_keys`'s own repeated-key check,
+    which nothing reaches now, is gone. Measured before and after (debug,
+    `allocation-counter`): every cost pin holds and every figure is equal or lower. A key
+    written twice on a node, a route `cxf_diagnostic_list_cost.rs` pins, costs 418 bytes and 7.0
+    allocations a further item (473 and 8.17 before), and 50,000 pass-through keys on one node
+    peak at 6,843,687 bytes (9,094,086), the resolver's count of each node's keys being gone. The
+    costliest document found at the admission reads at 185,977,995 bytes, as before, and the
+    other eight rows of that search are unchanged to the byte.
 - **A member written twice in the value of a modeled property is refused under every spelling of
   its key, as under the compact key; under the full IRI, another prefix or a second spelling the
   last of the two was kept and loaded** (GitHub #897, issue #890).

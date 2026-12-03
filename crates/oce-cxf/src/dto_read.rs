@@ -31,6 +31,7 @@ use crate::dto::{CxfValue, OneOrMany, TermAttr, TypedLiteral};
 use crate::json_members::JsonMembers;
 use crate::json_text::JsonText;
 use crate::json_text_read::{text_of, write_scalar, write_seq};
+use crate::repeated_members::Place;
 
 /// The message serde's untagged derive gave a [`CxfValue`] that matched no variant, kept word for
 /// word: a value the derive refused is refused with the same text.
@@ -231,7 +232,7 @@ impl<'de> Visitor<'de> for CxfValueVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<CxfValue, A::Error> {
         // The `Typed` arm: `@value` and `@type` each exactly once and a string; every other key
-        // kept in `extra`, the last of a repeated one winning. Any other object matched no arm.
+        // kept in `extra`, a repeated one refused. Any other object matched no arm.
         let (mut value, mut datatype) = (Member::Absent, Member::Absent);
         let mut extra = Vec::new();
         while let Some(key) = map.next_key_seed(Key {
@@ -249,7 +250,7 @@ impl<'de> Visitor<'de> for CxfValueVisitor {
             (Some(value), Some(datatype)) => Ok(CxfValue::Typed(Box::new(TypedLiteral {
                 value,
                 datatype,
-                extra: JsonMembers::from_written(extra),
+                extra: JsonMembers::from_written(extra, Place::Nested)?,
             }))),
             _ => Err(de::Error::custom(NO_CXF_VALUE)),
         }
@@ -306,9 +307,9 @@ impl<'de> Visitor<'de> for TermAttrVisitor {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<TermAttr, A::Error> {
-        // Every key is held once, the last of a repeated one winning, as each arm held its keys;
-        // the arm is chosen when the object ends. A typed literal or IRI node whose member is
-        // repeated or no string matched the next arm.
+        // Every key is held once, as each arm held its keys, and a repeated one is refused; the
+        // arm is chosen when the object ends. A typed literal or IRI node whose member is no
+        // string matched the next arm.
         let mut written_members = Vec::new();
         let mut written = [0_u8; 3];
         while let Some(key) = map.next_key::<String>()? {
@@ -317,7 +318,7 @@ impl<'de> Visitor<'de> for TermAttrVisitor {
             }
             written_members.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
         }
-        let mut entries = JsonMembers::from_written(written_members);
+        let mut entries = JsonMembers::from_written(written_members, Place::Nested)?;
         let once = |entries: &JsonMembers, index: usize, key: &str| {
             written[index] == 1 && entries.get(key).is_some_and(JsonText::is_string)
         };

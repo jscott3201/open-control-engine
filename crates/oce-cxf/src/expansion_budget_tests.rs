@@ -605,13 +605,14 @@ fn a_typing_token_that_does_not_fit_is_not_judged_as_it_is_written() {
 
 #[test]
 fn nothing_of_a_later_node_is_read_once_a_key_did_not_fit() {
-    // The later node writes a key twice and carries a `@context` of its own; each is a refusal
-    // where it is read. Written as text, since a JSON value cannot hold a key twice.
+    // The later node carries a `@context` of its own and a key with a zero-width space in it;
+    // each is a refusal where it is read. (It wrote a key twice too until issues #898 and #899,
+    // which the parse refuses now, before this pass.)
     let binding = iri(BUDGET + 3);
     let bytes = format!(
         r#"{{ "@context": {{ "p": "{binding}" }},
              "@graph": [ {{ "@id": "urn:n", "p:hasUnit": 0 }},
-                         {{ "@id": "urn:later", "k": 0, "k": 1, "@context": {{}} }} ] }}"#
+                         {{ "@id": "urn:later", "k\u200b": 0, "@context": {{}} }} ] }}"#
     );
     let doc = crate::parse_document(bytes.as_bytes()).expect("parse test document");
     let refused: Vec<Diagnostic> = expand_document(&doc, Some(bytes.as_bytes()))

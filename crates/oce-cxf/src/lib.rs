@@ -59,6 +59,7 @@ mod json_text;
 mod json_text_read;
 mod namespace_near_miss;
 mod parameter_reads;
+mod repeated_members;
 mod resolve;
 mod scope_chain;
 #[cfg(test)]
@@ -116,10 +117,36 @@ pub enum CxfError {
 /// text, so a caller parsing untrusted bytes bounds them first, as [`import_cxf`] does
 /// ([`MAX_DOCUMENT_NODES`], [`MAX_DOCUMENT_LIST_ELEMENTS`], [`MAX_DOCUMENT_JSON_VALUES`]).
 ///
+/// A document that writes a member twice in one object, at any depth, is refused: a node's key,
+/// a key of any object in a value, a reference's or a typed literal's other key, a term of the
+/// `@context` map or of one map of a `@context` list, or a key of the document itself (issues
+/// #898 and #899). JSON leaves such an object to each reader, and keeping either value would
+/// pick one of two the author wrote. Keys are compared after JSON unescaping, byte for byte, with
+/// no Unicode normalization. A term bound in two maps of a `@context` list is not a repeat: the
+/// later binding wins, as JSON-LD processes a list of contexts.
+///
 /// # Errors
-/// Returns [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape.
+/// - [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape. A modeled key
+///   written twice on a node, a reference's `@id`, and `@context` or `@graph` written twice are
+///   refused this way (`duplicate field`), as is a typed literal that writes `@value` or `@type`
+///   twice; such an error is returned before any repeat below.
+/// - [`CxfError::Validation`] if the document is otherwise read but writes a member twice: one
+///   [`oce_diag::DiagCode::MalformedDocument`] error for each key of each object that writes it
+///   more than once, naming the key (at most 64 bytes of it, invisible characters escaped), how
+///   many times it is written and where, sorted as every refusal list is, within the budget of
+///   [`CxfError::Validation`]. Its subject is the node for a repeat on a node or in one of its
+///   values (its `@id`, or `@graph[i]` when it wrote none); the term for a term bound twice in a
+///   map of the `@context` and for a repeat inside a term's definition in the `@context` map;
+///   and none for a repeat inside an entry of a `@context` list or at the document's top level.
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
-    Ok(serde_json::from_slice(bytes)?)
+    let (parsed, repeats) =
+        repeated_members::recording(|| serde_json::from_slice::<CxfDocument>(bytes));
+    let document = parsed?;
+    if repeats.is_empty() {
+        Ok(document)
+    } else {
+        Err(CxfError::Validation(resolve::sorted_refusals(repeats)))
+    }
 }
 
 /// Serialize a [`CxfDocument`] Layer-A DTO back to JSON-LD bytes (the RT-1 round-trip partner of

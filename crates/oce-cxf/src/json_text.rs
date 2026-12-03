@@ -8,8 +8,9 @@
 //! `serde_json` writes for it, one allocation of the text's length.
 //!
 //! **Canonical text.** The text is exactly what `serde_json::to_string` gives for the
-//! `serde_json::Value` the same input reads as: no whitespace, an object's members sorted by key
-//! with the last of a repeated key kept, numbers and strings in `serde_json`'s spelling. So a
+//! `serde_json::Value` the same input reads as: no whitespace, an object's members sorted by key,
+//! numbers and strings in `serde_json`'s spelling. An object that writes a key twice, which the
+//! `Value` holds as its last value, is refused instead (issues #898 and #899). So a
 //! document writes the bytes it wrote when the value was held parsed, two values are equal when
 //! their texts are, and reading the text gives the value back. The reader builds the text token
 //! by token ([`crate::json_text_read`]) and never builds the parsed value.
@@ -23,8 +24,9 @@ use crate::json_members::JsonMembers;
 /// One JSON value as canonical text.
 ///
 /// The text is exactly what `serde_json::to_string` gives for the `serde_json::Value` the same
-/// input reads as: no whitespace, an object's members sorted by key with the last of a repeated
-/// key kept, numbers and strings in `serde_json`'s spelling. Two values are equal when their
+/// input reads as: no whitespace, an object's members sorted by key, numbers and strings in
+/// `serde_json`'s spelling; an input whose object writes a key twice is refused, where the
+/// `Value` holds the last value (issues #898 and #899). Two values are equal when their
 /// texts are, so a type that holds one and derives equality ([`crate::TypedLiteral`],
 /// [`crate::TermAttr`], [`crate::IriRef`]) compares text: `-0.0` and `0.0` differ, as do `1.0`
 /// and `1`.

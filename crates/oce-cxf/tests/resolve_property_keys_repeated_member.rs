@@ -1,9 +1,15 @@
 //! A member written twice inside a modeled value, under a key written by its IRI and under its
 //! compact key (issue #890; GitHub #882 for a term beside such a key). Each document is paired
-//! with its compact twin and has its outcome: the same model and diagnostics, the same refusal,
-//! or, where the compact spelling's parse refuses the value, the resolver-side twin of that
-//! parse error. Until issue #890 the key written by its IRI kept the last of a repeated member
-//! and loaded where its twin was refused.
+//! with its compact twin. Until issue #890 the key written by its IRI kept the last of a repeated
+//! member and loaded where its twin was refused; until issues #898 and #899 the resolver refused
+//! the two alike, and a repeat both readers kept the last of loaded under both.
+//!
+//! Now the parse refuses a repeat under every spelling. By any key but the compact one the value
+//! is pass-through, and the refusal is the repeat's: `malformed-document` on the node, naming the
+//! key it was written under. By the compact key the field's own reader gives it: the same
+//! diagnostic naming the compact key, or the parse error it gave before, unchanged, where the
+//! reader refuses the value's shape first. The twins' wording differs by the key alone, or (for
+//! a parse error) entirely: both still refuse.
 
 use oce_cxf::{CxfError, ResolveOptions, export, import_cxf};
 use oce_diag::{DiagCode, Diagnostic};
@@ -18,6 +24,22 @@ const SOURCE_PORT: &str = "http://example.org#A.con.y";
 const BOUNDARY_OUTPUT: &str = "http://example.org#A.yOut";
 const STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 const DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
+
+/// What every message about a repeat in a value ends with.
+const ONCE: &str =
+    "; an object may write a key once, and a repeat would silently keep only one of the values";
+
+/// The parse's refusal of `repeated` written twice in an object in the value of `key` on `node`.
+fn written_twice(node: &str, key: &str, repeated: &str) -> (DiagCode, Option<String>, String) {
+    (
+        DiagCode::MalformedDocument,
+        Some(node.to_owned()),
+        format!(
+            "an object in the value of the node's key `{key}` writes the key `{repeated}` 2 \
+             times{ONCE}"
+        ),
+    )
+}
 
 /// The diagnostics `doc` is refused with.
 fn refusal(doc: &[u8]) -> Vec<Diagnostic> {
@@ -152,6 +174,29 @@ type Case = (
     &'static str,
 );
 
+/// The member each case writes twice, and the parse error its compact spelling is refused with
+/// (empty where the parse lists the repeat instead), by the case's description.
+fn expected(case: &str) -> (&'static str, &'static str) {
+    const TYPED: &str = "data did not match any variant of untagged enum CxfValue";
+    const ID: &str = "duplicate field `@id`";
+    match case {
+        "a unit's @value twice"
+        | "a unit's @value twice beside an @id"
+        | "a quantity's @value twice" => ("@value", ""),
+        "a unit's @type twice" => ("@type", ""),
+        "a unit's @id twice" | "a display unit's @id twice" => ("@id", ""),
+        "a bound's @value twice"
+        | "a nominal's @value twice"
+        | "a parameter value's @value twice"
+        | "a typed literal's @value twice in a list in a list" => ("@value", TYPED),
+        "a bound's @type twice" => ("@type", TYPED),
+        "a reference's other key twice" | "a display unit's other key twice" => ("k", ""),
+        "a member twice inside a typed literal's other key" => ("a", ""),
+        "a scalar written as an object that repeats a member" => ("a", "invalid type: map"),
+        _ => ("@id", ID),
+    }
+}
+
 fn cases() -> Vec<Case> {
     let typed = |value: &str, repeat: &str| {
         format!(r#"{{"@value":"{value}",{repeat},"@type":"{DOUBLE}"}}"#)
@@ -285,8 +330,8 @@ fn cases() -> Vec<Case> {
             r#"{"@id":"S231:Real","@id":"S231:Real"}"#.to_owned(),
             "a data type's @id twice",
         ),
-        // A repeat the readers keep the last of on both spellings: a reference's and a typed
-        // literal's other keys, which the resolver refuses or reads alike.
+        // A repeat the readers kept the last of on both spellings until issue #899: a
+        // reference's and a typed literal's other keys.
         (
             CONSTANT,
             "S231:hasParameter",
@@ -344,47 +389,75 @@ fn cases() -> Vec<Case> {
 }
 
 #[test]
-fn a_repeated_member_under_a_key_written_by_its_iri_is_read_as_under_its_compact_key() {
-    let (mut twins, mut loaded) = (0, Vec::new());
+fn a_repeated_member_is_refused_by_the_parse_under_every_key_a_term_is_written_by() {
+    let (mut twins, mut listed) = (0, 0);
     for (id, remove, term, value, case) in cases() {
-        let compact = document(id, remove, &member(&format!("S231:{term}"), &value));
+        let (repeated, parse_error) = expected(case);
+        let compact_key = format!("S231:{term}");
+        let compact = document(id, remove, &member(&compact_key, &value));
+        // The compact spelling: the parse error it gave before, or the repeat listed on the
+        // node, naming the compact key.
+        let compact_listed = match import_cxf(&compact, &ResolveOptions::default()) {
+            Err(CxfError::Json(error)) => {
+                let message = without_position(&error);
+                assert!(
+                    !parse_error.is_empty() && message.starts_with(parse_error),
+                    "{case}: {message}"
+                );
+                None
+            }
+            Err(CxfError::Validation(diagnostics)) => {
+                let raised: Vec<_> = diagnostics.into_iter().map(triple).collect();
+                assert_eq!(parse_error, "", "{case}: {raised:?}");
+                assert_eq!(
+                    raised,
+                    [written_twice(id, &compact_key, repeated)],
+                    "{case}"
+                );
+                listed += 1;
+                Some(raised)
+            }
+            other => panic!("{case}: {:?}", other.map(|_| ())),
+        };
         for key in aliases(term) {
-            let aliased = document(id, remove, &member(&key, &value));
-            if !assert_twins(&compact, &aliased, id, &key, case) {
-                loaded.push(format!("{case} under {key}"));
+            // Under any other key: the repeat listed on the node, naming that key, with the code
+            // and the subject of the compact twin's diagnostic where it has one.
+            let raised: Vec<_> = refusal(&document(id, remove, &member(&key, &value)))
+                .into_iter()
+                .map(triple)
+                .collect();
+            assert_eq!(
+                raised,
+                [written_twice(id, &key, repeated)],
+                "{case} under {key}"
+            );
+            if let Some(compact) = &compact_listed {
+                assert_eq!(
+                    (&raised[0].0, &raised[0].1),
+                    (&compact[0].0, &compact[0].1),
+                    "{case} under {key}"
+                );
             }
             twins += 1;
         }
     }
-    // Every case is refused under every key but one, which loads under every key as under the
-    // compact one: a typed literal keeps the last of a member repeated inside a key no field
-    // models, wherever it is written (the pass-through finding of issue #890, not changed here).
-    assert_eq!(twins, 76);
-    let inside = "a member twice inside a typed literal's other key";
-    assert_eq!(
-        loaded,
-        [
-            format!("{inside} under {S231_NS}min"),
-            format!("{inside} under s:min")
-        ]
-    );
+    // Every case is refused under every key, the compact one included: 33 cases, 76 twins, and
+    // the compact spellings of 9 cases listed rather than refused by the parse's own error.
+    assert_eq!((cases().len(), twins, listed), (33, 76, 9));
 }
 
 #[test]
-fn the_issues_unit_is_refused_by_its_iri_with_the_compact_spellings_diagnostic() {
+fn the_issues_unit_is_refused_by_the_parse_under_its_iri_and_its_compact_key() {
+    // Refused as a term of no shape until issues #898 and #899; the parse refuses it first now,
+    // with the code and subject it had, naming the key it is written under.
     let value = format!(r#"{{"@value":"K","@value":"degC","@type":"{STRING}"}}"#);
-    let expected = "S231:unit is not a string, typed literal, or IRI node — malformed term";
     for key in ["S231:unit".to_owned(), format!("{S231_NS}unit")] {
         let doc = document(SOURCE_PORT, "S231:unit", &format!(r#""{key}":{value}"#));
         let raised: Vec<(DiagCode, Option<String>, String)> =
             refusal(&doc).into_iter().map(triple).collect();
         assert_eq!(
             raised,
-            [(
-                DiagCode::MalformedDocument,
-                Some(SOURCE_PORT.to_owned()),
-                expected.to_owned()
-            )],
+            [written_twice(SOURCE_PORT, &key, "@value")],
             "{key}"
         );
     }
@@ -392,42 +465,41 @@ fn the_issues_unit_is_refused_by_its_iri_with_the_compact_spellings_diagnostic()
 
 #[test]
 fn a_term_with_a_repeated_member_is_refused_with_or_without_an_alias_beside_it() {
-    // A term whose `@value`, `@type` or `@id` is written twice is no typed literal and no IRI
-    // node, and is refused. Until GitHub #882 the same term loaded when its node also wrote any
-    // modeled key by its IRI: renaming that key re-read the whole node from what it writes,
-    // where the term has each member once.
+    // A term whose `@value`, `@type` or `@id` is written twice is refused. Until GitHub #882
+    // the same term loaded when its node also wrote any modeled key by its IRI: renaming that
+    // key re-read the whole node from what it writes, where the term has each member once. The
+    // parse refuses it now, before any key is renamed, with or without the alias.
     let cases = [
         (
             "unit",
             format!(r#"{{"@value":"K","@value":"K","@type":"{STRING}"}}"#),
+            "@value",
         ),
         (
             "quantity",
             format!(
                 r#"{{"@value":"ThermodynamicTemperature","@type":"{STRING}","@type":"{STRING}"}}"#
             ),
+            "@type",
         ),
         (
             "displayUnit",
             r#"{"@id":"unit:DEG_C","@id":"unit:DEG_C"}"#.to_owned(),
+            "@id",
         ),
     ];
-    for (term, repeated) in &cases {
-        let compact = format!(r#""S231:{term}":{repeated}"#);
+    for (term, value, repeated) in &cases {
+        let compact = format!(r#""S231:{term}":{value}"#);
         let plain = document(SOURCE_PORT, &format!("S231:{term}"), &compact);
         let with_alias = document(
             SOURCE_PORT,
             &format!("S231:{term}"),
             &format!(r#"{compact},"{S231_NS}nominal":1.0"#),
         );
-        let expected =
-            format!("S231:{term} is not a string, typed literal, or IRI node — malformed term");
+        let expected = written_twice(SOURCE_PORT, &format!("S231:{term}"), repeated);
         for doc in [&plain, &with_alias] {
-            let diagnostics = refusal(doc);
-            assert_eq!(diagnostics.len(), 1, "{term}: {diagnostics:?}");
-            assert_eq!(diagnostics[0].code, DiagCode::MalformedDocument);
-            assert_eq!(diagnostics[0].message, expected);
-            assert_eq!(diagnostics[0].subject.as_deref(), Some(SOURCE_PORT));
+            let raised: Vec<_> = refusal(doc).into_iter().map(triple).collect();
+            assert_eq!(raised, [expected.clone()], "{term}");
         }
     }
 }
@@ -513,30 +585,10 @@ fn with_constants(n: usize, member: &str) -> Vec<u8> {
 
 #[test]
 fn many_keys_written_by_their_iri_each_with_a_repeat_are_refused_as_their_twins_are() {
-    // A term of no shape is refused on each port it is written on, under any key: one
-    // diagnostic a port, the same list.
+    // A unit that repeats `@value` is refused on each port it is written on, under any key: one
+    // diagnostic a port, the same list but for the key each names.
     let unit = format!(r#"{{"@value":"K","@value":"K","@type":"{STRING}"}}"#);
-    let compact = refusal(&with_constants(200, &member("S231:unit", &unit)));
-    assert_eq!(compact.len(), 200, "{:?}", &compact[..3]);
-    assert!(compact.iter().all(|diagnostic| diagnostic.message
-        == "S231:unit is not a string, typed literal, or IRI node — malformed term"));
-    for key in aliases("unit") {
-        let aliased = refusal(&with_constants(200, &member(&key, &unit)));
-        assert_eq!(format!("{aliased:?}"), format!("{compact:?}"), "{key}");
-    }
-    // A bound the parse refuses ends the compact document's parse at the first; under a key
-    // written by its IRI each port is refused as its value's twin, one diagnostic each, the
-    // compact spelling's message and the key (echoed whole, as every refusal of the rewrite
-    // echoes a key: issue #690).
-    let min = format!(r#"{{"@value":"0","@value":"1","@type":"{DOUBLE}"}}"#);
-    let Err(CxfError::Json(error)) = import_cxf(
-        &with_constants(200, &member("S231:min", &min)),
-        &ResolveOptions::default(),
-    ) else {
-        panic!("the compact spelling's parse refuses the bound");
-    };
-    for key in aliases("min") {
-        let refused = refusal(&with_constants(200, &member(&key, &min)));
+    let ports = |refused: &[Diagnostic], key: &str| {
         assert_eq!(refused.len(), 200, "{key}");
         for (index, diagnostic) in refused.iter().enumerate() {
             let port = diagnostic.subject.as_deref().expect("a subject");
@@ -546,54 +598,52 @@ fn many_keys_written_by_their_iri_each_with_a_repeat_are_refused_as_their_twins_
             );
             assert_eq!(
                 triple(diagnostic.clone()),
-                (
-                    DiagCode::MalformedDocument,
-                    Some(port.to_owned()),
-                    format!(
-                        "node `{port}` carries a modeled property written as `{key}` whose \
-                         value does not fit the modeled field: {}",
-                        without_position(&error)
-                    )
-                )
+                written_twice(port, key, "@value")
             );
         }
+    };
+    let compact = refusal(&with_constants(200, &member("S231:unit", &unit)));
+    ports(&compact, "S231:unit");
+    for key in aliases("unit") {
+        let aliased = refusal(&with_constants(200, &member(&key, &unit)));
+        ports(&aliased, &key);
+        let subjects = |list: &[Diagnostic]| -> Vec<_> {
+            list.iter().map(|d| (d.code, d.subject.clone())).collect()
+        };
+        assert_eq!(subjects(&aliased), subjects(&compact), "{key}");
+    }
+    // A bound the parse refuses ends the compact document's parse at the first, as before; under
+    // a key written by its IRI each port is refused for its repeat, one diagnostic each, the key
+    // echoed whole (as every refusal of the rewrite echoes a key: issue #690).
+    let min = format!(r#"{{"@value":"0","@value":"1","@type":"{DOUBLE}"}}"#);
+    let Err(CxfError::Json(error)) = import_cxf(
+        &with_constants(200, &member("S231:min", &min)),
+        &ResolveOptions::default(),
+    ) else {
+        panic!("the compact spelling's parse refuses the bound");
+    };
+    assert!(
+        error
+            .to_string()
+            .starts_with("data did not match any variant of untagged enum CxfValue"),
+        "{error}"
+    );
+    for key in aliases("min") {
+        ports(&refusal(&with_constants(200, &member(&key, &min))), &key);
     }
 }
 
 #[test]
-fn every_modeled_term_on_one_node_written_by_its_iri_with_a_repeat_is_one_refusal() {
+fn every_modeled_term_on_one_node_written_by_its_iri_with_a_repeat_is_refused_once_a_key() {
     // Every modeled term written by its IRI on one node, each holding a typed literal that
-    // repeats `@value`: the compact spelling's parse refuses the first, and the rewrite reads
-    // the node once, refused once, quoting that refusal and naming every key it moved.
+    // repeats `@value`: the compact spelling's parse refuses the first, and the parse lists the
+    // node's every key written by its IRI, one diagnostic each. Until issues #898 and #899 the
+    // rewrite refused the node once, naming every key it moved.
     let value = r#"{"@value":"1","@value":"2","@type":"t"}"#;
-    let mut terms = [
-        "hasInput",
-        "hasOutput",
-        "hasParameter",
-        "hasConstant",
-        "containsBlock",
-        "hasInstance",
-        "isConnectedTo",
-        "isOfDataType",
-        "label",
-        "accessSpecifier",
-        "value",
-        "min",
-        "max",
-        "nominal",
-        "unit",
-        "quantity",
-        "displayUnit",
-        "isFinal",
-        "isArray",
-        "numberDimensions",
-        "sizeOfDimensions",
-        "hasFmuPath",
-        "isConditionalComponent",
-        "conditionalExpression",
-        "isReplaceable",
-    ];
+    let mut terms: Vec<&str> = cases().into_iter().map(|case| case.2).collect();
     terms.sort_unstable();
+    terms.dedup();
+    assert_eq!(terms.len(), 25);
     let written = |key: &dyn Fn(&str) -> String| {
         let members: Vec<String> = terms.iter().map(|term| member(&key(term), value)).collect();
         let node = format!(r#"{{"@id":"urn:many",{}}}"#, members.join(","));
@@ -611,29 +661,20 @@ fn every_modeled_term_on_one_node_written_by_its_iri_with_a_repeat_is_one_refusa
     ) else {
         panic!("the compact spelling's parse refuses the node");
     };
-    let refused = refusal(&written(&|term| format!("{S231_NS}{term}")));
-    assert_eq!(refused.len(), 1, "{refused:?}");
-    let message = &refused[0].message;
-    assert_eq!(refused[0].code, DiagCode::MalformedDocument);
-    assert_eq!(refused[0].subject.as_deref(), Some("urn:many"));
+    // The first term in key order, `accessSpecifier`, reads a string.
     assert!(
-        message.starts_with("node `urn:many` carries a modeled property written as `"),
-        "{message}"
+        without_position(&error).starts_with("invalid type: map, expected a string"),
+        "{error}"
     );
-    assert!(
-        message.ends_with(&format!(
-            "` whose value does not fit the modeled field: {}",
-            without_position(&error)
-        )),
-        "{message}"
-    );
-    for term in terms {
-        assert_eq!(
-            message.matches(&format!("`{S231_NS}{term}`")).count(),
-            1,
-            "{term}"
-        );
-    }
+    let raised: Vec<_> = refusal(&written(&|term| format!("{S231_NS}{term}")))
+        .into_iter()
+        .map(triple)
+        .collect();
+    let expected: Vec<_> = terms
+        .iter()
+        .map(|term| written_twice("urn:many", &format!("{S231_NS}{term}"), "@value"))
+        .collect();
+    assert_eq!(raised, expected);
 }
 
 #[test]

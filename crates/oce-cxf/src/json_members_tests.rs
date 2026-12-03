@@ -1,6 +1,7 @@
 //! [`JsonMembers`] against the `BTreeMap<String, serde_json::Value>` it replaces (issue #875):
 //! the same members in the same order for every input, written the same way, at a pointer a
-//! holder.
+//! holder; and an object that writes a key twice, which the map read as its last value, refused
+//! (issues #898 and #899).
 
 use std::collections::BTreeMap;
 
@@ -9,6 +10,7 @@ use serde_json::Value;
 use super::JsonMembers;
 use crate::dto::{CxfValue, IriRef, Node, TermAttr};
 use crate::json_text::JsonText;
+use crate::repeated_members::Place;
 
 /// The map the DTO held before.
 type Oracle = BTreeMap<String, Value>;
@@ -60,9 +62,9 @@ fn members_read_as_the_map_read_them() {
         "{}",
         r#"{"a":1}"#,
         r#"{"b":1,"a":2}"#,
-        r#"{"a":1,"a":2,"a":3}"#,
-        r#"{"b":[1,{"z":1,"y":2}],"a":{"b":1,"a":2},"b":"last","":null}"#,
-        r#"{"\u0061":1,"a":2,"A":3,"aa":4,"a ":5," a":6}"#,
+        r#"{"c":1,"b":2,"a":3}"#,
+        r#"{"b":[1,{"z":1,"y":2}],"a":{"b":1,"a":2},"c":"last","":null}"#,
+        r#"{"\u0061":1,"A":3,"aa":4,"a ":5," a":6}"#,
         "{\"a\u{200b}\":1,\"a\":2,\"\u{202e}\":3}",
         r#"{"@context":{"x":"urn:x"},"@index":"i","@type":["a"],"@id":1}"#,
         r#"{"é":1,"z":2,"\uffff":3,"\ud83d\ude00":4}"#,
@@ -82,28 +84,62 @@ fn members_read_as_the_map_read_them() {
     assert_eq!(agree("[]"), None);
 }
 
+/// The error an object that writes `key` `count` times is refused with, before its position.
+fn written_twice(key: &str, count: usize) -> String {
+    format!(
+        "an object writes the key `{key}` {count} times; an object may write a key once, and a \
+         repeat would silently keep only one of the values"
+    )
+}
+
 #[test]
-fn the_last_of_a_repeated_key_is_kept_wherever_it_is_written() {
-    let held = |input: &str| -> Vec<(String, String)> {
-        agree(input)
-            .expect("reads")
-            .iter()
-            .map(|(key, value)| (key.to_owned(), value.as_str().to_owned()))
-            .collect()
-    };
-    let pair = |key: &str, value: &str| (key.to_owned(), value.to_owned());
-    assert_eq!(held(r#"{"a":1,"a":2,"a":3}"#), [pair("a", "3")]);
-    assert_eq!(
-        held(r#"{"b":1,"a":2,"b":3,"c":4,"a":5,"b":6}"#),
-        [pair("a", "5"), pair("b", "6"), pair("c", "4")]
-    );
-    // In ascending order already, but for the repeat at the end.
-    assert_eq!(
-        held(r#"{"a":1,"b":2,"c":3,"c":4}"#),
-        [pair("a", "1"), pair("b", "2"), pair("c", "4")]
-    );
-    // One key under two spellings is one key.
-    assert_eq!(held(r#"{"\u0061":1,"a":2}"#), [pair("a", "2")]);
+fn a_key_written_twice_is_refused_wherever_it_is_written_where_the_map_kept_its_last_value() {
+    // `(input, the key named, its count, the column the error is at, the value the map kept)`:
+    // the first key written twice in key order is named, and the error is where the object
+    // ends.
+    for (input, key, count, column, kept) in [
+        (r#"{"a":1,"a":2,"a":3}"#, "a", 3, 19, ("a", "3")),
+        (
+            r#"{"b":1,"a":2,"b":3,"c":4,"a":5,"b":6}"#,
+            "a",
+            2,
+            37,
+            ("a", "5"),
+        ),
+        // In ascending order already, but for the repeat at the end.
+        (r#"{"a":1,"b":2,"c":3,"c":4}"#, "c", 2, 25, ("c", "4")),
+        // One key under two spellings is one key.
+        (r#"{"\u0061":1,"a":2}"#, "a", 2, 18, ("a", "2")),
+        // A key at the top of a value nested in a member, and in a list.
+        (r#"{"x":{"b":1,"b":2}}"#, "b", 2, 18, ("x", r#"{"b":2}"#)),
+        (
+            r#"{"x":[0,{"b":1,"b":2}]}"#,
+            "b",
+            2,
+            21,
+            ("x", r#"[0,{"b":2}]"#),
+        ),
+        (
+            r#"{"b":[1,{"z":1,"y":2}],"a":{"b":1,"a":2},"b":"last","":null}"#,
+            "b",
+            2,
+            60,
+            ("b", r#""last""#),
+        ),
+    ] {
+        let error = serde_json::from_str::<JsonMembers>(input).expect_err(input);
+        assert_eq!(
+            error.to_string(),
+            format!("{} at line 1 column {column}", written_twice(key, count)),
+            "{input}"
+        );
+        let oracle = serde_json::from_str::<Oracle>(input).expect("the map reads it");
+        assert_eq!(
+            serde_json::to_string(&oracle[kept.0]).expect("writes"),
+            kept.1,
+            "{input}"
+        );
+    }
 }
 
 #[test]
@@ -144,43 +180,69 @@ fn inserting_and_removing_agree_with_the_map() {
             assert_eq!(members, JsonMembers::new());
         }
     }
-    let collected: JsonMembers = oracle
-        .iter()
-        .map(|(key, value)| (key.clone(), JsonText::from_value(value).expect("shallow")))
-        .collect();
-    assert_eq!(collected, members);
+    let read: JsonMembers =
+        serde_json::from_str(&serde_json::to_string(&oracle).expect("writes")).expect("reads");
+    assert_eq!(read, members);
 }
 
 #[test]
-fn collecting_keeps_the_last_of_a_repeated_key() {
+fn members_written_with_a_key_twice_are_refused_at_the_first_such_key_in_key_order() {
+    // Outside a parse, at the first key written twice; inside one the parse records every one
+    // (`repeated_members_tests.rs`).
     let text = |value: i64| JsonText::from_value(&Value::from(value)).expect("shallow");
-    let members: JsonMembers = [("b", 1), ("a", 2), ("b", 3), ("a", 4), ("c", 5)]
-        .into_iter()
-        .map(|(key, value)| (key.to_owned(), text(value)))
-        .collect();
-    assert_eq!(members.to_object().as_str(), r#"{"a":4,"b":3,"c":5}"#);
+    let written = |pairs: &[(&str, i64)]| -> Vec<(Box<str>, JsonText)> {
+        pairs
+            .iter()
+            .map(|(key, value)| (Box::from(*key), text(*value)))
+            .collect()
+    };
+    let refused = JsonMembers::from_written::<serde_json::Error>(
+        written(&[("b", 1), ("a", 2), ("b", 3), ("a", 4), ("c", 5)]),
+        Place::Nested,
+    )
+    .expect_err("a and b are written twice");
+    assert_eq!(refused.to_string(), written_twice("a", 2));
+    let held = JsonMembers::from_written::<serde_json::Error>(
+        written(&[("b", 1), ("a", 2), ("c", 5)]),
+        Place::Nested,
+    )
+    .expect("each key once");
+    assert_eq!(held.to_object().as_str(), r#"{"a":2,"b":1,"c":5}"#);
     assert_eq!(
-        std::iter::empty().collect::<JsonMembers>(),
+        JsonMembers::from_written::<serde_json::Error>(Vec::new(), Place::Nested)
+            .expect("no member"),
         JsonMembers::new()
     );
 }
 
 #[test]
+fn retaining_keys_keeps_the_order_and_releases_an_emptied_list() {
+    let mut members: JsonMembers = serde_json::from_str(r#"{"c":3,"a":1,"b":2}"#).expect("reads");
+    members.retain_keys(|key| key != "b");
+    assert_eq!(members.to_object().as_str(), r#"{"a":1,"c":3}"#);
+    members.retain_keys(|_| false);
+    assert_eq!(members, JsonMembers::new());
+    let mut none = JsonMembers::new();
+    none.retain_keys(|_| true);
+    assert_eq!(none, JsonMembers::new());
+}
+
+#[test]
 fn members_write_flattened_into_their_holder_as_the_map_wrote_them() {
-    // Every holder with other keys, out of order and repeated, written back: the bytes
-    // `serde_json` writes for the document read as a `Value`, with its object keys sorted
-    // (a `serde_json::Map` is a `BTreeMap` in this build) and the DTO's own key order.
+    // Every holder with other keys, out of order, written back: the bytes `serde_json` writes
+    // for the document read as a `Value`, with its object keys sorted (a `serde_json::Map` is a
+    // `BTreeMap` in this build) and the DTO's own key order.
     let node: Node = serde_json::from_str(
-        r#"{"z":[1, {"b":1,"a":2}],"@id":"urn:n","S231:hasInput":{"k":{"y":1,"x":2},"@id":"urn:p","k":3},
+        r#"{"z":[1, {"b":1,"a":2}],"@id":"urn:n","S231:hasInput":{"k":3,"@id":"urn:p","j":{"y":1,"x":2}},
             "S231:value":{"m":1.50,"@type":"t","@value":"1","l":"x"},
             "S231:unit":{"@id":"unit:K","@index":"i"},"S231:quantity":{"u":2,"@value":"q","@type":"t","t":1},
-            "S231:displayUnit":{"b":[1e2],"a":{"d":1,"c":2}},"a":"first","a":"last"}"#,
+            "S231:displayUnit":{"b":[1e2],"a":{"d":1,"c":2}},"a":"last"}"#,
     )
     .expect("the node reads");
     assert_eq!(
         serde_json::to_string(&node).expect("writes"),
         concat!(
-            r#"{"@id":"urn:n","S231:hasInput":{"@id":"urn:p","k":3},"#,
+            r#"{"@id":"urn:n","S231:hasInput":{"@id":"urn:p","j":{"x":2,"y":1},"k":3},"#,
             r#""S231:value":{"@value":"1","@type":"t","l":"x","m":1.5},"#,
             r#""S231:unit":{"@id":"unit:K","@index":"i"},"#,
             r#""S231:quantity":{"@value":"q","@type":"t","t":1,"u":2},"#,

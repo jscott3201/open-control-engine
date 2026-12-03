@@ -3,10 +3,13 @@
 //!
 //! The derived impls these replace read every key a struct does not model into serde's buffered
 //! `Content` first and built the flattened map from that copy when the struct ended. These read
-//! such a key's value straight into the map, the last of a repeated key winning as before. A
-//! modeled key written twice is refused as `duplicate field`, a missing required one as
-//! `missing field`, and an object of no struct's shape with `expected struct …`, as the derived
-//! impls refused them. [`crate::dto_read`] has the rest of the account.
+//! such a key's value straight into the map. A modeled key written twice is refused as
+//! `duplicate field`, a missing required one as `missing field`, and an object of no struct's
+//! shape with `expected struct …`, as the derived impls refused them. Any other key written twice,
+//! which the derived impls read as its last value, is reported to [`crate::repeated_members`]
+//! (issues #898 and #899), and so is a repeat in any value: each reader says which member of a
+//! node, of the `@context` or of the document holds the value it was found in, and when the node,
+//! the `@context` or the document is read. [`crate::dto_read`] has the rest of the account.
 
 use std::fmt;
 
@@ -16,6 +19,8 @@ use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany};
 use crate::dto_read::{Field, Key, exact};
 use crate::json_members::JsonMembers;
 use crate::json_text::JsonText;
+use crate::json_text_read::TextAt;
+use crate::repeated_members::{self, Container, Holder, Place};
 
 /// The message serde's untagged derive gave a [`Context`] of no arm's shape, kept word for word.
 const NO_CONTEXT: &str = "data did not match any variant of untagged enum Context";
@@ -76,7 +81,9 @@ impl<'de> Visitor<'de> for NodeVisitor {
             let index = match key {
                 Field::Named(index) => index,
                 Field::Other(key) => {
-                    other.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
+                    let value = map.next_value::<JsonText>()?;
+                    repeated_members::held_by(Holder::Key(&key));
+                    other.push((key.into_boxed_str(), value));
                     continue;
                 }
             };
@@ -85,8 +92,10 @@ impl<'de> Visitor<'de> for NodeVisitor {
             }
             seen |= 1 << index;
             read_field(&mut node, index, &mut map)?;
+            repeated_members::held_by(Holder::Key(NODE_KEYS[index]));
         }
-        node.other = JsonMembers::from_written(other);
+        node.other = JsonMembers::from_written(other, Place::NodeKeys)?;
+        repeated_members::ended(Container::Node(&node.id));
         Ok(node)
     }
 }
@@ -263,8 +272,8 @@ impl<'de> Deserialize<'de> for IriRef {
     }
 }
 
-/// A reference object: `@id` exactly once, every other key kept, the last of a repeated one
-/// winning.
+/// A reference object: `@id` exactly once, every other key kept once (a repeated one is
+/// refused).
 struct IriRefVisitor;
 
 impl<'de> Visitor<'de> for IriRefVisitor {
@@ -293,7 +302,7 @@ impl<'de> Visitor<'de> for IriRefVisitor {
         let id = id.ok_or_else(|| de::Error::missing_field("@id"))?;
         Ok(IriRef {
             id,
-            other: JsonMembers::from_written(other),
+            other: JsonMembers::from_written(other, Place::Nested)?,
         })
     }
 }
@@ -316,15 +325,22 @@ impl<'de> Visitor<'de> for ContextVisitor {
 
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Context, A::Error> {
         let mut entries = Vec::new();
-        while let Some((key, value)) = map.next_entry::<String, JsonText>()? {
-            entries.push((key.into_boxed_str(), value));
+        while let Some(term) = map.next_key::<String>()? {
+            let value = map.next_value::<JsonText>()?;
+            repeated_members::ended_under(Container::Context, Holder::Key(&term));
+            entries.push((term.into_boxed_str(), value));
         }
-        Ok(Context::Map(JsonMembers::from_written(entries)))
+        let terms = JsonMembers::from_written(entries, Place::ContextTerms)?;
+        repeated_members::ended(Container::Context);
+        Ok(Context::Map(terms))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Context, A::Error> {
+        // Each entry's own keys are terms; a term bound in two entries is no repeat, the later
+        // binding winning when the maps are merged.
         let mut entries = Vec::new();
-        while let Some(entry) = seq.next_element::<JsonText>()? {
+        while let Some(entry) = seq.next_element_seed(TextAt(Place::ContextTerms))? {
+            repeated_members::ended_under(Container::Context, Holder::Entry(entries.len()));
             entries.push(entry);
         }
         Ok(Context::List(exact(entries)))
@@ -366,7 +382,7 @@ impl<'de> Deserialize<'de> for CxfDocument {
 }
 
 /// The top-level object: `@context` and `@graph` each exactly once (`@context` reported first
-/// when both are missing), every other key kept, the last of a repeated one winning.
+/// when both are missing), every other key kept once (a repeated one is refused).
 struct DocumentVisitor;
 
 impl<'de> Visitor<'de> for DocumentVisitor {
@@ -396,16 +412,20 @@ impl<'de> Visitor<'de> for DocumentVisitor {
                     graph = Some(map.next_value()?);
                 }
                 Field::Other(key) => {
-                    other.push((key.into_boxed_str(), map.next_value::<JsonText>()?));
+                    let value = map.next_value::<JsonText>()?;
+                    repeated_members::ended_under(Container::Document, Holder::Key(&key));
+                    other.push((key.into_boxed_str(), value));
                 }
             }
         }
         let context = context.ok_or_else(|| de::Error::missing_field(NAMES[0]))?;
         let graph = graph.ok_or_else(|| de::Error::missing_field(NAMES[1]))?;
+        let other = JsonMembers::from_written(other, Place::DocumentKeys)?;
+        repeated_members::ended(Container::Document);
         Ok(CxfDocument {
             context,
             graph,
-            other: JsonMembers::from_written(other),
+            other,
         })
     }
 }

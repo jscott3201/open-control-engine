@@ -83,9 +83,10 @@ is byte-identical to an attribute-free port node. Export always writes the compa
 imported attribute keyed by its full IRI, another prefix bound to the S231 namespace, or a declared
 `@context` term is read as that same attribute (issue #383), so it exports in the compact spelling
 and a compact and an expanded source document export byte-identically. Its value is read from the
-document's bytes as written, through the reader the compact key uses, so a member written twice in
-it (`{"@value":"K","@value":"degC"}`, `{"@id":"a","@id":"b"}`) is refused under either key; until
-issue #890 the expanded key kept the last of the two.
+document's bytes as written, through the reader the compact key uses. A member written twice in
+it (`{"@value":"K","@value":"degC"}`, `{"@id":"a","@id":"b"}`) is refused under either key: until
+issue #890 the expanded key kept the last of the two, and since issues #898 and #899 the parse
+refuses it, as it refuses a member written twice in any object of a document (below).
 
 ### The unit spellings read, and the one written
 
@@ -259,6 +260,16 @@ accepts and rejects — how `S231:containsBlock` hierarchies flatten, which shap
 machine-readable `composite/<rule-id>: ` message tags an emitter can match on — is
 [`cxf-composite-subset.md`](cxf-composite-subset.md) in this directory. Read that one if you are
 writing a CXF generator.
+
+**A document with a repeated member is refused** (issues #898 and #899). An object, at any depth,
+that writes one key twice has no single value an export could write back, so `parse_document`,
+and through it `import_cxf` and both facade load entry points, refuses it as `malformed-document`
+rather than keep one of the two values: a node's key, a key inside a value, a term bound twice in
+one map of the `@context`, a key of the document itself. Keys are compared after JSON unescaping,
+byte for byte, with no Unicode normalization; a key written twice with the same value is refused
+too. A term bound in two maps of a `@context` list is not a repeat and loads as before, the later
+binding winning. [Host responsibilities](host-responsibilities.md#a-member-written-twice) has the
+messages and what is refused first.
 
 Composite *nesting* is bounded at 64. Boundary lowering is iterative and separately rejects paths
 beyond 64 non-top `isConnectedTo` hops or documents beyond 65,536 target examinations or 8 MiB of

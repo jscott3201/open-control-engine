@@ -13,7 +13,9 @@
 //! (`dto_read.rs`, issue #847) that build each value once, straight from the document: the
 //! derived impls of an untagged enum or a flattened map held a buffered copy of every such value
 //! beside the value built from it. The impls take the same variant for every input the derived
-//! ones took, in the same arm order each type's doc describes.
+//! ones took, in the same arm order each type's doc describes, but for an object that writes a
+//! key twice, which the derived impls read as its last value: the impls refuse it, or, under
+//! [`crate::parse_document`], list it (issues #898 and #899, [`crate::repeated_members`]).
 //!
 //! A value no field models is held as its canonical JSON text, a [`JsonText`], and the keys of an
 //! object that no field models as a [`JsonMembers`] (issue #875): the text `serde_json` writes for
@@ -25,7 +27,12 @@
 //!
 //! ## RT-1 round-trip boundaries (intentional normalizations)
 //!
-//! Losslessness holds for the **CXF value domain** with two deliberate normalizations:
+//! Losslessness holds for the **CXF value domain** with two deliberate normalizations and one
+//! refusal:
+//! - **A document with a repeated member is refused**: an object, at any depth, that writes one
+//!   key twice (after JSON unescaping, byte for byte) has no single value to reproduce, and
+//!   [`crate::parse_document`] refuses it rather than keep one of the two (issues #898 and
+//!   #899). A term bound in two maps of a `@context` list is no repeat and is kept as written.
 //! - An **empty array** on a [`OneOrMany`] edge (`"S231:hasInput": []`) round-trips to **absent**
 //!   — semantically identical (no members) for these structural edges.
 //! - Bare JSON **numbers in passthrough (`other`) maps** are subject to `f64` precision (the crate

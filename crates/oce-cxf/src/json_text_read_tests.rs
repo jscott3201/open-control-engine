@@ -1,7 +1,8 @@
 //! What the reader still refuses of a value it holds as text (issue #875): holding the text in
 //! place of the parsed value moves no check. The value budget is counted before the parse, the
-//! nesting limit is the parse's own, a repeated key keeps its last value, and the resolver reads
-//! every key of a holder as it read the map's.
+//! nesting limit is the parse's own, and the resolver reads every key of a holder as it read the
+//! map's. A key written twice, which the map kept the last of, is refused in every position
+//! (issues #898 and #899).
 
 use oce_diag::DiagCode;
 
@@ -127,9 +128,9 @@ fn a_held_value_nests_as_deep_as_the_parse_reads_and_no_deeper() {
 }
 
 #[test]
-fn the_value_budget_counts_every_written_value_though_the_text_keeps_one_a_key() {
-    // One key written past the budget's number of times, in every position: the text would keep
-    // one member, and the import refuses the document before it reads any.
+fn the_value_budget_counts_every_written_value_and_a_key_written_twice_is_refused() {
+    // One key written past the budget's number of times, in every position: the import refuses
+    // the document for its size before it reads any.
     let repeated = format!(
         "{{{}}}",
         vec![r#""k":0"#; MAX_DOCUMENT_JSON_VALUES + 1].join(",")
@@ -148,15 +149,30 @@ fn the_value_budget_counts_every_written_value_though_the_text_keeps_one_a_key()
             diagnostics[0].message
         );
     }
-    // Under the budget the same shape reads, and holds the last value of the key alone.
+    // Under the budget the same shape, which read as the last value of each key, is refused by
+    // the parse in every position, the key written three times and the one written twice in the
+    // last value each named, and by the import alike.
     let few = r#"{"k":0,"k":[1],"j":2,"k":{"b":1,"a":2,"b":3}}"#;
     for (name, _, bytes) in positions(few) {
-        let read = parse_document(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let written = String::from_utf8(write_document(&read).expect("writes")).expect("utf-8");
-        assert!(
-            written.contains(r#"{"j":2,"k":{"a":2,"b":3}}"#),
-            "{name}: {written}"
-        );
+        let Err(CxfError::Validation(diagnostics)) = parse_document(&bytes) else {
+            panic!("{name}: refused");
+        };
+        assert_eq!(refused(&bytes), diagnostics, "{name}");
+        assert_eq!(diagnostics.len(), 2, "{name}: {diagnostics:?}");
+        // An element of the `@context` list is a map of terms: `k` is a term bound three times.
+        let k = if name == "the @context's element" {
+            "binds the term `k` 3 times"
+        } else {
+            "writes the key `k` 3 times"
+        };
+        for (diagnostic, written) in diagnostics.iter().zip(["writes the key `b` 2 times", k]) {
+            assert_eq!(diagnostic.code, DiagCode::MalformedDocument, "{name}");
+            assert!(
+                diagnostic.message.contains(written),
+                "{name}: {}",
+                diagnostic.message
+            );
+        }
     }
 }
 
@@ -164,7 +180,7 @@ fn the_value_budget_counts_every_written_value_though_the_text_keeps_one_a_key()
 fn a_scoped_context_is_seen_under_any_spelling_of_its_key() {
     // `@context` on a holder is refused as a scoped context. The key is compared as the document
     // means it, after JSON unescaping, in every position the resolver checks: an escaped
-    // spelling is the same key, and a repeated key whose last value is the context is one too.
+    // spelling is the same key.
     for key in [r#""@context""#, r#""@\u0063ontext""#, r#""\u0040context""#] {
         let scoped = format!(r#"{key}:{{"x":"urn:x#"}}"#);
         for (name, members) in [
@@ -269,9 +285,16 @@ fn a_term_takes_the_arm_its_members_give_whatever_else_it_holds() {
         panic!("an IRI node");
     };
     assert_eq!(extra, crate::JsonMembers::new());
+    // `@id` written twice: refused, where the whole object was held keeping the last.
+    assert_eq!(
+        serde_json::from_str::<TermAttr>(r#"{"@id":"a","@id":"b"}"#)
+            .expect_err("refused")
+            .to_string(),
+        "an object writes the key `@id` 2 times; an object may write a key once, and a repeat \
+         would silently keep only one of the values at line 1 column 21"
+    );
     for (text, held) in [
-        // `@id` written twice, `@value` no string, `@type` missing: no arm.
-        (r#"{"@id":"a","@id":"b"}"#, r#"{"@id":"b"}"#),
+        // `@value` no string, `@type` missing: no arm.
         (r#"{"@value":1,"@type":"t"}"#, r#"{"@type":"t","@value":1}"#),
         (r#"{"@value":"K"}"#, r#"{"@value":"K"}"#),
         (r#"{"b":1,"a":[ 1 , 2 ]}"#, r#"{"a":[1,2],"b":1}"#),
@@ -293,7 +316,7 @@ fn a_term_takes_the_arm_its_members_give_whatever_else_it_holds() {
 #[test]
 fn a_typed_literal_and_the_context_hold_their_members_as_text() {
     let value: CxfValue = serde_json::from_str(
-        r#"{"@language":"en","@value":"1","x":{"b":[1e0],"a":null},"@type":"t","x":{"d":1,"c":2}}"#,
+        r#"{"@language":"en","@value":"1","x":{"b":[1e0],"a":null},"@type":"t","y":{"d":1,"c":2}}"#,
     )
     .expect("reads");
     let CxfValue::Typed(typed) = value else {
@@ -301,18 +324,44 @@ fn a_typed_literal_and_the_context_hold_their_members_as_text() {
     };
     assert_eq!(
         typed.extra.to_object().as_str(),
-        r#"{"@language":"en","x":{"c":2,"d":1}}"#
+        r#"{"@language":"en","x":{"a":null,"b":[1.0]},"y":{"c":2,"d":1}}"#
     );
     let map: Context =
-        serde_json::from_str(r#"{"b":{"@id":"urn:b#","@type":"@id"},"a":"urn:a#","b":"urn:b#"}"#)
+        serde_json::from_str(r#"{"b":{"@id":"urn:b#","@type":"@id"},"a":"urn:a#","c":"urn:b#"}"#)
             .expect("reads");
     let Context::Map(members) = &map else {
         panic!("a map");
     };
     assert_eq!(
         members.to_object().as_str(),
-        r#"{"a":"urn:a#","b":"urn:b#"}"#
+        r#"{"a":"urn:a#","b":{"@id":"urn:b#","@type":"@id"},"c":"urn:b#"}"#
     );
+    // Either written twice is refused, where the member written last was kept.
+    for (text, key, column) in [
+        (
+            r#"{"@value":"1","x":{"a":null},"@type":"t","x":{"c":2}}"#,
+            "x",
+            53,
+        ),
+        (
+            r#"{"b":{"@id":"urn:b#"},"a":"urn:a#","b":"urn:b#"}"#,
+            "b",
+            48,
+        ),
+    ] {
+        let refused = if key == "x" {
+            serde_json::from_str::<CxfValue>(text).map(|_| ())
+        } else {
+            serde_json::from_str::<Context>(text).map(|_| ())
+        };
+        assert_eq!(
+            refused.expect_err("refused").to_string(),
+            format!(
+                "an object writes the key `{key}` 2 times; an object may write a key once, and a \
+                 repeat would silently keep only one of the values at line 1 column {column}"
+            )
+        );
+    }
     let list: Context =
         serde_json::from_str(r#"[ {"b":"urn:b#","a":"urn:a#"}, "http://x/", 1.0, null ]"#)
             .expect("reads");
