@@ -309,10 +309,10 @@ x,y
     "mode": "tolerance"
   },
   "content_id": "oce:canon1:414fccb652bd576ae780f1198d6119d7bff5d33c9bf064001307ab11ef62414c",
-  "engine_version": "0.6.0",
+  "engine_version": "0.7.0",
   "kind": "commissioning",
   "passed": false,
-  "receipt_id": "receipt:fnv1a128:1ee254d61668758ab1b6fb490c09dfd6",
+  "receipt_id": "receipt:fnv1a128:d68f92e574c8bf0b1da60430d6ab1723",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:268d862461b0b585c0bcfa9e9ef5d847",
   "timings": {

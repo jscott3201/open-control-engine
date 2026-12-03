@@ -11,9 +11,12 @@
 //! golden exactly as `development` encoded it before the change (at 84db2d76, path
 //! `crates/oce-api/tests/fixtures/blob/thermal_zones_control_loops.oceb`; SHA-256
 //! `18e46d3202b6fa65a8ac6facaab1f17526eea61bb7182e42780c682d3adcc6b7`). It is never
-//! re-blessed. Its header carries this build's engine version (0.6.0 was already the version
-//! after the v0.5.0 tag, so standing rule 10's bump was done and the version does not separate
-//! the two meanings); the schedule check is what refuses it.
+//! re-blessed. Its header carries engine version 0.6.0, which was already the version after the
+//! v0.5.0 tag when the change landed, so the version never separated the two meanings and the
+//! schedule check was what refused it. Since the workspace moved to 0.7.0 (issue #835) the
+//! version check refuses both fixtures of this file first, as it refuses every 0.6.0 blob. Each
+//! test asserts that, then restamps the fixture in memory with this build's version and a
+//! recomputed CRC (`blob_image::restamped`) so the refusal it observes is the one it is about.
 //!
 //! `fixtures/blob_triggered_sampler_pre_trigger_false.oceb` is the `generic_time_suppression`
 //! golden as `development` encoded it before the change (at 56c81a85, path
@@ -24,7 +27,35 @@
 //! `InitialStateMismatch`. It is never re-blessed.
 
 use oce_api::BlobError;
-use oce_graph::blob::{ENGINE_VERSION, ScheduleFault, decode};
+use oce_graph::blob::{ENGINE_VERSION, EngineVersion, ScheduleFault, decode};
+
+use crate::blob_image::restamped;
+
+/// The version both fixtures were written under.
+const WRITTEN_BY: EngineVersion = EngineVersion {
+    major: 0,
+    minor: 6,
+    patch: 0,
+};
+
+/// `fixture` as it sits on disk is refused by its engine version and by nothing later; the
+/// same bytes under this build's version, which pass that check.
+fn past_the_version_check(fixture: &[u8]) -> Vec<u8> {
+    assert_eq!(
+        decode(fixture).err(),
+        Some(BlobError::EngineVersionMismatch {
+            found: WRITTEN_BY,
+            expected: ENGINE_VERSION,
+        })
+    );
+    let bytes = restamped(fixture);
+    assert_eq!(bytes.len(), fixture.len());
+    assert!(
+        !matches!(decode(&bytes), Err(BlobError::EngineVersionMismatch { .. })),
+        "the restamped bytes pass the version check"
+    );
+    bytes
+}
 
 const OLD_SCHEDULE: &[u8] = include_bytes!("fixtures/blob_trigger_scheduled_after_its_reader.oceb");
 const CURRENT: &[u8] = include_bytes!("fixtures/blob/thermal_zones_control_loops.oceb");
@@ -34,7 +65,7 @@ const SAMPLER_CURRENT: &[u8] = include_bytes!("fixtures/blob/generic_time_suppre
 
 #[test]
 fn a_blob_scheduling_a_reset_pid_before_its_trigger_producer_is_refused() {
-    match decode(OLD_SCHEDULE) {
+    match decode(&past_the_version_check(OLD_SCHEDULE)) {
         Err(BlobError::InvalidSchedule {
             position: 0,
             fault: ScheduleFault::EmitBefore,
@@ -46,11 +77,13 @@ fn a_blob_scheduling_a_reset_pid_before_its_trigger_producer_is_refused() {
 
 #[test]
 fn the_refused_blob_differs_from_the_current_golden_only_by_its_schedule() {
-    // Same length, same content id and engine version; the summaries agree on everything but
-    // the decoder's verdict, so the refusal comes from the schedule and nothing else.
-    assert_eq!(OLD_SCHEDULE.len(), CURRENT.len());
-    assert_ne!(OLD_SCHEDULE, CURRENT);
-    let old = oce_api::inspect_blob(OLD_SCHEDULE).expect("the old blob is well formed");
+    // Same length and same content id, and under this build's version the summaries agree on
+    // everything but the decoder's verdict, so the refusal comes from the schedule and nothing
+    // else.
+    let old_schedule = past_the_version_check(OLD_SCHEDULE);
+    assert_eq!(old_schedule.len(), CURRENT.len());
+    assert_ne!(old_schedule, CURRENT);
+    let old = oce_api::inspect_blob(&old_schedule).expect("the old blob is well formed");
     let current = oce_api::inspect_blob(CURRENT).expect("the golden is well formed");
     assert_eq!(old.content_id, current.content_id);
     assert_eq!(old.engine_version, current.engine_version);
@@ -81,13 +114,14 @@ fn the_refused_blob_differs_from_the_current_golden_only_by_its_schedule() {
 
 #[test]
 fn a_blob_whose_triggered_sampler_starts_with_pre_trigger_false_is_refused() {
-    match decode(SAMPLER_SEEDED_FALSE) {
+    let seeded_false = past_the_version_check(SAMPLER_SEEDED_FALSE);
+    match decode(&seeded_false) {
         Err(BlobError::InitialStateMismatch { .. }) => {}
         Err(other) => panic!("expected InitialStateMismatch, got {other:?}"),
         Ok(_) => panic!("a TriggeredSampler seeded with pre(trigger) = false was accepted"),
     }
-    assert_eq!(SAMPLER_SEEDED_FALSE.len(), SAMPLER_CURRENT.len());
-    let old = oce_api::inspect_blob(SAMPLER_SEEDED_FALSE).expect("well formed");
+    assert_eq!(seeded_false.len(), SAMPLER_CURRENT.len());
+    let old = oce_api::inspect_blob(&seeded_false).expect("well formed");
     let current = oce_api::inspect_blob(SAMPLER_CURRENT).expect("well formed");
     assert_eq!(old.content_id, current.content_id);
     assert!(matches!(

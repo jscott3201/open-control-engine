@@ -429,7 +429,7 @@ fn populated_portable_vector_is_target_independent() {
     assert_eq!(actual, expected);
     assert_eq!(
         fnv(&actual),
-        290_998_916_226_510_573_226_639_275_183_988_187_161
+        119_797_726_985_764_167_421_165_209_065_189_548_056
     );
     EngineStateSnapshot::from_bytes(&actual).unwrap();
 }

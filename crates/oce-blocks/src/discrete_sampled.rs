@@ -171,11 +171,17 @@ impl Block for Sampler {
     }
 
     fn validate_state(&self, region: &[u64], state_t: Time, _prev_t: Time) -> Result<(), String> {
-        crate::state_contract::validate_sampled(region, state_t, self.period(), false, false)
+        crate::state_contract_sample_clock::validate_sampled(
+            region,
+            state_t,
+            self.period(),
+            false,
+            false,
+        )
     }
 
     fn time_is_representable(&self, t_now: Time, region: &[u64]) -> bool {
-        crate::state_contract::sampled_time_representable(
+        crate::state_contract_sample_clock::sampled_time_representable(
             t_now,
             region,
             self.period(),
@@ -185,7 +191,11 @@ impl Block for Sampler {
     }
 
     fn simulation_time_is_representable(&self, first: Time, last: Time, _region: &[u64]) -> bool {
-        crate::state_contract::sampled_horizon_representable(first, last, self.period())
+        crate::state_contract_sample_clock::sampled_horizon_representable(
+            first,
+            last,
+            self.period(),
+        )
     }
 
     fn emit_from_state(
@@ -265,7 +275,7 @@ impl Block for ZeroOrderHold {
     }
 
     fn validate_state(&self, region: &[u64], state_t: Time, _prev_t: Time) -> Result<(), String> {
-        crate::state_contract::validate_sampled(
+        crate::state_contract_sample_clock::validate_sampled(
             region,
             state_t,
             self.sampler().period(),
@@ -378,11 +388,17 @@ impl Block for FirstOrderHold {
     }
 
     fn validate_state(&self, region: &[u64], state_t: Time, _prev_t: Time) -> Result<(), String> {
-        crate::state_contract::validate_sampled(region, state_t, self.period(), true, false)
+        crate::state_contract_sample_clock::validate_sampled(
+            region,
+            state_t,
+            self.period(),
+            true,
+            false,
+        )
     }
 
     fn time_is_representable(&self, t_now: Time, region: &[u64]) -> bool {
-        crate::state_contract::sampled_time_representable(
+        crate::state_contract_sample_clock::sampled_time_representable(
             t_now,
             region,
             self.period(),
@@ -392,7 +408,11 @@ impl Block for FirstOrderHold {
     }
 
     fn simulation_time_is_representable(&self, first: Time, last: Time, _region: &[u64]) -> bool {
-        crate::state_contract::sampled_horizon_representable(first, last, self.period())
+        crate::state_contract_sample_clock::sampled_horizon_representable(
+            first,
+            last,
+            self.period(),
+        )
     }
 
     fn emit_from_state(

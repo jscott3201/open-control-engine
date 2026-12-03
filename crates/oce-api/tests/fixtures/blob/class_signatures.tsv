@@ -67,7 +67,7 @@ f1bbeebb300d46ba	CDL.Logical.Nor
 b139f370439fb99a	CDL.Logical.Switch
 854cd378efcc1606	CDL.Logical.Pre
 0f38dfa723d8891f	CDL.Logical.Edge
-7e9a42cae1e2f6b9	CDL.Logical.Sources.SampleTrigger
+9fc64b1b7b23d9ca	CDL.Logical.Sources.SampleTrigger
 4b751efb35cba37b	CDL.Logical.Proof
 f30245556b4b3115	CDL.Logical.VariablePulse
 7222decf4a6b4da3	CDL.Logical.FallingEdge

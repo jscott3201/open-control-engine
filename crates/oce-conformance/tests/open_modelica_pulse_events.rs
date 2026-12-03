@@ -27,16 +27,14 @@
 //! Every compared signal equals OpenModelica bit for bit at every frame, except: timers, within
 //! 1e-6 (OpenModelica's table changes land a little after each frame, so a timer reads that
 //! much off a whole second); means, within 1e-12 (OpenModelica writes 16 significant digits,
-//! and a mean of three samples needs 17); and the columns of eleven registered, open known
+//! and a mean of three samples needs 17); and the columns of ten registered, open known
 //! divergences. `DVG-000003` to `DVG-000007` and `DVG-000009` to `DVG-000012` are limits the
 //! owner accepted (issue #800's ruling 2 and the reviews of GitHub #805): fallback cones with a
 //! `Pre`, at frame 0 too; several sample instants in one frame; an instant between frames shown
 //! at the next with that frame's values; a data input carrying a converted pulse; OpenModelica's
 //! reinit on a negated sample's fall. `DVG-000013` was merged open by the owner's ruling of
-//! 2026-11-28 and is not accepted. `DVG-000014` is registered open by the owner's ruling of
-//! 2026-12-01 on issue #835, to be resolved by the build of
-//! `docs/design/sample-trigger-negative-start.md`. Those columns equal the committed engine
-//! tables (`<stem>.engine.csv`, the register's engine evidence) instead. This file is in the
+//! 2026-11-28 and is not accepted. Those columns equal the committed engine tables
+//! (`<stem>.engine.csv`, the register's engine evidence) instead. This file is in the
 //! `conformance` binary, which no per-PR job runs (nightly `release-gate.yml` and
 //! `gate.sh full`).
 //!
@@ -53,14 +51,16 @@
 //! `latT` together. `MixedFallbackPilot`'s `togD` is frame snapping as `DVG-000005`: a
 //! `SampleTrigger(1.5 s)` instant between frames.
 //!
-//! `DVG-000014`: `SampleTrigger` fires no instant before `t = 0`, where the pinned
-//! `SampleTrigger.mo` fires every point of its lattice from the run's start on. In the two runs
-//! that start on an instant, every count is behind OpenModelica's at every frame by the instants
-//! before zero, and every sampler holds its `y_start` until the engine's first instant and
-//! equals OpenModelica from there; in the off-grid run they part from the first frame after
-//! OpenModelica's first instant. Those pilots' held table moves an eighth of a frame after each
-//! frame, so an instant between frames samples the value the engine reads at the next frame, and
-//! frame snapping (`DVG-000005`) does not show in them.
+//! `DVG-000014` (`SampleTrigger` fired no instant before `t = 0`, where the pinned
+//! `SampleTrigger.mo` fires every point of its lattice from the run's start on) is resolved by
+//! issue #835: the block holds its last reached index at any sign, and all 32 columns of the
+//! three negative-start runs, 16 counts and 16 samplers, equal OpenModelica at every frame.
+//! The tables of the engine before the change are kept (`<stem>.clamped_index.engine.csv`) and
+//! checked below: in the two runs that start on an instant every count was behind at every
+//! frame and every sampler held its `y_start` until the frame at zero; in the off-grid run they
+//! parted from the first frame after OpenModelica's first instant. Those pilots' held table
+//! moves an eighth of a frame after each frame, so an instant between frames samples the value
+//! the engine reads at the next frame, and frame snapping (`DVG-000005`) does not show in them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,7 +76,7 @@ const DIR: &str = "fixtures/open_modelica/pulse_events";
 const REGISTER: &str = include_str!("fixtures/known_divergence/register.json");
 const TEMPLATE: &[u8] =
     include_bytes!("../../../tools/openmodelica-event-reference/events/simulate_pulses.mos");
-/// The open divergence of issue #835: `SampleTrigger` fires no instant before `t = 0`.
+/// The divergence issue #835 resolved: `SampleTrigger` fired no instant before `t = 0`.
 const NEGATIVE_START: &str = "DVG-000014";
 /// Frames 0 to 9 of a pilot.
 const EVERY_FRAME: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -313,76 +313,24 @@ fn pilots() -> [Pilot; 13] {
                 ),
             ]
         ),
+        // Issue #835's three runs from before `t = 0`: every column is `Exact`.
         init_pilot!(
             "sample_trigger_negative_start",
             pulse_event_documents::sample_trigger_negative_start,
             "SampleTriggerNegativeStartPilot",
-            &[
-                ("c1", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("c15", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("c2", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("c3", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("t1", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-                ("t15", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-                ("t2", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-                ("t3", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-            ]
+            &[]
         ),
         init_pilot!(
             "sample_trigger_negative_start_shifted",
             pulse_event_documents::sample_trigger_negative_start_shifted,
             "SampleTriggerNegativeStartShiftedPilot",
-            &[
-                ("c1h", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("c1n", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("c2h", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("c2a", Registered(NEGATIVE_START, EVERY_FRAME)),
-                ("t1h", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-                ("t1n", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-                ("t2h", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-                ("t2a", Registered(NEGATIVE_START, &[0, 1, 2, 3, 4, 5])),
-            ]
+            &[]
         ),
         init_pilot!(
             "sample_trigger_negative_start_off_grid",
             pulse_event_documents::sample_trigger_negative_start_off_grid,
             "SampleTriggerNegativeStartOffGridPilot",
-            &[
-                (
-                    "c1",
-                    Registered(NEGATIVE_START, &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                ("c15", Registered(NEGATIVE_START, &[2, 3, 4, 5, 6, 7, 8, 9])),
-                (
-                    "c2",
-                    Registered(NEGATIVE_START, &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                ("c3", Registered(NEGATIVE_START, &[2, 3, 4, 5, 6, 7, 8, 9])),
-                (
-                    "c1h",
-                    Registered(NEGATIVE_START, &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                (
-                    "c1n",
-                    Registered(NEGATIVE_START, &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                (
-                    "c2h",
-                    Registered(NEGATIVE_START, &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                (
-                    "c2a",
-                    Registered(NEGATIVE_START, &[1, 2, 3, 4, 5, 6, 7, 8, 9])
-                ),
-                ("t1", Registered(NEGATIVE_START, &[1, 2, 3, 4])),
-                ("t15", Registered(NEGATIVE_START, &[2, 3, 4])),
-                ("t2", Registered(NEGATIVE_START, &[1, 2, 3, 4])),
-                ("t3", Registered(NEGATIVE_START, &[2, 3, 4])),
-                ("t1h", Registered(NEGATIVE_START, &[1, 2, 3, 4])),
-                ("t1n", Registered(NEGATIVE_START, &[1, 2, 3, 4])),
-                ("t2h", Registered(NEGATIVE_START, &[1, 2, 3, 4])),
-                ("t2a", Registered(NEGATIVE_START, &[1, 2, 3, 4])),
-            ]
+            &[]
         ),
     ]
 }
@@ -555,97 +503,15 @@ fn registered_rows_name_exactly_the_open_entries_this_file_compares() {
         })
         .collect();
     known_divergence::assert_rows_name_exactly_the_open_entries_compared_in(HERE, &named);
-    assert!(named.contains(NEGATIVE_START));
-}
-
-/// An engine table's columns by name: `time,<name>,...` then one row per frame.
-fn engine_columns(table: &str) -> BTreeMap<&str, Vec<f64>> {
-    let mut lines = table.lines();
-    let names: Vec<&str> = lines.next().expect("a header").split(',').collect();
-    let mut out: BTreeMap<&str, Vec<f64>> = names.iter().map(|n| (*n, Vec::new())).collect();
-    for line in lines {
-        for (name, cell) in names.iter().zip(line.split(',')) {
-            out.get_mut(name)
-                .expect("a column")
-                .push(cell.parse().expect("a number"));
-        }
-    }
-    out
-}
-
-/// A kept pre-change engine table: its pilot's stem, its text, and each column that moved with
-/// the frames where the kept column parts from OpenModelica.
-type KeptTable = (
-    &'static str,
-    &'static str,
-    &'static [(&'static str, &'static [usize])],
-);
-
-/// `DVG-000008` (a negated sample in `clr`), resolved by issue #810: the register keeps the
-/// tables of the engine that did not store `clr`'s previous value, and they differ from this
-/// engine's in exactly the `Latch` and `Toggle` columns whose `clr` is true between instants.
-/// The frames listed are where the kept table parts from OpenModelica; this engine's `latD`,
-/// `togD`, `latS` and `togS` are `Exact` in the comparison above.
-#[test]
-fn the_resolved_clear_divergence_keeps_the_tables_of_the_engine_that_stored_no_clr() {
-    let entry = &REGISTER[REGISTER
-        .find(r#""id": "DVG-000008""#)
-        .expect("DVG-000008 is registered")..];
-    let entry = &entry[..entry.find(r#""id": "DVG-000009""#).expect("the next entry")];
+    // Not vacuous: the pilots do name registered rows. No id is named here, so resolving an
+    // entry removes its rows and nothing else (the helper refuses a resolved entry with rows).
     assert!(
-        entry.contains(r#""state": "resolved""#),
-        "DVG-000008 is resolved"
+        !named.is_empty(),
+        "no pilot names a registered divergence, so this test compares nothing"
     );
-    let kept: [KeptTable; 3] = [
-        (
-            "latch_clear",
-            fixture!("latch_clear", ".unstored_clear.engine.csv"),
-            &[("latD", &[1, 3, 5, 7, 9]), ("togD", &[1, 2, 5, 6, 9])],
-        ),
-        (
-            "mixed_fallback",
-            fixture!("mixed_fallback", ".unstored_clear.engine.csv"),
-            &[("togD", &[1, 7])],
-        ),
-        (
-            "clear_rise",
-            fixture!("clear_rise", ".unstored_clear.engine.csv"),
-            &[
-                ("latS", &[2, 3, 4, 5, 6, 7, 8, 9]),
-                ("togS", &[2, 3, 4, 5, 6, 7, 8, 9]),
-                ("latT", &[1]),
-                ("togT", &[1]),
-            ],
-        ),
-    ];
-    for (stem, before, moved) in kept {
-        assert!(entry.contains(&sha256(before.as_bytes())), "{stem}");
-        let pilot = pilots()
-            .into_iter()
-            .find(|p| p.stem == stem)
-            .expect("a pilot");
-        let reference = CombiTimeTable::parse(pilot.canonical).expect("canonical table");
-        let (names, rows) = columns(&reference);
-        let (before, now) = (engine_columns(before), engine_columns(pilot.engine));
-        assert_eq!(
-            before.keys().collect::<Vec<_>>(),
-            now.keys().collect::<Vec<_>>()
-        );
-        for (column, was) in &before {
-            match moved.iter().find(|(n, _)| n == column) {
-                None => assert_eq!(was, &now[column], "{stem} {column} did not move"),
-                Some((_, frames)) => {
-                    assert_ne!(was, &now[column], "{stem} {column} moved");
-                    let om = names.iter().position(|n| n == column).expect(column);
-                    let differ: Vec<usize> = (0..rows.len())
-                        .filter(|&k| was[k].to_bits() != rows[k][om].to_bits())
-                        .collect();
-                    assert_eq!(&differ, frames, "{stem} {column} before the change");
-                }
-            }
-        }
-    }
 }
+
+mod kept_tables;
 
 /// The vendored copy of a class source a pilot's record names.
 fn vendored(path: &str) -> &'static [u8] {
