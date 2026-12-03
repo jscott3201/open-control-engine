@@ -832,7 +832,7 @@ every frame from the first; the engine, which fired 29 times there before the fi
 from it at 25 frames of `cycle` from frame 3 on, where a one-frame hold ends an ulp past the next
 frame on the table's clock.
 
-**`DVG-000017`, open and not accepted.** The six runs here that differ on the table's clock are
+**`DVG-000017`, open and not accepted** (GitHub #894). The six runs here that differ on the table's clock are
 not `DVG-000016`: every hold is a whole number of frames, and on an exact clock the engine's rule
 gives OpenModelica's output on all nine. By the owner's ruling of 2026-12-02 on issue #883 they
 are registered as `DVG-000017`, "an open entry that is **not** an accepted limit (the

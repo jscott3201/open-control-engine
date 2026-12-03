@@ -441,8 +441,8 @@ their exact frames, and the entry's disposition quotes the limit. The six at one
 frames are not in it: settled at each frame on an exact clock the equations give OpenModelica's
 output on all nine 0.1 s runs, so they differ by `f64` clock arithmetic alone.
 
-**`Integers.Stage` at 0.1 s frames: `DVG-000017`, open and not accepted** (owner ruling of
-2026-12-02 on issue #883). Those six runs, `cycle`, `alternate` and `top_stage` at holds of one
+**`Integers.Stage` at 0.1 s frames: `DVG-000017`, open and not accepted** (GitHub #894; owner
+ruling of 2026-12-02 on issue #883). Those six runs, `cycle`, `alternate` and `top_stage` at holds of one
 and three frames, differ from OpenModelica at 25, 81, 20, 56, 1 and 1 of 200 frames on the
 table's clock. At a firing the block sets `tNext = t + holdDuration` in `f64`, which at some
 frames lands one ulp past the frame the hold names (`0.2 + 0.1 = 0.30000000000000004`): there

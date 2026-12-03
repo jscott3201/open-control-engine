@@ -158,7 +158,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 ### Verification
 
 - **`DVG-000017` registers, open and not accepted, `Integers.Stage`'s late firing at 0.1 s frames
-  from `f64` clock arithmetic** (issue #883). Six runs of `StageTenthFramePilot`, `cycle`,
+  from `f64` clock arithmetic** (GitHub #894, issue #883). Six runs of `StageTenthFramePilot`, `cycle`,
   `alternate` and `top_stage` at holds of one and three 0.1 s frames, differ from OpenModelica at
   25, 81, 20, 56, 1 and 1 of 200 frames on the table's clock: at a firing the block sets
   `tNext = t + holdDuration` in `f64`, which at some frames lands one ulp past the frame the hold
