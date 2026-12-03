@@ -122,7 +122,7 @@ fn warm_up() {
 
 /// The reader's peak a node over `n`, 2n and 4n units of `build` (`nodes(n)` nodes each), and
 /// the peak over the nodes at each size; whether each reads is `reads`, and the facade's load
-/// peaks where the reader does.
+/// peaks no more than 64 KiB above the reader's.
 fn per_node(
     build: impl Fn(usize) -> Vec<u8>,
     nodes: impl Fn(usize) -> usize,

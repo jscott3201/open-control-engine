@@ -19,7 +19,7 @@
 //!
 //! Each cost below is a ceiling for each size and for the slope from 1x to 4x, so it holds
 //! linearly; the ceilings have headroom over what was measured (in brackets, with the base). The
-//! facade's load peaks where the reader does in every row. Measured with `allocation-counter`,
+//! facade's load peaks no more than 64 KiB above the reader's in every row. Measured with `allocation-counter`,
 //! whose counters are local to the measuring thread; a reallocation counts its old and its new
 //! block at once, as the counter sees a grow or a shrink.
 
@@ -98,7 +98,7 @@ enum Peak {
 }
 
 /// The peak a unit at `n`, `2n` and `4n` units of `shape`, less the minimal loop's own, and the
-/// slope from 1x to 4x; the facade's load peaks where the reader does, and the shape reads and
+/// slope from 1x to 4x; the facade's load peaks no more than 64 KiB above the reader's, and the shape reads and
 /// loads as `shape.loads` says.
 fn per_unit(shape: &Shape, n: usize, on: Peak) -> (u64, Vec<u64>) {
     let (model, _) = read(MODEL.as_bytes());
