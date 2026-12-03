@@ -107,6 +107,70 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to revision 30, traceability only.
 ### Verification
 
+- **`Integers.Stage` ran in OpenModelica with holds off the frame grid: the engine keeps its
+  own hold since its own last change, and it is not always the later of the two**
+  (GitHub #888, issues #874 and #883). Evidence only: `Stage` is unchanged and this change
+  registers nothing; `DVG-000015` covers the four on-grid runs of `StagePilot` (GitHub #878).
+  Two pilots run the pinned `Stage.mo` in the digest-pinned OpenModelica 1.25.1
+  container (`regenerate.sh ... stage-off-grid`): `StageOffGridPilot.mo`, thirty 1 s frames with
+  holds of 0.3, 0.5, 1.5 and 2.5 s at `n` = 2, 4 and 8, `h` at both validated bounds, the
+  counterexample and the late expiry of `docs/design/stage-settled-state.md` and a start below
+  `-h`; and `StageTenthFramePilot.mo`, two hundred 0.1 s frames with holds of one, three and ten
+  frames. `u` is constant between frames and drives every `Stage` twice (inside the frame's
+  sample event and from a held table, which agree on all 34 runs); the runs keep the protected
+  `tNext`, so every firing between frames is on file (`*.firings.csv`).
+  `open_modelica_stage_off_grid.rs` drives the engine with the same parameters and inputs and
+  keeps its outputs (`OCE_BLESS_STAGE_OFF_GRID=1` rewrites them).
+  - **The tool confirms the design note's models.** OpenModelica fires at the hold's end on the
+    sample it holds (2.5 s on `u = 0.6`, where the engine fires at frame 3 on 0.2); it fires
+    again every hold while the condition stays true, 32 times in a row at the top stage at a
+    0.3 s hold, its hold walking across the frames; the counterexample gives 0 2 2 2 with
+    firings at 1, 1.3, 1.6, 1.9 and 2.2 s; and from a start below `-h` at `holdDuration = 0`
+    neither tool ever stages.
+  - **Frame for frame the engine equals OpenModelica on 5 of the 34 runs, on the table's
+    clock** (the zero-hold latch, the on-grid control and the three ten-frame holds at 0.1 s
+    frames; on `k * 0.1` one of those three differs, at 11 frames, and on accumulated time all
+    three, at 173, 77 and 31) and differs at pinned frames on the rest.
+    `open_modelica_stage_hold_claim.rs` shows why: the pinned equations in continuous time with
+    the input held equal OpenModelica at every frame and every firing, and evaluated once a
+    frame they equal the engine. Each engine hold is the authored one rounded up to the frame
+    grid where the tool's is exact, and both fire again at the top stage, so the two firing
+    sequences have different periods and their phases walk against each other; the expiry is
+    seen late on a newer sample; the single evaluation of `DVG-000015` governs wherever the
+    hold is at most the frame period; and at 0.1 s frames what is left is clock arithmetic
+    (issue #883).
+  - **The engine keeps its own hold, and may be ahead of the tool or behind it.** The engine
+    never changes `y` sooner than `holdDuration` after its own last change, on every run and
+    clock: 661 changes read from its own tables, exact to within the clock's rounding (and 931
+    firings of the once-a-frame equations, by construction). Of its 142
+    changes on the 1 s runs 87 reach a stage in the same frame interval as OpenModelica, 17
+    trail it (OpenModelica had been there for up to 4.5 s at a 2.5 s hold), 26 lead it (in 23
+    OpenModelica follows, up to 1.5 s later at a 2.5 s hold) and 12 come where OpenModelica
+    moved to another stage. Pinned frame by frame; the times are observed, not bounds. The
+    same checks run on a model of the engine after the fix (the equations settled at each
+    frame; not engine evidence): at a hold of half a frame it equals OpenModelica at every
+    frame, at 0.3 s it differs at single frames, and at 1.5 and 2.5 s it is today's engine but
+    for one change.
+  - **Owner ruling (2026-12-02, issue #874), revised on this evidence.** The accepted limit
+    reads: "The engine never changes stage sooner than `holdDuration` after its own last
+    change (exact, by construction). Against a Modelica tool, a hold that is not a multiple of
+    the frame period gives a different firing sequence; no bound on how far apart the two are
+    is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a
+    2.5 s hold on 1 s frames) are observations. A hold that is a multiple of the frame period
+    is the documented way to follow the tool." The longest the tool took to follow after
+    moving elsewhere first is 2.0 s; 4 of the 17 trails are longer than the hold. No register
+    entry covers these runs yet:
+    `DVG-000016` will be registered as an accepted limit in its own PR after the `Stage` fix
+    re-blesses the two off-grid engine tables. `docs/design/stage-settled-state.md` section
+    2.3 says so.
+  - **For issue #883.** At 0.1 s frames OpenModelica fires at the frame a hold names every
+    time; the engine's exact comparison waits one more frame on 12 of 61 holds of 0.3 s on the
+    table's clock, 13 of 61 on `k * 0.1` and 32 of 54 on accumulated time, and on 0 of 18, 0
+    of 18 and 11 of 17 holds of 1 s.
+  - No block, golden or format changed. Both test files are in the `conformance` binary
+    (nightly). `docs/ci-and-the-gate.md`, `.agents/project-facts.md` and `AGENTS.md` now list
+    the nine modules of that binary that read vendored files (`open_modelica_pulse_events`
+    was missing).
 - **`DVG-000014` is resolved, and `OptimalStart` is replayed at its true start times** (GitHub
   #889, issue #835). The three OpenModelica runs that start before `t = 0`, registered open in
   GitHub #880, now equal the engine in all 32 columns at every frame, with no registered row;

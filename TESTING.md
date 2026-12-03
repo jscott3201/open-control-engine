@@ -294,7 +294,27 @@ single evaluation per frame, registered open as `DVG-000015`, and the fifth, the
 for another reason (the tool's own relation handling) and is outside that entry. There it is
 evidence of the difference, not an oracle for the engine.
 It says nothing about a hold that is not a whole number of frames, a non-default `h` or `n`
-above 4. These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
+above 4: `open_modelica_stage_off_grid.rs` runs those (issues #874 and #883), 34 runs over two
+pilots, holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames and of one, three and ten frames at 0.1 s
+frames, with every firing of the tool's `when` between frames kept beside the frame projection.
+It is an oracle for what OpenModelica does with the pinned class on those inputs, and for the
+five runs where the engine equals it on the table's clock (a start below `-h` at a zero hold
+among them; of the three at 0.1 s frames one differs on `k * 0.1` and all three on
+accumulated time); on the
+other 29 it pins the differing frames and is evidence of the difference, not an oracle for the
+engine. `open_modelica_stage_hold_claim.rs` beside it holds the equations that explain each
+difference (the pinned class in continuous time is OpenModelica, once a frame the engine) and
+tests what the owner's ruling rests on: it is an oracle for "the engine never fires sooner than
+`holdDuration` after its own last firing", which holds on every run and clock, and it sets
+each of the engine's 142 changes of `y` on the 1 s runs beside OpenModelica's output and pins
+the frames: 87 meet it, 17 trail it, 26 lead it and 12 cross it. By the owner's ruling of
+2026-12-02 on issue #874, "no bound on how far apart the two are is claimed, and the measured
+maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are
+observations": the file pins those maxima as observations, not bounds. It also runs the same
+checks on a model of the engine after the `Stage` fix (the equations settled at each frame),
+which is not engine evidence. It is not an oracle for the engine after the `Stage` fix, nor
+for a tolerance on the expiry comparison (it counts, for issue #883, how often the engine waits
+a frame at 0.1 s frames where OpenModelica fires). These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
 a provenance record binds each one's pilot, simulation script, raw result and canonical tables by
 digest, and the class source OpenModelica ran to the vendored copy. `oce-verify`'s
 `building_33_openmodelica_frames.rs` compares upstream's `CoolingCoilValve` on 78 synthetic frames
