@@ -34,7 +34,7 @@
 //! instant at `integer(time/period)*period + mod(shift, period)` of the start time, so it fires
 //! the midnights before `t = 0`. The engine did not until issue #835 (it fired its first instant
 //! at `t = mod(shift, period)`), so these two replays ran on a frame clock moved forward by
-//! whole days. Issue #850 measured them at their true start times on that engine: `tOpt`
+//! whole days. Issue #835 measured them at their true start times on that engine: `tOpt`
 //! matched at 67 and 37 of the 101 instants (figures from that issue, not re-measured here).
 //! Both now match at all 101 on the reference's own clock.
 

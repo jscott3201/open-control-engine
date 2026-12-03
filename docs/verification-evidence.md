@@ -764,7 +764,7 @@ each trace pins how many such samples it has.
   start at `-660000 s` and `-172800 s` and are replayed there, on the reference's own clock:
   `tOpt`, `optOn` and `TZon` match at 101 of 101 instants each, where before issue #835 the
   engine's `SampleTrigger` fired no midnight before `t = 0` and `tOpt` matched at 37 and 67
-  (measured in issue #850, not re-measured since).
+  (measured in issue #835, not re-measured since).
   Both starts are whole 1 s frames with a midnight trigger of `shift = 0`; no other start, and
   no trigger phase before zero, is compared here (the `SampleTrigger` runs above are).
 - **Every parameter.** Only the 101 recorded instants are compared, 6,600 to 8,300 s apart, and

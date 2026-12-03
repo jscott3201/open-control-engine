@@ -105,8 +105,14 @@ fn the_decoded_blob_runs_the_same_frames_before_zero() {
         executable
             .execute_frame(t, &values, &sink)
             .expect("executes");
-        // The same warnings at the same frames: the span from -3.25 s to -2 s, and no other.
+        // The same warnings at the same frames. Only the frame from -3.25 s to -2 s warns: the
+        // frame from 0 s to 2.5 s spans two instants too, after the block has already warned.
         assert_eq!(sink.0.get(), warnings, "warnings at t {t}");
+        assert_eq!(
+            warnings,
+            usize::from(t == -2.0),
+            "the warning's frame, t {t}"
+        );
         warned += warnings;
         let outs: Vec<Value> = executable.output_values().cloned().collect();
         let paths: Vec<&str> = executable.outputs().iter().map(|o| o.path).collect();
@@ -118,7 +124,7 @@ fn the_decoded_blob_runs_the_same_frames_before_zero() {
         // The raw state words agree after every frame, the trigger's index and flags among them.
         assert_eq!(engine.state_words(), executable.state_words(), "t {t}");
     }
-    assert_eq!(warned, 1, "the run spans two instants in one frame once");
+    assert_eq!(warned, 1, "the block warns once in a run");
 }
 
 #[test]
