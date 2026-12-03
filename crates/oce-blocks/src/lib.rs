@@ -121,6 +121,7 @@ mod source_timetable;
 mod state_contract;
 mod state_contract_registry;
 mod state_contract_sample_clock;
+mod state_contract_stage;
 mod utilities;
 
 pub use conversions::{BooleanToInteger, BooleanToReal, IntegerToReal, RealToInteger};
@@ -954,6 +955,12 @@ mod integers_stage_hold_tests;
 
 #[cfg(test)]
 mod integers_stage_state_tests;
+
+#[cfg(test)]
+mod integers_stage_state_latch_tests;
+
+#[cfg(test)]
+mod integers_stage_state_closure_tests;
 
 #[cfg(test)]
 mod pid_reset_tests;

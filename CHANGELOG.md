@@ -103,7 +103,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
   - any `y`;
   - a `tNext` that freezes `y` or lets one change beat the hold.
 
-  Issue #892 adds checks that read the parameters. The class signature hash, the blob goldens,
+  The entry for issue #892 below refuses the first, the stage out of range and the `tNext`
+  that freezes `y`. The class signature hash, the blob goldens,
   the content ids and the frame digests do not move, since no fixture document holds a `Stage`
   and the hash covers a class's shape, not its tick. The engine never changes stage sooner than `holdDuration` after its own last change; at a hold
   that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
@@ -147,6 +148,52 @@ and a gate that accepted any text would restore exactly the false assurance desc
   `emit` exit 1 (nothing written) and `id` exits 2 (`not-loadable`). The authoring verbs take no
   `--deny-warnings`. The `Stage` vocabulary note's evidence cites the code (`warns:
   stage-zero-hold`), held to the engine by `oce-vocab`'s `engine_agreement.rs`.
+- **A restore refuses a `Stage` state the block cannot have written** (GitHub #896, issue #892;
+  `docs/design/stage-settled-state.md`, section 5). The state contract of `Integers.Stage` now
+  reads the instance's `n`, `holdDuration` and `pre_y_start` beside its eight words, and refuses
+  with `InvalidBlockState`, naming the rule broken, a region:
+  - whose condition word is true where the hold moves `tNext`. A 0.7.0 development build before
+    GitHub #891 left that shape once a firing's hold had run; restored, it kept the top stage
+    for good;
+  - whose condition word is true at a negative `tNext` the hold cannot move, behind a stored
+    time the hold moves (`tNext = -f64::MAX` at 1000 s, say). Where no input can make the
+    condition fall, `y` stayed for good at any hold;
+  - whose `tNext` is more than one hold after its time, which froze `y`; `+inf` too, except
+    where the stored time plus the hold itself rounds to `+inf`, where the block stores it;
+  - whose stage is neither `pre_y_start` nor in `0..=n`, or whose thresholds are not the ones
+    a firing assigns with that stage. Far apart, they froze `y` too.
+
+  Capture validates the same way. Each check but the one on a far-past `tNext` is proven in
+  `state_contract_stage.rs` to pass every region the block writes, except at a NaN or `-inf`
+  hold, which only a direct construction holds, or a negative hold whose sum with a frame time
+  overflows to `-inf` (a blob's `-f64::MAX` at a frame at `-1e300`). That one refuses, by the
+  owner's ruling of 2026-12-03, one class of state the block writes: a run that starts or
+  fires at a negative time the hold cannot move, always before `-holdDuration * 2^53` (at 1 s
+  the nearest is `-(2^53 + 4)` s; at 1 ns any time before `-2^24` s, about 194 days), latches
+  there and later stands at a time the hold moves. Such a state can no longer be captured or
+  restored, and the engine runs on. Every region of the settled-state sweep's 4,000 seeded
+  traces is still accepted; of 20,000 regions drawn near the boundaries, every one of the 3,489
+  accepted ticks to an accepted region, but for 316 runs into that class, each asserted to be
+  exactly it, and every accepted region whose stored time the hold moves fires one hold later,
+  but for 43 of the block's own tie latch, which arises only at times past
+  `holdDuration * 2^53` (a positive `tNext` the hold cannot move, and a stored time in its
+  binade at which the hold is exactly half an ulp of both, `tNext`'s significand even and the
+  stored time's odd). The facade's restore and capture paths and the decoded blob's restore
+  refuse each new case. What a region that passes can still do, since neither the input nor
+  the time of the last firing is stored: with its condition word false, bring the next change
+  sooner than `holdDuration` after the last change before the restore, once; hold a wrong stage
+  in `0..=n` with its own thresholds until the next firing; carry any pair of check words the
+  condition word agrees with; and, at a stored time the hold cannot move, enter the block's own
+  latch. One freeze remains open to a host: a snapshot whose own clock is a time the hold
+  cannot move, with its condition word true, passes every check, being the block's own latch
+  at its own time (a run at `-1e300` s with `n = 2` and a 1 s hold writes
+  `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`). The restore bounds only the clock's magnitude and
+  the frame driver takes a later frame at an ordinary time; from then `y` stays latched, for
+  good where the upper threshold is not above the lower, and every later capture is refused.
+  It takes a host that restores a snapshot whose clock is that far from the present; the clock
+  and a snapshot's authenticity are the host's (`docs/host-responsibilities.md`).
+  `state_contract_revision` stays 1, and no class signature, blob, content id, frame digest or
+  golden moves.
 
 ### Documentation
 

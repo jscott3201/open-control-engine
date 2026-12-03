@@ -158,10 +158,10 @@ impl EventIteration {
 }
 
 /// A seeded xorshift64* generator (no dependency).
-struct Rng(u64);
+pub(crate) struct Rng(pub(crate) u64);
 
 impl Rng {
-    fn next(&mut self) -> u64 {
+    pub(crate) fn next(&mut self) -> u64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
         self.0 ^= self.0 >> 27;
@@ -169,11 +169,11 @@ impl Rng {
     }
 
     /// A uniform draw from `[0, 1)`.
-    fn unit(&mut self) -> f64 {
+    pub(crate) fn unit(&mut self) -> f64 {
         (self.next() >> 11) as f64 / (1_u64 << 53) as f64
     }
 
-    fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+    pub(crate) fn pick<T: Copy>(&mut self, items: &[T]) -> T {
         let index = usize::try_from(self.next() % items.len() as u64).expect("small");
         items[index]
     }
@@ -183,7 +183,7 @@ impl Rng {
 /// either side of, and just inside their edges; otherwise anywhere in `[-0.2, 1.2)`. One draw
 /// in 64 is NaN, `+inf` or `-inf` (the lemma of the note's section 2.1 holds for them too; for
 /// NaN the outputs are pinned, not claimed equal to a tool: section 3).
-fn sample(rng: &mut Rng, n: i64, h: f64) -> f64 {
+pub(crate) fn sample(rng: &mut Rng, n: i64, h: f64) -> f64 {
     if rng.next().is_multiple_of(64) {
         return rng.pick(&[f64::NAN, f64::INFINITY, f64::NEG_INFINITY]);
     }
@@ -222,8 +222,8 @@ fn compare(stage: &IntegerStage, steps: &[(f64, f64)]) -> usize {
         stage
             .validate_state(&region, t, t)
             .unwrap_or_else(|error| panic!("refused its own state ({error}): {}", context()));
-        // Word 6 is true only where the hold cannot move the clock: the state a restore of a
-        // snapshot written before issue #874's build can hold, and this build cannot (#892).
+        // Word 6 is true only where the hold cannot move the clock, which the state contract
+        // now holds a restored region to (`integers_stage_state_tests.rs`).
         let t_next = f64::from_bits(region[1]);
         assert!(
             region[6] == 0 || t_next + stage.hold_duration == t_next,

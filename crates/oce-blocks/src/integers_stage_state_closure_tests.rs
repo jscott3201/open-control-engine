@@ -1,0 +1,197 @@
+//! `CDL.Integers.Stage`'s state contract run as the induction and the liveness argument of
+//! `state_contract_stage.rs`, on seeded regions drawn near its boundaries: every region it
+//! accepts ticks to one it accepts, but for the one class check 4 refuses by ruling, which
+//! appears and is exactly that class; and from every region it accepts whose stored time the
+//! hold moves, the frame one hold later fires, but for the tie latch.
+
+use super::{Block, IntegerStage};
+use crate::integers_stage::threshold;
+use crate::integers_stage_settled_tests::{Rng, sample};
+use crate::integers_stage_state_tests::{FAR_PAST_LATCH, assigned};
+use crate::integers_stage_tests::tick;
+
+const TWO_53: f64 = 9_007_199_254_740_992.0;
+const TWO_60: f64 = 1_152_921_504_606_846_976.0;
+
+/// A region drawn near the contract's boundaries for `stage` at time `t`: each word from the
+/// values a run writes, the values one step past them, and a few far away.
+fn drawn_region(rng: &mut Rng, stage: &IntegerStage, t: f64) -> Vec<u64> {
+    let n = stage.n;
+    let hold = stage.hold_duration;
+    let y = rng.pick(&[stage.pre_y_start, -1, 0, 1, n / 2, n, n.wrapping_add(1)]);
+    let (upper, lower) = match rng.next() % 4 {
+        0 => (0.0, 0.0),
+        1 if (1..=n).contains(&y) => assigned(y, n),
+        2 => (0.0, threshold(rng.pick(&[1, 2, n]).min(n), n)),
+        _ => {
+            let (upper, lower) = assigned(rng.pick(&[1, n]), n);
+            (upper, rng.pick(&[lower, lower.next_up(), -0.0, upper]))
+        }
+    };
+    let bound = t + hold;
+    let t_next = rng.pick(&[
+        bound,
+        bound.next_down(),
+        bound.next_up(),
+        t,
+        t - 1.0,
+        t - hold,
+        f64::INFINITY,
+        -1e300,
+    ]);
+    let (check_upper, check_lower) = (rng.next() % 2, rng.next() % 2);
+    let condition = t >= t_next && (check_upper == 1 || check_lower == 0);
+    let condition = u64::from(condition) ^ u64::from(rng.next().is_multiple_of(8));
+    vec![
+        y.cast_unsigned(),
+        t_next.to_bits(),
+        upper.to_bits(),
+        lower.to_bits(),
+        check_upper,
+        check_lower,
+        condition,
+        t.to_bits(),
+    ]
+}
+
+/// Whether `region` is in the class check 4 refuses: word 6 true at a positive hold, `tNext`
+/// negative and before the stored time, and the hold moves the stored time.
+fn far_past_latch(stage: &IntegerStage, region: &[u64]) -> bool {
+    let hold = stage.hold_duration;
+    let (t_next, t) = (f64::from_bits(region[1]), f64::from_bits(region[7]));
+    region[6] == 1 && hold > 0.0 && t_next < 0.0 && t_next < t && t + hold != t
+}
+
+/// What one frame one hold after an accepted `region` does, where the hold moves its stored
+/// time to a finite time: `Some(true)` if it fires (`y` moves), `Some(false)` if not, `None`
+/// where the liveness argument asks nothing (a hold that is not positive, or one that cannot
+/// move the stored time, or a sum that is not finite). The input is 2, or -1 at stage `N`,
+/// which makes the condition true from any check words (`state_contract_stage.rs`, Liveness).
+fn fires_one_hold_later(stage: &IntegerStage, region: &[u64]) -> Option<bool> {
+    let hold = stage.hold_duration;
+    let t = f64::from_bits(region[7]);
+    let later = t + hold;
+    if hold.is_nan() || hold <= 0.0 || later == t || !later.is_finite() {
+        return None;
+    }
+    let y = region[0].cast_signed();
+    let u = if y == stage.n.max(1) { -1.0 } else { 2.0 };
+    let mut probe = region.to_vec();
+    Some(tick(stage, &mut probe, later, u) != y)
+}
+
+/// Counts over the draw.
+#[derive(Debug, Default, PartialEq)]
+struct Tally {
+    accepted: usize,
+    refused: usize,
+    ticked: usize,
+    far_past_latch: usize,
+    fired: usize,
+    tie_latch: usize,
+}
+
+impl Tally {
+    /// Run the liveness probe on an accepted `region`: it fires, or it is the tie latch.
+    fn probe(&mut self, stage: &IntegerStage, region: &[u64]) {
+        let Some(fired) = fires_one_hold_later(stage, region) else {
+            return;
+        };
+        if region[6] == 0 {
+            assert!(fired, "{stage:?} {region:?} does not fire one hold later");
+            self.fired += 1;
+            return;
+        }
+        // Word 6 true at a hold that moves the stored time: only the tie latch, a positive
+        // `tNext` the hold cannot move, and a stored time it moves once, to one it cannot.
+        let hold = stage.hold_duration;
+        let (t_next, later) = (f64::from_bits(region[1]), f64::from_bits(region[7]) + hold);
+        assert!(!fired);
+        assert!(t_next > 0.0 && t_next + hold == t_next && later + hold == later);
+        self.tie_latch += 1;
+    }
+}
+
+#[test]
+fn every_accepted_region_ticks_to_an_accepted_one_or_into_the_far_past_latch_and_stays_live() {
+    // The induction of `state_contract_stage.rs`, run: from a region the contract accepts, any
+    // frame at or after its time, with any input, writes a region the contract accepts, except
+    // the one class check 4 refuses by ruling. The draw starts runs at far-past times as well,
+    // and the frames jump to 0 s and 1000 s, so that class appears; each time it does, it is
+    // exactly the class (a latch at a negative `tNext` the hold cannot move, carried from a
+    // stored time the hold could not move to one it moves), and check 4 is what refuses it.
+    let mut rng = Rng(0x0892_c0de_5ea1_0001);
+    let mut tally = Tally::default();
+    for _ in 0..20_000 {
+        let n = rng.pick(&[1, 2, 3, 4, 5, 8, 16, 1 << 40, i64::MAX]);
+        let hold_duration = rng.pick(&[0.0, 1e-300, 0.5, 1.0, 3.0, 1e300, -1.0]);
+        let stage = IntegerStage {
+            n,
+            hold_duration,
+            h: 0.02 / n as f64,
+            pre_y_start: rng.pick(&[-1, 0, 1, n, n.wrapping_add(1)]),
+        };
+        let t = rng.pick(&[
+            0.0,
+            1.0,
+            -5.0,
+            TWO_53,
+            TWO_53 + 2.0,
+            4.0e307,
+            -TWO_60,
+            -1e300,
+        ]);
+        let mut region = drawn_region(&mut rng, &stage, t);
+        if stage.validate_state(&region, t, t).is_err() {
+            tally.refused += 1;
+            continue;
+        }
+        tally.accepted += 1;
+        tally.probe(&stage, &region);
+        let mut now = t;
+        for _ in 0..3 {
+            now = match rng.next() % 7 {
+                5 => now.max(0.0),
+                6 => now.max(1000.0),
+                step => now + [0.0, 1e-300, 0.5, 1.0, 3.0][step as usize],
+            };
+            let u = sample(&mut rng, n, stage.h);
+            let before = region.clone();
+            tick(&stage, &mut region, now, u);
+            let verdict = stage.validate_state(&region, now, now);
+            if far_past_latch(&stage, &region) {
+                let error = verdict.expect_err("check 4 refuses the far-past latch");
+                assert!(error.contains(FAR_PAST_LATCH), "{error}");
+                let was = f64::from_bits(before[7]);
+                let t_next = f64::from_bits(region[1]);
+                assert_eq!((before[1], before[6]), (region[1], 1), "latched before");
+                assert_eq!(
+                    was + hold_duration,
+                    was,
+                    "at a time the hold could not move"
+                );
+                assert!(t_next + hold_duration == t_next && -t_next > hold_duration * TWO_53);
+                tally.far_past_latch += 1;
+                break;
+            }
+            verdict.unwrap_or_else(|error| {
+                panic!("{stage:?} t={now:e} u={u:e} from {before:?} to {region:?}: {error}")
+            });
+            tally.ticked += 1;
+            tally.probe(&stage, &region);
+        }
+    }
+    // The seed is fixed, so the counts are exact: both sides of the contract, the far-past
+    // latch, and the liveness probe on every accepted region it applies to.
+    assert_eq!(
+        tally,
+        Tally {
+            accepted: 3_489,
+            refused: 16_511,
+            ticked: 9_771,
+            far_past_latch: 316,
+            fired: 3_428,
+            tie_latch: 43,
+        }
+    );
+}

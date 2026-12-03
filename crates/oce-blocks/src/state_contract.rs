@@ -1,5 +1,6 @@
 //! Runtime-state revisions and structural validation owned by the block library.
-//! The sample-clocked blocks' contracts are in `state_contract_sample_clock.rs`.
+//! The sample-clocked blocks' contracts are in `state_contract_sample_clock.rs`, and
+//! `CDL.Integers.Stage`'s in `state_contract_stage.rs`.
 
 use alloc::{format, string::String, string::ToString};
 use oce_model::determinism::CANONICAL_NAN_BITS;
@@ -43,7 +44,6 @@ pub(crate) fn validate(
             bool_word(region, 2)?;
             exact_word(region, 3, 1, "has_history")
         }
-        Validator::IntegerStage => validate_integer_stage(region, prev_t),
         Validator::LogicalEdge => {
             expect_len(region, 1)?;
             bool_word(region, 0)
@@ -105,6 +105,7 @@ pub(crate) fn validate(
         Validator::SunRiseSet => validate_sun_rise_set(region),
         Validator::Sampled
         | Validator::SampleTrigger
+        | Validator::IntegerStage
         | Validator::Pid
         | Validator::MovingAverage => Err("state validator requires resolved block data".into()),
     }
@@ -155,47 +156,6 @@ fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Validate a `CDL.Integers.Stage` region: eight words with a finite or `+inf` `tNext`, finite
-/// thresholds, Boolean check and condition words, the previous time, and the condition word
-/// equal to the condition of words 1, 4, 5 and 7 (`docs/design/stage-settled-state.md`,
-/// section 5).
-///
-/// The words are checked against one another only, not against the instance's parameters, so
-/// a region the block never writes can pass. Each case below is pinned as accepted in
-/// `integers_stage_state_tests.rs`, and issue #892 adds checks that read the parameters:
-/// - word 6 true with the hold already run, at a hold that moves the clock. A snapshot that a
-///   0.7.0 development build wrote before issue #874's build has this shape once a firing's hold
-///   has run. Restored, the block misses the firing owed at the end of that hold and fires
-///   next on a rising edge of the condition; where the two thresholds coincide (the top stage)
-///   the condition never falls, so `y` keeps its stage;
-/// - word 0 any `i64`, emitted as `y` until the next firing;
-/// - `tNext` far in the future or `+inf`, which freezes `y`;
-/// - `tNext` in the past, which lets one change come sooner than `holdDuration` after the last;
-/// - thresholds that are not the stage's, and word 4 flipped while word 5 is false.
-fn validate_integer_stage(region: &[u64], prev_t: f64) -> Result<(), String> {
-    expect_len(region, 8)?;
-    let t_next = f64::from_bits(region[1]);
-    if t_next.is_nan() || (t_next.is_infinite() && t_next.is_sign_negative()) {
-        return Err("next-event time must be finite or positive infinity".into());
-    }
-    finite(region, 2, "upper threshold")?;
-    finite(region, 3, "lower threshold")?;
-    bool_word(region, 4)?;
-    bool_word(region, 5)?;
-    bool_word(region, 6)?;
-    prev_word(region, 7, prev_t)?;
-    // Every update stores the condition of its own time, `tNext` and checks (in a firing frame,
-    // the settled evaluation's: docs/design/stage-settled-state.md), so word 6 is a function of
-    // words 1, 4, 5 and 7. The other words are not derivable, and edits to them stay accepted.
-    let condition =
-        crate::integers_stage::when_condition(prev_t, t_next, region[4] == 1, region[5] == 1);
-    if (region[6] == 1) == condition {
-        Ok(())
-    } else {
-        Err("when-condition word differs from the condition of its time, next-event and check words".into())
-    }
 }
 
 fn validate_timer(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
@@ -317,7 +277,7 @@ pub(crate) fn exact_word(
     }
 }
 
-fn bool_word(region: &[u64], index: usize) -> Result<(), String> {
+pub(crate) fn bool_word(region: &[u64], index: usize) -> Result<(), String> {
     match region.get(index) {
         Some(0 | 1) => Ok(()),
         Some(value) => Err(format!("word {index} is not a canonical Boolean: {value}")),
@@ -346,7 +306,7 @@ fn finite_not_after(region: &[u64], index: usize, state_t: f64, name: &str) -> R
     }
 }
 
-fn prev_word(region: &[u64], index: usize, prev_t: f64) -> Result<(), String> {
+pub(crate) fn prev_word(region: &[u64], index: usize, prev_t: f64) -> Result<(), String> {
     let word = *region
         .get(index)
         .ok_or_else(|| "previous-time word is missing".to_string())?;
@@ -473,6 +433,13 @@ mod tests {
             ("CDL.Integers.Stage", 7, PREV_T_UNSET),
             // The stored `when` condition disagreeing with the time, `tNext` and check words.
             ("CDL.Integers.Stage", 6, 1),
+            // At the default `n = 1`, hold 0 and `pre_y_start = 0`, after one frame at 0 s: a
+            // stage past `n`, a `tNext` past one hold after the stored time, and thresholds that
+            // are not the ones the block assigns with stage 0.
+            ("CDL.Integers.Stage", 0, 2),
+            ("CDL.Integers.Stage", 1, 1.0f64.to_bits()),
+            ("CDL.Integers.Stage", 2, 0.5f64.to_bits()),
+            ("CDL.Integers.Stage", 3, 0.5f64.to_bits()),
             ("CDL.Logical.Pre", 0, 2),
             ("CDL.Logical.Latch", 0, 2),
             ("CDL.Logical.Proof", 19, 2),
@@ -583,18 +550,8 @@ mod tests {
         future_cycle[1] = 3.0f64.to_bits();
         assert!(validate("CDL.Logical.VariablePulse", &future_cycle, state_t, prev_t).is_err());
 
-        let stage = [0, f64::INFINITY.to_bits(), 0, 0, 0, 0, 0, prev_t.to_bits()];
-        assert!(validate_integer_stage(&stage, prev_t).is_ok());
-        let mut bad_stage = stage;
-        bad_stage[1] = f64::NEG_INFINITY.to_bits();
-        assert!(validate_integer_stage(&bad_stage, prev_t).is_err());
-        // An elapsed `tNext` with `checkUpper` set makes the condition true, so word 6 must be 1.
-        let mut elapsed = stage;
-        elapsed[1] = 1.0f64.to_bits();
-        elapsed[4] = 1;
-        assert!(validate_integer_stage(&elapsed, prev_t).is_err());
-        elapsed[6] = 1;
-        assert!(validate_integer_stage(&elapsed, prev_t).is_ok());
+        // `CDL.Integers.Stage`'s time words are judged against its hold:
+        // `integers_stage_state_tests.rs`.
 
         let sun = [0, 0, 0, 1, 0];
         assert!(validate_sun_rise_set(&sun).is_ok());
