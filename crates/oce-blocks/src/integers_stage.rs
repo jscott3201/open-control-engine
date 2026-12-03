@@ -4,6 +4,8 @@
 //! same-tick output update once the minimum hold time has elapsed, while the selected stage and
 //! hysteresis thresholds persist between events.
 
+use alloc::string::String;
+
 use oce_model::{ParamTable, Value};
 
 use crate::dynamics::{PREV_T_UNSET, is_first_tick};
@@ -35,7 +37,9 @@ fn word_i64(word: u64) -> i64 {
     word.cast_signed()
 }
 
-fn threshold(stage_idx: i64, n: i64) -> f64 {
+/// `staThr[stage_idx]` of the source, `(stage_idx - 1) / n`, for `n >= 1`: the thresholds a
+/// firing assigns, and what the state contract (`state_contract_stage.rs`) holds them to.
+pub(crate) fn threshold(stage_idx: i64, n: i64) -> f64 {
     (stage_idx - 1) as f64 / n as f64
 }
 
@@ -115,20 +119,23 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 ///
 /// # Restored state
 ///
-/// A restore checks the eight words against one another, not against the parameters, so a
-/// region this block never writes can pass. Each of these cases is pinned as accepted:
-/// - the condition word true after the hold has run, at a hold that moves the clock. A 0.7.0
-///   development build before issue #874 wrote this shape after a firing's hold. Restored, the
-///   block misses the firing owed at the end of that hold and fires next on a rising edge of
-///   the condition; where the two thresholds coincide (the top stage) there is none, and the
-///   stage is kept for good;
-/// - `y` set to any `i64`, which is emitted until the next firing;
-/// - `tNext` at `+inf` or far in the future, which freezes `y`;
-/// - `tNext` in the past, which lets one change come sooner than `holdDuration`;
-/// - thresholds that are not the stage's, or the upper check flipped while the lower is false,
-///   which the next firing corrects.
+/// A restore checks the eight words against one another and against `n`, `holdDuration` and
+/// `pre_y_start` (issue #892; `state_contract_stage.rs` has each check and its proof that every
+/// region this block writes passes). It refuses with a message naming the broken rule:
+/// - the condition word not equal to the condition of the time, `tNext` and check words;
+/// - the condition word true where the hold moves `tNext`. A 0.7.0 development build before
+///   issue #874 wrote this shape once a firing's hold had run; restored, the block would miss
+///   the firing owed at the end of that hold, and at the top stage keep its stage for good;
+/// - `tNext` more than one hold after the stored time, `+inf` included, which would freeze `y`;
+/// - `y` that is neither `pre_y_start` nor a stage in `0..=n`, or thresholds that are not the
+///   ones the block assigns with that `y` (thresholds far apart would freeze `y` too).
 ///
-/// Issue #892 adds checks that read the parameters.
+/// What it cannot see, because neither the input nor the time of the last firing is stored, is
+/// pinned as accepted: a `tNext` in the past, which a run that started earlier writes and which
+/// lets one change come sooner than `holdDuration` after the last change before the restore; a
+/// wrong stage in `0..=n` with its own thresholds, emitted until the next firing; any pair of
+/// check words the condition word agrees with; and, at a hold that cannot move `tNext`, the
+/// condition word true, the block's own zero-hold latch.
 ///
 /// # Non-finite input
 ///
@@ -170,7 +177,9 @@ struct StageState {
 }
 
 impl IntegerStage {
-    fn safe_n(self) -> i64 {
+    /// The stage count the block computes with: `n`, or 1 for an `n` below 1, which only a
+    /// direct construction can hold (the registry clamps it, and the loader refuses it).
+    pub(crate) fn safe_n(self) -> i64 {
         self.n.max(1)
     }
 
@@ -325,6 +334,12 @@ impl Block for IntegerStage {
 
     fn state_len(&self) -> usize {
         STATE_LEN
+    }
+
+    /// The state contract of `state_contract_stage.rs`: the eight words against one another and
+    /// against `n`, `holdDuration` and `pre_y_start` ("Restored state" above).
+    fn validate_state(&self, region: &[u64], _state_t: f64, prev_t: f64) -> Result<(), String> {
+        crate::state_contract_stage::validate_integer_stage(region, prev_t, self)
     }
 
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {

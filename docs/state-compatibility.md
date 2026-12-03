@@ -306,6 +306,12 @@ or a host `NO_EVAL` window, is host frame policy.
 - `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
   for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
   `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
+- `tests/stage_settled_state.rs`: a `Stage` captured after any frame restores and continues bit
+  for bit. A resealed snapshot whose `Stage` region breaks the condition equality, holds its
+  condition word true where the hold moves `tNext`, puts `tNext` more than one hold after its
+  time, or holds a stage or thresholds the block cannot write is refused with
+  `InvalidBlockState`, the target left at its load state, and the decoded blob refuses the same
+  words (issue #892).
 - `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
   diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
 - `src/tests/state_format_golden_tests.rs`, `state_tests.rs`, `state_io.rs`: independent full

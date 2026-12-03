@@ -1,7 +1,11 @@
 //! `CDL.Integers.Stage` stores its settled state (issue #874,
 //! `docs/design/stage-settled-state.md`), at the facade: the facade beside the decoded blob, a
 //! run repeated, capture and restore with a hold running, a snapshot whose condition word breaks
-//! the state contract's equality, and a repeated timestamp.
+//! the state contract's equality, and a repeated timestamp. Then the checks that read the
+//! parameters (issue #892): a snapshot whose condition word is true where the hold moves `tNext`
+//! (the shape a 0.7.0 development build wrote), whose `tNext` is more than one hold after its
+//! time, or whose stage or thresholds the block cannot write, each refused on the restore path
+//! with the target left at its load state, and on the decoded blob's.
 //!
 //! The model is [`DOCUMENT`]: one `Stage` with `n = 2`, `holdDuration = 1 s` and the default
 //! `h = 0.01`, from the boundary input `u` to the boundary output `y`, run here one frame a
@@ -11,7 +15,7 @@
 //! wrote of this model.
 
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, OcError, Value};
-use oce_graph::blob::Executable;
+use oce_graph::blob::{Executable, StateWordsRefusal};
 
 use crate::state_old_layout::snapshot_bytes::{reseal, restore_from_bytes};
 
@@ -302,5 +306,155 @@ fn a_repeated_timestamp_keeps_the_hold_and_settles_on_its_own_sample() {
             .execute_frame(t, &[Value::Real(u)], &oce_blocks::NoopDiagnostics)
             .expect("executes");
         assert_eq!(executable.state_words(), ran[k].1.as_slice(), "frame {k}");
+    }
+}
+
+/// Restores, into a freshly loaded engine, `source`'s snapshot with the stage's eight words
+/// replaced by `words` and the trailer recomputed. A refused restore must leave the target at its
+/// load state; an accepted one holds exactly `words`.
+fn restore_with_words(source: &Engine, words: [u64; 8]) -> Result<(), OcError> {
+    let bytes = source.state_snapshot().expect("captures").into_bytes();
+    let captured: Vec<u8> = source
+        .state_words()
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    assert_eq!(captured.len(), 64, "the stage is the only stateful block");
+    let found: Vec<usize> = (0..=bytes.len() - captured.len())
+        .filter(|&at| bytes[at..at + captured.len()] == captured[..])
+        .collect();
+    assert_eq!(found.len(), 1, "the stage's region is found once");
+    let mut edited = bytes;
+    for (index, word) in words.iter().enumerate() {
+        let at = found[0] + index * 8;
+        edited[at..at + 8].copy_from_slice(&word.to_le_bytes());
+    }
+    reseal(&mut edited);
+    let mut target = loaded();
+    let at_load = target.state_snapshot().unwrap().into_bytes();
+    let result = restore_from_bytes(&mut target, &edited);
+    match &result {
+        Err(_) => assert_eq!(
+            target.state_snapshot().unwrap().as_bytes(),
+            at_load.as_slice(),
+            "a refused restore leaves the target at its load state"
+        ),
+        Ok(()) => assert_eq!(target.state_words(), words),
+    }
+    result
+}
+
+/// The refusal must be `InvalidBlockState` on the stage, naming `rule`.
+fn assert_refused_naming(result: Result<(), OcError>, rule: &str) {
+    match result {
+        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+            assert!(block.ends_with("stage_settled.sta"), "{block}");
+            assert!(detail.contains(rule), "{detail}");
+        }
+        other => panic!("expected InvalidBlockState naming {rule:?}, got {other:?}"),
+    }
+}
+
+/// The decoded blob, run over `frames`, refuses `words` and keeps its own.
+fn assert_blob_refuses(frames: &[(f64, f64)], words: [u64; 8]) {
+    let blob = loaded().compile_blob().expect("compiles").bytes;
+    let mut executable = Executable::from_blob(&blob).expect("decodes");
+    for &(t, u) in frames {
+        executable
+            .execute_frame(t, &[Value::Real(u)], &oce_blocks::NoopDiagnostics)
+            .expect("executes");
+    }
+    let own = executable.state_words().to_vec();
+    assert!(matches!(
+        executable.restore_state_words(&words),
+        Err(StateWordsRefusal::InvalidRegion { block: 0 })
+    ));
+    assert_eq!(executable.state_words(), own.as_slice());
+}
+
+#[test]
+fn a_development_snapshot_left_with_its_condition_true_after_the_hold_is_refused() {
+    // A 0.7.0 development build before issue #874's build never saw its condition fall after a
+    // firing, so once the hold had run it stored word 6 true with word 7 at `tNext`: here stage 2,
+    // both thresholds 0.5, at 5 s. The equality holds; a hold of 1 s moves `tNext`, and this
+    // build never stores word 6 true there, so the restore refuses it. Run, it would keep stage 2
+    // for good (`integers_stage_state_tests.rs`).
+    let mut source = loaded();
+    run(&mut source, &TRACE[..=5]);
+    let captured: [u64; 8] = source.state_words().try_into().unwrap();
+    assert_eq!(f64::from_bits(captured[7]), 5.0);
+    restore_with_words(&source, captured).expect("the captured region restores");
+    let half = 0.5_f64.to_bits();
+    let development = [2, 5.0_f64.to_bits(), half, half, 0, 0, 1, 5.0_f64.to_bits()];
+    assert_refused_naming(
+        restore_with_words(&source, development),
+        "true where the hold moves the next-event time",
+    );
+    assert_blob_refuses(&TRACE[..=5], development);
+}
+
+#[test]
+fn a_snapshot_whose_next_event_time_is_past_one_hold_is_refused() {
+    // After the firing at 2 s, `tNext = 3 s`: one hold after the snapshot's time. Later is a
+    // hold the block never runs, and `+inf` freezes `y`. Earlier is accepted: a run that started
+    // earlier writes it (`integers_stage_state_tests.rs`); with the upper check false, so that
+    // the condition stays false whatever `tNext` is.
+    let mut source = loaded();
+    run(&mut source, &TRACE[..3]);
+    assert_eq!(source.state_words(), AFTER_THE_FIRING_AT_2_S);
+    for t_next in [3.0_f64, 2.5, 2.0, 1.0, -1e300] {
+        let mut earlier = AFTER_THE_FIRING_AT_2_S;
+        (earlier[1], earlier[4]) = (t_next.to_bits(), 0);
+        restore_with_words(&source, earlier).expect("restores");
+    }
+    for t_next in [3.0_f64.next_up(), 4.0, 1e12, f64::MAX, f64::INFINITY] {
+        let mut later = AFTER_THE_FIRING_AT_2_S;
+        later[1] = t_next.to_bits();
+        assert_refused_naming(
+            restore_with_words(&source, later),
+            "more than one hold after the previous time",
+        );
+        assert_blob_refuses(&TRACE[..3], later);
+    }
+}
+
+#[test]
+fn a_snapshot_whose_stage_or_thresholds_the_block_cannot_write_is_refused() {
+    // After the firing at 2 s: stage 2 with both thresholds at 0.5. A stage outside `0..=2`
+    // (and not `pre_y_start`, 0) is refused, and so are thresholds that are not the ones a
+    // firing assigns with the stored stage: far apart they would freeze `y`. Stage 1 with its
+    // own thresholds is accepted: without the input, nothing tells it from a run's.
+    let mut source = loaded();
+    run(&mut source, &TRACE[..3]);
+    let with = |y: i64, upper: f64, lower: f64| {
+        let mut words = AFTER_THE_FIRING_AT_2_S;
+        (words[0], words[2], words[3]) = (y.cast_unsigned(), upper.to_bits(), lower.to_bits());
+        words
+    };
+    for y in [3, -1, -7, i64::MAX] {
+        let words = with(y, 0.5, 0.5);
+        assert_refused_naming(
+            restore_with_words(&source, words),
+            "neither pre_y_start nor a stage in 0..=n",
+        );
+        assert_blob_refuses(&TRACE[..3], words);
+    }
+    for (y, upper, lower) in [
+        (1, 0.5, 0.5),
+        (2, 0.5, 0.0),
+        (2, 0.5_f64.next_up(), 0.5),
+        (2, 1e300, -1e300),
+        (0, 0.0, 0.25),
+        (0, -0.0, 0.5),
+    ] {
+        let words = with(y, upper, lower);
+        assert_refused_naming(
+            restore_with_words(&source, words),
+            "thresholds are not the ones the block assigns",
+        );
+        assert_blob_refuses(&TRACE[..3], words);
+    }
+    for (y, upper, lower) in [(1, 0.5, 0.0), (0, 0.0, 0.5), (0, 0.0, 0.0)] {
+        restore_with_words(&source, with(y, upper, lower)).expect("restores");
     }
 }

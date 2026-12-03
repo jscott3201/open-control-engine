@@ -121,6 +121,7 @@ mod source_timetable;
 mod state_contract;
 mod state_contract_registry;
 mod state_contract_sample_clock;
+mod state_contract_stage;
 mod utilities;
 
 pub use conversions::{BooleanToInteger, BooleanToReal, IntegerToReal, RealToInteger};

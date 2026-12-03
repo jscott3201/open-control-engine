@@ -103,11 +103,34 @@ and a gate that accepted any text would restore exactly the false assurance desc
   - any `y`;
   - a `tNext` that freezes `y` or lets one change beat the hold.
 
-  Issue #892 adds checks that read the parameters. The class signature hash, the blob goldens,
+  The next entry (issue #892) refuses the first, the stage out of range and the `tNext` that
+  freezes `y`. The class signature hash, the blob goldens,
   the content ids and the frame digests do not move, since no fixture document holds a `Stage`
   and the hash covers a class's shape, not its tick. The engine never changes stage sooner than `holdDuration` after its own last change; at a hold
   that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
   an accepted limit that `docs/execution-profile.md` quotes.
+- **A restore refuses a `Stage` state the block cannot have written** (GitHub #896, issue #892;
+  `docs/design/stage-settled-state.md`, section 5). The state contract of `Integers.Stage` now
+  reads the instance's `n`, `holdDuration` and `pre_y_start` beside its eight words, and refuses
+  with `InvalidBlockState`, naming the rule broken, a region:
+  - whose condition word is true where the hold moves `tNext`. A 0.7.0 development build before
+    GitHub #891 left that shape once a firing's hold had run; restored, it kept the top stage
+    for good;
+  - whose `tNext` is more than one hold after its time, `+inf` included, which froze `y`;
+  - whose stage is neither `pre_y_start` nor in `0..=n`, or whose thresholds are not the ones
+    a firing assigns with that stage. Far apart, they froze `y` too.
+
+  Each check is proven against the block's update in `state_contract_stage.rs` and holds for
+  every hold, including a negative one, which a blob executes as written. Every region of the
+  settled-state sweep's 4,000 seeded traces is still accepted, and so is every region written by
+  ticking each of 20,000 drawn regions the contract accepts. The facade's restore path and the
+  decoded blob's both refuse each new case. What a region that passes can still do, since neither
+  the input nor the time of the last firing is stored: bring the next change sooner than
+  `holdDuration` after the last change before the restore, once; hold a wrong stage in `0..=n`
+  with its own thresholds until the next firing; carry any pair of check words the condition
+  word agrees with; and, at a hold that cannot move `tNext`, enter the block's zero-hold latch.
+  `state_contract_revision` stays 1, and no class signature, blob, content id,
+  frame digest or golden moves.
 
 ### Documentation
 

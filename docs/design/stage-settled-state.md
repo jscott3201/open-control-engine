@@ -361,6 +361,49 @@ other blind spots, older than this build. A region that passes it can still do t
 read the parameters: word 6 true only where the hold cannot move the clock, `tNext` at most one
 hold past the stored time, and word 0 in range.
 
+*As built (issue #892).* The contract reads the instance's parameters through the block's own
+`validate_state`, as `SampleTrigger`'s does, so no shared signature, blob byte or snapshot byte
+moves; it is `blocks/state_contract_stage.rs`. Three checks follow the equality. Each is proven
+against `next_state` by induction over frames: the first frame's region passes, and a frame at
+or after word 7 writes a passing region from any passing one. So a restored region never leads
+the block to a state that a later capture or restore refuses.
+
+- **Word 6 true only where the hold cannot move `tNext`**: if word 6 is true and
+  `holdDuration > 0`, then `word 1 + holdDuration == word 1`. The three reasons given above for
+  the condition left true are the proof. The first frame and a firing frame store `t >= t + holdDuration` with
+  `tNext = t + holdDuration`, which for a positive hold makes `tNext == t`; a quiet frame keeps
+  both words. The issue proposed the check without the guard `holdDuration > 0`. The two agree
+  on every hold the loader admits; the guard keeps the check sound for a negative hold, which a
+  blob executes as written and whose first frame can store word 6 true.
+- **`tNext <= word 7 + holdDuration`**: equal after the first frame and after every firing
+  frame, and the bound only grows on a quiet frame, since frame times never go back and
+  rounding is monotone. Where the sum rounds to `+inf` it accepts any `tNext`, and the block
+  stores `+inf` there itself.
+- **The stage and its thresholds are a triple the block assigns**, bit for bit:
+  `(pre_y_start, +0, +0)` before the first firing; `(y, staThr[y + 1], staThr[y])` for `y`
+  from 1 to `n - 1`, and `(n, staThr[n], staThr[n])`; `(0, +0, staThr[k])` for any `k` from 1
+  to `n`, because a firing to 0 keeps the lower threshold it found. Whether a lower threshold
+  is some `staThr[k]` is a binary search of at most 63 steps. This is the issue's "word 0 in
+  range" with the thresholds added: an upper threshold far above and a lower one far below make the condition
+  false for every finite `u`, which froze `y` as a `tNext` of `+inf` did.
+
+Two checks were considered and rejected. A lower bound on `tNext`: a run that started earlier
+writes any `tNext` up to the bound, and the "hurried" words of the tests are such a run's.
+A check of words 4 and 5: the input is not stored, and runs write every pair. The one pair a
+band argument might refuse, `checkUpper` true with `checkLower` false, a run with `h = 0.01`
+writes at stage 0, whose upper threshold is 0 and whose lower one is kept from an earlier stage
+(`n = 2`: a firing from stage 2 to 0 at `u = -0.5`, then `u = 0.2` within the hold), and a
+negative `h` (a direct construction, or a blob, which executes it as written) writes it at the
+first frame. A wrong pair neither freezes `y` nor beats the hold; it moves the next firing by as
+long as `u` stays in a band. A region that passes can still bring the next change sooner than
+`holdDuration` after the last change before the restore, once; hold a wrong stage in `0..=n`
+with its own thresholds until the next firing; carry any check pair word 6 agrees with; and, at
+a hold that cannot move `tNext`, enter the zero-hold latch. The proof by test is the seeded
+sweep (every region of its 4,000 traces is accepted) and 20,000 drawn regions, each accepted one
+ticked three frames and accepted again (`integers_stage_state_tests.rs`). `oce-api`'s
+`stage_settled_state.rs` refuses each new case on the facade's restore path, leaving the target
+at its load state, and on the decoded blob's.
+
 **What moves, and what does not.**
 
 - **Blob bytes do not move.** The class signature hash (`blocks/class_signature.rs`) covers
