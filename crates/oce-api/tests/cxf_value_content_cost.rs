@@ -446,12 +446,16 @@ fn a_key_written_by_its_iri_costs_its_node_no_second_read_of_what_is_beside_it()
 }
 
 #[test]
-fn an_aliased_keys_own_value_costs_the_rewrite_its_parsed_form_once() {
+fn an_aliased_keys_own_value_costs_the_rewrite_its_text_and_no_map_node() {
     // The plain-JSON values under the key written by its IRI: that value has to be read into
-    // its field, and is parsed for it, one `serde_json::Value` that the read consumes, a map
-    // node of 632 bytes an object in it. The whole-node re-read held two. A unit is a value.
-    // [measured: 629 to 631; at the value budget, 648 maps nested 100 deep under the key,
-    // 41,320,715 bytes where the whole-node re-read peaked at 82,619,604]
+    // its field. Since issue #890 it is read from its text as written, which the read's one pass
+    // over the document's bytes writes down beside the canonical text it holds, and the reader
+    // builds no `serde_json::Value` of it: a few copies of the text and no map node. Before, it
+    // was parsed into one `serde_json::Value`, a map node of 632 bytes an object in it, and the
+    // whole-node re-read held two. A unit is a value. [measured: 26 to 27 a value, 629 to 631 on
+    // the base (`eeae0231`); at the value budget, 648 maps nested 100 deep under the key,
+    // 1,833,637 bytes where the parsed value peaked at 41,320,715 and the whole-node re-read at
+    // 82,619,604]
     warm_up();
     let own = Shape {
         name: "100-deep maps under a key written by its IRI",
@@ -463,7 +467,7 @@ fn an_aliased_keys_own_value_costs_the_rewrite_its_parsed_form_once() {
         },
         loads: true,
     };
-    assert_per_unit(&own, 4_040, 700);
+    assert_per_unit(&own, 4_040, 40);
 }
 
 #[test]

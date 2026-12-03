@@ -442,6 +442,36 @@ and a gate that accepted any text would restore exactly the false assurance desc
   version or golden changes.
 ### CXF import and export
 
+- **A member written twice in the value of a modeled property is refused under every spelling of
+  its key, as under the compact key; under the full IRI, another prefix or a second spelling the
+  last of the two was kept and loaded** (GitHub #897, issue #890).
+  `"http://data.ashrae.org/S231#unit": {"@value":"K","@value":"degC","@type":"…#string"}` loaded
+  with unit `degC`. Under `S231:unit` the same value is refused, `S231:unit is not a string,
+  typed literal, or IRI node — malformed term`, and it now is under every key that names `unit`
+  (its full IRI, a prefix bound to the S231 namespace, a `@context` term, `S231:hasUnit`,
+  `qudt:hasUnit`), with that diagnostic; so are `quantity` and `displayUnit`. A typed literal
+  under `value`, `min`, `max` or `nominal` that repeats `@value` or `@type`, and a reference
+  under an edge or `isOfDataType` that repeats `@id`, as the value or in a list at any depth,
+  are a parse error under the compact key; under another spelling they are now refused as
+  `malformed-document`, subject the node: "carries a modeled property written as `<key>` whose
+  value does not fit the modeled field: <the parse's message>", as a value of the wrong shape
+  already was. A document that relied on the last member winning must write each member once.
+  - **How.** The value was read from its canonical text (`oce_cxf::JsonText`), which keeps the
+    last of a repeated member. The normalization's one pass over the authored bytes now also
+    writes down, token by token in the order written, the value of every key that names a
+    modeled property in another spelling, and the rewrite reads those values as a node with
+    the compact keys, through the reader the parse reads a node with. Before the fix 67 of 364
+    pairs of a spelling and a value shape loaded under the other spelling where the compact key
+    was refused; a differential over every modeled term and second spelling (29 keys × 19
+    values) and the `import_cxf` pairs in `resolve_property_keys_repeated_member.rs` hold every
+    pair to its compact twin now.
+  - **Cost.** No `serde_json::Value` is built for the value any more: maps nested 100 deep
+    under such a key cost the read 26 to 27 bytes a value (629 to 631), 1,833,637 bytes at the
+    value budget (41,320,715). The costliest document found reads at 185,977,995 bytes, as
+    before, and so does every other measured document with such a key.
+  - **Not changed:** a member written twice inside a value no field models, or inside a typed
+    literal's other keys, still keeps the last of the two under every key, as the canonical
+    text always has.
 - **Breaking: the DTO holds a value no field models as its canonical text
   (`oce_cxf::JsonText`) and such keys as `oce_cxf::JsonMembers`, where it held
   `serde_json::Value` maps; the costliest document found at the 8 MiB admission reads at about
@@ -494,7 +524,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
     for a `MatrixGain` whose `K` is 1022 × 1022 zeros with such a key on the parameter's node,
     where the read is 180,556,103. The value under such a key is still parsed once to be
     read, a map node of 632 bytes an object in it: 41,320,715 bytes for the same maps under
-    the key (82,619,604).
+    the key (82,619,604). (Issue #890, the first entry of this section, reads it from its text
+    as written instead: 1,833,637.)
 - **A `unit`, `quantity` or `displayUnit` that repeats `@value`, `@type` or `@id` is refused on
   a node that also writes a key by its IRI, as it is on any other node** (GitHub #882, issue
   #875). `"S231:unit": {"@value":"K","@value":"K","@type":"…#string"}` is no typed literal and

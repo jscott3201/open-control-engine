@@ -166,9 +166,11 @@ pub(crate) fn expand_document(
 /// second copy of every node for the whole read). R-3's "retain the raw string" lives in the
 /// authored bytes, which the caller keeps, not in the resolved graph.
 ///
-/// `raw` is the authored JSON `doc` was parsed from, when the caller has it; property-key
-/// normalization reads it only to see a compact key the DTO cannot represent (an explicit `null`
-/// or `[]`), and only on a node that also spells the same property another way.
+/// `raw` is the authored JSON `doc` was parsed from, when the caller has it. Property-key
+/// normalization reads it, in one pass, for what the DTO cannot show: a key a node writes twice,
+/// a compact key the DTO dropped (an explicit `null` or `[]`), and the value of a key that
+/// names a modeled property in another spelling, as written (issue #890). Without it a node
+/// with such a key is refused.
 pub(crate) fn expand_owned(
     doc: CxfDocument,
     raw: Option<&[u8]>,

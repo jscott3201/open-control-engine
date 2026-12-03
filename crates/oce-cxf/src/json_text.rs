@@ -158,4 +158,4 @@ impl Serialize for JsonText {
 
 #[cfg(test)]
 #[path = "json_text_tests.rs"]
-mod tests;
+pub(crate) mod tests;

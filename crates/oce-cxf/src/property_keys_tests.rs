@@ -1,7 +1,17 @@
 //! The modeled-term lists of [`super`], pinned against the DTO and against near spellings.
 
+use serde_json::{Map, Value as Json};
+
 use super::*;
 use crate::TermAttr;
+use crate::json_text::JsonText;
+
+/// What the authored bytes say of the one node `written`, every key's value written down: what
+/// [`normalize`] hands [`rewrite`] for a node it reads from a document.
+pub(super) fn authored(written: &str) -> AuthoredGraph {
+    AuthoredGraph::read(format!(r#"{{"@graph":[{written}]}}"#).as_bytes(), &|_| true)
+        .expect("the node reads")
+}
 
 /// Build a node carrying every modeled term under its compact key.
 fn every_compact_term() -> Json {
@@ -136,14 +146,16 @@ const BESIDE: &str = concat!(
 );
 
 /// A node that writes [`BESIDE`], `more`, and each of `spelled`, with the aliases the rewrite
-/// is handed for them, in the order of the node's keys as [`Translator::aliases_of`] gives them.
-fn node_with_aliases(more: &str, spelled: &[Spelled]) -> (Node, Vec<Alias>) {
+/// is handed for them, in the order of the node's keys as [`KeyScope::aliases_of`] gives them,
+/// and what its authored bytes say of it.
+fn node_with_aliases(more: &str, spelled: &[Spelled]) -> (Node, Vec<Alias>, AuthoredGraph) {
     let mut written = format!("{{{BESIDE}{more}");
     for (key, _, value) in spelled {
         written.push_str(&format!(r#","{key}":{value}"#));
     }
     written.push('}');
     let node: Node = serde_json::from_str(&written).expect("the node reads");
+    let graph = authored(&written);
     let aliases = node
         .other
         .keys()
@@ -155,7 +167,7 @@ fn node_with_aliases(more: &str, spelled: &[Spelled]) -> (Node, Vec<Alias>) {
             })
         })
         .collect();
-    (node, aliases)
+    (node, aliases, graph)
 }
 
 /// Move `key`'s value to the compact `S231:<term>` key.
@@ -260,12 +272,20 @@ fn a_rewrite_reads_the_aliases_alone_and_gives_the_node_a_whole_reread_gave() {
         ),
     ];
     for (more, spelled) in cases {
-        let (mut node, aliases) = node_with_aliases(more, &spelled);
+        let (mut node, aliases, graph) = node_with_aliases(more, &spelled);
         assert_eq!(aliases.len(), spelled.len(), "{spelled:?}");
         let kept = node.other.len() - aliases.len();
         let whole = reread_whole(&node, &aliases).expect("re-reads");
         let mut diags = DiagnosticList::new();
-        rewrite(&mut node, &aliases, "urn:n", &mut |_| false, &mut diags);
+        let as_written = |key: &str| graph.value(0, key);
+        rewrite(
+            &mut node,
+            &aliases,
+            "urn:n",
+            &mut |_| false,
+            &as_written,
+            &mut diags,
+        );
         assert_eq!(diags.raised(), 0, "{spelled:?}");
         assert_eq!(written(&node), written(&whole), "{spelled:?}");
         assert_eq!(format!("{node:?}"), format!("{whole:?}"), "{spelled:?}");
@@ -379,7 +399,7 @@ fn a_refused_rewrite_leaves_the_node_as_it_was_read() {
         ),
     ];
     for (more, spelled, explicit, messages) in cases {
-        let (mut node, aliases) = node_with_aliases(more, &spelled);
+        let (mut node, aliases, graph) = node_with_aliases(more, &spelled);
         let before = (written(&node), format!("{node:?}"));
         let whole = reread_whole(&node, &aliases);
         let mut diags = DiagnosticList::new();
@@ -388,6 +408,7 @@ fn a_refused_rewrite_leaves_the_node_as_it_was_read() {
             &aliases,
             "urn:n",
             &mut |key| explicit == Some(key),
+            &|key| graph.value(0, key),
             &mut diags,
         );
         let (listed, _) = diags.into_parts();
@@ -426,7 +447,7 @@ fn a_term_with_a_repeated_member_stays_unread_where_a_whole_reread_read_it() {
         ("unit", r#"{"@id":"a","@id":"b","k":1}"#),
     ] {
         let more = format!(r#","S231:{term}":{repeated}"#);
-        let (mut node, aliases) = node_with_aliases(&more, &[(LABEL, "label", r#""l""#)]);
+        let (mut node, aliases, graph) = node_with_aliases(&more, &[(LABEL, "label", r#""l""#)]);
         // (`S231:quantity`, the third field of this kind, is what `BESIDE` writes: the
         // crate's `resolve_property_keys` tests hold all three through `import_cxf`.)
         let held = |node: &Node| match term {
@@ -444,7 +465,14 @@ fn a_term_with_a_repeated_member_stays_unread_where_a_whole_reread_read_it() {
             held(&whole)
         );
         let mut diags = DiagnosticList::new();
-        rewrite(&mut node, &aliases, "urn:n", &mut |_| false, &mut diags);
+        rewrite(
+            &mut node,
+            &aliases,
+            "urn:n",
+            &mut |_| false,
+            &|key| graph.value(0, key),
+            &mut diags,
+        );
         assert_eq!(diags.raised(), 0);
         // What the node reads as with the compact key in place of the alias.
         let compact = format!(r#"{{{BESIDE}{more},"S231:label":"l"}}"#);
@@ -549,7 +577,15 @@ fn every_modeled_term_a_node_already_writes_refuses_an_alias_of_it() {
                 term,
             }];
             let mut diags = DiagnosticList::new();
-            rewrite(&mut node, &aliases, "urn:n", &mut |_| false, &mut diags);
+            // The alias's value is never asked for: the second spelling is refused first.
+            rewrite(
+                &mut node,
+                &aliases,
+                "urn:n",
+                &mut |_| false,
+                &|_| None,
+                &mut diags,
+            );
             let (listed, _) = diags.into_parts();
             let raised: Vec<&str> = listed.iter().map(|d| d.message.as_str()).collect();
             let expected = format!(
