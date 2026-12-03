@@ -24,6 +24,14 @@
 //! clock either) or an Integer `0`. A positive hold below half an ulp of the frame time also
 //! leaves `tNext` at the firing frame and so behaves like 0, but whether it does depends on the
 //! frame clock, which the load does not know; it is not warned (issue #883 owns a tolerance).
+//!
+//! How many can warn. Each warning holds its message (315 bytes: the class, then `CONSEQUENCE`)
+//! and its subject in the pass's [`DiagnosticList`], whose text is bounded at
+//! [`oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES`], so `floor(8 MiB / (315 + subject bytes))` instances
+//! warn and one more refuses the model with [`DiagCode::ResourceLimitExceeded`]: 21,788 at
+//! 70-byte subjects, the shortest a CXF document reaches the bound with. The count is pinned here
+//! with a hand-built model and in `oce-api`'s `stage_zero_hold.rs` through a document, where 21,788
+//! such instances pass this pass and are refused by the bound on the model's canonical encoding.
 
 use std::cmp::Ordering;
 
@@ -38,10 +46,13 @@ const STAGE_CLASS: &str = "CDL.Integers.Stage";
 /// The parameter whose zero value warns.
 const HOLD_DURATION: &str = "holdDuration";
 
-/// What the warning says, after naming the class: the consequence and the four latches.
+/// What the warning says, after naming the class: the consequence, the four latches and the
+/// remedy. "Longer than zero, such as one frame period" rather than "positive": a hold too small
+/// to move the frame clock behaves like 0 (the module header).
 const CONSEQUENCE: &str = "so `y` can latch for good and stop following `u`, as in the source \
      `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 \
-     after `u < 0`; a hold that moves the frame clock re-arms the block after each change";
+     after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block \
+     after each change";
 
 /// Raise [`DiagCode::StageZeroHold`] on `blk` when it is a `Stage` whose `holdDuration` is zero.
 ///

@@ -1,6 +1,6 @@
 # Two `Stage`s at a zero hold and one at a minute (issue #879): the engine loads the emitted
-# document with one `stage-zero-hold` warning for each of the two, and every engine warning is
-# an error finding here.
+# document with one `stage-zero-hold` warning for each of the two, and each is a warning finding
+# here, advice that refuses nothing (authoring decision 14 as amended).
 sequence stage_zero_hold
 derived_from none
 

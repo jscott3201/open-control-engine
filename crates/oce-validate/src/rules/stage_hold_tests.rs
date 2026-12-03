@@ -17,8 +17,8 @@ const STAGE: &str = "CDL.Integers.Stage";
 /// The warning's text, spelled out so that a change to it is a reviewed change.
 const MESSAGE: &str = "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for \
      good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts \
-     outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; a hold that moves the frame \
-     clock re-arms the block after each change";
+     outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, \
+     such as one frame period, to re-arm the block after each change";
 
 /// The budget of message and subject text a validator pass holds (8 MiB), restated.
 const BUDGET: usize = 8 * 1024 * 1024;
@@ -367,6 +367,41 @@ fn zero_hold_warnings_fill_the_budget_and_one_byte_more_refuses_the_model() {
                  `urn:{}…`: a diagnostic list holds at most 8388608 bytes of message and \
                  subject text",
                 "k".repeat(60)
+            ),
+        )]
+    );
+}
+
+#[test]
+fn many_zero_hold_instances_fill_the_budget_at_the_count_their_text_gives() {
+    // 70-byte subjects (a document's shortest that reaches the budget; `docs/execution-profile.md`):
+    // 21,788 warnings take 8,388,380 bytes, and the 21,789th does not fit.
+    let subject = |k: usize| format!("urn:{}{k:06}", "s".repeat(60));
+    let count = BUDGET / (MESSAGE.len() + subject(0).len());
+    assert_eq!(count, 21_788);
+    let stages = |n: usize| {
+        let names: Vec<String> = (0..n).map(subject).collect();
+        let blocks: Vec<_> = names
+            .iter()
+            .map(|name| (STAGE, Some(name.as_str()), stage_table(2, Value::Real(0.0))))
+            .collect();
+        model(&blocks)
+    };
+
+    let warnings = validate(&stages(count)).expect("every warning fits");
+    let expected: Vec<_> = (0..count).map(|k| warning_on(&subject(k))).collect();
+    assert_eq!(warnings, expected);
+
+    let error = validate(&stages(count + 1)).expect_err("one more refuses the model");
+    assert_eq!(
+        error.diagnostics,
+        [Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            format!(
+                "1 more diagnostic(s) are not listed, the first of them `stage-zero-hold` on \
+                 `urn:{}…`: a diagnostic list holds at most 8388608 bytes of message and \
+                 subject text",
+                "s".repeat(60)
             ),
         )]
     );

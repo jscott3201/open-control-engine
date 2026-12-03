@@ -99,6 +99,17 @@ Under each parameter and port: its description, then the declared `unit` and `qu
 the CDL source declares one, then (parameters only) `range:` with the catalog's value rules
 joined by `; `. A section with nothing in it prints `(none)`. Lines are never wrapped.
 
+**Warning findings.** Every finding of `validate` is an error but one: stage 2 reports the
+engine's `stage-zero-hold` (a `CDL.Integers.Stage` at `holdDuration = 0`, which CDL admits, whose
+output can latch for good) as a `warning`, advice that changes no answer (authoring decision 14
+as amended, issue #879). With no error finding beside it, `validate` and `check` exit `0` with it
+in `findings` (`check` adds the load keys, the warning in `load_warnings`), `emit` writes the
+CXF, and `id` prints the id. Where the CXF or the id is stdout, the report with the finding
+reaches only the stderr rendering (`--render always`, or a terminal), or stdout with `emit -o`
+and `id --json`. Beside an error finding the sequence is refused as before, both findings listed.
+The authoring verbs take no `--deny-warnings`; `verify` and `verify --commission` keep theirs,
+which counts the load warning.
+
 ## `oce verify`
 
 One vector set and one subject per run; there is no batch mode ([vectors
@@ -109,7 +120,9 @@ note](../../../docs/design/vectors.md), "CLI"; the owner's rulings in "Part 4's 
   wire for any other `.json`; else `unknown-subject-form`. A CXF subject goes to the engine
   untouched. A text or wire subject runs through both validation stages and `oce_author::emit`
   with `EmitOptions::default()`; an error finding is `subject-load-failed` (exit 2), with the
-  findings in the report. There is no `--namespace`: run `oce emit` first for another one.
+  findings in the report. A warning finding (`stage-zero-hold`) stops nothing: the subject runs
+  to the receipt of its emitted CXF, whose load warning `--deny-warnings` counts. There is no
+  `--namespace`: run `oce emit` first for another one.
 - **Reads.** Each size is checked from metadata before a byte is read: the vector file at 4 MiB,
   a CXF subject at 8 MiB (`oce_api::MAX_CXF_BYTES`), a text or wire subject at its form's 4 MiB,
   each mutant at 8 MiB, and the mutants together at 64 MiB (`too-many-mutant-bytes`). `-` is a
@@ -302,7 +315,8 @@ oce id rule.cxf.jsonld --json     # the report, with content_id
   `2`, not `emit`'s `1`), with the findings and `stages` in the report, a document too large for
   an engine included (`document-too-large`). So `oce id FILE` is always the id of what
   `oce emit FILE` writes. `tests/id_files.rs` holds the two verbs to each other over every
-  tracked authored fixture.
+  tracked authored fixture. A warning finding (`stage-zero-hold`, below) stops neither verb: the
+  id is printed, and the finding is in the report (`--json`, or the stderr rendering).
 - **`--namespace`** follows `emit`'s rule (a malformed one is `invalid-namespace`): printable
   ASCII, a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`,
   `-` or `.`), and an ending of `#`, `/` or `:`. A namespace never moves the id, because the id
@@ -338,8 +352,11 @@ oce check econ_enable.oce --namespace urn:plant:ahu1#   # the paths verify would
   `block_count`, `inputs`, `outputs`, `parameters`, `load_warnings` and `load_warnings_total`.
 - **Exit `1`**: a text or wire file with an error finding, from either stage: `validate`'s
   answer, with `findings` and `stages` and no load key. (`id` calls the same file `not-loadable`,
-  exit `2`, because it has no id to print.) An authored file never reaches the report with a
-  load warning, since stage 2 makes every engine warning an error finding.
+  exit `2`, because it has no id to print.) Stage 2 makes every engine warning an error
+  finding but one: `stage-zero-hold`, a `Stage` at `holdDuration = 0`, which CDL admits, is a
+  warning finding (authoring decision 14 as amended, issue #879). So an authored file reaches
+  the report with a load warning only through it: exit `0`, with `findings` and `stages` beside
+  the load keys, and the warning in `load_warnings`.
 - **Exit `2`**: every refusal of `id`, a CXF document the engine refuses (`not-loadable`, with
   `at` `"input"` and the engine's `diagnostic_codes`), and `report-too-large`.
 - **What each row is.** An input is one per `Topology::boundary_inputs`, in its order (UTF-8 path
@@ -487,7 +504,7 @@ its row from one `OCE_BLESS_CLI=1` run, and no count is written down here. The c
 | `refused` | the importer refuses the document under one stable code (the detail), and writes nothing |
 | `same-id` | imported, emitted, and the id is the original's |
 | `same-id-restamped` | imported, emitted, and the id is the original's once its root is re-stamped; the detail is the name prefix |
-| `warned` | imported; the original loads with a warning and `oce emit` answers no; what the emitter alone writes has the original's id |
+| `warned` | imported; the original loads with a warning the authoring layer counts as an error and `oce emit` answers no; what the emitter alone writes has the original's id |
 | `author-refused` | imported; the original loads, and stage 1 refuses the sequence, so nothing is emitted |
 | `no-id` | imported; the original does not load in an engine, so it has no id, and `oce emit` answers no |
 
@@ -551,7 +568,7 @@ oce import rule.cxf.jsonld | oce diff draft.oce - --from text
 
 | Exit | Meaning | When |
 | --- | --- | --- |
-| `0` | yes | `validate` and `emit`: no error finding; `fmt --check`: canonical; `catalog`: the ports resolve; `verify`: every scenario passed, under `--require-mutants-caught` the set lists a mutant and none survived, under `--deny-warnings` no warning; `verify --commission`: every compared output passed, under `--deny-warnings` no load or run-time warning; `id`: the input has an id; `check`: the document loads, with or without load warnings; `import`: the document is imported and written; `diff`: the diff is `equal`; `fmt`, `fmt --write`, `vocab`, `--help`, `--version` |
+| `0` | yes | `validate` and `emit`: no error finding (warning findings, today only `stage-zero-hold`, included); `fmt --check`: canonical; `catalog`: the ports resolve; `verify`: every scenario passed, under `--require-mutants-caught` the set lists a mutant and none survived, under `--deny-warnings` no warning; `verify --commission`: every compared output passed, under `--deny-warnings` no load or run-time warning; `id`: the input has an id; `check`: the document loads, with or without load warnings; `import`: the document is imported and written; `diff`: the diff is `equal`; `fmt`, `fmt --write`, `vocab`, `--help`, `--version` |
 | `1` | no | an error finding (`validate`, `emit`, which then writes nothing, and `check` of a text or wire file); `fmt --check`: not canonical; `catalog`: an unknown class, or the class rules refuse the parameter table (including a required parameter with no default); `verify`: a scenario failed or the set is `no_data`, or, under their flags, a surviving mutant, a set that lists no mutant, or a warning; `verify --commission`: an output failed or the run is `no_data`, or, under `--deny-warnings`, a warning; `diff`: any difference, a reordering or a comment included |
 | `2` | error | the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, or under `aligned-grid` with no `sampling`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `check`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
 
@@ -609,7 +626,9 @@ present:
 A **finding** is `{ "code", "detail", "origin", "severity", "span", "subject" }`: `code` an exact
 string (a stage-1 code, an engine `DiagCode` spelling from stage 2 or the class rules,
 `document-too-large`, `load-failed`, `class-not-found`), `origin` `author` or `engine`, `severity`
-`error` (every finding stage 1 or 2 reports today) or `warning`, `subject` a model path (`hys`,
+`error` (every stage-1 finding, and every stage-2 finding but one) or `warning` (stage 2's
+`stage-zero-hold`, advice that changes no exit status: authoring decision 14 as amended, issue
+#879), `subject` a model path (`hys`,
 `hys.uHigh`, `connection[2]`, `sequence`; the class path for `catalog`), `span` `{ "line",
 "column" }` (1-based, byte column) for text input and `null` otherwise. Findings keep the
 validator's order (authored position, code, detail).
@@ -687,7 +706,7 @@ from the facade's catalog; the meanings come from the block vocabulary
 - **`range`** is a list of strings, one per catalog rule that constrains the parameter's value,
   `[]` when there is none: a bound (`Ti >= 1e-13`), a relation, listed for both parameters
   (`uLow <= uHigh`), a relation the engine only warns about (`uLow == uHigh warns`; `validate`
-  reports every engine warning as an error) and an element bound (`1 <= extract_<i> <= nin`). It
+  reports every such warning as an error) and an element bound (`1 <= extract_<i> <= nin`). It
   is rendered from the catalog's rules on every run, never read from the vocabulary's data, so
   it cannot drift from what a load enforces. Ports have no `range`: the catalog has no rule
   about a port's value.

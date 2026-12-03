@@ -17,7 +17,8 @@
 //!   keeps the trailing identifier as the sequence name, and names are inside the id. The row
 //!   names the prefix;
 //! - `warned`: it imports, the original loads with warnings and so has an id, and `oce emit`
-//!   answers no, because the validator counts an engine warning as an error finding. The id of
+//!   answers no, because the validator counts the engine warning as an error finding (every one
+//!   but `stage-zero-hold`, which no tracked fixture raises; issue #879). The id of
 //!   what the emitter alone writes (`oce_author::emit`, no engine stage) is still the
 //!   original's, under the explanation the row names;
 //! - `author-refused`: it imports and the original loads, but stage 1 of the validator refuses

@@ -1,14 +1,16 @@
-exit: 1
+exit: 0
 --- stdout
 {
+  "block_count": 3,
   "command": "check",
+  "content_id": "oce:canon1:d115a5e6ca90df2382004a2150fcbe387330f26bcfe2a9bb575fe9cf329a3197",
   "errors": [],
   "findings": [
     {
       "code": "stage-zero-hold",
-      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; a hold that moves the frame clock re-arms the block after each change",
+      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change",
       "origin": "engine",
-      "severity": "error",
+      "severity": "warning",
       "span": {
         "column": 42,
         "line": 12
@@ -17,9 +19,9 @@ exit: 1
     },
     {
       "code": "stage-zero-hold",
-      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; a hold that moves the frame clock re-arms the block after each change",
+      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change",
       "origin": "engine",
-      "severity": "error",
+      "severity": "warning",
       "span": {
         "column": 42,
         "line": 13
@@ -29,7 +31,139 @@ exit: 1
   ],
   "form": "text",
   "input": "tests/fixtures/inputs/stage_zero_hold.oce",
-  "ok": false,
+  "inputs": [
+    {
+      "display_unit": null,
+      "enumeration": null,
+      "max": null,
+      "min": null,
+      "path": "urn:oce:author:stage_zero_hold.u",
+      "quantity": null,
+      "type": "Real",
+      "unit": null
+    }
+  ],
+  "load_warnings": [
+    "stage-zero-hold",
+    "stage-zero-hold"
+  ],
+  "load_warnings_total": 2,
+  "ok": true,
+  "outputs": [
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:stage_zero_hold.cooSta.y",
+      "enumeration": null,
+      "path": "urn:oce:author:stage_zero_hold.yCoo",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:stage_zero_hold.fanSta.y",
+      "enumeration": null,
+      "path": "urn:oce:author:stage_zero_hold.yFan",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    },
+    {
+      "display_unit": null,
+      "driver_path": "urn:oce:author:stage_zero_hold.heaSta.y",
+      "enumeration": null,
+      "path": "urn:oce:author:stage_zero_hold.yHea",
+      "quantity": null,
+      "type": "Integer",
+      "unit": null
+    }
+  ],
+  "parameters": [
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:stage_zero_hold.cooSta.holdDuration",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 1.0
+      },
+      "path": "urn:oce:author:stage_zero_hold.cooSta.n",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 4
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:stage_zero_hold.fanSta.holdDuration",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 60.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 1.0
+      },
+      "path": "urn:oce:author:stage_zero_hold.fanSta.n",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 2
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 0.0
+      },
+      "path": "urn:oce:author:stage_zero_hold.heaSta.holdDuration",
+      "type": "Real",
+      "value": {
+        "kind": "real",
+        "value": 0.0
+      }
+    },
+    {
+      "enumeration": null,
+      "max": null,
+      "min": {
+        "kind": "real",
+        "value": 1.0
+      },
+      "path": "urn:oce:author:stage_zero_hold.heaSta.n",
+      "type": "Integer",
+      "value": {
+        "kind": "integer",
+        "value": 1
+      }
+    }
+  ],
   "schema": "oce-report/1",
   "stages": [
     "author",

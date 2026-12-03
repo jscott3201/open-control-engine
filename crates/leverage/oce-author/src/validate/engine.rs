@@ -18,7 +18,10 @@
 //!   gives every node an IRI and [`oce_api::LoadReport`] exposes no connector list, so such a
 //!   finding is attached to the `sequence` with the raw subject quoted in `detail`;
 //! - every warning becomes an error finding with the engine's code (decision 14), because the
-//!   emitter's contract is a warning-free import; informational records are not findings.
+//!   emitter's contract is a warning-free import, except a warning about a configuration CDL
+//!   admits, which stays a warning finding (decision 14 as amended for issue #879: today
+//!   `stage-zero-hold`; the table is [`super::engine_severity`]); informational records are not
+//!   findings.
 //!
 //! A load that fails without any coded diagnostic is one [`LOAD_FAILED`] finding on the
 //! sequence; an emitter refusal after a clean stage 1 (only the document size can fail) is one
@@ -28,13 +31,14 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
-use oce_api::{ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubject, Engine};
+use oce_api::{ClassPorts, DiagnosticRecord, DiagnosticSubject, Engine};
 
 use crate::emit::{EmitOptions, Scheme, write};
 use crate::identifier::Identifier;
 use crate::model::{Endpoint, Sequence};
 use crate::validate::catalog::{element_base, lookup_class};
 
+use super::engine_severity::finding_severity;
 use super::{Anchor, Finding, Findings, Origin, Severity};
 
 /// The engine refused the load without a coded diagnostic; the detail carries its message.
@@ -102,6 +106,7 @@ pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<F
                 findings.push(engine_finding(
                     Anchor::Sequence,
                     LOAD_FAILED,
+                    Severity::Error,
                     "sequence",
                     failure.error().to_string(),
                 ));
@@ -114,12 +119,13 @@ pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<F
 fn engine_finding(
     anchor: Anchor,
     code: &'static str,
+    severity: Severity,
     subject: impl Into<String>,
     detail: String,
 ) -> Finding {
     Finding {
         code,
-        severity: Severity::Error,
+        severity,
         subject: subject.into(),
         span: None,
         detail,
@@ -135,9 +141,9 @@ fn record_finding(
     findings: &mut Findings,
 ) {
     let key = record.key();
-    if key.severity() == DiagnosticSeverity::Info {
+    let Some(severity) = finding_severity(key.severity(), key.code()) else {
         return;
-    }
+    };
     let code = intern(key.code());
     let message = record.message().to_owned();
     let raw = match key.subject() {
@@ -145,7 +151,7 @@ fn record_finding(
         _ => None,
     };
     let (anchor, subject, detail) = map_subject(sequence, scheme, raw, message);
-    findings.push(engine_finding(anchor, code, subject, detail));
+    findings.push(engine_finding(anchor, code, severity, subject, detail));
 }
 
 /// The anchor, subject and detail of an engine diagnostic with subject `raw` and `message`: a

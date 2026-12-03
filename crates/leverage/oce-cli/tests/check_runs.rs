@@ -135,6 +135,19 @@ fn a_cxf_document_with_zero_hold_stages_loads_and_lists_one_warning_for_each() {
 }
 
 #[test]
+fn a_text_file_with_zero_hold_stages_loads_with_one_warning_finding_for_each() {
+    // Authoring decision 14 as amended (issue #879): the `stage-zero-hold` warning is advice, so
+    // the two zero holds are two warning findings at their assignments (`fanSta` has none), the
+    // emitted document loads, and its load report lists both warnings.
+    case(
+        "check_text_stage_zero_hold",
+        0,
+        &["check", &input("stage_zero_hold.oce")],
+        b"",
+    );
+}
+
+#[test]
 fn an_undriven_declared_output_is_absent_and_warned() {
     let fixture = cxf_fixture("composite_contract/warned/undriven_boundary_output.jsonld");
     case("check_undriven_output", 0, &["check", &fixture], b"");
@@ -221,13 +234,12 @@ fn a_text_file_the_engine_stage_refuses_answers_no() {
 }
 
 #[test]
-fn a_text_file_with_zero_hold_stages_answers_no_with_one_engine_finding_for_each() {
-    // Every engine warning is an error finding of the authoring layer (its decision 14), so
-    // the two `stage-zero-hold` warnings are two findings at their blocks; `fanSta` has none.
+fn a_zero_hold_beside_an_error_finding_answers_no_and_lists_both() {
+    // The unused input is an error finding; the zero hold's warning finding is listed beside it.
     case(
-        "check_text_stage_zero_hold",
+        "check_text_stage_zero_hold_with_error",
         1,
-        &["check", &input("stage_zero_hold.oce")],
+        &["check", &input("stage_zero_hold_unused_input.oce")],
         b"",
     );
 }

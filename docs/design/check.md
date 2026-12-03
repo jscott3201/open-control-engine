@@ -127,7 +127,10 @@ indent, one final line feed. `check` adds these command keys:
 `load_warnings` and `load_warnings_total` are the vector receipt body's two keys of the same name,
 with the same cap ([vectors note](vectors.md), "Body"). An authored file never has one: stage 2
 reports every engine warning as an error finding (authoring note, ruling 14), so such a file is
-exit 1 before a load report exists.
+exit 1 before a load report exists. *As amended (issue #879):* but one, `stage-zero-hold`, which
+ruling 14 as amended keeps as a warning finding; a text or wire file whose only findings are such
+warnings loads (exit 0), with `findings` and `stages` beside the load keys and the warning in
+`load_warnings`.
 
 **An input** is one object per `oce_api::DeclaredInput` of `Topology::boundary_inputs`
 (`crates/oce-api/src/topology.rs`: `path`, `value_type`, `quantity`, `unit`, `display_unit`, `min`,
@@ -179,7 +182,7 @@ The `oce` rule: 0 yes, 1 no, 2 error (authoring note, "CLI"; README, "Exit codes
 
 | Exit | When | Stdout |
 | --- | --- | --- |
-| `0` | the document loads: a CXF document the engine accepts (load warnings included), or a text or wire file with no error finding whose emitted CXF loads | the report, with the load keys |
+| `0` | the document loads: a CXF document the engine accepts (load warnings included), or a text or wire file with no error finding whose emitted CXF loads (warning findings included, issue #879) | the report, with the load keys |
 | `1` | a text or wire file with an error finding, either stage: `validate`'s answer to the same file | the report, with `findings` and `stages`, no load keys |
 | `2` | the question cannot be answered: every refusal of steps 1 to 3, a parse refusal, `invalid-namespace`, a CXF document the engine refuses (`not-loadable`, with `at` `"input"` and the engine's `diagnostic_codes`, as `id`), `no-content-id`, or `report-too-large` (ruling 8) | the report, with `errors` |
 

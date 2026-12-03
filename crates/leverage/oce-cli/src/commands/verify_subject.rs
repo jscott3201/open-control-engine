@@ -8,8 +8,10 @@
 //! `oce_api::MAX_CXF_BYTES` and goes to the engine untouched. A text or wire subject is bounded at
 //! its form's own limit, as `emit` reads it, then validated and emitted with
 //! `EmitOptions::default()`: an error finding, or an emitter refusal, is `subject-load-failed`
-//! (exit 2), with the findings in the report. There is no `--namespace`: the namespace is inside
-//! every path the receipt prints, and a caller who wants another runs `oce emit` first.
+//! (exit 2), with the findings in the report; a warning finding (`stage-zero-hold`, authoring
+//! decision 14 as amended for issue #879) stops nothing. There is no `--namespace`: the
+//! namespace is inside every path the receipt prints, and a caller who wants another runs
+//! `oce emit` first.
 
 use std::ffi::OsStr;
 use std::path::Path;

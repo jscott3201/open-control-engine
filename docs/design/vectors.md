@@ -323,7 +323,7 @@ scenario runs. Any failure is an error (exit 2, no receipt), never a failed scen
 1. **Load.** `Engine::load_cxf(subject)`, then `Engine::frame_slots()`. A refusal is
    `subject-load-failed` carrying the engine's `DiagCode` spellings. Load warnings do not refuse:
    their codes are listed in the body under `load_warnings` (`oce validate` is where a warning is
-   an error finding).
+   an error finding, all but `stage-zero-hold`, which is a warning finding there; issue #879).
 2. **Names.** Input names resolve against `Engine::input_definitions()` by the replay rule: the
    exact canonical path, or a suffix matching exactly one path at a `.` boundary. Output names
    resolve the same way against `FrameSlots::outputs()`, and parameter paths against
@@ -707,7 +707,8 @@ One vector file and one subject per run; there is no batch mode.
 `.json` as the wire form, and `verify` does not use it. A text or wire subject goes through both
 validation stages and `oce_author::emit` with `EmitOptions::default()`; there is no `--namespace`,
 because the namespace is inside every path the receipt prints, and a caller who wants another runs
-`oce emit` first. An error finding there is `subject-load-failed`, exit 2. A CXF subject goes to
+`oce emit` first. An error finding there is `subject-load-failed`, exit 2; a warning finding
+(`stage-zero-hold`, issue #879) is not. A CXF subject goes to
 the engine untouched and never through the importer (`oce import`, #514), so the library's two
 hand-written routine graphs verify like any other. A mutant is always CXF, whatever its name.
 

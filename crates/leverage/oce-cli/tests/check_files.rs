@@ -343,7 +343,7 @@ fn check_and_id_agree_over_every_tracked_authored_fixture() {
     // Pinned, so that a fixture added later is classified here.
     assert_eq!(
         (loads, answered_no, refused, fixtures.len()),
-        (12, 16, 14, 42)
+        (13, 16, 14, 43)
     );
 }
 
@@ -378,7 +378,7 @@ fn more_than_sixty_four_load_warnings_are_capped_beside_their_total() {
     );
     // The unused inputs are not executable inputs: the table lists `u` alone.
     assert_eq!(report["inputs"].as_array().map(Vec::len), Some(1));
-    // The same sequence as text answers no: stage 2 makes each warning an error finding.
+    // The same sequence as text answers no: stage 2 makes each such warning an error finding.
     fs::write(dir.join("many.oce"), &text).expect("write");
     assert_eq!(oce_in(&dir, &["check", "many.oce"], b"").code, 1);
 }

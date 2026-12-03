@@ -1,0 +1,46 @@
+exit: 2
+--- stdout
+{
+  "command": "id",
+  "errors": [
+    {
+      "code": "not-loadable",
+      "detail": "the sequence has error findings; it has no id",
+      "span": null
+    }
+  ],
+  "findings": [
+    {
+      "code": "unused-boundary-input",
+      "detail": "declared boundary input is read by no connection",
+      "origin": "engine",
+      "severity": "error",
+      "span": {
+        "column": 4,
+        "line": 8
+      },
+      "subject": "spare"
+    },
+    {
+      "code": "stage-zero-hold",
+      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change",
+      "origin": "engine",
+      "severity": "warning",
+      "span": {
+        "column": 39,
+        "line": 11
+      },
+      "subject": "sta.holdDuration"
+    }
+  ],
+  "form": "text",
+  "input": "tests/fixtures/inputs/stage_zero_hold_unused_input.oce",
+  "ok": false,
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr

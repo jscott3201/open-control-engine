@@ -96,6 +96,28 @@ fn json_prints_the_report_with_the_id_and_stages_of_a_text_file() {
     case("id_text_json", 0, &["id", &econ_text(), "--json"], b"");
 }
 
+#[test]
+fn a_zero_hold_has_an_id_and_its_warning_findings_are_in_the_report() {
+    // Advice (authoring decision 14 as amended, issue #879): the id, and the two
+    // `stage-zero-hold` warning findings beside it under `--json`.
+    case(
+        "id_text_stage_zero_hold",
+        0,
+        &["id", &input("stage_zero_hold.oce"), "--json"],
+        b"",
+    );
+}
+
+#[test]
+fn a_zero_hold_beside_an_error_finding_has_no_id() {
+    case(
+        "id_text_stage_zero_hold_with_error",
+        2,
+        &["id", &input("stage_zero_hold_unused_input.oce")],
+        b"",
+    );
+}
+
 // --- refusals: the report, exit 2 ---
 
 #[test]

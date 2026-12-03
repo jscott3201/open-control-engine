@@ -116,20 +116,35 @@ and a gate that accepted any text would restore exactly the false assurance desc
   for each such instance, its subject the instance's flattened `@id`, with the message
   "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop
   following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at
-  the top stage `n`, or at 0 after `u < 0`; a hold that moves the frame clock re-arms the block
-  after each change". It reads the hold as grounded at load: `0.0`, `-0.0`, an Integer `0` and a
-  binding that evaluates to 0 warn, and any positive hold does not, even one too small to move the
-  frame clock, since which holds those are depends on the clock (issue #883). `Engine::load_cxf`,
+  the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period,
+  to re-arm the block after each change". It reads the hold as grounded at load: `0.0`, `-0.0`, an
+  Integer `0` and a binding that evaluates to 0 warn, and any positive hold does not, even one too
+  small to move the frame clock, since which holds those are depends on the clock (issue #883); a
+  hold that does not ground is refused with its own code and no warning. `Engine::load_cxf`,
   `Engine::load_cxf_with_receipt` and `oce_validate::validate_block_parameters` all raise it
   (`oce_api::class_ports`, which reads only that check's errors, and so `oce catalog --param`,
-  do not report it); the warning changes nothing the block does. `oce check` of such a CXF
-  document lists it in `load_warnings` and answers yes; the authoring layer makes every engine
-  warning an error finding, so `oce check`, `validate`, `emit` and `id` of a text or wire
-  sequence with such a `Stage` answer no, with the finding at its `holdDuration` assignment, and
-  `--deny-warnings` on `oce verify` and `oce commission` answers no. It is raised beside the
-  class rules, not as one, so no class signature hash, content id, blob or golden moves. The
-  vocabulary note has no room for the code (it is 398 of its 400 bytes);
-  `docs/verification-evidence.md` and the block's rustdoc cite it.
+  do not report it); the warning changes nothing the block does. Each warning takes 315 bytes
+  plus its subject of the validator's 8 MiB diagnostic list, so 21,788 instances at 70-byte
+  subjects fit and one more is refused as `resource-limit-exceeded`. It is raised beside the
+  class rules, not as one, so no class signature hash, content id, blob or golden moves.
+- **The authoring layer reports `stage-zero-hold` as advice** (GitHub #895, issue #879; owner
+  ruling of 2026-12-03, authoring decision 14 as amended: "a warning about a CDL-legal
+  configuration is advice"). Stage 2 of `oce_author::validate` makes it a `Severity::Warning`
+  finding at the `holdDuration` assignment, origin `engine`; every other engine warning stays an
+  error finding, and a warning the table in `validate/engine_severity.rs` does not list is an
+  error. `oce_author::emit_validated` returns the bytes beside such a finding, and a sequence
+  with it and an error finding is refused with both reported. Exit codes for a text or wire
+  sequence whose only findings are `stage-zero-hold`: `oce check` 0 (the load keys, the warning
+  in `load_warnings`, the finding in `findings`); `oce validate` 0 ("no error finding; N warning
+  finding(s)"); `oce emit` 0 with the CXF written (the finding is in the report on stdout under
+  `-o`, else only in the stderr rendering); `oce id` 0 with the id (the finding under `--json`);
+  `oce verify` runs such a text or wire subject, which it refused before as `subject-load-failed`
+  (exit 2), and under `--deny-warnings` answers no, exit 1, on the load warning, as
+  `--deny-warnings` on `oce verify --commission` does for a CXF reference. Beside an error finding: `check`, `validate` and `emit` exit
+  1 (nothing written), and `id` exits 2 (`not-loadable`). `oce check` of a CXF document is
+  unchanged: exit 0 with the warning in `load_warnings`. The authoring verbs take no
+  `--deny-warnings`. The `Stage` vocabulary note's evidence cites the code (`warns:
+  stage-zero-hold`), held to the engine by `oce-vocab`'s `engine_agreement.rs`.
 
 ### Documentation
 

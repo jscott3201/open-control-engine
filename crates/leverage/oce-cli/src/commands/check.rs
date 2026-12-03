@@ -27,7 +27,10 @@
 //!
 //! **Exit** `0` with the load keys; `1` for a text or wire file with an error finding, with
 //! `validate`'s report (`findings`, `stages`) and no load keys; `2` for every refusal, a CXF
-//! document the engine refuses (`not-loadable`, with its codes) and a report over its bound.
+//! document the engine refuses (`not-loadable`, with its codes) and a report over its bound. A
+//! text or wire file whose only findings are warnings (stage 2's `stage-zero-hold`, decision 14
+//! as amended for issue #879) loads: exit `0`, with `findings` and `stages` beside the load
+//! keys, and the engine's warnings in `load_warnings`.
 //!
 //! **The bound** (ruling 8). The report spells every parameter path, and a document can spell a
 //! long IRI once under a `@context` prefix that many rows then repeat, so what one run prints is

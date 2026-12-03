@@ -543,9 +543,11 @@ also warns at the initial instant that `y = pre_y_start = 0` violates the output
 warning `stage-zero-hold`, one for each such instance, its subject the instance and its message
 the latches above; CDL admits the value, so the load is not refused. The test above holds every
 run to it: each run at a zero hold loads with exactly that warning, each run at a positive hold
-with none, and the outputs are the ones in the tables. The vocabulary note cannot cite the code
-(it is two bytes under its 400-byte bound, and its ruled sentences stay whole), so `oce-vocab`'s
-`engine_agreement.rs` holds the note's pitfall to the warning instead. At `n = 1` both thresholds
+with none, and the outputs are the ones in the tables. The vocabulary note's text cannot cite the
+code (it is two bytes under its 400-byte bound, and its ruled sentences stay whole), so its
+`evidence` does (`warns: stage-zero-hold`), and `oce-vocab`'s `engine_agreement.rs` holds both the
+citation and the note's pitfall to the warning. The authoring layer reports the warning as advice,
+a warning finding that refuses nothing (its decision 14 as amended, issue #879). At `n = 1` both thresholds
 are 0 at either stage, so the first change is the last (`one_stage`: 0, then 1 to the end), and the
 warning covers it too. It reads the hold as grounded at load: a positive hold too small to move the
 frame clock behaves like 0 at run time but is not warned, since that depends on the clock.
