@@ -456,7 +456,15 @@ Property keys are expanded against the same `@context` (issue #383). A modeled p
 `max`, `nominal`, `unit`, `quantity`, `displayUnit`, `value`, the structural edges, and the rest
 of the `S231:` terms the importer reads — is the same property whether it is keyed compactly
 (`S231:min`), by its full IRI in the S231 namespace, by another prefix bound to that namespace, or
-by a declared term.
+by a declared term. Its value is read the same way under every spelling, from the document's bytes
+as written, so whatever the compact key refuses is refused under the others (issue #890). That
+includes a member written twice anywhere in the value: under the compact key a typed literal or a
+reference that repeats `@value`, `@type` or `@id` is a parse error, and a `unit`, `quantity` or
+`displayUnit` that does is `S231:unit is not a string, typed literal, or IRI node — malformed
+term`. Under any other spelling the first is refused as `malformed-document`, subject the node,
+"carries a modeled property written as `<key>` whose value does not fit the modeled field" with
+the parse's own message, and the second with the same diagnostic. Until issue #890 the other
+spellings kept the last of the two and loaded it. Write each member once.
 
 A unit and a display unit have further spellings, the ones modelica-json and `CXF-Core.jsonld`
 write (issue #631, [unit spellings](design/unit-spellings.md), owner rulings of 2026-11-12). Each
@@ -1031,16 +1039,21 @@ key on the node that holds the plain-JSON values the first row reads at 185,977,
 second at 184,573,555, as without one; on the node that holds the written array, `K` as
 1022 × 1022 zeros with the keys and the filler nodes reads at 180,556,103, where a re-read of the
 whole node, the first form of that change, read it at 195,173,157 (the array held three times
-over while the node was re-read), more than any row here. One cost stays by construction: the
-value under the key written by its IRI is parsed once for the read, a map node of 632 bytes an
-object in it, so 648 maps nested 100 deep under such a key (the value budget) read at 41,320,715
-bytes beside a one-element `MatrixGain` (82,619,604 re-read whole), and at 184,573,553 in the
-second row's document, below its peak. The array cannot itself sit under such a key at this size:
+over while the node was re-read), more than any row here. The value under the key written by
+its IRI is read from its text as written, which the read writes down in its one pass over the
+document's bytes, and no `serde_json::Value` is built of it (issue #890; until then it was parsed
+once for the read, a map node of 632 bytes an object in it): 648 maps nested 100 deep under such
+a key (the value budget) read at 1,833,637 bytes beside a one-element `MatrixGain` (41,320,715
+parsed, 82,619,604 re-read whole), and at 184,573,553 in the second row's document, below its
+peak and unchanged by issue #890. The array cannot itself sit under such a key at this size:
 the value budget counts what a key no field models holds by the key as written, so `K` as
 1022 × 1022 zeros under `http://data.ashrae.org/S231#value` is refused before the parse (a read
 of 2,014 bytes). With `K` written compactly and 650 maps nested 100 deep (65,000 values) under
 `http://data.ashrae.org/S231#unit` on the same node, the node budget filled, the read peaks at
-179,038,478, and at 184,578,714 in the first row's shape. A document the
+179,038,478, and at 184,578,714 in the first row's shape. Measured again for issue #890, these
+two, the table's first two rows and every document above with a key written by its IRI read at
+the same bytes, but for the maps beside a one-element `MatrixGain`: their peak is the array's,
+after the rewrite. A document the
 resolver refuses node by node (a missing or relative `@id`, a repeated one, an extension block, a
 reference with a key beside its `@id`) is refused before any array is expanded and peaks at its
 parse, about 100 to 104 MB with the same array written; 17,000 blocks whose bindings each fail to

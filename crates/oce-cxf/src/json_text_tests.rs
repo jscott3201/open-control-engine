@@ -35,7 +35,7 @@ fn agree(input: &[u8]) -> Option<String> {
 
 /// Inputs chosen to differ between a reader that copies the document's text and one that writes
 /// the parsed value: spacing, key order, repeated keys, escapes and number spellings.
-const INPUTS: &[&str] = &[
+pub(crate) const INPUTS: &[&str] = &[
     "null",
     "true",
     " false ",
@@ -149,7 +149,7 @@ fn nesting_is_refused_where_serde_json_refuses_it() {
 
 /// A deterministic generator of JSON text with repeated and unordered keys, odd spacing and
 /// every scalar spelling: a linear congruential sequence, so a failure reproduces.
-struct Generator(u64);
+pub(crate) struct Generator(pub(crate) u64);
 
 impl Generator {
     fn next(&mut self, bound: u64) -> u64 {
@@ -181,7 +181,7 @@ impl Generator {
         );
     }
 
-    fn value(&mut self, depth: u32, out: &mut String) {
+    pub(crate) fn value(&mut self, depth: u32, out: &mut String) {
         self.space(out);
         match self.next(if depth == 0 { 8 } else { 12 }) {
             0 => out.push_str("null"),
