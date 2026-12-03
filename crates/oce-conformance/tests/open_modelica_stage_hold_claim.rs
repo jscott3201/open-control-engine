@@ -1,6 +1,6 @@
 //! What separates the engine from OpenModelica when `Stage`'s hold is not a whole number of
-//! frames, and the claim the owner's ruling of 2026-12-02 on issue #874 rests on, tested on the
-//! two tools' outputs (`open_modelica_stage_off_grid.rs` holds the runs and the frame
+//! frames, and the two claims the owner's rulings of 2026-12-02 on issue #874 rest on, tested
+//! on the two tools' outputs (`open_modelica_stage_off_grid.rs` holds the runs and the frame
 //! comparison).
 //!
 //! **The explanation, as a check.** [`equations`] is `Stage.mo` written out. Evaluated in
@@ -8,38 +8,44 @@
 //! the frame's new `u` taken before a hold that ends at the same instant) and iterated to a
 //! fixed point, it gives OpenModelica's output at every frame of all 34 runs and fires at every
 //! instant OpenModelica fires at, and at no other. Evaluated once at each frame it gives the
-//! engine's output on every run and clock. So every difference of the frame comparison comes
-//! from when and how often the same equations are evaluated, by three routes:
+//! engine's output on every run and clock. What separates the two is then:
 //!
-//! 1. *The expiry is seen late.* OpenModelica fires at the hold's end on the sample it holds;
-//!    the engine fires at the first frame at or after it, on that frame's sample, and counts
-//!    the next hold from there (`late_expiry`).
-//! 2. *OpenModelica fires again every hold while the condition stays true*, always at the top
-//!    stage, and each firing restarts the hold, so its hold walks across the frame grid
-//!    (`counterexample`, `top_stage`).
+//! 1. *The two holds have different lengths.* Each engine hold is the authored one rounded up
+//!    to the frame grid; OpenModelica's is exact. Both fire again whenever a hold ends with the
+//!    condition true, whether or not `y` changes (at the top stage it does not), so the two
+//!    firing sequences have different periods and their phases walk against each other: the
+//!    engine is ahead in some places and behind in others (`counterexample`, `top_stage`).
+//! 2. *The expiry is seen late.* OpenModelica fires at the hold's end on the sample it holds;
+//!    the engine fires at the first frame at or after it, on that frame's sample
+//!    (`late_expiry`).
 //! 3. *The single evaluation* of issue #874 (`DVG-000015`): once the engine has fired, a hold
 //!    up to the frame period stops it from firing again while the condition stays true. It
-//!    governs the engine's runs at holds of 0.3 and 0.5 s, and of one frame at 0.1 s frames.
+//!    governs the engine's runs at holds of 0.3 and 0.5 s and of one frame at 0.1 s frames, and
+//!    one change of `h_low` at 1.5 s.
+//! 4. *Clock arithmetic* (issue #883): at 0.1 s frames every hold is a whole number of frames,
+//!    and `t + holdDuration` in `f64` can still land a few units in the last place past the
+//!    frame it names. It is the whole of what is left of the second pilot once 3 is removed.
 //!
-//! The equations settled at each frame (the rule of `docs/design/stage-settled-state.md`,
-//! modelled here, not built) remove the third and leave the first two; the count of frames
-//! where that model still differs from OpenModelica is pinned per run.
+//! The equations settled at each frame (the rule of `docs/design/stage-settled-state.md`) are
+//! a **model of the engine after the fix, not engine evidence**: they remove 3 and leave the
+//! rest. What the model leaves is pinned beside what the engine does.
 //!
-//! **The claim.** (a) In the engine no two changes of `y` are closer than `holdDuration`, and
-//! none comes before the first hold has run: holds on every run and clock. (b) An engine change
-//! comes at the first frame at or after an OpenModelica firing: holds for most changes and
-//! fails at the pinned frames, in two ways. *After the hold*: OpenModelica fired at least one
-//! hold earlier and is already where the input sends it. *Inside a hold*: OpenModelica fired at
-//! least a frame earlier and is still holding, so the engine changes `y` at a frame where
-//! OpenModelica cannot, up to `holdDuration` less one frame period before OpenModelica's hold
-//! ends. That second kind is what routes 1 and 2 predict (the two holds have different
-//! phases), and it does not touch (a): the engine's own previous firing is a full hold back.
-//! Whether it is acceptable is the owner's call; this file pins where it happens.
+//! **The claims.** (a) The engine never fires, and so never changes `y`, sooner than
+//! `holdDuration` after its own last firing, nor before the first hold has run: holds on every
+//! run and clock, by construction (`t >= tNext` with `tNext = t_fire + holdDuration`), and on
+//! the model. (b) *It is not always the later of the two.* Each engine change of `y` is set
+//! beside OpenModelica's `y` ([`Beside`]): OpenModelica reaches the same stage in the same
+//! frame interval, or is there already (the engine trails), or is not there (the engine leads,
+//! or the two are at different stages for a while). The frames of each are pinned. The
+//! measured times are observed, not bounds: where OpenModelica follows the engine to a stage it
+//! does so less than `holdDuration` later on every run of the first pilot, but it has been at a
+//! stage the engine arrives at for up to 4.5 s at a 2.5 s hold, and the two outputs differ for
+//! up to eight frames in a row there, because after one differing firing the two sequences are
+//! different sequences, not one sequence displaced.
 //!
-//! **Issue #883.** At 0.1 s frames a hold of three or ten frames ends at `t + holdDuration`,
-//! which in `f64` can land a few units in the last place past the frame it names. The engine's
-//! comparison is exact, so it then waits one more frame; OpenModelica finds the same instant
-//! within 1e-6 s and fires at the named frame every time. The last test counts both.
+//! **Issue #883.** At 0.1 s frames the engine's comparison is exact, so where the hold's end
+//! lands past its frame it waits one more; OpenModelica finds the same instant within 1e-6 s
+//! and fires at the named frame every time. The last test counts both.
 //!
 //! In the `conformance` binary, which no per-PR job runs.
 
@@ -219,14 +225,17 @@ fn the_pinned_equations_are_openmodelica_in_continuous_time_and_the_engine_once_
         runs += 1;
     });
     assert_eq!(runs, 34);
-    // The latest OpenModelica found a hold's end: the lateness adds up from firing to firing.
-    assert!((2.1e-7..2.3e-7).contains(&latest), "{latest}");
+    // OpenModelica finds a hold's end late by about 1.1e-9 s more at each firing in a row
+    // (2.2e-7 s after the 199 of `cycle` at 0.1 s), so near 900 firings in a row would leave
+    // the window. The figure is the solver's; only the window is a property of the projection.
+    assert!((1e-7..WINDOW / 2.0).contains(&latest), "{latest}");
     // The single evaluation changes the engine's output on 15 runs: the 14 whose hold is above
     // 0 and at most the frame period, and `h_low` at 1.5 s (a sample in a band right after an
     // event).
     assert_eq!(single_evaluation, 15);
-    // Frames where the equations settled at each frame still differ from OpenModelica, per run
-    // in pilot order: what frame sampling alone leaves. At a hold of half a frame it is none.
+    // Frames where the model still differs from OpenModelica, per run in pilot order. First
+    // pilot: the hold's phase and the late expiry; none at a hold of half a frame. Second
+    // pilot: clock arithmetic alone (issue #883), on the `k / 10` clock here.
     #[rustfmt::skip]
     assert_eq!(settled_differing, [
         5, 0, 6, 10,   4, 0, 4, 15,   9,   10,   2, 0, 1, 4,   0, 6,   0, 4,   2, 0, 13, 16,
@@ -235,24 +244,58 @@ fn the_pinned_equations_are_openmodelica_in_continuous_time_and_the_engine_once_
     ]);
 }
 
+/// One run's `(time, u)` frames on a clock and [`equations`] over them.
+fn at_frames(case: &Case<'_>, clock: Clock, evaluation: Evaluation) -> Vec<(f64, bool)> {
+    let frames: Vec<(f64, f64)> = case
+        .pilot
+        .instants(clock)
+        .into_iter()
+        .zip(case.u.iter().copied())
+        .collect();
+    equations(case.trace, case.run.seconds(), &frames, evaluation)
+}
+
+/// Claim (a) on one output and the frames it fired at: nothing before the first hold has run,
+/// and no firing sooner than the hold after the one before. Returns (firings, changes).
+fn keeps_the_hold(label: &str, time: &[f64], hold: f64, run: &[(f64, bool)]) -> (usize, usize) {
+    let fired: Vec<usize> = (0..run.len()).filter(|k| run[*k].1).collect();
+    let y: Vec<f64> = run.iter().map(|v| v.0).collect();
+    let moved = changes(&y);
+    // A change of y is a firing, so the gaps between firings bound the gaps between changes.
+    assert!(moved.iter().all(|k| run[*k].1), "{label}");
+    if let Some(first) = fired.first() {
+        assert!(time[*first] >= time[0] + hold, "{label}: frame {first}");
+    }
+    for pair in fired.windows(2) {
+        // The block's own comparison, and the elapsed time to within rounding.
+        assert!(time[pair[1]] >= time[pair[0]] + hold, "{label}: {pair:?}");
+        assert!(time[pair[1]] - time[pair[0]] > hold - 1e-9, "{label}");
+    }
+    (fired.len(), moved.len())
+}
+
 #[test]
-fn the_engine_never_changes_its_output_sooner_than_the_hold() {
-    let mut engine_changes = 0;
+fn the_engine_never_fires_sooner_than_the_hold_after_its_own_last_firing() {
+    let (mut firings, mut engine_changes) = (0, 0);
+    let (mut model_firings, mut model_changes) = (0, 0);
     for_each_run(|case, engine| {
         let hold = case.run.seconds();
         for clock in case.pilot.clocks {
             let label = format!("{} {clock:?}", case.label);
             let time = case.pilot.instants(*clock);
-            let moved = changes(&engine(*clock));
-            if let Some(first) = moved.first() {
-                assert!(time[*first] >= time[0] + hold, "{label}: frame {first}");
-            }
-            for pair in moved.windows(2) {
-                // The block's own comparison, and the elapsed time to within rounding.
-                assert!(time[pair[1]] >= time[pair[0]] + hold, "{label}: {pair:?}");
-                assert!(time[pair[1]] - time[pair[0]] > hold - 1e-9, "{label}");
-            }
-            engine_changes += moved.len();
+            // The engine's firings are those of the equations evaluated once a frame, whose
+            // output the first test holds equal to the engine's on every run and clock.
+            let once = at_frames(case, *clock, Evaluation::Once);
+            let y: Vec<f64> = once.iter().map(|v| v.0).collect();
+            assert_eq!(y, engine(*clock), "{label}");
+            let (fired, moved) = keeps_the_hold(&label, &time, hold, &once);
+            firings += fired;
+            engine_changes += moved;
+            // The model of the engine after the fix keeps the hold too.
+            let settled = at_frames(case, *clock, Evaluation::ToAFixedPoint);
+            let (fired, moved) = keeps_the_hold(&label, &time, hold, &settled);
+            model_firings += fired;
+            model_changes += moved;
         }
         // OpenModelica's firings are a hold apart too (found up to 1e-7 s late, so the gap
         // can read a hair short), and none comes before the first hold has run.
@@ -263,122 +306,242 @@ fn the_engine_never_changes_its_output_sooner_than_the_hold() {
             assert!(pair[1].time - pair[0].time > hold - 1e-9, "{}", case.label);
         }
     });
-    // Not a vacuous pass: this many changes of y were checked.
-    assert_eq!(engine_changes, 661);
+    // Not a vacuous pass: this many firings and changes of y were checked.
+    assert_eq!((firings, engine_changes), (931, 661));
+    assert_eq!((model_firings, model_changes), (2570, 1823));
 }
 
-/// How an engine change at a frame sits against OpenModelica's firings.
+/// How a change of `y` to a stage at a frame sits beside OpenModelica's `y`. Times are tenths
+/// of a second.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Against {
-    /// OpenModelica fired after the frame before and no later than this one.
-    AtAFiring,
-    /// OpenModelica's last firing is at least a frame back and its hold has this many tenths
-    /// of a second left.
-    InsideAHold(u32),
-    /// OpenModelica's last firing is at least a frame and at least a hold back.
-    AfterTheHold,
+enum Beside {
+    /// OpenModelica reaches the stage in the same frame interval.
+    Together,
+    /// OpenModelica is there already and has been for this long: the change trails it.
+    Later(u32),
+    /// OpenModelica is elsewhere, did not move in this frame interval, and reaches the stage
+    /// this much later, before the output leaves it: the change leads it.
+    Sooner(u32),
+    /// OpenModelica is elsewhere, did not move in this frame interval, and does not reach the
+    /// stage before the output leaves it.
+    Alone,
+    /// OpenModelica moved in this frame interval, to another stage; it reaches this one this
+    /// much later, or not before the output leaves it.
+    Crossed(Option<u32>),
 }
 
-/// Every engine change of one run on one clock that is not at an OpenModelica firing.
-fn off_a_firing(case: &Case<'_>, clock: Clock, engine: &[f64]) -> Vec<(usize, Against)> {
-    let time = case.pilot.instants(clock);
-    let (hold, period) = (case.run.seconds(), 1.0 / case.pilot.rate as f64);
-    changes(engine)
-        .into_iter()
-        .filter_map(|k| {
-            let last = case
+/// Every change of `y` of one run set beside OpenModelica's output and firings.
+fn beside(case: &Case<'_>, time: &[f64], y: &[f64]) -> Vec<(usize, Beside)> {
+    let tool = &case.openmodelica;
+    let tenths = |seconds: f64| (seconds * 10.0).round() as u32;
+    let moved = changes(y);
+    let mut out = Vec::with_capacity(moved.len());
+    for (index, &k) in moved.iter().enumerate() {
+        let stage = y[k];
+        let how = if tool[k] == stage && tool[k - 1] != stage {
+            Beside::Together
+        } else if tool[k] == stage {
+            // Since the first firing of OpenModelica's unbroken stay at this stage.
+            let since = case
                 .firings
                 .iter()
                 .rev()
-                .find(|firing| firing.time <= time[k] + WINDOW)
-                .unwrap_or_else(|| panic!("{}: no firing by frame {k}", case.label));
-            let since = time[k] - last.time;
-            let against = if since < period - WINDOW {
-                Against::AtAFiring
-            } else if since < hold - WINDOW {
-                // The engine is ahead of the end of OpenModelica's hold by less than the
-                // hold less one frame.
-                assert!(hold - since <= hold - period + WINDOW, "{}", case.label);
-                Against::InsideAHold(((hold - since) * 10.0).round() as u32)
-            } else {
-                Against::AfterTheHold
-            };
-            (against != Against::AtAFiring).then_some((k, against))
-        })
-        .collect()
+                .skip_while(|firing| firing.time > time[k] + WINDOW)
+                .take_while(|firing| firing.y == stage)
+                .last()
+                .map_or(time[0], |firing| firing.time);
+            Beside::Later(tenths(time[k] - since))
+        } else {
+            let leaves = moved
+                .get(index + 1)
+                .map_or(time[time.len() - 1], |next| time[*next]);
+            let follows = case
+                .firings
+                .iter()
+                .find(|firing| firing.time > time[k] + WINDOW && firing.y == stage)
+                .filter(|firing| firing.time <= leaves + WINDOW)
+                .map(|firing| tenths(firing.time - time[k]));
+            match (tool[k] == tool[k - 1], follows) {
+                (true, Some(after)) => Beside::Sooner(after),
+                (true, None) => Beside::Alone,
+                (false, follows) => Beside::Crossed(follows),
+            }
+        };
+        out.push((k, how));
+    }
+    out
+}
+
+/// The most frames in a row at which two outputs differ.
+fn longest_apart(a: &[f64], b: &[f64]) -> usize {
+    let (mut run, mut longest) = (0, 0);
+    for (x, y) in a.iter().zip(b) {
+        run = if x == y { 0 } else { run + 1 };
+        longest = longest.max(run);
+    }
+    longest
+}
+
+/// Counts of [`Beside`] in the order together, later, sooner, alone, crossed; then the longest
+/// `Later` and the longest time OpenModelica took to follow.
+fn tally(found: &[(usize, Beside)]) -> ([usize; 5], u32, u32) {
+    let (mut counts, mut later, mut follows) = ([0; 5], 0, 0);
+    for (_, how) in found {
+        match *how {
+            Beside::Together => counts[0] += 1,
+            Beside::Later(since) => {
+                counts[1] += 1;
+                later = later.max(since);
+            }
+            Beside::Sooner(after) => {
+                counts[2] += 1;
+                follows = follows.max(after);
+            }
+            Beside::Alone => counts[3] += 1,
+            Beside::Crossed(after) => {
+                counts[4] += 1;
+                follows = follows.max(after.unwrap_or(0));
+            }
+        }
+    }
+    (counts, later, follows)
 }
 
 #[test]
-fn an_engine_change_is_at_an_openmodelica_firing_or_at_a_pinned_frame() {
-    use Against::{AfterTheHold as After, InsideAHold as Inside};
-    // 1 s frames: every change that is not at a firing, as (frame, how). Runs not listed have
-    // none: every hold of 0.3 and 0.5 s (where the engine changes at most four times), both
-    // `h_high` runs, and `start_low` at 0 and 2 s.
+fn an_engine_change_meets_trails_or_leads_openmodelica_at_the_pinned_frames() {
+    use Beside::{Alone, Crossed, Later, Sooner};
+    // 1 s frames, per run: changes that meet OpenModelica's, the longest run of frames at
+    // which the two outputs differ, and every other change as (frame, how).
     #[rustfmt::skip]
-    let pinned: &[(&str, &[(usize, Against)])] = &[
-        ("cross hold 1.5", &[(4, Inside(5)), (17, Inside(5)), (26, After)]),
-        ("cross hold 2.5", &[(6, After), (15, Inside(15)), (21, Inside(5)), (24, Inside(5))]),
-        ("ramp hold 1.5", &[(4, Inside(5))]),
-        ("ramp hold 2.5", &[(6, Inside(15)), (9, Inside(15)), (15, Inside(5)), (18, Inside(5))]),
-        ("late_expiry hold 2.5", &[(6, Inside(15)), (9, Inside(10)), (22, Inside(10)), (25, Inside(5))]),
-        ("top_stage hold 1.5", &[(27, Inside(5))]),
-        ("top_stage hold 2.5", &[(12, Inside(5)), (21, Inside(15)), (24, Inside(15)), (27, Inside(10))]),
-        ("h_low hold 1.5", &[(4, After), (16, Inside(5)), (24, Inside(5))]),
-        ("eight hold 1.5", &[(4, Inside(5)), (16, Inside(5)), (22, Inside(5)), (28, Inside(5))]),
-        ("eight hold 2.5", &[(6, Inside(15)), (9, Inside(10)), (12, Inside(5)), (21, Inside(15)), (24, Inside(10)), (27, Inside(5))]),
-        ("start_low hold 1.5", &[(4, Inside(5)), (10, Inside(5)), (17, After), (19, Inside(5)), (25, Inside(5))]),
+    let pinned: &[(&str, usize, usize, &[(usize, Beside)])] = &[
+        ("cross hold 0.3", 2, 3, &[]),
+        ("cross hold 0.5", 2, 4, &[]),
+        ("cross hold 1.5", 7, 2, &[(4, Later(10)), (17, Later(10)), (26, Later(25))]),
+        ("cross hold 2.5", 3, 4, &[(3, Crossed(None)), (6, Later(35)), (15, Later(10)), (21, Later(45)), (24, Later(20))]),
+        ("ramp hold 0.3", 4, 9, &[]),
+        ("ramp hold 0.5", 4, 10, &[]),
+        ("ramp hold 1.5", 9, 2, &[(4, Later(10)), (23, Crossed(None))]),
+        ("ramp hold 2.5", 1, 6, &[(3, Crossed(None)), (6, Later(10)), (9, Later(10)), (15, Later(20)), (18, Sooner(5)), (24, Crossed(None))]),
+        ("counterexample hold 0.3", 1, 2, &[]),
+        ("late_expiry hold 2.5", 2, 3, &[(3, Crossed(Some(20))), (6, Sooner(15)), (9, Sooner(10)), (22, Sooner(10)), (25, Sooner(5))]),
+        ("top_stage hold 0.3", 1, 3, &[]),
+        ("top_stage hold 0.5", 1, 3, &[]),
+        ("top_stage hold 1.5", 5, 1, &[(27, Sooner(5))]),
+        ("top_stage hold 2.5", 2, 1, &[(12, Sooner(5)), (21, Later(10)), (24, Later(10)), (27, Sooner(10))]),
+        ("h_low hold 0.5", 2, 11, &[]),
+        // Frame 4 is not the hold's phase: OpenModelica's hold ended at 3.5 s and it waits,
+        // armed, for u to leave the band; the engine moves by the single evaluation.
+        ("h_low hold 1.5", 5, 1, &[(4, Sooner(10)), (14, Crossed(Some(10))), (16, Sooner(5)), (22, Sooner(10)), (24, Sooner(5)), (29, Later(15))]),
+        ("h_high hold 0.5", 2, 6, &[]),
+        ("h_high hold 1.5", 8, 2, &[(4, Sooner(10))]),
+        ("eight hold 0.3", 3, 15, &[]),
+        ("eight hold 0.5", 3, 15, &[]),
+        ("eight hold 1.5", 4, 3, &[(2, Crossed(None)), (4, Sooner(5)), (8, Crossed(Some(10))), (14, Crossed(None)), (16, Sooner(5)), (20, Crossed(None)), (22, Sooner(5)), (26, Crossed(None)), (28, Sooner(5))]),
+        ("eight hold 2.5", 2, 8, &[(3, Crossed(None)), (6, Alone), (9, Sooner(10)), (12, Sooner(5)), (21, Alone), (24, Alone), (27, Sooner(5))]),
+        ("start_low hold 0.0", 0, 0, &[]),
+        ("start_low hold 1.5", 4, 2, &[(2, Sooner(10)), (4, Sooner(5)), (10, Sooner(5)), (17, Later(25)), (19, Later(10)), (25, Later(10))]),
+        ("start_low hold 2.0", 10, 0, &[]),
     ];
-    // 0.1 s frames: (run, clock, changes inside a hold, changes after the hold). Here a change
-    // inside a hold is the frame the engine waited for after the hold's end landed one unit in
-    // the last place past its frame: OpenModelica fired a frame earlier.
-    #[rustfmt::skip]
-    let counted: &[(&str, Clock, usize, usize)] = &[
-        ("cycle hold 0.3", Clock::Table, 23, 0),
-        ("cycle hold 0.3", Clock::Product, 49, 0),
-        ("cycle hold 0.3", Clock::Sum, 44, 0),
-        ("cycle hold 1.0", Clock::Sum, 17, 0),
-        ("alternate hold 0.3", Clock::Table, 16, 0),
-        ("alternate hold 0.3", Clock::Product, 40, 0),
-        ("alternate hold 0.3", Clock::Sum, 10, 0),
-        ("alternate hold 1.0", Clock::Product, 2, 0),
-        ("alternate hold 1.0", Clock::Sum, 12, 0),
-        ("top_stage hold 0.3", Clock::Table, 1, 0),
-        ("top_stage hold 0.3", Clock::Product, 2, 0),
-        ("top_stage hold 0.3", Clock::Sum, 2, 1),
-        ("top_stage hold 1.0", Clock::Sum, 8, 0),
+    // 0.1 s frames, per clock over the nine runs: the counts, the longest `Later` and the
+    // longest OpenModelica took to follow. Every hold is on the frame grid here, so none of
+    // this is the hold's phase: it is the single evaluation at a hold of one frame and clock
+    // arithmetic at the others (issue #883), where a firing one frame late on an input that
+    // moves every frame sends the two outputs through different stages for many frames.
+    let counted = [
+        (Clock::Table, ([142, 8, 9, 23, 0], 2, 2)),
+        (Clock::Product, ([89, 35, 8, 50, 0], 72, 2)),
+        (Clock::Sum, ([60, 20, 10, 65, 0], 152, 10)),
     ];
-    let (mut seen, mut seen_counts) = (Vec::new(), Vec::new());
+    let (mut runs, mut total) = (0, Vec::new());
+    let mut per_clock = [Vec::new(), Vec::new(), Vec::new()];
     for_each_run(|case, engine| {
         let name = format!("{} hold {}", case.trace.stem, case.run.hold);
-        for clock in case.pilot.clocks {
-            let found = off_a_firing(case, *clock, &engine(*clock));
-            if found.is_empty() {
+        for (index, clock) in case.pilot.clocks.iter().enumerate() {
+            let (time, y) = (case.pilot.instants(*clock), engine(*clock));
+            let found = beside(case, &time, &y);
+            if case.pilot.rate != 1 {
+                per_clock[index].extend(found);
                 continue;
             }
-            if case.pilot.rate == 1 {
-                let (_, frames) = pinned
+            let (_, together, apart, others) = pinned[runs];
+            assert_eq!(pinned[runs].0, name);
+            let rest: Vec<(usize, Beside)> = found
+                .iter()
+                .copied()
+                .filter(|(_, how)| *how != Beside::Together)
+                .collect();
+            assert_eq!(rest, others, "{name}");
+            assert_eq!(found.len() - rest.len(), together, "{name}");
+            assert_eq!(longest_apart(&y, &case.openmodelica), apart, "{name}");
+            // Observed, not proven: where OpenModelica follows, it is under a hold later.
+            let (_, _, follows) = tally(&found);
+            assert!(follows == 0 || follows < case.run.tenths(), "{name}");
+            if name == "h_low hold 1.5" {
+                let last = case
+                    .firings
                     .iter()
-                    .find(|(run, _)| *run == name)
-                    .unwrap_or_else(|| panic!("{name}: {found:?}"));
-                assert_eq!(found, *frames, "{name}");
-                seen.push(name.clone());
-            } else {
-                let inside = found
-                    .iter()
-                    .filter(|(_, how)| *how != Against::AfterTheHold)
-                    .count();
-                seen_counts.push((name.clone(), *clock, inside, found.len() - inside));
+                    .rev()
+                    .find(|f| f.time <= 4.0)
+                    .expect("one");
+                assert!((last.time, last.t_next) == (2.0, 3.5), "{last:?}");
             }
+            total.extend(found);
+            runs += 1;
         }
     });
-    assert_eq!(seen.len(), pinned.len());
-    assert_eq!(seen_counts.len(), counted.len());
-    for (found, expected) in seen_counts.iter().zip(counted) {
-        assert_eq!(
-            (found.0.as_str(), found.1, found.2, found.3),
-            *expected,
-            "{found:?}"
-        );
+    assert_eq!(runs, pinned.len());
+    // Of 142 engine changes on the 1 s runs 87 meet OpenModelica's, 17 trail it, 26 lead it
+    // (23 where it then follows, 3 where it does not) and 12 cross it. It has been at a stage
+    // the engine arrives at for up to 4.5 s (at a 2.5 s hold: longer than the hold), and
+    // follows the engine by up to 2.0 s.
+    assert_eq!(tally(&total), ([87, 17, 23, 3, 12], 45, 20));
+    for ((clock, expected), found) in counted.iter().zip(&per_clock) {
+        assert_eq!(tally(found), *expected, "{clock:?}");
+    }
+}
+
+#[test]
+fn settled_at_each_frame_the_model_of_the_fixed_engine_still_leads_and_trails() {
+    // A model, not engine evidence: `equations` settled at each frame of the 1 s pilot, by
+    // hold over the runs at that hold: the counts, the longest `Later`, the longest
+    // OpenModelica took to follow, and the longest run of frames at which the outputs differ.
+    let pinned = [
+        ("0.0", ([0, 0, 0, 0, 0], 0, 0), 0),
+        ("0.3", ([54, 6, 21, 1, 0], 0, 2), 1),
+        ("0.5", ([90, 0, 0, 0, 0], 0, 0), 0),
+        ("1.5", ([42, 8, 13, 0, 7], 25, 10), 3),
+        ("2.0", ([10, 0, 0, 0, 0], 0, 0), 0),
+        ("2.5", ([10, 9, 10, 3, 5], 45, 20), 8),
+    ];
+    let mut by_hold: Vec<(&str, Vec<(usize, Beside)>, usize)> = pinned
+        .iter()
+        .map(|(hold, ..)| (*hold, Vec::new(), 0))
+        .collect();
+    let mut same_as_the_engine = 0;
+    for_each_run(|case, engine| {
+        if case.pilot.rate != 1 {
+            return;
+        }
+        let time = case.pilot.instants(Clock::Table);
+        let settled = at_frames(case, Clock::Table, Evaluation::ToAFixedPoint);
+        let y: Vec<f64> = settled.iter().map(|v| v.0).collect();
+        same_as_the_engine += usize::from(y == engine(Clock::Table));
+        if case.label.ends_with("h_low hold 1.5") {
+            // Without the single evaluation the model waits at frame 4 and moves at frame 5, as
+            // OpenModelica does.
+            assert_eq!(changes(&y)[..2], [2, 5]);
+        }
+        let entry = by_hold
+            .iter_mut()
+            .find(|(hold, ..)| *hold == case.run.hold)
+            .expect("a pinned hold");
+        entry.1.extend(beside(case, &time, &y));
+        entry.2 = entry.2.max(longest_apart(&y, &case.openmodelica));
+    });
+    // At holds above the frame period the model is the engine, but for `h_low` at 1.5 s.
+    assert_eq!(same_as_the_engine, 13);
+    for ((hold, found, apart), expected) in by_hold.iter().zip(pinned) {
+        assert_eq!((*hold, tally(found), *apart), expected);
     }
 }
 

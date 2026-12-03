@@ -174,6 +174,21 @@ Three things fall outside it.
   the frame grid, never down. Equipment is not staged faster than authored. What differs from
   the tool is which sample an event takes and when: the engine's event is less than one frame
   after the expiry, on a newer sample.
+
+  **The tool run** (GitHub #888,
+  [verification evidence](../verification-evidence.md#integersstage-with-a-hold-off-the-frame-grid-against-openmodelica)).
+  OpenModelica confirms both mechanisms, the counterexample and the late expiry, and that the
+  engine never fires sooner than `holdDuration` after its own last firing. It also shows that
+  the engine is not always the later of the two: because each engine hold is rounded up and
+  both fire again at the top stage, the two firing sequences have different periods, and of 142
+  engine changes on the 1 s runs 87 meet the tool's, 17 trail it, 26 lead it and 12 cross it.
+  *Owner ruling (2026-12-02), on that evidence:* the frame-sampling acceptance stands,
+  restated. The property that protects equipment is the minimum time between stage changes,
+  and it holds exactly. The accepted limit is: with a hold off the frame grid the engine may
+  change stage before or after a Modelica tool would, by up to just under `holdDuration`, and
+  never sooner than `holdDuration` after its own last change. It is to be registered as
+  `DVG-000016`, an accepted and documented limit, in its own PR after the fix has re-blessed
+  the two off-grid engine tables.
 - **A nominal whole-frame hold that is not one in `f64`** ([decision 10](#decisions)). When the
   frame period is not a power of two, `t + holdDuration` can land one ulp after the frame it
   names. At 0.1 s frames and `holdDuration = 0.3`, `t(k) + 0.3 > t(k + 3)` at 350 of 1997 frames
@@ -521,7 +536,10 @@ note's author against GitHub #878's tables as merged (`1962c237`, byte-identical
 checked first). The independent review of this note re-derived the rule with its own model and
 reached the same counts; neither is a tool run beyond the tables. Every figure of section 2.3
 (the counterexamples, the per-hold counts, the `f64` landing counts) and the start-below-`-h`
-latch of section 6 come from models of the equations, not from OpenModelica. Section 7 is a
+latch of section 6 came from models of the equations, not from OpenModelica, when this note
+was written; the OpenModelica run of GitHub #888 has since confirmed the two counterexamples
+and that latch, and measured the rest on its own traces (the per-hold counts on random traces
+and the `f64` landing counts at 1997 frames remain models). Section 7 is a
 reading of sources. That the five existing goldens, the frame digests and the blob goldens do
 not move is inferred (the script for the goldens, a class-path search for the rest), and so is
 the refusal sequence of section 5, which depends on what issue #835's build lands. The Modelica

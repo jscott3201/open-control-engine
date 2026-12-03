@@ -66,10 +66,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to revision 30, traceability only.
 ### Verification
 
-- **`Integers.Stage` ran in OpenModelica with holds off the frame grid: the engine never
-  changes its output sooner than the hold, and it is not always the later of the two**
-  (GitHub #888, issues #874 and #883). Evidence only: `Stage` is unchanged and nothing is
-  registered. Two pilots run the pinned `Stage.mo` in the digest-pinned OpenModelica 1.25.1
+- **`Integers.Stage` ran in OpenModelica with holds off the frame grid: the engine keeps its
+  own hold since its own last change, and it is not always the later of the two**
+  (GitHub #888, issues #874 and #883). Evidence only: `Stage` is unchanged and this change
+  registers nothing; `DVG-000015` covers the four on-grid runs of the first pilot. Two pilots run the pinned `Stage.mo` in the digest-pinned OpenModelica 1.25.1
   container (`regenerate.sh ... stage-off-grid`): `StageOffGridPilot.mo`, thirty 1 s frames with
   holds of 0.3, 0.5, 1.5 and 2.5 s at `n` = 2, 4 and 8, `h` at both validated bounds, the
   counterexample and the late expiry of `docs/design/stage-settled-state.md` and a start below
@@ -85,26 +85,43 @@ and a gate that accepted any text would restore exactly the false assurance desc
     0.3 s hold, its hold walking across the frames; the counterexample gives 0 2 2 2 with
     firings at 1, 1.3, 1.6, 1.9 and 2.2 s; and from a start below `-h` at `holdDuration = 0`
     neither tool ever stages.
-  - **Frame for frame the engine equals OpenModelica on 5 of the 34 runs** (the zero-hold
-    latch, the on-grid control and the three ten-frame holds at 0.1 s frames) and differs at
-    pinned frames on the rest. `open_modelica_stage_hold_claim.rs` shows why: the pinned
-    equations in continuous time with the input held equal OpenModelica at every frame and
-    every firing, and evaluated once a frame they equal the engine. The differences are frame
-    sampling, plus the single evaluation of `DVG-000015` wherever the hold is at most the frame
-    period.
-  - **The claim the owner's ruling of 2026-12-02 rests on.** No two changes of the engine's
-    `y` are closer than `holdDuration`, on every run and clock (661 changes). But an engine
-    change is not always at the first frame at or after an OpenModelica firing: 39 changes at
-    holds of 1.5 and 2.5 s are not, and at 35 of them OpenModelica is still inside a hold, so
-    the engine changes `y` up to `holdDuration` less one frame period before OpenModelica can
-    (the two holds have different phases). Pinned frame by frame; whether it needs a ruling is
-    the owner's.
+  - **Frame for frame the engine equals OpenModelica on 5 of the 34 runs, on the table's
+    clock** (the zero-hold latch, the on-grid control and the three ten-frame holds at 0.1 s
+    frames; on `k * 0.1` one of those three differs, at 11 frames, and on accumulated time all
+    three, at 173, 77 and 31) and differs at pinned frames on the rest.
+    `open_modelica_stage_hold_claim.rs` shows why: the pinned equations in continuous time with
+    the input held equal OpenModelica at every frame and every firing, and evaluated once a
+    frame they equal the engine. Each engine hold is the authored one rounded up to the frame
+    grid where the tool's is exact, and both fire again at the top stage, so the two firing
+    sequences have different periods and their phases walk against each other; the expiry is
+    seen late on a newer sample; the single evaluation of `DVG-000015` governs wherever the
+    hold is at most the frame period; and at 0.1 s frames what is left is clock arithmetic
+    (issue #883).
+  - **The engine keeps its own hold, and may be ahead of the tool or behind it.** The engine
+    never fires, and so never changes `y`, sooner than `holdDuration` after its own last
+    firing, on every run and clock (931 firings, 661 changes; by construction). Of its 142
+    changes on the 1 s runs 87 reach a stage in the same frame interval as OpenModelica, 17
+    trail it (OpenModelica had been there for up to 4.5 s at a 2.5 s hold), 26 lead it (in 23
+    OpenModelica follows, up to 1.5 s later at a 2.5 s hold) and 12 come where OpenModelica
+    moved to another stage. Pinned frame by frame; the times are observed, not bounds. The
+    same checks run on a model of the engine after the fix (the equations settled at each
+    frame; not engine evidence): at a hold of half a frame it equals OpenModelica at every
+    frame, at 0.3 s it differs at single frames, and at 1.5 and 2.5 s it is today's engine but
+    for one change.
+  - **Owner ruling (2026-12-02, issue #874), on this evidence.** The frame-sampling acceptance
+    stands, restated: with a hold off the frame grid the engine may change stage before or
+    after a Modelica tool would, by up to just under `holdDuration`, and never sooner than
+    `holdDuration` after its own last change. No register entry covers these runs yet:
+    `DVG-000016` will be registered as an accepted limit in its own PR after the `Stage` fix
+    re-blesses the two off-grid engine tables. `docs/design/stage-settled-state.md` section
+    2.3 says so.
   - **For issue #883.** At 0.1 s frames OpenModelica fires at the frame a hold names every
     time; the engine's exact comparison waits one more frame on 12 of 61 holds of 0.3 s on the
-    table's clock, 13 of 61 on `k * 0.1` and 32 of 54 on accumulated time, and on 0, 0 and 11
-    of 17 holds of 1 s.
+    table's clock, 13 of 61 on `k * 0.1` and 32 of 54 on accumulated time, and on 0 of 18, 0
+    of 18 and 11 of 17 holds of 1 s.
   - No block, golden or format changed. Both test files are in the `conformance` binary
-    (nightly).
+    (nightly). `docs/ci-and-the-gate.md` and `.agents/project-facts.md` now list the nine
+    modules of that binary that read vendored files (`open_modelica_pulse_events` was missing).
 - **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
   upstream's behaviour, and the engine differs from the tool where an event needs a second
   evaluation** (GitHub #878, issue #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned

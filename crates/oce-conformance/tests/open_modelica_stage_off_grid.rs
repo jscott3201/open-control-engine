@@ -33,10 +33,12 @@
 //! at the frames and between them, and for where the engine's frame-sampled output equals it.
 //! **It is not an oracle for** which of the two is right when they differ: by the owner's ruling
 //! of 2026-12-02 on issue #874 a hold that is not a multiple of the frame period is accepted as
-//! frame sampling, and whether these differences get a known-divergence entry of their own is
-//! not decided here. Nothing is registered and `Stage` is unchanged. The claim that ruling rests
-//! on is tested in `open_modelica_stage_hold_claim.rs`, with the equations that explain each
-//! difference.
+//! frame sampling, restated on this evidence the same day: the engine may change stage before
+//! or after a Modelica tool would, and never sooner than `holdDuration` after its own last
+//! change. This change registers nothing and `Stage` is unchanged; `DVG-000015` covers the four
+//! on-grid runs of the first pilot, and `DVG-000016` is to be registered for these in its own PR
+//! after the `Stage` fix re-blesses the two engine tables. What the ruling rests on is tested in
+//! `open_modelica_stage_hold_claim.rs`, with the equations that explain each difference.
 //!
 //! This file is in the `conformance` binary, which no per-PR job runs (nightly
 //! `release-gate.yml` and `gate.sh full`).

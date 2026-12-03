@@ -591,8 +591,9 @@ Every hold of the run above is a whole number of frames. The
 otherwise from a model of the equations, and the owner ruled on 2026-12-02 (issue #874) that a
 hold that is not a multiple of the frame period is accepted as frame sampling, on the argument
 that the engine's effective hold is the authored one rounded up to the frame grid, so `y` never
-changes faster than authored. This run puts the tool under that argument. **It is evidence
-only: `Stage` is unchanged and nothing is registered.**
+changes faster than authored. This run puts the tool under that argument, and the owner restated
+the acceptance on it the same day (below). **It is evidence only: `Stage` is unchanged and this
+change registers nothing; `DVG-000015` covers the four on-grid runs of the first pilot.**
 
 **What ran.** Two pilots in the same container (`regenerate.sh ... stage-off-grid`,
 `simulate_stage_off_grid.mos`), the pinned `Stage.mo` in each:
@@ -628,7 +629,9 @@ engine's outputs are in `stage_off_grid.engine.csv` and `stage_tenth_frame.engin
 because the frame instant differs in the last place between them: the table's `k / 10`,
 `k * 0.1`, and 0.1 added `k` times.
 
-**Frame for frame.** The engine equals OpenModelica on 5 of the 34 runs:
+**Frame for frame.** The engine equals OpenModelica on 5 of the 34 runs, on the table's clock
+at 0.1 s frames (on `k * 0.1` `alternate` at 1 s differs at 11 frames; on 0.1 added `k` times
+the three 1 s runs differ at 173, 77 and 31):
 
 | Run (1 s frames) | Hold 0.3 s | 0.5 s | 1.5 s | 2.5 s |
 | --- | --- | --- | --- | --- |
@@ -666,54 +669,102 @@ because the frame instant differs in the last place between them: the table's `k
   `pre_y_start` at every frame and OpenModelica never fires; the engine equals it. With a hold
   of 1.5 or 2 s the same trace stages in both.
 
-**Every difference is explained by when the same equations are evaluated.**
-`open_modelica_stage_hold_claim.rs` carries `Stage.mo` as a recurrence. In continuous time with
-`u` held between frames, on exact tenths of a second, with the frame's `u` taken before a hold
-that ends at the same instant, and iterated to a fixed point, it gives OpenModelica's output at
-every frame of all 34 runs and fires at each of OpenModelica's instants and at no other.
-Evaluated once at each frame it gives the engine's output on every run and clock. Three routes
-separate the two: the two above, and the single evaluation of `DVG-000015`, which governs the
-engine wherever the hold is at most the frame period (0.3 and 0.5 s here, and 0.1 s at 0.1 s
-frames: the engine changes `y` at most four times in thirty frames; it differs
-from the settled equations on 15 of the 34 runs). The same recurrence settled at each frame, the
-rule of the design note, is modelled, not built: it would leave 0 differing frames at every
-0.5 s hold and at the on-grid controls, and between 1 and 16 of 30 at the other holds.
+**What separates the two.** `open_modelica_stage_hold_claim.rs` carries `Stage.mo` as a
+recurrence. In continuous time with `u` held between frames, on exact tenths of a second, with
+the frame's `u` taken before a hold that ends at the same instant, and iterated to a fixed
+point, it gives OpenModelica's output at every frame of all 34 runs and fires at each of
+OpenModelica's instants and at no other. Evaluated once at each frame it gives the engine's
+output on every run and clock. Four things separate the two:
 
-**The claim under the ruling.**
+1. *The two holds have different lengths.* Each engine hold is the authored one rounded up to
+   the frame grid; OpenModelica's is exact. Both fire again whenever a hold ends with the
+   condition true, whether or not `y` changes (at the top stage it does not), so the two firing
+   sequences have different periods and their phases walk against each other: the engine is
+   ahead in some places and behind in others.
+2. *The expiry is seen late*, on a newer sample (above).
+3. *The single evaluation* of `DVG-000015`, which governs the engine wherever the hold is at
+   most the frame period (0.3 and 0.5 s here, and 0.1 s at 0.1 s frames, where the engine
+   changes `y` at most four times in thirty frames), and one change of `h_low` at 1.5 s. The
+   engine differs from the settled equations on 15 of the 34 runs.
+4. *Clock arithmetic* (issue #883, below). Every hold of the 0.1 s pilot is a whole number of
+   frames, so once 3 is removed this is all that is left of that pilot.
 
-- **(a) The engine never changes `y` sooner than the hold: holds.** On every run and clock, no
-  two changes of the engine's `y` are closer than `holdDuration` and none comes before the first
-  hold has run (661 changes checked). OpenModelica's firings are a hold apart too.
-- **(b) "An engine change comes at the first frame at or after an OpenModelica firing": holds
-  for most changes, not all.** It holds on every run at 0.3 and 0.5 s (where the engine changes
-  at most four times), on both `h_high` runs and on `start_low` at 0 and 2 s. On the eleven
-  other runs at 1.5 and 2.5 s it fails at 39 changes, in two ways:
+**The engine keeps its own hold.** On every run and clock the engine never fires, and so never
+changes `y`, sooner than `holdDuration` after its own last firing, and not before the first
+hold has run: 931 firings and 661 changes of `y` checked, by the block's own comparison
+(`t >= tNext` with `tNext = t_fire + holdDuration`), so it holds by construction. OpenModelica's
+firings are a hold apart too. This is the property that protects equipment, and it is exact.
 
-  | Run | After OpenModelica's hold (frame) | Inside OpenModelica's hold (frame: seconds of it left) |
-  | --- | --- | --- |
-  | `cross` 1.5 s | 26 | 4: 0.5, 17: 0.5 |
-  | `cross` 2.5 s | 6 | 15: 1.5, 21: 0.5, 24: 0.5 |
-  | `ramp` 1.5 s | | 4: 0.5 |
-  | `ramp` 2.5 s | | 6: 1.5, 9: 1.5, 15: 0.5, 18: 0.5 |
-  | `late_expiry` 2.5 s | | 6: 1.5, 9: 1.0, 22: 1.0, 25: 0.5 |
-  | `top_stage` 1.5 s | | 27: 0.5 |
-  | `top_stage` 2.5 s | | 12: 0.5, 21: 1.5, 24: 1.5, 27: 1.0 |
-  | `h_low` 1.5 s | 4 | 16: 0.5, 24: 0.5 |
-  | `eight` 1.5 s | | 4: 0.5, 16: 0.5, 22: 0.5, 28: 0.5 |
-  | `eight` 2.5 s | | 6: 1.5, 9: 1.0, 12: 0.5, 21: 1.5, 24: 1.0, 27: 0.5 |
-  | `start_low` 1.5 s | 17 | 4: 0.5, 10: 0.5, 19: 0.5, 25: 0.5 |
+**The engine is not always the later of the two.** Each engine change of `y` is set beside
+OpenModelica's output. Of the 142 changes on the 1 s runs:
 
-  *After the hold* (4 changes): OpenModelica fired at least one hold earlier and is already
-  where the input sends it; the engine arrives later. *Inside the hold* (35 changes):
-  OpenModelica fired at least one frame earlier and is still holding, so **the engine changes
-  `y` at a frame where OpenModelica cannot**, by up to `holdDuration` less one frame period
-  before OpenModelica's hold ends (1.5 s at a 2.5 s hold). `top_stage` at 1.5 s is the plain
-  case: `u` leaves the top stage at 27 s; the engine, whose last firing was at 25 s, goes to 1 at
-  frame 27; OpenModelica, which fired again at 26 s without changing `y`, goes to 1 at 27.5 s.
-  The two holds have different phases, as routes 1 and 2 predict, and (a) is untouched: the
-  engine's own last firing is a full hold back. So the accepted argument stands as it was
-  stated, for the engine's own output, and the tool adds this: **the engine is not always the
-  later of the two.** Whether that needs a ruling is the owner's.
+| Beside OpenModelica | Changes | Longest |
+| --- | --- | --- |
+| it reaches the same stage in the same frame interval | 87 | |
+| it is there already: the engine trails | 17 | there for 4.5 s at a 2.5 s hold, 2.5 s at 1.5 s |
+| it is elsewhere and follows while the engine is still there: the engine leads | 23 | 1.5 s later at a 2.5 s hold, 1.0 s at 1.5 s |
+| it is elsewhere and does not follow before the engine leaves | 3 | |
+| it moved in that frame interval, to another stage | 12 | 3 followed, up to 2.0 s later; 9 not |
+
+| Run | Trails (frame: seconds OpenModelica has been there) | Leads (frame: seconds until it follows) | Other |
+| --- | --- | --- | --- |
+| `cross` 1.5 s | 4: 1.0, 17: 1.0, 26: 2.5 | | |
+| `cross` 2.5 s | 6: 3.5, 15: 1.0, 21: 4.5, 24: 2.0 | | crossed at 3 |
+| `ramp` 1.5 s | 4: 1.0 | | crossed at 23 |
+| `ramp` 2.5 s | 6: 1.0, 9: 1.0, 15: 2.0 | 18: 0.5 | crossed at 3, 24 |
+| `late_expiry` 2.5 s | | 6: 1.5, 9: 1.0, 22: 1.0, 25: 0.5 | crossed at 3, followed 2.0 s later |
+| `top_stage` 1.5 s | | 27: 0.5 | |
+| `top_stage` 2.5 s | 21: 1.0, 24: 1.0 | 12: 0.5, 27: 1.0 | |
+| `h_low` 1.5 s | 29: 1.5 | 4: 1.0, 16: 0.5, 22: 1.0, 24: 0.5 | crossed at 14, followed 1.0 s later |
+| `h_high` 1.5 s | | 4: 1.0 | |
+| `eight` 1.5 s | | 4: 0.5, 16: 0.5, 22: 0.5, 28: 0.5 | crossed at 2, 8 (followed 1.0 s later), 14, 20, 26 |
+| `eight` 2.5 s | | 9: 1.0, 12: 0.5, 27: 0.5 | crossed at 3; not followed at 6, 21, 24 |
+| `start_low` 1.5 s | 17: 2.5, 19: 1.0, 25: 1.0 | 2: 1.0, 4: 0.5, 10: 0.5 | |
+
+On the thirteen runs not listed every engine change meets OpenModelica's (the holds of 0.3 and
+0.5 s, where the engine changes at most four times, and `start_low` at 0 and 2 s).
+`top_stage` at 1.5 s is the plain lead: `u` leaves the top stage at 27 s; the engine, whose
+last firing was at 25 s, goes to 1 at frame 27; OpenModelica, which fired
+again at 26 s without changing `y`, goes to 1 at 27.5 s. `h_low` at 1.5 s, frame 4, is not the
+hold's phase: OpenModelica's hold ended at 3.5 s and it waits, armed, for `u` to leave the band,
+while the engine moves by the single evaluation (`DVG-000015`).
+
+These times are **observed, not bounds**. Where OpenModelica follows the engine to a stage it
+does so less than `holdDuration` later on every 1 s run. The other direction is not bounded by
+the hold: OpenModelica has been at the stage the engine arrives at for up to 4.5 s at a 2.5 s
+hold, and at holds above the frame period the two outputs differ for up to eight frames in a row
+(`eight` at 2.5 s), because
+after one differing firing the two are different firing sequences on different samples, not one
+sequence displaced.
+
+**Owner ruling (2026-12-02, issue #874).** The frame-sampling acceptance stands, restated: the
+property that protects equipment is the minimum time between stage changes, and it holds
+exactly. The accepted limit is stated as: with a hold off the frame grid the engine may change
+stage before or after a Modelica tool would, by up to just under `holdDuration`, and never
+sooner than `holdDuration` after its own last change. No register entry covers these runs yet:
+`DVG-000016`, an accepted and documented limit, will be registered in its own PR after the
+`Stage` fix has re-blessed the two off-grid engine tables, so that its evidence shows frame
+sampling alone and not a mix with `DVG-000015`. The measurements above bear on the "just under
+`holdDuration`" of that statement: it matches every lead this run saw, and the trails and the
+stretches of differing output are longer.
+
+**A model of the engine after the fix (not engine evidence).** The same recurrence settled at
+each frame is the rule of the design note. It keeps the hold in the same way (2,570 firings and
+1,823 changes over every run and clock). It is the engine at every hold above the frame period
+except `h_low` at 1.5 s, where it waits at frame 4 as OpenModelica does. On the 1 s pilot, by
+hold:
+
+| Hold | Changes | Meets | Trails (longest) | Leads (longest) | Not followed | Crossed | Longest run of differing frames |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.3 s | 82 | 54 | 6 (0 s: OpenModelica came back at that instant) | 21 (0.2 s) | 1 | 0 | 1 |
+| 0.5 s | 90 | 90 | 0 | 0 | 0 | 0 | 0 |
+| 1.5 s | 70 | 42 | 8 (2.5 s) | 13 (1.0 s) | 0 | 7 | 3 |
+| 2.5 s | 37 | 10 | 9 (4.5 s) | 10 (1.5 s) | 3 | 5 | 8 |
+
+At a hold of half a frame the model equals OpenModelica at every frame; at 0.3 s it differs at
+single frames (between 2 and 9 of 30); at 1.5 and 2.5 s it is today's engine. At 0.1 s frames
+the model changes `y` at 174 frames of `cycle` at a hold of one frame on the table's clock,
+where today's engine changes at 29.
 
 **0.1 s frames and the expiry comparison (issue #883).** A hold of three frames ends at
 `t + 0.3`, which in `f64` is past the third frame's instant for some `t`. The engine compares
@@ -728,19 +779,23 @@ at the named frame every time (65 of 65 holds on `cycle` at 0.3 s, 18 of 18 at 1
 | frame pairs with `t(k) + 1 > t(k + 10)`, of 190 | 0 | 5 | 121 |
 
 On the table's clock the first late hold is at frame 87 and every later frame of the run is
-shifted by it, which is why `cycle` and `alternate` differ from frame 87 on. At a hold of one
-frame the engine as it is fires 29 times where OpenModelica fires 199 (the single evaluation),
-so that run says nothing about the landing until `Stage` changes.
+shifted by it, which is why `cycle` and `alternate` differ from frame 87 on. Here the engine is
+the late one, by one frame, and on an input that moves every frame that sends the two outputs
+through different stages for many frames (24 in a row on `cycle` at 0.3 s on the table's clock,
+87 on `k * 0.1`): of the engine's changes over the nine runs 142, 89 and 60 meet OpenModelica's
+on the three clocks, and 40, 93 and 95 do not. At a hold of one frame the engine as it is fires
+29 times where OpenModelica fires 199 (the single evaluation), so that run says nothing about
+the landing until `Stage` changes.
 
 **What this run does not show:** the engine after the `Stage` fix (the settled recurrence here is
-a model; re-blessing the two engine tables will show it), claim (b) at holds up to the frame
-period once the engine follows its input there, a varying frame period, an input that moves
-between frames, a tolerance on the expiry comparison, another tool or tool version, or another
-architecture: two pilots, each run on `linux/arm64`; two regenerations wrote byte-identical
-files. A run with more than a few hundred consecutive firings would carry OpenModelica's event
-lateness past the projection's 1e-6 s window. Whether these differences are a known-divergence
-entry of their own or covered by the frame-sampling entries is not decided here. The tests are
-in `oce-conformance`'s `conformance` binary, which runs nightly, not per PR.
+a model; re-blessing the two engine tables will show it), a bound on how far the engine trails
+OpenModelica or on how long the two outputs differ (the figures above are what these traces
+gave), a varying frame period, an input that moves between frames, a tolerance on the expiry
+comparison, another tool or tool version, or another architecture: two pilots, each run on
+`linux/arm64`; two regenerations wrote byte-identical files. OpenModelica finds a hold's end
+late by about 1.1e-9 s more at each firing in a row, so a run with around 900 consecutive
+firings would carry it past the projection's 1e-6 s window. The tests are in
+`oce-conformance`'s `conformance` binary, which runs nightly, not per PR.
 
 ### Commissioning on recorded data: the Building 33 day
 
