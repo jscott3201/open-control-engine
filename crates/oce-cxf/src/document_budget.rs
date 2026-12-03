@@ -1,10 +1,11 @@
 //! The budgets [`crate::import_cxf`] counts before it parses a document (issues #808, #847).
 //!
 //! The reader holds what a document writes in slots of a fixed size whatever the document spends
-//! on it: a `@graph` element is a [`Node`](crate::dto::Node) of 672 bytes even when it is `{}`, an
-//! element of a value list a slot of 32 bytes even when it is `0,` (a reference 48), and a
-//! non-empty JSON object in a key no field models a map node of 632 bytes even when it is
-//! `{"":0}`. Each costs the read
+//! on it: a `@graph` element is a [`Node`](crate::dto::Node) of 496 bytes even when it is `{}`, an
+//! element of a value list or a reference a slot of 32 bytes even when it is `0,`, and a key no
+//! field models a member of 32 bytes and its text on a holder that had none (before issue #875 a
+//! non-empty JSON object in such a key was a map node of 632 bytes even when it was `{"":0}`).
+//! Each costs the read
 //! tens to hundreds of times its bytes (up to three times that while a list grows by doubling and
 //! is shrunk), so the facade's 8 MiB admission alone let a read reach gigabytes. Three budgets
 //! bound them:
@@ -13,8 +14,8 @@
 //! - [`MAX_DOCUMENT_LIST_ELEMENTS`]: the elements of the lists the DTO models, `@type`,
 //!   `S231:label`, the seven edges and `S231:value`, `min`, `max` and `nominal`, with every list
 //!   nested in a value's list (issue #847);
-//! - [`MAX_DOCUMENT_JSON_VALUES`]: the values the reader holds as plain JSON (`serde_json::Value`),
-//!   with every value inside them: the `@context`'s members or elements, the value of every key no
+//! - [`MAX_DOCUMENT_JSON_VALUES`]: the values the reader holds as plain JSON (as canonical text,
+//!   a [`JsonText`](crate::JsonText), since issue #875), with every value inside them: the `@context`'s members or elements, the value of every key no
 //!   field models on the document, on a node, on a reference or on a typed literal, the extra
 //!   keys of a term's typed literal or IRI node, and a term of no modeled shape (issue #847).
 //!
@@ -55,7 +56,7 @@ use crate::CxfError;
 /// 8 MiB admission lists about 59,500 nodes. So the budget binds only a document whose nodes
 /// average under 128 bytes. A power of two, so the parse's node array, which grows by doubling,
 /// never holds room for more than the budget: the nodes cost a read at most
-/// (2^15 + 2^16) × 672 bytes, 66,060,288 (63 MiB), while the array grows to its last size.
+/// (2^15 + 2^16) × 496 bytes, 48,758,784 (46.5 MiB), while the array grows to its last size.
 ///
 /// Crossing it is one [`DiagCode::ResourceLimitExceeded`] error with no subject, before the
 /// document is parsed.
@@ -73,9 +74,10 @@ pub const MAX_DOCUMENT_NODES: usize = 1 << 16;
 /// `S231:max` or `S231:nominal` on a node of the first `@graph`, and each element of an array
 /// nested in a `value`, `min`, `max` or `nominal` array, at any depth. Each element is held in a
 /// slot of its own (a [`CxfValue`](crate::dto::CxfValue) of 32 bytes, 72 before issue #864, a
-/// reference of 48, a string of 24), and a list grows by doubling and is then shrunk to its length, which holds the old room
-/// and the new at once: so the lists cost a read at most room for 2 × 2^20 slots of 48 bytes,
-/// 100,663,296 (96 MiB), while the largest is shrunk, and hold at most 2^20 slots once read.
+/// reference of 32, 48 before issue #875, a string of 24), and a list grows by doubling and is
+/// then shrunk to its length, which holds the old room and the new at once: so the lists cost a
+/// read at most room for 2 × 2^20 slots of 32 bytes, 67,108,864 (64 MiB), while the largest is
+/// shrunk, and hold at most 2^20 slots once read.
 /// The resolver already refused a document whose array parameters expand past the same number of
 /// elements, but only after the parse had built every list; a list the resolver does not expand (on
 /// a `min`, on a node nothing lists) was bounded by nothing but the admission. One count covers
@@ -88,7 +90,7 @@ pub const MAX_DOCUMENT_NODES: usize = 1 << 16;
 /// document is parsed.
 pub const MAX_DOCUMENT_LIST_ELEMENTS: usize = crate::arrays::MAX_DOCUMENT_ARRAY_ELEMENTS;
 
-/// The most values one [`crate::import_cxf`] may hold as plain JSON (`serde_json::Value`): 65,536
+/// The most values one [`crate::import_cxf`] may hold as plain JSON (canonical text): 65,536
 /// (2^16), counted before the document is parsed (issue #847, owner ruling of 2026-12-01).
 ///
 /// Counted, with every value inside each (each element of an array and the value of each member
@@ -99,13 +101,15 @@ pub const MAX_DOCUMENT_LIST_ELEMENTS: usize = crate::arrays::MAX_DOCUMENT_ARRAY_
 /// extra keys of a term's (`unit`, `quantity`, `displayUnit`) typed literal or IRI node; and a term
 /// in no modeled shape, itself and what it holds. A repeated key counts each time it is written.
 ///
-/// Each costs the read at most a map node of 632 bytes (a non-empty object in such a position is
-/// a `BTreeMap` leaf of eleven slots) and its own slot: measured, 626 to 643 bytes a value for maps
-/// nested 100 deep, 332 for `{"":0}` objects, 95 for a list of zeros, and 41.0 MB for nested maps
-/// that fill the budget. The measured basis: no tracked or `open-control-library` model holds more
-/// than 332 (the vendored G36 translations), and no document more than 2,198 (the vendored
-/// `CXF-Core.jsonld` vocabulary): the budget is about 30 times that. A power of two, as the node
-/// budget is, and the same number: a value of this kind costs the read about what a node does.
+/// Each costs the read its text, and a key no field models a member of 32 bytes on its holder
+/// (issue #875): measured, 9 to 14 bytes a value for maps nested 100 deep, 4 to 6 for `{"":0}`
+/// objects, 2 to 5 for a list of zeros, and 836,159 bytes for nested maps that fill the budget.
+/// When the budget was set each non-empty object was a `serde_json::Value` map node of 632
+/// bytes, a value cost the read about what a node does (626 to 643 bytes for the nested maps,
+/// 41.0 MB at the budget), and the number was chosen as the node budget's for that reason; it
+/// stays (owner ruling of 2026-12-01). The measured basis: no tracked or `open-control-library`
+/// model holds more than 332 (the vendored G36 translations), and no document more than 2,198
+/// (the vendored `CXF-Core.jsonld` vocabulary): the budget is about 30 times that.
 ///
 /// Crossing it is one [`DiagCode::ResourceLimitExceeded`] error with no subject, before the
 /// document is parsed.
@@ -212,8 +216,8 @@ fn refusal(budget: Budget, limits: Limits) -> Diagnostic {
         Budget::JsonValues => format!(
             "CXF document holds more than {} values as plain JSON, the most one document may \
              hold in its @context, in keys no field models and in terms of no modeled shape: \
-             the reader holds each in a map or list of its own, so it counts them before it \
-             builds any. Remedy: remove annotations the engine does not read.",
+             the reader keeps each as text to write it back, so it counts them before it \
+             reads any. Remedy: remove annotations the engine does not read.",
             limits.json_values
         ),
     };

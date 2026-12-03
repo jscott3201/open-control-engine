@@ -204,8 +204,9 @@ fn the_layer_a_document_keeps_a_foreign_label_verbatim() {
         .iter()
         .find(|node| node.id == ROOT)
         .expect("root");
-    assert_eq!(root.other[SOFTWARE_KEY], json!("modelica-json"));
-    assert_eq!(root.other[VERSION_KEY], json!(["2", 1]));
+    let held = |key: &str| root.other.get(key).map(oce_cxf::JsonText::as_str);
+    assert_eq!(held(SOFTWARE_KEY), Some(r#""modelica-json""#));
+    assert_eq!(held(VERSION_KEY), Some(r#"["2",1]"#));
 }
 
 #[test]

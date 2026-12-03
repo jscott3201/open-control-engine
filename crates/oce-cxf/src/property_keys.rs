@@ -72,13 +72,17 @@
 //! DTO itself is never rewritten: `parse_document` and `write_document` stay lossless (RT-1), and
 //! export always writes the compact spelling.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use oce_diag::{DiagCode, Diagnostic};
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value as Json};
+
+use crate::dto_read_objects;
+use crate::json_members::JsonMembers;
+use crate::json_text::JsonText;
 
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::malformed_key::{self, ColonDefect, colon_defect, without_whitespace};
@@ -677,7 +681,7 @@ impl KeyScope<'_> {
             }
             match self.meaning(key, budget, diags) {
                 KeyMeaning::Own(term) => aliases.push(Alias {
-                    key: key.clone(),
+                    key: key.to_owned(),
                     term,
                 }),
                 KeyMeaning::Foreign(term, namespace) => {
@@ -733,9 +737,27 @@ impl KeyScope<'_> {
     }
 }
 
-/// Rename each alias to its compact key and re-read the node through the DTO, so the value takes
-/// exactly the serde path the compact spelling takes. Refuses a second spelling of one property;
-/// `explicit` reports whether the node was authored with a key the DTO dropped (`null`, `[]`).
+/// Move each alias's value to the field its compact key names, read through the DTO's own
+/// reader for that field, from a `serde_json::Value` of what the node holds for the alias.
+/// That is the compact spelling's path but for one thing: the value was held as text first,
+/// which keeps the last of a repeated member, so a term or reference that repeats one is read
+/// here where the compact spelling refuses it (issue #890, older than this rewrite and not
+/// changed by it). Refuses a second spelling of one property; `explicit` reports whether the node was authored with a key
+/// the DTO dropped (`null`, `[]`).
+///
+/// Only the aliases' own values are parsed, each into one `serde_json::Value` that the read
+/// consumes: the node's modeled fields and its other keys no field models are neither written
+/// nor read again (issue #875; the whole node was, which held every value on it parsed twice
+/// over). An aliased value costs the rewrite its parsed form, a map node of 632 bytes an object
+/// in it, until it is read. A node the rewrite refuses is left as it was.
+///
+/// The node's other fields are left as read, with one change a re-read of the whole node also
+/// made: an edge the node wrote as `[]`, which a write drops, is `OneOrMany::None`. The whole
+/// re-read made one more, which this does not (GitHub #882): a `unit`, `quantity` or
+/// `displayUnit` whose `@value`, `@type` or `@id` is written twice is held as
+/// `TermAttr::Other` and refused by the resolver, and re-read from what the node writes, where
+/// each member is there once, it became a typed literal or an IRI node and loaded. Such a term
+/// is now refused on a node with an alias as it is on any other.
 fn rewrite(
     node: &mut Node,
     aliases: &[Alias],
@@ -743,21 +765,33 @@ fn rewrite(
     explicit: &mut dyn FnMut(&str) -> bool,
     diags: &mut DiagnosticList,
 ) {
-    let mut object = match serde_json::to_value(&*node) {
-        Ok(Json::Object(object)) => object,
-        Ok(_) | Err(_) => {
-            diags.push(malformed(
-                subject,
-                format!("node `{subject}` could not be re-read to normalize its property keys"),
-            ));
-            return;
-        }
+    let Some(mut read) = reread(node, aliases, subject, explicit, diags) else {
+        return;
     };
+    dto_read_objects::drop_empty_edges(node);
+    for alias in aliases {
+        dto_read_objects::move_field(&mut read, node, &format!("S231:{}", alias.term));
+    }
+    let renamed: BTreeSet<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
+    let mut kept = node.other.take_written();
+    kept.retain(|(key, _)| !renamed.contains(&**key));
+    node.other = JsonMembers::from_written(kept);
+}
+
+/// The aliases' values of `node` read as a node that writes each under its compact key and
+/// nothing else, or `None` with the refusal raised.
+fn reread(
+    node: &Node,
+    aliases: &[Alias],
+    subject: &str,
+    explicit: &mut dyn FnMut(&str) -> bool,
+    diags: &mut DiagnosticList,
+) -> Option<Node> {
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
     let mut duplicate = false;
     for alias in aliases {
         let compact = format!("S231:{}", alias.term);
-        let first = if object.contains_key(&compact) || explicit(&compact) {
+        let first = if dto_read_objects::writes_field(node, &compact) || explicit(&compact) {
             Some(compact.as_str())
         } else {
             claimed.get(alias.term).copied()
@@ -779,13 +813,21 @@ fn rewrite(
         claimed.insert(alias.term, &alias.key);
     }
     if duplicate {
-        return;
+        return None;
     }
+    let mut object = Map::new();
     for alias in aliases {
-        rename(&mut object, &alias.key, alias.term);
+        let Some(Ok(value)) = node.other.get(&alias.key).map(JsonText::to_value) else {
+            diags.push(malformed(
+                subject,
+                format!("node `{subject}` could not be re-read to normalize its property keys"),
+            ));
+            return None;
+        };
+        object.insert(format!("S231:{}", alias.term), value);
     }
     match serde_json::from_value::<Node>(Json::Object(object)) {
-        Ok(normalized) => *node = normalized,
+        Ok(read) => Some(read),
         Err(error) => {
             let keys: Vec<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
             diags.push(malformed(
@@ -796,14 +838,8 @@ fn rewrite(
                     keys.join("`, `")
                 ),
             ));
+            None
         }
-    }
-}
-
-/// Move `key`'s value to the compact `S231:<term>` key.
-fn rename(object: &mut Map<String, Json>, key: &str, term: &str) {
-    if let Some(value) = object.remove(key) {
-        object.insert(format!("S231:{term}"), value);
     }
 }
 

@@ -15,6 +15,11 @@
 //! beside the value built from it. The impls take the same variant for every input the derived
 //! ones took, in the same arm order each type's doc describes.
 //!
+//! A value no field models is held as its canonical JSON text, a [`JsonText`], and the keys of an
+//! object that no field models as a [`JsonMembers`] (issue #875): the text `serde_json` writes for
+//! the parsed value, so a document writes the bytes it wrote when these were
+//! `serde_json::Value`s, at the cost of the text instead of a 632-byte map node an object.
+//!
 //! Layer A assigns **no meaning** — it is a dumb mirror. All interpretation (classification,
 //! library join, overlay merge, connections, grounding) happens in the resolver (§7).
 //!
@@ -29,9 +34,10 @@
 //!   **strings** (exact), and CDL `Integer`s are within `i64`. Only large/high-precision numbers in
 //!   *cosmetic* annotations (e.g. an out-of-`i64` integer) would normalize; CXF carries none.
 
-use std::collections::BTreeMap;
-
 use serde::{Serialize, Serializer};
+
+use crate::json_members::JsonMembers;
+use crate::json_text::JsonText;
 
 /// The top-level CXF document: a `@context` and a flat `@graph` of [`Node`]s, plus any other
 /// top-level keys (rare) preserved for lossless round-trip.
@@ -45,7 +51,7 @@ pub struct CxfDocument {
     pub graph: Vec<Node>,
     /// Any top-level keys other than `@context`/`@graph`, kept for lossless round-trip (R-8).
     #[serde(flatten)]
-    pub other: BTreeMap<String, serde_json::Value>,
+    pub other: JsonMembers,
 }
 
 /// The JSON-LD `@context`: a single prefix→IRI map, an array of such, or a bare string IRI
@@ -54,9 +60,9 @@ pub struct CxfDocument {
 #[serde(untagged)]
 pub enum Context {
     /// A single prefix → IRI map.
-    Map(BTreeMap<String, serde_json::Value>),
+    Map(JsonMembers),
     /// An array of context entries (maps and/or IRIs).
-    List(Vec<serde_json::Value>),
+    List(Vec<JsonText>),
     /// A single string IRI.
     Iri(String),
 }
@@ -68,10 +74,14 @@ pub enum Context {
 /// **Size.** A node is held whole whatever the document writes on it, so its size is the
 /// reader's cost of every `@graph` element, even `{}` (issue #808). The seven value and term
 /// members ([`Node::value`], [`Node::min`], [`Node::max`], [`Node::nominal`], [`Node::unit`],
-/// [`Node::quantity`] and [`Node::display_unit`]), 32 bytes (a [`CxfValue`]) or 72 (a
-/// [`TermAttr`]) each inline and absent from most nodes, are boxed: on a 64-bit target a node is
-/// 672 bytes (it was 1,120), and a node that writes one of them pays its 32 or 72 bytes on the
-/// heap. Boxing changes neither the wire shape nor the round trip.
+/// [`Node::quantity`] and [`Node::display_unit`]), 32 bytes (a [`CxfValue`]) or 56 (a
+/// [`TermAttr`]) each inline and absent from most nodes, are boxed, and a node that writes one of
+/// them pays its 32 or 56 bytes on the heap. The keys no field models cost a node, and each
+/// reference it holds, one pointer ([`JsonMembers`]; a map of 24 bytes before issue #875), so a
+/// reference is 32 bytes and an edge 32; and the four strings most nodes do not write
+/// ([`Node::access`], [`Node::size_dims`], [`Node::fmu_path`] and [`Node::cond_expr`]) are boxed
+/// strings of 16 bytes. On a 64-bit target a node is 496 bytes (672 before issue #875, 1,120
+/// before issue #808). None of it changes the wire shape or the round trip.
 #[derive(Serialize, Clone, Debug)]
 pub struct Node {
     /// The `@id` exactly as authored. The DTO keeps this raw spelling for lossless round-trip;
@@ -156,7 +166,7 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub access: Option<String>,
+    pub access: Option<Box<str>>,
     /// `S231:value` — parameter/constant binding (a [`CxfValue`] sum, R-5). Boxed, like the six
     /// members below it, so a node that writes none of them holds a pointer for each (issue #808).
     #[serde(
@@ -249,7 +259,7 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub size_dims: Option<String>,
+    pub size_dims: Option<Box<str>>,
     /// `S231:hasFmuPath` — the path of the Functional Mockup Unit that implements an
     /// `ExtensionBlock` (OBC §8.7; the property's domain is `ExtensionBlock` and its range a
     /// string). The resolver reads only its presence: a node carrying it is an extension block,
@@ -261,7 +271,7 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub fmu_path: Option<String>,
+    pub fmu_path: Option<Box<str>>,
 
     // ---- optional polymorphism triples (elaborated away upstream; read defensively, R-4) ----
     /// `S231:isConditionalComponent`.
@@ -277,7 +287,7 @@ pub struct Node {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub cond_expr: Option<String>,
+    pub cond_expr: Option<Box<str>>,
     /// `S231:isReplaceable`.
     #[serde(
         rename = "S231:isReplaceable",
@@ -293,9 +303,10 @@ pub struct Node {
     /// `displayUnit` are modeled typed fields above, not passthrough.) The resolver reads three
     /// keys out of this map as modeled properties, on the document it reads: `qudt:hasUnit` and
     /// `S231:hasUnit` as `unit`, and `S231:hasDisplayUnit` as `displayUnit` (issue #631).
-    /// `qudt:hasQuantityKind` is not one of them and stays here unread.
+    /// `qudt:hasQuantityKind` is not one of them and stays here unread. Each value is held as its
+    /// canonical text (issue #875).
     #[serde(flatten)]
-    pub other: BTreeMap<String, serde_json::Value>,
+    pub other: JsonMembers,
 }
 
 /// A JSON-LD cross-reference: `{"@id": "..."}`. Any other keys on the reference object (JSON-LD
@@ -311,8 +322,8 @@ pub struct IriRef {
     pub id: String,
     /// Any other keys on the reference object, preserved for lossless round-trip (R-8) and refused
     /// by [`crate::import_cxf`] (see [`IriRef`]).
-    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
-    pub other: BTreeMap<String, serde_json::Value>,
+    #[serde(flatten, skip_serializing_if = "JsonMembers::is_empty")]
+    pub other: JsonMembers,
 }
 
 /// A JSON-LD property that may appear as a single value **or** an array (R: research §11). Custom
@@ -394,7 +405,7 @@ impl<T: Serialize> Serialize for OneOrMany<T> {
 ///
 /// A value is 32 bytes, so a written list costs 32 bytes an element: the typed literal, the one
 /// arm larger than a string, is boxed (issue #864; it was 72 bytes, every arm the size of the
-/// typed literal's two strings and map). `Debug` prints the typed literal as it printed before,
+/// typed literal's two strings and map; the boxed literal is 56 bytes since issue #875). `Debug` prints the typed literal as it printed before,
 /// `Typed { value: …, datatype: …, extra: … }`.
 #[derive(Serialize, Clone, PartialEq)]
 #[serde(untagged)]
@@ -434,8 +445,8 @@ pub struct TypedLiteral {
     pub datatype: String,
     /// Any other keys on the typed-literal object, preserved for lossless round-trip (R-8). A
     /// direct `@context` is preserved here but refused by ingest.
-    #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
-    pub extra: BTreeMap<String, serde_json::Value>,
+    #[serde(flatten, skip_serializing_if = "JsonMembers::is_empty")]
+    pub extra: JsonMembers,
 }
 
 impl CxfValue {
@@ -444,7 +455,7 @@ impl CxfValue {
         Self::Typed(Box::new(TypedLiteral {
             value: value.into(),
             datatype: datatype.into(),
-            extra: BTreeMap::new(),
+            extra: JsonMembers::new(),
         }))
     }
 }
@@ -516,8 +527,8 @@ pub enum TermAttr {
         datatype: String,
         /// Any other keys on the typed-literal object, preserved for lossless round-trip (R-8). A
         /// direct `@context` is preserved here but refused by ingest.
-        #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
-        extra: BTreeMap<String, serde_json::Value>,
+        #[serde(flatten, skip_serializing_if = "JsonMembers::is_empty")]
+        extra: JsonMembers,
     },
     /// An IRI-node reference `{"@id": "..."}` (the qudt:Unit / qudt:QuantityKind form
     /// `CXF-Core.jsonld` declares).
@@ -533,15 +544,15 @@ pub enum TermAttr {
         id: String,
         /// Any other keys on the reference object, preserved for lossless round-trip (R-8). A
         /// direct `@context` is preserved here but refused by ingest.
-        #[serde(flatten, skip_serializing_if = "BTreeMap::is_empty")]
-        extra: BTreeMap<String, serde_json::Value>,
+        #[serde(flatten, skip_serializing_if = "JsonMembers::is_empty")]
+        extra: JsonMembers,
     },
     /// Any other (malformed) JSON shape — a number/array/bool or a partial object. Kept
-    /// verbatim for lossless round-trip (R-8); [`as_term`](TermAttr::as_term) returns `None` and the
+    /// as its canonical text for lossless round-trip (R-8); [`as_term`](TermAttr::as_term) returns `None` and the
     /// resolver surfaces a targeted `MalformedDocument`. A direct `@context` on an object in this
     /// arm is refused first as an unsupported scoped context. **Must be the last arm** (it matches
     /// any JSON).
-    Other(serde_json::Value),
+    Other(JsonText),
 }
 
 impl TermAttr {

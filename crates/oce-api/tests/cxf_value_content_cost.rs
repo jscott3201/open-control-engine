@@ -11,9 +11,15 @@
 //! counts every list element and every value held as plain JSON before the parse
 //! (`oce_cxf::MAX_DOCUMENT_LIST_ELEMENTS`, 2^20, and `oce_cxf::MAX_DOCUMENT_JSON_VALUES`, 2^16).
 //!
+//! Since issue #875 a value held as plain JSON is held as its canonical text
+//! (`oce_cxf::JsonText`) and the keys no field models as a list of members a pointer away
+//! (`oce_cxf::JsonMembers`), where each non-empty object was a `serde_json::Value` map node of
+//! 632 bytes: such a value costs the read its text, 2 to 14 bytes a value for the shapes below
+//! that cost 92 to 643 before, and a reference is 32 bytes where it was 48.
+//!
 //! Each cost below is a ceiling for each size and for the slope from 1x to 4x, so it holds
 //! linearly; the ceilings have headroom over what was measured (in brackets, with the base). The
-//! facade's load peaks where the reader does in every row. Measured with `allocation-counter`,
+//! facade's load peaks no more than 64 KiB above the reader's in every row. Measured with `allocation-counter`,
 //! whose counters are local to the measuring thread; a reallocation counts its old and its new
 //! block at once, as the counter sees a grow or a shrink.
 
@@ -92,7 +98,7 @@ enum Peak {
 }
 
 /// The peak a unit at `n`, `2n` and `4n` units of `shape`, less the minimal loop's own, and the
-/// slope from 1x to 4x; the facade's load peaks where the reader does, and the shape reads and
+/// slope from 1x to 4x; the facade's load peaks no more than 64 KiB above the reader's, and the shape reads and
 /// loads as `shape.loads` says.
 fn per_unit(shape: &Shape, n: usize, on: Peak) -> (u64, Vec<u64>) {
     let (model, _) = read(MODEL.as_bytes());
@@ -148,7 +154,7 @@ fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
     // A unit is one element as the list budget counts it. A list grows by doubling and is then
     // shrunk to its length, so an element of a list of 2^k + 1, the sizes measured, costs three
     // slots while the list grows (a `CxfValue` slot is 32 bytes since issue #864, 72 before it;
-    // a reference 48, a string 24), and less at any other length. One slot more an element fails
+    // a reference 32 since issue #875, 48 before it; a string 24), and less at any other length. One slot more an element fails
     // each ceiling.
     warm_up();
     // The issue's shape. [measured: 95 bytes an element at each size; 215 with a 72-byte slot;
@@ -189,7 +195,8 @@ fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
         loads: true,
     };
     assert_per_unit(&nested_lists, (1 << 14) + 2, 70);
-    // References on an edge. [measured: 148; base: 428.4 to 429.2 at other sizes]
+    // References on an edge. [measured: 100; 148 with a 48-byte reference; base: 428.4 to 429.2
+    // at other sizes]
     let references = Shape {
         name: "references",
         build: |n| {
@@ -200,7 +207,7 @@ fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
         },
         loads: true,
     };
-    assert_per_unit(&references, (1 << 14) + 1, 155);
+    assert_per_unit(&references, (1 << 14) + 1, 105);
     // Types, on the parse: the resolver refuses each after it. [measured: 72; base: 105.8 to
     // 166.3 on the read at other sizes]
     let types = Shape {
@@ -217,11 +224,15 @@ fn a_list_element_costs_the_read_at_most_three_slots_of_its_own() {
 }
 
 #[test]
-fn a_json_value_costs_the_read_at_most_a_map_node() {
-    // A unit is one value as the value budget counts it. A non-empty object held as plain JSON is
-    // a `BTreeMap` leaf of 632 bytes whatever it holds, and a value in a list a 32-byte slot.
+fn a_json_value_costs_the_read_its_text_and_no_map_node() {
+    // A unit is one value as the value budget counts it. A value held as plain JSON is held as
+    // its canonical text, so it costs the read the bytes `serde_json` writes for it, the buffer
+    // that text is written in grown by doubling, and nothing a value: before issue #875 a
+    // non-empty object was a `BTreeMap` leaf of 632 bytes whatever it held, and a value in a list
+    // a 32-byte slot. One map node a value, or one slot, fails each ceiling below.
     warm_up();
-    // A pass-through list of zeros. [measured: 92 to 95; base: 160.1 at other sizes]
+    // A pass-through list of zeros. [measured: 2 to 5; 92 to 95 before issue #875; base: 160.1
+    // at other sizes]
     let zeros = Shape {
         name: "a pass-through list of zeros",
         build: |n| {
@@ -232,9 +243,10 @@ fn a_json_value_costs_the_read_at_most_a_map_node() {
         },
         loads: true,
     };
-    assert_per_unit(&zeros, (1 << 12) + 2, 100);
+    assert_per_unit(&zeros, (1 << 12) + 2, 8);
     // `{"":0}` objects in one node's pass-through key, two units each: the object and its
-    // member. [measured: 332, 664 an object; base: 993.5 an object]
+    // member. [measured: 4 to 6, at most 12 an object; 332 before issue #875; base: 993.5 an
+    // object]
     let objects = Shape {
         name: "{\"\":0} objects",
         build: |n| {
@@ -245,9 +257,9 @@ fn a_json_value_costs_the_read_at_most_a_map_node() {
         },
         loads: true,
     };
-    assert_per_unit(&objects, 4_096, 345);
-    // Maps nested 100 deep, all in one node, a unit a level. [measured: 626; base: 177.2 a
-    // byte of document, about 890 a level]
+    assert_per_unit(&objects, 4_096, 10);
+    // Maps nested 100 deep, all in one node, a unit a level. [measured: 9 to 13; 626 before
+    // issue #875; base: 177.2 a byte of document, about 890 a level]
     let deep = Shape {
         name: "100-deep maps in one node",
         build: |n| {
@@ -258,9 +270,10 @@ fn a_json_value_costs_the_read_at_most_a_map_node() {
         },
         loads: true,
     };
-    assert_per_unit(&deep, 4_040, 650);
-    // One 100-deep map on each of many nodes. [measured: 638 to 643; base: 123.6 a byte of
-    // document, about 642 a level]
+    assert_per_unit(&deep, 4_040, 18);
+    // One 100-deep map on each of many nodes: a node of 496 bytes for every hundred values
+    // beside their text. [measured: 10 to 14; 638 to 643 before issue #875; base: 123.6 a byte
+    // of document, about 642 a level]
     let per_node = Shape {
         name: "a 100-deep map a node",
         build: |n| {
@@ -271,9 +284,9 @@ fn a_json_value_costs_the_read_at_most_a_map_node() {
         },
         loads: true,
     };
-    assert_per_unit(&per_node, 4_040, 660);
+    assert_per_unit(&per_node, 4_040, 20);
     // Lists inside pass-through objects, six units each: the object, its member, four zeros.
-    // [measured: 134]
+    // [measured: 3 to 6; 134 before issue #875]
     let lists_in_objects = Shape {
         name: "lists inside pass-through objects",
         build: |n| {
@@ -284,9 +297,11 @@ fn a_json_value_costs_the_read_at_most_a_map_node() {
         },
         loads: true,
     };
-    assert_per_unit(&lists_in_objects, 4_200, 145);
+    assert_per_unit(&lists_in_objects, 4_200, 10);
     // A reference's extra key, on the parse (the resolver refuses each after it), two units
-    // each. [measured: 656 to 658]
+    // each: the reference's 32-byte slot, room for three while its list grows, and its one
+    // member, 24 bytes of list and 32 of member. [measured: 48 to 50; 656 to 658 before issue
+    // #875]
     let extras = Shape {
         name: "references with an extra key",
         build: |n| {
@@ -297,18 +312,205 @@ fn a_json_value_costs_the_read_at_most_a_map_node() {
         },
         loads: false,
     };
-    assert_per_unit(&extras, 4_096, 680);
+    assert_per_unit(&extras, 4_096, 56);
+    // One object of many members under distinct keys, a unit a member: its text, about 8 bytes,
+    // and while the object is read a 32-byte entry of its key list (the key and where the member
+    // starts), room for three while the list grows; the list is dropped when the object ends.
+    // [measured: 55 to 71]
+    let members = Shape {
+        name: "members of one object",
+        build: |n| {
+            let members: Vec<String> = (0..n - 1).map(|i| format!(r#""{i:x}":0"#)).collect();
+            beside(&format!(
+                r#"{{"@id":"urn:x","x":{{{}}}}}"#,
+                members.join(",")
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&members, 4_096, 80);
+    // The same members written in descending key order, which the reader moves into order once
+    // the object ends: one copy more of the object's text, 10 bytes a member here. A second
+    // copy would cost 10 more and fail the ceiling. [measured: 67 to 71]
+    let descending = Shape {
+        name: "members in descending order",
+        build: |n| {
+            let members: Vec<String> = (0..n - 1)
+                .rev()
+                .map(|i| format!(r#""{i:05x}":0"#))
+                .collect();
+            beside(&format!(
+                r#"{{"@id":"urn:x","x":{{{}}}}}"#,
+                members.join(",")
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&descending, 4_096, 74);
+    // Many keys no field models on one node, a unit a key: a member of 32 bytes, its key and
+    // its text, room for three members while the list grows. [measured: 132 to 137]
+    let keys = Shape {
+        name: "keys on one node",
+        build: |n| {
+            let members: Vec<String> = (0..n).map(|i| format!(r#""{i:x}":0"#)).collect();
+            beside(&format!(r#"{{"@id":"urn:x",{}}}"#, members.join(",")))
+        },
+        loads: true,
+    };
+    assert_per_unit(&keys, 4_096, 150);
+    // A typed literal's extra key in a value list, on the parse, two units each: the list
+    // element and the key. The literal is a 32-byte slot, room for three while the list grows,
+    // and a box of 56 bytes with its two strings and its one member. [measured: 72 to 74]
+    let literals = Shape {
+        name: "typed literals with an extra key",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","S231:value":[{}]}}"#,
+                repeat(r#"{"@value":"1","@type":"t","k":0}"#, n / 2)
+            ))
+        },
+        loads: false,
+    };
+    assert_per_unit(&literals, 4_096, 80);
+}
+
+#[test]
+fn a_key_written_by_its_iri_costs_its_node_no_second_read_of_what_is_beside_it() {
+    // A node that writes a modeled key by its IRI has that key's value read into its field.
+    // Nothing else of the node is written or read again: not the plain-JSON values beside the
+    // key, and not the node's modeled fields. Re-read whole, as the node was, each 100-deep map
+    // beside the key held two map nodes of 632 bytes a level at once, about 1,250 bytes a
+    // value, and a written list a parsed copy and a second list beside itself. A unit is a
+    // value, then a list element. [measured: 9 to 12 a value with the key and without, and 61
+    // to 63 an element with the key and without; at the value budget, 648 such maps beside a
+    // one-element `MatrixGain`, the read peaked at 854,512 bytes with the key and 854,348
+    // without, where the whole-node re-read peaked at 82,294,014]
+    warm_up();
+    let pairs = [
+        (
+            Shape {
+                name: "100-deep maps in one node",
+                build: |n| {
+                    beside(&format!(
+                        r#"{{"@id":"urn:x","x":[{}]}}"#,
+                        repeat(&nested(100), n / 101)
+                    ))
+                },
+                loads: true,
+            },
+            Shape {
+                name: "100-deep maps beside a key written by its IRI",
+                build: |n| {
+                    beside(&format!(
+                        r#"{{"@id":"urn:x","http://data.ashrae.org/S231#label":"l","x":[{}]}}"#,
+                        repeat(&nested(100), n / 101)
+                    ))
+                },
+                loads: true,
+            },
+        ),
+        (
+            Shape {
+                name: "a value list of zeros",
+                build: |n| {
+                    beside(&format!(
+                        r#"{{"@id":"urn:x","S231:value":[{}]}}"#,
+                        repeat("0", n)
+                    ))
+                },
+                loads: true,
+            },
+            Shape {
+                name: "a value list of zeros beside a key written by its IRI",
+                build: |n| {
+                    beside(&format!(
+                        r#"{{"@id":"urn:x","http://data.ashrae.org/S231#label":"l","S231:value":[{}]}}"#,
+                        repeat("0", n)
+                    ))
+                },
+                loads: true,
+            },
+        ),
+    ];
+    for (plain, aliased) in &pairs {
+        let (_, without) = per_unit(plain, 4_040, Peak::Read);
+        let (_, with) = per_unit(aliased, 4_040, Peak::Read);
+        for (with, without) in with.iter().zip(&without) {
+            assert!(
+                *with <= without + 4,
+                "{}: {with} bytes a unit against {without} without the key",
+                aliased.name
+            );
+        }
+    }
+}
+
+#[test]
+fn an_aliased_keys_own_value_costs_the_rewrite_its_parsed_form_once() {
+    // The plain-JSON values under the key written by its IRI: that value has to be read into
+    // its field, and is parsed for it, one `serde_json::Value` that the read consumes, a map
+    // node of 632 bytes an object in it. The whole-node re-read held two. A unit is a value.
+    // [measured: 629 to 631; at the value budget, 648 maps nested 100 deep under the key,
+    // 41,320,715 bytes where the whole-node re-read peaked at 82,619,604]
+    warm_up();
+    let own = Shape {
+        name: "100-deep maps under a key written by its IRI",
+        build: |n| {
+            beside(&format!(
+                r#"{{"@id":"urn:x","http://data.ashrae.org/S231#unit":[{}]}}"#,
+                repeat(&nested(100), n / 101)
+            ))
+        },
+        loads: true,
+    };
+    assert_per_unit(&own, 4_040, 700);
+}
+
+#[test]
+fn a_key_no_field_models_costs_its_holder_a_member_and_no_map_node() {
+    // One key on each of many nodes, a holder each: a node with the key costs what a node
+    // without it does and a member's list, its key and its text; a map node of 632 bytes a
+    // holder fails the comparison. [measured: 1,547 to 1,553 bytes a node with the key against
+    // 1,489 to 1,495 without, 58 more]
+    warm_up();
+    let bare = Shape {
+        name: "nodes without a key",
+        build: |n| {
+            let nodes: Vec<String> = (0..n).map(|i| format!(r#"{{"@id":"urn:n{i}"}}"#)).collect();
+            beside(&nodes.join(","))
+        },
+        loads: true,
+    };
+    let keyed = Shape {
+        name: "nodes with a key",
+        build: |n| {
+            let nodes: Vec<String> = (0..n)
+                .map(|i| format!(r#"{{"@id":"urn:n{i}","k":0}}"#))
+                .collect();
+            beside(&nodes.join(","))
+        },
+        loads: true,
+    };
+    let (_, without) = per_unit(&bare, 4_096, Peak::Read);
+    let (_, with) = per_unit(&keyed, 4_096, Peak::Read);
+    for (with, without) in with.iter().zip(&without) {
+        assert!(
+            *with <= without + 96,
+            "{with} bytes a node with a key against {without} without"
+        );
+    }
 }
 
 #[test]
 fn a_term_costs_the_read_its_box_and_no_map_node() {
-    // A node writing `unit`, `quantity` and `displayUnit`, each a boxed member of 72 bytes, as
+    // A node writing `unit`, `quantity` and `displayUnit`, each a boxed member of 56 bytes, as
     // bare strings, as IRI nodes and as typed literals, each term's strings 28 bytes in all: a
     // unit is one node. A term read as an IRI node or a typed literal with no other key holds no
     // map for its other keys, so it costs a node what a bare string does; one map node of 632
     // bytes kept for each term, three a node, fails both comparisons.
-    // [measured: 2,311 to 2,322 bytes a node for each, a slope of 2,325; with the map node kept,
-    // the reviewed form, 4,200 to 4,216 for IRI nodes]
+    // [measured: 1,737 to 1,747 bytes a node for each, a slope of 1,749; 2,311 to 2,322 before
+    // issue #875; with the map node kept, the form reviewed in GitHub #861, 4,200 to 4,216 for
+    // IRI nodes]
     warm_up();
     let bare = Shape {
         name: "bare-string terms",
@@ -355,10 +557,10 @@ fn a_term_costs_the_read_its_box_and_no_map_node() {
         },
         loads: true,
     };
-    assert_per_unit(&bare, 4_096, 2_400);
+    assert_per_unit(&bare, 4_096, 1_800);
     let (_, strings) = per_unit(&bare, 4_096, Peak::Read);
     for shape in [&iri, &typed] {
-        assert_per_unit(shape, 4_096, 2_400);
+        assert_per_unit(shape, 4_096, 1_800);
         let (_, each) = per_unit(shape, 4_096, Peak::Read);
         for (term, string) in each.iter().zip(&strings) {
             assert!(
@@ -373,9 +575,9 @@ fn a_term_costs_the_read_its_box_and_no_map_node() {
 #[test]
 fn mixed_shapes_cost_what_each_costs_alone() {
     // Every shape at once, scaled together: the peak is at most the sum of each shape's ceiling
-    // for its units, so no shape costs more beside another. [measured: 1,575,551, 3,147,359
-    // and 6,290,975 against ceilings of 2,747,200, 5,494,400 and 10,988,800; with a 72-byte
-    // value slot, 1,898,831, 3,793,839 and 7,583,855]
+    // for its units, so no shape costs more beside another. [measured: 525,342, 1,064,454 and
+    // 2,142,678 against ceilings of 1,171,600, 2,343,200 and 4,686,400; before issue #875,
+    // 1,575,551, 3,147,359 and 6,290,975]
     warm_up();
     let mixed = |n: usize| {
         beside(
@@ -402,7 +604,7 @@ fn mixed_shapes_cost_what_each_costs_alone() {
         let document = mixed(n);
         let (reader, outcome) = read(&document);
         outcome.expect("every shape here reads");
-        let ceiling = (100 + 70 + 150 + 100) * n as u64 + 360 * (n / 4) as u64 + 680 * n as u64 / 4;
+        let ceiling = (100 + 70 + 105 + 8) * n as u64 + 10 * (n / 4) as u64 + 18 * n as u64 / 4;
         let peak = reader.bytes_max - model.bytes_max;
         assert!(peak <= ceiling, "{n}: a peak of {peak}, past {ceiling}");
         let (facade, loaded) = load(&document);
@@ -448,7 +650,7 @@ fn the_list_budget_admits_its_limit_and_refuses_one_more_before_anything_is_buil
     // A value list beside the minimal loop, its elements and the loop's together one short of
     // the budget, at it and one past it. At or under it the document loads, at the peak of a list
     // that grows to room for 2^20 elements and is shrunk to its length: room for at most
-    // 2 × 2^20 elements of 32 bytes at once. [measured: 67,134,703 and 67,134,735 for the reads
+    // 2 × 2^20 elements of 32 bytes at once. [measured: 67,127,700 and 67,127,732 for the reads
     // one short of the budget and at it; 151,020,239 with a 72-byte value slot; on the base
     // before issue #847, a list of 2^20 zeros alone would read at about 268 MB]
     warm_up();
@@ -495,11 +697,12 @@ fn the_value_budget_admits_its_limit_and_refuses_one_more_before_anything_is_bui
     warm_up();
     let message = "CXF document holds more than 65536 values as plain JSON, the most one \
                    document may hold in its @context, in keys no field models and in terms of \
-                   no modeled shape: the reader holds each in a map or list of its own, so it \
-                   counts them before it builds any. Remedy: remove annotations the engine does \
+                   no modeled shape: the reader keeps each as text to write it back, so it \
+                   counts them before it reads any. Remedy: remove annotations the engine does \
                    not read.";
     // A pass-through list beside the minimal loop: the key, its elements and the loop's values
-    // one short of the budget, at it and one past it. [measured: the refusal 576 and 650]
+    // one short of the budget, at it and one past it. [measured: the refusal 642 for the read
+    // and for the load]
     let list = |values: usize| {
         beside(&format!(
             r#"{{"@id":"urn:x","x":[{}]}}"#,
@@ -520,9 +723,10 @@ fn the_value_budget_admits_its_limit_and_refuses_one_more_before_anything_is_bui
         reader.bytes_max
     );
     assert_load_refused(&past, message, 1_024);
-    // The costliest values, maps nested 100 deep, fill the budget exactly and load: at most a
-    // map node of 632 bytes and its slot a value. [measured: 41,039,487 above the minimal
-    // loop's read for a 331,136-byte document, 626 a value]
+    // Maps nested 100 deep, the costliest values before issue #875 (a map node of 632 bytes
+    // each), fill the budget exactly and load at the cost of their text, held once and written
+    // in a buffer that grows by doubling. [measured: 836,159 above the minimal loop's read for a
+    // 331,136-byte document, 13 a value; 41,039,487, 626 a value, before issue #875]
     let (model, _) = read(MODEL.as_bytes());
     let chains = (MAX_DOCUMENT_JSON_VALUES - MODEL_JSON_VALUES - 1) / 101;
     let last = (MAX_DOCUMENT_JSON_VALUES - MODEL_JSON_VALUES - 1) % 101;
@@ -536,7 +740,7 @@ fn the_value_budget_admits_its_limit_and_refuses_one_more_before_anything_is_bui
     outcome.expect("maps that fill the value budget read");
     let peak = reader.bytes_max - model.bytes_max;
     assert!(
-        peak <= MAX_DOCUMENT_JSON_VALUES as u64 * 680,
+        peak <= MAX_DOCUMENT_JSON_VALUES as u64 * 20,
         "the maps peaked at {peak}"
     );
     let (facade, loaded) = load(&maps);

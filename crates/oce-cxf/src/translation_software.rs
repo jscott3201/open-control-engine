@@ -17,9 +17,6 @@
 //! document therefore changes when the workspace version does.
 
 #[cfg(test)]
-use serde_json::Value as Json;
-
-#[cfg(test)]
 use crate::dto::Node;
 
 /// The property naming the software that wrote a document.
@@ -40,7 +37,6 @@ pub(crate) const LABEL: [(&str, &str); 2] = [(SOFTWARE_KEY, SOFTWARE), (VERSION_
 #[cfg(test)]
 pub(crate) fn stamp(root: &mut Node) {
     for (key, value) in LABEL {
-        root.other
-            .insert(key.to_owned(), Json::String(value.to_owned()));
+        root.other.insert(key, crate::JsonText::string(value));
     }
 }

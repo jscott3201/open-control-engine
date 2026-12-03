@@ -604,7 +604,7 @@ fn unrelated_full_iri_properties_still_pass_through_losslessly() {
     let parsed = parse_document(&bytes(&with_modeled)).unwrap();
     let port = parsed.graph.iter().find(|n| n.id == SOURCE_PORT).unwrap();
     for (key, _) in &unrelated {
-        assert!(port.other.contains_key(*key), "{key} kept");
+        assert!(port.other.contains_key(key), "{key} kept");
     }
     assert!(port.other.contains_key(&format!("{S231_NS}max")));
     assert!(port.max.is_none(), "Layer A never rewrites keys");

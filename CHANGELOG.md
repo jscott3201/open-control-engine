@@ -287,6 +287,84 @@ and a gate that accepted any text would restore exactly the false assurance desc
   version or golden changes.
 ### CXF import and export
 
+- **Breaking: the DTO holds a value no field models as its canonical text
+  (`oce_cxf::JsonText`) and such keys as `oce_cxf::JsonMembers`, where it held
+  `serde_json::Value` maps; the costliest document found at the 8 MiB admission reads at about
+  186 MB, where the costliest found before read at about 238 MB** (GitHub #882, issue #875). Those are the
+  largest peaks a search found, not a proven maximum; issue #886 carries the remaining headroom
+  work (freeing the parsed list after its last listing, the cell vector).
+  `CxfDocument::other`, `Node::other`, `IriRef::other`,
+  `TypedLiteral::extra` and the `extra` of `TermAttr::Typed` and `TermAttr::Iri` were
+  `BTreeMap<String, serde_json::Value>` and are `JsonMembers`; `Context::Map` holds a
+  `JsonMembers`, `Context::List` a `Vec<JsonText>`, and `TermAttr::Other` a `JsonText`. A
+  downstream that built or matched these as maps no longer compiles.
+  - **The types.** `JsonMembers` has `get`, `contains_key`, `keys`, `iter`, `len`, `insert`,
+    `remove` and `to_object`, and collects from `(String, JsonText)`. `JsonText` has `as_str`,
+    `to_value`, `as_string`, `members`, `string` and `from_value`.
+  - **The text** is what `serde_json::to_string` writes for the `serde_json::Value` the same
+    input parses as: no whitespace, an object's members sorted by key with the last of a repeated
+    key kept, numbers and strings in `serde_json`'s spelling. The reader writes it token by
+    token and never builds the parsed value. So `write_document`, the export and every content
+    id are byte for byte what they were, `Debug` prints these fields as before, and the equality
+    of two values is the equality of their texts.
+  - **No check moved.** The three budgets are counted before the parse as before, a value nests
+    as deep as `serde_json` reads (127 levels) and no deeper in every position, and the resolver
+    reads a holder's keys unescaped as it read the map's.
+  - **Why.** A non-empty object held as a `serde_json::Value` was a map node of 632 bytes
+    whatever it wrote, 41.0 MB at the 65,536-value budget, and an empty map was 24 bytes on every
+    node, reference, typed literal and term. Nested maps that fill the budget now cost the read
+    836,159 bytes, 13 a value (626 before). A reference is 32 bytes (48), a term 56 (72), and a
+    list of references 100 bytes an element on the read (148).
+  - **`serde_json`'s `raw_value` feature is not used.** It makes `serde_json::Value` read an
+    object whose first key is the feature's private token as the text in that key's value, in
+    every crate of a build that turns it on.
+  - **Measured** (debug, `allocation-counter`, once each, not in the suites): the costliest
+    document found at the admission, a `MatrixGain` whose `K` is written out as 991 × 991
+    zeros beside a 65,536-element broadcast, 12,000 blocks and nodes and values that fill their
+    budgets, reads at 185,977,995 bytes (203,760,634 on the base); the costliest found on the
+    base, the same with its plain-JSON values as maps nested 100 deep, at 184,573,559
+    (238,430,833). The value budget spent on 65,535 `@context` prefix terms reads lower,
+    181,940,570. The 200 MB target of issue #864 is met on every document tried with no limit
+    changed. `docs/host-responsibilities.md` has the table and what the search varied.
+    `cxf_value_content_cost.rs` and `cxf_node_cost.rs` pin each
+    cost at 1x, 2x and 4x.
+  - **A key written by its IRI.** A node that spells a modeled key by its full IRI or through
+    another prefix has that key's value read into its field. The rewrite now parses the values
+    of those keys alone: the node's modeled fields and its other keys no field models are
+    neither written nor read again. The node it leaves and every refusal it raises are what
+    the whole re-read gave, held by a differential test over every modeled term, with the one
+    exception the next entry records.
+    A re-read of the whole node held everything on it parsed twice over: 82,294,014 bytes for
+    648 maps nested 100 deep beside one such key, where the read is 854,512, and 195,173,157
+    for a `MatrixGain` whose `K` is 1022 × 1022 zeros with such a key on the parameter's node,
+    where the read is 180,556,103. The value under such a key is still parsed once to be
+    read, a map node of 632 bytes an object in it: 41,320,715 bytes for the same maps under
+    the key (82,619,604).
+- **A `unit`, `quantity` or `displayUnit` that repeats `@value`, `@type` or `@id` is refused on
+  a node that also writes a key by its IRI, as it is on any other node** (GitHub #882, issue
+  #875). `"S231:unit": {"@value":"K","@value":"K","@type":"…#string"}` is no typed literal and
+  no IRI node, and the reader refuses it: `S231:unit is not a string, typed literal, or IRI
+  node — malformed term`. On a node that also spelled any modeled key by its full IRI or
+  through another prefix (`"http://data.ashrae.org/S231#label":"o"`), the same term loaded,
+  with unit `K`: renaming that key re-read the whole node from what it writes, where each
+  member is there once. The rename now reads the renamed key's value alone, so the term is
+  refused with the same diagnostic either way. A document that relied on this must write each
+  member once. Measured first-hand on `development` at `76f48e0d` (loads) and on this change
+  (refused), for all three terms.
+- **Breaking: `Node::access`, `Node::size_dims`, `Node::fmu_path` and `Node::cond_expr` are
+  `Option<Box<str>>`, and a node is 496 bytes, where it was 672** (GitHub #882, issue #875). The four
+  were `Option<String>`, 24 bytes each on every node though most nodes write none of them; a
+  boxed string is 16. Read one with `as_deref()` as before; build one with `Some("…".into())`.
+  With the pointer `JsonMembers` costs a node and each reference it holds (the entry above), the
+  parse's node array costs a read at most 48,758,784 bytes while it grows to the 65,536-node
+  budget (66,060,288), and a node 1,218 to 1,227 bytes at 10,000 to 40,000 nodes (1,651 to
+  1,659). 65,536 `{}` nodes, each refused for its missing `@id`, now peak after the parse, at the
+  nodes held and their refusals: 53,654,988 bytes (66,060,952).
+- **The value budget's refusal says what the reader holds** (GitHub #882, issue #875). A document past
+  `oce_cxf::MAX_DOCUMENT_JSON_VALUES` was refused with "the reader holds each in a map or list of
+  its own, so it counts them before it builds any"; the message now reads "the reader keeps each
+  as text to write it back, so it counts them before it reads any". The code
+  (`resource-limit-exceeded`), the limit and what is counted are unchanged.
 - **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter
   written out costs the read about 121 bytes an element, where it cost 289; the reader's worst
   case at the 8 MiB admission is about 232 MB, where it was 413 MB** (GitHub #873, issue #864).
