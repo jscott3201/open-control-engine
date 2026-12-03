@@ -388,7 +388,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - **A member written twice in the value of a modeled property is refused under every spelling of
   its key, as under the compact key; under the full IRI, another prefix or a second spelling the
-  last of the two was kept and loaded** (GitHub #PRNUM, issue #890).
+  last of the two was kept and loaded** (GitHub #897, issue #890).
   `"http://data.ashrae.org/S231#unit": {"@value":"K","@value":"degC","@type":"…#string"}` loaded
   with unit `degC`. Under `S231:unit` the same value is refused, `S231:unit is not a string,
   typed literal, or IRI node — malformed term`, and it now is under every key that names `unit`
