@@ -492,7 +492,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 ### CXF import and export
 
 - **A `@context` map that binds one term twice is refused; the reader read the last binding**
-  (GitHub #PRNUM, issue #898). With `"lo": "http://data.ashrae.org/S231#max", "lo":
+  (GitHub #900, issue #898). With `"lo": "http://data.ashrae.org/S231#max", "lo":
   "http://data.ashrae.org/S231#min"` in the `@context`, a port's `"lo": 5.0` loaded as its `min`,
   and with the two bindings swapped as its `max`, with no diagnostic. The parse now refuses the
   document as `malformed-document`, subject the term: "a map of the `@context` binds the term
@@ -506,7 +506,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   "http://example.org/foreign#"}, {"S231": "http://data.ashrae.org/S231#"}]` loads as the
   single binding does (the other order is refused for binding `S231` to a foreign namespace).
 - **A member written twice in any object of a CXF document is refused by the parse, at any
-  depth; the reader kept the last value** (GitHub #PRNUM, issue #899). Wherever no field models
+  depth; the reader kept the last value** (GitHub #900, issue #899). Wherever no field models
   a key, an object that wrote it twice was read as its last value: in a pass-through value at any
   depth (`"documentation": {"info": 1, "info": 2}` loaded with `info` 2), in a list inside one,
   beside a reference's `@id` or a typed literal's `@value`, in a term's definition in the
