@@ -42,15 +42,17 @@
 //! in `open_modelica_stage_hold_claim.rs`, with the equations that explain each difference, and
 //! the engine equals those equations evaluated by the settled-state rule on every run and clock.
 //!
-//! **The register.** The 17 runs on 1 s frames that differ, every one at a hold of 0.3, 1.5 or
-//! 2.5 s, are `DVG-000016`, an accepted and documented limit registered open after that build
-//! re-blessed these tables ([`Expect::Registered`] rows). The six runs on 0.1 s frames that
-//! differ are outside it: each hold there is one or three frames, and what separates them from
-//! OpenModelica is `f64` clock arithmetic alone (issue #883), so they stay pinned as
-//! [`Expect::Differs`] and [`Expect::DiffersAt`].
+//! **The register.** Every run that differs is registered, under the entry of its cause
+//! ([`Expect::Registered`] rows; [`Expect`] has no other way to differ). The 17 runs on 1 s frames
+//! that differ, every one at a hold of 0.3, 1.5 or 2.5 s, are `DVG-000016`, an accepted and
+//! documented limit registered open after that build re-blessed these tables. The six runs on
+//! 0.1 s frames that differ are `DVG-000017`, open and not accepted: each hold there is one or
+//! three frames, and what separates them from OpenModelica is `f64` clock arithmetic alone.
+//! Issue #883 decides that entry: keep the exact comparison and accept it, or compare with a
+//! tolerance and resolve it.
 //! `registered_runs_name_exactly_the_open_entries_this_file_compares` holds the rows to the
-//! register both ways, a registered row to a hold off the frame grid and an unregistered
-//! difference to one on it, and the entry's evidence to the four committed tables.
+//! register both ways, a row under `DVG-000016` to a hold off the frame grid and one under
+//! `DVG-000017` to a hold on it at 0.1 s frames, and each entry's evidence to the tables it binds.
 //!
 //! This file is in the `conformance` binary, which no per-PR job runs (nightly
 //! `release-gate.yml` and `gate.sh full`).
@@ -72,8 +74,12 @@ pub(crate) const WINDOW: f64 = 1e-6;
 /// The accepted limit of issue #874: with a hold that is not a multiple of the frame period the
 /// engine fires on another sequence than OpenModelica.
 const OFF_GRID_HOLD: &str = "DVG-000016";
+/// Open and not accepted, for issue #883 to decide: at 0.1 s frames a hold of a whole number of
+/// frames can end an ulp past the frame it names in `f64`, and the engine fires at a later one.
+const CLOCK_ARITHMETIC: &str = "DVG-000017";
 
 /// How the engine's output must relate to OpenModelica's over one run, on the table's clock.
+/// There is no way to differ outside a registered entry.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Expect {
     /// Equal at every frame.
@@ -81,15 +87,6 @@ pub(crate) enum Expect {
     /// A registered known divergence, open: different at exactly the frames of these inclusive
     /// ranges.
     Registered(&'static str, &'static [(usize, usize)]),
-    /// Different at exactly the frames of these inclusive ranges, outside every registered entry.
-    Differs(&'static [(usize, usize)]),
-    /// Different at exactly this many frames, the first and the last of them given, outside every
-    /// registered entry.
-    DiffersAt {
-        frames: usize,
-        first: usize,
-        last: usize,
-    },
 }
 
 /// The clock the engine's frames are stamped with.
@@ -302,7 +299,7 @@ fn trace(
 /// The two pilots: thirty 1 s frames, then two hundred 0.1 s frames.
 #[rustfmt::skip]
 pub(crate) fn pilots() -> [Pilot; 2] {
-    use Expect::{Differs, DiffersAt, Equal, Registered};
+    use Expect::{Equal, Registered};
     [
         pilot!("StageOffGridPilot", "stage_off_grid", 30, 1, &[Clock::Table], vec![
             trace("cross", "cross", (2, None, 0), &[
@@ -350,23 +347,29 @@ pub(crate) fn pilots() -> [Pilot; 2] {
             ]),
         ]),
         // Every hold here is one, three or ten frames, on the grid. What differs is `f64` clock
-        // arithmetic (issue #883): a hold that ends an ulp past the frame it names. It is not
-        // `DVG-000016`'s cause, and no entry covers it.
+        // arithmetic: a hold that ends an ulp past the frame it names. It is not `DVG-000016`'s
+        // cause; it is `DVG-000017`'s, open and not accepted, which issue #883 decides.
         pilot!("StageTenthFramePilot", "stage_tenth_frame", 200, 10,
             &[Clock::Table, Clock::Product, Clock::Sum], vec![
             trace("cycle", "cycle", (8, None, 0), &[
-                ("0.1", DiffersAt { frames: 25, first: 3, last: 199 }),
-                ("0.3", DiffersAt { frames: 81, first: 87, last: 194 }),
+                ("0.1", Registered(CLOCK_ARITHMETIC, &[(3, 3), (12, 12), (14, 14), (17, 17), (19, 19), (23, 23), (28, 28),
+                    (33, 33), (38, 38), (162, 162), (164, 164), (167, 167), (169, 169), (172, 172), (174, 174), (177, 177),
+                    (179, 179), (182, 182), (184, 184), (187, 187), (189, 189), (192, 192), (194, 194), (197, 197), (199, 199)])),
+                ("0.3", Registered(CLOCK_ARITHMETIC, &[(87, 101), (111, 131), (141, 164), (174, 194)])),
                 ("1.0", Equal),
             ]),
             trace("alternate", "alternate", (2, None, 0), &[
-                ("0.1", DiffersAt { frames: 20, first: 3, last: 197 }),
-                ("0.3", DiffersAt { frames: 56, first: 87, last: 194 }),
+                ("0.1", Registered(CLOCK_ARITHMETIC, &[(3, 3), (12, 12), (14, 14), (17, 17), (23, 23), (28, 28), (33, 33),
+                    (38, 38), (162, 162), (164, 164), (167, 167), (172, 172), (174, 174), (177, 177), (182, 182), (184, 184),
+                    (187, 187), (192, 192), (194, 194), (197, 197)])),
+                ("0.3", Registered(CLOCK_ARITHMETIC, &[(87, 88), (90, 92), (96, 98), (100, 101), (103, 104), (108, 109),
+                    (111, 112), (114, 116), (126, 128), (130, 131), (133, 134), (138, 139), (141, 142), (144, 146), (156, 158),
+                    (160, 161), (163, 164), (166, 167), (174, 176), (178, 179), (181, 182), (186, 187), (189, 190), (192, 194)])),
                 ("1.0", Equal),
             ]),
             trace("top_stage", "topStage", (2, None, 0), &[
-                ("0.1", Differs(&[(169, 169)])),
-                ("0.3", Differs(&[(170, 170)])),
+                ("0.1", Registered(CLOCK_ARITHMETIC, &[(169, 169)])),
+                ("0.3", Registered(CLOCK_ARITHMETIC, &[(170, 170)])),
                 ("1.0", Equal),
             ]),
         ]),
@@ -616,23 +619,12 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
                         assert_eq!(&engine, openmodelica, "{label}");
                         equal.push(label);
                     }
-                    Expect::Registered(_, ranges) | Expect::Differs(ranges) => {
+                    Expect::Registered(_, ranges) => {
                         assert!(!ranges.is_empty(), "{label}");
                         assert_eq!(
                             frames,
                             expand(ranges),
                             "{label}: {engine:?} against {openmodelica:?}"
-                        );
-                    }
-                    Expect::DiffersAt {
-                        frames: count,
-                        first,
-                        last,
-                    } => {
-                        assert_eq!(
-                            (frames.len(), frames.first(), frames.last()),
-                            (count, Some(&first), Some(&last)),
-                            "{label}: {frames:?}"
                         );
                     }
                 }
@@ -668,33 +660,38 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
 
 /// The `Registered` runs track the register, through the check `open_modelica_stage.rs` and
 /// `open_modelica_pulse_events.rs` use too: every id a run names is an open entry compared here,
-/// and every open entry compared here has runs. Of the runs that differ, a registered one has a
-/// hold off its pilot's frame grid and an unregistered one a hold on it (clock arithmetic, issue
-/// #883; `open_modelica_stage_hold_claim.rs` shows that each is the whole cause). `DVG-000016`
-/// binds the four committed tables by digest.
+/// and every open entry compared here has runs. A run that differs can only be registered
+/// ([`Expect`]), and it is under the entry of its cause: `DVG-000016` if its hold is off its
+/// pilot's frame grid, `DVG-000017` if the hold is on the grid of 0.1 s frames (clock
+/// arithmetic, issue #883; `open_modelica_stage_hold_claim.rs` shows that each is the whole
+/// cause). `DVG-000016` binds the four committed tables by digest, `DVG-000017` the 0.1 s pair.
 #[test]
 fn registered_runs_name_exactly_the_open_entries_this_file_compares() {
     const HERE: &str = "crates/oce-conformance/tests/open_modelica_stage_off_grid.rs";
     const TABLES: &str = "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage";
     let mut named = BTreeSet::new();
-    let (mut registered, mut outside) = (Vec::new(), Vec::new());
+    let (mut off_grid, mut clock) = (Vec::new(), Vec::new());
     let (mut engine, mut canonical) = (Vec::new(), Vec::new());
     for pilot in pilots() {
         for trace in &pilot.traces {
             for run in &trace.runs {
                 let label = format!("{} {} hold {}", pilot.stem, trace.stem, run.hold);
                 let on_the_grid = run.on_the_frame_grid(pilot.rate);
-                match run.expect {
-                    Expect::Equal => {}
-                    Expect::Registered(id, _) => {
-                        assert!(!on_the_grid, "{label}: registered, its hold on the grid");
-                        named.insert(id);
-                        registered.push(label);
+                let Expect::Registered(id, _) = run.expect else {
+                    continue;
+                };
+                named.insert(id);
+                match id {
+                    OFF_GRID_HOLD => {
+                        assert!(!on_the_grid, "{label}: under {id}, its hold on the grid");
+                        off_grid.push(label);
                     }
-                    Expect::Differs(_) | Expect::DiffersAt { .. } => {
-                        assert!(on_the_grid, "{label}: off the grid, outside the entry");
-                        outside.push(label);
+                    CLOCK_ARITHMETIC => {
+                        assert!(on_the_grid, "{label}: under {id}, its hold off the grid");
+                        assert_eq!(pilot.rate, 10, "{label}: under {id}, not at 0.1 s frames");
+                        clock.push(label);
                     }
+                    other => panic!("{label}: {other} is not an entry this file compares"),
                 }
             }
         }
@@ -703,16 +700,17 @@ fn registered_runs_name_exactly_the_open_entries_this_file_compares() {
         canonical.push((path("canonical"), sha256(pilot.canonical.as_bytes())));
     }
     known_divergence::assert_rows_name_exactly_the_open_entries_compared_in(HERE, &named);
-    assert_eq!(named, BTreeSet::from([OFF_GRID_HOLD]));
-    // Every run of the 1 s pilot that differs is registered, and nothing else is.
-    assert_eq!(registered.len(), 17);
+    assert_eq!(named, BTreeSet::from([OFF_GRID_HOLD, CLOCK_ARITHMETIC]));
+    // Every run of the 1 s pilot that differs is the first entry's, every one of the 0.1 s
+    // pilot the second's.
+    assert_eq!(off_grid.len(), 17);
     assert!(
-        registered
+        off_grid
             .iter()
             .all(|run| run.starts_with("stage_off_grid "))
     );
     assert_eq!(
-        outside,
+        clock,
         [
             "stage_tenth_frame cycle hold 0.1",
             "stage_tenth_frame cycle hold 0.3",
@@ -722,11 +720,15 @@ fn registered_runs_name_exactly_the_open_entries_this_file_compares() {
             "stage_tenth_frame top_stage hold 0.3",
         ]
     );
-    // The engine tables, then OpenModelica's: the register's order.
-    let (state, evidence) = known_divergence::registered_evidence(OFF_GRID_HOLD);
-    assert_eq!(state, known_divergence::reader::State::Open);
+    // Each entry is open and binds the engine tables, then OpenModelica's: the register's order.
+    // The 0.1 s pilot is the second.
+    let tenth_frame = vec![engine[1].clone(), canonical[1].clone()];
     engine.extend(canonical);
-    assert_eq!(evidence, engine);
+    for (id, tables) in [(OFF_GRID_HOLD, engine), (CLOCK_ARITHMETIC, tenth_frame)] {
+        let (state, evidence) = known_divergence::registered_evidence(id);
+        assert_eq!(state, known_divergence::reader::State::Open, "{id}");
+        assert_eq!(evidence, tables, "{id}");
+    }
 }
 
 #[test]

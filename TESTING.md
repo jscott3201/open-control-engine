@@ -221,7 +221,7 @@ Detected disagreements may be recorded in
 `crates/oce-conformance/tests/fixtures/known_divergence/register.json` after human adjudication.
 The register is evidence only: membership does not change discrepancies, comparison settings,
 tier status, goldens, or test results. Its initial revision was empty because no clean-room Nand
-discrepancy reproduces; it now holds sixteen entries. `DVG-000001` and `DVG-000002`, the engine and
+discrepancy reproduces; it now holds seventeen entries. `DVG-000001` and `DVG-000002`, the engine and
 OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
 on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. Ten more,
@@ -244,8 +244,12 @@ engine's table from before the change. The file's run with a NaN sample is outsi
 `DVG-000016` is an accepted and documented limit of `Integers.Stage` (owner rulings of
 2026-12-02 on issue #874): with a `holdDuration` that is not a multiple of the frame period the
 engine fires on another sequence than OpenModelica, and keeps its own hold exactly. It covers
-the 17 off-grid runs of `open_modelica_stage_off_grid.rs` that differ (below). That leaves
-eleven entries open and five resolved. The
+the 17 off-grid runs of `open_modelica_stage_off_grid.rs` that differ (below). `DVG-000017`,
+registered by the owner's ruling of 2026-12-02 on issue #883, is open and not accepted, as
+`DVG-000013` is: at 0.1 s frames a hold of a whole number of frames can end an ulp past the
+frame it names in `f64`, and the engine then fires at a later frame. It covers the six on-grid
+runs of the same file that differ, and issue #883 decides it. That leaves twelve entries open
+and five resolved. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
 (3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
 event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
@@ -308,10 +312,12 @@ eleven runs where the engine equals it on the table's clock (the six at a hold o
 start below `-h` at holds of 0 and 2 s, and the three at ten 0.1 s frames, of which one differs
 on `k * 0.1` and all three on accumulated time); on the other 23 it pins the differing frames and
 is evidence of the difference, not an oracle for the engine. The 17 of them on 1 s frames, each
-at a hold off the frame grid, are registered as `DVG-000016`, the accepted limit; their rows name
-the entry, and a test holds them to the register both ways and to the four tables the entry
-binds by digest. The six on 0.1 s frames, at holds of one and three frames, are outside it: they
-differ by `f64` clock arithmetic alone (issue #883) and stay pinned outside every entry.
+at a hold off the frame grid, are registered as `DVG-000016`, the accepted limit. The six on
+0.1 s frames, at holds of one and three frames, differ by `f64` clock arithmetic alone and are
+registered as `DVG-000017`, open and not accepted, for issue #883 to decide. Every row that
+differs names its entry (the file has no other way to pin a difference), and a test holds the
+rows to the register both ways, each to the entry of its hold (off the frame grid, or on it at
+0.1 s frames), and each entry to the tables it binds by digest.
 `open_modelica_stage_hold_claim.rs` beside it holds the equations that explain each difference
 (the pinned class in continuous time is OpenModelica; settled at each frame it is the engine,
 which the file asserts on every run and clock; once a frame it is the engine before issue #874's

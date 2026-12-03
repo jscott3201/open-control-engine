@@ -289,7 +289,7 @@ time between two changes, less the hold, is about -1.05e-15 s, on accumulated ti
 period that is not a power of two a nominal whole-frame hold can also end an ulp past the frame it
 names, and the engine then waits one more frame (issue #883). The limit is registered as
 `DVG-000016`, open ([conformance boundary](#conformance-boundary)); the `f64` landing is not part
-of it.
+of it: it is `DVG-000017`, open and not accepted, until issue #883 decides it.
 
 ## Host observation
 
@@ -349,12 +349,14 @@ at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, Open
 precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
 (`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
 `DVG-000001` and `DVG-000002`, are resolved, and so are `DVG-000008` (issue #810, below),
-`DVG-000014` (issue #835, below) and `DVG-000015` (issue #874, below). Eleven remain open, registered
-(`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here:
-nine limits of this rule as the owner ruled (decision 2), `DVG-000013`, which is open and not
-accepted, and `DVG-000016`, `Integers.Stage`'s accepted limit at a hold off the frame grid
-(after the list). In each of the first ten the engine gives what it gave before this rule or differs from
-OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
+`DVG-000014` (issue #835, below) and `DVG-000015` (issue #874, below). Twelve remain open, registered
+(`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here, of
+two kinds. Accepted limits: nine of this rule, as the owner ruled (decision 2), and `DVG-000016`,
+`Integers.Stage`'s at a hold off the frame grid (after the list). Open and not accepted:
+`DVG-000013`, and `DVG-000017`, `Integers.Stage` firing late at 0.1 s frames by `f64` clock
+arithmetic (after the list), which issue #883 decides. In each of the nine and `DVG-000013` the
+engine gives what it gave before this rule or differs from OpenModelica at fewer frames, but for
+`DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
   `Or(Change(u), Pre(b))` counts one event where OpenModelica counts three; behind
@@ -436,9 +438,21 @@ runs at half a frame, the two that start below `-h` (holds of 0 and 2 s) and the
 each at a hold off the frame grid, differ by the accepted limit
 ([`Integers.Stage`](#integersstage)) and are `DVG-000016`'s scope: their rows name the entry at
 their exact frames, and the entry's disposition quotes the limit. The six at one and three 0.1 s
-frames are outside it: settled at each frame on an exact clock the equations give OpenModelica's
-output on all nine 0.1 s runs, so they differ by `f64` clock arithmetic alone (issue #883) and
-stay pinned outside every entry.
+frames are not in it: settled at each frame on an exact clock the equations give OpenModelica's
+output on all nine 0.1 s runs, so they differ by `f64` clock arithmetic alone.
+
+**`Integers.Stage` at 0.1 s frames: `DVG-000017`, open and not accepted** (GitHub #894; owner
+ruling of 2026-12-02 on issue #883). Those six runs, `cycle`, `alternate` and `top_stage` at holds of one
+and three frames, differ from OpenModelica at 25, 81, 20, 56, 1 and 1 of 200 frames on the
+table's clock. At a firing the block sets `tNext = t + holdDuration` in `f64`, which at some
+frames lands one ulp past the frame the hold names (`0.2 + 0.1 = 0.30000000000000004`): there
+`t >= tNext` fails, the block fires at a later frame and the rest of the sequence shifts, where
+OpenModelica fires at the named frame. Their rows in `open_modelica_stage_off_grid.rs` name the
+entry at their exact frames, and it binds the 0.1 s engine and OpenModelica tables by digest. It
+is not an accepted limit: issue #883 decides it, by keeping the exact comparison and accepting
+it, or by comparing with a tolerance and resolving it. Until then the comparison stays exact, and
+the advice of `DVG-000016`'s limit, a hold that is a multiple of the frame period, follows the
+tool at 1 s frames and not at a frame period `f64` cannot represent, such as 0.1 s.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
 `Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a
