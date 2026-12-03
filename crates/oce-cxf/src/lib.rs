@@ -22,6 +22,7 @@
 use oce_model::ModelGraph;
 
 mod arrays;
+mod authored_nodes;
 mod bridge;
 mod document_budget;
 mod document_groundings;

@@ -73,16 +73,12 @@
 //! export always writes the compact spelling.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use oce_diag::{DiagCode, Diagnostic};
-use serde::de::{IgnoredAny, MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value as Json};
 
+use crate::authored_nodes::AuthoredGraph;
 use crate::dto_read_objects;
 use crate::json_members::JsonMembers;
-use crate::json_text::JsonText;
 
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::malformed_key::{self, ColonDefect, colon_defect, without_whitespace};
@@ -147,43 +143,23 @@ struct Alias {
     term: &'static str,
 }
 
-/// One `@graph` node's keys in authored order, repeats kept; values are skipped, not built.
-struct AuthoredKeys(Vec<String>);
-
-impl<'de> Deserialize<'de> for AuthoredKeys {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct KeyVisitor;
-        impl<'de> Visitor<'de> for KeyVisitor {
-            type Value = AuthoredKeys;
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("a JSON object")
-            }
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<AuthoredKeys, A::Error> {
-                let mut keys = Vec::new();
-                while let Some(key) = map.next_key::<String>()? {
-                    map.next_value::<IgnoredAny>()?;
-                    keys.push(key);
-                }
-                Ok(AuthoredKeys(keys))
-            }
-        }
-        deserializer.deserialize_map(KeyVisitor)
-    }
+/// What the authored bytes say of `doc`'s nodes ([`AuthoredGraph`]), or `None` without them. The
+/// DTO cannot show any of the three things this is read for: a key written twice (serde keeps
+/// one value), a compact key whose value it dropped (`null`, `[]`), and the value of a key that
+/// names a modeled property as written, a member written twice included (issue #890). The value
+/// of every key [`names_modeled_property`] holds for is written down; every other value is
+/// skipped by its syntax, and nothing is built for it.
+fn authored_graph(raw: Option<&[u8]>, table: &PrefixTable) -> Option<AuthoredGraph> {
+    AuthoredGraph::read(raw?, &|key| names_modeled_property(key, table))
 }
 
-/// The key lists of the `@graph` nodes, in `@graph` order.
-#[derive(Deserialize)]
-struct RawGraph {
-    #[serde(rename = "@graph")]
-    graph: Vec<AuthoredKeys>,
-}
-
-/// Every `@graph` node's authored keys, or `None` without raw JSON. The DTO cannot show either
-/// thing this is read for: a key written twice (serde keeps one value) and a compact key whose
-/// value it dropped (`null`, `[]`). The scan reads keys only; it never builds a value.
-fn authored_keys(raw: Option<&[u8]>) -> Option<Vec<Vec<String>>> {
-    let doc = serde_json::from_slice::<RawGraph>(raw?).ok()?;
-    Some(doc.graph.into_iter().map(|keys| keys.0).collect())
+/// Whether the parse holds `key` in a node's pass-through map and the key names a modeled
+/// property against `table` ([`KeyExpansion::Own`]): every key the rewrite can move into a field,
+/// so every such key has its value as written. A compact key is read into its field by the parse
+/// and is not one.
+fn names_modeled_property(key: &str, table: &PrefixTable) -> bool {
+    !dto_read_objects::NODE_KEYS.contains(&key)
+        && matches!(expand_key(key, table), KeyExpansion::Own(_))
 }
 
 /// Each key `keys` holds more than once, with its count, in key order.
@@ -200,10 +176,11 @@ fn repeated_keys(keys: &[String]) -> BTreeMap<&str, usize> {
 ///
 /// `raw` is the authored JSON. With it, a node that writes any key more than once — modeled or
 /// pass-through — is refused (`malformed-document`): JSON parsing silently keeps one of the
-/// values, and a safety-critical import must not pick one. Diagnostics are appended in `@graph`
-/// order, then key order, so the refusal list is deterministic. A node with any refusal keeps its
-/// pass-through map untouched; the caller returns the refusals before any later stage reads the
-/// document.
+/// values, and a safety-critical import must not pick one. Each key moved into a field is read
+/// from it too, as written ([`rewrite`]); without it, a node with such a key is refused instead.
+/// Diagnostics are appended in `@graph` order, then key order, so the refusal list is
+/// deterministic. A node with any refusal keeps its pass-through map untouched; the caller returns
+/// the refusals before any later stage reads the document.
 pub(super) fn normalize(
     doc: &mut CxfDocument,
     table: &PrefixTable,
@@ -211,17 +188,14 @@ pub(super) fn normalize(
     budget: &mut ExpansionBudget,
     diags: &mut DiagnosticList,
 ) {
-    let authored = authored_keys(raw);
+    let authored = authored_graph(raw, table);
     for (index, node) in doc.graph.iter_mut().enumerate() {
         let subject = if node.id.is_empty() {
             format!("@graph[{index}]")
         } else {
             node.id.clone()
         };
-        let keys = authored
-            .as_ref()
-            .and_then(|nodes| nodes.get(index))
-            .map_or(&[][..], Vec::as_slice);
+        let keys = authored.as_ref().map_or(&[][..], |graph| graph.keys(index));
         let repeated = repeated_keys(keys);
         if !repeated.is_empty() {
             for (key, count) in repeated {
@@ -248,12 +222,14 @@ pub(super) fn normalize(
             return;
         }
         if !aliases.is_empty() {
-            let authored = AuthoredKeySet::of(keys);
+            let keys = AuthoredKeySet::of(keys);
+            let written = |key: &str| authored.as_ref().and_then(|graph| graph.value(index, key));
             rewrite(
                 node,
                 &aliases,
                 &subject,
-                &mut |key| authored.contains(key),
+                &mut |key| keys.contains(key),
+                &written,
                 diags,
             );
         }
@@ -344,6 +320,38 @@ fn qudt_term(iri: Iri<'_>) -> Option<&'static str> {
         .filter_map(|namespace| iri.strip_prefix(namespace))
         .any(|term| term.is(QUDT_HAS_UNIT))
         .then_some("unit")
+}
+
+/// How a key expands against a document's prefix table, before any near miss is judged.
+enum KeyExpansion<'k> {
+    /// A modeled term in the S231 namespace, or `hasUnit` in a QUDT schema namespace.
+    Own(&'static str),
+    /// Any other key that expands: the expansion, and whether it is the key as written.
+    Other(Iri<'k>, bool),
+    /// A key with no expansion.
+    Relative,
+}
+
+/// How `key` expands against `table`. The one place a key is found to name a modeled term:
+/// [`KeyScope::meaning`] reads a key as [`KeyMeaning::Own`] only from here, and the scan of the
+/// authored bytes writes down the value of every key this finds one for
+/// ([`names_modeled_property`]), so a key the rewrite moves always has its value as written.
+fn expand_key<'k>(key: &'k str, table: &'k PrefixTable) -> KeyExpansion<'k> {
+    if let Some(term) = key
+        .strip_prefix("S231:")
+        .and_then(|t| modeled_term(Iri::whole(t), ""))
+    {
+        return KeyExpansion::Own(term);
+    }
+    let (iri, written) = match expand_token(key, table) {
+        Expansion::Expanded(iri) => (iri, false),
+        Expansion::Verbatim => (Iri::whole(key), true),
+        Expansion::Relative => return KeyExpansion::Relative,
+    };
+    match modeled_term(iri, S231_CONTEXT_IRI).or_else(|| qudt_term(iri)) {
+        Some(term) => KeyExpansion::Own(term),
+        None => KeyExpansion::Other(iri, written),
+    }
 }
 
 /// What a key means against one document: its prefix table, and the node being read (for
@@ -501,24 +509,15 @@ impl KeyScope<'_> {
         budget: &mut ExpansionBudget,
         diags: &mut DiagnosticList,
     ) -> KeyMeaning {
-        if let Some(term) = key
-            .strip_prefix("S231:")
-            .and_then(|t| modeled_term(Iri::whole(t), ""))
-        {
-            return KeyMeaning::Own(term);
-        }
-        let (iri, written) = match expand_token(key, self.table) {
-            Expansion::Expanded(iri) => (iri, false),
-            Expansion::Verbatim => (Iri::whole(key), true),
+        let (iri, written) = match expand_key(key, self.table) {
+            KeyExpansion::Own(term) => return KeyMeaning::Own(term),
+            KeyExpansion::Other(iri, written) => (iri, written),
             // A key with no expansion is no property. One that is a modeled key under an
             // unbound prefix that is no scheme (a long s for the `S`) is refused.
-            Expansion::Relative => {
+            KeyExpansion::Relative => {
                 return unbound_prefix_case(key).map_or(KeyMeaning::Unrelated, KeyMeaning::Case);
             }
         };
-        if let Some(term) = modeled_term(iri, S231_CONTEXT_IRI).or_else(|| qudt_term(iri)) {
-            return KeyMeaning::Own(term);
-        }
         if let Some(modeled) = case_near_miss(key, iri, written) {
             return KeyMeaning::Case(modeled);
         }
@@ -737,19 +736,34 @@ impl KeyScope<'_> {
     }
 }
 
-/// Move each alias's value to the field its compact key names, read through the DTO's own
-/// reader for that field, from a `serde_json::Value` of what the node holds for the alias.
-/// That is the compact spelling's path but for one thing: the value was held as text first,
-/// which keeps the last of a repeated member, so a term or reference that repeats one is read
-/// here where the compact spelling refuses it (issue #890, older than this rewrite and not
-/// changed by it). Refuses a second spelling of one property; `explicit` reports whether the node was authored with a key
-/// the DTO dropped (`null`, `[]`).
+/// Move each alias's value to the field its compact key names, read by the parse's own reader
+/// from the value as the document wrote it.
 ///
-/// Only the aliases' own values are parsed, each into one `serde_json::Value` that the read
-/// consumes: the node's modeled fields and its other keys no field models are neither written
-/// nor read again (issue #875; the whole node was, which held every value on it parsed twice
-/// over). An aliased value costs the rewrite its parsed form, a map node of 632 bytes an object
-/// in it, until it is read. A node the rewrite refuses is left as it was.
+/// `written` gives an alias's value as written ([`AuthoredGraph::value`]): every token in the
+/// order the document wrote it, a member written twice included. The aliases' values are read as
+/// the node `{"S231:<term>": <value as written>, …}`, compact keys in key order, by
+/// `serde_json::from_str::<Node>`, the reader [`crate::parse_document`] reads a node by. So each
+/// value meets the field reader the compact spelling's value meets, token for token, at every
+/// depth, and is read or refused as the compact spelling's is (issue #890). A term the reader
+/// holds as `TermAttr::Other` (a typed literal or IRI node whose `@value`, `@type` or `@id` is
+/// written twice) is held so here too, and the resolver refuses it with the diagnostic the
+/// compact spelling gets. A value the reader refuses is refused here as `malformed-document`,
+/// naming the aliased keys and quoting the reader's message without its line and column (they
+/// are positions in that node, not in the document): the resolver-side twin of the parse error
+/// the compact spelling raises. Before issue #890 the value was read from its canonical text
+/// ([`crate::JsonText`]), which keeps the last of a repeated member, so a value that repeats one
+/// loaded here where the compact spelling's was refused.
+///
+/// Refuses a second spelling of one property; `explicit` reports whether the node was authored
+/// with a key the DTO dropped (`null`, `[]`). An alias with no value as written (a document read
+/// without its authored bytes) is refused: no other text of it is what the document wrote.
+///
+/// Only the aliases' own values are read: the node's modeled fields and its other keys no field
+/// models are neither written nor read again (issue #875; the whole node was, which held every
+/// value on it parsed twice over). An aliased value costs the rewrite its text as written while
+/// the node is read, and the field the reader builds of it; no `serde_json::Value` is built (one
+/// cost a map node of 632 bytes an object in it until issue #890). A node the rewrite refuses is
+/// left as it was.
 ///
 /// The node's other fields are left as read, with one change a re-read of the whole node also
 /// made: an edge the node wrote as `[]`, which a write drops, is `OneOrMany::None`. The whole
@@ -758,14 +772,15 @@ impl KeyScope<'_> {
 /// `TermAttr::Other` and refused by the resolver, and re-read from what the node writes, where
 /// each member is there once, it became a typed literal or an IRI node and loaded. Such a term
 /// is now refused on a node with an alias as it is on any other.
-fn rewrite(
+fn rewrite<'w>(
     node: &mut Node,
     aliases: &[Alias],
     subject: &str,
     explicit: &mut dyn FnMut(&str) -> bool,
+    written: &dyn Fn(&str) -> Option<&'w str>,
     diags: &mut DiagnosticList,
 ) {
-    let Some(mut read) = reread(node, aliases, subject, explicit, diags) else {
+    let Some(mut read) = reread(node, aliases, subject, explicit, written, diags) else {
         return;
     };
     dto_read_objects::drop_empty_edges(node);
@@ -778,13 +793,14 @@ fn rewrite(
     node.other = JsonMembers::from_written(kept);
 }
 
-/// The aliases' values of `node` read as a node that writes each under its compact key and
-/// nothing else, or `None` with the refusal raised.
-fn reread(
+/// The aliases' values of `node` read as a node that writes each, as written, under its compact
+/// key and nothing else, or `None` with the refusal raised.
+fn reread<'w>(
     node: &Node,
     aliases: &[Alias],
     subject: &str,
     explicit: &mut dyn FnMut(&str) -> bool,
+    written: &dyn Fn(&str) -> Option<&'w str>,
     diags: &mut DiagnosticList,
 ) -> Option<Node> {
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
@@ -815,18 +831,36 @@ fn reread(
     if duplicate {
         return None;
     }
-    let mut object = Map::new();
+    // Each term is here once, so each compact key is written once, in key order.
+    let mut values: BTreeMap<&str, &str> = BTreeMap::new();
     for alias in aliases {
-        let Some(Ok(value)) = node.other.get(&alias.key).map(JsonText::to_value) else {
+        let Some(value) = written(&alias.key) else {
             diags.push(malformed(
                 subject,
                 format!("node `{subject}` could not be re-read to normalize its property keys"),
             ));
             return None;
         };
-        object.insert(format!("S231:{}", alias.term), value);
+        values.insert(alias.term, value);
     }
-    match serde_json::from_value::<Node>(Json::Object(object)) {
+    let length: usize = values
+        .iter()
+        .map(|(term, value)| term.len() + value.len() + 9)
+        .sum();
+    let mut object = String::with_capacity(length + 2);
+    object.push('{');
+    for (index, (term, value)) in values.iter().enumerate() {
+        if index > 0 {
+            object.push(',');
+        }
+        // A modeled term is a plain identifier, so its key needs no escape.
+        object.push_str("\"S231:");
+        object.push_str(term);
+        object.push_str("\":");
+        object.push_str(value);
+    }
+    object.push('}');
+    match serde_json::from_str::<Node>(&object) {
         Ok(read) => Some(read),
         Err(error) => {
             let keys: Vec<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
@@ -834,12 +868,27 @@ fn reread(
                 subject,
                 format!(
                     "node `{subject}` carries a modeled property written as `{}` whose value does \
-                     not fit the modeled field: {error}",
-                    keys.join("`, `")
+                     not fit the modeled field: {}",
+                    keys.join("`, `"),
+                    reader_message(&error)
                 ),
             ));
             None
         }
+    }
+}
+
+/// The reader's message for `error`, without the line and column `serde_json` adds to an error
+/// read from text: those are positions in the node [`reread`] reads, not in the document.
+fn reader_message(error: &serde_json::Error) -> String {
+    let message = error.to_string();
+    if error.line() == 0 {
+        return message;
+    }
+    let position = format!(" at line {} column {}", error.line(), error.column());
+    match message.strip_suffix(&position) {
+        Some(bare) => bare.to_owned(),
+        None => message,
     }
 }
 
@@ -855,3 +904,7 @@ mod cost_tests;
 #[cfg(test)]
 #[path = "property_keys_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "property_keys_repeated_member_tests.rs"]
+mod repeated_member_tests;
