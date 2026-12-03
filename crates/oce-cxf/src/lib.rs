@@ -132,8 +132,10 @@ pub enum CxfError {
 ///   twice; such an error is returned before any repeat below.
 /// - [`CxfError::Validation`] if the document is otherwise read but writes a member twice: one
 ///   [`oce_diag::DiagCode::MalformedDocument`] error for each key of each object that writes it
-///   more than once, naming the key (at most 64 bytes of it, invisible characters escaped), how
-///   many times it is written and where, sorted as every refusal list is, within the budget of
+///   more than once, naming the key (at most 64 bytes of it, invisible characters escaped; a
+///   node's own key is the exception, named whole and as written, as that refusal always has
+///   been), how many times it is written and where, sorted as every refusal list is, within
+///   the budget of
 ///   [`CxfError::Validation`]. Its subject is the node for a repeat on a node or in one of its
 ///   values (its `@id`, or `@graph[i]` when it wrote none); the term for a term bound twice in a
 ///   map of the `@context` and for a repeat inside a term's definition in the `@context` map;

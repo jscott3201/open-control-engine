@@ -513,7 +513,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
   `@context`, and at the document's top level. `oce_cxf::parse_document`, and through it
   `import_cxf` and both facade load entry points, now refuses such a document with
   `CxfError::Validation`: one `malformed-document` error for each key of each object that writes
-  it more than once, naming the key (at most 64 bytes of it, invisible characters escaped), how
+  it more than once, naming the key (at most 64 bytes of it, invisible characters escaped; a
+  node's own key is the exception, named whole and as written, as that refusal already did), how
   many times and where, subject the node for a repeat on a node or in its values, sorted and held
   to the refusal list's budget. Nothing is loaded. Export, `write_document` and every golden are
   unchanged, and every CXF document the repository tracks still loads.

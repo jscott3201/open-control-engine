@@ -978,7 +978,8 @@ refused too.
 
 The refusal is `oce_cxf::parse_document`'s, so `import_cxf` and both facade load entry points give
 it, and nothing is loaded: `malformed-document`, one diagnostic for each key of each object that
-writes it more than once, naming the key (64 bytes of it at most, invisible characters escaped),
+writes it more than once, naming the key (64 bytes of it at most, invisible characters escaped;
+a node's own key is the exception, named whole and as written, as that refusal already did),
 how many times it is written, and where, sorted as every refusal list is and held to the list's
 budget ([A refusal list is a bounded answer](#a-refusal-list-is-a-bounded-answer)). The subject is
 the node for a repeat on a node or in one of its values (its `@id`, or `@graph[<i>]` when it wrote
