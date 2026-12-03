@@ -95,7 +95,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
   `word 7 >= word 1 and (word 4 or not word 5)`. A snapshot release 0.6.0 wrote of a `Stage`
   after a firing frame is refused by its version, and stamped with this version by hand, by that
   equality (`tests/engine_0_6_0_artefacts.rs`, with a new fixture that is never re-blessed). The
-  class signature hash, the blob goldens, the content ids and the frame digests do not move. The
+  restore still accepts some regions the block never writes, and `integers_stage_state_tests.rs`
+  pins them as accepted:
+  - the condition word left true after the hold has run. A 0.7.0 development build before this
+    change wrote that shape, and restored here it keeps its stage for good;
+  - any `y`;
+  - a `tNext` that freezes `y` or lets one change beat the hold.
+
+  Issue #892 adds checks that read the parameters. The class signature hash, the blob goldens, the content ids and the frame digests do not move. The
   engine never changes stage sooner than `holdDuration` after its own last change; at a hold
   that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
   an accepted limit that `docs/execution-profile.md` quotes.
@@ -112,9 +119,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
   accepted limit for a hold that is not a multiple of the frame period, and the conformance
   boundary marks `DVG-000015` resolved and says the off-grid runs are covered by no entry yet.
   The `holdDuration` pitfall note of `oce-vocab` (shown by `oce catalog`) no longer says that a
-  hold up to the frame period stops following `u`: it says the output never changes sooner than
-  `holdDuration` after its last change, and that a hold that is a multiple of the frame period is
-  the documented way to follow the tool. Its engine-agreement test checks each claim against a
+  hold up to the frame period stops following `u`. It lists the four zero-hold latches, a start
+  below `-h` among them, and gives the ruled limit as far as the note's 400 bytes allow: `y`
+  never changes stage sooner than `holdDuration` after its own last change, and a hold that is
+  a multiple of the frame period is the documented way to follow a Modelica tool. Another hold
+  gives a different firing sequence, and no bound on the gap is claimed. Its engine-agreement
+  test checks each claim against a
   loaded engine and OpenModelica's pinned outputs. `TESTING.md`, `docs/verification-evidence.md`,
   `docs/cdl-coverage.md`, `docs/state-compatibility.md`, `.agents/project-facts.md` and the
   design note's "As landed" paragraph follow.

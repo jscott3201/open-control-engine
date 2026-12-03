@@ -180,8 +180,13 @@ impl Rng {
 }
 
 /// An input near the block's own thresholds often, so the hysteresis bands are hit on, one ulp
-/// either side of, and just inside their edges; otherwise anywhere in `[-0.2, 1.2)`.
+/// either side of, and just inside their edges; otherwise anywhere in `[-0.2, 1.2)`. One draw
+/// in 64 is NaN, `+inf` or `-inf` (the lemma of the note's section 2.1 holds for them too; for
+/// NaN the outputs are pinned, not claimed equal to a tool: section 3).
 fn sample(rng: &mut Rng, n: i64, h: f64) -> f64 {
+    if rng.next().is_multiple_of(64) {
+        return rng.pick(&[f64::NAN, f64::INFINITY, f64::NEG_INFINITY]);
+    }
     let theta = (rng.next() % n.cast_unsigned()) as f64 / n as f64;
     match rng.next() % 6 {
         0 => theta + h,
@@ -217,7 +222,15 @@ fn compare(stage: &IntegerStage, steps: &[(f64, f64)]) -> usize {
         stage
             .validate_state(&region, t, t)
             .unwrap_or_else(|error| panic!("refused its own state ({error}): {}", context()));
-        if frame > 0 && t == steps[frame - 1].0 && u == steps[frame - 1].1 {
+        // Word 6 is true only where the hold cannot move the clock: the state a restore of a
+        // snapshot written before issue #874's build can hold, and this build cannot (#892).
+        let t_next = f64::from_bits(region[1]);
+        assert!(
+            region[6] == 0 || t_next + stage.hold_duration == t_next,
+            "condition stored true with a hold that moves the clock: {}",
+            context()
+        );
+        if frame > 0 && t == steps[frame - 1].0 && u.to_bits() == steps[frame - 1].1.to_bits() {
             assert_eq!(
                 region,
                 before,
@@ -242,6 +255,7 @@ fn compare(stage: &IntegerStage, steps: &[(f64, f64)]) -> usize {
 fn the_block_stores_what_a_literal_event_iteration_settles_to_on_a_seeded_sweep() {
     let mut rng = Rng(0x0874_5e77_1ed0_0001);
     let mut second_evaluation_mattered = 0;
+    let mut with_a_non_finite_sample = 0;
     for _ in 0..4_000 {
         let n = rng.pick(&[1, 2, 3, 4, 8, 16]);
         let period = rng.pick(&[1.0, 0.5, 0.25, 0.1, 0.3]);
@@ -289,6 +303,7 @@ fn the_block_stores_what_a_literal_event_iteration_settles_to_on_a_seeded_sweep(
             };
             steps.push((t, u));
         }
+        with_a_non_finite_sample += usize::from(steps.iter().any(|(_, u)| !u.is_finite()));
         second_evaluation_mattered += compare(&stage, &steps);
     }
     // The sweep reaches the case the rule exists for: firings whose settled evaluation changes
@@ -297,6 +312,8 @@ fn the_block_stores_what_a_literal_event_iteration_settles_to_on_a_seeded_sweep(
         second_evaluation_mattered > 10_000,
         "{second_evaluation_mattered}"
     );
+    // Traces that feed NaN or an infinity at least once (the seed is fixed).
+    assert_eq!(with_a_non_finite_sample, 1364);
 }
 
 #[test]

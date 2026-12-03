@@ -126,7 +126,11 @@ anything**. A tool's event iteration takes one more, which changes nothing and e
 computes exactly those two, so what it stores is the fixed point of the equations, for every
 model the validator admits (`h * n` in `[0.001, 0.5]`, so `h > 0`; `holdDuration >= 0`) and every
 non-NaN `u`, infinities included. A consequence the tests pin: a repeated timestamp with the same
-`u` leaves `Stage`'s state bit-identical, which is not so today.
+`u` leaves `Stage`'s state bit-identical, which is not so today. *As built:* the seeded sweep of
+`blocks/integers_stage_settled_tests.rs` checks the block against a literal event iteration of
+the equations with NaN, `+inf` and `-inf` among its samples, one draw in 64, which puts at least
+one non-finite sample in 1,364 of its 4,000 traces. For NaN the iteration also settles at the
+second evaluation, but what it stores is pinned, not claimed equal to a tool (section 3).
 
 ### 2.2 Checked against the evidence
 
@@ -313,9 +317,38 @@ is before word 1, which only the previous meaning writes), is refused with
 existing helper, it is refused by the validator's new equality. The test joins the 0.6.0
 artefact tests issue #835's build adds. A development build between the two merges carries
 0.7.0 with the previous meaning; rule 10 accepts that for unreleased builds. The equality
-catches such a build's snapshots only in that one state: check words left against the old
-thresholds (the other way the previous meaning differs, the only way at hold 0) cannot be told
-from settled ones without `u`.
+refuses such a build's snapshot only in the firing frame's state. It accepts the other two
+shapes the previous meaning writes:
+
+- **The condition left true after the hold has run.** The previous meaning never saw the
+  condition fall after a firing, so once `tNext` had passed it stored word 6 true with word 7 at
+  or after word 1. The equality holds there, but this build stores word 6 true only where
+  `tNext + holdDuration == tNext`, that is, where the hold cannot move the clock (hold 0, or one
+  as small as `1e-300`). The reasons:
+  - the first frame stores `t0 >= t0 + holdDuration`;
+  - a firing frame stores the settled condition, which reads `t >= t + holdDuration`;
+  - a quiet frame cannot turn a false condition true without firing.
+
+  The seeded sweep asserts this at every frame. Restored into this build, the
+  condition cannot rise, so `y` keeps its stage for good. `alternate` at a 1 s hold, captured
+  after frame 5 by the previous meaning (words `2, 5.0, 0.5, 0.5, 0, 0, 1, 5.0`), passes the
+  validator and stays at 2 on every later frame, where this build run from the start gives
+  `2 2 1 1 1 2 1 …` from frame 6.
+- **Check words left against the old thresholds** (the only difference at hold 0). These
+  cannot be told from settled ones without `u`.
+
+The validator holds the words to one another, not to the instance's parameters, and it has
+other blind spots, older than this build. A region that passes it can still do these things:
+
+- word 0 can hold any `i64`, which is emitted as `y` until the next firing;
+- `tNext` far in the future or `+inf`, with word 6 false, means the block never fires again,
+  so `y` is frozen at whatever word 0 holds;
+- `tNext` in the past lets the next change come sooner than `holdDuration` after the last
+  one.
+
+`integers_stage_state_tests.rs` pins each of these as accepted. Issue #892 adds checks that
+read the parameters: word 6 true only where the hold cannot move the clock, `tNext` at most one
+hold past the stored time, and word 0 in range.
 
 **What moves, and what does not.**
 

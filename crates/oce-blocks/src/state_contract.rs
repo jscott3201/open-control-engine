@@ -157,6 +157,21 @@ fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
     Ok(())
 }
 
+/// Validate a `CDL.Integers.Stage` region: eight words with a finite or `+inf` `tNext`, finite
+/// thresholds, Boolean check and condition words, the previous time, and the condition word
+/// equal to the condition of words 1, 4, 5 and 7 (`docs/design/stage-settled-state.md`,
+/// section 5).
+///
+/// The words are checked against one another only, not against the instance's parameters, so
+/// a region the block never writes can pass. Each case below is pinned as accepted in
+/// `integers_stage_state_tests.rs`, and issue #892 adds checks that read the parameters:
+/// - word 6 true with the hold already run, at a hold that moves the clock. A snapshot that a
+///   0.7.0 development build wrote before issue #874's build has this shape once a firing's hold
+///   has run, and the condition then never rises again, so `y` keeps its stage;
+/// - word 0 any `i64`, emitted as `y` until the next firing;
+/// - `tNext` far in the future or `+inf`, which freezes `y`;
+/// - `tNext` in the past, which lets one change come sooner than `holdDuration` after the last;
+/// - thresholds that are not the stage's, and word 4 flipped while word 5 is false.
 fn validate_integer_stage(region: &[u64], prev_t: f64) -> Result<(), String> {
     expect_len(region, 8)?;
     let t_next = f64::from_bits(region[1]);

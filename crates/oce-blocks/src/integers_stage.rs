@@ -113,6 +113,19 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 /// the question of a tolerance). `oce-conformance`'s `open_modelica_stage_off_grid.rs` and
 /// `open_modelica_stage_hold_claim.rs` hold the evidence.
 ///
+/// # Restored state
+///
+/// A restore checks the eight words against one another, not against the parameters, so a
+/// region this block never writes can pass. Each of these cases is pinned as accepted:
+/// - the condition word true after the hold has run, at a hold that moves the clock. A 0.7.0
+///   development build before issue #874 wrote this shape after a firing's hold, and its stage
+///   is then kept for good;
+/// - `y` set to any `i64`, which is emitted until the next firing;
+/// - `tNext` at `+inf` or far in the future, which freezes `y`;
+/// - `tNext` in the past, which lets one change come sooner than `holdDuration`.
+///
+/// Issue #892 adds checks that read the parameters.
+///
 /// # Non-finite input
 ///
 /// A NaN `u` fails every comparison: both checks become false and a firing selects `y = 0`.

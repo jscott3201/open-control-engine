@@ -626,8 +626,16 @@ fn openmodelica_confirms_the_counterexample_the_late_expiry_and_the_start_below_
     // The engine gives 0 2 1 2, as the note's section 2.3 says: it sees the expiry at 1.3 s
     // at the 2 s frame, on 0.2. (The engine before issue #874's build gave 0 2 2 2 for another
     // reason: its one evaluation kept the firing frame's condition, so after the event at 1 s
-    // it never fired again.)
-    assert_eq!(recorded["counterexample_e03"][..4], [0.0, 2.0, 1.0, 2.0]);
+    // it never fired again.) The whole column: at a 0.3 s hold on 1 s frames each frame is past
+    // the last hold, so from frame 1 the output is the stage of that frame's u (0.6 gives 2,
+    // 0.2 gives 1), which the settled equations give too.
+    assert_eq!(
+        recorded["counterexample_e03"],
+        [
+            0.0, 2.0, 1.0, 2.0, 2.0, 1.0, 1.0, 2.0, 1.0, 2.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 1.0,
+            2.0, 1.0, 1.0, 2.0, 1.0, 2.0, 2.0, 1.0, 2.0, 1.0, 2.0, 1.0, 1.0,
+        ]
+    );
     // The late expiry: n = 2, hold 2.5 s, u = 0.6, 0.6, 0.6, 0.2. OpenModelica fires at 2.5 s
     // on the 0.6 it holds: y = 2 at frame 3, and the next hold runs to 5 s. The engine sees
     // the expiry at frame 3, on 0.2: y = 1, and its next hold runs to 5.5 s.

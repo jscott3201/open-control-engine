@@ -117,6 +117,95 @@ fn the_validator_cannot_see_a_stage_a_threshold_or_an_upper_check_under_a_false_
     }
 }
 
+/// OpenModelica pilot trace `alternate` (`n = 2`), one sample a second.
+const ALTERNATE: [f64; 20] = [
+    0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6, 0.0, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6,
+    0.6,
+];
+
+#[test]
+fn a_development_snapshot_left_with_its_condition_true_after_the_hold_is_accepted_and_keeps_its_stage()
+ {
+    // Accepted today; issue #892 turns this into a refusal. The words a 0.7.0 development build
+    // made before issue #874's build stored after frame 5 of `alternate` at a 1 s hold: it fired
+    // to 2 at 4 s and never saw its condition fall, so word 6 is still true once `tNext` (5 s)
+    // is reached. The equality holds (5 >= 5 and word 5 false), but this build never writes
+    // word 6 true at a hold that moves the clock.
+    let stage = IntegerStage {
+        n: 2,
+        hold_duration: 1.0,
+        h: 0.01,
+        pre_y_start: 0,
+    };
+    let half = 0.5_f64.to_bits();
+    let captured = [2, 5.0_f64.to_bits(), half, half, 0, 0, 1, 5.0_f64.to_bits()];
+    stage
+        .validate_state(&captured, 5.0, 5.0)
+        .expect("the equality accepts it");
+    // From the start, this build follows the input after frame 5 and never stores word 6 true.
+    let mut region = init_region(&stage);
+    let mut from_start = Vec::new();
+    for (frame, u) in ALTERNATE.iter().enumerate() {
+        from_start.push(tick(&stage, &mut region, frame as f64, *u));
+        assert_eq!(region[6], 0, "frame {frame}");
+    }
+    assert_eq!(
+        from_start,
+        [0, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2, 1, 2, 2, 2, 2, 2, 2, 2]
+    );
+    // Restored from the captured words, the condition never rises again, so `y` stays at 2.
+    let mut region = captured.to_vec();
+    for (frame, u) in ALTERNATE.iter().enumerate().skip(6) {
+        assert_eq!(
+            tick(&stage, &mut region, frame as f64, *u),
+            2,
+            "frame {frame}"
+        );
+        assert_eq!(region[6], 1, "frame {frame}");
+    }
+}
+
+#[test]
+fn an_edited_next_event_time_or_stage_word_is_accepted_and_freezes_or_hurries_the_output() {
+    // Accepted today; issue #892 bounds `tNext` by the hold and `y` by the stage range. A 3 s
+    // hold fires to stage 1 at 3 s (`tNext = 6 s`, checks false and true, condition false).
+    let stage = IntegerStage {
+        n: 2,
+        hold_duration: 3.0,
+        h: 0.01,
+        pre_y_start: 0,
+    };
+    let mut base = init_region(&stage);
+    tick(&stage, &mut base, 0.0, 0.3);
+    assert_eq!(tick(&stage, &mut base, 3.0, 0.3), 1);
+    assert_eq!(base[1], 6.0_f64.to_bits());
+    assert_eq!(base[4..7], [0, 1, 0]);
+    let later = [(4.0, 0.6), (5.0, 0.0), (6.0, 1.0), (9.0, 0.6), (1e6, 0.0)];
+    let outputs = |mut region: Vec<u64>| -> Vec<i64> {
+        stage
+            .validate_state(&region, 3.0, 3.0)
+            .unwrap_or_else(|error| panic!("{region:?}: {error}"));
+        later
+            .iter()
+            .map(|(t, u)| tick(&stage, &mut region, *t, *u))
+            .collect()
+    };
+    assert_eq!(outputs(base.clone()), [1, 1, 2, 2, 1]);
+    // `tNext` at `+inf` or far in the future: the block never fires again, so whatever word 0
+    // holds, a stage out of range included, is the output for good.
+    for t_next in [f64::INFINITY, f64::MAX, 1e12] {
+        let mut frozen = base.clone();
+        frozen[0] = (-7_i64).cast_unsigned();
+        frozen[1] = t_next.to_bits();
+        assert_eq!(outputs(frozen), [-7; 5], "tNext {t_next:e}");
+    }
+    // `tNext` in the past (the firing's own time): the next frame fires, 1 s after the last
+    // change where the hold is 3 s.
+    let mut hurried = base.clone();
+    hurried[1] = 3.0_f64.to_bits();
+    assert_eq!(outputs(hurried), [2, 2, 2, 2, 1]);
+}
+
 #[test]
 fn every_state_written_across_firing_and_quiet_frames_is_accepted() {
     // Holds at, under and over the frame period, a zero hold, and the latches: the equality
