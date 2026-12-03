@@ -119,23 +119,34 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 ///
 /// # Restored state
 ///
-/// A restore checks the eight words against one another and against `n`, `holdDuration` and
-/// `pre_y_start` (issue #892; `state_contract_stage.rs` has each check and its proof that every
-/// region this block writes passes). It refuses with a message naming the broken rule:
+/// A restore, and a capture, check the eight words against one another and against `n`,
+/// `holdDuration` and `pre_y_start` (issue #892; `state_contract_stage.rs` has each check and
+/// its proof). They refuse with a message naming the broken rule:
 /// - the condition word not equal to the condition of the time, `tNext` and check words;
 /// - the condition word true where the hold moves `tNext`. A 0.7.0 development build before
 ///   issue #874 wrote this shape once a firing's hold had run; restored, the block would miss
 ///   the firing owed at the end of that hold, and at the top stage keep its stage for good;
-/// - `tNext` more than one hold after the stored time, `+inf` included, which would freeze `y`;
+/// - the condition word true at a negative `tNext` the hold cannot move, behind a stored time
+///   the hold moves (owner ruling of 2026-12-03). Where no input can make the condition fall
+///   (at stage 0, at the top stage and before the first firing, where the upper threshold is
+///   not above the lower) `y` would stay for good. This is the one refusal of a state the block writes: a run that starts or fires at a
+///   negative time the hold cannot move, always before `-holdDuration * 2^53` (at 1 s the
+///   nearest such time is `-(2^53 + 4)` s, about 285 million years before time 0; at 1 ns any
+///   time before `-2^24` s, about 194 days), latches there and, once it stands at a time the
+///   hold moves, can no longer be captured or restored;
+/// - `tNext` more than one hold after the stored time, which would freeze `y`. `+inf` is such a
+///   `tNext` except where `word 7 + holdDuration` itself rounds to `+inf`, where the block
+///   stores `+inf` and the restore accepts it;
 /// - `y` that is neither `pre_y_start` nor a stage in `0..=n`, or thresholds that are not the
 ///   ones the block assigns with that `y` (thresholds far apart would freeze `y` too).
 ///
 /// What it cannot see, because neither the input nor the time of the last firing is stored, is
-/// pinned as accepted: a `tNext` in the past, which a run that started earlier writes and which
-/// lets one change come sooner than `holdDuration` after the last change before the restore; a
-/// wrong stage in `0..=n` with its own thresholds, emitted until the next firing; any pair of
-/// check words the condition word agrees with; and, at a hold that cannot move `tNext`, the
-/// condition word true, the block's own zero-hold latch.
+/// pinned as accepted: with the condition word false, a `tNext` in the past, which a run that
+/// started earlier writes and which lets one change come sooner than `holdDuration` after the
+/// last change before the restore; a wrong stage in `0..=n` with its own thresholds, emitted
+/// until the next firing; any pair of check words the condition word agrees with; and the
+/// condition word true at a stored time the hold cannot move (at a hold of 0, at every time),
+/// or at a positive `tNext` the hold cannot move one tie step behind: the block's own latch.
 ///
 /// # Non-finite input
 ///

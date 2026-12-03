@@ -1,7 +1,7 @@
 //! The state contract of `CDL.Integers.Stage` (`docs/design/stage-settled-state.md`, section 5):
 //! which eight-word regions a restore accepts, judged word against word and against the
-//! instance's own parameters (`n`, `holdDuration`, `pre_y_start`), and why every region the block
-//! writes passes.
+//! instance's own parameters (`n`, `holdDuration`, `pre_y_start`); why every region the block
+//! writes passes but one class, which a ruling refuses; and what a region that passes can do.
 //!
 //! The words are `y`, `tNext`, the upper and lower thresholds, `pre(checkUpper)`,
 //! `pre(checkLower)`, the stored `when` condition and the previous time.
@@ -16,72 +16,149 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 ///
 /// # What a region must satisfy
 ///
-/// Write `N = max(n, 1)` (the stage count the block computes with) and `thr(k)` for
-/// `(k - 1) as f64 / N as f64`, the block's `threshold(k, N)`.
+/// Write `N = max(n, 1)` (the stage count the block computes with), `thr(k)` for
+/// `(k - 1) as f64 / N as f64` (the block's `threshold(k, N)`), `hold` for `holdDuration`, and
+/// say the hold *moves* `x` when `x + hold != x` in `f64`.
 ///
 /// 1. **Domains.** Eight words; `tNext` finite or `+inf`; both thresholds finite; Boolean check
 ///    and condition words; word 7 equal to the previous time.
 /// 2. **The condition word is derived:** `word 6 == (word 7 >= word 1 and (word 4 or not word
 ///    5))`.
-/// 3. **Word 6 is true only where the hold cannot move the clock:** if word 6 is true and
-///    `holdDuration > 0`, then `tNext + holdDuration == tNext`.
-/// 4. **`tNext` is at most one hold after the stored time:** `tNext <= word 7 + holdDuration`.
-/// 5. **The stage and its thresholds are a triple the block assigns:** `(y, upper, lower)` is
+/// 3. **Word 6 is true only where the hold cannot move `tNext`:** if word 6 is true and
+///    `hold > 0`, then `tNext + hold == tNext`.
+/// 4. **Word 6 is not true behind a far-past `tNext` at a time the hold moves:** if word 6 is
+///    true and `hold > 0`, then not all three of `tNext < 0`, `tNext < word 7` and
+///    `word 7 + hold != word 7`. This is the one check that is not sound: it refuses one class
+///    of region the block writes, by the owner's ruling of 2026-12-03 on issue #892 (below).
+/// 5. **`tNext` is at most one hold after the stored time:** `tNext <= word 7 + hold`.
+/// 6. **The stage and its thresholds are a triple the block assigns:** `(y, upper, lower)` is
 ///    `(pre_y_start, +0, +0)`; or `(y, thr(y + 1), thr(y))` for `y` in `1..N`, or
 ///    `(N, thr(N), thr(N))`; or `(0, +0, thr(k))` for some `k` in `1..=N`. Bit for bit.
 ///
-/// # Why every region the block writes passes
+/// # Which regions the block writes pass
 ///
-/// By induction over frames: the region the first frame writes passes, and a frame at `t`
-/// writes a passing region from any passing one. Frame times are finite and never go back (the
-/// frame driver refuses a regression; a restore sets the previous time to word 7), and a
-/// repeated time is a frame like any other. So every region the block writes passes, whether
-/// it ran from its first frame or from a restored region this function accepted. Check 2 is
-/// `docs/design/stage-settled-state.md` section 5's equality; checks 3 to 5 read the
-/// parameters:
+/// By induction over frames: the region the first frame writes passes checks 1 to 3, 5 and 6,
+/// and a frame at `t` writes a region that passes them from any region that passes them. Frame
+/// times are finite and never go back (the frame driver refuses a regression; a restore sets
+/// the previous time to word 7), and a repeated time is a frame like any other. So every region
+/// the block writes passes those five checks, whether it ran from its first frame or from a
+/// restored region this function accepted, but for two kinds of hold no load path admits: a
+/// NaN or `-inf` hold (only a direct construction holds a non-finite one; the loader and the
+/// blob decoder refuse it), and a negative hold whose sum with a frame time rounds to `-inf` (a
+/// blob, which executes a hold of `-f64::MAX` as written, at a frame at `-1e300`). Both write a
+/// `tNext` that check 1 refuses. Check 2 is `docs/design/stage-settled-state.md` section 5's
+/// equality; the others read the parameters:
 ///
 /// - **Check 3.** A frame stores word 6 true in three ways. The first frame stores
-///   `t >= t + holdDuration and …` with `tNext = t + holdDuration`; a firing frame stores its
-///   settled condition, `t >= t + holdDuration and …`, with the same `tNext`. For
-///   `holdDuration > 0` rounding is monotone, so `t + holdDuration >= t`, and with
-///   `t >= t + holdDuration` that makes `tNext == t`, so `tNext + holdDuration == t +
-///   holdDuration == tNext`. A frame that does not fire stores a true condition only over a true
-///   stored one (a true condition over a false one fires) and keeps `tNext`, so the region it
-///   started from carries the property. At `holdDuration = 0`, or at one too small to move
+///   `t >= t + hold and …` with `tNext = t + hold`; a firing frame stores its settled condition,
+///   `t >= t + hold and …`, with the same `tNext`. For `hold > 0` rounding is monotone, so
+///   `t + hold >= t`, and with `t >= t + hold` that makes `tNext == t`, so
+///   `tNext + hold == t + hold == tNext`. A frame that does not fire stores a true condition only
+///   over a true stored one (a true condition over a false one fires) and keeps `tNext`, so the
+///   region it started from carries the property. At `hold = 0`, or at one too small to move
 ///   `tNext` (`1e-300` at any `tNext` of ordinary size), the check asks nothing: there the block
 ///   can latch, as `Stage.mo` does. A negative hold, which only a blob or a direct construction
-///   can carry, stores word 6 true with `tNext + holdDuration != tNext`; the check asks nothing
-///   there either, so it holds for every hold.
-/// - **Check 4.** The first frame and a firing frame at `t` write `tNext = t + holdDuration` and
+///   can carry, stores word 6 true with `tNext + hold != tNext`; the check asks nothing there
+///   either. The same argument gives the fact check 4 rests on. **(L)** In a region the block
+///   writes with word 6 true and `hold > 0`, word 6 has been true at every frame since the one
+///   that last wrote `tNext`, and `tNext` is that frame's time `s`, which the hold cannot move:
+///   the first frame's time, or the last firing's. In a run from a restored region that has not
+///   fired since, `tNext` and the true word 6 are the restored region's.
+/// - **Check 4.** By (L), a region the block writes is refused by check 4 exactly when word 6 is
+///   true, `hold > 0`, `s = tNext < 0`, and the hold moves the stored time (`tNext < word 7`
+///   then follows: word 7 is at or after `s`, and the hold does not move `s`). That is a run
+///   that started or fired at a negative time `s` the hold cannot move, latched there, and
+///   later stood at a time the hold moves, with its condition true throughout. From a restored
+///   region, check 4 accepted the region, so its stored time was one the hold cannot move: the
+///   same latch, restored. Nothing else the block writes is refused: a run whose first frame is
+///   at or after 0 writes only `tNext = t + hold > 0`, and a run that never stood at a negative
+///   time the hold cannot move never stores word 6 true at a negative `tNext` (check 3's
+///   argument). The class and its bound are the next section.
+/// - **Check 5.** The first frame and a firing frame at `t` write `tNext = t + hold` and
 ///   word 7 `= t`: the bound, by the same expression. A frame that does not fire keeps `tNext`
 ///   and writes word 7 `= t` at or after the stored word 7; rounding is monotone, so the old
-///   bound is at most the new one. That holds for every hold but NaN, where the block's `tNext`
-///   is NaN and check 1 refuses it, so a NaN bound refuses. Near the largest times
-///   `word 7 + holdDuration` can round to `+inf`; the check then accepts any `tNext`, and the
-///   block stores `+inf` there itself. No sum panics.
-/// - **Check 5.** The first frame writes `(pre_y_start, +0, +0)` and a frame that does not fire
+///   bound is at most the new one. A NaN bound refuses. Near the largest times `word 7 + hold`
+///   can round to `+inf`; the check then accepts any `tNext`, `+inf` included, and the block
+///   stores `+inf` there itself. No sum panics.
+/// - **Check 6.** The first frame writes `(pre_y_start, +0, +0)` and a frame that does not fire
 ///   changes none of the three words. A firing frame assigns `y` from the stage search, which
 ///   answers in `0..=N`, the upper threshold `thr(N)` at `y = N` and `thr(y + 1)` below it
 ///   (`thr(1) = +0` at `y = 0`), and the lower threshold `thr(y)`, or at `y = 0` the lower
-///   threshold it found: by induction `+0 = thr(1)` or `thr(k)` of an earlier stage. Check 5
+///   threshold it found: by induction `+0 = thr(1)` or `thr(k)` of an earlier stage. Check 6
 ///   reads neither the hold nor `h`, so it holds for every parameter value.
+///
+/// # The class check 4 refuses, and its bound
+///
+/// The latch time `s` is negative and the hold cannot move it. The exact sum `s + hold` lies
+/// `hold` toward zero from `s`, and rounds back to `s` only if `hold` is at most half the gap
+/// from `|s|` to the next smaller `f64` (exactly half with an even significand). With `|s|` in
+/// `[2^e, 2^(e+1))` that gap is `2^(e-52)`, or `2^(e-53)` at `|s| = 2^e` (at the smallest
+/// normal and below it is `2^-1074`, which every positive hold crosses, so no such `s` stays
+/// in place). So `hold <= 2^(e-53)`, with `hold <= 2^(e-54)` at `|s| = 2^e`, and in both cases
+/// **`|s| > hold * 2^53`**. Conversely
+/// the hold cannot move any `x`, of either sign, with `|x| >= hold * 2^54`, so it moves the
+/// stored time only if `|word 7| < hold * 2^54`. Worked examples:
+///
+/// - **`hold = 1 s`.** The hold cannot move `-(2^53 + 4k)` s for `k >= 1` (the sum is a tie,
+///   rounded to the even significand) nor any time at or before `-2^54` s; it moves `-2^53` and
+///   `-(2^53 + 2)` s, and every time of magnitude below `2^53` s. So a run must start or fire at
+///   or before about `-9.007e15` s, some 285 million years before time 0, latch there, and later
+///   stand at an ordinary time.
+/// - **`hold = 1e-9 s`.** Not a power of two, so there are no ties: the hold cannot move a
+///   negative `s` exactly when `|s| > 2^24` s, and moves every time of magnitude below `2^24` s.
+///   A run that starts or fires more than 16,777,216 s (about 194 days) before time 0, latches,
+///   and later stands within about 194 days of time 0 is refused there. For `2^-30` s the edge
+///   is `-(2^23 + 2^-28)` s, about 97 days.
+///
+/// The block itself is latched in such a run, as at every time the hold cannot move: it fires
+/// again only if the input brings the checks to upper false and lower true, which never
+/// happens at stage 0, at the top stage or before the first firing (Liveness, below).
+///
+/// # Liveness
+///
+/// Take `hold > 0` and `0 <= h <= 0.5`, the loader's domain, and a region that passes, whose
+/// stored time the hold moves to a finite time `t1 = word 7 + hold`. If word 6 is false, the
+/// frame at `t1` fires: `t1 >= tNext` by check 5, and the input 2 makes the upper check true
+/// (both thresholds are in `[0, 1]` by check 6), or at stage `N` the input -1 makes the lower
+/// check false, and either moves `y`. If word 6 is true, checks 3 and 4 leave one case. Check 3
+/// leaves `tNext` in place, which rules out `tNext == word 7` (the hold moves word 7) and
+/// either zero; check 2 puts `tNext` at or before word 7, so before it; and check 4 rules out
+/// a negative `tNext`. Of two positive times the hold cannot move the smaller and moves the
+/// larger only if they share a binade and the hold is exactly half an ulp of both, with
+/// `tNext`'s significand even and word 7's odd. That is the block's own tie latch (hold 1 s at
+/// `2^53`, then a frame at `2^53 + 2`): its `tNext` is at least `hold * 2^53`, a time the
+/// block reaches latched on its own, and `t1` rounds to an even significand, which the hold
+/// cannot move. Like every latch, it fires again only once the input brings the checks to
+/// upper false and lower true, and from a latched state (whose stored checks are not that
+/// pair) only an upper threshold above the lower admits such an input: never at stage 0, at
+/// the top stage or before the first firing.
+///
+/// The argument asks nothing of the other regions, each for its reason: a hold of 0 (the block
+/// latches at every time, as `Stage.mo` does), a negative hold (only a blob or a direct
+/// construction carries one), a stored time the hold cannot move (of magnitude at least
+/// `hold * 2^53`, where `t1` is word 7 itself and the block, once it fires, latches on its
+/// own), and a `t1` past the frame driver's bound on `|t|` (`f64::MAX / 4`, so no later frame
+/// exists). `integers_stage_state_closure_tests.rs` probes every accepted region it draws or
+/// writes.
 ///
 /// # What a region that passes can still do
 ///
 /// The input is not stored, and neither is the time of the last firing, so these cannot be told
 /// from a region a run writes:
 ///
-/// - `tNext` anywhere up to one hold after word 7, the past included: a run that started
-///   earlier writes it. The next change can then come sooner than `holdDuration` after the last
-///   one before the restore, once; the firing it takes sets `tNext` from its own time.
+/// - With word 6 false, `tNext` anywhere up to one hold after word 7, the past included: a run
+///   that started earlier writes it. The next change can then come sooner than `holdDuration`
+///   after the last one before the restore, once; the firing it takes sets `tNext` from its own
+///   time.
 /// - Any stage in `0..=n` with the thresholds that stage is assigned, `pre_y_start` with both
 ///   thresholds 0, or stage 0 with any stage's lower threshold. It is emitted until the next
 ///   firing, which comes at the first frame at or after `tNext` at which `u` has left that
 ///   stage's hysteresis band.
 /// - The check words in any pair word 6 agrees with: a wrong pair shifts the next firing by as
 ///   long as `u` stays inside a hysteresis band.
-/// - Word 6 true at a hold that cannot move the clock: the block's own latch, entered where the
-///   block might not have entered it.
+/// - Word 6 true at a stored time the hold cannot move (at a hold of 0, at every time), or at a
+///   positive `tNext` the hold cannot move, one tie step behind: the block's own latch, entered
+///   where the block might not have entered it.
 pub(crate) fn validate_integer_stage(
     region: &[u64],
     prev_t: f64,
@@ -109,6 +186,14 @@ pub(crate) fn validate_integer_stage(
     if region[6] == 1 && hold > 0.0 && t_next + hold != t_next {
         return Err("when-condition word is true where the hold moves the next-event time".into());
     }
+    // Check 4: the latch a run enters at a negative time the hold cannot move, carried to a
+    // time the hold moves. Refused by ruling, though the block writes it (the rustdoc above).
+    if region[6] == 1 && hold > 0.0 && t_next < 0.0 && t_next < prev_t && prev_t + hold != prev_t {
+        return Err(
+            "when-condition word is true at a negative next-event time behind a previous time the hold moves"
+                .into(),
+        );
+    }
     let latest = prev_t + hold;
     if latest.is_nan() || t_next > latest {
         return Err("next-event time is more than one hold after the previous time".into());
@@ -116,7 +201,7 @@ pub(crate) fn validate_integer_stage(
     stage_and_thresholds(region, stage)
 }
 
-/// Check 5 of [`validate_integer_stage`]: words 0, 2 and 3 are a triple the block assigns.
+/// Check 6 of [`validate_integer_stage`]: words 0, 2 and 3 are a triple the block assigns.
 fn stage_and_thresholds(region: &[u64], stage: &IntegerStage) -> Result<(), String> {
     let n = stage.safe_n();
     let y = region[0].cast_signed();

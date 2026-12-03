@@ -2,17 +2,17 @@
 //! `docs/design/stage-settled-state.md`, section 5) over its domain: the condition equality, the
 //! condition word against the hold, `tNext` against the hold, and the stage against its
 //! thresholds, each refused one step past its boundary and accepted on it; every region the
-//! block writes accepted, from its first frame and from any region the contract accepts; the
-//! development snapshots the contract exists to refuse; and what it still cannot see.
+//! block writes accepted from its first frame; the development snapshots the contract exists to
+//! refuse; and what it still cannot see. Check 4 is `integers_stage_state_latch_tests.rs`; the
+//! closure and liveness properties are `integers_stage_state_closure_tests.rs`.
 
 use super::{Block, IntegerStage};
 use crate::integers_stage::threshold;
-use crate::integers_stage_settled_tests::{Rng, sample};
 use crate::integers_stage_tests::{init_region, tick};
 
 /// A one-frame-hold `Stage` after a firing frame at 1 s: `y = 2`, `tNext = 2 s`, both
 /// thresholds 0.5, checks `true`, `true`, condition `false`.
-fn after_a_firing() -> (IntegerStage, Vec<u64>) {
+pub(crate) fn after_a_firing() -> (IntegerStage, Vec<u64>) {
     let stage = IntegerStage {
         n: 2,
         hold_duration: 1.0,
@@ -31,7 +31,7 @@ fn after_a_firing() -> (IntegerStage, Vec<u64>) {
 }
 
 /// The refusal of `region` at its own time (word 7), which must name `rule`.
-fn assert_refused(stage: &IntegerStage, region: &[u64], rule: &str) {
+pub(crate) fn assert_refused(stage: &IntegerStage, region: &[u64], rule: &str) {
     let t = f64::from_bits(region[7]);
     match stage.validate_state(region, t, t) {
         Err(error) => assert!(error.contains(rule), "{region:?}: {error}"),
@@ -39,7 +39,7 @@ fn assert_refused(stage: &IntegerStage, region: &[u64], rule: &str) {
     }
 }
 
-fn assert_accepted(stage: &IntegerStage, region: &[u64]) {
+pub(crate) fn assert_accepted(stage: &IntegerStage, region: &[u64]) {
     let t = f64::from_bits(region[7]);
     stage
         .validate_state(region, t, t)
@@ -48,16 +48,17 @@ fn assert_accepted(stage: &IntegerStage, region: &[u64]) {
 
 /// The thresholds a firing assigns with stage `y` in `1..=n`: `(thr(y + 1), thr(y))`, and
 /// `(thr(n), thr(n))` at the top stage.
-fn assigned(y: i64, n: i64) -> (f64, f64) {
+pub(crate) fn assigned(y: i64, n: i64) -> (f64, f64) {
     let above = if y == n { n } else { y + 1 };
     (threshold(above, n), threshold(y, n))
 }
 
-const CONDITION_EQUALITY: &str = "differs from the condition of its time";
-const CONDITION_HOLD: &str = "true where the hold moves the next-event time";
-const NEXT_EVENT_BOUND: &str = "more than one hold after the previous time";
-const STAGE_RANGE: &str = "neither pre_y_start nor a stage in 0..=n";
-const STAGE_THRESHOLDS: &str = "thresholds are not the ones the block assigns";
+pub(crate) const CONDITION_EQUALITY: &str = "differs from the condition of its time";
+pub(crate) const CONDITION_HOLD: &str = "true where the hold moves the next-event time";
+pub(crate) const NEXT_EVENT_BOUND: &str = "more than one hold after the previous time";
+pub(crate) const STAGE_RANGE: &str = "neither pre_y_start nor a stage in 0..=n";
+pub(crate) const STAGE_THRESHOLDS: &str = "thresholds are not the ones the block assigns";
+pub(crate) const FAR_PAST_LATCH: &str = "behind a previous time the hold moves";
 
 #[test]
 fn the_condition_and_next_event_words_are_accepted_exactly_where_the_contract_allows() {
@@ -617,88 +618,4 @@ fn a_negative_hold_writes_a_true_condition_the_contract_accepts() {
         latched += usize::from(region[6] == 1 && t_next + stage.hold_duration != t_next);
     }
     assert!(latched > 0);
-}
-
-/// A region drawn near the contract's boundaries for `stage` at time `t`: each word from the
-/// values a run writes, the values one step past them, and a few far away.
-fn drawn_region(rng: &mut Rng, stage: &IntegerStage, t: f64) -> Vec<u64> {
-    let n = stage.n;
-    let hold = stage.hold_duration;
-    let y = rng.pick(&[stage.pre_y_start, -1, 0, 1, n / 2, n, n + 1]);
-    let (upper, lower) = match rng.next() % 4 {
-        0 => (0.0, 0.0),
-        1 if (1..=n).contains(&y) => assigned(y, n),
-        2 => (0.0, threshold(rng.pick(&[1, 2, n]).min(n), n)),
-        _ => {
-            let (upper, lower) = assigned(rng.pick(&[1, n]), n);
-            (upper, rng.pick(&[lower, lower.next_up(), -0.0, upper]))
-        }
-    };
-    let bound = t + hold;
-    let t_next = rng.pick(&[
-        bound,
-        bound.next_down(),
-        bound.next_up(),
-        t,
-        t - 1.0,
-        t - hold,
-        f64::INFINITY,
-        -1e300,
-    ]);
-    let (check_upper, check_lower) = (rng.next() % 2, rng.next() % 2);
-    let condition = t >= t_next && (check_upper == 1 || check_lower == 0);
-    let condition = u64::from(condition) ^ u64::from(rng.next().is_multiple_of(8));
-    vec![
-        y.cast_unsigned(),
-        t_next.to_bits(),
-        upper.to_bits(),
-        lower.to_bits(),
-        check_upper,
-        check_lower,
-        condition,
-        t.to_bits(),
-    ]
-}
-
-#[test]
-fn every_region_the_contract_accepts_ticks_to_one_it_accepts() {
-    // The induction of `state_contract_stage.rs`, run: from a region the contract accepts, any
-    // frame at or after its time, with any input, writes a region the contract accepts. So a
-    // restored region never leads the block to a state a later capture or restore refuses.
-    let mut rng = Rng(0x0892_c0de_5ea1_0001);
-    let (mut accepted, mut refused, mut ticked) = (0, 0, 0);
-    for _ in 0..20_000 {
-        let n = rng.pick(&[1, 2, 3, 8]);
-        let hold_duration = rng.pick(&[0.0, 1e-300, 0.5, 1.0, 3.0, 1e300, -1.0]);
-        let stage = IntegerStage {
-            n,
-            hold_duration,
-            h: 0.02 / n as f64,
-            pre_y_start: rng.pick(&[-1, 0, 1, n, n + 1]),
-        };
-        let t = rng.pick(&[0.0, 1.0, -5.0, 9_007_199_254_740_992.0, 4.0e307]);
-        let mut region = drawn_region(&mut rng, &stage, t);
-        if stage.validate_state(&region, t, t).is_err() {
-            refused += 1;
-            continue;
-        }
-        accepted += 1;
-        let mut now = t;
-        for _ in 0..3 {
-            now += rng.pick(&[0.0, 1e-300, 0.5, 1.0, 3.0]);
-            let u = sample(&mut rng, n, stage.h);
-            let before = region.clone();
-            tick(&stage, &mut region, now, u);
-            stage
-                .validate_state(&region, now, now)
-                .unwrap_or_else(|error| {
-                    panic!("{stage:?} t={now:e} u={u:e} from {before:?} to {region:?}: {error}")
-                });
-            ticked += 1;
-        }
-    }
-    // The draw reaches both sides of the contract (the seed is fixed).
-    assert!(accepted > 2_000, "{accepted}");
-    assert!(refused > 2_000, "{refused}");
-    assert_eq!(ticked, 3 * accepted);
 }

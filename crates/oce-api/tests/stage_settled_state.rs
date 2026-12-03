@@ -5,7 +5,10 @@
 //! parameters (issue #892): a snapshot whose condition word is true where the hold moves `tNext`
 //! (the shape a 0.7.0 development build wrote), whose `tNext` is more than one hold after its
 //! time, or whose stage or thresholds the block cannot write, each refused on the restore path
-//! with the target left at its load state, and on the decoded blob's.
+//! with the target left at its load state, and on the decoded blob's; a snapshot latched behind a
+//! far-past `tNext` at a time the hold moves, refused the same way (check 4, owner ruling of
+//! 2026-12-03); and the one run the block writes into that latch, which capture refuses while
+//! the engine runs on.
 //!
 //! The model is [`DOCUMENT`]: one `Stage` with `n = 2`, `holdDuration = 1 s` and the default
 //! `h = 0.01`, from the boundary input `u` to the boundary output `y`, run here one frame a
@@ -456,5 +459,67 @@ fn a_snapshot_whose_stage_or_thresholds_the_block_cannot_write_is_refused() {
     }
     for (y, upper, lower) in [(1, 0.5, 0.0), (0, 0.0, 0.5), (0, 0.0, 0.0)] {
         restore_with_words(&source, with(y, upper, lower)).expect("restores");
+    }
+}
+
+/// What check 4 of the state contract names: the condition word true at a negative `tNext` the
+/// hold cannot move, behind a stored time the hold moves.
+const FAR_PAST_LATCH: &str = "behind a previous time the hold moves";
+
+#[test]
+fn a_snapshot_latched_behind_a_far_past_next_event_time_is_refused() {
+    // The deep review's regions (owner ruling of 2026-12-03 on issue #892): the condition word
+    // true with `tNext = -f64::MAX`, which the hold cannot move, at a stored time it moves. Run,
+    // `y` stays at 2, or at 0, for good whatever the input. Check 4 refuses both.
+    let mut source = loaded();
+    run(&mut source, &TRACE[..3]);
+    let (far, half, two) = (f64::MIN.to_bits(), 0.5_f64.to_bits(), 2.0_f64.to_bits());
+    for words in [
+        [2, far, half, half, 1, 1, 1, two],
+        [0, far, 0, half, 1, 1, 1, two],
+    ] {
+        assert_refused_naming(restore_with_words(&source, words), FAR_PAST_LATCH);
+        assert_blob_refuses(&TRACE[..3], words);
+    }
+    // With the condition word false (upper check false, lower true) the same `tNext` restores:
+    // the next frame whose input leaves the band fires.
+    restore_with_words(&source, [2, far, half, half, 0, 1, 0, two]).expect("restores");
+}
+
+#[test]
+fn a_run_latched_at_a_far_past_time_cannot_be_captured_once_the_hold_moves_its_time() {
+    // The one class of state the block writes that the contract refuses (check 4, by ruling): a
+    // first frame at -2^60 s, which a 1 s hold cannot move, latches (word 6 true, `tNext` that
+    // time), and a frame at 0 s keeps the latch at a time the hold moves. Capture validates as a
+    // restore does, so it refuses that state with the typed error; the engine runs on.
+    let far = -1_152_921_504_606_846_976.0_f64;
+    let mut engine = loaded();
+    assert_eq!(frame(&mut engine, far, 0.3), 0);
+    assert_eq!(
+        engine.state_words()[1..],
+        [far.to_bits(), 0, 0, 1, 1, 1, far.to_bits()]
+    );
+    let latched = engine
+        .state_snapshot()
+        .expect("the latch at its own time captures");
+    let mut restored = loaded();
+    restored.restore_state(&latched).expect("and restores");
+    for engine in [&mut engine, &mut restored] {
+        assert_eq!(frame(engine, 0.0, 0.3), 0);
+        let words = engine.state_words().to_vec();
+        match engine.state_snapshot() {
+            Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+                assert!(block.ends_with("stage_settled.sta"), "{block}");
+                assert!(detail.contains(FAR_PAST_LATCH), "{detail}");
+            }
+            other => panic!("expected InvalidBlockState, got {other:?}"),
+        }
+        assert_eq!(engine.state_words(), words.as_slice());
+        // The engine runs on, and the block stays latched as it would at any time the hold
+        // cannot move: its two thresholds are equal, so no input makes the condition fall.
+        for (t, u) in [(1.0, 0.9), (2.0, -0.4), (3.0, 0.5)] {
+            assert_eq!(frame(engine, t, u), 0);
+        }
+        assert!(engine.state_snapshot().is_err());
     }
 }
