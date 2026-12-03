@@ -481,8 +481,13 @@ fn stage_outputs(n: i64, hold: f64, pre_y_start: i64, inputs: &[f64]) -> Vec<i64
         .collect()
 }
 
+/// The frames at which `y` changes.
+fn changes(y: &[i64]) -> Vec<usize> {
+    (1..y.len()).filter(|&k| y[k] != y[k - 1]).collect()
+}
+
 #[test]
-fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
+fn stage_with_a_zero_hold_stops_following_its_input_and_a_whole_frame_hold_follows_the_tool() {
     let stage = class_vocab("CDL.Integers.Stage").expect("a class");
     let pitfall = stage
         .notes_about("holdDuration")
@@ -493,8 +498,11 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
             .text
             .starts_with("With holdDuration = 0 the output can stop following u for good")
     );
+    assert!(pitfall.text.contains(
+        "A hold that is a multiple of the frame period is the documented way to follow the tool"
+    ));
 
-    // "It never leaves the top stage n": at the top stage from 3 s, u is 0 from 5 s but for one
+    // "Never leaves the top stage n": at the top stage from 3 s, u is 0 from 5 s but for one
     // frame.
     let to_the_top = [
         0.0, 0.2, 0.2, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0,
@@ -503,8 +511,11 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
         stage_outputs(2, 0.0, 0, &to_the_top),
         [0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
     );
-    // "Use a holdDuration longer than the frame period": a 5 s hold at these 1 s frames leaves
-    // the top stage.
+    // A hold of one frame, or of five, leaves it.
+    assert_eq!(
+        stage_outputs(2, 1.0, 0, &to_the_top),
+        [0, 1, 1, 2, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1]
+    );
     assert_eq!(
         stage_outputs(2, 5.0, 0, &to_the_top),
         [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1]
@@ -517,17 +528,42 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_hold_follows_it() {
         stage_outputs(2, 3.0, 0, &from_above),
         [0, 0, 0, 2, 2, 2, 1, 1]
     );
-    // "In this engine a hold up to the frame period acts as a zero hold after its first
-    // event": u crosses the stage 2 threshold every frame, and a hold of one frame period
-    // gives the zero hold's output; a 2 s hold follows u.
+    // "A hold that is a multiple of the frame period is the documented way to follow the
+    // tool": u crosses the stage 2 threshold at most frames. The outputs are OpenModelica
+    // 1.25.1's on the pinned `Stage.mo` for the same samples (oce-conformance,
+    // `stage.canonical.csv`, the first 12 frames of `alternate_s0` and `alternate_s1`): the
+    // zero hold stops at the top stage, the one-frame hold follows u.
     let crossing = [0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6];
-    let stopped = [0, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2];
-    assert_eq!(stage_outputs(2, 0.0, 0, &crossing), stopped);
-    assert_eq!(stage_outputs(2, 1.0, 0, &crossing), stopped);
     assert_eq!(
-        stage_outputs(2, 2.0, 0, &crossing),
-        [0, 0, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2]
+        stage_outputs(2, 0.0, 0, &crossing),
+        [0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
     );
+    assert_eq!(
+        stage_outputs(2, 1.0, 0, &crossing),
+        [0, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2]
+    );
+    // "Another hold gives a different firing sequence": at 0.3 s the tool fires every 0.3 s
+    // at the top stage and reads u between the frames (`stage_off_grid.canonical.csv`,
+    // `counterexample_s03`: 0 2 2 2 2 2 1 2 2 2 2 1); the engine fires at frames.
+    let counterexample = [0.0, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.6, 0.2, 0.6, 0.2, 0.2];
+    assert_eq!(
+        stage_outputs(2, 0.3, 0, &counterexample),
+        [0, 2, 1, 2, 2, 1, 1, 2, 1, 2, 1, 1]
+    );
+    // "It never changes sooner than holdDuration after its last change": at 1 s frames a hold
+    // of 1.5 s or 2.5 s puts two or three frames between changes at the least.
+    let cross = [
+        0.0, 0.2, 0.2, 0.6, 0.6, 0.2, 0.495, 0.505, 0.505, 0.6, 0.2, 0.0, 0.3, 0.7, 0.7, 0.7, 0.2,
+        0.2, 0.6, 0.495, 0.495, 0.2, 0.6, 0.2, 0.6, 0.2, 0.0, 0.0, 0.6, 0.6,
+    ];
+    for (hold, frames) in [(0.3, 1), (1.5, 2), (2.5, 3)] {
+        let moved = changes(&stage_outputs(2, hold, 0, &cross));
+        assert!(moved.len() > 4, "hold {hold}");
+        assert!(
+            moved.windows(2).all(|pair| pair[1] - pair[0] >= frames),
+            "hold {hold}: {moved:?}"
+        );
+    }
     // "Or 0 after a negative u".
     let through_zero = [0.0, -0.1, 0.6, 0.6, 0.2, 1.0, 0.0, 0.6];
     assert_eq!(

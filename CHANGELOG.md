@@ -77,9 +77,47 @@ and a gate that accepted any text would restore exactly the false assurance desc
   goldens are added (`CDL/Logical/Sources/SampleTrigger/negative_start` and
   `negative_start_coarse`, with `MANIFEST.txt`), so the census is 424 provenance records; no
   existing golden under `tools/golden-gen/goldens` changed a byte.
+- **`Integers.Stage` stores its settled state, so a hold of one frame follows its input**
+  (GitHub #891, issue #874; design note `docs/design/stage-settled-state.md`). In a frame where
+  its `when` fires, the block now computes its two checks and its condition once more, against
+  the thresholds and `tNext` it has just assigned, and stores those, as a Modelica tool's event
+  iteration leaves them; the frame's emitted `y` is the first evaluation's, as before. There is
+  no loop: two evaluations are the fixed point, and a third changes nothing. Before, it stored
+  the firing evaluation's checks and condition, so once an event had fired a `holdDuration` up
+  to the frame period behaved like 0. **Outputs change after an event**: a hold up to the frame
+  period now follows `u` (`n = 2`, a 1 s hold on 1 s frames, `u` alternating across 0.5:
+  0 1 2 1 2 1 2 2 1 1 1 2, where it gave 0 1 1 1 2 and then 2); a zero hold reaches the stage
+  the tool reaches before it latches; and a sample in a hysteresis band right after an event is
+  read from the side the checks settled on. A repeated timestamp with the same `u` now leaves
+  all eight state words unchanged. The layout, `state_len` and `state_contract_revision` stay at
+  what they were; words 4, 5 and 6 now hold the settled checks and condition, and a restore
+  refuses with `InvalidBlockState` a region whose condition word is not
+  `word 7 >= word 1 and (word 4 or not word 5)`. A snapshot release 0.6.0 wrote of a `Stage`
+  after a firing frame is refused by its version, and stamped with this version by hand, by that
+  equality (`tests/engine_0_6_0_artefacts.rs`, with a new fixture that is never re-blessed). The
+  class signature hash, the blob goldens, the content ids and the frame digests do not move. The
+  engine never changes stage sooner than `holdDuration` after its own last change; at a hold
+  that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
+  an accepted limit that `docs/execution-profile.md` quotes.
 
 ### Documentation
 
+- **The execution profile lists the classes that store their settled state, and documents
+  `Integers.Stage`** (GitHub #891, issue #874). After HostTick v1's sentence on same-time
+  evaluation comes the owner's enumerated sentence of 2026-12-02: a class listed there may store,
+  in its one update, the values its own equations settle to at the instant, by a fixed number of
+  evaluations proven in its design note, reading only its frame inputs and its own state; the
+  schedule is still evaluated once. `Integers.Stage` is the one class listed, and the pulse rule
+  is not on the list. A new section gives `Stage`'s rule as a boundary table and quotes the
+  accepted limit for a hold that is not a multiple of the frame period, and the conformance
+  boundary marks `DVG-000015` resolved and says the off-grid runs are covered by no entry yet.
+  The `holdDuration` pitfall note of `oce-vocab` (shown by `oce catalog`) no longer says that a
+  hold up to the frame period stops following `u`: it says the output never changes sooner than
+  `holdDuration` after its last change, and that a hold that is a multiple of the frame period is
+  the documented way to follow the tool. Its engine-agreement test checks each claim against a
+  loaded engine and OpenModelica's pinned outputs. `TESTING.md`, `docs/verification-evidence.md`,
+  `docs/cdl-coverage.md`, `docs/state-compatibility.md`, `.agents/project-facts.md` and the
+  design note's "As landed" paragraph follow.
 - **The product contract cites its evidence by name, not by line number** (GitHub #870, issue
   #846). `docs/product-contract.md` pinned each test and source citation to a line range, so an
   edit anywhere above a cited test moved the pin and failed the contract check (GitHub #838 hit it
@@ -107,6 +145,30 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to revision 30, traceability only.
 ### Verification
 
+- **`DVG-000015` is resolved: `Integers.Stage` equals OpenModelica on every NaN-free run of
+  `StagePilot`** (GitHub #891, issue #874). The entry's four runs now compare exactly in
+  `open_modelica_stage.rs`, 29 of its 30 runs in all; the run with a NaN sample still differs at
+  hold 0 and stays pinned, outside any entry (issues #363 and #653). `stage.engine.csv` is
+  re-blessed (`OCE_BLESS_STAGE=1`); the engine table from before the change is kept byte for byte
+  as `stage.single_evaluation.engine.csv`, which the entry's evidence now binds by digest, and a
+  test checks that it still differs from OpenModelica at exactly the entry's frames. The test's
+  recurrence asserts that the equations iterated to a fixed point equal OpenModelica and the
+  engine. The register holds fifteen entries, ten of them open. The two off-grid engine tables of
+  GitHub #888 are re-blessed (`OCE_BLESS_STAGE_OFF_GRID=1`): the engine equals the equations
+  settled at each frame on every run and clock, which `open_modelica_stage_hold_claim.rs` now
+  asserts directly, and equals OpenModelica on 11 of the 34 runs (5 before), every run at half a
+  frame among them. It still never changes `y` sooner than `holdDuration` after its own last
+  change (1,823 changes over every run and clock; the tightest elapsed time less the hold is
+  -1.05e-15 s, clock rounding). On the 1 s runs 206 of its 289 changes meet OpenModelica's, 23
+  trail, 48 lead and 12 cross; the measured maxima of the owner's ruling (lead 1.5 s, trail
+  4.5 s, 8 differing frames at a 2.5 s hold) are unchanged. No register entry covers the off-grid
+  runs; `DVG-000016` is to come in its own PR. Five Tier-A goldens are added under
+  `tools/golden-gen/goldens/CDL/Integers/Stage/` (`sampled_ramp_zero_hold`,
+  `alternate_zero_hold`, `alternate_frame_hold`, `band_two_two_frame_hold` and
+  `eight_stages_frame_hold`, with `MANIFEST.txt`) by a generator whose `Stage` reference is
+  rewritten as a literal event iteration of `Stage.mo`, apart from the block; each tells the
+  settled state from the single evaluation, and the five existing `Stage` goldens did not change
+  a byte. The census is 429 provenance records (294 CDL records, 292 of them signal goldens).
 - **`Integers.Stage` ran in OpenModelica with holds off the frame grid: the engine keeps its
   own hold since its own last change, and it is not always the later of the two**
   (GitHub #888, issues #874 and #883). Evidence only: `Stage` is unchanged and this change

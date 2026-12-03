@@ -15,28 +15,24 @@
 //! rising edge left. With a hold, `time >= pre(tNext)` falls at each event and rises again, and
 //! the output follows.
 //!
-//! **Where the engine differs** (5 of the 30 runs). OpenModelica iterates an event until no
-//! discrete variable changes: after the `when` fires it evaluates
+//! **The engine equals OpenModelica at every frame of the 28 NaN-free runs.** OpenModelica
+//! iterates an event until no discrete variable changes: after the `when` fires it evaluates
 //! `checkUpper`, `checkLower` and `time >= pre(tNext)` again with the new thresholds and the new
 //! `tNext`, so the condition can fall inside the event and rise at a later frame. The engine
-//! runs the HostTick v1 profile (`docs/execution-profile.md`: "no hidden same-time evaluation,
-//! event queue processing, rollback, or fixed-point search"): it evaluates the equations once a
-//! frame and keeps the firing evaluation's condition and checks. The difference is a
-//! consequence of that profile. So in the engine, once an event has fired, a `holdDuration` up
-//! to the frame period acts like 0 (`alternate`, hold 1 s: OpenModelica follows `u`, the engine
-//! stops at the top stage; before any event a nonzero hold still breaks the start-above-`h`
-//! latch, at the first frame at or past the hold), at `holdDuration = 0` the engine stops
-//! following after its first event where OpenModelica goes on to the top stage
-//! (`sampled_ramp`, `alternate`), and a sample inside a hysteresis band right after an event
-//! reads the band from the wrong side (`band_two`, hold 2 s, two frames). The recurrence
-//! below, the pinned equations iterated to a fixed point, equals OpenModelica at every frame of
-//! every NaN-free run; evaluated once a frame it equals the engine. That recurrence tells the
-//! two readings apart; it is not a proposed remedy. The four NaN-free runs that differ are
-//! [`Expect::Registered`] rows of `DVG-000015`, registered open by the owner's rulings of
-//! 2026-12-02 on issue #874: `Stage` is to equal the tool on the 28 NaN-free runs, and the fix,
-//! its design note first (GitHub #881), will mark the entry resolved.
-//! `registered_runs_name_exactly_the_open_entries_this_file_compares` holds the rows to the
-//! register both ways. This file pins both sides until the fix.
+//! stores that settled state: in a frame where the `when` fires it evaluates the checks and the
+//! condition once more against what the firing assigned (`docs/design/stage-settled-state.md`,
+//! listed in `docs/execution-profile.md` as a class whose one update may store what its own
+//! equations settle to). Before that build it stored the firing evaluation's, and four NaN-free
+//! runs differed: `alternate` at hold 1 s stopped at the top stage, where OpenModelica follows
+//! `u`; at `holdDuration = 0` the engine stopped following after its first event where
+//! OpenModelica goes on to the top stage (`sampled_ramp`, `alternate`); and a sample inside a
+//! hysteresis band right after an event was read from the other side (`band_two`, hold 2 s).
+//! Those runs were `DVG-000015`, resolved by issue #874's build; the register keeps the engine
+//! table it was registered with, byte for byte, as `stage.single_evaluation.engine.csv`, and
+//! `the_resolved_entry_keeps_the_table_of_the_single_evaluation` holds it to the frames where
+//! it parted. The recurrence below, the pinned equations iterated to a fixed point, equals
+//! OpenModelica and the engine at every frame of every NaN-free run; evaluated once a frame it
+//! equals the kept table.
 //!
 //! `stage.engine.csv` is the engine's output over every run, written by this file: run
 //! `OCE_BLESS_STAGE=1 cargo nextest run -p oce-conformance --test conformance -E
@@ -47,9 +43,9 @@
 //! A NaN sample is expressible in OpenModelica (`log(-1)` on a variable that is not discrete),
 //! but what a relation answers for NaN is the tool's own: OpenModelica's run goes on to the top
 //! stage at the next sample, the engine (IEEE comparisons, every one false) fires to 0 and stays.
-//! That run is pinned as a difference too ([`Expect::Differs`]). It is outside the recurrence,
-//! and outside `DVG-000015` by the owner's ruling 3 of 2026-12-02: the non-finite policy of
-//! issues #363 and #653 decides it.
+//! That run is pinned as a difference ([`Expect::Differs`]), the one left. It is outside the
+//! recurrence, and was outside `DVG-000015` by the owner's ruling 3 of 2026-12-02: the
+//! non-finite policy of issues #363 and #653 decides it.
 //!
 //! This file is in the `conformance` binary, which no per-PR job runs (nightly
 //! `release-gate.yml` and `gate.sh full`).
@@ -63,12 +59,18 @@ use crate::block_harness::{BlockCase, I, Param, ParamValue, Port, R, build_cxf, 
 use crate::known_divergence::{self, reader::read_register};
 use crate::open_modelica_event_triggers::{IMAGE, columns, sha256, vendored_source};
 
-/// The open divergence of issue #874: `Stage` evaluates its `when` once a frame, where
-/// OpenModelica iterates the event to a fixed point.
+/// The divergence of issue #874, resolved: `Stage` evaluated its `when` once a frame and stored
+/// that evaluation, where OpenModelica iterates the event to a fixed point.
 const SINGLE_EVALUATION: &str = "DVG-000015";
 const REGISTER: &[u8] = include_bytes!("fixtures/known_divergence/register.json");
 const CANONICAL: &str = include_str!("fixtures/open_modelica/integers_stage/stage.canonical.csv");
 const ENGINE: &str = include_str!("fixtures/open_modelica/integers_stage/stage.engine.csv");
+/// The engine table `DVG-000015` was registered with, kept byte for byte.
+const KEPT: &str =
+    include_str!("fixtures/open_modelica/integers_stage/stage.single_evaluation.engine.csv");
+const KEPT_PATH: &str = "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage.single_evaluation.engine.csv";
+const CANONICAL_PATH: &str =
+    "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage.canonical.csv";
 const PROVENANCE: &str =
     include_str!("fixtures/open_modelica/integers_stage/stage.provenance.json");
 const RAW: &[u8] = include_bytes!("fixtures/open_modelica/integers_stage/stage.raw.csv");
@@ -84,9 +86,6 @@ const FRAMES: usize = 20;
 enum Expect {
     /// Equal at every frame.
     Equal,
-    /// A registered known divergence, open: different at exactly these frames (and equal to the
-    /// committed engine table, as every run).
-    Registered(&'static str, &'static [usize]),
     /// Different at exactly these frames, outside every registered entry (and equal to the
     /// committed engine table, as every run).
     Differs(&'static [usize]),
@@ -166,7 +165,7 @@ fn parse(text: &str) -> i64 {
 
 #[rustfmt::skip]
 fn traces() -> [Trace; 15] {
-    use Expect::{Differs, Equal, Registered};
+    use Expect::{Differs, Equal};
     [
         trace!("top_latch", "topLatch", "2", "0", true, ("0", Equal), ("5", Equal)),
         trace!("start_high_one", "startHighOne", "1", "0", true, ("0", Equal), ("3", Equal)),
@@ -177,17 +176,10 @@ fn traces() -> [Trace; 15] {
         trace!("zero_entry", "zeroEntry", "2", "1", true, ("0", Equal), ("2", Equal)),
         trace!("one_stage", "oneStage", "1", "0", true, ("0", Equal), ("2", Equal)),
         trace!("rise", "rise", "2", "0", true, ("0", Equal), ("3", Equal)),
-        trace!("sampled_ramp", "sampledRamp", "4", "0", true,
-            ("0", Registered(SINGLE_EVALUATION,
-                &[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])),
-            ("2", Equal)),
+        trace!("sampled_ramp", "sampledRamp", "4", "0", true, ("0", Equal), ("2", Equal)),
         trace!("ramp_down", "rampDown", "4", "0", true, ("0", Equal), ("2", Equal)),
-        trace!("alternate", "alternate", "2", "0", true,
-            ("0", Registered(SINGLE_EVALUATION, &[2, 3])),
-            ("1", Registered(SINGLE_EVALUATION, &[2, 5, 8, 9, 10, 12]))),
-        trace!("band_two", "bandTwo", "2", "0", true,
-            ("0", Equal),
-            ("2", Registered(SINGLE_EVALUATION, &[5, 7]))),
+        trace!("alternate", "alternate", "2", "0", true, ("0", Equal), ("1", Equal)),
+        trace!("band_two", "bandTwo", "2", "0", true, ("0", Equal), ("2", Equal)),
         trace!("band_four", "bandFour", "4", "0", true, ("0", Equal), ("2", Equal)),
         trace!("not_a_number", "notANumber", "2", "0", false,
             ("0", Differs(&[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19])),
@@ -217,7 +209,12 @@ fn reference() -> (Vec<String>, Vec<Vec<f64>>) {
 
 /// `stage.engine.csv`: `time,<stem>_e<hold>,...`, one row per frame.
 fn recorded_engine() -> (Vec<String>, Vec<Vec<f64>>) {
-    let mut lines = ENGINE.lines();
+    engine_columns(ENGINE)
+}
+
+/// An engine table's text, `time,<stem>_e<hold>,...` then one row per frame, parsed.
+fn engine_columns(table: &str) -> (Vec<String>, Vec<Vec<f64>>) {
+    let mut lines = table.lines();
     let names = lines
         .next()
         .expect("a header")
@@ -264,7 +261,8 @@ fn engine_outputs(case: &BlockCase, u: &[f64]) -> Vec<f64> {
 enum Evaluation {
     /// Until no variable changes: Modelica's event iteration.
     ToAFixedPoint,
-    /// Once: the firing evaluation's condition and checks are what the next frame reads.
+    /// Once: the firing evaluation's condition and checks are what the next frame reads (the
+    /// engine before issue #874's build).
     OnceAFrame,
 }
 
@@ -428,7 +426,7 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
             let frames = differing_frames(&engine, &openmodelica);
             match run.expect {
                 Expect::Equal => assert_eq!(engine, openmodelica, "{label}"),
-                Expect::Registered(_, pinned) | Expect::Differs(pinned) => {
+                Expect::Differs(pinned) => {
                     assert!(!pinned.is_empty(), "{label}");
                     assert_eq!(
                         frames, pinned,
@@ -439,79 +437,84 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
             }
         }
     }
-    assert_eq!(
-        differing,
-        [
-            "sampled_ramp hold 0",
-            "alternate hold 0",
-            "alternate hold 1",
-            "band_two hold 2",
-            "not_a_number hold 0",
-        ]
-    );
+    assert_eq!(differing, ["not_a_number hold 0"]);
     assert_eq!(engine_names.len(), 1 + 30);
 }
 
-/// The `Registered` runs track the register, through the check `open_modelica_pulse_events.rs`
-/// shares: every id a run names is an open entry compared here, and every open entry compared
-/// here has runs. So marking `DVG-000015` resolved while the runs name it fails, and so does
-/// dropping the runs while it stays open. The four NaN-free runs that differ name it, the NaN
-/// run differs outside it, and the entry binds both committed tables by digest.
+/// No open entry of the register is compared here: the one this file compared, `DVG-000015`,
+/// is resolved (the check `open_modelica_pulse_events.rs` shares fails if an entry is open with
+/// this file as its comparison and no run differs).
 #[test]
-fn registered_runs_name_exactly_the_open_entries_this_file_compares() {
+fn no_open_entry_is_compared_here() {
     const HERE: &str = "crates/oce-conformance/tests/open_modelica_stage.rs";
-    let mut named = BTreeSet::new();
-    let (mut registered, mut unregistered) = (Vec::new(), Vec::new());
-    for trace in traces() {
-        for run in &trace.runs {
-            let label = format!("{} hold {}", trace.stem, run.hold);
-            match run.expect {
-                Expect::Equal => {}
-                Expect::Registered(id, _) => {
-                    named.insert(id);
-                    registered.push(label);
-                }
-                Expect::Differs(_) => unregistered.push(label),
-            }
-        }
-    }
-    known_divergence::assert_rows_name_exactly_the_open_entries_compared_in(HERE, &named);
-    assert_eq!(named, BTreeSet::from([SINGLE_EVALUATION]));
-    assert_eq!(
-        registered,
-        [
-            "sampled_ramp hold 0",
-            "alternate hold 0",
-            "alternate hold 1",
-            "band_two hold 2",
-        ]
-    );
-    assert_eq!(unregistered, ["not_a_number hold 0"]);
+    known_divergence::assert_rows_name_exactly_the_open_entries_compared_in(HERE, &BTreeSet::new());
+}
+
+/// The frames where each run of the engine before issue #874's build (`DVG-000015`'s
+/// registration) parted from OpenModelica.
+const PARTED: [(&str, &[usize]); 5] = [
+    (
+        "sampled_ramp_e0",
+        &[3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+    ),
+    ("alternate_e0", &[2, 3]),
+    ("alternate_e1", &[2, 5, 8, 9, 10, 12]),
+    ("band_two_e2", &[5, 7]),
+    (
+        "not_a_number_e0",
+        &[
+            2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+        ],
+    ),
+];
+
+/// `DVG-000015` is resolved, as `DVG-000014` was: the entry keeps the engine table it was
+/// registered with (`stage.single_evaluation.engine.csv`, byte for byte, bound by digest) and
+/// the canonical table. The kept table parts from OpenModelica at exactly the frames the
+/// registration recorded, and from this engine's table in exactly the four runs it named; the
+/// NaN run, outside the entry, is the same in both.
+#[test]
+fn the_resolved_entry_keeps_the_table_of_the_single_evaluation() {
     let register = read_register(REGISTER).expect("the register validates");
     let entry = register
         .entries
         .iter()
         .find(|entry| entry.id == SINGLE_EVALUATION)
         .expect("the entry is registered");
+    assert_eq!(entry.state, known_divergence::reader::State::Resolved);
     let evidence: Vec<(&str, &str)> = entry
         .evidence
         .iter()
         .map(|evidence| (evidence.path.as_str(), evidence.sha256.as_str()))
         .collect();
-    let (engine, canonical) = (sha256(ENGINE.as_bytes()), sha256(CANONICAL.as_bytes()));
+    let (kept, canonical) = (sha256(KEPT.as_bytes()), sha256(CANONICAL.as_bytes()));
     assert_eq!(
         evidence,
         [
-            (
-                "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage.engine.csv",
-                engine.as_str()
-            ),
-            (
-                "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage.canonical.csv",
-                canonical.as_str()
-            ),
+            (KEPT_PATH, kept.as_str()),
+            (CANONICAL_PATH, canonical.as_str())
         ]
     );
+    let (names, rows) = reference();
+    let (kept_names, kept_rows) = engine_columns(KEPT);
+    let (engine_names, engine_rows) = recorded_engine();
+    assert_eq!(kept_names, engine_names);
+    for name in kept_names.iter().skip(1) {
+        let before = column(&kept_names, &kept_rows, name);
+        let now = column(&engine_names, &engine_rows, name);
+        let (stem, hold) = name.rsplit_once("_e").expect("<stem>_e<hold>");
+        let openmodelica = column(&names, &rows, &format!("{stem}_s{hold}"));
+        let parted = PARTED
+            .iter()
+            .find(|(run, _)| run == name)
+            .map_or(&[][..], |(_, frames)| *frames);
+        assert_eq!(differing_frames(&before, &openmodelica), parted, "{name}");
+        if name == "not_a_number_e0" || parted.is_empty() {
+            assert_eq!(before, now, "{name} did not move");
+        } else {
+            assert_eq!(now, openmodelica, "{name} moved to OpenModelica's");
+        }
+    }
 }
 
 #[test]
@@ -545,22 +548,23 @@ fn a_zero_hold_stops_following_the_input_in_openmodelica_as_in_the_engine() {
     assert_eq!(y("one_stage_s2")[8..10], [0.0, 0.0]);
 }
 
+/// The equations iterated to a fixed point are OpenModelica and the engine at every frame of
+/// the 28 NaN-free runs; evaluated once a frame they are the kept table of the engine before
+/// issue #874's build, and the two readings differ on exactly the four runs `DVG-000015` named.
 #[test]
-fn the_equations_iterated_to_a_fixed_point_are_openmodelica_and_evaluated_once_the_engine() {
+fn the_equations_iterated_to_a_fixed_point_are_openmodelica_and_the_engine() {
     let (names, rows) = reference();
     let (engine_names, engine_rows) = recorded_engine();
-    let mut told_apart = 0;
+    let (kept_names, kept_rows) = engine_columns(KEPT);
+    let mut told_apart = Vec::new();
     for trace in traces().iter().filter(|trace| trace.table) {
         let u = column(&names, &rows, &format!("{}_u", trace.stem));
         for run in &trace.runs {
             let label = format!("{} hold {}", trace.stem, run.hold);
             let hold: f64 = run.hold.parse().expect("a hold");
             let openmodelica = column(&names, &rows, &format!("{}_s{}", trace.stem, run.hold));
-            let engine = column(
-                &engine_names,
-                &engine_rows,
-                &format!("{}_e{}", trace.stem, run.hold),
-            );
+            let engine_column = format!("{}_e{}", trace.stem, run.hold);
+            let engine = column(&engine_names, &engine_rows, &engine_column);
             let settled = recurrence(
                 trace.n,
                 hold,
@@ -570,11 +574,26 @@ fn the_equations_iterated_to_a_fixed_point_are_openmodelica_and_evaluated_once_t
             );
             let once = recurrence(trace.n, hold, trace.pre_y_start, &u, Evaluation::OnceAFrame);
             assert_eq!(settled, openmodelica, "{label}");
-            assert_eq!(once, engine, "{label}");
-            told_apart += usize::from(settled != once);
+            assert_eq!(settled, engine, "{label}");
+            assert_eq!(
+                once,
+                column(&kept_names, &kept_rows, &engine_column),
+                "{label}"
+            );
+            if settled != once {
+                told_apart.push(label);
+            }
         }
     }
-    assert_eq!(told_apart, 4);
+    assert_eq!(
+        told_apart,
+        [
+            "sampled_ramp hold 0",
+            "alternate hold 0",
+            "alternate hold 1",
+            "band_two hold 2",
+        ]
+    );
 }
 
 #[test]

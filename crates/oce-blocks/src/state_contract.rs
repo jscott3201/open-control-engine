@@ -168,7 +168,17 @@ fn validate_integer_stage(region: &[u64], prev_t: f64) -> Result<(), String> {
     bool_word(region, 4)?;
     bool_word(region, 5)?;
     bool_word(region, 6)?;
-    prev_word(region, 7, prev_t)
+    prev_word(region, 7, prev_t)?;
+    // Every update stores the condition of its own time, `tNext` and checks (in a firing frame,
+    // the settled evaluation's: docs/design/stage-settled-state.md), so word 6 is a function of
+    // words 1, 4, 5 and 7. The other words are not derivable, and edits to them stay accepted.
+    let condition =
+        crate::integers_stage::when_condition(prev_t, t_next, region[4] == 1, region[5] == 1);
+    if (region[6] == 1) == condition {
+        Ok(())
+    } else {
+        Err("when-condition word differs from the condition of its time, next-event and check words".into())
+    }
 }
 
 fn validate_timer(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
@@ -444,6 +454,8 @@ mod tests {
             ("CDL.Discrete.UnitDelay", 4, 2),
             ("CDL.Integers.OnCounter", 3, 0),
             ("CDL.Integers.Stage", 7, PREV_T_UNSET),
+            // The stored `when` condition disagreeing with the time, `tNext` and check words.
+            ("CDL.Integers.Stage", 6, 1),
             ("CDL.Logical.Pre", 0, 2),
             ("CDL.Logical.Latch", 0, 2),
             ("CDL.Logical.Proof", 19, 2),
@@ -559,6 +571,13 @@ mod tests {
         let mut bad_stage = stage;
         bad_stage[1] = f64::NEG_INFINITY.to_bits();
         assert!(validate_integer_stage(&bad_stage, prev_t).is_err());
+        // An elapsed `tNext` with `checkUpper` set makes the condition true, so word 6 must be 1.
+        let mut elapsed = stage;
+        elapsed[1] = 1.0f64.to_bits();
+        elapsed[4] = 1;
+        assert!(validate_integer_stage(&elapsed, prev_t).is_err());
+        elapsed[6] = 1;
+        assert!(validate_integer_stage(&elapsed, prev_t).is_ok());
 
         let sun = [0, 0, 0, 1, 0];
         assert!(validate_sun_rise_set(&sun).is_ok());

@@ -947,6 +947,15 @@ mod integers_edge_tests;
 mod integers_stage_tests;
 
 #[cfg(test)]
+mod integers_stage_settled_tests;
+
+#[cfg(test)]
+mod integers_stage_hold_tests;
+
+#[cfg(test)]
+mod integers_stage_state_tests;
+
+#[cfg(test)]
 mod pid_reset_tests;
 
 #[cfg(test)]

@@ -36,11 +36,13 @@
 //! frame sampling, with the limit revised on this evidence the same day: "The engine never
 //! changes stage sooner than `holdDuration` after its own last change (exact, by construction).
 //! Against a Modelica tool, a hold that is not a multiple of the frame period gives a different
-//! firing sequence; no bound on how far apart the two are is claimed". This change registers
-//! nothing and `Stage` is unchanged; `DVG-000015` covers the four on-grid runs of `StagePilot`
-//! (GitHub #878), and `DVG-000016` is to be registered for these in its own PR
-//! after the `Stage` fix re-blesses the two engine tables. What the ruling rests on is tested in
-//! `open_modelica_stage_hold_claim.rs`, with the equations that explain each difference.
+//! firing sequence; no bound on how far apart the two are is claimed". The engine tables are
+//! those of the settled-state rule of issue #874 (`docs/design/stage-settled-state.md`), which
+//! resolved `DVG-000015` on the on-grid runs of `StagePilot`; these off-grid runs are covered by
+//! no entry of the register yet (`DVG-000016` is to be registered for them in its own PR, after
+//! that build). What the ruling rests on is tested in `open_modelica_stage_hold_claim.rs`,
+//! with the equations that explain each difference, and the engine equals those equations
+//! evaluated by the settled-state rule on every run and clock.
 //!
 //! This file is in the `conformance` binary, which no per-PR job runs (nightly
 //! `release-gate.yml` and `gate.sh full`).
@@ -281,40 +283,40 @@ pub(crate) fn pilots() -> [Pilot; 2] {
     [
         pilot!("StageOffGridPilot", "stage_off_grid", 30, 1, &[Clock::Table], vec![
             trace("cross", "cross", (2, None, 0), &[
-                ("0.3", Differs(&[(6, 8), (11, 12), (16, 17), (20, 21), (26, 27)])),
-                ("0.5", Differs(&[(5, 8), (10, 12), (16, 17), (19, 21), (23, 23), (25, 27)])),
+                ("0.3", Differs(&[(5, 5), (10, 10), (19, 19), (23, 23), (25, 25)])),
+                ("0.5", Equal),
                 ("1.5", Differs(&[(3, 3), (16, 16), (18, 19), (24, 25)])),
                 ("2.5", Differs(&[(3, 5), (14, 14), (17, 20), (22, 23)])),
             ]),
             trace("ramp", "ramp", (4, None, 0), &[
-                ("0.3", Differs(&[(14, 22), (25, 27)])),
-                ("0.5", Differs(&[(13, 22), (24, 27), (29, 29)])),
+                ("0.3", Differs(&[(13, 13), (24, 24), (27, 27), (29, 29)])),
+                ("0.5", Equal),
                 ("1.5", Differs(&[(3, 3), (23, 24), (27, 27)])),
                 ("2.5", Differs(&[(3, 5), (8, 8), (13, 14), (16, 18), (24, 29)])),
             ]),
             trace("counterexample", "counterexample", (2, None, 0), &[
-                ("0.3", Differs(&[(6, 6), (11, 12), (16, 16), (19, 19), (29, 29)])),
+                ("0.3", Differs(&[(2, 2), (5, 5), (8, 8), (10, 10), (18, 18), (21, 21), (24, 24), (26, 26), (28, 28)])),
             ]),
             trace("late_expiry", "lateExpiry", (2, None, 0), &[
                 ("2.5", Differs(&[(3, 4), (6, 7), (9, 9), (18, 20), (22, 22), (25, 25)])),
             ]),
             trace("top_stage", "topStage", (2, None, 0), &[
-                ("0.3", Differs(&[(12, 13), (20, 22), (28, 29)])),
-                ("0.5", Differs(&[(11, 13), (20, 22), (27, 29)])),
+                ("0.3", Differs(&[(11, 11), (27, 27)])),
+                ("0.5", Equal),
                 ("1.5", Differs(&[(27, 27)])),
                 ("2.5", Differs(&[(12, 12), (20, 20), (23, 23), (27, 27)])),
             ]),
             trace("h_low", "hLow", (2, Some("0.0005"), 0), &[
-                ("0.5", Differs(&[(5, 6), (13, 23), (25, 29)])),
-                ("1.5", Differs(&[(4, 4), (14, 14), (16, 16), (22, 22), (24, 24), (28, 28)])),
+                ("0.5", Equal),
+                ("1.5", Differs(&[(7, 7), (14, 14), (16, 16), (22, 22), (24, 24), (28, 28)])),
             ]),
             trace("h_high", "hHigh", (2, Some("0.25"), 0), &[
-                ("0.5", Differs(&[(4, 6), (13, 18), (20, 21), (23, 23), (28, 28)])),
+                ("0.5", Equal),
                 ("1.5", Differs(&[(4, 4), (19, 20), (24, 24)])),
             ]),
             trace("eight", "eight", (8, None, 0), &[
-                ("0.3", Differs(&[(2, 16), (20, 27)])),
-                ("0.5", Differs(&[(2, 16), (20, 27)])),
+                ("0.3", Differs(&[(21, 21), (26, 26)])),
+                ("0.5", Equal),
                 ("1.5", Differs(&[(2, 4), (8, 8), (14, 16), (20, 22), (26, 28)])),
                 ("2.5", Differs(&[(3, 9), (12, 12), (20, 27)])),
             ]),
@@ -327,17 +329,17 @@ pub(crate) fn pilots() -> [Pilot; 2] {
         pilot!("StageTenthFramePilot", "stage_tenth_frame", 200, 10,
             &[Clock::Table, Clock::Product, Clock::Sum], vec![
             trace("cycle", "cycle", (8, None, 0), &[
-                ("0.1", DiffersAt { frames: 147, first: 2, last: 199 }),
+                ("0.1", DiffersAt { frames: 25, first: 3, last: 199 }),
                 ("0.3", DiffersAt { frames: 81, first: 87, last: 194 }),
                 ("1.0", Equal),
             ]),
             trace("alternate", "alternate", (2, None, 0), &[
-                ("0.1", DiffersAt { frames: 99, first: 2, last: 198 }),
+                ("0.1", DiffersAt { frames: 20, first: 3, last: 197 }),
                 ("0.3", DiffersAt { frames: 56, first: 87, last: 194 }),
                 ("1.0", Equal),
             ]),
             trace("top_stage", "topStage", (2, None, 0), &[
-                ("0.1", DiffersAt { frames: 54, first: 31, last: 180 }),
+                ("0.1", Differs(&[(169, 169)])),
                 ("0.3", Differs(&[(170, 170)])),
                 ("1.0", Equal),
             ]),
@@ -614,12 +616,21 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
         let runs: usize = pilot.traces.iter().map(|trace| trace.runs.len()).sum();
         assert_eq!(recorded.len(), 1 + runs * clocks, "{}", pilot.stem);
     }
-    // Of the 34 runs the engine equals OpenModelica at every frame on five: the start below
-    // `-h` at `holdDuration = 0` (neither stages) and at a hold of two frames, and the three
-    // runs at 0.1 s frames whose hold is ten frames, on the table's clock.
+    // Of the 34 runs the engine equals OpenModelica at every frame on eleven: the six at a
+    // 0.5 s hold on 1 s frames (every frame is at or after the hold's end, and the tool's firings
+    // between frames do not move `y` on these traces), the start below `-h` at
+    // `holdDuration = 0` (neither stages) and at a hold of two frames, and the three runs at
+    // 0.1 s frames whose hold is ten frames, on the table's clock. Before the settled-state rule
+    // of issue #874 it was five: the 0.5 s holds then followed the zero hold's latch.
     assert_eq!(
         equal,
         [
+            "stage_off_grid cross hold 0.5",
+            "stage_off_grid ramp hold 0.5",
+            "stage_off_grid top_stage hold 0.5",
+            "stage_off_grid h_low hold 0.5",
+            "stage_off_grid h_high hold 0.5",
+            "stage_off_grid eight hold 0.5",
             "stage_off_grid start_low hold 0.0",
             "stage_off_grid start_low hold 2.0",
             "stage_tenth_frame cycle hold 1.0",

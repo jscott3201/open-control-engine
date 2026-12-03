@@ -262,6 +262,28 @@ fn integer_stage_future_deadline_continues_bit_exactly() {
     );
 }
 
+/// A hold of one 0.1 s frame: `u = 1` fires at 0.1 s (to the top stage) and again at every
+/// frame after it. The settled state of a firing frame (issue #874) has the condition false and
+/// both checks true; captured after the frame before, the firing frame itself and the frame
+/// after, each continues bit for bit.
+#[test]
+fn integer_stage_settled_state_of_a_firing_frame_continues_bit_exactly() {
+    let parameters = || params(&[("n", Value::Integer(2)), ("holdDuration", Value::Real(0.1))]);
+    for capture_tick in 0..=2 {
+        assert_family_round_trip("CDL.Integers.Stage", parameters(), capture_tick);
+    }
+    let graph = model("CDL.Integers.Stage", parameters());
+    let mut engine = Engine::new();
+    engine.build_model_in_memory(graph.clone(), None).unwrap();
+    for tick in 0..=1 {
+        advance(&mut engine, tick as f64 * 0.1, &inputs(&graph, false)).unwrap();
+    }
+    let words = &engine.state.words;
+    assert_eq!(words[0], 2, "fired to the top stage");
+    assert_eq!(f64::from_bits(words[1]), 0.2, "tNext");
+    assert_eq!(words[4..7], [1, 1, 0], "the settled checks and condition");
+}
+
 #[test]
 fn wrapped_moving_average_state_continues_bit_exactly() {
     assert_family_round_trip(

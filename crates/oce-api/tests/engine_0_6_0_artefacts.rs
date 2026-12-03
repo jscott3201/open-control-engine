@@ -1,13 +1,15 @@
-//! A compiled-schedule blob and a state snapshot release 0.6.0 wrote, presented to this build
-//! (issue #835, standing rule 10).
+//! A compiled-schedule blob and two state snapshots release 0.6.0 wrote, presented to this build
+//! (issues #835 and #874, standing rule 10).
 //!
 //! Every format stays at revision 1 until 1.0.0, so the engine version in a blob's and a
 //! snapshot's header is what separates one layout, or one meaning, from the next. The workspace
 //! moved from 0.6.0 to 0.7.0 so that `CDL.Logical.Sources.SampleTrigger` can fire its instants
 //! before `t = 0`: its state becomes two words, the last reached index of any sign and a flag
-//! word, where release 0.6.0 held one word that clamped the index at `-1`. Both fixtures hold a
-//! `SampleTrigger`, both are refused with `EngineVersionMismatch`, on `BlobError` and on
-//! `EngineStateError`, and neither is ever re-blessed. `engine_0_5_0_artefacts.rs` holds the
+//! word, where release 0.6.0 held one word that clamped the index at `-1`. The blob and the
+//! first snapshot hold a `SampleTrigger`; the second holds a `CDL.Integers.Stage`, whose words
+//! changed meaning in the same version (issue #874). All three are refused with
+//! `EngineVersionMismatch`, on `BlobError` and on `EngineStateError`, and none is ever
+//! re-blessed. `engine_0_5_0_artefacts.rs` holds the
 //! artefacts of the release before, and `blob_old_layout.rs` and `state_old_layout.rs` those of
 //! the layouts before 0.5.0.
 //!
@@ -22,12 +24,22 @@
 //!   captured by a scratch program on a source export of tag `v0.6.0` (commit `14d97c76`;
 //!   SHA-256 of the file `19a0acd9c197fd665e6a29bef013d56a6d5b27caf793d9974bb7aa3c2e0df31d`).
 //!   [`this_builds_capture`] repeats the recipe here.
+//! - `fixtures/state_engine_0_6_0_stage.hex`: the snapshot of `stage_settled_state.rs`'s
+//!   document (one `CDL.Integers.Stage`, `n = 2`, `holdDuration = 1 s`) after frames at 0 and
+//!   1 s with `u` 0.0 and 0.3, captured the same way on tag `v0.6.0` (SHA-256 of the file
+//!   `672a304fdf0549d1e713140cff2ebabc1638be911a450343abe2d5450b781165`). The block fired at
+//!   1 s, and release 0.6.0 stored that frame's own evaluation: the condition word is 1. Since
+//!   issue #874 the block stores the settled state of a firing frame, with the layout and
+//!   `state_contract_revision` unchanged, so this build's capture of the same recipe has the
+//!   same length and another meaning: its version refuses the 0.6.0 snapshot, and stamped with
+//!   this version by hand it is refused by the state contract's equality on the condition word.
 
 use oce_api::{Engine, EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
 use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
 
 use crate::blob_image::restamped;
 use crate::settled_event_state::{frame, loaded};
+use crate::stage_settled_state;
 // The snapshot byte helpers are declared once in this binary, by `state_old_layout`.
 use crate::state_old_layout::snapshot_bytes::{
     ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
@@ -52,6 +64,46 @@ const VERSION_BYTES: core::ops::Range<usize> = 8..14;
 
 fn release_0_6_0_snapshot() -> Vec<u8> {
     unhex(include_str!("fixtures/state_engine_0_6_0.hex"))
+}
+
+fn release_0_6_0_stage_snapshot() -> Vec<u8> {
+    unhex(include_str!("fixtures/state_engine_0_6_0_stage.hex"))
+}
+
+/// The stage's eight state words in the 0.6.0 snapshot: `y = 1`, `tNext = 2`, thresholds 0.5
+/// and 0, the checks against the thresholds before the firing (both true), the firing condition
+/// (1) and the frame time 1 s.
+const STAGE_WORDS_0_6_0: [u64; 8] = [
+    1,
+    0x4000_0000_0000_0000,
+    0x3fe0_0000_0000_0000,
+    0,
+    1,
+    1,
+    1,
+    0x3ff0_0000_0000_0000,
+];
+
+/// The Stage recipe on this build: the engine after its two frames.
+fn stage_after_the_recipe_frames() -> Engine {
+    let mut engine = stage_settled_state::loaded();
+    for (t, u) in [(0.0, 0.0), (1.0, 0.3)] {
+        stage_settled_state::frame(&mut engine, t, u);
+    }
+    engine
+}
+
+/// Where the stage's eight words sit in `bytes`, found by their 0.6.0 values.
+fn stage_region(bytes: &[u8]) -> usize {
+    let region: Vec<u8> = STAGE_WORDS_0_6_0
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    let found: Vec<usize> = (0..=bytes.len() - region.len())
+        .filter(|&at| bytes[at..at + region.len()] == region[..])
+        .collect();
+    assert_eq!(found.len(), 1, "the stage's region is found once");
+    found[0]
 }
 
 /// The fixture's recipe on this build: the engine after its three frames.
@@ -267,4 +319,75 @@ fn release_0_6_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_t
         Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
         Ok(_) => panic!("an edited and resealed 0.6.0 snapshot was accepted"),
     }
+}
+
+#[test]
+fn release_0_6_0_stage_snapshot_is_sound_and_refused_by_its_engine_version() {
+    let bytes = release_0_6_0_stage_snapshot();
+    assert_eq!(&bytes[..8], b"OCESTAT\0");
+    assert_eq!(bytes[FORMAT_FIELD], 1u32.to_le_bytes());
+    assert_eq!(bytes[ABI_FIELD], 1u32.to_le_bytes());
+    assert_eq!(stamped_version(&bytes), ENGINE_0_6_0);
+    assert_eq!(trailer(&bytes), computed_trailer(&bytes));
+    let manifest = manifest_range(&bytes, HEADER_BYTES);
+    assert_eq!(
+        u128::from_le_bytes(bytes[HEADER_BYTES..HEADER_BYTES + 16].try_into().unwrap()),
+        fingerprint(1, ENGINE_0_6_0, &bytes[manifest])
+    );
+    stage_region(&bytes);
+    let mut target = stage_settled_state::loaded();
+    let at_load = target.state_snapshot().unwrap().into_bytes();
+    match restore_from_bytes(&mut target, &bytes) {
+        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+            assert_eq!((found, expected), (ENGINE_0_6_0, ENGINE_VERSION));
+        }
+        other => panic!("expected EngineVersionMismatch, got {other:?}"),
+    }
+    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+}
+
+#[test]
+fn release_0_6_0_stage_snapshot_stamped_with_this_version_is_refused_by_its_condition_word() {
+    // What the version stands in front of. The layout did not change, so stamped with this
+    // version by hand the 0.6.0 snapshot has the length of this build's capture of the same
+    // recipe and differs from it in two state words and the trailer: the check against the
+    // upper threshold (word 4) and the condition (word 6), which this build stores settled.
+    let moved = restamp(&release_0_6_0_stage_snapshot(), ENGINE_VERSION);
+    let captured = stage_after_the_recipe_frames()
+        .state_snapshot()
+        .expect("captures")
+        .into_bytes();
+    assert_eq!(moved.len(), captured.len(), "the same layout");
+    let at = stage_region(&moved);
+    let words = |bytes: &[u8]| -> Vec<u64> {
+        bytes[at..at + 64]
+            .chunks_exact(8)
+            .map(|word| u64::from_le_bytes(word.try_into().unwrap()))
+            .collect()
+    };
+    let mut settled = STAGE_WORDS_0_6_0;
+    (settled[4], settled[6]) = (0, 0);
+    assert_eq!(words(&captured), settled);
+    let body = moved.len() - TRAILER_BYTES;
+    let outside = |bytes: &[u8]| [&bytes[..at], &bytes[at + 64..body]].concat();
+    assert_eq!(outside(&moved), outside(&captured));
+    assert_ne!(trailer(&moved), trailer(&captured));
+    let mut target = stage_settled_state::loaded();
+    let at_load = target.state_snapshot().unwrap().into_bytes();
+    match restore_from_bytes(&mut target, &moved) {
+        Err(OcError::State(EngineStateError::InvalidBlockState { block, detail })) => {
+            assert!(block.ends_with("stage_settled.sta"), "{block}");
+            assert!(detail.contains("when-condition word"), "{detail}");
+        }
+        other => panic!("expected InvalidBlockState, got {other:?}"),
+    }
+    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+    // The equality is the only check in front of it: with word 6 rewritten to the condition of
+    // the other words (false: 1 s is before `tNext = 2 s`) and the trailer recomputed, it
+    // restores. Word 4 keeps the 0.6.0 meaning, a value the contract cannot tell from a settled
+    // one while word 5 is 1 (`integers_stage_state_tests.rs` pins that blind spot).
+    let mut repaired = moved;
+    repaired[at + 6 * 8..at + 7 * 8].copy_from_slice(&0u64.to_le_bytes());
+    reseal(&mut repaired);
+    restore_from_bytes(&mut target, &repaired).expect("restores");
 }

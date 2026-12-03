@@ -639,10 +639,12 @@ eight pilots against the pinned Buildings classes check it, with ten registered 
 are documented limits ([execution profile](execution-profile.md#pulses-on-an-event-input)).
 Three more runs, from negative start times, equal the tool at every frame: `SampleTrigger`
 fires its instants before `t = 0` as the pinned source does (issue #835, which resolved
-`DVG-000014`). A run of the
-pinned `Stage.mo` (issue #874) registers that `Integers.Stage` evaluates its `when` once per
-frame where the tool iterates the event to a fixed point (`DVG-000015`, open until that issue's
-fix). The Line and Reliefs results do not cover arbitrary Real
+`DVG-000014`). Runs of the
+pinned `Stage.mo` (issue #874) found that `Integers.Stage` evaluated its `when` once per frame
+where the tool iterates the event to a fixed point (`DVG-000015`, resolved by that issue: the
+block stores its settled state, and every NaN-free run equals the tool); at a hold that is not a
+multiple of the frame period the engine keeps its own hold and the tool fires on another
+sequence, an accepted limit covered by no entry yet. The Line and Reliefs results do not cover arbitrary Real
 inputs, general tolerances, solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is
 explicitly excluded from an expected-green OpenModelica differential under HostTick v1. The global
 Tier-3 report remains skipped, and no number on this page stands in for that deferred coverage.

@@ -339,7 +339,9 @@ already; it re-blesses; and it includes a test that an artefact of the previous 
 with a typed error (`tests/blob_old_layout.rs` and `tests/state_old_layout.rs` are the pattern;
 `tests/engine_0_5_0_artefacts.rs` is the one for a change of meaning with no change of layout,
 issue #683, with a 0.5.0 blob and a 0.5.0 snapshot; `tests/engine_0_6_0_artefacts.rs` is the one
-for a state layout that grew a word, issue #835, with a 0.6.0 blob and a 0.6.0 snapshot).
+for a state layout that grew a word, issue #835, with a 0.6.0 blob and a 0.6.0 snapshot, and keeps
+a second 0.6.0 snapshot, of a `Stage` whose state words changed meaning in the same version, issue
+#874).
 A version bump is not a release: it cuts no tag
 and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -356,7 +358,7 @@ portable-vector checksum in `state_format_golden_tests.rs`. Each failing asserti
 value; the vectors beside the checksum are built there without the codec, so copy the values in
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
-`state_engine_0_6_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, and the three 0.6.0
 development blobs kept for another refusal, `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are

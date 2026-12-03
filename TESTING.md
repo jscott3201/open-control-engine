@@ -184,8 +184,8 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   §7.7.2 expression-semantics vectors (R10.x). `compare()` is implemented
   (`crates/oce-conformance/src/funnel.rs`), and the crate carries golden traces and tolerance
   fixtures under `tests/fixtures/golden/`.
-- **The Tier-A layer is `tools/golden-gen`.** It emits **424 Tier-A provenance records — 289 CDL
-  records (287 signal goldens plus two fold-time provenance-only records), plus 135 G36 sequence
+- **The Tier-A layer is `tools/golden-gen`.** It emits **429 Tier-A provenance records — 294 CDL
+  records (292 signal goldens plus two fold-time provenance-only records), plus 135 G36 sequence
   signal goldens spanning all 46 catalog fixtures** (two of them in a 1/16 s FreezeProtection
   scenario that reuses its fixture). The
   sequence side is compared by per-fixture suites in `crates/oce-conformance/tests/`: a shared
@@ -197,7 +197,7 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   f64, 19 exact encoded integer, 12 exact 0.0/1.0). The funnel band is an *additive* Real-only
   layer, never the primary comparison — Boolean and Integer outputs are deliberately kept off it
   because the funnel is type-blind (`g36_funnel_band/policy.rs`).
-  Of the 422 signal goldens, 400 check CDL / Buildings source semantics. The other 22 are exact
+  Of the 427 signal goldens, 405 check CDL / Buildings source semantics. The other 22 are exact
   HostTick v1 profile references: 20 for `Generic.TimeSuppression`, `CoolingOnly.Controller`, and
   `ReliefFanGroup`, whose fixtures contain `CDL.Logical.Pre`, and the two standalone
   `CDL.Logical.Pre` goldens; they do not claim Modelica event-iteration equivalence. The generator is deliberately kept **off the workspace** and
@@ -235,12 +235,13 @@ that one, registered by issue #810, was merged open by the owner's ruling of 202
 the pinned `SampleTrigger.mo` does. It is resolved by issue #835, the build of
 [its design note](docs/design/sample-trigger-negative-start.md): three OpenModelica runs that
 start at negative time now compare exactly in the same test, and the entry keeps the tables of
-the engine before the change. That leaves eleven entries open. The eleventh is no limit of the
-rule either,
-`DVG-000015`: `Integers.Stage` evaluates its `when` once per frame, where the pinned `Stage.mo`
-in OpenModelica iterates the event to a fixed point (issue #874). The owner ruled on 2026-12-02 to
-fix it and to register it open first; four NaN-free runs of `open_modelica_stage.rs` are its
-evidence until the fix resolves it; the file's run with a NaN sample is outside it. The
+the engine before the change. `DVG-000015` was no limit of the rule either: `Integers.Stage`
+evaluated its `when` once per frame, where the pinned `Stage.mo` in OpenModelica iterates the
+event to a fixed point. The owner ruled on 2026-12-02 to fix it and to register it open first; it
+is resolved by issue #874, whose build stores the block's settled state: the four NaN-free runs
+of `open_modelica_stage.rs` that were its evidence now compare exactly, and the entry keeps the
+engine's table from before the change. The file's run with a NaN sample is outside it. That
+leaves ten entries open. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
 (3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
 event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
@@ -287,34 +288,35 @@ check the settled-value rule (issue #800), the second against the pinned Buildin
 the second also runs `SampleTrigger` from negative start times (issue #835; exact since that
 issue resolved `DVG-000014`).
 `open_modelica_stage.rs` compares `Integers.Stage` at `holdDuration = 0` and above with the pinned
-`Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the zero-hold
-latches (top stage, 0, a start above `h`), where the engine equals OpenModelica; on five runs it
-pins a difference frame for frame instead: four are a consequence of the HostTick v1 profile's
-single evaluation per frame, registered open as `DVG-000015`, and the fifth, the NaN run, differs
-for another reason (the tool's own relation handling) and is outside that entry. There it is
-evidence of the difference, not an oracle for the engine.
+`Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the engine on the
+29 runs it equals OpenModelica at every frame: the zero-hold latches (top stage, 0, a start above
+`h`), and the four runs of `DVG-000015`, resolved by issue #874's build, which stores the block's
+settled state (the entry keeps the engine's table from before, and the test checks it against the
+tool frame for frame). On the NaN run it pins a difference frame for frame instead (the tool's
+own relation handling, outside any entry), and there it is evidence of the difference, not an
+oracle for the engine.
 It says nothing about a hold that is not a whole number of frames, a non-default `h` or `n`
 above 4: `open_modelica_stage_off_grid.rs` runs those (issues #874 and #883), 34 runs over two
 pilots, holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames and of one, three and ten frames at 0.1 s
 frames, with every firing of the tool's `when` between frames kept beside the frame projection.
 It is an oracle for what OpenModelica does with the pinned class on those inputs, and for the
-five runs where the engine equals it on the table's clock (a start below `-h` at a zero hold
-among them; of the three at 0.1 s frames one differs on `k * 0.1` and all three on
-accumulated time); on the
-other 29 it pins the differing frames and is evidence of the difference, not an oracle for the
-engine. `open_modelica_stage_hold_claim.rs` beside it holds the equations that explain each
-difference (the pinned class in continuous time is OpenModelica, once a frame the engine) and
-tests what the owner's ruling rests on: it is an oracle for "the engine never fires sooner than
-`holdDuration` after its own last firing", which holds on every run and clock, and it sets
-each of the engine's 142 changes of `y` on the 1 s runs beside OpenModelica's output and pins
-the frames: 87 meet it, 17 trail it, 26 lead it and 12 cross it. By the owner's ruling of
-2026-12-02 on issue #874, "no bound on how far apart the two are is claimed, and the measured
-maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are
-observations": the file pins those maxima as observations, not bounds. It also runs the same
-checks on a model of the engine after the `Stage` fix (the equations settled at each frame),
-which is not engine evidence. It is not an oracle for the engine after the `Stage` fix, nor
-for a tolerance on the expiry comparison (it counts, for issue #883, how often the engine waits
-a frame at 0.1 s frames where OpenModelica fires). These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
+eleven runs where the engine equals it on the table's clock (the six at a hold of half a frame, a
+start below `-h` at holds of 0 and 2 s, and the three at ten 0.1 s frames, of which one differs
+on `k * 0.1` and all three on accumulated time); on the other 23 it pins the differing frames and
+is evidence of the difference, not an oracle for the engine. No register entry covers those 23
+yet (`DVG-000016` is to come in its own PR). `open_modelica_stage_hold_claim.rs` beside it holds
+the equations that explain each difference (the pinned class in continuous time is OpenModelica;
+settled at each frame it is the engine, which the file asserts on every run and clock; once a
+frame it is the engine before issue #874's build) and tests what the owner's ruling rests on: it
+is an oracle for "the engine never fires sooner than `holdDuration` after its own last firing",
+which holds on every run and clock, and it sets each of the engine's 289 changes of `y` on the
+1 s runs beside OpenModelica's output and pins the frames: 206 meet it, 23 trail it, 48 lead it
+and 12 cross it. By the owner's ruling of 2026-12-02 on issue #874, "no bound on how far apart
+the two are is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at
+a 2.5 s hold on 1 s frames) are observations": the file pins those maxima as observations, not
+bounds. It keeps the figures of the engine before the fix beside them. It is not an oracle for a
+tolerance on the expiry comparison (it counts, for issue #883, how often the engine waits a
+frame at 0.1 s frames where OpenModelica fires). These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
 a provenance record binds each one's pilot, simulation script, raw result and canonical tables by
 digest, and the class source OpenModelica ran to the vendored copy. `oce-verify`'s
 `building_33_openmodelica_frames.rs` compares upstream's `CoolingCoilValve` on 78 synthetic frames

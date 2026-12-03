@@ -143,7 +143,11 @@ of snapshot layout (issue #683: a Real parameter written as an Integer is held a
 the version field is what keeps the two apart. A fifth is `state_engine_0_6_0.hex`, the snapshot
 of `pulse_snapshot.jsonld` captured on tag `v0.6.0` (`tests/engine_0_6_0_artefacts.rs`), refused
 with `EngineVersionMismatch` (found 0.6.0). The workspace moved to 0.7.0 so that `SampleTrigger`
-can hold an index of any sign in a second state word (issue #835).
+can hold an index of any sign in a second state word (issue #835). A sixth is
+`state_engine_0_6_0_stage.hex`, the snapshot of one `CDL.Integers.Stage` captured on the same tag
+after a firing frame, refused the same way. In 0.7.0 that block's layout and
+`state_contract_revision` are unchanged and its words 4, 5 and 6 mean the settled state of a firing
+frame (issue #874), so the version field is again what keeps the two apart.
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -294,7 +298,11 @@ or a host `NO_EVAL` window, is host frame policy.
   only the version bytes are edited. Unlike the 0.5.0 file it does not equal this build's
   capture restamped: stamped with this version by hand it is refused with
   `IncompatibleExecution` at the trigger's state length, one word then and two now, and this
-  build's capture of the same state is eight bytes longer.
+  build's capture of the same state is eight bytes longer. Its second snapshot, of a `Stage`
+  after a firing frame (issue #874), is sound and refused by its version field too; stamped with
+  this version by hand it has the length of this build's capture and differs from it in words 4
+  and 6 alone, and the block's state contract refuses it with `InvalidBlockState`, because its
+  condition word (the firing frame's own, 1) is not the condition of its other words.
 - `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
   for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
   `started` flag or an unknown flag bit is refused with `InvalidBlockState`.

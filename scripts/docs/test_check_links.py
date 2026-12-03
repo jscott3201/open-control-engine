@@ -184,7 +184,7 @@ class VerificationSummaryTests(unittest.TestCase):
         self.assert_numeric_boundary(summary)
         self.assert_ci_boundary(summary)
         row = next(line for line in evidence.splitlines() if line.startswith("| Tier-1 per-block"))
-        for fact in ("287", "266", "21", "qualified Linux", "unqualified"):
+        for fact in ("292", "271", "21", "qualified Linux", "unqualified"):
             self.assertIn(fact, row)
         ci = evidence.split("### The CI split, read in the dangerous direction\n", 1)[1].split("\n###", 1)[0]
         self.assert_ci_boundary(ci)

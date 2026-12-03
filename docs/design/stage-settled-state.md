@@ -15,6 +15,24 @@ its six open questions (2026-12-02, on issue #874); they are folded into the
 [execution profile](../execution-profile.md) stays the authority for shipped behaviour until
 the build PR changes it.
 
+**As landed (2026-12-02, issue #874).** The rule of section 2 is built as written
+(`blocks/integers_stage.rs`, `next_state`), the validator holds word 6 to the equality of
+section 5, and the execution profile carries decision 11's sentence, an "`Integers.Stage`"
+section with the rule as a boundary table and the accepted limit, and the resolved entry.
+`DVG-000015` is resolved with the engine's earlier table kept
+(`stage.single_evaluation.engine.csv`), and the two off-grid engine tables are re-blessed: the
+engine equals the equations settled at each frame on every run and clock of GitHub #888's two
+pilots, asserted directly, and equals OpenModelica on 11 of their 34 runs (5 before). Two
+departures from the note: **the provenance count rose from 424 to 429**, not from 422 to 427,
+because issue #835's build added two goldens after the note was written; and **`AGENTS.md` is
+not edited by the build PR**, whose brief kept that file out of its diff, so the count it pins
+(424) is left for the owner to move (decision 7). The tests of section 8 are in
+`blocks/integers_stage_tests.rs`, `integers_stage_settled_tests.rs` (the literal event
+iteration and the seeded sweep), `integers_stage_hold_tests.rs` and
+`integers_stage_state_tests.rs`, `oce-api`'s `stage_settled_state.rs`, `state_family_tests.rs`
+and `engine_0_6_0_artefacts.rs` (a snapshot of tag `v0.6.0` after a firing frame), and
+`oce-conformance`'s Stage files.
+
 Paths are repository-relative. `Stage.mo` is the vendored
 `third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/Integers/Stage.mo`; `blocks/`
 abbreviates `crates/oce-blocks/src/`. The evidence files (`open_modelica_stage.rs`,

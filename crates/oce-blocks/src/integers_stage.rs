@@ -39,6 +39,24 @@ fn threshold(stage_idx: i64, n: i64) -> f64 {
     (stage_idx - 1) as f64 / n as f64
 }
 
+/// One of the source's two checks, `checkUpper` or `checkLower`, with `pre` value `pre_check`
+/// against `threshold`: `not pre and u > threshold + h or pre and u >= threshold - h`.
+///
+/// For `h >= 0` a second evaluation from this one's result returns the same value (the lemma of
+/// `docs/design/stage-settled-state.md`, section 2.1). Every comparison is false for a NaN `u`.
+fn stage_check(pre_check: bool, u: f64, threshold: f64, h: f64) -> bool {
+    (!pre_check && u > threshold + h) || (pre_check && u >= threshold - h)
+}
+
+/// The source's `when` condition, `time >= pre(tNext) and (checkUpper or not checkLower)`.
+///
+/// After every update the stored condition word is this function of the stored time, `tNext`
+/// and check words (the frame that fires stores its settled evaluation, whose condition reads
+/// the `tNext` it assigned), so the state validator holds a restored region to it.
+pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower: bool) -> bool {
+    t >= t_next && (check_upper || !check_lower)
+}
+
 /// `CDL.Integers.Stage` — select the number of enabled stages from a normalized Real input.
 ///
 /// Parameters are `n` (maximum stage count), `holdDuration` (minimum dwell time), `h`
@@ -49,41 +67,57 @@ fn threshold(stage_idx: i64, n: i64) -> f64 {
 /// The block is stateful but direct-feedthrough: once `time >= pre(tNext)`, the current `u` can
 /// update and emit `y` on the same tick.
 ///
+/// # The settled state
+///
+/// The source's `when` condition reads `pre(tNext)` and both thresholds, three variables the
+/// same `when` assigns, so a Modelica tool evaluates the equations again at the instant after
+/// the `when` fires, until nothing changes. This block evaluates them once a frame and, in a
+/// frame where the `when` fires, once more against the thresholds and `tNext` it has just
+/// assigned, and stores that second evaluation's `checkUpper`, `checkLower` and condition: the
+/// settled-state rule of `docs/design/stage-settled-state.md` (issue #874). For `h >= 0` and a
+/// non-NaN `u` the second evaluation is the fixed point (a third changes nothing and cannot
+/// fire), so there is no loop and no bound. The schedule is still evaluated once and `y` is
+/// emitted once, the first evaluation's; the execution profile (`docs/execution-profile.md`,
+/// HostTick v1) lists this class as one whose single update may store what its own equations
+/// settle to. OpenModelica 1.25.1 running the pinned `Stage.mo` gives the same output at every
+/// frame of the 28 NaN-free runs of `oce-conformance`'s `open_modelica_stage.rs`, whose holds
+/// are whole numbers of frames.
+///
 /// # A zero hold can stop following the input
 ///
 /// The source's `when` fires on a rising edge of
 /// `time >= pre(tNext) and (checkUpper or not checkLower)`. With `holdDuration = 0` the first
 /// operand is always true, and the second becomes true for good at the top stage `n` (the upper
 /// and lower thresholds coincide), at 0 after a negative sample (the upper threshold is then at
-/// or below the lower), and from the start when `u` begins above `h` (both thresholds start at
-/// 0, and nothing fires at the first tick).
+/// or below the lower), from the start when `u` begins above `h` (both thresholds start at
+/// 0, and nothing fires at the first tick), and from the start when `u` begins below `-h`
+/// (`checkLower` starts false).
 /// From then on `y` never changes, whatever `u` does. That is upstream's behaviour, not this
 /// implementation's: OpenModelica 1.25.1 running the pinned `Stage.mo` gives the same outputs
-/// (issue #874; `oce-conformance`'s `open_modelica_stage.rs`). A hold makes `time >= pre(tNext)`
-/// fall at each event and rise when the hold ends, so the block looks at `u` again.
+/// (issue #874; `oce-conformance`'s `open_modelica_stage.rs` and
+/// `open_modelica_stage_off_grid.rs`). A hold makes `time >= pre(tNext)` fall at each event and
+/// rise when the hold ends, so the block looks at `u` again.
 ///
-/// # Known difference from a Modelica tool
+/// # A hold that is not a multiple of the frame period
 ///
-/// The engine runs the HostTick v1 execution profile (`docs/execution-profile.md`): every frame
-/// evaluates the schedule once and advances state once, with "no hidden same-time evaluation,
-/// event queue processing, rollback, or fixed-point search" (the profile's words; see also
-/// `docs/architecture.md`). So this block evaluates the equations once a tick and stores that
-/// evaluation's `checkUpper`, `checkLower` and `when` condition. A Modelica tool iterates the
-/// event: after the `when` fires it evaluates them again with the new thresholds and `tNext`,
-/// so the condition can fall inside the event. The difference is a consequence of the profile.
-/// On the traces of issue #874 it shows in three ways:
+/// The block compares `t >= tNext` at frame instants only, with `tNext` the last firing's frame
+/// time plus `holdDuration`, so its effective hold is the authored one rounded up to the frame
+/// grid; a Modelica tool fires at the hold's end, between frames, on the input it holds. The
+/// accepted limit, in the owner's ruling of 2026-12-02 on issue #874: "The engine never changes
+/// stage sooner than `holdDuration` after its own last change (exact, by construction). Against
+/// a Modelica tool, a hold that is not a multiple of the frame period gives a different firing
+/// sequence; no bound on how far apart the two are is claimed, and the measured maxima (lead
+/// 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are observations. A
+/// hold that is a multiple of the frame period is the documented way to follow the tool."
+/// "Exact" is to within the clock's rounding, since the comparison is in `f64` (issue #883 owns
+/// the question of a tolerance). `oce-conformance`'s `open_modelica_stage_off_grid.rs` and
+/// `open_modelica_stage_hold_claim.rs` hold the evidence.
 ///
-/// - Once an event has fired, a `holdDuration` up to the tick period behaves like 0 here: the
-///   stored condition was true at the firing tick, and `time >= tNext` is true at every later
-///   tick, so no edge follows at the next tick (OpenModelica follows `u`). Before any event a nonzero hold is not like 0: it
-///   breaks the start-above-`h` latch at the first tick at or past the hold.
-/// - At `holdDuration = 0` this block can stop at its first event where OpenModelica goes on to
-///   the top stage.
-/// - A sample inside a hysteresis band right after an event is read from the other side of the
-///   band.
+/// # Non-finite input
 ///
-/// The same test pins both sides. That this block changes is ruled on that issue (owner
-/// ruling of 2026-12-02); how is a design note first; `integers_stage_tests.rs` pins the hold boundary as it is today.
+/// A NaN `u` fails every comparison: both checks become false and a firing selects `y = 0`.
+/// What the same run gives in OpenModelica differs (`open_modelica_stage.rs`, the NaN run) and
+/// is decided with the engine's non-finite policy (issues #363 and #653).
 #[derive(Clone, Copy, Debug)]
 pub struct IntegerStage {
     /// Maximum number of stages.
@@ -185,15 +219,28 @@ impl IntegerStage {
         if lo >= 2 { lo - 1 } else { 0 }
     }
 
+    /// The state after one frame at `ctx.t()` with input `u`, by the settled-state rule of
+    /// `docs/design/stage-settled-state.md` (section 2).
+    ///
+    /// 1. Evaluate the two checks and the `when` condition once, from the stored state. The
+    ///    `when` fires iff the condition is true, the stored condition is false and this is not
+    ///    the block's first frame. The frame's `y` is this evaluation's.
+    /// 2. A frame that does not fire stores these checks and this condition.
+    /// 3. A frame that fires assigns `y`, `tNext = t + holdDuration` and the two thresholds, then
+    ///    evaluates the checks once more, each from its step 1 value against its new threshold,
+    ///    and the condition from those checks and the new `tNext`, and stores those.
+    ///
+    /// There is no loop. For `h >= 0` and a non-NaN `u` the stored words are the fixed point a
+    /// Modelica tool's event iteration reaches at the instant: a third evaluation would change
+    /// nothing and could not fire (the note's section 2.1). Outside that domain the same fixed
+    /// arithmetic runs and its result is pinned by the tests, not claimed equal to a tool.
     fn next_state(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> StageState {
         let u = read_real(inputs, 0);
+        let t = ctx.t();
         let pre = self.stored_or_initial(ctx, region);
-        let check_upper = (!pre.prev_check_upper && u > pre.upper_threshold + self.h)
-            || (pre.prev_check_upper && u >= pre.upper_threshold - self.h);
-        let check_lower = (!pre.prev_check_lower && u > pre.lower_threshold + self.h)
-            || (pre.prev_check_lower && u >= pre.lower_threshold - self.h);
-
-        let condition = ctx.t() >= pre.t_next && (check_upper || !check_lower);
+        let check_upper = stage_check(pre.prev_check_upper, u, pre.upper_threshold, self.h);
+        let check_lower = stage_check(pre.prev_check_lower, u, pre.lower_threshold, self.h);
+        let condition = when_condition(t, pre.t_next, check_upper, check_lower);
         let mut next = StageState {
             prev_check_upper: check_upper,
             prev_check_lower: check_lower,
@@ -205,7 +252,7 @@ impl IntegerStage {
             let y = self.stage_for_u(u);
             let n = self.safe_n();
             next.y = y;
-            next.t_next = ctx.t() + self.hold_duration;
+            next.t_next = t + self.hold_duration;
             next.upper_threshold = if y == n {
                 threshold(n, n)
             } else {
@@ -216,6 +263,13 @@ impl IntegerStage {
             } else {
                 threshold(y, n)
             };
+            // The settled evaluation: the checks against the thresholds just assigned and the
+            // condition against the `tNext` just assigned. Its condition cannot fire again at
+            // this instant, because the first evaluation's was true.
+            next.prev_check_upper = stage_check(check_upper, u, next.upper_threshold, self.h);
+            next.prev_check_lower = stage_check(check_lower, u, next.lower_threshold, self.h);
+            next.prev_when_condition =
+                when_condition(t, next.t_next, next.prev_check_upper, next.prev_check_lower);
         }
 
         next
