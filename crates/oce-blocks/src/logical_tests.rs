@@ -292,16 +292,24 @@ fn registry_constructs_logical_conversion_and_integer_classes() {
 }
 
 mod sample_trigger_rule {
-    //! `SampleTrigger` under issue #800: the initial frame emits `true` only on an instant (decision
-    //! 3), a frame that spans several instants warns once (decision 2), and the warned mark lives
-    //! in the state word without losing the index.
+    //! `SampleTrigger`'s firing rule and its two state words. The first frame emits `true` only
+    //! on an instant (issue #800, decision 3) and a frame that spans several instants warns once
+    //! (decision 2). The instants are the lattice `phase + k·period` for every integer `k`, so a
+    //! run that starts before `t = 0` fires the instants before zero as the pinned
+    //! `SampleTrigger.mo` does (issue #835, `docs/design/sample-trigger-negative-start.md`).
 
     use std::cell::Cell;
 
     use oce_model::{ParamTable, Value};
 
-    use crate::logical::{sample_trigger_encode, sample_trigger_word};
     use crate::{Block, Ctx, Diagnostics, Time, lookup};
+
+    /// The flag word's two bits.
+    const STARTED: u64 = 1;
+    const WARNED: u64 = 2;
+    /// The lowest and highest model times whose index on a 1 s lattice fits an `i64`.
+    const LOWEST_TIME: f64 = -9_223_372_036_854_775_808.0;
+    const HIGHEST_TIME: f64 = 9_223_372_036_854_773_760.0;
 
     #[derive(Default)]
     struct Count(Cell<usize>);
@@ -321,124 +329,449 @@ mod sample_trigger_rule {
         (lookup("CDL.Logical.Sources.SampleTrigger").unwrap().make)(&table)
     }
 
-    /// Run frames at `times` (the first is the initial frame); the outputs, the warnings and the
-    /// final word.
-    fn run(block: &dyn Block, times: &[f64]) -> (Vec<bool>, usize, u64) {
-        let mut region = vec![0u64; block.state_len()];
-        block.init_state(&mut region, &ParamTable::default());
+    /// What a run leaves: each frame's output, the warnings, the last reached index and the flags.
+    #[derive(Debug, PartialEq)]
+    struct Run {
+        outs: Vec<bool>,
+        warnings: usize,
+        index: i64,
+        flags: u64,
+    }
+
+    /// One frame at `t` on `region`, marked initial or not: the output and the warnings it emits.
+    fn frame(block: &dyn Block, region: &mut [u64], t: f64, initial: bool) -> (bool, usize) {
         let count = Count::default();
-        let mut outs = Vec::new();
+        let cx = Ctx::new(t, &count).with_initial(initial);
+        let mut out = None;
+        block.emit_from_state(&cx, &[], region, &mut |_, v| {
+            out = Some(matches!(v, Value::Boolean(true)));
+        });
+        block.update_state(&cx, &[], region);
+        (out.expect("one output"), count.0.get())
+    }
+
+    /// Frames at `times` from a freshly seeded region; `mark_first` says whether the first is
+    /// marked initial, as the frame driver marks it.
+    fn run_marked(block: &dyn Block, times: &[f64], mark_first: bool) -> Run {
+        let mut region = vec![u64::MAX; block.state_len()];
+        block.init_state(&mut region, &ParamTable::default());
+        assert_eq!(region, [0, 0], "the seed is `not started`");
+        let (mut outs, mut warnings) = (Vec::new(), 0);
         for (k, &t) in times.iter().enumerate() {
-            let cx = Ctx::new(t, &count).with_initial(k == 0);
-            block.emit_from_state(&cx, &[], &region, &mut |_, v| {
-                outs.push(matches!(v, Value::Boolean(true)));
-            });
-            block.update_state(&cx, &[], &mut region);
+            let (out, warned) = frame(block, &mut region, t, mark_first && k == 0);
+            outs.push(out);
+            warnings += warned;
         }
-        (outs, count.0.get(), region[0])
+        Run {
+            outs,
+            warnings,
+            index: region[0].cast_signed(),
+            flags: region[1],
+        }
+    }
+
+    fn run(block: &dyn Block, times: &[f64]) -> Run {
+        run_marked(block, times, true)
     }
 
     #[test]
-    fn the_initial_frame_fires_only_on_an_instant() {
-        // On the grid (t = 0, shift 0) and a hair before or after it (within 1e-9 * period).
-        for t0 in [0.0, -1e-10, 1e-10, 5.0] {
-            let (outs, _, _) = run(trigger(1.0, 0.0).as_ref(), &[t0, t0 + 1.0]);
-            assert_eq!(outs, [true, true], "t0 {t0}");
+    fn the_first_frame_fires_only_on_an_instant_on_either_side_of_zero() {
+        // On the grid (shift 0), and a hair before or after an instant (within 1e-9 * period):
+        // at zero, after it and before it.
+        for t0 in [
+            0.0,
+            -0.0,
+            -1e-10,
+            1e-10,
+            5.0,
+            -1.0,
+            -5.0,
+            -1.0 - 1e-10,
+            -1.0 + 1e-10,
+        ] {
+            let got = run(trigger(1.0, 0.0).as_ref(), &[t0, t0 + 1.0]);
+            assert_eq!(got.outs, [true, true], "t0 {t0}");
+            assert_eq!(got.flags, STARTED, "t0 {t0}");
         }
         // Off the grid: no instant at the start; the next frame reaches the next instant.
-        for t0 in [0.25, 0.5, 0.999, 100.3] {
-            let (outs, _, _) = run(trigger(1.0, 0.0).as_ref(), &[t0, t0 + 1.0]);
-            assert_eq!(outs, [false, true], "t0 {t0}");
+        for t0 in [0.25, 0.5, 0.999, 100.3, -0.5, -2.5, -0.001, -100.3] {
+            let got = run(trigger(1.0, 0.0).as_ref(), &[t0, t0 + 1.0]);
+            assert_eq!(got.outs, [false, true], "t0 {t0}");
         }
-        // Before the first instant (shift 0.5): false, then the instant at 0.5 s.
-        let (outs, _, _) = run(trigger(1.0, 0.5).as_ref(), &[0.0, 1.0]);
-        assert_eq!(outs, [false, true]);
+        // Just outside the tolerance of the instant at -3 s, on either side: not an instant.
+        for t0 in [-3.0 - 1e-8, -3.0 + 1e-8] {
+            assert_eq!(run(trigger(1.0, 0.0).as_ref(), &[t0]).outs, [false], "{t0}");
+        }
+        // Before the first non-negative instant (shift 0.5): false, then the instant at 0.5 s.
+        assert_eq!(
+            run(trigger(1.0, 0.5).as_ref(), &[0.0, 1.0]).outs,
+            [false, true]
+        );
+        // A daily period: one week before zero is an instant, 660000 s before it is not.
+        assert_eq!(
+            run(trigger(86_400.0, 0.0).as_ref(), &[-604_800.0]).outs,
+            [true]
+        );
+        assert_eq!(
+            run(trigger(86_400.0, 0.0).as_ref(), &[-660_000.0]).outs,
+            [false]
+        );
+    }
+
+    #[test]
+    fn the_first_frame_anchors_the_index_at_any_sign() {
+        for (t0, index) in [
+            (0.0, 0),
+            (-0.0, 0),
+            (0.5, 0),
+            (7.0, 7),
+            (-0.5, -1),
+            (-1.0, -1),
+            (-2.5, -3),
+            (-660_000.0, -660_000),
+        ] {
+            let got = run(trigger(1.0, 0.0).as_ref(), &[t0]);
+            assert_eq!((got.index, got.flags), (index, STARTED), "t0 {t0}");
+        }
+        let daily = run(trigger(86_400.0, 0.0).as_ref(), &[-660_000.0]);
+        assert_eq!((daily.index, daily.flags), (-8, STARTED));
+    }
+
+    #[test]
+    fn a_run_from_before_zero_fires_every_instant_it_reaches() {
+        // Between instants: the start is none, then -2, -1, 0 and 1 s are each reached once.
+        let off = run(trigger(1.0, 0.0).as_ref(), &[-2.5, -1.5, -0.5, 0.5, 1.5]);
+        assert_eq!(off.outs, [false, true, true, true, true]);
+        assert_eq!((off.index, off.warnings), (1, 0));
+        // On an instant: every frame from -3 s on.
+        let on = run(trigger(1.0, 0.0).as_ref(), &[-3.0, -2.0, -1.0, 0.0, 1.0]);
+        assert_eq!(on.outs, [true; 5]);
+        // Finer than the period: only the frame that reaches an instant.
+        let fine = run(
+            trigger(2.0, 0.0).as_ref(),
+            &[-4.0, -3.5, -3.0, -2.5, -2.0, -1.5, -1.0, -0.5, 0.0],
+        );
+        assert_eq!(
+            fine.outs,
+            [true, false, false, false, true, false, false, false, true]
+        );
+        // A phase: period 2 s shifted by 0.5 s has instants at ..., -3.5, -1.5, 0.5, 2.5.
+        let shifted = run(
+            trigger(2.0, 0.5).as_ref(),
+            &[-3.5, -2.5, -1.5, -0.5, 0.5, 1.5],
+        );
+        assert_eq!(shifted.outs, [true, false, true, false, true, false]);
+        // A shift above the period and a negative shift are their phase: the same lattice.
+        for shift in [2.5, -1.5, -3.5, 4.5] {
+            let same = run(
+                trigger(2.0, shift).as_ref(),
+                &[-3.5, -2.5, -1.5, -0.5, 0.5, 1.5],
+            );
+            assert_eq!(same.outs, shifted.outs, "shift {shift}");
+        }
+        // The tolerance of a later frame is the index's: up to 1e-9 periods early, never late.
+        let early = run(trigger(1.0, 0.0).as_ref(), &[-3.5, -3.0 - 1e-10, -2.5]);
+        assert_eq!(early.outs, [false, true, false]);
+    }
+
+    #[test]
+    fn a_daily_trigger_from_minus_660000_s_fires_the_eight_midnights_to_zero() {
+        // The run of issue #835: `period = 86400`, `shift = 0`, from -660000 s to 0 s. The
+        // pinned source fires at -604800, -518400, ..., -86400 and 0 s: eight instants.
+        let block = trigger(86_400.0, 0.0);
+        let times: Vec<f64> = (0..=55)
+            .map(|n| -660_000.0 + 12_000.0 * f64::from(n))
+            .collect();
+        assert_eq!(times[55], 0.0);
+        let got = run(block.as_ref(), &times);
+        let fired: Vec<f64> = times
+            .iter()
+            .zip(&got.outs)
+            .filter_map(|(t, y)| y.then_some(*t))
+            .collect();
+        // Each midnight is seen at the first 12000 s frame at or after it.
+        assert_eq!(
+            fired,
+            [
+                -600_000.0, -516_000.0, -432_000.0, -336_000.0, -252_000.0, -168_000.0, -84_000.0,
+                0.0
+            ]
+        );
+        assert_eq!((got.index, got.warnings, got.flags), (0, 0, STARTED));
+        // The lattice does not depend on the start: from zero on, a run started at zero fires
+        // the same frames.
+        let onward: Vec<f64> = (0..=30).map(|n| 12_000.0 * f64::from(n)).collect();
+        let from_zero = run(block.as_ref(), &onward);
+        let mut both = times.clone();
+        both.extend_from_slice(&onward[1..]);
+        let from_before = run(block.as_ref(), &both);
+        assert_eq!(from_before.outs[55..], from_zero.outs[..]);
+        assert_eq!(from_before.index, from_zero.index);
+        // And the run repeats bit for bit.
+        assert_eq!(run(block.as_ref(), &both), from_before);
+    }
+
+    #[test]
+    fn a_first_frame_just_after_an_instant_fires() {
+        // Owner ruling of 2026-12-01 on issue #835: an instant is any lattice point within
+        // `1e-9 * period`, on either side, so a run that starts inside that window after an
+        // instant fires on its first frame. The pinned source does not: its first instant is at
+        // or after the start's own period.
+        //
+        // A daily period shifted by -5e-5 s: the phase is 86399.99995 s, so the lattice point
+        // `k = -1` lies 5e-5 s before zero, inside the 8.64e-5 s window.
+        let daily = trigger(86_400.0, -5e-5);
+        let got = run(daily.as_ref(), &[0.0, 86_399.0, 86_400.0]);
+        assert_eq!(got.outs, [true, false, true]);
+        assert_eq!(run(daily.as_ref(), &[0.0]).index, -1);
+        // Outside the window (1e-4 s after the instant) the start is no instant.
+        assert_eq!(run(trigger(86_400.0, -1e-4).as_ref(), &[0.0]).outs, [false]);
+        // `shift = -1e-17` at a 1 s period: the floored modulo gives a phase of exactly the
+        // period, so the lattice point `k = -1` is exactly zero.
+        let folded = trigger(1.0, -1e-17);
+        let got = run(folded.as_ref(), &[0.0, 0.5, 1.0]);
+        assert_eq!(got.outs, [true, false, true]);
+        assert_eq!(run(folded.as_ref(), &[0.0]).index, -1);
+        // The same window after `t = 0`, which the block had before the ruling: a phase 5e-10 s
+        // below the period, and a start 1e-10 s after 1 s.
+        assert_eq!(
+            run(trigger(1.0, -5e-10).as_ref(), &[1.000_000_000_1]).outs,
+            [true]
+        );
+    }
+
+    #[test]
+    fn an_unstarted_region_is_the_first_frame_whatever_the_context_says() {
+        // A direct caller that never marks a frame initial gets the first-frame rule from the
+        // region alone: the same outputs, warnings and words as the marked run.
+        for times in [
+            &[0.0, 1.0, 2.0][..],
+            &[0.3, 1.3],
+            &[-2.5, -1.5, 0.5],
+            &[-3.0, -2.0],
+            &[1000.0, 1001.0],
+            &[-1000.5, -999.5],
+            &[0.0, 2.5, 6.0],
+        ] {
+            let block = trigger(1.0, 0.0);
+            assert_eq!(
+                run_marked(block.as_ref(), times, false),
+                run_marked(block.as_ref(), times, true),
+                "{times:?}"
+            );
+        }
+        // And a started region is a later frame even when the context is marked initial: it
+        // fires on a new index and warns on a span.
+        let block = trigger(1.0, 0.0);
+        let mut region = vec![0u64; 2];
+        block.init_state(&mut region, &ParamTable::default());
+        assert_eq!(frame(block.as_ref(), &mut region, 0.0, true), (true, 0));
+        assert_eq!(frame(block.as_ref(), &mut region, 0.5, true), (false, 0));
+        assert_eq!(frame(block.as_ref(), &mut region, 2.5, true), (true, 1));
+        assert_eq!(region, [2, STARTED | WARNED]);
     }
 
     #[test]
     fn a_frame_spanning_several_instants_warns_once_and_keeps_the_index() {
         let block = trigger(1.0, 0.0);
         // 0 -> 2.5 spans the instants 1 and 2: one warning; 2.5 -> 6 spans 3 to 6: none more.
-        let (outs, warnings, word) = run(block.as_ref(), &[0.0, 2.5, 6.0, 7.0]);
-        assert_eq!(outs, [true, true, true, true]);
-        assert_eq!(warnings, 1);
-        assert_eq!(sample_trigger_word(word), (7, true));
-        assert_eq!(word.cast_signed(), -(7 + 2));
-        // One instant per frame never warns; a large first step does not either (the start).
-        assert_eq!(run(block.as_ref(), &[0.0, 1.0, 2.0, 3.0]).1, 0);
-        assert_eq!(run(block.as_ref(), &[1000.0, 1001.0]).1, 0);
-        // Before any instant (index -1) a frame that reaches two instants is a span too.
-        let late = trigger(1.0, 0.5);
-        let (_, warnings, word) = run(late.as_ref(), &[0.0, 2.0]);
-        assert_eq!((warnings, sample_trigger_word(word)), (1, (1, true)));
+        let got = run(block.as_ref(), &[0.0, 2.5, 6.0, 7.0]);
+        assert_eq!(got.outs, [true, true, true, true]);
+        assert_eq!(
+            (got.warnings, got.index, got.flags),
+            (1, 7, STARTED | WARNED)
+        );
+        // One instant per frame never warns; the first frame never does, however far its time
+        // is from zero, on either side.
+        for times in [
+            &[0.0, 1.0, 2.0, 3.0][..],
+            &[1000.0, 1001.0],
+            &[-1000.0, -999.0],
+            &[-1000.5, -999.5],
+            &[-2.5, -1.5, -0.5, 0.5],
+        ] {
+            let got = run(block.as_ref(), times);
+            assert_eq!((got.warnings, got.flags), (0, STARTED), "{times:?}");
+        }
+        // Spans before zero and across it warn as spans after it do.
+        for (times, index) in [
+            (&[-5.0, -2.5][..], -3),
+            (&[-0.5, 1.5], 1),
+            (&[-4.0, 4.0], 4),
+        ] {
+            let got = run(block.as_ref(), times);
+            assert_eq!(
+                (got.warnings, got.index, got.flags),
+                (1, index, STARTED | WARNED),
+                "{times:?}"
+            );
+        }
+        // A start before the first non-negative instant (shift 0.5), then two instants at once.
+        let got = run(trigger(1.0, 0.5).as_ref(), &[0.0, 2.0]);
+        assert_eq!(
+            (got.warnings, got.index, got.flags),
+            (1, 1, STARTED | WARNED)
+        );
     }
 
     #[test]
-    fn the_warned_mark_does_not_change_what_the_block_emits() {
+    fn the_span_test_does_not_overflow_across_the_whole_index_range() {
+        // From the lowest representable time to the highest: the indices are `i64::MIN` and
+        // `i64::MAX - 2047`, whose difference does not fit an `i64`. One warning, no panic (this
+        // runs under debug codegen, where an overflowing subtraction would panic).
         let block = trigger(1.0, 0.0);
-        let times = [0.0, 2.5, 3.0, 3.5, 4.0, 9.0, 9.5];
-        // The same run, with the mark cleared after every frame: the same outputs.
-        let mut a = vec![0u64; 1];
-        let mut b = vec![0u64; 1];
+        let got = run(block.as_ref(), &[LOWEST_TIME, HIGHEST_TIME]);
+        assert_eq!(got.outs, [true, true]);
+        assert_eq!(
+            (got.warnings, got.index, got.flags),
+            (1, i64::MAX - 2047, STARTED | WARNED)
+        );
+        assert_eq!(run(block.as_ref(), &[LOWEST_TIME]).index, i64::MIN);
+        // Past the range the index saturates: one more frame fires, then none, with no panic.
+        let got = run(block.as_ref(), &[LOWEST_TIME, 1e30, 1e31]);
+        assert_eq!(got.outs, [true, true, false]);
+        assert_eq!((got.warnings, got.index), (1, i64::MAX));
+        // Time moving back leaves the index where it was.
+        let got = run(block.as_ref(), &[5.0, -5.0, 5.5, 6.0]);
+        assert_eq!(got.outs, [true, false, false, true]);
+        assert_eq!((got.warnings, got.index), (0, 6));
+    }
+
+    #[test]
+    fn a_reseeded_region_starts_again_and_rearms_the_warning() {
+        let block = trigger(1.0, 0.0);
+        let mut region = vec![0u64; 2];
+        block.init_state(&mut region, &ParamTable::default());
+        assert_eq!(frame(block.as_ref(), &mut region, -4.0, true), (true, 0));
+        assert_eq!(frame(block.as_ref(), &mut region, -1.5, false), (true, 1));
+        assert_eq!(region, [(-2i64).cast_unsigned(), STARTED | WARNED]);
+        // A `resume` seeds the region again: the next frame anchors anew, off the grid here,
+        // and a later span warns again.
+        block.init_state(&mut region, &ParamTable::default());
+        assert_eq!(region, [0, 0]);
+        assert_eq!(frame(block.as_ref(), &mut region, 10.5, true), (false, 0));
+        assert_eq!(region, [10, STARTED]);
+        assert_eq!(frame(block.as_ref(), &mut region, 13.0, false), (true, 1));
+    }
+
+    #[test]
+    fn the_warned_flag_does_not_change_what_the_block_emits() {
+        let block = trigger(1.0, 0.0);
+        let times = [-3.0, -0.5, 0.0, 0.5, 1.0, 6.0, 6.5];
+        // The same run, with the flag cleared after every frame: the same outputs and index.
+        let mut a = vec![0u64; 2];
+        let mut b = vec![0u64; 2];
         block.init_state(&mut a, &ParamTable::default());
         block.init_state(&mut b, &ParamTable::default());
-        let count = Count::default();
+        let mut warned = 0;
         for (k, &t) in times.iter().enumerate() {
-            let cx = Ctx::new(t, &count).with_initial(k == 0);
-            let (mut ya, mut yb) = (None, None);
-            block.emit_from_state(&cx, &[], &a, &mut |_, v| {
-                ya = Some(matches!(v, Value::Boolean(true)))
-            });
-            block.emit_from_state(&cx, &[], &b, &mut |_, v| {
-                yb = Some(matches!(v, Value::Boolean(true)))
-            });
+            let (ya, wa) = frame(block.as_ref(), &mut a, t, k == 0);
+            let (yb, _) = frame(block.as_ref(), &mut b, t, k == 0);
             assert_eq!(ya, yb, "t {t}");
-            block.update_state(&cx, &[], &mut a);
-            block.update_state(&cx, &[], &mut b);
-            let (index, _) = sample_trigger_word(b[0]);
-            b[0] = sample_trigger_encode(index, false);
-            assert_eq!(sample_trigger_word(a[0]).0, index, "t {t}");
+            warned += wa;
+            b[1] &= !WARNED;
+            assert_eq!(a[0], b[0], "t {t}");
+        }
+        assert_eq!((warned, a[1], b[1]), (1, STARTED | WARNED, STARTED));
+    }
+
+    #[test]
+    fn the_state_contract_accepts_exactly_the_two_words_domain() {
+        let block = trigger(1.0, 0.0);
+        let check = |words: &[u64], t: f64| block.validate_state(words, t, t);
+        let ok = |index: i64, flags: u64, t: f64| check(&[index.cast_unsigned(), flags], t).is_ok();
+        // The index of the model time, at any sign, started, warned or not. A warned region is
+        // accepted at a negative index and at index 0: the block does not know where it started.
+        for (index, t) in [
+            (3, 3.5),
+            (0, 0.0),
+            (0, 0.5),
+            (-1, -0.5),
+            (-4, -3.5),
+            (-4, -4.0),
+            (i64::MIN, LOWEST_TIME),
+            (i64::MAX - 2047, HIGHEST_TIME),
+        ] {
+            assert!(ok(index, STARTED, t), "index {index} at {t}");
+            assert!(
+                ok(index, STARTED | WARNED, t),
+                "warned index {index} at {t}"
+            );
+        }
+        // Refused: another index, ahead, behind, of the other sign or at an extreme.
+        for (index, t) in [
+            (2, 3.5),
+            (4, 3.5),
+            (-3, 3.5),
+            (-4, 3.5),
+            (0, 3.5),
+            (i64::MIN, 3.5),
+            (i64::MAX, 3.5),
+            (-3, -3.5),
+            (-5, -3.5),
+            (3, -3.5),
+            (4, -3.5),
+            (0, -3.5),
+            (i64::MIN, -3.5),
+            (i64::MAX, -3.5),
+            (0, -0.5),
+            (-1, 0.0),
+        ] {
+            for flags in [STARTED, STARTED | WARNED] {
+                let refusal = check(&[index.cast_unsigned(), flags], t).unwrap_err();
+                assert!(refusal.contains("does not match model time"), "{refusal}");
+            }
+        }
+        // Refused: a region that is not two words.
+        for words in [&[][..], &[3][..], &[3, STARTED, 0][..], &[STARTED][..]] {
+            let refusal = check(words, 3.5).unwrap_err();
+            assert!(refusal.contains("state length"), "{refusal}");
+        }
+        // Refused: every bit outside the two flags, alone and beside them.
+        for bit in 2..64 {
+            for flags in [1u64 << bit, STARTED | 1 << bit, STARTED | WARNED | 1 << bit] {
+                assert!(!ok(3, flags, 3.5), "flags {flags:#x}");
+            }
+        }
+        assert!(!ok(3, u64::MAX, 3.5));
+        // Refused: `STARTED` clear after a completed frame, the seed included.
+        for flags in [0, WARNED] {
+            let refusal = check(&[3, flags], 3.5).unwrap_err();
+            assert!(refusal.contains("not started"), "{refusal}");
+        }
+        assert!(check(&[0, 0], 0.0).is_err());
+        // Refused: a model time whose index is not an `i64`.
+        for t in [1e30, -1e30, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let refusal = check(&[0, STARTED], t).unwrap_err();
+            assert!(refusal.contains("not representable"), "{t}: {refusal}");
+        }
+        // What a run leaves validates at its last frame, before zero and after it.
+        for times in [&[-2.5, -1.5][..], &[-4.0, -1.5, 1.0], &[0.0, 2.5], &[-7.0]] {
+            let got = run(block.as_ref(), times);
+            let last = times[times.len() - 1];
+            assert!(ok(got.index, got.flags, last), "{times:?}");
         }
     }
 
     #[test]
-    fn the_state_contract_accepts_exactly_the_word_s_domain() {
+    fn representable_times_are_those_whose_index_fits_an_i64() {
         let block = trigger(1.0, 0.0);
-        let ok = |word: i64, t: f64| block.validate_state(&[word.cast_unsigned()], t, t).is_ok();
-        // Unwarned: the index of the model time, -1 before the first instant.
-        assert!(ok(3, 3.5));
-        assert!(ok(-1, -0.5));
-        // Warned: `-(index + 2)` for an index of at least 1.
-        assert!(ok(-(3 + 2), 3.5));
-        // Refused: another index, ahead or behind, warned or not; a warned index below 1; the
-        // extremes; a negative that decodes to an index ahead of the model time.
-        for word in [
-            2,
-            4,
-            -1,
-            -2,
-            -3,
-            -(4 + 2),
-            i64::MIN,
-            i64::MAX,
-            -(1_000_000 + 2),
-        ] {
-            assert!(!ok(word, 3.5), "word {word}");
+        let region = [0u64, 0];
+        for t in [0.0, -0.0, -1.0, -660_000.0, LOWEST_TIME, HIGHEST_TIME] {
+            assert!(block.time_is_representable(t, &region), "{t}");
         }
-        assert!(!ok(-2, 0.5), "a warned index 0");
-        // Encoding at the integer limit never overflows: an index that cannot carry the mark is
-        // stored unwarned.
-        assert_eq!(
-            sample_trigger_word(sample_trigger_encode(i64::MAX, true)),
-            (i64::MAX, false)
-        );
-        assert_eq!(
-            sample_trigger_word(sample_trigger_encode(i64::MAX - 2, true)),
-            (i64::MAX - 2, true)
-        );
-        assert_eq!(
-            sample_trigger_word(i64::MIN.cast_unsigned()),
-            (i64::MAX - 1, true)
-        );
+        for t in [
+            -9_223_372_036_854_777_856.0,
+            9_223_372_036_854_775_808.0,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert!(!block.time_is_representable(t, &region), "{t}");
+        }
+        assert!(block.simulation_time_is_representable(LOWEST_TIME, HIGHEST_TIME, &region));
+        assert!(block.simulation_time_is_representable(-660_000.0, 0.0, &region));
+        assert!(!block.simulation_time_is_representable(-1e30, 0.0, &region));
+        assert!(!block.simulation_time_is_representable(0.0, 1e30, &region));
     }
 }

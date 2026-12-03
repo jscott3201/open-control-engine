@@ -158,11 +158,13 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-`development` carries 0.6.0, the version of the v0.6.0 tag, until the first change after the
-tag that moves a format's bytes or meaning bumps it to the next milestone's version (standing
-rule 10). The 0.6.0 bump came early in M3 (issue #683): a Real parameter written as an Integer
-is held as a Real from load on; the bump to 0.6.0 is why a blob or a snapshot release 0.5.0
-wrote is refused with `EngineVersionMismatch`. What has merged since the tag is in the changelog's
+`development` carries 0.7.0. The first change after the v0.6.0 tag that moves a format's bytes
+bumped it (standing rule 10, issue #835): `CDL.Logical.Sources.SampleTrigger` fires its instants
+before `t = 0`, which takes a second state word, so the state layout, the class signature hash
+and the content id of every model that holds one move. A blob or a snapshot release 0.6.0 wrote
+is refused with `EngineVersionMismatch`, as release 0.5.0's have been since the 0.6.0 bump early
+in M3 (issue #683: a Real parameter written as an Integer is held as a Real from load on). What
+has merged since the tag is in the changelog's
 [unreleased section](../CHANGELOG.md#unreleased).
 
 ## Open follow-ups

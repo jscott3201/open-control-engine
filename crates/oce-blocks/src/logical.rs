@@ -10,6 +10,10 @@ use oce_model::{ParamTable, Value};
 
 use crate::constructed::buffer_words;
 use crate::math;
+use crate::state_contract_sample_clock::{
+    self as sample_clock, SAMPLE_TRIGGER_FLAGS_WORD, SAMPLE_TRIGGER_INDEX_WORD,
+    SAMPLE_TRIGGER_STARTED, SAMPLE_TRIGGER_WARNED,
+};
 use crate::{
     Block, BlockKind, BlockSignature, Ctx, EventSignal, PortKind, PortShape,
     ResolvedBlockSignature, Time, read_bool,
@@ -505,40 +509,19 @@ const SAMPLE_INDEX_EPS: f64 = 1e-9;
 const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than one sample instant; \
      the frame fires once for all of them (host frame step above the sample period)";
 
-/// Decode the state word: the last fired sample index (`-1` before the first) and whether the
-/// span warning was emitted. A warned word stores `-(index + 2)`, which no unwarned word (`>= -1`)
-/// can hold, so the one word keeps the whole index range.
-pub(crate) fn sample_trigger_word(word: u64) -> (i64, bool) {
-    let w = word.cast_signed();
-    if w >= -1 {
-        (w, false)
-    } else {
-        (-(w + 2), true)
-    }
-}
-
-/// Encode a last fired index and the warned mark (see [`sample_trigger_word`]). A warned index
-/// that cannot be encoded (beyond `i64::MAX - 1`, which no representable time reaches) is stored
-/// unwarned.
-pub(crate) fn sample_trigger_encode(index: i64, warned: bool) -> u64 {
-    let word = if warned && index >= 0 {
-        index
-            .checked_neg()
-            .and_then(|n| n.checked_sub(2))
-            .unwrap_or(index)
-    } else {
-        index
-    };
-    word.cast_unsigned()
-}
-
 /// `CDL.Logical.Sources.SampleTrigger` — a parameter-clocked Boolean pulse that is `true` on exactly
-/// the tick that first reaches each periodic sample instant `phase + k·period` (`k ≥ 0`), where
-/// `phase = mod(shift, period)` is the floored Modelica modulo in `[0, period)` at CDL start time
-/// `0`. This matches Buildings `SampleTrigger.mo`'s `t0 = mod(shift, period)` anchoring. It is the
-/// trigger generator that drives the `Discrete.*` / triggered families. A **source** (no inputs), so
-/// `feeds_through` is vacuously `false` (the `Constant` convention). Stateful `[S]`: the last sample
-/// index already fired lives in one `[S]` state word as an `i64` (seeded to `-1` = "no sample yet").
+/// the tick that first reaches each periodic sample instant `phase + k·period`, for **every integer
+/// `k`**, where `phase = mod(shift, period)` is the floored Modelica modulo in `[0, period)`. This
+/// is the lattice of Buildings `SampleTrigger.mo`, whose first instant is
+/// `t0 = integer(start/period)·period + mod(shift, period)` of the run's start time (Modelica's
+/// `integer` is a floor): a run that starts before `t = 0` fires the instants before zero, and the
+/// lattice does not depend on where the run starts (issue #835). It is the trigger generator that
+/// drives the `Discrete.*` / triggered families. A **source** (no inputs), so `feeds_through` is
+/// vacuously `false` (the `Constant` convention).
+///
+/// Stateful `[S]`, two words: word 0 is the last reached lattice index, an `i64` of any sign, and
+/// word 1 holds two flags, `STARTED` (bit 0: word 0 holds an index) and `WARNED` (bit 1: the span
+/// warning was emitted). Both are seeded to zero, and the first call anchors the index.
 ///
 /// Defined at **any host cadence** (`01` §11.1 req 1/2): frames coarser than `period` (fires on
 /// the tick that first reaches/passes a boundary), equal to it, or finer (fires only on the
@@ -547,11 +530,16 @@ pub(crate) fn sample_trigger_encode(index: i64, warned: bool) -> u64 {
 /// behavior OUT of the conformance guarantee, `01` §11.1 req 2 / `07` §13, since the `EventAligned`
 /// driver pins a tick on every instant).
 ///
-/// **The initial frame** (the frame driver's first frame after the state was seeded) emits `true`
-/// only when its time is itself a sample instant, within the same `1e-9 · period` as the index;
+/// **The first frame** is the call that finds `STARTED` clear, whatever [`Ctx::is_initial`] says
+/// (the frame driver marks that frame initial too, so the two agree there; a direct call on a
+/// freshly seeded region is the first frame as well). It emits `true` only when its time is
+/// itself a sample instant, within the same `1e-9 · period` as the index, on either side of it;
 /// an off-grid start emits `false` and records the instant it passed, so the next frame fires on
 /// the next instant (issue #800, decision 3: Modelica's `sample` fires at the start only when the
-/// start is an instant). A direct call outside the frame driver is never the initial frame.
+/// start is an instant). It never warns. One consequence is accepted and pinned (owner ruling of
+/// 2026-12-01 on issue #835): a run that starts up to `1e-9 · period` *after* an instant fires on
+/// its first frame (up to 8.64e-5 s at a daily period), where the pinned source, which anchors at
+/// or after the start's own period, does not.
 ///
 /// **What an event input sees** (issue #800, design note `docs/design/pulse-event-inputs.md`).
 /// The output is a *sample* to an event input's cone: in Modelica `sample()` stays true through
@@ -559,7 +547,7 @@ pub(crate) fn sample_trigger_encode(index: i64, warned: bool) -> u64 {
 /// An event input fed by it (directly or through stateless logic) fires on every frame it is
 /// true, `Not` of it never fires, and at a `period` at or below the frame step every frame fires.
 /// A frame that spans several instants still fires once: the first time that happens the block
-/// warns, once (a host cadence above `period`; the warned mark lives in the state word, so a
+/// warns, once (a host cadence above `period`; the `WARNED` flag lives in the state, so a
 /// snapshot carries it).
 #[derive(Clone, Copy, Debug)]
 pub struct SampleTrigger {
@@ -579,9 +567,9 @@ impl Default for SampleTrigger {
 }
 
 impl SampleTrigger {
-    /// Current sample index `k = floor((t − phase)/period + ε)`, where
+    /// Current sample index `k = floor((t − phase)/period + ε)`, of any sign, where
     /// `phase = mod(shift, period)` is the floored Modelica modulo in `[0, period)` for a positive
-    /// period, or a value `< 0` before the first instant. A pure function of `t_now` and the block's
+    /// period. A pure function of `t_now` and the block's
     /// parameters (`01` §11.1 req 1) — it never panics, including on a non-positive or NaN `period`:
     /// `period` is **input-derived**, so the degraded path stays panic-free in *all* builds (no
     /// `debug_assert`), and the `f64 → i64` cast saturates rather than wrapping at extreme horizons.
@@ -602,13 +590,13 @@ impl SampleTrigger {
         (t_now - phase) / self.period + SAMPLE_INDEX_EPS
     }
 
-    /// Whether `t_now` is itself a sample instant `phase + k·period` (`k ≥ 0`), within
+    /// Whether `t_now` is itself a sample instant `phase + k·period`, for any integer `k`, within
     /// `ε · period` on either side: the position lies in `[k, k + 2ε)` for its floor `k`. The
     /// degenerate non-positive `period` of a direct construction counts `t_now >= shift`.
     fn on_grid(&self, t_now: Time) -> bool {
         if self.period > 0.0 {
             let x = self.position(t_now);
-            x - math::floor(x) < 2.0 * SAMPLE_INDEX_EPS && self.sample_index(t_now) >= 0
+            x - math::floor(x) < 2.0 * SAMPLE_INDEX_EPS
         } else {
             t_now >= self.shift
         }
@@ -636,24 +624,21 @@ impl Block for SampleTrigger {
         false // a source: no inputs, nothing to feed through (the `Constant` convention)
     }
     fn state_len(&self) -> usize {
-        1 // one word holds the last fired sample index (i64 reinterpreted into the u64 word)
+        2 // the last reached index (an `i64` in the `u64` word) and the flag word
     }
     fn init_state(&self, region: &mut [u64], _params: &ParamTable) {
-        region[0] = (-1i64).cast_unsigned(); // -1 == "no sample fired yet"
+        // Not started: the index word means nothing until the first call sets `STARTED`.
+        region[SAMPLE_TRIGGER_INDEX_WORD] = 0;
+        region[SAMPLE_TRIGGER_FLAGS_WORD] = 0;
     }
     fn validate_state(&self, region: &[u64], state_t: Time, _prev_t: Time) -> Result<(), String> {
-        crate::state_contract::validate_sample_trigger(region, state_t, self.period, self.shift)
+        sample_clock::validate_sample_trigger(region, state_t, self.period, self.shift)
     }
     fn time_is_representable(&self, t_now: Time, _region: &[u64]) -> bool {
-        crate::state_contract::sample_trigger_time_representable(t_now, self.period, self.shift)
+        sample_clock::sample_trigger_time_representable(t_now, self.period, self.shift)
     }
     fn simulation_time_is_representable(&self, first: Time, last: Time, _region: &[u64]) -> bool {
-        crate::state_contract::sample_trigger_horizon_representable(
-            first,
-            last,
-            self.period,
-            self.shift,
-        )
+        sample_clock::sample_trigger_horizon_representable(first, last, self.period, self.shift)
     }
     fn emit_from_state(
         &self,
@@ -662,22 +647,32 @@ impl Block for SampleTrigger {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        let (last_k, _) = sample_trigger_word(region[0]);
-        let fires = if ctx.is_initial() {
-            self.on_grid(ctx.t())
+        let fires = if region[SAMPLE_TRIGGER_FLAGS_WORD] & SAMPLE_TRIGGER_STARTED == 0 {
+            self.on_grid(ctx.t()) // the first frame: true iff the start is an instant
         } else {
-            self.sample_index(ctx.t()) > last_k // true iff a new boundary reached
+            // True iff a new instant was reached, on either side of `t = 0`.
+            self.sample_index(ctx.t()) > region[SAMPLE_TRIGGER_INDEX_WORD].cast_signed()
         };
         emit(0, Value::Boolean(fires));
     }
     fn update_state(&self, ctx: &Ctx<'_>, _inputs: &[Value], region: &mut [u64]) {
-        let (last_k, mut warned) = sample_trigger_word(region[0]);
         let k = self.sample_index(ctx.t());
-        if !ctx.is_initial() && !warned && k > last_k && k - last_k > 1 {
+        let flags = region[SAMPLE_TRIGGER_FLAGS_WORD];
+        if flags & SAMPLE_TRIGGER_STARTED == 0 {
+            // The first frame anchors the index, of any sign, and never warns.
+            region[SAMPLE_TRIGGER_INDEX_WORD] = k.cast_unsigned();
+            region[SAMPLE_TRIGGER_FLAGS_WORD] = SAMPLE_TRIGGER_STARTED;
+            return;
+        }
+        let last_k = region[SAMPLE_TRIGGER_INDEX_WORD].cast_signed();
+        // More than one instant in the frame. `saturating_add` keeps the comparison exact over
+        // the whole index range: from `i64::MIN` to the last representable index, `k - last_k`
+        // would overflow.
+        if flags & SAMPLE_TRIGGER_WARNED == 0 && k > last_k.saturating_add(1) {
             ctx.warn("CDL.Logical.Sources.SampleTrigger", SAMPLE_SPAN_WARNING);
-            warned = true;
+            region[SAMPLE_TRIGGER_FLAGS_WORD] = flags | SAMPLE_TRIGGER_WARNED;
         }
         // Snap to the latest crossed boundary (fire-once).
-        region[0] = sample_trigger_encode(k.max(last_k), warned);
+        region[SAMPLE_TRIGGER_INDEX_WORD] = k.max(last_k).cast_unsigned();
     }
 }

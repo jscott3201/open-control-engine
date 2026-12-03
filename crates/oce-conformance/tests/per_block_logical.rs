@@ -179,6 +179,16 @@ const SAMPLE_TRIGGER_NEGATIVE_SHIFT_PARAMS: &[Param] = &[
         value: ParamValue::Real("-0.5"),
     },
 ];
+const SAMPLE_TRIGGER_UNIT_PERIOD_PARAMS: &[Param] = &[
+    Param {
+        name: "period",
+        value: ParamValue::Real("1.0"),
+    },
+    Param {
+        name: "shift",
+        value: ParamValue::Real("0.0"),
+    },
+];
 const SOURCE_PULSE_PARAMS: &[Param] = &[
     Param {
         name: "width",
@@ -532,6 +542,22 @@ const CASES: &[BlockCase] = &[
         BOOL_Y,
     ),
     case(
+        "logical_sample_trigger_negative_start",
+        "CDL.Logical.Sources.SampleTrigger",
+        "Sources/SampleTrigger/negative_start",
+        &[],
+        SAMPLE_TRIGGER_UNIT_PERIOD_PARAMS,
+        BOOL_Y,
+    ),
+    case(
+        "logical_sample_trigger_negative_start_coarse",
+        "CDL.Logical.Sources.SampleTrigger",
+        "Sources/SampleTrigger/negative_start_coarse",
+        &[],
+        SAMPLE_TRIGGER_UNIT_PERIOD_PARAMS,
+        BOOL_Y,
+    ),
+    case(
         "logical_source_pulse",
         "CDL.Logical.Sources.Pulse",
         "Sources/Pulse",
@@ -585,6 +611,8 @@ const STATEFUL_LOGICAL_SLUGS: &[&str] = &[
     "logical_sample_trigger",
     "logical_sample_trigger_shift_after_period",
     "logical_sample_trigger_negative_shift",
+    "logical_sample_trigger_negative_start",
+    "logical_sample_trigger_negative_start_coarse",
 ];
 
 #[test]

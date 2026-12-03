@@ -120,7 +120,7 @@
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.6.0"
+      "S231:translationSoftwareVersion": "0.7.0"
     },
     {
       "@id": "urn:oce:author:CoolingCoilValve.alc_prop_k",

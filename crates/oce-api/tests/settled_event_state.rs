@@ -8,8 +8,12 @@
 //! scratch program on `development` 56f93247, the commit before the rule. Its previous-trigger
 //! words hold the frame value `v` (true: `Change` was true at 2 s), where this build stores `w`
 //! (false for a direct pulse), and its `SampleTrigger` word is the plain index 2 (not warned).
+//! It carries engine version 0.6.0. While the workspace was at 0.6.0 it restored, merging at
+//! most one event at the boundary; since the workspace moved to 0.7.0 (issue #835, standing
+//! rule 10) its version refuses it, and that is all this file still asks of it.
+//! `engine_0_6_0_artefacts.rs` holds the snapshot release 0.6.0 itself wrote of this model.
 
-use oce_api::{Engine, EngineStateSnapshot, Value};
+use oce_api::{Engine, EngineStateError, EngineStateSnapshot, Value};
 use oce_graph::blob::Executable;
 
 const MODEL: &str = include_str!("fixtures/pulse_snapshot.jsonld");
@@ -24,14 +28,14 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-fn loaded() -> Engine {
+pub(crate) fn loaded() -> Engine {
     let mut engine = Engine::new();
     engine.load_cxf(MODEL.as_bytes()).expect("loads");
     engine
 }
 
 /// One frame: the count, the latch, the sample, and how many warnings it emitted.
-fn frame(engine: &mut Engine, t: f64, u: bool) -> (i64, bool, f64, usize) {
+pub(crate) fn frame(engine: &mut Engine, t: f64, u: bool) -> (i64, bool, f64, usize) {
     let (pu, pr) = (format!("{ROOT}u"), format!("{ROOT}uR"));
     let prepared = engine
         .prepare_frame(
@@ -63,7 +67,7 @@ fn frame(engine: &mut Engine, t: f64, u: bool) -> (i64, bool, f64, usize) {
 }
 
 #[test]
-fn a_snapshot_written_before_the_rule_restores_with_at_most_one_event_merged_at_the_boundary() {
+fn every_change_is_counted_from_the_first_frame_on() {
     // This build from the start: changes at 1, 2, 3 and 5 s, all counted.
     let mut fresh = loaded();
     let mut counts = Vec::new();
@@ -78,27 +82,22 @@ fn a_snapshot_written_before_the_rule_restores_with_at_most_one_event_merged_at_
         counts.push(frame(&mut fresh, t, u).0);
     }
     assert_eq!(counts, [0, 1, 2, 3, 3, 4]);
+}
 
+#[test]
+fn a_snapshot_written_before_the_rule_is_refused_by_its_engine_version() {
     // The pre-rule snapshot after 2 s holds count 1 (it merged 1 and 2 s) and the stored frame
-    // value `true`. Restored here, the change at 3 s meets that stored `true` where `w = false`
-    // would be: it merges with the one before the snapshot, as the old rule did, and nothing is
-    // counted twice. The change at 5 s, with a word this build wrote, counts.
-    let snapshot =
-        EngineStateSnapshot::from_bytes(&unhex(BEFORE_RULE)).expect("the 0.6.0 snapshot decodes");
-    let mut restored = loaded();
-    restored.restore_state(&snapshot).expect("restores");
-    let after: Vec<i64> = [(3.0, true), (4.0, true), (5.0, false)]
-        .into_iter()
-        .map(|(t, u)| frame(&mut restored, t, u).0)
-        .collect();
-    assert_eq!(after, [1, 1, 2]);
-
-    // Its SampleTrigger word is unwarned: the first frame that spans instants warns, once.
-    let warnings: Vec<usize> = [(7.5, false), (10.0, false)]
-        .into_iter()
-        .map(|(t, u)| frame(&mut restored, t, u).3)
-        .collect();
-    assert_eq!(warnings, [1, 0]);
+    // value `true` where this build stores `w = false`. Engine 0.6.0 restored it and merged the
+    // change at 3 s with the one before the snapshot. This build is another engine version, so
+    // the snapshot never reaches a restore: the decoder refuses it at its version field.
+    match EngineStateSnapshot::from_bytes(&unhex(BEFORE_RULE)) {
+        Err(EngineStateError::EngineVersionMismatch { found, expected }) => {
+            assert_eq!((found.major, found.minor, found.patch), (0, 6, 0));
+            assert_eq!(expected, oce_graph::blob::ENGINE_VERSION);
+        }
+        Err(other) => panic!("expected EngineVersionMismatch, got {other:?}"),
+        Ok(_) => panic!("a snapshot of engine 0.6.0 was accepted"),
+    }
 }
 
 #[test]

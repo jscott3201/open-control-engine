@@ -120,6 +120,7 @@ mod source_pulse;
 mod source_timetable;
 mod state_contract;
 mod state_contract_registry;
+mod state_contract_sample_clock;
 mod utilities;
 
 pub use conversions::{BooleanToInteger, BooleanToReal, IntegerToReal, RealToInteger};

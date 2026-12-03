@@ -97,7 +97,7 @@ impl Block for UnitDelay {
         region[UNIT_DELAY_INITIALIZED_WORD] = bool_word(false);
     }
     fn validate_state(&self, region: &[u64], state_t: f64, _prev_t: f64) -> Result<(), String> {
-        crate::state_contract::validate_sampled(
+        crate::state_contract_sample_clock::validate_sampled(
             region,
             state_t,
             valid_sample_period(self.sample_period),
@@ -106,7 +106,7 @@ impl Block for UnitDelay {
         )
     }
     fn time_is_representable(&self, t_now: f64, region: &[u64]) -> bool {
-        crate::state_contract::sampled_time_representable(
+        crate::state_contract_sample_clock::sampled_time_representable(
             t_now,
             region,
             valid_sample_period(self.sample_period),
@@ -115,7 +115,7 @@ impl Block for UnitDelay {
         )
     }
     fn simulation_time_is_representable(&self, first: f64, last: f64, _region: &[u64]) -> bool {
-        crate::state_contract::sampled_horizon_representable(
+        crate::state_contract_sample_clock::sampled_horizon_representable(
             first,
             last,
             valid_sample_period(self.sample_period),
