@@ -591,9 +591,10 @@ Every hold of the run above is a whole number of frames. The
 otherwise from a model of the equations, and the owner ruled on 2026-12-02 (issue #874) that a
 hold that is not a multiple of the frame period is accepted as frame sampling, on the argument
 that the engine's effective hold is the authored one rounded up to the frame grid, so `y` never
-changes faster than authored. This run puts the tool under that argument, and the owner restated
-the acceptance on it the same day (below). **It is evidence only: `Stage` is unchanged and this
-change registers nothing; `DVG-000015` covers the four on-grid runs of the first pilot.**
+changes faster than authored. This run puts the tool under that argument, and the owner revised
+the accepted limit on it the same day (below). **It is evidence only: `Stage` is unchanged and
+this change registers nothing; `DVG-000015` covers the four on-grid runs of `StagePilot`
+(GitHub #878).**
 
 **What ran.** Two pilots in the same container (`regenerate.sh ... stage-off-grid`,
 `simulate_stage_off_grid.mos`), the pinned `Stage.mo` in each:
@@ -683,17 +684,21 @@ output on every run and clock. Four things separate the two:
    ahead in some places and behind in others.
 2. *The expiry is seen late*, on a newer sample (above).
 3. *The single evaluation* of `DVG-000015`, which governs the engine wherever the hold is at
-   most the frame period (0.3 and 0.5 s here, and 0.1 s at 0.1 s frames, where the engine
-   changes `y` at most four times in thirty frames), and one change of `h_low` at 1.5 s. The
+   most the frame period (0.3 and 0.5 s at 1 s frames, where the engine changes `y` at most
+   four times in thirty frames, and 0.1 s at 0.1 s frames), and one change of `h_low` at 1.5 s. The
    engine differs from the settled equations on 15 of the 34 runs.
 4. *Clock arithmetic* (issue #883, below). Every hold of the 0.1 s pilot is a whole number of
    frames, so once 3 is removed this is all that is left of that pilot.
 
 **The engine keeps its own hold.** On every run and clock the engine never fires, and so never
 changes `y`, sooner than `holdDuration` after its own last firing, and not before the first
-hold has run: 931 firings and 661 changes of `y` checked, by the block's own comparison
-(`t >= tNext` with `tNext = t_fire + holdDuration`), so it holds by construction. OpenModelica's
-firings are a hold apart too. This is the property that protects equipment, and it is exact.
+hold has run. The 661 changes of `y` are read from the engine's own tables and checked with
+the block's own comparison; the 931 firings (a firing need not change `y`) are those of the
+once-a-frame equations, which equal the engine's output on every run and clock, so for them it
+holds by construction (`t >= tNext` with `tNext = t_fire + holdDuration`). OpenModelica's
+firings are a hold apart too. This is the property that protects equipment, and it is exact to
+within the clock's rounding: the tightest elapsed time between two engine changes, less the
+hold, is about -1.05e-15 s, on accumulated time.
 
 **The engine is not always the later of the two.** Each engine change of `y` is set beside
 OpenModelica's output. Of the 142 changes on the 1 s runs:
@@ -737,16 +742,15 @@ hold, and at holds above the frame period the two outputs differ for up to eight
 after one differing firing the two are different firing sequences on different samples, not one
 sequence displaced.
 
-**Owner ruling (2026-12-02, issue #874).** The frame-sampling acceptance stands, restated: the
-property that protects equipment is the minimum time between stage changes, and it holds
-exactly. The accepted limit is stated as: with a hold off the frame grid the engine may change
-stage before or after a Modelica tool would, by up to just under `holdDuration`, and never
-sooner than `holdDuration` after its own last change. No register entry covers these runs yet:
-`DVG-000016`, an accepted and documented limit, will be registered in its own PR after the
-`Stage` fix has re-blessed the two off-grid engine tables, so that its evidence shows frame
-sampling alone and not a mix with `DVG-000015`. The measurements above bear on the "just under
-`holdDuration`" of that statement: it matches every lead this run saw, and the trails and the
-stretches of differing output are longer.
+**Owner ruling (2026-12-02, issue #874), revised on this evidence.** The accepted limit reads:
+"The engine never changes stage sooner than `holdDuration` after its own last change (exact, by construction). Against a Modelica tool, a hold that is not a multiple of the frame period gives a different firing sequence; no bound on how far apart the two are is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are observations. A hold that is a multiple of the frame period is the documented way to follow the tool."
+In this run's terms: the longest lead is 1.5 s (`late_expiry` at 2.5 s, frame 6, where
+OpenModelica had not moved in that frame interval); the longest OpenModelica took to follow at
+all is 2.0 s, after a crossing (the same run, frame 3). Of the 17 trails 4 are longer than the
+hold, 1 equals it and 12 are shorter; the longest is 4.5 s. No register entry covers these
+runs yet: `DVG-000016`, an accepted and documented limit, will be registered in its own PR
+after the `Stage` fix has re-blessed the two off-grid engine tables, so that its evidence shows
+frame sampling alone and not a mix with `DVG-000015`.
 
 **A model of the engine after the fix (not engine evidence).** The same recurrence settled at
 each frame is the rule of the design note. It keeps the hold in the same way (2,570 firings and
@@ -793,8 +797,10 @@ OpenModelica or on how long the two outputs differ (the figures above are what t
 gave), a varying frame period, an input that moves between frames, a tolerance on the expiry
 comparison, another tool or tool version, or another architecture: two pilots, each run on
 `linux/arm64`; two regenerations wrote byte-identical files. OpenModelica finds a hold's end
-late by about 1.1e-9 s more at each firing in a row, so a run with around 900 consecutive
-firings would carry it past the projection's 1e-6 s window. The tests are in
+later with every firing in a row, and faster than linearly (1.8e-8 s late at the 50th of
+`cycle`'s 199 firings, 6.1e-8 s at the 100th, 1.3e-7 s at the 150th, 2.19e-7 s at the last);
+all of it is inside the projection's 1e-6 s window, and how many more firings in a row would
+leave the window was not measured. The tests are in
 `oce-conformance`'s `conformance` binary, which runs nightly, not per PR.
 
 ### Commissioning on recorded data: the Building 33 day

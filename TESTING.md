@@ -305,8 +305,10 @@ difference (the pinned class in continuous time is OpenModelica, once a frame th
 tests what the owner's ruling rests on: it is an oracle for "the engine never fires sooner than
 `holdDuration` after its own last firing", which holds on every run and clock, and it sets
 each of the engine's 142 changes of `y` on the 1 s runs beside OpenModelica's output and pins
-the frames: 87 meet it, 17 trail it, 26 lead it and 12 cross it, so the engine may change stage
-before or after the tool. The times it pins are observed, not bounds. It also runs the same
+the frames: 87 meet it, 17 trail it, 26 lead it and 12 cross it. By the owner's ruling of
+2026-12-02 on issue #874, "no bound on how far apart the two are is claimed, and the measured
+maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are
+observations": the file pins those maxima as observations, not bounds. It also runs the same
 checks on a model of the engine after the `Stage` fix (the equations settled at each frame),
 which is not engine evidence. It is not an oracle for the engine after the `Stage` fix, nor
 for a tolerance on the expiry comparison (it counts, for issue #883, how often the engine waits

@@ -177,18 +177,19 @@ Three things fall outside it.
 
   **The tool run** (GitHub #888,
   [verification evidence](../verification-evidence.md#integersstage-with-a-hold-off-the-frame-grid-against-openmodelica)).
-  OpenModelica confirms both mechanisms, the counterexample and the late expiry, and that the
-  engine never fires sooner than `holdDuration` after its own last firing. It also shows that
+  OpenModelica confirms both mechanisms, the counterexample and the late expiry. The run's
+  tests establish from the engine's own output that it never changes `y` sooner than
+  `holdDuration` after its own last change. The run also shows that
   the engine is not always the later of the two: because each engine hold is rounded up and
   both fire again at the top stage, the two firing sequences have different periods, and of 142
   engine changes on the 1 s runs 87 meet the tool's, 17 trail it, 26 lead it and 12 cross it.
-  *Owner ruling (2026-12-02), on that evidence:* the frame-sampling acceptance stands,
-  restated. The property that protects equipment is the minimum time between stage changes,
-  and it holds exactly. The accepted limit is: with a hold off the frame grid the engine may
-  change stage before or after a Modelica tool would, by up to just under `holdDuration`, and
-  never sooner than `holdDuration` after its own last change. It is to be registered as
-  `DVG-000016`, an accepted and documented limit, in its own PR after the fix has re-blessed
-  the two off-grid engine tables.
+  *Owner ruling (2026-12-02), on that evidence:* the accepted limit reads
+  "The engine never changes stage sooner than `holdDuration` after its own last change (exact, by construction). Against a Modelica tool, a hold that is not a multiple of the frame period gives a different firing sequence; no bound on how far apart the two are is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are observations. A hold that is a multiple of the frame period is the documented way to follow the tool."
+  "Exact" is to within the clock's rounding, since the block compares `t >= tNext` in `f64`
+  (the tightest elapsed gap minus the hold is about -1.05e-15 s, on accumulated time). The
+  longest lead is where the tool follows the engine to a stage it had not moved from; after a
+  crossing it took up to 2.0 s. The limit is to be registered as `DVG-000016`, an accepted and
+  documented limit, in its own PR after the fix has re-blessed the two off-grid engine tables.
 - **A nominal whole-frame hold that is not one in `f64`** ([decision 10](#decisions)). When the
   frame period is not a power of two, `t + holdDuration` can land one ulp after the frame it
   names. At 0.1 s frames and `holdDuration = 0.3`, `t(k) + 0.3 > t(k + 3)` at 350 of 1997 frames
@@ -523,7 +524,10 @@ independent review. The rest are this note's own. No question is left open.
     never changes faster than authored. Pin the engine's behaviour, and say so in the execution
     profile and the `holdDuration` vocabulary note. The build is not held." The OpenModelica run
     of section 2.3's cases (follow-up A) "starts now as its own change, so the claim is
-    tool-backed before the fix ships"; until it lands, section 2.3's figures are models.
+    tool-backed before the fix ships". It landed as GitHub #888, and the limit was revised on
+    its evidence the same day (section 2.3, "The tool run"): no bound against the tool is
+    claimed. Section 2.3's two counterexamples are tool-backed; its counts on random traces
+    remain models.
 
 **Order from here**, as the ruling gives it: this note merges; `DVG-000015` is registered in its
 own PR; the off-grid tool run; then the fix, after issue #835's build bumps the workspace to

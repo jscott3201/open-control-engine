@@ -69,7 +69,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - **`Integers.Stage` ran in OpenModelica with holds off the frame grid: the engine keeps its
   own hold since its own last change, and it is not always the later of the two**
   (GitHub #888, issues #874 and #883). Evidence only: `Stage` is unchanged and this change
-  registers nothing; `DVG-000015` covers the four on-grid runs of the first pilot. Two pilots run the pinned `Stage.mo` in the digest-pinned OpenModelica 1.25.1
+  registers nothing; `DVG-000015` covers the four on-grid runs of `StagePilot` (GitHub #878).
+  Two pilots run the pinned `Stage.mo` in the digest-pinned OpenModelica 1.25.1
   container (`regenerate.sh ... stage-off-grid`): `StageOffGridPilot.mo`, thirty 1 s frames with
   holds of 0.3, 0.5, 1.5 and 2.5 s at `n` = 2, 4 and 8, `h` at both validated bounds, the
   counterexample and the late expiry of `docs/design/stage-settled-state.md` and a start below
@@ -98,8 +99,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
     hold is at most the frame period; and at 0.1 s frames what is left is clock arithmetic
     (issue #883).
   - **The engine keeps its own hold, and may be ahead of the tool or behind it.** The engine
-    never fires, and so never changes `y`, sooner than `holdDuration` after its own last
-    firing, on every run and clock (931 firings, 661 changes; by construction). Of its 142
+    never changes `y` sooner than `holdDuration` after its own last change, on every run and
+    clock: 661 changes read from its own tables, exact to within the clock's rounding (and 931
+    firings of the once-a-frame equations, by construction). Of its 142
     changes on the 1 s runs 87 reach a stage in the same frame interval as OpenModelica, 17
     trail it (OpenModelica had been there for up to 4.5 s at a 2.5 s hold), 26 lead it (in 23
     OpenModelica follows, up to 1.5 s later at a 2.5 s hold) and 12 come where OpenModelica
@@ -108,10 +110,15 @@ and a gate that accepted any text would restore exactly the false assurance desc
     frame; not engine evidence): at a hold of half a frame it equals OpenModelica at every
     frame, at 0.3 s it differs at single frames, and at 1.5 and 2.5 s it is today's engine but
     for one change.
-  - **Owner ruling (2026-12-02, issue #874), on this evidence.** The frame-sampling acceptance
-    stands, restated: with a hold off the frame grid the engine may change stage before or
-    after a Modelica tool would, by up to just under `holdDuration`, and never sooner than
-    `holdDuration` after its own last change. No register entry covers these runs yet:
+  - **Owner ruling (2026-12-02, issue #874), revised on this evidence.** The accepted limit
+    reads: "The engine never changes stage sooner than `holdDuration` after its own last
+    change (exact, by construction). Against a Modelica tool, a hold that is not a multiple of
+    the frame period gives a different firing sequence; no bound on how far apart the two are
+    is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a
+    2.5 s hold on 1 s frames) are observations. A hold that is a multiple of the frame period
+    is the documented way to follow the tool." The longest the tool took to follow after
+    moving elsewhere first is 2.0 s; 4 of the 17 trails are longer than the hold. No register
+    entry covers these runs yet:
     `DVG-000016` will be registered as an accepted limit in its own PR after the `Stage` fix
     re-blesses the two off-grid engine tables. `docs/design/stage-settled-state.md` section
     2.3 says so.
@@ -120,8 +127,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
     table's clock, 13 of 61 on `k * 0.1` and 32 of 54 on accumulated time, and on 0 of 18, 0
     of 18 and 11 of 17 holds of 1 s.
   - No block, golden or format changed. Both test files are in the `conformance` binary
-    (nightly). `docs/ci-and-the-gate.md` and `.agents/project-facts.md` now list the nine
-    modules of that binary that read vendored files (`open_modelica_pulse_events` was missing).
+    (nightly). `docs/ci-and-the-gate.md`, `.agents/project-facts.md` and `AGENTS.md` now list
+    the nine modules of that binary that read vendored files (`open_modelica_pulse_events` was missing).
 - **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
   upstream's behaviour, and the engine differs from the tool where an event needs a second
   evaluation** (GitHub #878, issue #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned

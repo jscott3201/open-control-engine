@@ -33,10 +33,12 @@
 //! at the frames and between them, and for where the engine's frame-sampled output equals it.
 //! **It is not an oracle for** which of the two is right when they differ: by the owner's ruling
 //! of 2026-12-02 on issue #874 a hold that is not a multiple of the frame period is accepted as
-//! frame sampling, restated on this evidence the same day: the engine may change stage before
-//! or after a Modelica tool would, and never sooner than `holdDuration` after its own last
-//! change. This change registers nothing and `Stage` is unchanged; `DVG-000015` covers the four
-//! on-grid runs of the first pilot, and `DVG-000016` is to be registered for these in its own PR
+//! frame sampling, with the limit revised on this evidence the same day: "The engine never
+//! changes stage sooner than `holdDuration` after its own last change (exact, by construction).
+//! Against a Modelica tool, a hold that is not a multiple of the frame period gives a different
+//! firing sequence; no bound on how far apart the two are is claimed". This change registers
+//! nothing and `Stage` is unchanged; `DVG-000015` covers the four on-grid runs of `StagePilot`
+//! (GitHub #878), and `DVG-000016` is to be registered for these in its own PR
 //! after the `Stage` fix re-blesses the two engine tables. What the ruling rests on is tested in
 //! `open_modelica_stage_hold_claim.rs`, with the equations that explain each difference.
 //!
