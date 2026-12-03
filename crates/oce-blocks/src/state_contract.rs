@@ -167,7 +167,9 @@ fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
 /// `integers_stage_state_tests.rs`, and issue #892 adds checks that read the parameters:
 /// - word 6 true with the hold already run, at a hold that moves the clock. A snapshot that a
 ///   0.7.0 development build wrote before issue #874's build has this shape once a firing's hold
-///   has run, and the condition then never rises again, so `y` keeps its stage;
+///   has run. Restored, the block misses the firing owed at the end of that hold and fires
+///   next on a rising edge of the condition; where the two thresholds coincide (the top stage)
+///   the condition never falls, so `y` keeps its stage;
 /// - word 0 any `i64`, emitted as `y` until the next firing;
 /// - `tNext` far in the future or `+inf`, which freezes `y`;
 /// - `tNext` in the past, which lets one change come sooner than `holdDuration` after the last;

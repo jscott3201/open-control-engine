@@ -24,9 +24,9 @@ section with the rule as a boundary table and the accepted limit, and the resolv
 engine equals the equations settled at each frame on every run and clock of GitHub #888's two
 pilots, asserted directly, and equals OpenModelica on 11 of their 34 runs (5 before). Two
 departures from the note: **the provenance count rose from 424 to 429**, not from 422 to 427,
-because issue #835's build added two goldens after the note was written; and **`AGENTS.md` is
-not edited by the build PR**, whose brief kept that file out of its diff, so the count it pins
-(424) is left for the owner to move (decision 7). The tests of section 8 are in
+because issue #835's build added two goldens after the note was written; and **`AGENTS.md` was
+edited by the landing session**, not by the build, whose brief kept that file out of its diff
+(decision 7; the count it pins is 429). The tests of section 8 are in
 `blocks/integers_stage_tests.rs`, `integers_stage_settled_tests.rs` (the literal event
 iteration and the seeded sweep), `integers_stage_hold_tests.rs` and
 `integers_stage_state_tests.rs`, `oce-api`'s `stage_settled_state.rs`, `state_family_tests.rs`
@@ -329,8 +329,12 @@ shapes the previous meaning writes:
   - a firing frame stores the settled condition, which reads `t >= t + holdDuration`;
   - a quiet frame cannot turn a false condition true without firing.
 
-  The seeded sweep asserts this at every frame. Restored into this build, the
-  condition cannot rise, so `y` keeps its stage for good. `alternate` at a 1 s hold, captured
+  The seeded sweep asserts this at every frame. Restored into this build, the block
+  misses the firing owed at the end of that hold and fires next on a rising edge of the
+  condition. Where the two thresholds differ the checks can make the condition fall and rise
+  again (`alternate` after frame 2, words `1, 2.0, 0.5, 0.0, 1, 1, 1, 2.0`: `y` goes 1, 2, 2 on
+  the next frames, one firing late). Where they coincide (the top stage) the condition cannot
+  fall, so `y` keeps its stage for good. `alternate` at a 1 s hold, captured
   after frame 5 by the previous meaning (words `2, 5.0, 0.5, 0.5, 0, 0, 1, 5.0`), passes the
   validator and stays at 2 on every later frame, where this build run from the start gives
   `2 2 1 1 1 2 1 …` from frame 6.

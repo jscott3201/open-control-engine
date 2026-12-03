@@ -98,12 +98,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
   restore still accepts some regions the block never writes, and `integers_stage_state_tests.rs`
   pins them as accepted:
   - the condition word left true after the hold has run. A 0.7.0 development build before this
-    change wrote that shape, and restored here it keeps its stage for good;
+    change wrote that shape; restored here it misses the firing owed at the end of that hold,
+    and at the top stage keeps its stage for good;
   - any `y`;
   - a `tNext` that freezes `y` or lets one change beat the hold.
 
-  Issue #892 adds checks that read the parameters. The class signature hash, the blob goldens, the content ids and the frame digests do not move. The
-  engine never changes stage sooner than `holdDuration` after its own last change; at a hold
+  Issue #892 adds checks that read the parameters. The class signature hash, the blob goldens,
+  the content ids and the frame digests do not move, since no fixture document holds a `Stage`
+  and the hash covers a class's shape, not its tick. The engine never changes stage sooner than `holdDuration` after its own last change; at a hold
   that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
   an accepted limit that `docs/execution-profile.md` quotes.
 
@@ -123,7 +125,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   below `-h` among them, and gives the ruled limit as far as the note's 400 bytes allow: `y`
   never changes stage sooner than `holdDuration` after its own last change, and a hold that is
   a multiple of the frame period is the documented way to follow a Modelica tool. Another hold
-  gives a different firing sequence, and no bound on the gap is claimed. Its engine-agreement
+  gives a different firing sequence, no bound claimed on how far from it. Its engine-agreement
   test checks each claim against a
   loaded engine and OpenModelica's pinned outputs. `TESTING.md`, `docs/verification-evidence.md`,
   `docs/cdl-coverage.md`, `docs/state-compatibility.md`, `.agents/project-facts.md` and the

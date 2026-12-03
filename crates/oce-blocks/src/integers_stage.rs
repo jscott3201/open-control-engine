@@ -118,11 +118,15 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 /// A restore checks the eight words against one another, not against the parameters, so a
 /// region this block never writes can pass. Each of these cases is pinned as accepted:
 /// - the condition word true after the hold has run, at a hold that moves the clock. A 0.7.0
-///   development build before issue #874 wrote this shape after a firing's hold, and its stage
-///   is then kept for good;
+///   development build before issue #874 wrote this shape after a firing's hold. Restored, the
+///   block misses the firing owed at the end of that hold and fires next on a rising edge of
+///   the condition; where the two thresholds coincide (the top stage) there is none, and the
+///   stage is kept for good;
 /// - `y` set to any `i64`, which is emitted until the next firing;
 /// - `tNext` at `+inf` or far in the future, which freezes `y`;
-/// - `tNext` in the past, which lets one change come sooner than `holdDuration`.
+/// - `tNext` in the past, which lets one change come sooner than `holdDuration`;
+/// - thresholds that are not the stage's, or the upper check flipped while the lower is false,
+///   which the next firing corrects.
 ///
 /// Issue #892 adds checks that read the parameters.
 ///
