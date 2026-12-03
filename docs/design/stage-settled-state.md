@@ -26,7 +26,8 @@ pilots, asserted directly, and equals OpenModelica on 11 of their 34 runs (5 bef
 the other 23 that are on 1 s frames, each at a hold off the frame grid, are registered as
 `DVG-000016`, the accepted limit of decision 12, in a change of their own after the build
 (GitHub #893); the six on 0.1 s frames differ by clock arithmetic alone (decision 10, issue
-#883) and are outside it. Two
+#883) and are outside it, registered apart as `DVG-000017`, open and not accepted, which issue
+#883 decides. Two
 departures from the note: **the provenance count rose from 424 to 429**, not from 422 to 427,
 because issue #835's build added two goldens after the note was written; and **`AGENTS.md` was
 edited by the landing session**, not by the build, whose brief kept that file out of its diff

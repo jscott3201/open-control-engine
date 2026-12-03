@@ -602,8 +602,8 @@ the accepted limit on it the same day (below). It landed as evidence only (GitHu
 the `Stage` fix; the fix (issue #874) re-blessed the engine's two tables, and the figures below are
 the fixed engine's, with the earlier engine's beside them where they moved. **The 17 runs on 1 s
 frames that differ are registered as `DVG-000016`**, an accepted and documented limit
-(GitHub #893; the owner's ruling below); the six on 0.1 s frames that differ are outside it, by
-clock arithmetic alone (issue #883).
+(GitHub #893; the owner's ruling below); **the six on 0.1 s frames that differ, by clock
+arithmetic alone, are `DVG-000017`**, open and not accepted, which issue #883 decides (below).
 
 **What ran.** Two pilots in the same container (`regenerate.sh ... stage-off-grid`,
 `simulate_stage_off_grid.mos`), the pinned `Stage.mo` in each:
@@ -789,9 +789,9 @@ count of samples agrees, here firing counts differ widely. Its disposition quote
 above, and it binds the engine's and OpenModelica's tables of both pilots by digest, the 0.1 s
 pair as the control on the frame grid. `open_modelica_stage_off_grid.rs` names the entry on each
 of the 17 runs at their exact frames, and fails if an open entry compared there has no rows, if
-a row names an entry that is not open there, if a registered run's hold is on the frame grid or
-a difference outside the entry is off it, or if a bound table's digest moves. The six runs at
-0.1 s frames that differ are outside the entry (below).
+a row names an entry that is not open there, if a run under the entry has a hold on the frame
+grid, or if a bound table's digest moves. The six runs at 0.1 s frames that differ are not in
+it: they are `DVG-000017` (below).
 
 **By hold.** These figures were first computed on the settled recurrence, as a model of the
 engine after the fix (GitHub #888). The engine now equals that recurrence on every run and
@@ -830,10 +830,23 @@ OpenModelica's on the three clocks, and 41, 93 and 95 do not (before issue #874'
 and 60 met and 40, 93 and 95 did not). At a hold of one frame OpenModelica fires 199 times, at
 every frame from the first; the engine, which fired 29 times there before the fix, now differs
 from it at 25 frames of `cycle` from frame 3 on, where a one-frame hold ends an ulp past the next
-frame on the table's clock. The six runs here that differ on the table's clock are not
-`DVG-000016`: every hold is a whole number of frames, and on an exact clock the engine's rule
-gives OpenModelica's output on all nine. They stay pinned frame for frame, outside every entry,
-for issue #883.
+frame on the table's clock.
+
+**`DVG-000017`, open and not accepted.** The six runs here that differ on the table's clock are
+not `DVG-000016`: every hold is a whole number of frames, and on an exact clock the engine's rule
+gives OpenModelica's output on all nine. By the owner's ruling of 2026-12-02 on issue #883 they
+are registered as `DVG-000017`, "an open entry that is **not** an accepted limit (the
+`DVG-000013` kind)", and that issue decides it: keep the exact comparison and accept them, or
+compare with a tolerance and resolve them. Until then the comparison stays exact. On `cycle` the
+first hold to end past its frame starts at frame 2 at a one-frame hold
+(`0.2 + 0.1 = 0.30000000000000004`, one ulp past 0.3) and at frame 84 at a three-frame hold
+(`8.4 + 0.3 = 8.700000000000001`, one ulp past 8.7), where OpenModelica fires 1.6e-8 s after the
+frame; every engine hold that ends past its frame on the six runs does so by one ulp. The entry
+binds the 0.1 s engine and OpenModelica tables by digest, the pair `DVG-000016` binds as its
+control. `open_modelica_stage_off_grid.rs` names it on each of the six runs at their exact frames
+(25, 81, 20, 56, 1 and 1 of 200), and fails if a run under it has a hold off the frame grid or
+is not at 0.1 s frames, if the entry is not open, or if a bound table's digest moves. A run that
+differs can no longer be pinned there outside an entry.
 
 **What this run does not show:** a bound on how far the engine trails
 OpenModelica or on how long the two outputs differ (the figures above are what these traces

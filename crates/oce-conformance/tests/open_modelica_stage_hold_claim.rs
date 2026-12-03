@@ -32,7 +32,8 @@
 //! **The register.** Causes 1 and 2 are a hold off the frame grid: the 17 runs on 1 s frames
 //! that differ are `DVG-000016`, an accepted and documented limit, registered on their rows in
 //! `open_modelica_stage_off_grid.rs`. Cause 3 is not that entry's: the six runs on 0.1 s frames
-//! that differ are pinned there outside every entry, for issue #883.
+//! that differ are `DVG-000017`, open and not accepted, registered on their rows there for issue
+//! #883 to decide.
 //! `every_difference_is_a_hold_off_the_grid_or_the_clock_alone` shows that the two never mix:
 //! on an exact clock a hold on the frame grid gives OpenModelica's output, and at 1 s frames
 //! the exact clock gives the engine's.
@@ -266,9 +267,9 @@ fn the_pinned_equations_are_openmodelica_in_continuous_time_and_the_engine_settl
 /// counted in exact tenths of a second, give OpenModelica's output on every run whose hold is a
 /// whole number of frames: where the engine still differs there (one and three 0.1 s frames),
 /// the `f64` clock is the whole cause (issue #883), and the first test holds the same equations
-/// on the `f64` instants to the engine. At 1 s frames the exact clock gives the engine's output
-/// on every run, so each run there that differs does so by its hold off the grid alone: the
-/// runs of `DVG-000016`.
+/// on the `f64` instants to the engine: the runs of `DVG-000017`. At 1 s frames the exact clock
+/// gives the engine's output on every run, so each run there that differs does so by its hold
+/// off the grid alone: the runs of `DVG-000016`.
 #[test]
 fn every_difference_is_a_hold_off_the_grid_or_the_clock_alone() {
     let (mut on_the_grid, mut off_the_grid, mut clock) = (0, Vec::new(), Vec::new());

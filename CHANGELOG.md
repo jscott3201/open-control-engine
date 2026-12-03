@@ -157,6 +157,25 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to revision 30, traceability only.
 ### Verification
 
+- **`DVG-000017` registers, open and not accepted, `Integers.Stage`'s late firing at 0.1 s frames
+  from `f64` clock arithmetic** (issue #883). Six runs of `StageTenthFramePilot`, `cycle`,
+  `alternate` and `top_stage` at holds of one and three 0.1 s frames, differ from OpenModelica at
+  25, 81, 20, 56, 1 and 1 of 200 frames on the table's clock: at a firing the block sets
+  `tNext = t + holdDuration` in `f64`, which at some frames lands one ulp past the frame the hold
+  names (`0.2 + 0.1 = 0.30000000000000004`, `8.4 + 0.3 = 8.700000000000001`), so `t >= tNext`
+  fails there and the block fires at a later frame, where OpenModelica fires at the named one.
+  By the owner's ruling of 2026-12-02 on issue #883 they are registered as an open entry that is
+  not an accepted limit (the `DVG-000013` kind), and that issue decides it: keep the exact
+  comparison and accept it, or compare with a tolerance and resolve it. The entry binds the 0.1 s
+  engine and OpenModelica tables by digest. The six rows of `open_modelica_stage_off_grid.rs`,
+  pinned outside every entry until now, name it at the same frames, the four that pinned a count,
+  a first and a last frame now at every frame; the file's `Expect` loses its two unregistered
+  variants, so a run that differs can only be registered. The register check there holds each row
+  to the entry of its hold, `DVG-000016` off the frame grid and `DVG-000017` on it at 0.1 s
+  frames, and each entry to the tables it binds; eight mutations of the rows and the register
+  each fail a test there or the build. `DVG-000016`'s disposition names the new entry where it
+  said the six were outside it. The register holds seventeen entries, twelve of them open. No
+  behaviour, version, table or golden changes.
 - **`DVG-000016` registers, open, the accepted limit of `Integers.Stage` at a hold off the frame
   grid** (GitHub #893, issue #874). With a `holdDuration` that is not a multiple of the frame
   period the engine can act on an expired hold only at the next frame, where OpenModelica's
