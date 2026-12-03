@@ -1,0 +1,265 @@
+exit: 0
+--- stdout
+{
+  "@context": {
+    "S231": "http://data.ashrae.org/S231#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:oce:author:stage_zero_hold",
+      "@type": "S231:Block",
+      "S231:hasInput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.yCoo"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.yHea"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.yFan"
+        }
+      ],
+      "S231:containsBlock": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.cooSta"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.heaSta"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.fanSta"
+        }
+      ],
+      "S231:translationSoftware": "open-control-engine",
+      "S231:translationSoftwareVersion": "0.7.0"
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.cooSta",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.cooSta.n"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.cooSta.holdDuration"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.cooSta.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.cooSta.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.cooSta.n",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:value": 4
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.cooSta.holdDuration",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "0.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.cooSta.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.cooSta.y",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.yCoo"
+        }
+      ]
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.heaSta",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.heaSta.n"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.heaSta.holdDuration"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.heaSta.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.heaSta.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.heaSta.n",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:value": 1
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.heaSta.holdDuration",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "0.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.heaSta.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.heaSta.y",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.yHea"
+        }
+      ]
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.fanSta",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
+      "S231:hasParameter": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.fanSta.n"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.fanSta.holdDuration"
+        }
+      ],
+      "S231:hasInput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.fanSta.u"
+        }
+      ],
+      "S231:hasOutput": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.fanSta.y"
+        }
+      ]
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.fanSta.n",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:value": 2
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.fanSta.holdDuration",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:value": {
+        "@value": "60.0",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.fanSta.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.fanSta.y",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.yFan"
+        }
+      ]
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "urn:oce:author:stage_zero_hold.cooSta.u"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.heaSta.u"
+        },
+        {
+          "@id": "urn:oce:author:stage_zero_hold.fanSta.u"
+        }
+      ]
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.yCoo",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.yHea",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    },
+    {
+      "@id": "urn:oce:author:stage_zero_hold.yFan",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    }
+  ]
+}
+--- stderr
+tests/fixtures/inputs/stage_zero_hold.oce:12:42: warning[stage-zero-hold] cooSta.holdDuration: `holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change
+tests/fixtures/inputs/stage_zero_hold.oce:13:42: warning[stage-zero-hold] heaSta.holdDuration: `holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change
+oce emit tests/fixtures/inputs/stage_zero_hold.oce: 6416 bytes of CXF on stdout; 2 warning finding(s)

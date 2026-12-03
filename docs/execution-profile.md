@@ -270,7 +270,27 @@ stores those settled values in its one update (issue #874; design note
 
 `holdDuration = 0` keeps upstream's latches: at the top stage `n`, at 0 after a negative sample,
 and from the start when `u` begins above `h` or below `-h`, the condition stays true and `y` never
-changes again, in the engine and in OpenModelica alike. Issue #879 adds a load-time warning.
+changes again, in the engine and in OpenModelica alike. At `n = 1` both thresholds are 0 at either
+stage, so the first change is the last. A model with such a `Stage` loads with the warning
+`stage-zero-hold`, one for each instance, its subject the instance (issue #879): CDL admits the
+value, so the load is not refused, and the warning changes nothing the block does. The authoring
+layer reports it as a warning finding, advice that refuses nothing (its decision 14 as amended):
+`oce check`, `oce validate` and `oce emit` show it and exit `0` when nothing else is wrong, and
+`oce id` prints the id. It reads the hold as grounded at load, so `0.0`, `-0.0`, an Integer `0` and
+a binding that evaluates to 0 warn, and any positive hold does not; a hold that does not ground is
+refused with its own code and no warning. A positive hold below half an ulp of the frame time also
+leaves `tNext` at the firing frame and behaves like 0 from that time on, but which holds do depends
+on the clock, which the load does not know (issue #883).
+
+Each warning takes its 315-byte message and its subject from the validator's 8 MiB diagnostic list,
+so `floor(8,388,608 / (315 + subject bytes))` of them fit: 21,788 at 70-byte subjects. One more is
+refused as `resource-limit-exceeded`, naming the first warning the list could not hold. Through a
+CXF document, whose instances take three nodes each (the block and the two ports its class
+requires) of the 65,536 a document may hold, 70 bytes is the shortest subject that reaches the
+list's bound, and a document of 21,788 such instances, whose warnings fit, is refused instead by
+the 4 MiB bound on the model's canonical encoding. Both are typed refusals: `oce-validate`'s
+`stage_hold_tests.rs` pins the count with a hand-built model and `oce-api`'s `stage_zero_hold.rs`
+through a document.
 
 **A hold that is not a multiple of the frame period** (owner ruling of 2026-12-02 on issue #874).
 The engine fires only at a frame at or after `tNext`, so its effective hold is the authored one

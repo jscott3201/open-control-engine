@@ -19,7 +19,9 @@
 //!    `--namespace` rule, then both validation stages over the bytes emitted. An error finding is
 //!    `not-loadable` with the findings in the report, an emitted document larger than an engine
 //!    loads included (`document-too-large`, the finding `emit` reports); a malformed namespace
-//!    is `invalid-namespace`;
+//!    is `invalid-namespace`. A warning finding (stage 2's `stage-zero-hold`, decision 14 as
+//!    amended for issue #879) stops nothing: the id is printed, and the finding is in the
+//!    report (`--json`, or the stderr rendering);
 //! 5. a fresh engine loads the CXF bytes (`not-loadable`, with the engine's diagnostic codes)
 //!    and names the loaded model.
 //!

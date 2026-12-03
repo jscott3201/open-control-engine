@@ -35,7 +35,8 @@ fn refusal_codes(bytes: &[u8]) -> Option<Vec<String>> {
     }
 }
 
-/// Load `bytes` and require no warning: stage 2 turns every load warning into an error finding.
+/// Load `bytes` and require no warning: stage 2 turns every load warning into an error finding,
+/// but `stage-zero-hold`, which these sequences cannot raise (they hold no `Stage`).
 fn load_warning_free(namespace: &str, bytes: &[u8]) {
     let (_, report) = load(bytes).unwrap_or_else(|e| panic!("{namespace:?} refused: {e}"));
     let codes: Vec<&str> = report.warnings.iter().map(|w| w.code.as_str()).collect();

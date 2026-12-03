@@ -623,6 +623,7 @@ m.y -> y
     let mut findings = [engine_finding(
         anchor,
         "parameter-out-of-range",
+        crate::validate::Severity::Error,
         subject,
         detail,
     )];

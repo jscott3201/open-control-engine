@@ -1,6 +1,7 @@
 //! Stage 2 (authoring note, "Validator"; decisions 4 and 14): every engine diagnostic of a
 //! sequence stage 1 passes is an error finding with the engine's code, mapped onto the model
-//! through the IRI scheme, with `origin = engine`.
+//! through the IRI scheme, with `origin = engine`. The one exception, a warning about a
+//! configuration CDL admits (`stage-zero-hold`, issue #879), is `engine_advice.rs`'s.
 
 use crate::support;
 

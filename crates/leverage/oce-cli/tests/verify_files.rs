@@ -211,6 +211,53 @@ fn an_authored_subject_verifies_to_the_receipt_of_its_emitted_cxf() {
 }
 
 #[test]
+fn an_authored_subject_with_a_zero_hold_runs_and_deny_warnings_answers_no() {
+    // Authoring decision 14 as amended (issue #879): the `stage-zero-hold` warning finding stops
+    // nothing, so the text runs to the receipt of its emitted CXF; the engine's load warning in
+    // that receipt is what `--deny-warnings` counts, for either form. `u` starts above `h`, so at
+    // a zero hold `y` keeps `pre_y_start`, 0.
+    let dir = scratch("verify_zero_hold");
+    let sequence = "sequence zero_hold\nderived_from none\n\nin u : Real\nout y : Integer\n\n\
+                    block sta = CDL.Integers.Stage(n = 2, holdDuration = 0)\n\nu -> sta.u\n\
+                    sta.y -> y\n";
+    let vectors = r#"{
+  "schema": "oce/vectors/v1",
+  "clock": { "step_s": 60, "horizon_s": 300 },
+  "scenarios": [
+    {
+      "name": "start_above_h",
+      "inputs": { "u": 0.8 },
+      "expect": [{ "output": "y", "from_s": 0, "to_s": 300, "equals": 0 }]
+    }
+  ]
+}
+"#;
+    fs::write(dir.join("stage.oce"), sequence).expect("write the sequence");
+    fs::write(dir.join("vectors.json"), vectors).expect("write the vectors");
+    let emitted = oce_in(&dir, &["emit", "stage.oce"], b"");
+    assert_eq!(emitted.code, 0, "{}", emitted.transcript());
+    fs::write(dir.join("stage.cxf.json"), &emitted.stdout).expect("write the CXF");
+
+    let verify = |subject: &str, deny: bool| {
+        let mut args = vec!["verify", "vectors.json", "--subject", subject];
+        if deny {
+            args.push("--deny-warnings");
+        }
+        oce_in(&dir, &args, b"")
+    };
+    let from_cxf = verify("stage.cxf.json", false);
+    assert_eq!(from_cxf.code, 0, "{}", from_cxf.transcript());
+    assert_eq!(from_cxf.report()["body"]["load_warnings_total"], 1);
+    let from_text = verify("stage.oce", false);
+    assert_eq!(from_text.code, 0, "{}", from_text.transcript());
+    assert_eq!(from_text.stdout, from_cxf.stdout);
+    for subject in ["stage.oce", "stage.cxf.json"] {
+        let denied = verify(subject, true);
+        assert_eq!(denied.code, 1, "{subject}: {}", denied.transcript());
+    }
+}
+
+#[test]
 fn the_name_gives_the_form_cxf_before_wire_and_the_flag_overrides_it() {
     let dir = scratch("verify_forms");
     ahu_into(&dir);

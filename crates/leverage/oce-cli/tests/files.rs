@@ -7,7 +7,7 @@ mod support;
 
 use std::path::Path;
 
-use support::{author_fixture, crate_dir, oce, oce_in, scratch};
+use support::{author_fixture, case_in, crate_dir, oce, oce_in, scratch};
 
 /// The `oce-author` text fixtures, referenced in place, relative to the crate directory.
 fn text_fixtures(subdir: &str, suffix: &str) -> Vec<String> {
@@ -135,6 +135,27 @@ fn emit_output_file_equals_stdout_and_the_report_names_it() {
     );
     let dash = oce_in(&dir, &["emit", "econ.oce", "-o", "-"], b"");
     assert_eq!(dash.stdout, stdout.stdout, "-o - is stdout");
+}
+
+#[test]
+fn emit_output_file_with_advice_is_written_and_the_report_lists_the_findings() {
+    // Authoring decision 14 as amended (issue #879): the two `stage-zero-hold` warning findings
+    // stop nothing. The file is the CXF `emit` prints, and the report on stdout lists them.
+    let dir = scratch("emit_output_advice");
+    let input = crate_dir().join("tests/fixtures/inputs/stage_zero_hold.oce");
+    std::fs::copy(input, dir.join("stage_zero_hold.oce")).expect("copy");
+    case_in(
+        &dir,
+        "emit_output_stage_zero_hold",
+        0,
+        &["emit", "stage_zero_hold.oce", "-o", "out.cxf.json"],
+    );
+    let stdout = oce_in(&dir, &["emit", "stage_zero_hold.oce"], b"");
+    assert_eq!(stdout.code, 0, "{}", stdout.transcript());
+    assert_eq!(
+        std::fs::read(dir.join("out.cxf.json")).expect("the file is written"),
+        stdout.stdout
+    );
 }
 
 #[test]

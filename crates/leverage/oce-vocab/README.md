@@ -176,7 +176,8 @@ one line of plain text per rule that constrains the parameter's *value*, in the 
 | `BooleanArrayTrueCountEquals` | `the number of true msk_<i> == nout` | the array and the count |
 
 A `warns` line names the case the engine warns about and still loads; the authoring validator
-reports every engine warning as an error. A Real bound is spelled as Rust prints the `f64`, which
+reports every such warning as an error (only `stage-zero-hold`, which no rule raises, stays advice
+there; issue #879). A Real bound is spelled as Rust prints the `f64`, which
 reads back to the same bits. The twelve rule kinds about a value's type (`Required`, `Boolean`,
 `Real`, `EnumMembers`), an array's shape (`IntegerArrayElements`, `RealArrayElements`,
 `BooleanArrayElements`, `RealMatrixElements`, `TimeTableMatrix`, `TimeTableOffset`) and port

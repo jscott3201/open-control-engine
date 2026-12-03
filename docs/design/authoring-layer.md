@@ -340,7 +340,8 @@ It runs in two stages (decision 4):
 Every engine **warning** becomes an error finding with the engine's code. The emitter's contract is
 a warning-free import ([acceptance precondition 4](../cxf-composite-subset.md#acceptance-preconditions)),
 so an unused boundary input, which the engine reports as warning `unused-boundary-input`, is an
-error here (decision 14).
+error here (decision 14). *As amended (issue #879):* `stage-zero-hold` is the one exception, a
+warning finding (decision 14).
 
 **Finding codes.** The vocabulary starts from the prototype's eighteen codes, renamed to this
 repo's conventions. Where the engine has a `DiagCode` for the defect, the finding uses that string
@@ -379,8 +380,9 @@ pre-empt where one exists. The table is a test fixture: gate item 3 is a table-d
 | `algebraic-loop` | engine | — | 2 | — (one finding per member) |
 | `unused-boundary-input` | engine (warning → error) | `unused-input` | 2 | — |
 | `undriven-boundary-output` | engine (warning → error) | — | 2 | — |
+| `stage-zero-hold` | engine (warning → warning; added 2026-12-03, issue #879, decision 14 as amended) | — | 2 | — |
 | `document-too-large` | author-only (added 2026-11-09) | — | 2 | — (the emitted document exceeds `MAX_CXF_BYTES`) |
-| `load-failed` | engine (added 2026-11-09) | — | 2 | — (a refusal that carries no coded diagnostic) |
+| `load-failed` | engine (added 2026-11-09) | — | 2 | — (a refusal that carries no coded error: no coded diagnostic, or since issue #879 only informational records and `stage-zero-hold` advice, so a failed load always has an error finding) |
 | any other `DiagCode` | engine | — | 2 | passed through verbatim |
 
 `parameter-out-of-range` also covers, author-side only, a String value the wire form cannot carry
@@ -690,6 +692,14 @@ so no suffix stops a model it accepts from printing.
 warning is a defect in the authored sequence, not advice. This covers `unused-boundary-input`,
 `undriven-boundary-output` and parameter-rule warnings such as `uLow == uHigh` on
 `CDL.Reals.Hysteresis`.
+*As amended (issue #879), by the owner's ruling of 2026-12-03:* "advisory in authoring": a
+warning about a CDL-legal configuration is advice. The engine's `stage-zero-hold` (a
+`CDL.Integers.Stage` at `holdDuration = 0`, which the upstream `Stage.mo` documents as "Set to 0
+to disable hold time") is a warning finding that `check`, `validate` and `emit` show and that
+does not refuse; every other engine warning stays an error. `oce verify --deny-warnings` and
+`oce verify --commission --deny-warnings` still answer no on it. The one place the severity is
+decided is `oce-author`'s `validate/engine_severity.rs`, a table of every code the engine raises
+as a warning that a test holds to the engine's sources.
 
 **15. Array parameters.** Text writes `[1, 2]` and `[[1, 0], [0, 1]]`; the wire form
 lists one `{name, value}` per element under the catalog's `<i>`, `<row>`, `<col>` template names,
@@ -821,7 +831,8 @@ The architect pass on the draft (owner consulted on 11, 12 and 20) ruled:
   (`anyOf`, no `oneOf`); String parameters may take references; decision 8 reworded.
 - 12 accepted; decision 6 now names whitespace, section grouping and canonical Real spelling.
 - 13 accepted: base units only in M2, `1 h` refused.
-- 14 accepted: every engine warning is an error finding.
+- 14 accepted: every engine warning is an error finding. Amended 2026-12-03 (issue #879): a
+  warning about a CDL-legal configuration (`stage-zero-hold`) is a warning finding.
 - 15 accepted; #440 exposes the template expansion.
 - 16 accepted: the emitter never fills a default.
 - 17 accepted: relation lists are always arrays.
