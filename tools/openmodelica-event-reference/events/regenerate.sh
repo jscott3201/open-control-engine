@@ -28,7 +28,11 @@
 # SampleTriggerNegativeStartOffGridPilot, which start before t = 0) into
 # pulse_events/, with simulate_pulses.mos. With `stage` it runs only StagePilot (issue #874:
 # CDL.Integers.Stage at holdDuration = 0 and above, twenty frames) into integers_stage/, with
-# simulate_stage.mos. No test runs this script; the tests read those files.
+# simulate_stage.mos. With `stage-off-grid` it runs only StageOffGridPilot (issue #874: holds of
+# 0.3, 0.5, 1.5 and 2.5 s at thirty 1 s frames) and StageTenthFramePilot (issue #883: holds of one,
+# three and ten frames at two hundred 0.1 s frames) into integers_stage/, with
+# simulate_stage_off_grid.mos, each with a table of every firing of the block's `when`.
+# No test runs this script; the tests read those files.
 # Docker images and libraries are left as they are.
 set -eu
 
@@ -41,8 +45,9 @@ SETTINGS='cvode, tolerance 1e-6, 0 to 10 s, output every 1 s'
 PROJECTION='at each frame instant 0 to 9 s, the last row within 1e-6 s of it'
 COMMAND='docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos'
 
-if [ "$#" -ne 2 ] && { [ "$#" -ne 3 ] || { [ "$3" != pulses ] && [ "$3" != stage ]; }; }; then
-  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses|stage]' >&2
+if [ "$#" -ne 2 ] && { [ "$#" -ne 3 ] || { [ "$3" != pulses ] && [ "$3" != stage ] \
+  && [ "$3" != stage-off-grid ]; }; }; then
+  echo 'usage: sh regenerate.sh BUILDINGS_CHECKOUT MSL_CHECKOUT [pulses|stage|stage-off-grid]' >&2
   exit 2
 fi
 ONLY="${3:-}"
@@ -219,6 +224,56 @@ JSON
   echo "wrote integers_stage/stage.provenance.json"
 }
 
+# run_stage_frames_pilot PILOT STEM STOP FRAMES PERIOD: run one of the two Stage pilots whose
+# hold is not tied to the frame grid (issues #874 and #883) from 0 to STOP s with
+# simulate_stage_off_grid.mos, FRAMES frames PERIOD s apart, and write its result, log, canonical
+# table, table of firings and record under integers_stage/ as STEM.*.
+run_stage_frames_pilot() {
+  pilot=$1; stem=$2; stop=$3; frames=$4; period=$5
+  source='Buildings/Controls/OBC/CDL/Integers/Stage.mo'
+  out="$FIXTURES/integers_stage"
+  mkdir -p "$out"
+  work=$(mktemp -d)
+  sed -e "s/@PILOT@/$pilot/g" -e "s/@STOP@/$stop/g" -e "s/@INTERVALS@/$frames/g" \
+    "$HERE/simulate_stage_off_grid.mos" > "$work/run.mos"
+  docker run --rm --pull=never --network none --memory 4g --cpus 4 \
+    --user "$(id -u):$(id -g)" -e HOME=/work \
+    -v "$BUILDINGS":/libs/buildings:ro -v "$MODELICA":/libs/msl:ro -v "$HERE":/scripts:ro \
+    -v "$work":/work -w /work "$IMAGE" omc /work/run.mos > "$work/omc.log" 2>&1
+  grep -v '^    time[A-Za-z]* = ' "$work/omc.log" > "$out/$stem.run.log"
+  grep -q 'The simulation finished successfully' "$out/$stem.run.log" \
+    || { cat "$out/$stem.run.log" >&2; exit 1; }
+  cp "$work/${pilot}_res.csv" "$out/$stem.raw.csv"
+  rm -rf "$work"
+  python3 -I "$HERE/canonicalize.py" "$pilot" "$out/$stem.raw.csv" "$out"
+  cat > "$out/$stem.provenance.json" <<JSON
+{
+  "class": "CDL.Integers.Stage",
+  "pilot": "tools/openmodelica-event-reference/events/$pilot.mo",
+  "pilot_sha256": "$(sha "$HERE/$pilot.mo")",
+  "simulate_template_sha256": "$(sha "$HERE/simulate_stage_off_grid.mos")",
+  "image": "$IMAGE",
+  "omc": "$OMC_VERSION",
+  "architecture": "$ARCHITECTURE",
+  "buildings_commit": "$BUILDINGS_COMMIT",
+  "buildings_tree": "$BUILDINGS_TREE",
+  "msl_commit": "$MODELICA_COMMIT",
+  "msl_tree": "$MODELICA_TREE",
+  "class_source": "$source",
+  "class_source_sha256": "$(sha "$BUILDINGS/$source")",
+  "settings": "cvode, tolerance 1e-6, 0 to $stop s, output every $period s and at every event, -emit_protected",
+  "projection": "at each of the $frames frame instants k * $period s, the last row within 1e-6 s of it",
+  "firings": "every row of a sample-driven instance whose tNext differs from the row before",
+  "command": "$COMMAND",
+  "raw": "$stem.raw.csv",
+  "canonical_sha256": "$(sha "$out/$stem.canonical.csv")",
+  "firings_sha256": "$(sha "$out/$stem.firings.csv")",
+  "raw_sha256": "$(sha "$out/$stem.raw.csv")"
+}
+JSON
+  echo "wrote integers_stage/$stem.provenance.json"
+}
+
 CDL='Buildings/Controls/OBC/CDL'
 L="$CDL/Logical"
 CONSUMERS="$L/Change.mo $CDL/Discrete/TriggeredSampler.mo $CDL/Discrete/TriggeredMax.mo \
@@ -245,6 +300,11 @@ NEGATIVE="$L/Sources/SampleTrigger.mo $CDL/Integers/OnCounter.mo $CDL/Discrete/T
   $L/Sources/Constant.mo"
 if [ "$ONLY" = stage ]; then
   run_stage_pilot
+  exit 0
+fi
+if [ "$ONLY" = stage-off-grid ]; then
+  run_stage_frames_pilot StageOffGridPilot stage_off_grid 30 30 1
+  run_stage_frames_pilot StageTenthFramePilot stage_tenth_frame 20 200 0.1
   exit 0
 fi
 if [ "$ONLY" = pulses ]; then

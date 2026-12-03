@@ -1,0 +1,23 @@
+{
+  "class": "CDL.Integers.Stage",
+  "pilot": "tools/openmodelica-event-reference/events/StageTenthFramePilot.mo",
+  "pilot_sha256": "afc46ccc11c4052231035f694b6158138bad549596f7a1a89c07d3c8899841e9",
+  "simulate_template_sha256": "f4249ada308032f84b561040684b7447f00d24ff9153730f8e71a49560fba7eb",
+  "image": "openmodelica/openmodelica@sha256:79ddca5f56265f2b5811140589eccd809f7522ec5c553ae631ef606eeb8f9864",
+  "omc": "OpenModelica 1.25.1",
+  "architecture": "arm64",
+  "buildings_commit": "a131864e4c4df22ebcd52bb8da439de0087ac365",
+  "buildings_tree": "a2f4b04c59bdaac9c3fb64a7cda8c532a5fcae09",
+  "msl_commit": "7a4bf7de77a3986e8eb1e88cbb515d646f78f834",
+  "msl_tree": "43d7d8fc1a991358e9e5e91976e27cdc4280173f",
+  "class_source": "Buildings/Controls/OBC/CDL/Integers/Stage.mo",
+  "class_source_sha256": "aaea76618d8d851bbe2ef955cf8d049cede0ae8f097119434fdddc1ad913a510",
+  "settings": "cvode, tolerance 1e-6, 0 to 20 s, output every 0.1 s and at every event, -emit_protected",
+  "projection": "at each of the 200 frame instants k * 0.1 s, the last row within 1e-6 s of it",
+  "firings": "every row of a sample-driven instance whose tNext differs from the row before",
+  "command": "docker run --rm --pull=never --network none --memory 4g --cpus 4 --user <host-uid>:<host-gid> -e HOME=/work -v <buildings>:/libs/buildings:ro -v <msl>:/libs/msl:ro -v tools/openmodelica-event-reference/events:/scripts:ro -v <run directory>:/work -w /work <image> omc /work/run.mos",
+  "raw": "stage_tenth_frame.raw.csv",
+  "canonical_sha256": "f2c00cd6b71ea62567f253a57485c71e26bd7892a929e95594865303d94744f7",
+  "firings_sha256": "d202a73d4519c0716262721545163db1dc0254e006e899cce76682eaf27c9ec0",
+  "raw_sha256": "7538801c00de593482f3a269cfff691a97021c96b11372104b5eaf1d5cc293b8"
+}

@@ -1,0 +1,21 @@
+// Simulate one of the two Stage pilots whose holdDuration is not tied to the frame grid
+// (StageOffGridPilot and StageTenthFramePilot, issues #874 and #883) in the pinned OpenModelica
+// container. regenerate.sh writes this file with @PILOT@, @STOP@ and @INTERVALS@ replaced into
+// the run directory and runs it there; the two libraries are mounted read-only at /libs, the
+// pilots at /scripts, and the container has no network. The pilot is simulated from 0 to
+// @STOP@ s (one frame past the last) under cvode at tolerance 1e-6, written at every frame
+// instant and before and after every event. Of each Stage instance the input u and the output y
+// are kept, and of each instance driven inside the frame's sample event (...S<hold>) the
+// protected tNext as well (-emit_protected): tNext changes exactly when the block's `when`
+// fires, so the result holds the instant of every firing, between frames included.
+setCommandLineOptions("-d=nogen");
+loadFile("/libs/msl/Complex.mo"); getErrorString();
+loadFile("/libs/msl/ModelicaServices/package.mo"); getErrorString();
+loadFile("/libs/msl/Modelica/package.mo"); getErrorString();
+loadFile("/libs/buildings/Buildings/package.mo"); getErrorString();
+loadFile("/scripts/@PILOT@.mo"); getErrorString();
+simulate(@PILOT@, startTime=0, stopTime=@STOP@, numberOfIntervals=@INTERVALS@,
+  tolerance=1e-6, method="cvode", outputFormat="csv",
+  variableFilter="time|[A-Za-z]+[ST][0-9]+[.](u|y)|[A-Za-z]+S[0-9]+[.]tNext",
+  simflags="-emit_protected");
+getErrorString();

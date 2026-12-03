@@ -119,6 +119,8 @@ mod open_modelica_line;
 mod open_modelica_pulse_events;
 mod open_modelica_reliefs;
 mod open_modelica_stage;
+mod open_modelica_stage_hold_claim;
+mod open_modelica_stage_off_grid;
 mod open_modelica_toggle;
 mod per_block_conversions;
 mod per_block_discrete;

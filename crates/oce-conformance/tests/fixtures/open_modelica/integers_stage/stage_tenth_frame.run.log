@@ -1,0 +1,73 @@
+true
+true
+""
+true
+""
+true
+""
+true
+""
+true
+""
+record SimulationResult
+    resultFile = "/work/StageTenthFramePilot_res.csv",
+    simulationOptions = "startTime = 0.0, stopTime = 20.0, numberOfIntervals = 200, tolerance = 1e-6, method = 'cvode', fileNamePrefix = 'StageTenthFramePilot', options = '', outputFormat = 'csv', variableFilter = 'time|[A-Za-z]+[ST][0-9]+[.](u|y)|[A-Za-z]+S[0-9]+[.]tNext', cflags = '', simflags = '-emit_protected'",
+    messages = "LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((cycleT01.y >= 1 and cycleT01.y <= 8)) --> \"Variable violating min/max constraint: 1 <= cycleT01.y <= 8, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((cycleT03.y >= 1 and cycleT03.y <= 8)) --> \"Variable violating min/max constraint: 1 <= cycleT03.y <= 8, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((cycleT10.y >= 1 and cycleT10.y <= 8)) --> \"Variable violating min/max constraint: 1 <= cycleT10.y <= 8, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((alternateT01.y >= 1 and alternateT01.y <= 2)) --> \"Variable violating min/max constraint: 1 <= alternateT01.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((alternateT03.y >= 1 and alternateT03.y <= 2)) --> \"Variable violating min/max constraint: 1 <= alternateT03.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((alternateT10.y >= 1 and alternateT10.y <= 2)) --> \"Variable violating min/max constraint: 1 <= alternateT10.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((topStageT01.y >= 1 and topStageT01.y <= 2)) --> \"Variable violating min/max constraint: 1 <= topStageT01.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((topStageT03.y >= 1 and topStageT03.y <= 2)) --> \"Variable violating min/max constraint: 1 <= topStageT03.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((topStageT10.y >= 1 and topStageT10.y <= 2)) --> \"Variable violating min/max constraint: 1 <= topStageT10.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((cycleS01.y >= 1 and cycleS01.y <= 8)) --> \"Variable violating min/max constraint: 1 <= cycleS01.y <= 8, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((cycleS03.y >= 1 and cycleS03.y <= 8)) --> \"Variable violating min/max constraint: 1 <= cycleS03.y <= 8, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((cycleS10.y >= 1 and cycleS10.y <= 8)) --> \"Variable violating min/max constraint: 1 <= cycleS10.y <= 8, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((alternateS01.y >= 1 and alternateS01.y <= 2)) --> \"Variable violating min/max constraint: 1 <= alternateS01.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((alternateS03.y >= 1 and alternateS03.y <= 2)) --> \"Variable violating min/max constraint: 1 <= alternateS03.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((alternateS10.y >= 1 and alternateS10.y <= 2)) --> \"Variable violating min/max constraint: 1 <= alternateS10.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((topStageS01.y >= 1 and topStageS01.y <= 2)) --> \"Variable violating min/max constraint: 1 <= topStageS01.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((topStageS03.y >= 1 and topStageS03.y <= 2)) --> \"Variable violating min/max constraint: 1 <= topStageS03.y <= 2, has value: 0\"
+LOG_ASSERT        | warning | [/libs/buildings/Buildings/Controls/OBC/CDL/Integers/Stage.mo:26:3-31:58:readonly]
+|                 | |       | The following assertion has been violated at time 0.000000
+|                 | |       | ((topStageS10.y >= 1 and topStageS10.y <= 2)) --> \"Variable violating min/max constraint: 1 <= topStageS10.y <= 2, has value: 0\"
+LOG_SUCCESS       | info    | The initialization finished successfully without homotopy method.
+LOG_SUCCESS       | info    | The simulation finished successfully.
+",
+end SimulationResult;
+""
