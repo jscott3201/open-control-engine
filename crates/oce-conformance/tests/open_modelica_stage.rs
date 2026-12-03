@@ -56,13 +56,12 @@ use oce_api::{Engine, Value};
 use oce_conformance::CombiTimeTable;
 
 use crate::block_harness::{BlockCase, I, Param, ParamValue, Port, R, build_cxf, case};
-use crate::known_divergence::{self, reader::read_register};
+use crate::known_divergence;
 use crate::open_modelica_event_triggers::{IMAGE, columns, sha256, vendored_source};
 
 /// The divergence of issue #874, resolved: `Stage` evaluated its `when` once a frame and stored
 /// that evaluation, where OpenModelica iterates the event to a fixed point.
 const SINGLE_EVALUATION: &str = "DVG-000015";
-const REGISTER: &[u8] = include_bytes!("fixtures/known_divergence/register.json");
 const CANONICAL: &str = include_str!("fixtures/open_modelica/integers_stage/stage.canonical.csv");
 const ENGINE: &str = include_str!("fixtures/open_modelica/integers_stage/stage.engine.csv");
 /// The engine table `DVG-000015` was registered with, kept byte for byte.
@@ -475,24 +474,14 @@ const PARTED: [(&str, &[usize]); 5] = [
 /// NaN run, outside the entry, is the same in both.
 #[test]
 fn the_resolved_entry_keeps_the_table_of_the_single_evaluation() {
-    let register = read_register(REGISTER).expect("the register validates");
-    let entry = register
-        .entries
-        .iter()
-        .find(|entry| entry.id == SINGLE_EVALUATION)
-        .expect("the entry is registered");
-    assert_eq!(entry.state, known_divergence::reader::State::Resolved);
-    let evidence: Vec<(&str, &str)> = entry
-        .evidence
-        .iter()
-        .map(|evidence| (evidence.path.as_str(), evidence.sha256.as_str()))
-        .collect();
+    let (state, evidence) = known_divergence::registered_evidence(SINGLE_EVALUATION);
+    assert_eq!(state, known_divergence::reader::State::Resolved);
     let (kept, canonical) = (sha256(KEPT.as_bytes()), sha256(CANONICAL.as_bytes()));
     assert_eq!(
         evidence,
         [
-            (KEPT_PATH, kept.as_str()),
-            (CANONICAL_PATH, canonical.as_str())
+            (KEPT_PATH.to_owned(), kept),
+            (CANONICAL_PATH.to_owned(), canonical)
         ]
     );
     let (names, rows) = reference();

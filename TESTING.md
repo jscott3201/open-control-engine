@@ -221,7 +221,7 @@ Detected disagreements may be recorded in
 `crates/oce-conformance/tests/fixtures/known_divergence/register.json` after human adjudication.
 The register is evidence only: membership does not change discrepancies, comparison settings,
 tier status, goldens, or test results. Its initial revision was empty because no clean-room Nand
-discrepancy reproduces; it now holds fifteen entries. `DVG-000001` and `DVG-000002`, the engine and
+discrepancy reproduces; it now holds sixteen entries. `DVG-000001` and `DVG-000002`, the engine and
 OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
 on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. Ten more,
@@ -240,8 +240,12 @@ evaluated its `when` once per frame, where the pinned `Stage.mo` in OpenModelica
 event to a fixed point. The owner ruled on 2026-12-02 to fix it and to register it open first; it
 is resolved by issue #874, whose build stores the block's settled state: the four NaN-free runs
 of `open_modelica_stage.rs` that were its evidence now compare exactly, and the entry keeps the
-engine's table from before the change. The file's run with a NaN sample is outside it. That
-leaves ten entries open. The
+engine's table from before the change. The file's run with a NaN sample is outside it.
+`DVG-000016` is an accepted and documented limit of `Integers.Stage` (owner rulings of
+2026-12-02 on issue #874): with a `holdDuration` that is not a multiple of the frame period the
+engine fires on another sequence than OpenModelica, and keeps its own hold exactly. It covers
+the 17 off-grid runs of `open_modelica_stage_off_grid.rs` that differ (below). That leaves
+eleven entries open and five resolved. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
 (3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
 event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
@@ -303,11 +307,17 @@ It is an oracle for what OpenModelica does with the pinned class on those inputs
 eleven runs where the engine equals it on the table's clock (the six at a hold of half a frame, a
 start below `-h` at holds of 0 and 2 s, and the three at ten 0.1 s frames, of which one differs
 on `k * 0.1` and all three on accumulated time); on the other 23 it pins the differing frames and
-is evidence of the difference, not an oracle for the engine. No register entry covers those 23
-yet (`DVG-000016` is to come in its own PR). `open_modelica_stage_hold_claim.rs` beside it holds
-the equations that explain each difference (the pinned class in continuous time is OpenModelica;
-settled at each frame it is the engine, which the file asserts on every run and clock; once a
-frame it is the engine before issue #874's build) and tests what the owner's ruling rests on: it
+is evidence of the difference, not an oracle for the engine. The 17 of them on 1 s frames, each
+at a hold off the frame grid, are registered as `DVG-000016`, the accepted limit; their rows name
+the entry, and a test holds them to the register both ways and to the four tables the entry
+binds by digest. The six on 0.1 s frames, at holds of one and three frames, are outside it: they
+differ by `f64` clock arithmetic alone (issue #883) and stay pinned outside every entry.
+`open_modelica_stage_hold_claim.rs` beside it holds the equations that explain each difference
+(the pinned class in continuous time is OpenModelica; settled at each frame it is the engine,
+which the file asserts on every run and clock; once a frame it is the engine before issue #874's
+build). It shows that the two causes never mix: settled at each frame on an exact clock, the
+equations give OpenModelica's output on every run whose hold is a whole number of frames, and
+the engine's on every run at 1 s frames. It tests what the owner's ruling rests on: it
 is an oracle for "the engine never fires sooner than `holdDuration` after its own last firing",
 which holds on every run and clock, and it sets each of the engine's 289 changes of `y` on the
 1 s runs beside OpenModelica's output and pins the frames: 206 meet it, 23 trail it, 48 lead it

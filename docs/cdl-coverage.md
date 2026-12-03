@@ -644,7 +644,7 @@ pinned `Stage.mo` (issue #874) found that `Integers.Stage` evaluated its `when` 
 where the tool iterates the event to a fixed point (`DVG-000015`, resolved by that issue: the
 block stores its settled state, and every NaN-free run equals the tool); at a hold that is not a
 multiple of the frame period the engine keeps its own hold and the tool fires on another
-sequence, an accepted limit covered by no entry yet. The Line and Reliefs results do not cover arbitrary Real
+sequence, an accepted limit registered as `DVG-000016`. The Line and Reliefs results do not cover arbitrary Real
 inputs, general tolerances, solver behavior, or broader G36 behavior. `CDL.Logical.Pre` is
 explicitly excluded from an expected-green OpenModelica differential under HostTick v1. The global
 Tier-3 report remains skipped, and no number on this page stands in for that deferred coverage.

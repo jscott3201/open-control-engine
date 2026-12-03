@@ -22,7 +22,11 @@ section with the rule as a boundary table and the accepted limit, and the resolv
 `DVG-000015` is resolved with the engine's earlier table kept
 (`stage.single_evaluation.engine.csv`), and the two off-grid engine tables are re-blessed: the
 engine equals the equations settled at each frame on every run and clock of GitHub #888's two
-pilots, asserted directly, and equals OpenModelica on 11 of their 34 runs (5 before). Two
+pilots, asserted directly, and equals OpenModelica on 11 of their 34 runs (5 before). The 17 of
+the other 23 that are on 1 s frames, each at a hold off the frame grid, are registered as
+`DVG-000016`, the accepted limit of decision 12, in a change of their own after the build
+(GitHub #893); the six on 0.1 s frames differ by clock arithmetic alone (decision 10, issue
+#883) and are outside it. Two
 departures from the note: **the provenance count rose from 424 to 429**, not from 422 to 427,
 because issue #835's build added two goldens after the note was written; and **`AGENTS.md` was
 edited by the landing session**, not by the build, whose brief kept that file out of its diff
@@ -167,8 +171,9 @@ Three things fall outside it.
   neither fixes nor worsens them.
 - **A hold that ends between two frames.** Every hold in GitHub #878 is a whole number of 1 s
   frames. Otherwise two mechanisms separate the engine from the equations in continuous time,
-  and they are the profile's frame sampling (`DVG-000005`'s kind), not the single-evaluation
-  cause; no block rule removes them, because the block is not told `u` between frames.
+  and they are the profile's frame sampling (`DVG-000005`'s kind of cause, registered apart as
+  `DVG-000016`: [decision 12](#decisions)), not the single-evaluation cause; no block rule
+  removes them, because the block is not told `u` between frames.
   1. *The expiry is seen late.* `time >= pre(tNext)` becomes true at `tNext`, where a tool fires
      with the input it holds. The engine fires at the first frame at or after `tNext`, with that
      frame's `u`, and counts the next hold from that frame. `n = 2`, `holdDuration = 2.5`,
@@ -210,8 +215,9 @@ Three things fall outside it.
   "Exact" is to within the clock's rounding, since the block compares `t >= tNext` in `f64`
   (the tightest elapsed gap minus the hold is about -1.05e-15 s, on accumulated time). The
   longest lead is where the tool follows the engine to a stage it had not moved from; after a
-  crossing it took up to 2.0 s. The limit is to be registered as `DVG-000016`, an accepted and
-  documented limit, in its own PR after the fix has re-blessed the two off-grid engine tables.
+  crossing it took up to 2.0 s. The limit is registered as `DVG-000016`, an accepted and
+  documented limit, in its own PR after the fix re-blessed the two off-grid engine tables
+  (GitHub #893): the 17 runs on 1 s frames that differ, each at a hold off the frame grid.
 - **A nominal whole-frame hold that is not one in `f64`** ([decision 10](#decisions)). When the
   frame period is not a power of two, `t + holdDuration` can land one ulp after the frame it
   names. At 0.1 s frames and `holdDuration = 0.3`, `t(k) + 0.3 > t(k + 3)` at 350 of 1997 frames
@@ -582,7 +588,13 @@ independent review. The rest are this note's own. No question is left open.
     tool-backed before the fix ships". It landed as GitHub #888, and the limit was revised on
     its evidence the same day (section 2.3, "The tool run"): no bound against the tool is
     claimed. Section 2.3's two counterexamples are tool-backed; its counts on random traces
-    remain models.
+    remain models. *Owner ruling (2026-12-02), on that evidence:* the limit is registered as an
+    entry of its own, `DVG-000016`, "an accepted and documented limit", not the `DVG-000005`
+    kind ("there the count of samples agrees; here firing counts differ widely"), after the fix
+    re-blessed the two off-grid engine tables. Registered so in GitHub #893: open, scoped to the
+    17 runs of the 1 s pilot that differ, its disposition quoting the revised limit. The six runs
+    of the 0.1 s pilot that differ are outside it: their holds are whole numbers of frames, and
+    they differ by clock arithmetic alone (decision 10).
 
 **Order from here**, as the ruling gives it: this note merges; `DVG-000015` is registered in its
 own PR; the off-grid tool run; then the fix, after issue #835's build bumps the workspace to

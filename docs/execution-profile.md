@@ -287,7 +287,9 @@ it holds, and at the top stage it fires again every `holdDuration`. The accepted
 "Exact" is to within the clock's rounding: the comparison is in `f64`, and the tightest elapsed
 time between two changes, less the hold, is about -1.05e-15 s, on accumulated time. At a frame
 period that is not a power of two a nominal whole-frame hold can also end an ulp past the frame it
-names, and the engine then waits one more frame (issue #883).
+names, and the engine then waits one more frame (issue #883). The limit is registered as
+`DVG-000016`, open ([conformance boundary](#conformance-boundary)); the `f64` landing is not part
+of it.
 
 ## Host observation
 
@@ -347,9 +349,11 @@ at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, Open
 precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
 (`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
 `DVG-000001` and `DVG-000002`, are resolved, and so are `DVG-000008` (issue #810, below),
-`DVG-000014` (issue #835, below) and `DVG-000015` (issue #874, below). Ten remain open, registered
+`DVG-000014` (issue #835, below) and `DVG-000015` (issue #874, below). Eleven remain open, registered
 (`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here:
-nine as the owner ruled (decision 2), and `DVG-000013`, which is open and not accepted. In each the engine gives what it gave before this rule or differs from
+nine limits of this rule as the owner ruled (decision 2), `DVG-000013`, which is open and not
+accepted, and `DVG-000016`, `Integers.Stage`'s accepted limit at a hold off the frame grid
+(after the list). In each of the first ten the engine gives what it gave before this rule or differs from
 OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 
 - `DVG-000003`, `DVG-000006`: a cone with a `Pre` keeps the rising edge. `OnCounter` behind
@@ -422,15 +426,19 @@ OpenModelica at fewer frames, but for `DVG-000006`'s frame 1 and the columns of 
   (`stage.single_evaluation.engine.csv`). The run with a NaN sample still differs at hold 0,
   frames 2 to 19, pinned by the same test and outside the entry (issues #363 and #653).
 
-**`Integers.Stage` with a hold off the frame grid is covered by no entry.**
-`crates/oce-conformance/tests/open_modelica_stage_off_grid.rs` runs `Stage` in OpenModelica at
-holds of 0.3, 0.5, 1.5 and 2.5 s on 1 s frames and of one, three and ten frames on 0.1 s frames
-(34 runs over two pilots), and `open_modelica_stage_hold_claim.rs` asserts that the engine equals
-the pinned equations settled at each frame on every run and clock. The six runs at half a frame,
-the two that start below `-h` (holds of 0 and 2 s) and the three at ten 0.1 s frames equal
-OpenModelica on the table's clock. The other 23 differ: the 17 on 1 s frames by the accepted limit
-above, the six at one and three 0.1 s frames by clock arithmetic (issue #883). `DVG-000016`, an
-accepted and documented limit, is to be registered for them in its own PR.
+**`Integers.Stage` with a hold off the frame grid: `DVG-000016`, open, an accepted and documented
+limit** (GitHub #893). `crates/oce-conformance/tests/open_modelica_stage_off_grid.rs` runs `Stage`
+in OpenModelica at holds of 0.3, 0.5, 1.5 and 2.5 s on 1 s frames and of one, three and ten
+frames on 0.1 s frames (34 runs over two pilots), and `open_modelica_stage_hold_claim.rs` asserts
+that the engine equals the pinned equations settled at each frame on every run and clock. The six
+runs at half a frame, the two that start below `-h` (holds of 0 and 2 s) and the three at ten
+0.1 s frames equal OpenModelica on the table's clock. The other 23 differ. The 17 on 1 s frames,
+each at a hold off the frame grid, differ by the accepted limit
+([`Integers.Stage`](#integersstage)) and are `DVG-000016`'s scope: their rows name the entry at
+their exact frames, and the entry's disposition quotes the limit. The six at one and three 0.1 s
+frames are outside it: settled at each frame on an exact clock the equations give OpenModelica's
+output on all nine 0.1 s runs, so they differ by `f64` clock arithmetic alone (issue #883) and
+stay pinned outside every entry.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
 `Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a
