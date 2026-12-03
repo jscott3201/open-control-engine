@@ -65,6 +65,7 @@ use oce_conformance::CombiTimeTable;
 use crate::block_harness::{BlockCase, I, Param, ParamValue, Port, R, build_cxf, case};
 use crate::known_divergence;
 use crate::open_modelica_event_triggers::{IMAGE, columns, sha256, vendored_source};
+use crate::open_modelica_stage::stage_load_warnings;
 
 const TEMPLATE: &[u8] = include_bytes!(
     "../../../tools/openmodelica-event-reference/events/simulate_stage_off_grid.mos"
@@ -477,7 +478,8 @@ impl Pilot {
         let (report, _) = engine
             .load_cxf(build_cxf(&case).as_bytes())
             .unwrap_or_else(|error| panic!("{} loads: {error:?}", case.slug));
-        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let codes: Vec<&str> = report.warnings.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes, stage_load_warnings(run.hold), "{}", case.slug);
         let point = format!("http://example.org#{}.u", case.slug);
         self.instants(clock)
             .iter()

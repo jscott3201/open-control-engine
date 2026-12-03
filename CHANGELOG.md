@@ -103,12 +103,51 @@ and a gate that accepted any text would restore exactly the false assurance desc
   - any `y`;
   - a `tNext` that freezes `y` or lets one change beat the hold.
 
-  The next entry (issue #892) refuses the first, the stage out of range and the `tNext` that
-  freezes `y`. The class signature hash, the blob goldens,
+  The entry for issue #892 below refuses the first, the stage out of range and the `tNext`
+  that freezes `y`. The class signature hash, the blob goldens,
   the content ids and the frame digests do not move, since no fixture document holds a `Stage`
   and the hash covers a class's shape, not its tick. The engine never changes stage sooner than `holdDuration` after its own last change; at a hold
   that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
   an accepted limit that `docs/execution-profile.md` quotes.
+- **A `Stage` with `holdDuration = 0` loads with a warning** (GitHub #895, issue #879). CDL
+  admits the value, so the load is not refused, but `y` can then latch for good, in the engine
+  and in OpenModelica alike: at `pre_y_start` when `u` starts above `h` or below `-h`, at the top
+  stage `n`, and at 0 after `u < 0`; at `n = 1` the first change is the last. The load gate's
+  parameter pass raises the new advisory code `DiagCode::StageZeroHold` (`stage-zero-hold`) once
+  for each such instance, its subject the instance's flattened `@id`, with the message
+  "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop
+  following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at
+  the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period,
+  to re-arm the block after each change". It reads the hold as grounded at load: `0.0`, `-0.0`, an
+  Integer `0` and a binding that evaluates to 0 warn, and any positive hold does not, even one too
+  small to move the frame clock, since which holds those are depends on the clock (issue #883); a
+  hold that does not ground is refused with its own code and no warning. `Engine::load_cxf`,
+  `Engine::load_cxf_with_receipt` and `oce_validate::validate_block_parameters` all raise it
+  (`oce_api::class_ports`, which reads only that check's errors, and so `oce catalog --param`,
+  do not report it); the warning changes nothing the block does. Each warning takes 315 bytes
+  plus its subject of the validator's 8 MiB diagnostic list, so 21,788 instances at 70-byte
+  subjects fit and one more is refused as `resource-limit-exceeded`. It is raised beside the
+  class rules, not as one, so no class signature hash, content id, blob or golden moves.
+- **The authoring layer reports `stage-zero-hold` as advice** (GitHub #895, issue #879; owner
+  ruling of 2026-12-03, authoring decision 14 as amended: "a warning about a CDL-legal
+  configuration is advice"). Stage 2 of `oce_author::validate` makes it a `Severity::Warning`
+  finding at the `holdDuration` assignment, origin `engine`; every other engine warning stays an
+  error finding, and a warning the table in `validate/engine_severity.rs` does not list is an
+  error. `oce_author::emit_validated` returns the bytes beside such a finding, and a sequence
+  with it and an error finding is refused with both reported. A failed load always has an
+  error finding: stage 2 adds `load-failed` to a failure whose records hold no coded error (none
+  at all, only informational records, or only the advice). A hold-0 `Stage` raised no warning
+  before, so the exit codes for a text or wire sequence whose only findings are
+  `stage-zero-hold` are unchanged, and each verb now shows the finding. `oce check` exits 0, with
+  the finding in `findings` and the warning in `load_warnings`. `oce validate` exits 0 ("no error
+  finding; N warning finding(s)"). `oce emit` exits 0 and writes the CXF; the finding is in the
+  report on stdout under `-o`, and otherwise only in the stderr rendering. `oce id` exits 0 with
+  the id, and shows the finding under `--json`. `oce verify` runs such a subject as before, its
+  receipt now counts the load warning, and so `--deny-warnings` now answers no (exit 1), as on
+  `oce verify --commission` for a CXF reference. Beside an error finding, `check`, `validate` and
+  `emit` exit 1 (nothing written) and `id` exits 2 (`not-loadable`). The authoring verbs take no
+  `--deny-warnings`. The `Stage` vocabulary note's evidence cites the code (`warns:
+  stage-zero-hold`), held to the engine by `oce-vocab`'s `engine_agreement.rs`.
 - **A restore refuses a `Stage` state the block cannot have written** (GitHub #896, issue #892;
   `docs/design/stage-settled-state.md`, section 5). The state contract of `Integers.Stage` now
   reads the instance's `n`, `holdDuration` and `pre_y_start` beside its eight words, and refuses

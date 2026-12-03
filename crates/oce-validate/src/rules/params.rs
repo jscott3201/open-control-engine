@@ -66,6 +66,8 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut DiagnosticList)
         for rule in entry.param_rules() {
             check_rule(blk, *rule, diags);
         }
+        // Advisory, beside the class rules and not one of them (issue #879).
+        super::stage_hold::check_stage_zero_hold(blk, diags);
     }
 }
 

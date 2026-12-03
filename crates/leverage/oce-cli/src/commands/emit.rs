@@ -6,7 +6,10 @@
 //! IRIs the engine refuses was written with exit `0`). Nothing is written while any error
 //! finding stands (exit `1`, the report on stdout). On success the CXF is stdout, or with `-o FILE` it is written atomically
 //! (`atomic_write`) and the report is stdout, with `output` and `bytes` set only once the write
-//! succeeded. A malformed namespace, an unreadable or unparsable input and a failed write are
+//! succeeded. A warning finding (stage 2's `stage-zero-hold`, decision 14 as amended for issue
+//! #879) does not stop the write: it is in the report's `findings` and its verdict, which with
+//! the CXF on stdout reach only the stderr rendering (`--render`), as every report of a run
+//! whose product is stdout does. A malformed namespace, an unreadable or unparsable input and a failed write are
 //! errors (exit `2`). So, decided before anything is read and in this order, are an `-o` that is
 //! not absent or a regular file (`output-not-a-file`: a symbolic link, dangling or not, is never
 //! written through; `atomic_write::target_accepted`) and an `-o` that is the input file
@@ -28,7 +31,7 @@ use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, Validated
 use serde_json::Value;
 
 use super::id::{form_by_name, form_name};
-use super::validate::record;
+use super::validate::{record, warning_count};
 use super::{
     Named, Outcome, report_for, same_file, stdin_is_file, target_accepted, write_atomically,
 };
@@ -78,9 +81,13 @@ pub(crate) fn run(
         return Outcome::judged(report);
     }
     record(&mut report, &findings, false);
+    let advice = match warning_count(&findings) {
+        0 => String::new(),
+        warnings => format!("; {warnings} warning finding(s)"),
+    };
     match output {
         None => {
-            report.verdict(format!("{} bytes of CXF on stdout", bytes.len()));
+            report.verdict(format!("{} bytes of CXF on stdout{advice}", bytes.len()));
             Outcome::document(report, bytes)
         }
         Some(path) => {
@@ -90,7 +97,7 @@ pub(crate) fn run(
                     report.set("output", Value::from(input::display_name(path)));
                     report.set("bytes", Value::from(bytes.len()));
                     report.verdict(format!(
-                        "{} bytes of CXF written to {}",
+                        "{} bytes of CXF written to {}{advice}",
                         bytes.len(),
                         input::display_name(path)
                     ));

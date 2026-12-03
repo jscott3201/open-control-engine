@@ -13,7 +13,8 @@
 //! leaves the top stage `n` once it is there, and never leaves 0 once a negative sample took it
 //! there. The `when` condition `checkUpper or not checkLower` is then true for good and has no
 //! rising edge left. With a hold, `time >= pre(tNext)` falls at each event and rises again, and
-//! the output follows.
+//! the output follows. Every run at a zero hold loads with the `stage-zero-hold` warning (issue
+//! #879), and no run at a positive hold does; the warning changes no output.
 //!
 //! **The engine equals OpenModelica at every frame of the 28 NaN-free runs.** OpenModelica
 //! iterates an event until no discrete variable changes: after the `when` fires it evaluates
@@ -231,13 +232,26 @@ fn engine_columns(table: &str) -> (Vec<String>, Vec<Vec<f64>>) {
     (names, rows)
 }
 
-/// The engine's `y` at the twenty frames, loaded from the case's document and fed `u`.
-fn engine_outputs(case: &BlockCase, u: &[f64]) -> Vec<f64> {
+/// The warning codes a `Stage` at `hold` seconds loads with: `stage-zero-hold` at a zero hold
+/// (issue #879), whose latches the runs here show, and none at a positive hold.
+pub(crate) fn stage_load_warnings(hold: &str) -> Vec<&'static str> {
+    let hold: f64 = hold.parse().expect("a hold in seconds");
+    if hold.partial_cmp(&0.0) == Some(std::cmp::Ordering::Equal) {
+        vec!["stage-zero-hold"]
+    } else {
+        Vec::new()
+    }
+}
+
+/// The engine's `y` at the twenty frames, loaded from the run's document and fed `u`.
+fn engine_outputs(run: &Run, u: &[f64]) -> Vec<f64> {
+    let case = &run.case;
     let mut engine = Engine::new();
     let (report, _) = engine
         .load_cxf(build_cxf(case).as_bytes())
         .unwrap_or_else(|error| panic!("{} loads: {error:?}", case.slug));
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let codes: Vec<&str> = report.warnings.iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, stage_load_warnings(run.hold), "{}", case.slug);
     let point = format!("http://example.org#{}.u", case.slug);
     u.iter()
         .enumerate()
@@ -375,7 +389,7 @@ fn engine_table() -> String {
         let u = column(&names, &rows, &format!("{}_u", trace.stem));
         for run in &trace.runs {
             header.push(format!("{}_e{}", trace.stem, run.hold));
-            outputs.push(engine_outputs(&run.case, &u));
+            outputs.push(engine_outputs(run, &u));
         }
     }
     let mut text = header.join(",");
@@ -412,7 +426,7 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
         for run in &trace.runs {
             let label = format!("{} hold {}", trace.stem, run.hold);
             let openmodelica = column(&names, &rows, &format!("{}_s{}", trace.stem, run.hold));
-            let engine = engine_outputs(&run.case, &u);
+            let engine = engine_outputs(run, &u);
             // Every run's engine output is the committed table's (held as text too, by
             // `the_engine_table_is_what_the_engine_writes`), and a second run repeats it.
             let recorded = column(
@@ -421,7 +435,7 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
                 &format!("{}_e{}", trace.stem, run.hold),
             );
             assert_eq!(engine, recorded, "{label}");
-            assert_eq!(engine, engine_outputs(&run.case, &u), "{label}");
+            assert_eq!(engine, engine_outputs(run, &u), "{label}");
             let frames = differing_frames(&engine, &openmodelica);
             match run.expect {
                 Expect::Equal => assert_eq!(engine, openmodelica, "{label}"),

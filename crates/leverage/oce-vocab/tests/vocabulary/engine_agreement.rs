@@ -582,6 +582,29 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_whole_frame_hold_follo
         stage_outputs(2, 2.0, 1, &through_zero),
         [1, 1, 2, 2, 1, 1, 1, 2]
     );
+    // The note's pitfall is also the load warning `stage-zero-hold` (issue #879), which its
+    // evidence cites (the text has no room): a zero hold warns at every stage count, a hold of
+    // a frame not.
+    assert!(
+        pitfall.evidence.ends_with("; warns: stage-zero-hold"),
+        "{}",
+        pitfall.evidence
+    );
+    let load_warnings = |n: i64, hold: f64| -> Vec<String> {
+        let parameters = [("n", Value::Integer(n)), ("holdDuration", real(hold))];
+        let (report, _) = Engine::new()
+            .load_cxf(&one_block("CDL.Integers.Stage", &parameters, None))
+            .expect("CDL admits a zero hold");
+        report
+            .warnings
+            .iter()
+            .map(|warning| warning.code.as_str().to_owned())
+            .collect()
+    };
+    for n in [1, 2, 4] {
+        assert_eq!(load_warnings(n, 0.0), ["stage-zero-hold"], "n = {n}");
+        assert!(load_warnings(n, 1.0).is_empty(), "n = {n}");
+    }
 }
 
 #[test]

@@ -21,7 +21,8 @@ use oce_api::{CatalogRule, PARAM_INDEX_PLACEHOLDER};
 /// (`uLow`; `k` for the catalog's array template `k_<i>`, see
 /// [`crate::parameter_base_name`]). A rule that relates two parameters is listed for both
 /// (`uLow <= uHigh`). A relation the engine only warns about ends in `warns`
-/// (`uLow == uHigh warns`); the authoring validator reports every engine warning as an error.
+/// (`uLow == uHigh warns`); the authoring validator reports every such warning as an error (it
+/// keeps only `stage-zero-hold`, a warning no rule here raises, as advice; issue #879).
 /// Real bounds are spelled as Rust prints the `f64` (`1e-13`, `0.0`), which reads back to the
 /// same bits. Empty when no rule constrains the value. Pure; never panics.
 #[must_use]

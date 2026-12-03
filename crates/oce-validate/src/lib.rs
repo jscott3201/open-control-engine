@@ -48,6 +48,10 @@
 //!    ordering rules, but also its `MissingRequiredParameter`, `ParameterKindMismatch` and
 //!    array/matrix/time-table shape diagnostics — so those surface only once the non-finite value
 //!    is fixed. The load fails either way. See [`parameter_value_is_finite`].
+//! 9. **A `Stage` with no hold** (issue #879): a `CDL.Integers.Stage` whose `holdDuration` is
+//!    zero loads with one [`oce_diag::DiagCode::StageZeroHold`] warning, since its output can
+//!    then latch for good. It is raised beside the class rules, never as one, so it moves no
+//!    class signature hash; [`validate`] and [`validate_block_parameters`] both raise it.
 //!
 //! # A bounded answer
 //!

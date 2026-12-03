@@ -366,6 +366,17 @@ pub enum DiagCode {
     /// read, but the unread declaration is otherwise invisible — it enters neither the frame
     /// contract nor any point surface — so the warning is its only representation.
     UnusedBoundaryInput,
+    /// A `CDL.Integers.Stage` instance has `holdDuration = 0` (issue #879). CDL admits the value,
+    /// so the load succeeds, but the block's output can then latch for good and stop following
+    /// its input, as the pinned `Stage.mo` does in OpenModelica: at `pre_y_start` when `u`
+    /// starts above `h` or below `-h`, at the top stage `n`, and at 0 after `u < 0`. At `n = 1`
+    /// every change lands on one of them. Raised by `oce-validate`'s parameter pass (subject =
+    /// the block instance), once per such instance, for the value as grounded at load: `0.0`,
+    /// `-0.0` or an Integer `0`, whether written as a literal or produced by a binding. A
+    /// positive hold too small to move the frame clock (below half an ulp of the frame time)
+    /// behaves the same at run time but depends on the clock, which the load does not know, so
+    /// it is not warned. Advisory: the model loads and runs unchanged.
+    StageZeroHold,
 
     // --- Export-time `shall`-errors (oce-cxf exporter) ---
     /// CXF export was requested but the exporter has not landed; the whole operation is rejected,
@@ -430,6 +441,7 @@ impl DiagCode {
             DiagCode::UnknownProperty => "unknown-property",
             DiagCode::UndrivenBoundaryOutput => "undriven-boundary-output",
             DiagCode::UnusedBoundaryInput => "unused-boundary-input",
+            DiagCode::StageZeroHold => "stage-zero-hold",
             DiagCode::ExportUnsupported => "export-unsupported",
             DiagCode::ExportDeferred => "export-deferred",
         }
@@ -598,6 +610,7 @@ mod tests {
         UnknownProperty => "unknown-property",
         UndrivenBoundaryOutput => "undriven-boundary-output",
         UnusedBoundaryInput => "unused-boundary-input",
+        StageZeroHold => "stage-zero-hold",
         ExportUnsupported => "export-unsupported",
         ExportDeferred => "export-deferred",
     }

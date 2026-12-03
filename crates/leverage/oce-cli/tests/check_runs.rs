@@ -65,6 +65,88 @@ fn a_cxf_document_that_loads_with_a_warning_lists_it() {
     case("check_cxf_warning", 0, &["check", &fixture], b"");
 }
 
+/// The CXF form of `tests/fixtures/inputs/stage_zero_hold.oce`, written here rather than
+/// tracked: `cooSta` (`n = 4`) and `heaSta` (`n = 1`) at a zero hold and `fanSta` at 60 s, each
+/// on the root input `u` and driving a root output of its own.
+fn stage_zero_hold_cxf() -> Vec<u8> {
+    use serde_json::{Value, json};
+    const ROOT: &str = "urn:oce:check:stage_zero_hold";
+    let id = |local: &str| format!("{ROOT}.{local}");
+    let port = |local: &str, kind: &str, to: &[String]| {
+        let mut node = json!({
+            "@id": id(local),
+            "@type": format!("S231:{kind}"),
+            "S231:isOfDataType": { "@id": if kind.starts_with("Real") { "S231:Real" } else { "S231:Integer" } }
+        });
+        if !to.is_empty() {
+            node["S231:isConnectedTo"] = to.iter().map(|to| json!({ "@id": to })).collect();
+        }
+        node
+    };
+    let stages = [
+        ("cooSta", 4, json!(0.0), "yCoo"),
+        ("heaSta", 1, json!(0.0), "yHea"),
+        ("fanSta", 2, json!(60.0), "yFan"),
+    ];
+    let inputs: Vec<String> = stages
+        .iter()
+        .map(|(name, ..)| id(&format!("{name}.u")))
+        .collect();
+    let mut graph: Vec<Value> = vec![
+        json!({
+            "@id": ROOT,
+            "@type": "S231:Block",
+            "S231:containsBlock": stages.iter().map(|(name, ..)| json!({ "@id": id(name) })).collect::<Value>(),
+            "S231:hasInput": { "@id": id("u") },
+            "S231:hasOutput": stages.iter().map(|(.., out)| json!({ "@id": id(out) })).collect::<Value>()
+        }),
+        port("u", "RealInput", &inputs),
+    ];
+    for (name, n, hold, out) in stages {
+        graph.push(json!({
+            "@id": id(name),
+            "@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
+            "S231:hasParameter": [
+                { "@id": id(&format!("{name}.n")) },
+                { "@id": id(&format!("{name}.holdDuration")) }
+            ],
+            "S231:hasInput": { "@id": id(&format!("{name}.u")) },
+            "S231:hasOutput": { "@id": id(&format!("{name}.y")) }
+        }));
+        graph.push(json!({ "@id": id(&format!("{name}.n")), "S231:value": n }));
+        graph.push(json!({ "@id": id(&format!("{name}.holdDuration")), "S231:value": hold }));
+        graph.push(port(&format!("{name}.u"), "RealInput", &[]));
+        graph.push(port(&format!("{name}.y"), "IntegerOutput", &[id(out)]));
+        graph.push(port(out, "IntegerOutput", &[]));
+    }
+    let doc = json!({ "@context": { "S231": "http://data.ashrae.org/S231#" }, "@graph": graph });
+    serde_json::to_vec_pretty(&doc).expect("serialize")
+}
+
+#[test]
+fn a_cxf_document_with_zero_hold_stages_loads_and_lists_one_warning_for_each() {
+    // CDL admits the value, so the load succeeds (exit 0) and reports the warning (issue #879).
+    case(
+        "check_cxf_stage_zero_hold",
+        0,
+        &["check", "-", "--from", "cxf"],
+        &stage_zero_hold_cxf(),
+    );
+}
+
+#[test]
+fn a_text_file_with_zero_hold_stages_loads_with_one_warning_finding_for_each() {
+    // Authoring decision 14 as amended (issue #879): the `stage-zero-hold` warning is advice, so
+    // the two zero holds are two warning findings at their assignments (`fanSta` has none), the
+    // emitted document loads, and its load report lists both warnings.
+    case(
+        "check_text_stage_zero_hold",
+        0,
+        &["check", &input("stage_zero_hold.oce")],
+        b"",
+    );
+}
+
 #[test]
 fn an_undriven_declared_output_is_absent_and_warned() {
     let fixture = cxf_fixture("composite_contract/warned/undriven_boundary_output.jsonld");
@@ -147,6 +229,17 @@ fn a_text_file_the_engine_stage_refuses_answers_no() {
         "check_text_engine_finding",
         1,
         &["check", &input("unused_input.oce")],
+        b"",
+    );
+}
+
+#[test]
+fn a_zero_hold_beside_an_error_finding_answers_no_and_lists_both() {
+    // The unused input is an error finding; the zero hold's warning finding is listed beside it.
+    case(
+        "check_text_stage_zero_hold_with_error",
+        1,
+        &["check", &input("stage_zero_hold_unused_input.oce")],
         b"",
     );
 }

@@ -8,7 +8,9 @@
 //! **Stage 2**
 //! ([`Stage::Engine`], the `engine` module) runs only when stage 1 found no error: emit, load in a
 //! throwaway engine and map each engine diagnostic back onto the model, every engine warning
-//! becoming an error finding (decision 14). [`validate()`] runs both stages.
+//! becoming an error finding (decision 14) except a warning about a configuration CDL admits,
+//! which stays a warning finding that refuses nothing (decision 14 as amended for issue #879:
+//! `stage-zero-hold`). [`validate()`] runs both stages.
 //!
 //! Every finding carries an exact code string. [`STAGE_ONE_CODES`] lists the twenty-six stage-1 codes;
 //! a code the engine also uses has the engine's [`oce_api::DiagCode`] spelling. The returned list is
@@ -20,6 +22,7 @@ mod bounds;
 pub(crate) mod catalog;
 mod connections;
 mod engine;
+mod engine_severity;
 mod index;
 pub(crate) mod members;
 mod names;
@@ -153,13 +156,14 @@ pub enum Stage {
 }
 
 /// How serious a finding is. Every stage-1 finding is an error; stage 2 turns every engine
-/// warning into an error too (decision 14).
+/// warning into an error too (decision 14), except a warning about a configuration CDL admits,
+/// which stays a warning (decision 14 as amended for issue #879; today only `stage-zero-hold`).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Severity {
     /// The sequence is wrong; it must not be emitted.
     Error,
-    /// Advice.
+    /// Advice: reported, and the sequence is still emitted and loads.
     Warning,
 }
 
@@ -292,7 +296,8 @@ pub struct Validated {
     pub bytes: Vec<u8>,
     /// Every finding of both stages, in [`validate()`]'s order. Stage 1 found no error (the
     /// emitter refuses otherwise), so an error finding here is stage 2's: the engine refused the
-    /// bytes or warned about them, and they must not be used as an accepted document.
+    /// bytes or warned about them, and they must not be used as an accepted document. A warning
+    /// finding (`stage-zero-hold`) is advice: the bytes loaded and may be used.
     pub findings: Vec<Finding>,
 }
 
