@@ -268,9 +268,14 @@ id's digest. It is refused with `EngineVersionMismatch` and never becomes an exe
 (`tests/blob_old_layout.rs`). A blob encoded by release 0.5.0 shows the other half, a change of
 meaning with no change of layout (issue #683): that release encoded a Real parameter written as
 an Integer as an Integer, and this build holds and encodes it as a Real, so the same document's
-blob differs in that one parameter record and in the content id that covers it. With only its
-version bytes and CRC rewritten the 0.5.0 blob would decode, so the version field is what
-refuses it (`tests/engine_0_5_0_artefacts.rs`).
+blob differs in that parameter record and in the content id that covers it. With only its
+version bytes and CRC rewritten the 0.5.0 blob decoded under 0.6.0, so the version field was
+what refused it (`tests/engine_0_5_0_artefacts.rs`). A blob encoded by release 0.6.0 is refused
+the same way (`tests/engine_0_6_0_artefacts.rs`): the workspace moved to 0.7.0 when
+`SampleTrigger`'s state took a second word (issue #835). That change does reach a checked
+field: the class signature hash covers the state length, so the 0.6.0 blob with its version
+rewritten is refused one check later, with `ClassSignatureMismatch`, and so now is the 0.5.0
+one, whose sequence holds a `SampleTrigger`.
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the
@@ -298,11 +303,14 @@ load gate's own predicate (`oce_blocks::element_outside_extent`), once every par
 is read and before the block is built. A value of the right kind outside a class rule's range
 still executes, and so does a complete table of another shape (a wrong value of the right kind).
 `MatrixGain` declares `K` alone: its counts are `K`'s shape, so `nin` and `nout` in a blob are
-`UndeclaredParameter` (issue #773). A 0.6.0 blob written before these checks (GitHub #754, and this
-change) and carrying such a value, for example an ordinal on `zerTim` or `smoothness`, an element
-outside its shape, or a `MatrixGain` (whose class signature hash moved with its parameters, so it
-is `ClassSignatureMismatch` before its `nin`/`nout` are read), is refused rather than read with
-another meaning; no version bump is owed, since no release has been tagged since 0.6.0. An
+`UndeclaredParameter` (issue #773). These checks landed on `development` while it already
+carried 0.6.0 and before that version was tagged, so they owed no version bump of their own: a
+0.6.0 development blob written before them (GitHub #754, and issue #773's change) and carrying
+such a value, for example an ordinal on `zerTim` or `smoothness`, an element outside its shape,
+or a `MatrixGain` (whose class signature hash moved with its parameters, so it is
+`ClassSignatureMismatch` before its `nin`/`nout` are read), was refused by the check rather than
+read with another meaning. Since 0.7.0 every 0.6.0 blob is refused by its version first, and the
+tests that keep such a blob restamp it in memory to reach the check. An
 enumeration value records its durable class path (`CDL.Types.SimpleController`, the full path for
 a G36 one) and is read by exact equality: any other spelling is `UnknownEnumClass`. Authenticate and authorize blobs in your
 host's envelope before decoding them, as you would snapshot bytes.
@@ -530,7 +538,8 @@ without a panic, and a missing, foreign, swapped or oversized file.
 | Typed refusal, never a panic | `blob_hostile_bytes.rs` and `blob_hostile_model.rs` (one test per refusal), `blob_fuzz.rs` (10,000 seeded random mutations, re-checksummed), `blob_element_shapes.rs` (issue #772's reproductions, and 4,000 seeded edits of valid blobs' parameter names, each a decode or a typed refusal, a shape refusal exactly where the class's shape rules put it) and `oce-blocks` `tests/hostile_parameters.rs` |
 | The decoder refuses every table the load gate refuses for shape, and none the load gate loads | `oce-validate`'s `tests/extent_agreement.rs`: 8,000 seeded parameter tables of both `MultiSum` classes, `RealExtractSignal`, `RealVectorFilter`, `MatrixGain` and the three `TimeTable` sources; every one the load gate refuses for an element outside its extent, an unfilled matrix or a matrix wider than the port width, `oce_blocks::element_outside_extent` refuses, and every one it refuses, the load gate refuses too (for its shape, or for the length that set the shape, such as a required `nin` left out or a negative one). `oce-blocks` `element_extents_tests.rs` and `blob_element_shapes.rs` pin the two cases the review of GitHub #779 found: a `VectorFilter` mask with no `nin`, and a complete `K` of 1 × 1,048,577 cells |
 | A blob of an earlier layout under the same format number is refused | `blob_old_layout.rs`: the release-0.4.0 encoding of one fixture, kept unblessed, is refused with `EngineVersionMismatch` by `decode` and by `Executable::from_blob` |
-| A blob of the same layout and an earlier meaning is refused | `engine_0_5_0_artefacts.rs`: the release-0.5.0 encoding of `trim_and_respond_have_hol_false`, kept unblessed, differs from this build's in one parameter record (an Integer where a Real parameter now holds a Real) and the content id, and is refused with `EngineVersionMismatch` by `decode`, `Executable::from_blob` and `inspect_blob`; restamped with this version it would decode |
+| A blob of the same layout and an earlier meaning is refused | `engine_0_5_0_artefacts.rs`: the release-0.5.0 encoding of `trim_and_respond_have_hol_false`, kept unblessed, holds an Integer where a Real parameter now holds a Real, with another content id, and is refused with `EngineVersionMismatch` by `decode`, `Executable::from_blob` and `inspect_blob`; restamped with this version it decoded under 0.6.0 and is refused since 0.7.0 with `ClassSignatureMismatch` (its sequence holds a `SampleTrigger`) |
+| A blob of an earlier state layout is refused | `engine_0_6_0_artefacts.rs`: the release-0.6.0 encoding of `trim_and_respond_have_hol_false`, kept unblessed, is refused with `EngineVersionMismatch` by `decode`, `Executable::from_blob` and `inspect_blob`; restamped with this version it is refused with `ClassSignatureMismatch`, at `SampleTrigger`, whose hash covers the state length (issue #835) |
 | Which refusal wins is one rule for the blob and the snapshot | `blob_refusal_precedence.rs` and `oce-api`'s `src/tests/state_codec_tests.rs`: every pair of defects in each artefact reports the earlier check, every truncation of another version's blob below a header is `Truncated` and above it `EngineVersionMismatch`, and every flipped version bit is a version refusal; `blob_old_layout.rs`: the release-0.4.0 blob stays a version refusal with its length, trailer, profile or body damaged |
 | `SemanticPoint` payloads are non-computational | `blob_semantic_seam.rs` fills and mutates every payload byte and requires an identical executable and identical outputs |
 | A summary states what the blob holds, identically on every cell | `blob_goldens.rs`: the summary of each of the 46 blobs equals its checked-in JSON under `crates/oce-api/tests/fixtures/blob_summary/` byte for byte, in every determinism cell and both platform cells, and an independent JSON reader finds the same facts in it; `blob_summary.rs`: each summary equals what the test-side writer derives from the decoded executable (class per block, this build's hashes, the CRC of the words the decoder allocated) and the content id the engine minted and the content-id pin records; `oce-graph`'s `tests/blob_summary.rs` holds the core reader to the decoder over the same goldens |

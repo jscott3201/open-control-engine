@@ -140,7 +140,10 @@ another version: `state_engine_0_5_0.hex`, captured on tag `v0.5.0`
 and differs from this build's capture of the same state only in the version field, the
 fingerprint and the trailer. The workspace moved to 0.6.0 for a change of meaning with no change
 of snapshot layout (issue #683: a Real parameter written as an Integer is held as a Real), and
-the version field is what keeps the two apart.
+the version field is what keeps the two apart. A fifth is `state_engine_0_6_0.hex`, the snapshot
+of `pulse_snapshot.jsonld` captured on tag `v0.6.0` (`tests/engine_0_6_0_artefacts.rs`), refused
+with `EngineVersionMismatch` (found 0.6.0). The workspace moved to 0.7.0 so that `SampleTrigger`
+can hold an index of any sign in a second state word (issue #835).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -153,7 +156,7 @@ the version field is what keeps the two apart.
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (393,216 bytes for 0.6.0, and none under the byte cap once the patch is above
+this build's version (458,752 bytes for 0.7.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
@@ -285,6 +288,16 @@ or a host `NO_EVAL` window, is host frame policy.
   sound in every respect and refused by its version field, from `from_bytes` and on the host's
   restore path; equal to this build's capture restamped 0.5.0 by hand; and refused by its
   trailer, then its fingerprint, when only the version bytes are edited.
+- `tests/engine_0_6_0_artefacts.rs`: the snapshot release 0.6.0 wrote of a model with a
+  `SampleTrigger` (issue #835), sound in every respect and refused by its version field, from
+  `from_bytes` and on the host's restore path, and by its trailer, then its fingerprint, when
+  only the version bytes are edited. Unlike the 0.5.0 file it does not equal this build's
+  capture restamped: stamped with this version by hand it is refused with
+  `IncompatibleExecution` at the trigger's state length, one word then and two now, and this
+  build's capture of the same state is eight bytes longer.
+- `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
+  for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
+  `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
 - `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
   diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
 - `src/tests/state_format_golden_tests.rs`, `state_tests.rs`, `state_io.rs`: independent full

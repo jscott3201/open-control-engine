@@ -436,6 +436,32 @@ pub fn goldens() -> Vec<Golden> {
         ));
     }
 
+    // SampleTrigger scenario: a run that starts before t = 0, off the sample grid.
+    {
+        let t = vec![-2.5, -1.5, -0.5, 0.5, 1.5];
+        out.push(sample_trigger_from_start_golden(
+            "negative_start",
+            t,
+            1.0,
+            0.0,
+            "scenario=negative_start; period=1.0, shift=0.0; ticks t=[-2.5,-1.5,-0.5,0.5,1.5] (start between two instants)",
+            "SampleTrigger.mo: t0=integer(start/period)*period+mod(shift,period)=-3, y=sample(t0,period) is true at t0+i*period, i>=0; the start is no instant, then each tick passes one instant (-2,-1,0,1), before t=0 as after it",
+        ));
+    }
+
+    // SampleTrigger scenario: a start on a negative instant, then a tick step above the period.
+    {
+        let t = vec![-4.0, -1.5, 1.0, 3.5];
+        out.push(sample_trigger_from_start_golden(
+            "negative_start_coarse",
+            t,
+            1.0,
+            0.0,
+            "scenario=negative_start_coarse; period=1.0, shift=0.0; ticks t=[-4,-1.5,1,3.5] (start on an instant, tick step 2.5 > period)",
+            "SampleTrigger.mo: t0=integer(start/period)*period+mod(shift,period)=-4 is the start, so the first tick is an instant; every later tick passes two or three instants and is true once (HostTick v1: one output per tick)",
+        ));
+    }
+
     out
 }
 
@@ -629,6 +655,67 @@ fn sample_trigger_golden(
         golden = golden.with_scenario(scenario);
     }
     golden
+}
+
+/// A `SampleTrigger` golden whose reference is anchored at the run's first tick
+/// ([`sample_trigger_from_start_y`]), for a run that starts before `t = 0`.
+fn sample_trigger_from_start_golden(
+    scenario: &'static str,
+    t: Vec<f64>,
+    period: f64,
+    shift: f64,
+    input_desc: &'static str,
+    rule_desc: &'static str,
+) -> Golden {
+    let y = sample_trigger_from_start_y(&t, period, shift);
+    Golden::new(
+        "CDL.Logical.Sources.SampleTrigger",
+        "y",
+        ValueKind::Boolean,
+        t,
+        y,
+        input_desc,
+        rule_desc,
+    )
+    .with_scenario(scenario)
+}
+
+/// `SampleTrigger.mo` read from the run's start, as its equations state it: the first instant is
+/// `t0 = round(integer(start/period)*period + mod(shift, period), 6)` with Modelica's floored
+/// `integer` and `mod`, and `y = sample(t0, period)` is true at `t0 + i*period` for `i >= 0`.
+/// A tick is true when it is the first tick and an instant, or when at least one instant lies
+/// after the previous tick and at or before it. Instants are counted, not indexed from zero, so
+/// nothing here depends on the sign of time. [`sample_trigger_y`] is the reference of the runs
+/// that start at `t = 0` and is kept as it is.
+fn sample_trigger_from_start_y(t: &[f64], period: f64, shift: f64) -> Vec<Sample> {
+    assert!(period > 0.0);
+    let start = t[0];
+    let phase = shift - (shift / period).floor() * period;
+    let t0 = (((start / period).floor() * period + phase) * 1e6).round() / 1e6;
+    // How many instants `t0 + i*period`, `i >= 0`, lie at or before `now` (within 1e-9 periods).
+    let instants_by = |now: f64| -> i64 {
+        let passed = ((now - t0) / period + 1e-9).floor() as i64 + 1;
+        passed.max(0)
+    };
+    // Whether `now` is itself an instant, within the same tolerance on either side.
+    let is_instant = |now: f64| -> bool {
+        let position = (now - t0) / period;
+        position > -1e-9 && (position - position.round()).abs() < 1e-9
+    };
+    let mut seen = instants_by(start);
+    let mut y = Vec::with_capacity(t.len());
+    for (tick, &now) in t.iter().enumerate() {
+        let fired = if tick == 0 {
+            is_instant(now)
+        } else {
+            let by_now = instants_by(now);
+            let passed = by_now > seen;
+            seen = seen.max(by_now);
+            passed
+        };
+        y.push(b(fired));
+    }
+    y
 }
 
 fn sample_trigger_y(t: &[f64], period: f64, shift: f64) -> Vec<Sample> {

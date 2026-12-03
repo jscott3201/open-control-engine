@@ -1,0 +1,270 @@
+//! A compiled-schedule blob and a state snapshot release 0.6.0 wrote, presented to this build
+//! (issue #835, standing rule 10).
+//!
+//! Every format stays at revision 1 until 1.0.0, so the engine version in a blob's and a
+//! snapshot's header is what separates one layout, or one meaning, from the next. The workspace
+//! moved from 0.6.0 to 0.7.0 so that `CDL.Logical.Sources.SampleTrigger` can fire its instants
+//! before `t = 0`: its state becomes two words, the last reached index of any sign and a flag
+//! word, where release 0.6.0 held one word that clamped the index at `-1`. Both fixtures hold a
+//! `SampleTrigger`, both are refused with `EngineVersionMismatch`, on `BlobError` and on
+//! `EngineStateError`, and neither is ever re-blessed. `engine_0_5_0_artefacts.rs` holds the
+//! artefacts of the release before, and `blob_old_layout.rs` and `state_old_layout.rs` those of
+//! the layouts before 0.5.0.
+//!
+//! - `fixtures/blob_engine_0_6_0.oceb`: the `trim_and_respond_have_hol_false` blob exactly as
+//!   release 0.6.0 encoded it (the golden at tag `v0.6.0`, path
+//!   `crates/oce-api/tests/fixtures/blob/trim_and_respond_have_hol_false.oceb`; SHA-256
+//!   `3099f709aadb3f3e190e1d77dd7f0979d202f8bb4439b89ea0ce7e68b910a304`). The sequence samples
+//!   its requests on a `SampleTrigger`.
+//! - `fixtures/state_engine_0_6_0.hex`: the snapshot of `fixtures/pulse_snapshot.jsonld`
+//!   (`SampleTrigger(1 s)` into a `TriggeredSampler`, beside a `Change` into an `OnCounter` and a
+//!   `Latch`) after frames at 0, 1 and 2 s with `u` false, true, false and `uR = 10 + t`,
+//!   captured by a scratch program on a source export of tag `v0.6.0` (commit `14d97c76`;
+//!   SHA-256 of the file `19a0acd9c197fd665e6a29bef013d56a6d5b27caf793d9974bb7aa3c2e0df31d`).
+//!   [`this_builds_capture`] repeats the recipe here.
+
+use oce_api::{Engine, EngineStateError, EngineStateSnapshot, EngineVersion, OcError};
+use oce_graph::blob::{BlobError, ENGINE_VERSION, Executable, FORMAT_VERSION, decode};
+
+use crate::blob_image::restamped;
+use crate::settled_event_state::{frame, loaded};
+// The snapshot byte helpers are declared once in this binary, by `state_old_layout`.
+use crate::state_old_layout::snapshot_bytes::{
+    ABI_FIELD, BODY_LENGTH_FIELD, FORMAT_FIELD, HEADER_BYTES, TRAILER_BYTES, VERSION_FIELD,
+    computed_trailer, fingerprint, manifest_range, reseal, restamp, restore_from_bytes,
+    stamped_version, trailer, unhex, version_field,
+};
+
+/// The `trim_and_respond_have_hol_false` blob as release 0.6.0 encoded it.
+const RELEASE_0_6_0: &[u8] = include_bytes!("fixtures/blob_engine_0_6_0.oceb");
+/// The same document's blob as this build encodes it (the checked-in golden).
+const SAME_DOCUMENT_NOW: &[u8] =
+    include_bytes!("fixtures/blob/trim_and_respond_have_hol_false.oceb");
+
+const ENGINE_0_6_0: EngineVersion = EngineVersion {
+    major: 0,
+    minor: 6,
+    patch: 0,
+};
+
+/// Where a blob header carries the engine version.
+const VERSION_BYTES: core::ops::Range<usize> = 8..14;
+
+fn release_0_6_0_snapshot() -> Vec<u8> {
+    unhex(include_str!("fixtures/state_engine_0_6_0.hex"))
+}
+
+/// The fixture's recipe on this build: the engine after its three frames.
+fn after_the_recipe_frames() -> Engine {
+    let mut engine = loaded();
+    for (t, u) in [(0.0, false), (1.0, true), (2.0, false)] {
+        frame(&mut engine, t, u);
+    }
+    engine
+}
+
+/// This build's snapshot of the state the fixture holds.
+fn this_builds_capture() -> Vec<u8> {
+    after_the_recipe_frames()
+        .state_snapshot()
+        .expect("captures")
+        .into_bytes()
+}
+
+#[test]
+fn release_0_6_0_blob_is_sound_in_every_respect_but_its_engine_version() {
+    assert_eq!(&RELEASE_0_6_0[..4], b"OCEB");
+    assert_eq!(
+        u16::from_le_bytes([RELEASE_0_6_0[4], RELEASE_0_6_0[5]]),
+        FORMAT_VERSION
+    );
+    assert_eq!(RELEASE_0_6_0[VERSION_BYTES], [0, 0, 6, 0, 0, 0]);
+    let total = u32::from_le_bytes(RELEASE_0_6_0[16..20].try_into().unwrap());
+    assert_eq!(usize::try_from(total).unwrap(), RELEASE_0_6_0.len());
+    let body_end = RELEASE_0_6_0.len() - 4;
+    assert_eq!(
+        u32::from_le_bytes(RELEASE_0_6_0[body_end..].try_into().unwrap()),
+        oce_graph::blob::crc32c(&RELEASE_0_6_0[..body_end])
+    );
+}
+
+#[test]
+fn release_0_6_0_blob_is_refused_by_its_engine_version() {
+    assert_ne!(ENGINE_0_6_0, ENGINE_VERSION);
+    assert_eq!(
+        decode(RELEASE_0_6_0).err(),
+        Some(BlobError::EngineVersionMismatch {
+            found: ENGINE_0_6_0,
+            expected: ENGINE_VERSION,
+        })
+    );
+    assert!(matches!(
+        Executable::from_blob(RELEASE_0_6_0),
+        Err(BlobError::EngineVersionMismatch { found, expected })
+            if found == ENGINE_0_6_0 && expected == ENGINE_VERSION
+    ));
+    // The facade's summary reader refuses it the same way: it describes no other version's bytes.
+    assert!(matches!(
+        oce_api::inspect_blob(RELEASE_0_6_0),
+        Err(OcError::Blob(BlobError::EngineVersionMismatch { found, expected }))
+            if found == ENGINE_0_6_0 && expected == ENGINE_VERSION
+    ));
+}
+
+#[test]
+fn release_0_6_0_blob_under_this_version_is_refused_by_the_sample_triggers_signature() {
+    // What the version stands in front of: with its version bytes and CRC rewritten the 0.6.0
+    // blob is refused one check later, by the signature hash of `SampleTrigger`, which covers
+    // the state length. The blob has the length of this build's golden of the same document:
+    // a state word count is a field, and the initial state is a CRC, not the words.
+    let moved = restamped(RELEASE_0_6_0);
+    assert_eq!(moved.len(), SAME_DOCUMENT_NOW.len());
+    assert_ne!(moved, SAME_DOCUMENT_NOW);
+    assert!(decode(SAME_DOCUMENT_NOW).is_ok());
+    match decode(&moved).err() {
+        Some(BlobError::ClassSignatureMismatch {
+            expected, found, ..
+        }) => {
+            // The two hashes are the `SampleTrigger` rows of the class-signature golden, at
+            // release 0.6.0 and now.
+            let pinned = include_str!("fixtures/blob/class_signatures.tsv");
+            let row = pinned
+                .lines()
+                .find(|line| line.ends_with("\tCDL.Logical.Sources.SampleTrigger"))
+                .expect("a SampleTrigger row");
+            assert!(row.contains(&format!("{expected:016x}")), "{row}");
+            assert!(!row.contains(&format!("{found:016x}")), "{row}");
+        }
+        other => panic!("expected ClassSignatureMismatch, got {other:?}"),
+    }
+}
+
+#[test]
+fn release_0_6_0_blob_damaged_after_its_version_field_is_still_refused_by_its_version() {
+    let mut short = RELEASE_0_6_0.to_vec();
+    short.pop();
+    let mut trailer = RELEASE_0_6_0.to_vec();
+    *trailer.last_mut().unwrap() ^= 0x01;
+    let mut body = RELEASE_0_6_0.to_vec();
+    body[52..].fill(0xa5);
+    for (what, bytes) in [
+        ("one byte short", short),
+        ("a flipped trailer bit", trailer),
+        ("a body of noise", body),
+    ] {
+        assert_eq!(
+            decode(&bytes).err(),
+            Some(BlobError::EngineVersionMismatch {
+                found: ENGINE_0_6_0,
+                expected: ENGINE_VERSION,
+            }),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn release_0_6_0_snapshot_is_sound_in_every_respect_but_its_engine_version() {
+    // A whole, uncorrupted snapshot: both revisions, a consistent length, a valid trailer and a
+    // fingerprint that matches the manifest under the version it carries.
+    let bytes = release_0_6_0_snapshot();
+    assert_eq!(&bytes[..8], b"OCESTAT\0");
+    assert_eq!(bytes[FORMAT_FIELD], 1u32.to_le_bytes());
+    assert_eq!(bytes[ABI_FIELD], 1u32.to_le_bytes());
+    assert_eq!(bytes[VERSION_FIELD], [0, 0, 6, 0, 0, 0]);
+    assert_eq!(stamped_version(&bytes), ENGINE_0_6_0);
+    let body = u64::from_le_bytes(bytes[BODY_LENGTH_FIELD].try_into().unwrap());
+    assert_eq!(
+        usize::try_from(body).unwrap() + HEADER_BYTES + TRAILER_BYTES,
+        bytes.len()
+    );
+    assert_eq!(trailer(&bytes), computed_trailer(&bytes));
+    let manifest = manifest_range(&bytes, HEADER_BYTES);
+    assert_eq!(
+        u128::from_le_bytes(bytes[HEADER_BYTES..HEADER_BYTES + 16].try_into().unwrap()),
+        fingerprint(1, ENGINE_0_6_0, &bytes[manifest])
+    );
+}
+
+#[test]
+fn release_0_6_0_snapshot_is_refused_by_its_engine_version() {
+    assert_ne!(ENGINE_0_6_0, ENGINE_VERSION);
+    match EngineStateSnapshot::from_bytes(&release_0_6_0_snapshot()) {
+        Err(EngineStateError::EngineVersionMismatch { found, expected }) => {
+            assert_eq!((found, expected), (ENGINE_0_6_0, ENGINE_VERSION));
+        }
+        Err(other) => panic!("expected EngineVersionMismatch, got {other:?}"),
+        Ok(_) => panic!("a snapshot of release 0.6.0 was accepted"),
+    }
+}
+
+#[test]
+fn host_restore_path_stops_at_decode_for_the_release_0_6_0_snapshot() {
+    let mut target = loaded();
+    let at_load = target.state_snapshot().unwrap().into_bytes();
+    match restore_from_bytes(&mut target, &release_0_6_0_snapshot()) {
+        Err(OcError::State(EngineStateError::EngineVersionMismatch { found, expected })) => {
+            assert_eq!((found, expected), (ENGINE_0_6_0, ENGINE_VERSION));
+        }
+        other => panic!("expected EngineVersionMismatch, got {other:?}"),
+    }
+    // The target keeps its load state and its restore window: this build's own capture of the
+    // same state still restores into it.
+    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+    let captured = this_builds_capture();
+    restore_from_bytes(&mut target, &captured).unwrap();
+    assert_eq!(target.state_snapshot().unwrap().as_bytes(), captured);
+}
+
+#[test]
+fn release_0_6_0_snapshot_stamped_with_this_version_is_refused_by_its_state_length() {
+    // What the version stands in front of: stamped with this version by hand (version field,
+    // fingerprint, trailer; `restamp` shares no code with the codec) the 0.6.0 snapshot is a
+    // whole snapshot of another execution. It holds one state word for the `SampleTrigger`
+    // where this build holds two, so this build's capture of the same recipe is longer and the
+    // restore refuses the old one without touching the target.
+    let moved = restamp(&release_0_6_0_snapshot(), ENGINE_VERSION);
+    let captured = this_builds_capture();
+    assert_eq!(moved.len() + 8, captured.len(), "one more state word");
+    let mut target = loaded();
+    let at_load = target.state_snapshot().unwrap().into_bytes();
+    match restore_from_bytes(&mut target, &moved) {
+        Err(OcError::State(EngineStateError::IncompatibleExecution { subject, .. })) => {
+            assert_eq!(
+                subject,
+                "block http://example.org#pulse_snapshot.s1 state length"
+            );
+        }
+        other => panic!("expected IncompatibleExecution, got {other:?}"),
+    }
+    assert_eq!(target.state_snapshot().unwrap().as_bytes(), at_load);
+}
+
+#[test]
+fn release_0_6_0_snapshot_with_only_its_version_bytes_edited_fails_its_trailer_then_fingerprint() {
+    // A host cannot move the snapshot forward by rewriting the six version bytes: the trailer
+    // covers them, and with the trailer recomputed the fingerprint, which covers them too, does
+    // not match its manifest.
+    let mut edited = release_0_6_0_snapshot();
+    edited[VERSION_FIELD].copy_from_slice(&version_field(ENGINE_VERSION));
+    match EngineStateSnapshot::from_bytes(&edited) {
+        Err(EngineStateError::IntegrityMismatch { expected, found }) => assert_eq!(
+            (expected, found),
+            (computed_trailer(&edited), trailer(&edited))
+        ),
+        Err(other) => panic!("expected IntegrityMismatch, got {other:?}"),
+        Ok(_) => panic!("an edited 0.6.0 snapshot was accepted"),
+    }
+    reseal(&mut edited);
+    match EngineStateSnapshot::from_bytes(&edited) {
+        Err(EngineStateError::MalformedSnapshot { offset, detail }) => assert_eq!(
+            (offset, detail.as_str()),
+            (
+                HEADER_BYTES as u64,
+                "execution fingerprint does not match its manifest"
+            )
+        ),
+        Err(other) => panic!("expected MalformedSnapshot, got {other:?}"),
+        Ok(_) => panic!("an edited and resealed 0.6.0 snapshot was accepted"),
+    }
+}

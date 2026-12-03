@@ -37,6 +37,47 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Release
+
+- **The workspace is 0.7.0, and a blob or a snapshot release 0.6.0 wrote is refused** (GitHub
+  #889, issue #835). Standing rule 10: the `SampleTrigger` change below moves a class's state
+  layout while every revision stays at 1, so the engine version is what separates the two. A
+  compiled-schedule blob or a state snapshot whose header says 0.6.0 is refused with
+  `EngineVersionMismatch`, on `BlobError` (`decode`, `Executable::from_blob`, `inspect_blob`)
+  and on `EngineStateError` (`from_bytes` and the host's restore path, which leaves the target
+  untouched). `tests/engine_0_6_0_artefacts.rs` keeps one of each, never re-blessed: the
+  `trim_and_respond_have_hol_false` blob as tag `v0.6.0` holds it, and a snapshot of a model
+  with a `SampleTrigger` captured on that tag. With only the version rewritten, the blob is
+  refused one check later with `ClassSignatureMismatch` and the snapshot with
+  `IncompatibleExecution`. There is no importer: recompile the blob from its source, and start
+  the run again or `resume`. The version bytes of all 46 blob goldens, the receipts and every
+  other fixture that records the engine version were re-blessed; the sum of the 46 blob lengths
+  is unchanged at 123,098 bytes. No tag is cut by this change.
+
+### Block library
+
+- **`SampleTrigger` fires its instants before `t = 0`** (GitHub #889, issue #835; design note
+  `docs/design/sample-trigger-negative-start.md`). The block's instants are the lattice
+  `mod(shift, period) + k · period` for every integer `k`, as in the pinned `SampleTrigger.mo`.
+  Before, its index was clamped at `-1`: a run that started at negative time fired nothing until
+  `t = mod(shift, period)`, and a start on a negative instant did not fire at its first frame.
+  **A run that starts at `t >= 0` emits what it emitted before**, at every frame, warnings
+  included, with one exception the owner ruled on 2026-12-01: a first frame within
+  `1e-9 · period` after an instant now fires (`period = 86400`, `shift = -5e-5` at `t = 0`;
+  `shift = -1e-17`, whose phase equals the period), where the pinned source does not;
+  `docs/execution-profile.md` states it. The block holds two state words in place of one: the
+  last reached index, of any sign, and a flag word (`started`, `warned`). It keys its first
+  frame on the `started` flag, not on the frame's initial mark, and the span warning compares
+  without overflow across the whole `i64` range. A restored region must be exactly two words,
+  carry no other flag bit, have `started` set and hold the index of the snapshot's time.
+  What moved, and nothing else: the class signature hash of `SampleTrigger`; the content ids,
+  blobs, blob summaries and frame-state digests of the three G36 fixtures that hold one
+  (`multizone_vav_supply_fan`, `multizone_vav_supply_temperature`,
+  `trim_and_respond_have_hol_false`), whose outputs at every frame did not move. Two Tier-A
+  goldens are added (`CDL/Logical/Sources/SampleTrigger/negative_start` and
+  `negative_start_coarse`, with `MANIFEST.txt`), so the census is 424 provenance records; no
+  existing golden under `tools/golden-gen/goldens` changed a byte.
+
 ### Documentation
 
 - **The product contract cites its evidence by name, not by line number** (GitHub #870, issue
@@ -128,7 +169,18 @@ and a gate that accepted any text would restore exactly the false assurance desc
     of 18 and 11 of 17 holds of 1 s.
   - No block, golden or format changed. Both test files are in the `conformance` binary
     (nightly). `docs/ci-and-the-gate.md`, `.agents/project-facts.md` and `AGENTS.md` now list
-    the nine modules of that binary that read vendored files (`open_modelica_pulse_events` was missing).
+    the nine modules of that binary that read vendored files (`open_modelica_pulse_events`
+    was missing).
+- **`DVG-000014` is resolved, and `OptimalStart` is replayed at its true start times** (GitHub
+  #889, issue #835). The three OpenModelica runs that start before `t = 0`, registered open in
+  GitHub #880, now equal the engine in all 32 columns at every frame, with no registered row;
+  the register keeps the tables of the engine before the fix
+  (`<stem>.clamped_index.engine.csv`), and a test holds each to the frames where it parted.
+  The register has fifteen entries, eleven open. The two `Utilities.OptimalStart` replays whose
+  Dymola references start at `-172800 s` and `-660000 s` run on the reference's own clock, not
+  one moved by whole days, and match `tOpt`, `optOn` and `TZon` at 101 of 101 instants. Issue
+  #835 measured `tOpt` at those start times on the engine before the fix: 67 and 37 of 101
+  (not re-measured in this change).
 - **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
   upstream's behaviour, and the engine differs from the tool where an event needs a second
   evaluation** (GitHub #878, issue #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned
