@@ -24,6 +24,7 @@ release, not a current alias.
 | **M1b** Portable core: `no_std` | Core four build `no_std + alloc`; math through `libm`; hash-free core; the **OCEB** compiled-schedule blob (encoder in `oce-api`, decoder in `oce-graph`, byte-stable across architectures); a `no_std` execution entry that never links `oce-cxf` or `oce-api`; a bare-metal gate cell with a size budget over `thumbv7em`, `riscv32imac` and `wasm32`; QEMU execution nightly | Released as v0.4.0 |
 | **M2** Authoring layer | `oce-author`: one typed authoring model with strict-JSON and text forms, a validator that runs before the engine sees anything, and a deterministic emitter to CXF | Released as v0.5.0 |
 | **M3** Verification product | Canonical content id, the vector format, an `oce-verify` replayer with receipts and a mutant score, a funnel-style tolerance mode, on the `oce-replay` historical replay crate | Released as v0.6.0 ([below](#v060-the-verification-product-m3-december-2026)) |
+| **0.7.0** Correctness and reader hardening | An interim milestone between M3 and the next two (owner decision of 2026-12-02): one staging hazard, one start-time divergence, a dwell expiry that came a frame late on some clocks, and the CXF reader hardening left open when M3 closed | Released as v0.7.0 ([below](#v070-correctness-and-reader-hardening-december-2026)) |
 | **M3b** Registry and library integration | A bundle index from the library, `oce fetch`, the library re-stamp and the "ids agree" gate; split from M3 by owner decision of 2026-11-09 | Planned |
 | **API stabilization** (the "API pass" milestone) | The public surface settled after M3 and before M4 and M5 (owner decision of 2026-11-09): `non_exhaustive` types and private fields, refusing non-finite inputs by default, validation gaps, panic taint, and the authoring gaps that block ten G36 fixtures | Planned |
 | **M4** WASM | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned, in parallel with M5 |
@@ -39,6 +40,48 @@ their test vectors live in the separate
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.7.0: correctness and reader hardening (December 2026)
+
+An interim release between M3 and the next two milestones, M3b and the API pass (tracking
+issue #877). Running classes against OpenModelica found three places where the engine answered
+differently from the pinned Modelica source; each was fixed under an owner ruling, and the CXF
+reader was hardened where M3 had left it open.
+
+- **`SampleTrigger` before `t = 0`.** The block fires its instants on the whole lattice
+  `mod(shift, period) + k · period`, negative `k` included, as the pinned `SampleTrigger.mo`
+  does; it holds a second state word, which moved the workspace to 0.7.0 (standing rule 10) and
+  resolved `DVG-000014` ([design note](design/sample-trigger-negative-start.md)).
+- **`Integers.Stage` stores its settled state.** In a frame where its `when` fires, the block
+  stores what its own equations settle to, so a hold of one frame follows its input as
+  OpenModelica's does on every NaN-free run of its pilot (`DVG-000015` resolved). A hold off the
+  frame grid is an accepted limit, `DVG-000016`; `holdDuration = 0` loads with a warning, advice
+  in the authoring layer; and a restore refuses a `Stage` state the block cannot have written
+  ([design note](design/stage-settled-state.md)).
+- **One tolerant expiry rule for the dwell-time classes.** `Stage`, `Timer`,
+  `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`, `TrueHoldWithReset`, `Proof` and
+  `VariablePulse` decide that a duration has run within a rounding tolerance of its end, so a
+  whole-frame dwell on a clock whose period is not a power of two no longer ends a frame late
+  by rounding; a clock that adds its period from a large start time keeps a rate error the rule
+  does not cover (`DVG-000017` resolved; [design note](design/dwell-expiry-tolerance.md)).
+- **The CXF reader.** The costliest document a search found at the 8 MiB admission reads at
+  about 186 MB, under the 200 MB target, where the costliest at v0.6.0 read at about 413 MB; a
+  member written twice anywhere in a document, a `@context` map that binds a term twice and a
+  term rebound to a different IRI across the maps of a `@context` list are refused at parse; and
+  a nested composite port is refused where a disabled port that meets it has a side the importer
+  cannot tell, or where two disabled blocks claim the port it meets
+  ([host responsibilities](host-responsibilities.md),
+  [CXF composite subset](cxf-composite-subset.md)).
+
+The divergence register holds seventeen entries: eleven open (ten accepted limits and
+`DVG-000013`) and six resolved ([verification and evidence](verification-evidence.md)). Every
+batched engine gate row ran green first-hand on `development` across the release, the last at
+its tip. No existing file of the fixture and provenance goldens and none of the 46
+whole-sequence traces changed a byte: the new goldens are added cases. The bump re-blessed the
+version bytes of the blob and receipt fixtures, and moved the content ids and blobs of the three
+G36 fixtures that hold a `SampleTrigger`, whose outputs did not move.
+[`CHANGELOG.md`](../CHANGELOG.md#070) lists the refusals a document author meets and the
+breaking type changes of `oce-cxf`.
 
 ### v0.6.0: the verification product (M3, December 2026)
 
@@ -158,13 +201,14 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-`development` carries 0.7.0. The first change after the v0.6.0 tag that moves a format's bytes
-bumped it (standing rule 10, issue #835): `CDL.Logical.Sources.SampleTrigger` fires its instants
-before `t = 0`, which takes a second state word, so the state layout, the class signature hash
-and the content id of every model that holds one move. A blob or a snapshot release 0.6.0 wrote
-is refused with `EngineVersionMismatch`, as release 0.5.0's have been since the 0.6.0 bump early
-in M3 (issue #683: a Real parameter written as an Integer is held as a Real from load on). What
-has merged since the tag is in the changelog's
+`development` carries 0.7.0, the version of the v0.7.0 release, until the first change after
+that tag that moves a format's bytes or meaning bumps it (standing rule 10). 0.7.0 itself came
+from such a change after the v0.6.0 tag (issue #835): `CDL.Logical.Sources.SampleTrigger` fires
+its instants before `t = 0`, which takes a second state word, so the state layout, the class
+signature hash and the content id of every model that holds one moved. A blob or a snapshot
+release 0.6.0 wrote is refused with `EngineVersionMismatch`, as release 0.5.0's have been since
+the 0.6.0 bump early in M3 (issue #683: a Real parameter written as an Integer is held as a Real
+from load on). What has merged since the tag is in the changelog's
 [unreleased section](../CHANGELOG.md#unreleased).
 
 ## Open follow-ups
@@ -176,3 +220,16 @@ From M3: Enum columns in replay (#465), blocked until a registry block has an En
 port; file-backed series for a vector's inputs and its `of` (#685); the conformance kit's build
 (#825, #826); and, on milestone M3b, re-vendoring the two library rules (#517) and loading a
 vector document once per set (#569).
+
+From 0.7.0: on the API pass milestone, the facade branches no load can reach now that every
+loaded model has a content id and a durable snapshot (#845). Blocks: `SunRiseSet`'s next instant
+at or before `time` (#884), `MovingAverage` switching its divisor a frame late (#909), and
+`VariablePulse`'s cycle window and `Sources.Pulse` with no index tolerance (#910). Evidence:
+OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
+the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), a `Stage` in the
+cross-architecture fixture set (#903), and bounding a restored snapshot's clock, design note
+first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
+(#858), a node's `@id` expanded through a `@context` term match and the rest of #612's open
+decisions (#863), more headroom under the 200 MB target and a proven bound (#886), the two
+nested-boundary cases left after #907 (#912),
+and bounding and escaping the remaining authored strings in diagnostics (#915).

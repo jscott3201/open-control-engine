@@ -111,7 +111,7 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 
 ```toml
 [dependencies]
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.6.0" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.7.0" }
 ```
 
 ## The `oce` command-line tool
@@ -177,8 +177,9 @@ anything to a physical output.
 
 ## Status and roadmap
 
-The current release is **v0.6.0** (December 2026), which completed the verification product.
-Library integration (M3b) and the pre-publish API pass are next.
+The current release is **v0.7.0** (December 2026), an interim release of correctness fixes and
+CXF reader hardening after v0.6.0, which completed the verification product. Library integration
+(M3b) and the pre-publish API pass are next.
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 
@@ -188,6 +189,7 @@ Library integration (M3b) and the pre-publish API pass are next.
 | Portable core (M1b) | A `no_std` execution core and the compiled-schedule blob | Released, v0.4.0 |
 | Authoring layer (M2) | Write a sequence in a text form instead of JSON-LD; the `oce` tool | Released, v0.5.0 |
 | Verification (M3) | Replay vectors with receipts and mutant scores, tolerance funnels, commissioning against trends, content ids, diff | Released, v0.6.0 |
+| Correctness and reader hardening | `SampleTrigger` before `t = 0`, `Stage` that follows its input, dwell expiry within a rounding tolerance, a CXF reader that refuses repeated members and bounds its memory | Released, v0.7.0 |
 | Library integration (M3b) | Fetch sequences from the library by index; check that ids agree | Planned |
 | API stabilization | Settle the public API before the bindings are built on it | Planned |
 | WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
