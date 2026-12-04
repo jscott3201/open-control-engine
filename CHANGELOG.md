@@ -57,7 +57,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 ### Block library
 
 - **A dwell expires within a rounding tolerance of its end, for the eight dwell-time classes**
-  (GitHub #912, issue #883; design note `docs/design/dwell-expiry-tolerance.md`; owner rulings of
+  (GitHub #913, issue #883; design note `docs/design/dwell-expiry-tolerance.md`; owner rulings of
   2026-12-04). `Integers.Stage` (`holdDuration`), `Logical.Timer` and `TimerAccumulating` (the
   threshold `t`), `TrueDelay`, `TrueFalseHold`, `TrueHoldWithReset`, `Proof` (its four delays and
   its inner timer) and `VariablePulse` (the minimum hold) decided that a duration `d` had run
@@ -285,7 +285,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 ### Verification
 
 - **`DVG-000017` is resolved: `Integers.Stage` at 0.1 s frames equals OpenModelica on every run
-  and clock** (GitHub #912, issue #883). The six runs of `StageTenthFramePilot` that differed at
+  and clock** (GitHub #913, issue #883). The six runs of `StageTenthFramePilot` that differed at
   25, 81, 20, 56, 1 and 1 of 200 frames, where `tNext` landed one ulp past the frame the hold
   names, compare exactly since the dwell-expiry rule: `stage_tenth_frame.engine.csv` is
   re-blessed (195 of its 200 rows), all 27 of its columns (nine runs on `k / 10`, `k * 0.1` and
