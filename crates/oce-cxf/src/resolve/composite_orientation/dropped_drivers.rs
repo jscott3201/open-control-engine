@@ -52,13 +52,31 @@
 //! Both tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
 //! neither is a rule of the published composite-rule catalog.
 //!
+//! **A disabled nested output** is held to the same rule (issue #866; owner rulings of
+//! 2026-12-03 and 2026-12-04): a disabled output of an active nested composite is refused, with
+//! the same code and words, when an inactive end related to it, a driver or a reader, or a pruned
+//! node listing it as its own output, has a side the walk cannot tell, whatever it is related to
+//! and whatever else drives it. Its drivers are often disabled with it, under one guard, and
+//! whether they sat inside its composite decides how a relation with an input of that composite
+//! reads (`same_composite`). An active end related to it sits in active containment, which the
+//! containment walk has already bounded and held to a tree, so only a relation whose ends are
+//! both disabled is read for it. It is refused for nothing else here: a disabled port is removed
+//! with its connections. Disabled nested inputs are not held to this rule yet; they follow in
+//! issue #907.
+//!
 //! Active containment that is no tree is already refused (`shared-instance`,
 //! `composite/contains-cycle`), so it adds nothing here.
 //!
+//! The pass raises its refusals in `@graph` order of their subject, so which of them a full
+//! diagnostic list keeps does not depend on hash order. The importer sorts the list it reports
+//! (`finalize_diags`): first by the subject's connector id where the subject is a connector's
+//! IRI, those subjects first, then by the subject itself, the code and the message.
+//!
 //! Cost: one pass over the authored edges, each distinct relation with an inactive end
-//! classified with one bounded walk; one bounded walk per pruned lister of a boundary port; one
-//! refusal per port and kind, each subject one copy of an `@id`, raised through the bounded
-//! diagnostic list.
+//! classified with one bounded walk, and each distinct relation between two disabled ends with
+//! at most two; one bounded walk per pruned lister of a boundary port or of a disabled nested
+//! output; one refusal per port and kind, each subject one copy of an `@id`, raised through the
+//! bounded diagnostic list.
 
 use oce_diag::DiagnosticList;
 
@@ -88,6 +106,36 @@ impl Finding {
             Sideless::NotATree => None,
         }
     }
+
+    /// The refusal of the port the finding is about, without its subject.
+    fn diagnostic(self) -> Diagnostic {
+        match self {
+            Self::Dropped { input: false } => Diagnostic::error(
+                DiagCode::InactiveConditionalNode,
+                "nested composite output is driven only by inactive conditional nodes",
+            ),
+            Self::Dropped { input: true } => Diagnostic::error(
+                DiagCode::InactiveConditionalNode,
+                "nested composite input is driven only by inactive conditional nodes",
+            ),
+            Self::TooDeep => Diagnostic::error(
+                DiagCode::MalformedDocument,
+                format!(
+                    "composite/nesting-too-deep: the side of an inactive conditional node \
+                     connected to, or listing, this nested composite port cannot be derived: its \
+                     containsBlock containment is a cycle or nests deeper than the supported \
+                     depth ({MAX_COMPOSITE_NESTING_DEPTH})"
+                ),
+            ),
+            Self::ListedTwice => Diagnostic::error(
+                DiagCode::MalformedDocument,
+                "composite/shared-inactive-instance: the side of an inactive conditional node \
+                 connected to, or listing, this nested composite port cannot be derived: more \
+                 than one composite lists it, or a disabled composite it sits in, in \
+                 containsBlock",
+            ),
+        }
+    }
 }
 
 /// What the pruned nodes listing one nested port as their own output tell about it.
@@ -103,8 +151,8 @@ struct ListerSides {
 
 impl CompositeOrientation {
     /// Refuse every active nested composite boundary port whose every driver was dropped, and
-    /// every one related to an inactive node whose side the walk cannot tell, in `@graph` order
-    /// (see the module documentation).
+    /// every one, or every disabled nested output, related to or listed by an inactive node whose
+    /// side the walk cannot tell (see the module documentation).
     pub(in crate::resolve) fn refuse_dropped_nested_drivers(
         &self,
         canonical: &CanonicalConnections<'_>,
@@ -168,7 +216,22 @@ impl CompositeOrientation {
                         }
                     }
                 }
-                (true, true) => {}
+                (true, true) => {
+                    // A disabled nested output related to an inactive end, a driver or a reader,
+                    // whose side the walk cannot tell (issue #866).
+                    for (port, other) in [(source, target), (target, source)] {
+                        let (port_end, other_end) = (endpoints.get(port), endpoints.get(other));
+                        let Some(boundary @ (_, false)) = self.nested_role(port_end.role) else {
+                            continue;
+                        };
+                        if let Some((_, location)) = self.inactive_end(other_end, port_end)
+                            && let Err(reason) = self.on_driven_side(boundary, location)
+                            && let Some(finding) = Finding::of_sideless(reason)
+                        {
+                            sideless.insert((port, finding));
+                        }
+                    }
+                }
             }
         }
         // Collected from hash containers, then put in `@graph` order: no hash order leaks.
@@ -187,17 +250,24 @@ impl CompositeOrientation {
             let endpoint = endpoints.get(port);
             (endpoint.position, endpoint.iri, finding)
         }));
-        // A pruned node on the driven side listing the port as its own output drove it.
+        // A pruned node on the driven side listing an active port as its own output drove it; one
+        // listing an active port or a disabled nested output may have no side to tell.
+        let active_listers = self.pruned_output_listers.iter().map(|entry| (entry, true));
+        let disabled_listers = self
+            .disabled_output_listers
+            .iter()
+            .map(|entry| (entry, false));
         refused.extend(
-            self.pruned_output_listers
-                .iter()
-                .filter_map(|(port, listers)| {
-                    Some((port.as_str(), self.nested_owner(port)?, listers))
+            active_listers
+                .chain(disabled_listers)
+                .filter_map(|((port, listers), active)| {
+                    Some((port.as_str(), self.nested_owner(port)?, listers, active))
                 })
-                .flat_map(|(port, boundary, listers)| {
+                .flat_map(|(port, boundary, listers, active)| {
                     let sides = self.listers_sides(boundary, listers);
-                    let drove =
-                        sides.drove && !endpoints.lookup(port).is_some_and(|ix| live.contains(&ix));
+                    let drove = active
+                        && sides.drove
+                        && !endpoints.lookup(port).is_some_and(|ix| live.contains(&ix));
                     let position = self.position(port);
                     let input = boundary.1;
                     [
@@ -213,35 +283,7 @@ impl CompositeOrientation {
         refused.sort_unstable();
         refused.dedup();
         for (_, port, finding) in refused {
-            diags.raise(|| {
-                let diagnostic = match finding {
-                    Finding::Dropped { input: false } => Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "nested composite output is driven only by inactive conditional nodes",
-                    ),
-                    Finding::Dropped { input: true } => Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "nested composite input is driven only by inactive conditional nodes",
-                    ),
-                    Finding::TooDeep => Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        format!(
-                            "composite/nesting-too-deep: the side of an inactive conditional \
-                             node connected to, or listing, this nested composite port cannot be \
-                             derived: its containsBlock containment is a cycle or nests deeper \
-                             than the supported depth ({MAX_COMPOSITE_NESTING_DEPTH})"
-                        ),
-                    ),
-                    Finding::ListedTwice => Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        "composite/shared-inactive-instance: the side of an inactive \
-                         conditional node connected to, or listing, this nested composite port \
-                         cannot be derived: more than one composite lists it, or a disabled \
-                         composite it sits in, in containsBlock",
-                    ),
-                };
-                diagnostic.with_subject(port.to_owned())
-            });
+            diags.raise(|| finding.diagnostic().with_subject(port.to_owned()));
         }
     }
 

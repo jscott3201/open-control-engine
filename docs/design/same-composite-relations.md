@@ -93,6 +93,7 @@ spellings.
 | `u`–`y`, `y` inactive | `I(y)` empty | removed with `y` | removed with `y` | yes: an output with no interior driver cannot have been the feedback's driver | as #855 | **loads as today** |
 | `u`–`y`, `y` inactive | `I(y)` non-empty, `E(u)` live | removed | removed, `u` keeps its live driver | yes: both give the same model and findings | loads | **loads as today** |
 | `u`–`y`, `y` inactive | `I(y)` non-empty (its inside drivers active, or disabled with it, or a pruned lister), `E(u)` empty | removed; `u` never had a driver | the dropped driver of `u`, so #855 refuses `u` (Q14) | no: the readings differ in whether `u` is refused | loads, the root output undriven and only warned (Q14) | **refused** |
+| `u`–`y`, `y` inactive | a disabled driver, disabled reader or pruned lister of `y` whose side cannot be derived (listed by two composites, or past the walk's bound) | — | — | no: whether it is in `I(y)` cannot be told | loads, with only the warnings the missing wiring leaves (issue #866) | **refused**, `malformed-document` on `y`, as any such `y` is, related to `u` or not |
 
 The root has no exterior, so a relation between two of the root's own ports is always the
 pass-through it reads today. It is outside this rule.
@@ -122,11 +123,35 @@ reading in question, and the document is refused either way, so both are kept ra
 suppressed by the other. A relation with an inactive input, a relation between two inputs or two
 outputs, and a port related to itself keep today's outcome (the table's first three rows).
 
-One limit stays, outside this rule: for a **disabled** output, an inside driver or a pruned lister
-whose side the walk cannot derive (a node more than one composite lists, or one past the walk's
-bound) is not counted, so such a document loads with only the warning, as it did before. Issue
-#855's ruling refuses a side that cannot be derived for an **active** nested port only; the
-disabled-output case is tracked as issue #866.
+**A side the walk cannot derive** (issue #866; owner rulings of 2026-12-03 and 2026-12-04).
+Whether a **disabled** output's other ends count toward `I(y)` depends on which side of `C` they
+sit. A disabled driver, or a pruned node listing `y` as its own output, whose side the walk
+through pruned containers cannot derive (a node more than one composite lists, or one past the
+walk's bound of 65 hops) can be counted neither way, so the rule cannot read a relation of `y`.
+The owner ruled one rule for active ports and disabled outputs: issue #855's, under which an active
+nested port related to, or listed by, an inactive node whose side cannot be derived is refused
+whatever else drives it (probe Q18f), and so is one that only feeds such a node (probe P6). A
+disabled output of an active nested composite is held to the same rule, whatever it is related
+to and whatever else drives it: a disabled node related to it, driver or reader, or a pruned node
+listing it as its own output, whose side cannot be derived refuses it as `malformed-document`, `y`
+as subject, in the words an active nested port gets in the same case:
+
+> composite/nesting-too-deep: the side of an inactive conditional node connected to, or listing,
+> this nested composite port cannot be derived: its containsBlock containment is a cycle or nests
+> deeper than the supported depth (64)
+
+> composite/shared-inactive-instance: the side of an inactive conditional node connected to, or
+> listing, this nested composite port cannot be derived: more than one composite lists it, or a
+> disabled composite it sits in, in containsBlock
+
+So it is refused related to an active `u`, to a disabled input, or to no input of `C` at all,
+beside a live driver of `u` outside `C`, and when it only feeds such a node. Issue #855's
+dropped-driver pass refuses it, as it refuses an active nested port; this rule counts such an end
+neither way, and the refusal stands beside whatever this rule finds. An active end related to `y`
+sits in active containment, whose side is always derived, so only a relation whose ends are both
+disabled can meet the case. Within the bound, and for a node one composite lists, nothing
+changes: a driver counts as a dropped one, as in the table, and a reader is not counted.
+Disabled nested **inputs** are not held to this rule yet; they follow in issue #907.
 
 The rule is the narrowest that removes every silent miswiring. It refuses exactly the rows where
 the two readings give different models or different refusals, and where the interior reading is
@@ -142,16 +167,22 @@ nested pass-through `sub.u → sub.y` that it built from the tracked `nested_com
 keeping that fixture's `sub.gain.y → sub.y`. Read either way, that drives a port twice (`sub.y`
 inside, or `sub.u` from outside), and the rule refuses it. The test now removes the second driver
 and still pins what it was written for: both spellings load the same graph, with only the unread
-root input reported.
+root input reported. The refusal of a disabled output whose side cannot be derived needs no
+relation, only a conditional output of a nested composite, and none of the 265 tracked or 139
+library documents holds one (29 tracked documents nest a composite; no library document does), so
+it changes no outcome either.
 
 **Cost.** One pass over the authored relations, each distinct relation classified once (the
 canonical orientation and the dropped-driver classification the importer already runs), and
 only when an end is a nested boundary port, so a flat document builds no per-relation set. Each
 nested port keeps at most two distinct live drivers, two distinct dropped ones and a flag for a
 pruned lister, so a port driven by 65,535 relations, or by one long IRI authored 65,535 times,
-costs one entry. One bounded walk for each pruned lister of a nested output. Then one
-check for each relation between two ports of one composite, and one refusal for each input,
-whose subject is one copy of its `@id`.
+costs one entry. One bounded walk for each pruned lister of a nested output. Then one check for
+each relation between two ports of one composite, and one refusal for each input, whose subject
+is one copy of its `@id`. The side of a disabled output's other ends is read in the dropped-driver
+pass: one bounded walk for each distinct relation between two disabled ends, and for each pruned
+lister of a disabled nested output, however many there are; one refusal for each disabled output
+and kind of side that cannot be derived.
 
 ## The M7 path
 
