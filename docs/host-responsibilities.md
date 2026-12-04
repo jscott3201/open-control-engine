@@ -957,27 +957,31 @@ on (beneath a chain of about 64 pruned composites, wired across it; the exact bo
 with the `composite/nesting-too-deep` tag naming the nested port (issue #855), and so is one
 whose side cannot be told because more than one composite lists it in `containsBlock` (owner
 ruling of 2026-12-01), as `malformed-document` with the `composite/shared-inactive-instance` tag
-naming the nested port. A disabled output of a nested composite is refused with either tag too,
-naming that output, when a disabled block connected to it, driving it or reading it, or one
-listing it as its own output, sits where the importer cannot tell which side of the composite it
-is on, whatever the output is connected to (issue #866, owner rulings of 2026-12-03 and
-2026-12-04). None of these shapes loads with only the warning any more. A connection
-between an input and an output of one nested composite is read as a pass-through inside it.
-Exterior feedback from such a composite's output to its own input, written in its parent, has the
-same two IRIs in flat CXF. Where the composite's other connections do not settle which reading is
-meant, the connection is refused as `direction-mismatch` naming the input (issue #862, owner
-ruling of 2026-12-01; see
-[Rule 6](cxf-composite-subset.md#rule-6--boundary-elision-rejects-generic-diagnostics)). Before,
-such feedback loaded with the output it fed undriven. A model that needs that feedback cannot be
-loaded until composite lowering (M7). An emitter can route it through a block at the parent level
-instead. The input side mirrors the warning: a
-root `hasInput` declaration that no connection reads is absent from `input_definitions()` (every listed
-input must be supplied, and nothing would read this one), resolves nowhere, and is reported only by
-an `unused-boundary-input` load warning whose subject is the declared IRI. A connection dropped for
-an inactive end reads nothing, so an input read only by disabled blocks warns the same way. A host that drives frames
-from its own point list should check the load receipt for that code and reject or reconcile the
-model before preparing frames. The check covers the root interface only; an unread input of a
-nested composite's own interface is internal wiring and does not warn.
+naming the nested port. A disabled port that two or more disabled blocks list in `hasInput` or
+`hasOutput`, two of which do not contain one another, has no one owner to tell its side from:
+connected to a nested port, it refuses that port as `malformed-document` with the
+`composite/shared-inactive-port` tag (issue #907, owner ruling of 2026-12-04). One rule covers every
+nested boundary port, active or disabled, input or output: a disabled port of a nested composite is
+refused with any of these tags too, naming that port, when a disabled block connected to it, driving
+it or reading it, or one listing it as its own output, sits where the importer cannot tell which
+side of the composite it is on, whatever the port is connected to (issues #866 and #907, owner
+rulings of 2026-12-03 and 2026-12-04). None of these shapes loads with only the warning any more. A
+connection between an input and an output of one nested composite is read as a pass-through inside
+it. Exterior feedback from such a composite's output to its own input, written in its parent, has
+the same two IRIs in flat CXF. Where the composite's other connections do not settle which reading
+is meant, the connection is refused as `direction-mismatch` naming the input (issue #862, owner
+ruling of 2026-12-01; see [Rule
+6](cxf-composite-subset.md#rule-6--boundary-elision-rejects-generic-diagnostics)). Before, such
+feedback loaded with the output it fed undriven. A model that needs that feedback cannot be loaded
+until composite lowering (M7). An emitter can route it through a block at the parent level instead.
+The input side mirrors the warning: a root `hasInput` declaration that no connection reads is absent
+from `input_definitions()` (every listed input must be supplied, and nothing would read this one),
+resolves nowhere, and is reported only by an `unused-boundary-input` load warning whose subject is
+the declared IRI. A connection dropped for an inactive end reads nothing, so an input read only by
+disabled blocks warns the same way. A host that drives frames from its own point list should check
+the load receipt for that code and reject or reconcile the model before preparing frames. The check
+covers the root interface only; an unread input of a nested composite's own interface is internal
+wiring and does not warn.
 
 A related contract for emitters and durable stores: array order is load-bearing wherever the
 resolver reads an array — `@graph` node position, `containsBlock` order, each instance's port and
@@ -1064,7 +1068,7 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Expression parse and AST nesting | 64 | `crates/oce-expr/src/lib.rs` | typed `NestingTooDeep` error |
 | Expression size | 4096 nodes | `crates/oce-expr/src/lib.rs` | typed `ExpressionTooLarge` error |
 | Composite **nesting** (`containsBlock` lowering) | 64 | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
-| Side of a disabled node at a nested composite's boundary (the walk through pruned containers, which the nesting bound does not cover) | 65 parent hops a connection, one more than the nesting depth (issue #855) | `crates/oce-cxf/src/resolve/composite_orientation/inactive.rs` | `MalformedDocument` diagnostic (`composite/nesting-too-deep`) naming the nested port (an active one, or a disabled output, issue #866), for a disabled node connected to it or listing it as an output whose side the walk cannot reach, past depth 64 or round a cycle among pruned composites; every walk stops at the bound, however deep the chain |
+| Side of a disabled node at a nested composite's boundary (the walk through pruned containers, which the nesting bound does not cover) | 65 parent hops a connection, one more than the nesting depth (issue #855) | `crates/oce-cxf/src/resolve/composite_orientation/inactive.rs` | `MalformedDocument` diagnostic (`composite/nesting-too-deep`) naming the nested port (active or disabled, input or output, issues #866 and #907), for a disabled node connected to it or listing it as an output whose side the walk cannot reach, past depth 64 or round a cycle among pruned composites; every walk stops at the bound, however deep the chain |
 | Composite boundary path | 64 non-top `isConnectedTo` hops | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Composite boundary work | 65,536 target examinations and 8 MiB of aggregate target-IRI bytes per document | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |

@@ -549,6 +549,49 @@ and a gate that accepted any text would restore exactly the false assurance desc
   version or golden changes.
 ### CXF import and export
 
+- **Breaking: a nested composite port is refused where it meets a port two disabled blocks list,
+  and a disabled nested input is held to the rule for sides the importer cannot tell** (GitHub
+  #911, issue #907; owner rulings of 2026-12-04). The importer tells which side of a nested
+  composite a disabled port sits on from the one disabled block that lists it in `hasInput` or
+  `hasOutput`. Where two or more distinct disabled blocks list it the same way (`d1.y`, listed by
+  a disabled `sub.d1` and by a disabled `d2` at the root), every pass skipped it, and a document
+  every reading refuses loaded with only the warnings its missing wiring left: `d1.y` driving a
+  disabled `sub.yd` related to `sub.u`, driving an active `sub.yd`, or driving `sub.u`. Unless
+  each claimant contains the next, such a port has no side: where it is connected to a nested
+  boundary port, active or disabled, input or output, that port is now refused as
+  `malformed-document`, the nested port as subject, "composite/shared-inactive-port: the side of an
+  inactive conditional port connected to this nested composite port cannot be derived: more than one
+  inactive node lists it in hasInput or hasOutput". The tag is a sibling of
+  `composite/shared-inactive-instance`, which names a node two composites list in `containsBlock`,
+  not a port. Where the blocks also disagree on the port's direction and the connection's other end
+  is active, the port itself is still refused as `direction-mismatch` (issue #849), with nothing
+  added; where both ends are disabled, which that refusal does not reach, the nested port is refused
+  as above. A shared port that meets no nested port keeps its outcome. Claimants each of which
+  contains the next (a disabled composite `pc` listing its child's `pc.dis.y` as its own output) are
+  no shared port (owner ruling of 2026-12-04): the port is read from its innermost claimant, as one
+  claimant's port is, so `pc.dis.y → sub.ud` (disabled) still loads, and `pc.dis.y → sub.u`, which
+  loaded with `y` warned, is now refused as `inactive-conditional-node` on `sub.u`, as it is with
+  `pc.dis` the only claimant. Siblings, two claimants that share a disabled parent but nest in
+  neither direction, stay shared even where that parent lists the port too. A port with no side for
+  more than one reason (claimants that do not nest, a walk past its bound, a walk meeting a node two
+  composites list) refuses the nested port once under each reason's tag, whatever the order of its
+  claimants in `@graph`. Second, one rule now holds for every nested boundary port, active or
+  disabled, input or output, with no exception: a disabled INPUT of a nested composite, like an
+  active port and, since GitHub #905, a disabled output, is refused as `malformed-document` with the
+  `composite/nesting-too-deep`, `composite/shared-inactive-instance` or
+  `composite/shared-inactive-port` words when a disabled block driving it or reading it, or one
+  listing it as its own output, has a side the importer cannot tell; it loaded with only the
+  warnings its missing wiring left. Only the side is read, so a neighbour its one disabled owner
+  declares both an input and an output, which every pass skipped, is walked from that owner too: a
+  disabled input or output beside one listed by two composites, or past the walk's bound, is now
+  refused as it is beside one declared one way. Left to issue #912 and loading as before: a port
+  active blocks claim beside disabled ones, and the direction of a port its one disabled owner
+  declares both ways where its side is derived. Disabled ports of a disabled composite, and of the
+  root, stay outside the rule. No tracked or `open-control-library` document changes outcome: of the
+  265 tracked CXF documents, the 2 that hold a conditional port of a nested composite (two G36
+  fixtures) list no node in two composites, hold no `containsBlock` cycle and nest no deeper than 4,
+  and the 2 that hold a port two nodes list nest no composite; none of the 139 library documents
+  nests a composite, holds a conditional node or lists a port twice.
 - **Breaking: a disabled output of a nested composite is refused when a disabled node connected
   to it, or listing it as its own output, has a side the importer cannot tell** (GitHub #905,
   issue #866; owner rulings of 2026-12-03 and 2026-12-04). An active nested port in that case is
@@ -566,7 +609,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   related to (an active input of `sub`, a disabled one, a port of another composite, or nothing)
   and whatever else drives it, including a live driver of `sub.u` outside `sub`; an active
   `sub.yd` was refused so already. Within the bound, and for a node one composite lists, nothing
-  changes. Disabled nested inputs are not held to the rule yet; they follow in issue #907. The
+  changes. Disabled nested inputs were held to the rule later, by issue #907 (the entry above). The
   index of the pruned blocks that list a disabled output, which this reads, already held only
   outputs of nested composites (GitHub #865), so it is unchanged. No tracked or `open-control-library` document changes
   outcome: none of the 265 tracked CXF documents or the 139 library documents holds a
