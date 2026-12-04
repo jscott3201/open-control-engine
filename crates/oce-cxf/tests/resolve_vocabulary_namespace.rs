@@ -230,13 +230,23 @@ fn another_prefix_bound_to_the_published_namespace_is_accepted() {
 }
 
 #[test]
-fn only_the_binding_in_force_is_judged_in_a_list_of_context_maps() {
+fn a_list_of_context_maps_is_judged_once_no_term_is_rebound() {
     let baseline = outcome(MINIMAL_LOOP.as_bytes());
-    // A later map replaces an earlier binding (JSON-LD context processing order).
-    let replaced = with_context(json!([{ "S231": RETIRED }, { "S231": PUBLISHED }]));
-    assert_eq!(outcome(&replaced), baseline);
-    let reverted = with_context(json!([{ "S231": PUBLISHED }, { "S231": RETIRED }]));
-    assert_eq!(refusal(&reverted), [binding_refusal("S231", RETIRED)]);
+    // JSON-LD lets a later map replace a binding; the engine refuses `S231` rebound to another
+    // IRI in either order, as rebound and not for its namespace (issue #902).
+    for context in [
+        json!([{ "S231": RETIRED }, { "S231": PUBLISHED }]),
+        json!([{ "S231": PUBLISHED }, { "S231": RETIRED }]),
+    ] {
+        let diags = refusal(&with_context(context.clone()));
+        assert_eq!(diags.len(), 1, "{context}: {diags:?}");
+        assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct, "{context}");
+        assert_eq!(diags[0].subject.as_deref(), Some("S231"), "{context}");
+    }
+    // Bound again to the published IRI it loads; a retired namespace under another term is
+    // judged as in one map.
+    let again = with_context(json!([{ "S231": PUBLISHED }, { "S231": PUBLISHED }]));
+    assert_eq!(outcome(&again), baseline);
     let aside = with_context(json!([{ "S231": PUBLISHED }, { "legacy": RETIRED }]));
     assert_eq!(refusal(&aside), [binding_refusal("legacy", RETIRED)]);
 }

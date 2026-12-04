@@ -362,17 +362,22 @@ fn non_string_context_term_is_refused_as_malformed_document() {
 }
 
 #[test]
-fn list_of_maps_merges_in_order_with_later_bindings_winning() {
+fn a_list_of_maps_merges_in_order_and_refuses_a_term_rebound_to_another_iri() {
+    // JSON-LD processes context entries in order and lets the later `ex` binding win; the engine
+    // refuses the rebinding (issue #902) and accepts a term bound again to the same IRI.
     let context = Context::List(vec![
         text(serde_json::json!({ "ex": "http://first.example#", "S231": "http://s231#" })),
-        text(serde_json::json!({ "ex": "http://second.example#" })),
+        text(serde_json::json!({ "ex": "http://second.example#", "S231": "http://s231#" })),
+        text(serde_json::json!({ "other": "http://other.example#" })),
     ]);
     let mut diags = DiagnosticList::new();
     let table = prefix_table(&context, &mut diags);
-    assert!(diags.is_empty(), "{diags:?}");
-    // JSON-LD processes context entries in order: the later `ex` binding overrides.
+    assert_eq!(diags.len(), 1, "{diags:?}");
+    assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
+    assert_eq!(diags[0].subject.as_deref(), Some("ex"));
     assert_eq!(table["ex"], "http://second.example#");
     assert_eq!(table["S231"], "http://s231#");
+    assert_eq!(table["other"], "http://other.example#");
 }
 
 #[test]

@@ -75,8 +75,9 @@
 //!   `" HTTP://data.ashrae.org/S231#Block "`, one refusal, the spelling it offers built from the
 //!   trimmed token.
 //!
-//! The check reads the effective prefix table: in a list of context maps a later binding replaces
-//! an earlier one (JSON-LD context processing order), so only the binding in force is judged.
+//! The check reads the effective prefix table, and runs only on a context no other rule refused: a
+//! term bound to two different IRIs across the maps of a `@context` list is refused before it, as
+//! `NonSubsetConstruct` (issue #902), so each term the check judges has one IRI.
 //!
 //! Every refusal here and the per-key refusal in [`super::property_keys`] carries
 //! [`DiagCode::VocabularyNamespaceMismatch`] and a message naming the IRI found and the IRI

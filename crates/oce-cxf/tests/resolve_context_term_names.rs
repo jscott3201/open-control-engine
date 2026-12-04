@@ -285,32 +285,46 @@ fn a_later_map_cannot_move_the_prefix_an_accepted_term_was_read_through() {
     // as a whole token and another way everywhere else. In the first, `S231` is bound to the S231
     // namespace by the end, so the namespace check passes, and the root typed
     // `S231:ExtensionBlock` would read as a class of another namespace and load.
+    // Where the later map binds the prefix to a different IRI than the earlier one, the prefix
+    // is refused as well, as a term rebound across the list (issue #902): two terms, two
+    // refusals.
     let hostile = "http://example.org/hostile#";
+    let prefix_rebound = Diagnostic::error(
+        DiagCode::NonSubsetConstruct,
+        "@context term `S231` is bound in entry 0 of the `@context` list and to a different IRI \
+         in entry 1; JSON-LD 1.1 lets the later map replace the binding, which this engine does \
+         not read, because the last map of the list would then decide what the term means; bind \
+         the term in one map, or to the same IRI in each",
+    )
+    .with_subject("S231");
     let cases = [
         (
             json!([
                 { "S231": hostile, "S231:ExtensionBlock": format!("{hostile}ExtensionBlock") },
                 { "S231": S231_NS }
             ]),
-            rebound(
-                "S231:ExtensionBlock",
-                &format!("{hostile}ExtensionBlock"),
-                "http://data.ashrae.org/S231#ExtensionBlock",
-            ),
+            vec![
+                prefix_rebound,
+                rebound(
+                    "S231:ExtensionBlock",
+                    &format!("{hostile}ExtensionBlock"),
+                    "http://data.ashrae.org/S231#ExtensionBlock",
+                ),
+            ],
         ),
         (
             json!([{ "S231:ExtensionBlock": "S231:ExtensionBlock" }, { "S231": S231_NS }]),
-            rebound(
+            vec![rebound(
                 "S231:ExtensionBlock",
                 "S231:ExtensionBlock",
                 "http://data.ashrae.org/S231#ExtensionBlock",
-            ),
+            )],
         ),
     ];
     for (context, refused) in cases {
         assert_eq!(
             refusal(&root_typed("S231:ExtensionBlock", context.clone())),
-            vec![refused],
+            refused,
             "{context}"
         );
     }

@@ -63,8 +63,11 @@
 //! exclusions at once.
 //!
 //! `@context` handling: the supported form is an **inline prefix map** — a single map, or a
-//! list of maps merged in order with later bindings overriding earlier ones (JSON-LD context
-//! processing order). Within a map, `@base`, `@import`, and `@vocab` are refused as
+//! list of maps merged in order (JSON-LD context processing order). A term a later map of the list
+//! binds to an IRI other than the one an earlier map bound it to is refused as
+//! `NonSubsetConstruct`, one diagnostic per term, where JSON-LD lets the later binding win; a term
+//! bound again to the same IRI, byte for byte, is accepted (issue #902, owner ruling of
+//! 2026-12-04; see [`context_list_rebinding`] for what "the same IRI" is). Within a map, `@base`, `@import`, and `@vocab` are refused as
 //! `NonSubsetConstruct`: all change identity semantics this engine does not implement, and
 //! skipping them silently
 //! would reintroduce the exact spelling-dependent-identity hazard this pass exists to close.
@@ -86,8 +89,9 @@
 //! type everywhere in the document, which JSON-LD 1.1 refuses as an invalid IRI mapping (GitHub
 //! issue #591; see [`iri_shaped_term_refusal`]). Such a term must still bind its own expansion
 //! once the whole context is merged, or it is refused as `NonSubsetConstruct`: a later map of a
-//! list may bind the prefix it was read through anew, which JSON-LD allows (see
-//! [`rebound_term_refusals`]). A **remote
+//! list may bind the prefix it was read through for the first time, which JSON-LD allows (see
+//! [`rebound_term_refusals`]); one that binds that prefix to a different IRI is refused for the
+//! prefix too. A **remote
 //! context** — the whole `@context` a string IRI, or a string element inside the list — is refused
 //! as `NonSubsetConstruct`: a deterministic embedded engine dereferences nothing at load.
 //! A direct `@context` on any `@graph` node, followed identity/typing reference, or modeled
@@ -122,6 +126,8 @@ use crate::resolve::term_shape;
 use crate::unit_iri::unit_of_iri;
 use oce_diag::DiagnosticList;
 
+#[path = "context_list_rebinding.rs"]
+mod context_list_rebinding;
 #[path = "context_scope.rs"]
 mod context_scope;
 #[path = "expansion_budget.rs"]
@@ -143,6 +149,7 @@ mod vocabulary_namespace;
 #[path = "vocabulary_terms.rs"]
 mod vocabulary_terms;
 
+use context_list_rebinding::ListBindings;
 use expansion_budget::{ExpansionBudget, Site};
 use token_expansion::{Expansion, Iri, PrefixTable, expand_curie, expand_token, is_absolute_iri};
 
@@ -222,17 +229,20 @@ pub(crate) fn expand_owned(
 }
 
 /// Build the prefix/term table from the document `@context`: a single inline map, or a list of
-/// inline maps merged in order (later bindings win). Remote references, `@base`, `@import`,
-/// `@vocab`, malformed term values, and a term spelled as an IRI that does not bind its own
-/// expansion are refused — see the module docs for why each is a refusal rather than a skip.
+/// inline maps merged in order. Remote references, `@base`, `@import`, `@vocab`, malformed term
+/// values, a term spelled as an IRI that does not bind its own expansion, and a term a later map
+/// of a list binds to a different IRI (issue #902) are refused — see the module docs for why each
+/// is a refusal rather than a skip.
 fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
     let mut table = PrefixTable::new();
+    let mut list = ListBindings::default();
     match context {
-        Context::Map(map) => merge_context_entries(map.iter(), &mut table, diags),
+        Context::Map(map) => merge_context_entries(map.iter(), &mut table, None, diags),
         Context::List(entries) => {
-            for entry in entries {
+            for (position, entry) in entries.iter().enumerate() {
                 if let Some(map) = entry.members() {
-                    merge_context_entries(map.iter(), &mut table, diags);
+                    let at = Some((position, &mut list));
+                    merge_context_entries(map.iter(), &mut table, at, diags);
                 } else if let Some(reference) = entry.as_string() {
                     diags.push(remote_context_refusal(&reference));
                 } else {
@@ -245,6 +255,7 @@ fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
         }
         Context::Iri(reference) => diags.push(remote_context_refusal(reference)),
     }
+    list.refuse(diags);
     rebound_term_refusals(&table, diags);
     table
 }
@@ -263,12 +274,15 @@ fn remote_context_refusal(reference: &str) -> Diagnostic {
 }
 
 /// Merge one inline context map's entries into `table`. A map binds a term once (the parse
-/// refuses a term bound twice in one map: issues #898 and #899); a binding here overrides one an
-/// earlier map of a list made (JSON-LD context processing order), which is what gives a list of
-/// maps its later-wins semantics.
+/// refuses a term bound twice in one map: issues #898 and #899). `list` is the map's position in a
+/// `@context` list and the list's bindings so far, or `None` for a `@context` that is one map: a
+/// binding a map of a list makes replaces one an earlier map made, as JSON-LD merges a list, and
+/// one that binds the term to a different IRI is recorded there and refused once the list is read
+/// (issue #902; [`context_list_rebinding`]).
 fn merge_context_entries<'a>(
     entries: impl Iterator<Item = (&'a str, &'a JsonText)>,
     table: &mut PrefixTable,
+    mut list: Option<(usize, &mut ListBindings)>,
     diags: &mut DiagnosticList,
 ) {
     let entries: Vec<_> = entries.collect();
@@ -334,13 +348,15 @@ fn merge_context_entries<'a>(
                         .with_subject(term.to_owned()),
                     );
                 } else if is_absolute_iri(iri) {
-                    if binds_own_expansion(term, iri, table) {
-                        table.insert(term.to_owned(), iri.clone());
-                    } else {
+                    if !binds_own_expansion(term, iri, table) {
                         // A context may define any number of such terms through one long
                         // prefix, so the refusal, which names the term's own expansion whole,
                         // is built only while the list has room for it (GitHub issue #709).
                         diags.raise(|| iri_shaped_term_refusal(term, iri, table));
+                    } else if let Some((position, bindings)) = list.as_mut() {
+                        bindings.bind(table, term, iri, *position);
+                    } else {
+                        table.insert(term.to_owned(), iri.clone());
                     }
                 } else {
                     // A prefix bound to a non-absolute value would concatenate every CURIE under
@@ -491,8 +507,10 @@ fn binds_own_expansion(term: &str, iri: &str, table: &PrefixTable) -> bool {
 /// Refuse every term of the finished `table` spelled as an IRI whose own expansion under the whole
 /// context is no longer its mapping (GitHub issue #591), in term order.
 ///
-/// A later map of a list context may bind or rebind the prefix a term was read through, and
-/// JSON-LD keeps the term's mapping when it does. The spelling would then read one way as a whole token and
+/// A later map of a list context may bind the prefix a term was read through, and JSON-LD keeps the
+/// term's mapping when it does. (A later map that binds the prefix to a different IRI than an
+/// earlier one did is refused for the prefix as well, by [`context_list_rebinding`]; this refuses
+/// the term, in a diagnostic of its own.) The spelling would then read one way as a whole token and
 /// another everywhere else: `[{"S231": <hostile>, "S231:ExtensionBlock": <hostile>ExtensionBlock},
 /// {"S231": <S231 namespace>}]` passes the definition check and the namespace check, and would
 /// read a root typed `S231:ExtensionBlock` as a class of the hostile namespace. JSON-LD accepts

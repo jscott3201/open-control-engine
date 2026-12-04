@@ -8,7 +8,7 @@ use oce_diag::{DiagCode, Diagnostic, MAX_DIAGNOSTIC_TEXT_BYTES};
 
 use super::{
     Container, Found, Holder, HolderText, Place, SHORTEST_TEXT, describe, ended, found, held_by,
-    recording,
+    recording, swap,
 };
 
 /// Whether this thread has a recorder installed: without one, a repeat is refused at once.
@@ -56,6 +56,56 @@ fn a_recorder_is_put_back_when_the_read_returns_and_when_it_unwinds() {
     });
     assert!(unwound.is_err());
     assert!(!installed(), "the slot is empty again after the unwind");
+}
+
+/// The one error of a parse whose recorder was gone when it ended.
+const RECORDER_LOST: &str = "the check for a member written twice could not finish: the recorder \
+                             of the parse was not where the parse left it, so the document is \
+                             refused rather than read as one that writes no member twice";
+
+#[test]
+fn a_parse_whose_recorder_is_gone_when_it_ends_is_refused_not_read_as_no_repeat() {
+    // The read takes the recorder out of the slot, as nothing in the crate does: the parse found
+    // no repeat it can show, and is refused for that (issue #901).
+    let (taken, list) = recording(|| swap(None).is_some());
+    assert!(taken, "the read took the recorder it ran with");
+    assert_eq!(
+        list.iter().map(triple).collect::<Vec<_>>(),
+        [(DiagCode::MalformedDocument, None, RECORDER_LOST)]
+    );
+    assert!(!installed(), "the slot is put back as it was");
+    // So it is when the taken recorder had found a repeat, which is not listed: what it holds is
+    // unknown to the parse.
+    let ((), list) = recording(|| {
+        found::<serde_json::Error>(Place::DocumentKeys, "x", 2).expect("recorded");
+        drop(swap(None));
+    });
+    assert_eq!(
+        list.iter().map(triple).collect::<Vec<_>>(),
+        [(DiagCode::MalformedDocument, None, RECORDER_LOST)]
+    );
+}
+
+#[test]
+fn a_lost_inner_recorder_refuses_the_inner_parse_and_leaves_the_outer_one_recording() {
+    let (inner, outer) = recording(|| {
+        let ((), inner) = recording(|| drop(swap(None)));
+        found::<serde_json::Error>(Place::DocumentKeys, "z", 2).expect("the outer one records");
+        inner
+    });
+    assert_eq!(
+        inner.iter().map(triple).collect::<Vec<_>>(),
+        [(DiagCode::MalformedDocument, None, RECORDER_LOST)]
+    );
+    assert_eq!(
+        outer.iter().map(triple).collect::<Vec<_>>(),
+        [(
+            DiagCode::MalformedDocument,
+            None,
+            format!("the document writes the top-level key `z` 2 times{ONCE}").as_str()
+        )]
+    );
+    assert!(!installed());
 }
 
 #[test]
@@ -183,7 +233,7 @@ fn a_long_or_hidden_key_is_quoted_as_an_excerpt_with_its_invisible_characters_es
         found::<serde_json::Error>(Place::Nested, "@id", 2).expect("recorded");
         held_by(Holder::Key(&long));
         ended(Container::Context);
-        // A node's own key is quoted whole, as the resolver's diagnostic quoted it.
+        // A node's own key is quoted as every other key is (issue #901).
         found::<serde_json::Error>(Place::NodeKeys, &long, 2).expect("recorded");
         ended(Container::Node("urn:n"));
     });
@@ -213,7 +263,7 @@ fn a_long_or_hidden_key_is_quoted_as_an_excerpt_with_its_invisible_characters_es
                 DiagCode::MalformedDocument,
                 Some("urn:n"),
                 format!(
-                    "node `urn:n` writes the key `{long}` 2 times; a key may appear once per \
+                    "node `urn:n` writes the key `{quoted}` 2 times; a key may appear once per \
                      node, and a repeat would silently keep only one of the values"
                 )
                 .as_str()

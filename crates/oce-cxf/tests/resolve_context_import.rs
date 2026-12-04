@@ -50,12 +50,21 @@ fn import_in_a_context_list_refuses_before_identity_expansion() {
         { "@import": "https://example.org/context.jsonld" },
         { "ex": "https://example.org/later#" }
     ]));
+    // The `@import` and `ex`, rebound to another IRI across the list (issue #902), are refused;
+    // no slot diagnostic follows.
     assert_eq!(
         diags.len(),
-        1,
+        2,
         "slot diagnostics must not be appended: {diags:#?}"
     );
     assert_import_refusal(&diags[0]);
+    assert_eq!(diags[1].code, DiagCode::NonSubsetConstruct);
+    assert_eq!(diags[1].subject.as_deref(), Some("ex"));
+    assert!(
+        diags[1].message.contains("entry 0") && diags[1].message.contains("entry 2"),
+        "{}",
+        diags[1].message
+    );
 }
 
 #[test]
