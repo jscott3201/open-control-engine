@@ -3,6 +3,7 @@
 //! The reference below re-derives the protected Buildings `Proof.mo` network from its Boolean
 //! equations and discrete timing rules. It intentionally does not depend on `oce-blocks`.
 
+use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
 
 const CLASS: &str = "CDL.Logical.Proof";
@@ -190,7 +191,12 @@ fn proof_reference(
             true_delay_emit(&state.setpoint_false, t, not_setpoint, feedback_window);
         let check_now = setpoint_true || setpoint_false || valid_measured;
         let invalid_timeout = invalid_measured
-            && timer_elapsed(&state.invalid_timer, t, invalid_measured) >= feedback_window;
+            && dwell_reached(
+                timer_elapsed(&state.invalid_timer, t, invalid_measured),
+                feedback_window,
+                feedback_window,
+                t,
+            );
 
         let status_equal = measured_for_equal == setpoint;
         let both_true = measured_true && setpoint;
@@ -257,7 +263,7 @@ fn true_delay_output_and_timer(
         Some(_) if !state.prev_u => (delay <= 0.0, 0.0),
         Some(prev_t) => {
             let timer = state.timer + (t - prev_t);
-            (timer >= delay, timer)
+            (dwell_reached(timer, delay, delay, t), timer)
         }
     }
 }
@@ -290,5 +296,52 @@ fn latch_update(state: &LatchState, set: bool, clear: bool) -> LatchState {
     LatchState {
         held: latch_emit(state, set, clear),
         prev_set: set,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+
+    fn booleans(samples: &[Sample]) -> Vec<bool> {
+        samples
+            .iter()
+            .map(|sample| matches!(sample, Sample::Boolean(true)))
+            .collect()
+    }
+
+    /// Issue #883, the four delays (one recurrence): a commanded-on device is reported until
+    /// its measurement has been on for the debounce time, and the report clears at the frame
+    /// the debounce names. The feedback delay is long, so the inner timer plays no part.
+    #[test]
+    fn a_debounce_delay_ends_at_the_frame_it_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let u_s = vec![true; clock.len()];
+            let u_m: Vec<bool> = (0..clock.len()).map(|k| k >= arm).collect();
+            let (y_loc_fal, _) = proof_reference(clock, &u_s, &u_m, d, 100.0);
+            let y_loc_fal = booleans(&y_loc_fal);
+            assert!(y_loc_fal[..arm].iter().all(|reported| *reported));
+            (arm..clock.len()).find(|&k| !y_loc_fal[k])
+        });
+    }
+
+    /// Issue #883, the inner timer: a measurement that never settles is reported at the frame
+    /// the feedback window names. The debounce is two frames, the measurement flips every
+    /// frame, and the window is the feedback delay plus the debounce.
+    #[test]
+    fn the_invalid_measurement_timer_ends_at_the_frame_the_feedback_window_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            // The measurement is first invalid one frame after the first, so the trace starts
+            // one frame before the arming frame.
+            let time = &clock[arm - 1..];
+            let u_s = vec![true; time.len()];
+            let u_m: Vec<bool> = (0..time.len()).map(|k| k % 2 == 0).collect();
+            let (y_loc_fal, y_loc_tru) = proof_reference(time, &u_s, &u_m, 0.2, d - 0.2);
+            let (y_loc_fal, y_loc_tru) = (booleans(&y_loc_fal), booleans(&y_loc_tru));
+            (0..time.len())
+                .find(|&k| y_loc_fal[k] && y_loc_tru[k])
+                .map(|k| arm - 1 + k)
+        });
     }
 }

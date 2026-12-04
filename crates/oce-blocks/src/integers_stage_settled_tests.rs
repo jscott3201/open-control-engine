@@ -3,6 +3,7 @@
 //! compares every stored word, the stage count's extremes, and repeated and uneven timestamps.
 
 use super::{Block, IntegerStage};
+use crate::dwell_tests::reference_reached;
 use crate::integers_stage_tests::{init_region, tick};
 
 /// The discrete variables of `Stage.mo` between instants, as `==` compares them (bit patterns
@@ -127,7 +128,10 @@ impl EventIteration {
                 || (self.check_upper && u >= self.upper_threshold - self.h);
             let check_lower = (!self.check_lower && u > self.lower_threshold + self.h)
                 || (self.check_lower && u >= self.lower_threshold - self.h);
-            let condition = t >= self.t_next && (check_upper || !check_lower);
+            // `time >= pre(tNext)` under the dwell-expiry rule (issue #883), restated from
+            // the design note and not through the block's helper.
+            let expired = reference_reached(t, self.t_next, self.hold_duration, t);
+            let condition = expired && (check_upper || !check_lower);
             if self.initialised && condition && !self.condition {
                 assert!(!fired, "the when fired twice at one instant");
                 fired = true;
@@ -239,8 +243,10 @@ fn compare(stage: &IntegerStage, steps: &[(f64, f64)]) -> usize {
             );
         }
         if y != previous {
+            // Never sooner than the hold, less the expiry tolerance (issue #883).
+            let earliest = last_change + stage.hold_duration;
             assert!(
-                t >= last_change + stage.hold_duration,
+                reference_reached(t, earliest, stage.hold_duration, t),
                 "y changed sooner than the hold after its last change: {}",
                 context()
             );

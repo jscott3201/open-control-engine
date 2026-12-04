@@ -9,6 +9,7 @@ use core::cmp::Ordering;
 
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
+use crate::dwell::dwell_reached;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::math;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time, read_real};
@@ -30,6 +31,12 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 ///
 /// `period` is the nominal pulse period in seconds and is required by the source but has no hard
 /// lower-bound assertion. `deltaU` is the minimum duty-ratio change that resets the cycle anchor.
+///
+/// The minimum hold has run once the held-state timer has reached `minTruFalHol` or is within
+/// the tolerance of the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`).
+/// The cycle window (`time >= tStart and time < tEnd`) is not a dwell and keeps its own
+/// comparison (issue #910).
+///
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses
 /// `max(period, 2.02*minTruFalHol)` internally; the registry publishes that warning and this block
@@ -167,7 +174,7 @@ fn held_output_and_timer(cycle_y: bool, region: &[u64], t: Time, min_hold: f64) 
     let timer = f64::from_bits(region[TIMER_WORD]) + tick_dt(t, region[PREV_T_WORD]);
     if cycle_y == held {
         (held, timer)
-    } else if timer >= min_hold {
+    } else if dwell_reached(timer, min_hold, min_hold, t) {
         (cycle_y, 0.0)
     } else {
         (held, timer)

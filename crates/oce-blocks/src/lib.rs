@@ -58,6 +58,7 @@ pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION
 mod conversions;
 mod discrete;
 mod discrete_sampled;
+mod dwell;
 mod dynamics;
 mod integers;
 mod integers_edge;
@@ -946,6 +947,15 @@ mod integers_edge_tests;
 
 #[cfg(test)]
 mod integers_stage_tests;
+
+#[cfg(test)]
+mod dwell_tests;
+
+#[cfg(test)]
+mod dwell_frame_clock_tests;
+
+#[cfg(test)]
+mod dwell_class_edge_tests;
 
 #[cfg(test)]
 mod integers_stage_settled_tests;

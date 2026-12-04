@@ -264,8 +264,8 @@ stores those settled values in its one update (issue #874; design note
 | A frame that does not fire | One evaluation: each check from its stored value and threshold, then the condition. They are stored as computed; a second evaluation would change nothing (the design note's lemma, for `h >= 0`). |
 | A frame that fires | The condition is true and the stored one false. `y`, `tNext = t + holdDuration` and the two thresholds are assigned once, and the frame emits that `y`. The two checks and the condition are then computed once more, against the new thresholds and `tNext`, and those are stored. Two evaluations are the fixed point: a third changes nothing, and the `when` fires at most once at an instant. There is no loop and no bound to reach. |
 | Repeated `t_now` | A new transition. With the same `u` all eight state words stay bit-identical; with another `u` the checks follow it, and nothing fires before `tNext`. |
-| State | Eight words, as before: `y`, `tNext`, the two thresholds, the two checks, the condition, the previous time. After every frame `word 6 == (word 7 >= word 1 and (word 4 or not word 5))`, and a restore refuses a region that breaks it. A restore and a capture also hold the words to the parameters (issue #892): word 6 true only where `holdDuration` cannot move `tNext`; word 6 not true at a negative `tNext` the hold cannot move behind a word 7 the hold moves (owner ruling of 2026-12-03); `tNext` at most one hold after word 7; and `y` with the two thresholds a triple a firing assigns, or `pre_y_start` with both thresholds 0. The second refuses one state the block writes: a run that starts or fires at a negative time the hold cannot move (always before `-holdDuration * 2^53`: at 1 s the nearest is `-(2^53 + 4)` s; at 1 ns any time before `-2^24` s, about 194 days) latches there, and once it stands at a time the hold moves it cannot be captured or restored. Neither the input nor the time of the last firing is stored, so with word 6 false a `tNext` in the past passes, and can bring one change sooner than `holdDuration` after the last change before the restore. One freeze remains open to a host: a snapshot whose own clock is a time the hold cannot move, with word 6 true, passes every check, being the block's own latch at its own time (a run at `-1e300` s with `n = 2` and a 1 s hold writes `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`); restored, and then given a frame at an ordinary time, `y` stays latched, for good where the upper threshold is not above the lower, and every later capture is refused. The clock and a snapshot's authenticity are the host's ([host responsibilities](host-responsibilities.md)). The layout and `state_contract_revision` are unchanged; a snapshot of engine 0.6.0, which stored the first evaluation, is refused by its version. |
-| Expiry | `t >= tNext`, exact in `f64` (issue #883 decides a tolerance for the dwell-time classes together). |
+| State | Eight words, as before: `y`, `tNext`, the two thresholds, the two checks, the condition, the previous time. After every frame `word 6 == (reached(word 7, word 1) and (word 4 or not word 5))`, where `reached` is the [expiry rule](#dwell-expiry) for this hold, and a restore refuses a region that breaks it: so a 0.7.0 development snapshot taken before issue #883's build at a frame inside the tolerance before `tNext`, with the checks open and word 6 false, is refused. A restore and a capture also hold the words to the parameters (issue #892): word 6 true only where `holdDuration` cannot move `tNext`; word 6 not true at a negative `tNext` the hold cannot move behind a word 7 the hold moves (owner ruling of 2026-12-03); `tNext` at most one hold after word 7; and `y` with the two thresholds a triple a firing assigns, or `pre_y_start` with both thresholds 0. The second refuses one state the block writes: a run that starts or fires at a negative time the hold cannot move (always before `-holdDuration * 2^53`: at 1 s the nearest is `-(2^53 + 4)` s; at 1 ns any time before `-2^24` s, about 194 days) latches there, and once it stands at a time the hold moves it cannot be captured or restored. Neither the input nor the time of the last firing is stored, so with word 6 false a `tNext` in the past passes, and can bring one change sooner than `holdDuration` after the last change before the restore. One freeze remains open to a host: a snapshot whose own clock is a time the hold cannot move, with word 6 true, passes every check, being the block's own latch at its own time (a run at `-1e300` s with `n = 2` and a 1 s hold writes `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`); restored, and then given a frame at an ordinary time, `y` stays latched, for good where the upper threshold is not above the lower, and every later capture is refused. The clock and a snapshot's authenticity are the host's ([host responsibilities](host-responsibilities.md)). The layout and `state_contract_revision` are unchanged; a snapshot of engine 0.6.0, which stored the first evaluation, is refused by its version. |
+| Expiry | The [expiry rule](#dwell-expiry) of the dwell-time classes (issue #883): `t >= tNext`, or `tNext - t` within the tolerance for this `holdDuration`. `holdDuration = 0` takes no tolerance. |
 | Non-finite `u` | NaN makes every comparison false: both checks fall, and a firing selects stage 0 with the lower threshold kept. Pinned, not claimed equal to any tool (issues #363 and #653). |
 
 `holdDuration = 0` keeps upstream's latches: at the top stage `n`, at 0 after a negative sample,
@@ -280,7 +280,8 @@ layer reports it as a warning finding, advice that refuses nothing (its decision
 a binding that evaluates to 0 warn, and any positive hold does not; a hold that does not ground is
 refused with its own code and no warning. A positive hold below half an ulp of the frame time also
 leaves `tNext` at the firing frame and behaves like 0 from that time on, but which holds do depends
-on the clock, which the load does not know (issue #883).
+on the clock, which the load does not know. The expiry tolerance changes neither case: a hold of 0
+takes none, and a positive hold's is capped at a quarter of it.
 
 Each warning takes its 315-byte message and its subject from the validator's 8 MiB diagnostic list,
 so `floor(8,388,608 / (315 + subject bytes))` of them fit: 21,788 at 70-byte subjects. One more is
@@ -292,24 +293,61 @@ the 4 MiB bound on the model's canonical encoding. Both are typed refusals: `oce
 `stage_hold_tests.rs` pins the count with a hand-built model and `oce-api`'s `stage_zero_hold.rs`
 through a document.
 
-**A hold that is not a multiple of the frame period** (owner ruling of 2026-12-02 on issue #874).
-The engine fires only at a frame at or after `tNext`, so its effective hold is the authored one
-rounded up to the frame grid, never down. A tool fires at the expiry, between frames, on the sample
-it holds, and at the top stage it fires again every `holdDuration`. The accepted limit:
+**A hold that is not a multiple of the frame period** (owner rulings of 2026-12-02 on issue #874
+and of 2026-12-04 on issue #883). The engine fires only at a frame, the first at or after `tNext`
+less the expiry tolerance. A tool fires at the expiry, between frames, on the sample it holds, and
+at the top stage it fires again every `holdDuration`. The accepted limit:
 
-> The engine never changes stage sooner than `holdDuration` after its own last change (exact, by
-> construction). Against a Modelica tool, a hold that is not a multiple of the frame period gives a
-> different firing sequence; no bound on how far apart the two are is claimed, and the measured
-> maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are
-> observations. A hold that is a multiple of the frame period is the documented way to follow the
-> tool.
+> The engine never changes stage sooner than `holdDuration`, less the expiry tolerance, after its
+> own last change (the tolerance is at most `1e-9 * holdDuration` plus four units in the last
+> place of the larger of the frame time and `tNext`, beside the rounding of `tNext` itself;
+> `docs/design/dwell-expiry-tolerance.md`). Against a Modelica tool, a hold that is not a multiple
+> of the frame period gives a different firing sequence; no bound on how far apart the two are is
+> claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on
+> 1 s frames) are observations. A hold that is a multiple of the frame period is the documented
+> way to follow the tool, at any frame period whose instants the host supplies to within a unit
+> in the last place.
 
-"Exact" is to within the clock's rounding: the comparison is in `f64`, and the tightest elapsed
-time between two changes, less the hold, is about -1.05e-15 s, on accumulated time. At a frame
-period that is not a power of two a nominal whole-frame hold can also end an ulp past the frame it
-names, and the engine then waits one more frame (issue #883). The limit is registered as
-`DVG-000016`, open ([conformance boundary](#conformance-boundary)); the `f64` landing is not part
-of it: it is `DVG-000017`, open and not accepted, until issue #883 decides it.
+One phrase differs from the text the owner adopted, which said "of the frame time": the unit is
+that of the larger of the frame time and `tNext`, the design note's correction after the ruling.
+On the committed runs the earliest firing is one unit in the last place (3.6e-15 s) before its
+`tNext`. The limit is registered as `DVG-000016`, open
+([conformance boundary](#conformance-boundary)). A hold that is a whole number of frames at a
+frame period `f64` cannot represent, such as 0.1 s, is no longer outside it: the engine ends it at
+the frame it names (`DVG-000017`, resolved).
+
+## Dwell expiry
+
+Eight classes wait a duration: `Integers.Stage` (`holdDuration`), `Logical.Timer` and
+`Logical.TimerAccumulating` (the threshold `t`), `Logical.TrueDelay` (`delayTime`),
+`Logical.TrueFalseHold` (both hold durations), `Logical.TrueHoldWithReset` (`duration`),
+`Logical.Proof` (its four delays and its inner timer) and `Logical.VariablePulse` (the minimum hold
+`minTruFalHol`). Each decides that the duration `d` has run by comparing a value with a target: the
+frame time with a stored expiry (`Stage`), or an elapsed or summed time with `d` (the others). All
+eight make that comparison by one rule (issue #883; owner rulings of 2026-12-04; design note
+[One tolerant expiry rule for the dwell-time classes](design/dwell-expiry-tolerance.md)). At frame
+time `t` the dwell has expired when
+
+```text
+value >= target   or   target - value <= min(1e-9 * d + 4 * ulp(max(|t|, |target|)), d / 4)
+```
+
+where `ulp(x)` is the distance from `|x|` to the next larger `f64`.
+
+| Boundary | HostTick v1 behavior |
+| --- | --- |
+| Why | A frame clock whose period is not a power of two (0.1 s, 0.3 s, 1/3 s) cannot hold its instants exactly, so the frame a whole-frame duration names is often a rounding short of the computed expiry. Compared exactly, the class answered one frame late there: on 28% of the 2.6 million expiries measured on such clocks for four of the classes before the build (the design note's section 1). A Modelica tool finds the expiry as a time event and is not late. |
+| The term `1e-9 * d` | Covers a clock whose rate is off by up to one part in 1e9, and the rounding a summed timer adds over a dwell. |
+| The four units | Cover the rounding of the frame instants themselves, at any magnitude of the clock: the unit is that of the larger of the frame time and the target. |
+| The cap `d / 4` | A dwell armed at `t` with a target `t + d` that rounding moved is at least `d / 2` from it, so it is never inside its own tolerance. |
+| No tolerance | `d` zero, negative, NaN or infinite; a NaN or infinite value, target or gap. The comparison is then the exact `value >= target`. `Stage` with `holdDuration = 0` latches exactly as `Stage.mo` does. |
+| Never late, on which clocks | A host that supplies each frame instant to within a unit in the last place (the nearest `f64` to the real instant, or `t0 + k * p`): in the same measurement under the rule, at 0.1, 0.2, 0.3 and 1/3 s frames from 0, 1e6 and 1.7e9 s, no expiry of 2.99 million was late but those of the next row, and none was early. `oce-blocks`' `dwell_frame_clock_tests.rs` holds each of the eight classes to the exact clock's trace on these clocks. |
+| What it does not cover | A host that adds the period (`t += p`) at a large start time runs a clock whose rate is off by more than 1e-9: at 1.7e9 s and 0.1 s frames a 600-frame dwell still ends a frame late (2,982 of the measured expiries, all of that kind). Use a clock of the kind in the row above. |
+| Early by | At most the tolerance: a duration authored to end up to the tolerance after a frame ends at that frame. For a 60 s dwell at UNIX epoch time that is 1e-6 s. |
+| A negative clock | The unit shrinks as a negative clock runs toward zero, so the answer for one dwell is not monotone across a power of two. `Stage` stores its condition and is unaffected. `Proof`'s inner timer is recomputed each frame and needs frame steps of at least four units in the last place of the frame time ([host responsibilities](host-responsibilities.md)). `TimerAccumulating` compares one accumulated time at two sites: if the clock passes a power of two toward zero between the frame that set `passed` and a later rising edge of `u`, the edge can clear `passed` until the threshold comparison sets it again (true, false, true), a documented limit accepted by the lead session on 2026-12-04, not an owner ruling. A clock at or above 0 cannot do any of this. |
+| Outputs that are times | `Timer.y` and `TimerAccumulating.y` are emitted as computed. A model that compares one with a constant through a `Greater` block compares exactly. |
+| Left exact | `Reals.MovingAverage`'s switch from the start-up mean to the window mean (issue #909); `VariablePulse`'s cycle window and `Sources.Pulse`'s floor (issue #910), which are positions in a period, not dwells; parameter tests such as `t <= 0`. |
+| State | No layout changes. `TrueHoldWithReset` keeps its strict `timer < duration` beside the rule, so a restored NaN timer word still releases the hold. |
 
 ## Host observation
 
@@ -369,12 +407,12 @@ at every frame (bit for bit; a timer within 1e-6 s and a mean within 1e-12, Open
 precision). Building 33's re-enable one frame after a disable resets as OpenModelica does
 (`building_33_openmodelica_reenable.rs`). The two divergences registered before the rule,
 `DVG-000001` and `DVG-000002`, are resolved, and so are `DVG-000008` (issue #810, below),
-`DVG-000014` (issue #835, below) and `DVG-000015` (issue #874, below). Twelve remain open, registered
+`DVG-000014` (issue #835, below), `DVG-000015` (issue #874, below) and `DVG-000017` (issue #883,
+after the list). Eleven remain open, registered
 (`crates/oce-conformance/tests/fixtures/known_divergence/register.json`) and documented here, of
 two kinds. Accepted limits: nine of this rule, as the owner ruled (decision 2), and `DVG-000016`,
 `Integers.Stage`'s at a hold off the frame grid (after the list). Open and not accepted:
-`DVG-000013`, and `DVG-000017`, `Integers.Stage` firing late at 0.1 s frames by `f64` clock
-arithmetic (after the list), which issue #883 decides. In each of the nine and `DVG-000013` the
+`DVG-000013`. In each of the nine and `DVG-000013` the
 engine gives what it gave before this rule or differs from OpenModelica at fewer frames, but for
 `DVG-000006`'s frame 1 and the columns of `DVG-000013` below:
 
@@ -454,25 +492,26 @@ in OpenModelica at holds of 0.3, 0.5, 1.5 and 2.5 s on 1 s frames and of one, th
 frames on 0.1 s frames (34 runs over two pilots), and `open_modelica_stage_hold_claim.rs` asserts
 that the engine equals the pinned equations settled at each frame on every run and clock. The six
 runs at half a frame, the two that start below `-h` (holds of 0 and 2 s) and the three at ten
-0.1 s frames equal OpenModelica on the table's clock. The other 23 differ. The 17 on 1 s frames,
-each at a hold off the frame grid, differ by the accepted limit
-([`Integers.Stage`](#integersstage)) and are `DVG-000016`'s scope: their rows name the entry at
-their exact frames, and the entry's disposition quotes the limit. The six at one and three 0.1 s
-frames are not in it: settled at each frame on an exact clock the equations give OpenModelica's
-output on all nine 0.1 s runs, so they differ by `f64` clock arithmetic alone.
+0.1 s frames equal OpenModelica on the table's clock, and so do the six at one and three 0.1 s
+frames since issue #883's build (below). The other 17 differ: all on 1 s frames, each at a hold
+off the frame grid, by the accepted limit ([`Integers.Stage`](#integersstage)). They are
+`DVG-000016`'s scope: their rows name the entry at their exact frames, and the entry's
+disposition quotes the limit.
 
-**`Integers.Stage` at 0.1 s frames: `DVG-000017`, open and not accepted** (GitHub #894; owner
-ruling of 2026-12-02 on issue #883). Those six runs, `cycle`, `alternate` and `top_stage` at holds of one
-and three frames, differ from OpenModelica at 25, 81, 20, 56, 1 and 1 of 200 frames on the
-table's clock. At a firing the block sets `tNext = t + holdDuration` in `f64`, which at some
-frames lands one ulp past the frame the hold names (`0.2 + 0.1 = 0.30000000000000004`): there
-`t >= tNext` fails, the block fires at a later frame and the rest of the sequence shifts, where
-OpenModelica fires at the named frame. Their rows in `open_modelica_stage_off_grid.rs` name the
-entry at their exact frames, and it binds the 0.1 s engine and OpenModelica tables by digest. It
-is not an accepted limit: issue #883 decides it, by keeping the exact comparison and accepting
-it, or by comparing with a tolerance and resolving it. Until then the comparison stays exact, and
-the advice of `DVG-000016`'s limit, a hold that is a multiple of the frame period, follows the
-tool at 1 s frames and not at a frame period `f64` cannot represent, such as 0.1 s.
+**`Integers.Stage` at 0.1 s frames: `DVG-000017`, resolved** (issue #883; registered open and
+not accepted by GitHub #894 under the owner's ruling of 2026-12-02). Under the exact comparison
+`t >= tNext` six runs, `cycle`, `alternate` and `top_stage` at holds of one and three frames,
+differed from OpenModelica at 25, 81, 20, 56, 1 and 1 of 200 frames on the table's clock: at a
+firing the block sets `tNext = t + holdDuration` in `f64`, which at some frames lands one ulp past
+the frame the hold names (`0.2 + 0.1 = 0.30000000000000004`), and the block then fired at a later
+frame and the rest of the sequence shifted. The block now decides the expiry by the
+[rule above](#dwell-expiry), and all nine runs of the 0.1 s pilot equal OpenModelica at every
+frame on the table's clock, on `k * 0.1` and on 0.1 added `k` times
+(`at_tenth_second_frames_the_engine_equals_openmodelica_on_every_clock`). The register keeps the
+engine table from before the change (`stage_tenth_frame.exact_expiry.engine.csv`), which
+`the_resolved_entry_keeps_the_table_of_the_exact_expiry` holds to those frames, and
+`open_modelica_stage_hold_claim.rs` holds the pinned equations under the exact comparison to it
+on every run and clock.
 
 Not compared, and not matched by any event rule: a pulse read for its duration (`TrueDelay`,
 `Timer`, `TrueFalseHold`, `TrueHoldWithReset`, a `MovingAverage` of a converted pulse) lasts a

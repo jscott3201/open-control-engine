@@ -22,8 +22,11 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 ///
 /// 1. **Domains.** Eight words; `tNext` finite or `+inf`; both thresholds finite; Boolean check
 ///    and condition words; word 7 equal to the previous time.
-/// 2. **The condition word is derived:** `word 6 == (word 7 >= word 1 and (word 4 or not word
-///    5))`.
+/// 2. **The condition word is derived:** `word 6 == (reached(word 7, word 1) and (word 4 or not
+///    word 5))`, where `reached(t, tNext)` is the dwell-expiry rule for this hold,
+///    `dwell_reached(t, tNext, hold, t)`: `t >= tNext`, or `tNext - t` within the tolerance
+///    (issue #883, `docs/design/dwell-expiry-tolerance.md`; at most `hold / 4`, and none for a
+///    hold that is not positive and finite).
 /// 3. **Word 6 is true only where the hold cannot move `tNext`:** if word 6 is true and
 ///    `hold > 0`, then `tNext + hold == tNext`.
 /// 4. **Word 6 is not true behind a far-past `tNext` at a time the hold moves:** if word 6 is
@@ -50,10 +53,16 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// parameters:
 ///
 /// - **Check 3.** A frame stores word 6 true in three ways. The first frame stores
-///   `t >= t + hold and …` with `tNext = t + hold`; a firing frame stores its settled condition,
-///   `t >= t + hold and …`, with the same `tNext`. For `hold > 0` rounding is monotone, so
-///   `t + hold >= t`, and with `t >= t + hold` that makes `tNext == t`, so
-///   `tNext + hold == t + hold == tNext`. A frame that does not fire stores a true condition only
+///   `reached(t, t + hold) and …` with `tNext = t + hold`; a firing frame stores its settled
+///   condition, `reached(t, t + hold) and …`, with the same `tNext`. For `hold > 0` rounding is
+///   monotone, so `tNext >= t`. If `tNext != t` then `tNext - t >= hold / 2`: `tNext` was chosen
+///   over its upper neighbour, so `hold <= (tNext - t) + s / 2` with `s` the gap above `tNext`,
+///   and `s <= 2 * (tNext - t)` (design note, section 2.3). That exceeds the tolerance, which is
+///   at most `fl(hold / 4) < hold / 2` (subnormals included; the difference of two distinct `f64`
+///   is never 0), so `reached` is false. Hence a true stored condition means `tNext == t`, so
+///   `tNext + hold == t + hold == tNext`. The cap is `hold / 4` for this step: at `hold / 2` the
+///   tie `t = 1 - 2^-53`, `hold = 2^-52` gave `tNext - t == hold / 2` and a true condition where
+///   the hold moved `tNext`. A frame that does not fire stores a true condition only
 ///   over a true stored one (a true condition over a false one fires) and keeps `tNext`, so the
 ///   region it started from carries the property. At `hold = 0`, or at one too small to move
 ///   `tNext` (`1e-300` at any `tNext` of ordinary size), the check asks nothing: there the block
@@ -122,8 +131,11 @@ use crate::state_contract::{bool_word, expect_len, finite, prev_word};
 /// (both thresholds are in `[0, 1]` by check 6), or at stage `N` the input -1 makes the lower
 /// check false, and either moves `y`. If word 6 is true, checks 3 and 4 leave one case. Check 3
 /// leaves `tNext` in place, which rules out `tNext == word 7` (the hold moves word 7) and
-/// either zero; check 2 puts `tNext` at or before word 7, so before it; and check 4 rules out
-/// a negative `tNext`. Of two positive times the hold cannot move the smaller and moves the
+/// either zero; check 2 puts `tNext` at or before word 7, so before it (under the expiry rule a
+/// true word 6 also allows `0 < tNext - word 7 <= hold / 4`, which check 3 excludes: the hold
+/// is then at most half the gap from `tNext` to its upper neighbour, while word 7, a different
+/// `f64` below `tNext`, is at least the gap to the lower neighbour away, itself at least half
+/// the upper one, so `tNext - word 7 >= hold`); and check 4 rules out a negative `tNext`. Of two positive times the hold cannot move the smaller and moves the
 /// larger only if they share a binade and the hold is exactly half an ulp of both, with
 /// `tNext`'s significand even and word 7's odd. That is the block's own tie latch (hold 1 s at
 /// `2^53`, then a frame at `2^53 + 2`): its `tNext` is at least `hold * 2^53`, a time the
@@ -190,11 +202,11 @@ pub(crate) fn validate_integer_stage(
     // Every update stores the condition of its own time, `tNext` and checks (in a firing frame,
     // the settled evaluation's: docs/design/stage-settled-state.md), so word 6 is a function of
     // words 1, 4, 5 and 7.
-    let condition = when_condition(prev_t, t_next, region[4] == 1, region[5] == 1);
+    let hold = stage.hold_duration;
+    let condition = when_condition(prev_t, t_next, region[4] == 1, region[5] == 1, hold);
     if (region[6] == 1) != condition {
         return Err("when-condition word differs from the condition of its time, next-event and check words".into());
     }
-    let hold = stage.hold_duration;
     if region[6] == 1 && hold > 0.0 && t_next + hold != t_next {
         return Err("when-condition word is true where the hold moves the next-event time".into());
     }

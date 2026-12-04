@@ -7,6 +7,7 @@
 //! (`docs/design/stage-settled-state.md`, issue #874). The last five scenarios are runs where
 //! that differs from evaluating the equations once an instant; the first five are not.
 
+use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
 
 fn i(x: i64) -> Sample {
@@ -256,8 +257,10 @@ fn stage_y(params: StageOracle, time: &[f64], u: &[f64]) -> Vec<Sample> {
                 || (pre.check_upper && u >= pre.upper_threshold - params.h);
             next.check_lower = (!pre.check_lower && u > pre.lower_threshold + params.h)
                 || (pre.check_lower && u >= pre.lower_threshold - params.h);
-            // `when (time >= pre(tNext) and (checkUpper or not checkLower))`.
-            next.condition = t >= pre.t_next && (next.check_upper || !next.check_lower);
+            // `when (time >= pre(tNext) and (checkUpper or not checkLower))`, the time
+            // comparison under the dwell-expiry rule (`dwell.rs`).
+            next.condition = dwell_reached(t, pre.t_next, params.hold_duration, t)
+                && (next.check_upper || !next.check_lower);
             if initialised && next.condition && !pre.condition {
                 assert!(!fired, "the when fired twice at t={t}");
                 fired = true;
@@ -338,6 +341,33 @@ fn stage_threshold(stage_idx: i64, n: i64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+
+    /// Issue #883: on a clock that cannot hold its instants the hold ends at the frame its
+    /// duration names, in the settled iteration and in the single evaluation kept beside it.
+    #[test]
+    fn a_hold_ends_at_the_frame_its_duration_names_on_an_epoch_clock() {
+        for single in [false, true] {
+            assert_each_dwell_ends_at_its_named_frame(Pair::Expiry, |clock, arm, d| {
+                // The first instant arms `tNext = time + holdDuration`; the input is past the
+                // first threshold throughout.
+                let time = &clock[arm..];
+                let params = StageOracle {
+                    n: 2,
+                    hold_duration: d,
+                    h: 0.01,
+                    pre_y_start: 0,
+                };
+                let u = vec![0.8; time.len()];
+                let y = if single {
+                    single_evaluation(params, time, &u)
+                } else {
+                    integers(&stage_y(params, time, &u))
+                };
+                y.iter().position(|stage| *stage != 0).map(|k| arm + k)
+            });
+        }
+    }
 
     /// The equations evaluated once an instant, carrying that evaluation's checks and condition
     /// to the next: the engine's behaviour before issue #874, kept to show which scenarios tell
@@ -354,7 +384,8 @@ mod tests {
                 (!check_upper && u > upper + params.h) || (check_upper && u >= upper - params.h);
             let next_lower =
                 (!check_lower && u > lower + params.h) || (check_lower && u >= lower - params.h);
-            let next_condition = t >= t_next && (next_upper || !next_lower);
+            let next_condition =
+                dwell_reached(t, t_next, params.hold_duration, t) && (next_upper || !next_lower);
             if k > 0 && next_condition && !condition {
                 y = stage_for_u(u, n);
                 t_next = t + params.hold_duration;

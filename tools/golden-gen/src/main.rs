@@ -12,6 +12,7 @@
 
 mod csv;
 mod discrete_sources;
+mod dwell;
 #[cfg(test)]
 mod integer_domain_tests;
 mod integers_conversions;
@@ -19,6 +20,9 @@ mod integers_stage;
 mod logical;
 mod logical_pre;
 mod logical_proof;
+mod logical_timing;
+#[cfg(test)]
+mod logical_timing_tests;
 mod logical_variable_pulse;
 mod oracle;
 mod psychrometrics;

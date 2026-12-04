@@ -1,5 +1,6 @@
 //! `CDL.Logical.VariablePulse` goldens derived from Buildings source equations.
 
+use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
 
 const CLASS: &str = "CDL.Logical.VariablePulse";
@@ -158,7 +159,7 @@ fn trace(params: TraceParams, steps: &[(f64, f64)]) -> Vec<bool> {
             let timer = state.timer + (time - state.prev_t);
             if cycle_y == state.held {
                 (state.held, timer)
-            } else if timer >= params.min_hold {
+            } else if dwell_reached(timer, params.min_hold, params.min_hold, time) {
                 (cycle_y, 0.0)
             } else {
                 (state.held, timer)
@@ -200,5 +201,32 @@ fn buildings_round_six(x: f64) -> f64 {
         (x * FACTOR + 0.5).floor() / FACTOR
     } else {
         (x * FACTOR - 0.5).ceil() / FACTOR
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+
+    /// Issue #883: the minimum hold ends at the frame it names. The width is 0 or 1, so the
+    /// cycle window (which keeps its own rule) is a level and only the hold decides.
+    #[test]
+    fn the_minimum_hold_ends_at_the_frame_it_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let params = TraceParams {
+                period: 4.0 * d,
+                delta_u: 0.01,
+                min_hold: d,
+            };
+            // Width 1 at the first instant, so `y` starts true there; width 0 from the next.
+            let steps: Vec<(f64, f64)> = clock[arm..]
+                .iter()
+                .enumerate()
+                .map(|(k, &t)| (t, if k == 0 { 1.0 } else { 0.0 }))
+                .collect();
+            let y = trace(params, &steps);
+            y.iter().position(|value| !*value).map(|k| arm + k)
+        });
     }
 }
