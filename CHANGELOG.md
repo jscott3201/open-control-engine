@@ -493,23 +493,23 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - **Breaking: a disabled output of a nested composite, related to an active input of the same
   composite, is refused when one of its inside drivers or listers has a side the importer cannot
-  tell** (GitHub #866; owner ruling of 2026-12-03). How a relation between `sub.u` and a
-  disabled `sub.yd` reads depends on whether anything drove `sub.yd` from inside `sub` (GitHub
-  #865). A disabled driver of `sub.yd`, or a disabled block listing it as its own output, whose
-  side of `sub` the walk through pruned containers cannot tell, because more than one composite
-  lists it in `containsBlock` or it sits past the walk's bound of 65 hops, was skipped: the
-  document loaded with only the warnings its missing wiring left (`undriven-boundary-output` on
-  the root output `sub.u` fed), or with none when `sub.u` had a live driver outside. Such a
-  `sub.yd` is now refused as `malformed-document`, `sub.yd` as subject, with the code and words
-  an active nested port gets in the same case under the ruling on issue #855
-  ("composite/shared-inactive-instance: …" or "composite/nesting-too-deep: …"), whatever else
-  drives `sub.u` or `sub.yd`; an active `sub.yd` was refused so already. Within the bound, and
-  for a node one composite lists, nothing changes. A disabled input `sub.yd` feeds drives
-  nothing on either side and is not counted, and a disabled output related to no active input of
-  its composite is not refused for it. The index of the pruned blocks that list a disabled
-  output, which this reads, already held only outputs of nested composites (GitHub #865), so it
-  is unchanged. No tracked or `open-control-library` document changes outcome: none holds a
-  relation between two ports of one nested composite.
+  tell** (GitHub #905, issue #866; owner ruling of 2026-12-03). How a relation between `sub.u`
+  and a disabled `sub.yd` reads depends on whether anything drove `sub.yd` from inside `sub`
+  (GitHub #865). A disabled driver of `sub.yd`, or a disabled block listing it as its own
+  output, whose side of `sub` the walk through pruned containers cannot tell, because more than
+  one composite lists it in `containsBlock` or it sits past the walk's bound of 65 hops, was
+  skipped: the document loaded with only the warnings its missing wiring left
+  (`undriven-boundary-output` on the root output `sub.u` fed), or with none when `sub.u` had a
+  live driver outside. Such a `sub.yd` is now refused as `malformed-document`, `sub.yd` as
+  subject, with the code and words an active nested port gets in the same case under the ruling
+  on issue #855 ("composite/shared-inactive-instance: …" or "composite/nesting-too-deep: …"),
+  whatever else drives `sub.u` or `sub.yd`; an active `sub.yd` was refused so already. Within
+  the bound, and for a node one composite lists, nothing changes. A disabled input `sub.yd`
+  feeds drives nothing on either side and is not counted, and a disabled output related to no
+  active input of its composite is not refused for it. The index of the pruned blocks that list
+  a disabled output, which this reads, already held only outputs of nested composites (GitHub
+  #865), so it is unchanged. No tracked or `open-control-library` document changes outcome: none
+  holds a relation between two ports of one nested composite.
 - **A `@context` map that binds one term twice is refused; the reader read the last binding**
   (GitHub #900, issue #898). With `"lo": "http://data.ashrae.org/S231#max", "lo":
   "http://data.ashrae.org/S231#min"` in the `@context`, a port's `"lo": 5.0` loaded as its `min`,
