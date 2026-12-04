@@ -881,7 +881,7 @@
     },
     {
       "id": "DVG-000016",
-      "summary": "Integers.Stage with a holdDuration that is not a multiple of the frame period fires on another sequence than a Modelica tool. The engine fires at the first frame at or after tNext, on that frame's sample, so each of its holds is the authored one rounded up to the frame grid; OpenModelica fires where the hold ends, between frames, on the sample it holds, and again every holdDuration while the condition stays true. Seen on 17 of the 25 runs of StageOffGridPilot.",
+      "summary": "Integers.Stage with a holdDuration that is not a multiple of the frame period fires on another sequence than a Modelica tool. The engine fires at the first frame at or after tNext, less the expiry tolerance, on that frame's sample, so each of its holds runs to the first frame at or after the expiry, less the tolerance; OpenModelica fires where the hold ends, between frames, on the sample it holds, and again every holdDuration while the condition stays true. Seen on 17 of the 25 runs of StageOffGridPilot.",
       "subject": {
         "class": "CDL.Integers.Stage",
         "scenario": "StageOffGridPilot",
@@ -914,8 +914,8 @@
           "party": "engine",
           "kind": "engine_run",
           "path": "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage_tenth_frame.engine.csv",
-          "sha256": "3665a59f67e224edc7906a2a4e6c3f4ffb812af7a86c8758dc91431dfdddb152",
-          "summary": "The control on the frame grid: the engine on the nine runs of StageTenthFramePilot, two hundred 0.1 s frames, holds of one, three and ten frames, on three clocks. Outside this entry: on the table's clock the ten-frame holds equal OpenModelica's and the six others differ by f64 clock arithmetic alone, DVG-000017 (issue #883)."
+          "sha256": "fcc0f96a13e561596fbe6105f2d43706ddd8872ff0d08f8f9d7fb71ad6b65538",
+          "summary": "The control on the frame grid: the engine since issue #883's build (the dwell-expiry rule) on the nine runs of StageTenthFramePilot, two hundred 0.1 s frames, holds of one, three and ten frames, on three clocks. Every hold ends at the frame it names and all 27 columns equal OpenModelica's. Outside this entry: under the exact t >= tNext six runs differed on the table's clock by f64 clock arithmetic alone, DVG-000017, resolved, which keeps that table as stage_tenth_frame.exact_expiry.engine.csv."
         },
         {
           "party": "open_modelica",
@@ -934,10 +934,10 @@
       ],
       "comparison_reference": "crates/oce-conformance/tests/open_modelica_stage_off_grid.rs",
       "opened_on": "2026-12-02",
-      "reviewed_on": "2026-12-02",
-      "reviewed_commit": "f18c1b388f1e13d14904f2949e3b3c2f140d9d7e",
+      "reviewed_on": "2026-12-04",
+      "reviewed_commit": "4ce8fd8f801cf4b7a387f48c151158bacea5d6d0",
       "state": "open",
-      "disposition": "Accepted and documented limit, owner rulings of 2026-12-02 on issue #874 (https://github.com/jscott3201/open-control-engine/issues/874), on the OpenModelica evidence of GitHub #888, as revised the same day: \"The engine never changes stage sooner than `holdDuration` after its own last change (exact, by construction). Against a Modelica tool, a hold that is not a multiple of the frame period gives a different firing sequence; no bound on how far apart the two are is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are observations. A hold that is a multiple of the frame period is the documented way to follow the tool.\" An entry of its own, not the DVG-000005 kind (there the count of samples agrees; here firing counts differ widely), registered after the Stage fix (GitHub #891) re-blessed the two engine tables, so its evidence shows frame sampling alone. Scope: the 17 runs of StageOffGridPilot that differ from OpenModelica, every one at a hold off the 1 s frame grid, at exactly the frames open_modelica_stage_off_grid.rs pins: cross, ramp, top_stage and eight at 0.3, 1.5 and 2.5 s, counterexample at 0.3 s, late_expiry at 2.5 s, and h_low, h_high and start_low at 1.5 s. The pilot's other eight runs (the six at 0.5 s, start_low at 0 and 2 s) equal OpenModelica at every frame. Outside it, registered as DVG-000017 (open, not accepted; issue #883 decides it): the six runs of StageTenthFramePilot that differ, at holds of one and three 0.1 s frames, on the grid. They differ by f64 clock arithmetic alone, a hold that ends an ulp past the frame it names: on an exact clock the engine's rule equals OpenModelica on all nine runs there. \"Exact\" in the limit is to within the clock's rounding, since the block compares t >= tNext in f64.",
+      "disposition": "Accepted and documented limit, owner rulings of 2026-12-02 on issue #874 (https://github.com/jscott3201/open-control-engine/issues/874), on the OpenModelica evidence of GitHub #888, with the limit as the owner adopted it on 2026-12-04 with the expiry rule of issue #883 (https://github.com/jscott3201/open-control-engine/issues/883): \"The engine never changes stage sooner than `holdDuration`, less the expiry tolerance, after its own last change (the tolerance is at most `1e-9 * holdDuration` plus four units in the last place of the larger of the frame time and `tNext`, beside the rounding of `tNext` itself; `docs/design/dwell-expiry-tolerance.md`). Against a Modelica tool, a hold that is not a multiple of the frame period gives a different firing sequence; no bound on how far apart the two are is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are observations. A hold that is a multiple of the frame period is the documented way to follow the tool, at any frame period whose instants the host supplies to within a unit in the last place.\" The adopted text said \"of the frame time\"; \"the larger of the frame time and `tNext`\" is the design note's correction after the ruling, flagged on the build PR. An entry of its own, not the DVG-000005 kind. Scope: the 17 runs of StageOffGridPilot that differ from OpenModelica, every one at a hold off the 1 s frame grid, at exactly the frames open_modelica_stage_off_grid.rs pins: cross, ramp, top_stage and eight at 0.3, 1.5 and 2.5 s, counterexample at 0.3 s, late_expiry at 2.5 s, and h_low, h_high and start_low at 1.5 s. The pilot's other eight runs equal OpenModelica at every frame. The 1 s table did not move with issue #883's build. The 0.1 s table did, and is the control: all nine runs of StageTenthFramePilot, at holds on the grid, equal OpenModelica on all three clocks. Under the exact comparison six of them differed by f64 clock arithmetic alone: DVG-000017, resolved by that build.",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null
@@ -947,7 +947,7 @@
     },
     {
       "id": "DVG-000017",
-      "summary": "Integers.Stage at a holdDuration of a whole number of 0.1 s frames misses the frame the hold names where tNext = t + holdDuration, summed in f64 at a firing, lands one ulp past that frame's instant: the block compares t >= tNext exactly, so it fires at a later frame on a later sample, and the rest of the firing sequence shifts. OpenModelica fires at the named frame. Seen on 6 of the 9 runs of StageTenthFramePilot, at holds of one and three frames.",
+      "summary": "Integers.Stage at a holdDuration of a whole number of 0.1 s frames missed the frame the hold names where tNext = t + holdDuration, summed in f64 at a firing, lands one ulp past that frame's instant: the block compared t >= tNext exactly, so it fired at a later frame on a later sample and the sequence shifted. OpenModelica fires at the named frame. Seen on 6 of the 9 runs of StageTenthFramePilot, at holds of one and three frames. Resolved: the expiry is decided within a rounding tolerance (issue #883).",
       "subject": {
         "class": "CDL.Integers.Stage",
         "scenario": "StageTenthFramePilot",
@@ -972,9 +972,9 @@
         {
           "party": "engine",
           "kind": "engine_run",
-          "path": "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage_tenth_frame.engine.csv",
+          "path": "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage/stage_tenth_frame.exact_expiry.engine.csv",
           "sha256": "3665a59f67e224edc7906a2a4e6c3f4ffb812af7a86c8758dc91431dfdddb152",
-          "summary": "The engine since issue #874's build on the nine runs of StageTenthFramePilot, two hundred 0.1 s frames, on three clocks. On the table's clock (k / 10) cycle_e03 (n = 8, hold 0.3 s) fires at frame 84 with tNext = 8.4 + 0.3 = 8.700000000000001, one ulp past 8.7, so it cannot fire at frame 87 and fires at 88 on 0.6875 (y = 6). On the six runs every engine hold that ends past the frame it names does so by one ulp. The ten-frame holds equal OpenModelica's."
+          "summary": "The engine before issue #883's build (the exact comparison t >= tNext) on the nine runs of StageTenthFramePilot, two hundred 0.1 s frames, on three clocks: the table this entry was registered with, byte for byte. On the table's clock (k / 10) cycle_e03 (n = 8, hold 0.3 s) fires at frame 84 with tNext = 8.4 + 0.3 = 8.700000000000001, one ulp past 8.7, so it cannot fire at frame 87 and fires at 88 on 0.6875 (y = 6). The ten-frame holds equal OpenModelica's on that clock."
         },
         {
           "party": "open_modelica",
@@ -986,10 +986,10 @@
       ],
       "comparison_reference": "crates/oce-conformance/tests/open_modelica_stage_off_grid.rs",
       "opened_on": "2026-12-02",
-      "reviewed_on": "2026-12-02",
-      "reviewed_commit": "eeae02312fd7d42d883b64935e1e691f4f7e28b3",
-      "state": "open",
-      "disposition": "Open, not accepted and not resolved: owner ruling of 2026-12-02 on issue #883 (https://github.com/jscott3201/open-control-engine/issues/883): \"the six 0.1 s-frame runs that differ from OpenModelica by `f64` clock arithmetic are registered now as `DVG-000017`, an open entry that is not an accepted limit (the `DVG-000013` kind), naming this issue as the one that decides it. This issue resolves or accepts that entry when it lands. The earlier ruling stands: the exact comparison stays until this issue decides otherwise.\" Issue #883 decides it: keep the exact comparison t >= tNext and accept these runs as a documented limit, or compare with a tolerance and resolve them. Scope: the six runs of StageTenthFramePilot that differ from OpenModelica on the table's clock, every one at a hold on the 0.1 s frame grid, at exactly the frames open_modelica_stage_off_grid.rs pins: cycle, alternate and top_stage at one frame (25, 20 and 1 of 200 frames) and at three frames (81, 56 and 1). The three runs at ten frames equal OpenModelica on that clock. Cause, f64 clock arithmetic alone: a firing at frame k sets tNext = t_k + holdDuration, which at some frames lands one ulp past the instant of the frame the hold names (on cycle first 0.2 + 0.1 = 0.30000000000000004 at one frame, 8.4 + 0.3 = 8.700000000000001 at three); t >= tNext fails at that frame, the block fires at a later one on a later sample, and the rest of the sequence shifts. Settled at each frame on an exact tenths clock the same equations give OpenModelica's output on all nine runs, and on the f64 instants the engine's (open_modelica_stage_hold_claim.rs). Not DVG-000016's cause, a hold off the frame grid: that limit's advice, a hold that is a multiple of the frame period, follows the tool on 1 s frames and not, until this entry is decided, at a frame period f64 cannot represent.",
+      "reviewed_on": "2026-12-04",
+      "reviewed_commit": "4ce8fd8f801cf4b7a387f48c151158bacea5d6d0",
+      "state": "resolved",
+      "disposition": "Resolved by issue #883 (https://github.com/jscott3201/open-control-engine/issues/883), the build of docs/design/dwell-expiry-tolerance.md under the owner's rulings of 2026-12-04: the exact expiry comparison is retired for the dwell-time classes. Stage's when condition holds once the frame time has reached tNext or is short of it by no more than min(1e-9 * holdDuration + 4 units in the last place of the larger of |t| and |tNext|, holdDuration / 4); a holdDuration of 0 takes no tolerance and latches as Stage.mo does. The same rule decides Logical.Timer, TimerAccumulating, TrueDelay, TrueFalseHold, TrueHoldWithReset, Proof and VariablePulse's minimum hold. The state layout is kept and state_contract_revision stays 1; the snapshot validator derives word 6 by the same rule, so a 0.7.0 development snapshot taken inside the tolerance before tNext with its condition false is refused. No version bump: 0.7.0 is not tagged. All nine runs of StageTenthFramePilot now equal OpenModelica at every frame on the table's clock, on k * 0.1 and on 0.1 added k times, and open_modelica_stage_off_grid.rs compares them exactly with no registered row. The evidence files are kept as the record of the engine before the change: the engine table the entry was registered with, byte for byte, as stage_tenth_frame.exact_expiry.engine.csv, and the canonical table. The kept table parts from the tool at 25, 81, 20, 56, 1 and 1 of 200 frames (cycle, alternate and top_stage at one and three frames), and open_modelica_stage_hold_claim.rs holds the pinned equations under the exact comparison to it on every run and clock. History: registered open and not accepted by the owner's ruling of 2026-12-02 on issue #883 (GitHub #894). Outside this entry, unchanged: a hold off the frame grid, the accepted limit DVG-000016; and a host clock that adds its period at a large start time, whose rate error over a long hold the tolerance does not cover (the note's section 2.2).",
       "upstream_issue": {
         "status": "not_applicable",
         "url": null

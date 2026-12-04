@@ -14,8 +14,35 @@ ruled, `MovingAverage` and `VariablePulse`'s cycle window stay out (issues #909 
 the reworded accepted limit is adopted. One narrower question, found in review, was settled as
 this note recommended by the lead session, not by an owner ruling
 ([below](#settled-without-an-owner-ruling)). No question is open and the build waits on nothing.
-The [execution profile](../execution-profile.md) stays the authority for shipped behaviour until
-the build PR changes it.
+The [execution profile](../execution-profile.md) is the authority for shipped behaviour.
+
+**As landed (2026-12-04, issue #883).** The rule of section 2 is built as written: one helper
+(`blocks/dwell.rs`, `dwell_reached`, cap `d/4`), taken by the eight classes that adopt it, at
+the sites of section 4 (the ninth the note covers, `Reals.MovingAverage`, stays exact: issue
+#909), and by `Stage`'s check 2 (`blocks/state_contract_stage.rs`), with no state layout
+changed. The golden generator carries its own copy (`tools/golden-gen/src/dwell.rs`) at 22 call
+sites for section 6's 19 rows, each oracle keeping its arithmetic form, and the 46 fixture
+goldens and 429 provenance goldens came out byte-identical. `stage_tenth_frame.engine.csv` is
+re-blessed (195 of 200 rows), all nine runs of the 0.1 s pilot equal OpenModelica on the three
+clocks, `DVG-000017` is resolved with the earlier table kept
+(`stage_tenth_frame.exact_expiry.engine.csv`), and `DVG-000016` carries the reworded limit.
+The execution profile has the family's section ("Dwell expiry"). No test of `Proof`,
+`TimerAccumulating`, `TrueHoldWithReset` or `VariablePulse`, in `oce-blocks`,
+`oce-conformance` or `oce-api`, pinned a late frame: the tests that moved are `Stage`'s, as
+section 7 lists them. Beyond section 7's list, each by the note's own rule:
+`integers_stage_state_closure_tests.rs` re-pins its tally of drawn states, because its
+generator derives word 6 by the rule and gained a draw one unit before `tNext`;
+`open_modelica_stage_hold_claim.rs`'s model takes the comparison as a parameter, so the same
+equations under the exact comparison are held to the kept table on every run and clock; the
+kept table and the two tests that read it are a module of their own
+(`open_modelica_stage_exact_expiry.rs`), and the generator's timing references are too
+(`logical_timing.rs`), both for the 700-line cap; three of the generator's oracles that
+compared inline are functions now, so a test can drive them;
+and the generator's per-row tests use the frame counts at which each arithmetic form is short
+at 1.7e9 s (1, 3 and 6 frames for an elapsed time, 2, 4 and 9 for a stored expiry: ten frames
+and 600 s are exact there), with the 600 s rows on 0.1 s added from 1e6 s. The residual
+of section 2.2 is pinned too: on a clock that adds 0.1 s from 1.7e9 s, all 33 of a run's
+600-frame dwells end a frame late (`dwell_frame_clock_tests.rs`).
 
 **What this note supersedes.** In [`Stage` stores its settled state](stage-settled-state.md):
 decision 10 ("the expiry comparison stays exact"); the words "(exact, by construction)" in the

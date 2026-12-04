@@ -56,6 +56,40 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Block library
 
+- **A dwell expires within a rounding tolerance of its end, for the eight dwell-time classes**
+  (GitHub #912, issue #883; design note `docs/design/dwell-expiry-tolerance.md`; owner rulings of
+  2026-12-04). `Integers.Stage` (`holdDuration`), `Logical.Timer` and `TimerAccumulating` (the
+  threshold `t`), `TrueDelay`, `TrueFalseHold`, `TrueHoldWithReset`, `Proof` (its four delays and
+  its inner timer) and `VariablePulse` (the minimum hold) decided that a duration `d` had run
+  with an exact `f64` comparison. On a frame clock whose period is not a power of two (0.1 s,
+  0.3 s, 1/3 s) the frame a whole-frame duration names is often a rounding short of the computed
+  end, and the class then answered **one frame late**: on 712,301 of 2,572,325 expiries (28%)
+  measured for `Stage`, `Timer`, `TrueDelay` and `TrueFalseHold` at such periods from 0, 1e6 and
+  1.7e9 s. All eight now decide it by one rule: expired when `value >= target`, or when
+  `target - value <= min(1e-9 * d + 4 * ulp(max(|t|, |target|)), d / 4)`. Under it 2,982 of
+  2,987,562 measured expiries are late, every one a 600-frame dwell on a clock that adds 0.1 s
+  from 1.7e9 s, whose rate error the rule does not cover (`t0 + k * period` or the nearest `f64`
+  to each instant has none late); none is early. **What changes for a model:** a dwell that
+  ended a frame late on such a clock ends at the frame it names, and a duration authored to end
+  up to the tolerance after a frame (1e-6 s for a 60 s dwell at UNIX epoch time) ends at that
+  frame. On a clock whose instants and durations are exact in `f64` (whole seconds, powers of
+  two) nothing moves, and the 46 fixture goldens and 429 provenance goldens are byte-identical.
+  No tolerance where `d` is zero, negative, NaN or infinite: `Stage` with `holdDuration = 0`
+  latches as before. `Timer.y` and `TimerAccumulating.y` are emitted as computed.
+  `TrueHoldWithReset` keeps `timer < duration` beside the rule, so a restored NaN timer still
+  releases. No state layout changes and `state_contract_revision` stays 1; `Stage`'s snapshot
+  validator derives its stored condition by the rule, so a 0.7.0 development snapshot taken
+  inside the tolerance before `tNext` with the condition false is refused. No version bump: 0.7.0 is not tagged. Two documented limits on a clock below
+  zero, where the unit shrinks toward zero: `Proof`'s inner timer needs frame steps of at least
+  four units in the last place of the frame time, and `TimerAccumulating`'s `passed` can read
+  true, false, true across a rising edge of `u` when the clock passes a power of two in between
+  (accepted by the lead session, not an owner ruling). `Reals.MovingAverage` (issue #909) and
+  `VariablePulse`'s cycle window and `Sources.Pulse` (issue #910) keep their exact comparisons.
+  The golden generator's oracles take the same rule in their own arithmetic (22 call sites),
+  each with a test on a 0.1 s clock that fails under the exact comparison. The accepted limit of
+  `Stage` at a hold off the frame grid (`DVG-000016`) reads "never sooner than `holdDuration`,
+  less the expiry tolerance"; the execution profile has a new section, "Dwell expiry", and
+  `docs/host-responsibilities.md` says what a host's clock owes.
 - **`SampleTrigger` fires its instants before `t = 0`** (GitHub #889, issue #835; design note
   `docs/design/sample-trigger-negative-start.md`). The block's instants are the lattice
   `mod(shift, period) + k · period` for every integer `k`, as in the pinned `SampleTrigger.mo`.
@@ -250,6 +284,20 @@ and a gate that accepted any text would restore exactly the false assurance desc
   Markdown keeps its stable names.
 ### Verification
 
+- **`DVG-000017` is resolved: `Integers.Stage` at 0.1 s frames equals OpenModelica on every run
+  and clock** (GitHub #912, issue #883). The six runs of `StageTenthFramePilot` that differed at
+  25, 81, 20, 56, 1 and 1 of 200 frames, where `tNext` landed one ulp past the frame the hold
+  names, compare exactly since the dwell-expiry rule: `stage_tenth_frame.engine.csv` is
+  re-blessed (195 of its 200 rows), all 27 of its columns (nine runs on `k / 10`, `k * 0.1` and
+  0.1 added `k` times) equal OpenModelica's, and `open_modelica_stage_off_grid.rs` compares
+  seventeen runs as equal where it compared eleven. The entry keeps the table it was registered
+  with, byte for byte, as `stage_tenth_frame.exact_expiry.engine.csv`; a test holds it to the
+  frames where it parted from the tool, and `open_modelica_stage_hold_claim.rs` holds the
+  pinned equations under the exact comparison to it on every run and clock. `DVG-000016`'s
+  disposition takes the reworded limit and its control evidence the new digest; its 1 s table
+  did not move. The engine's firings on the two pilots rise from 2,570 to 2,760 and its changes
+  of `y` from 1,823 to 2,023, and the earliest firing is one unit in the last place (3.6e-15 s)
+  before its `tNext`. The register holds seventeen entries, eleven of them open.
 - **`DVG-000017` registers, open and not accepted, `Integers.Stage`'s late firing at 0.1 s frames
   from `f64` clock arithmetic** (GitHub #894, issue #883). Six runs of `StageTenthFramePilot`, `cycle`,
   `alternate` and `top_stage` at holds of one and three 0.1 s frames, differ from OpenModelica at

@@ -4,6 +4,10 @@
 //! §2.3, `_spec/01` §9). Time-driven dwell timers compare (t_now - entryTime) against the
 //! duration parameter (`_spec/01` §8). Derived solely from the spec — never from `oce-blocks`.
 
+use crate::logical_timing::{
+    timer_accumulating_reference, timer_passed_latch, true_delay_reference,
+    true_false_hold_reference, true_hold_with_reset_reference,
+};
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
 
 /// Pinned Buildings commit of the vendored `third_party/modelica-buildings-cdl` tree.
@@ -27,55 +31,6 @@ fn input_b(name: &'static str, values: impl IntoIterator<Item = bool>) -> InputS
 /// Tick grid at the default 60 s cadence.
 fn ticks60(n: usize) -> Vec<f64> {
     (0..n).map(|k| (k as f64) * 60.0).collect()
-}
-
-fn timer_accumulating_reference(
-    time: &[f64],
-    u: &[bool],
-    reset: &[bool],
-    threshold: f64,
-) -> (Vec<Sample>, Vec<Sample>) {
-    assert_eq!(time.len(), u.len(), "TimerAccumulating u length");
-    assert_eq!(time.len(), reset.len(), "TimerAccumulating reset length");
-
-    let mut entry_time = time[0];
-    let mut y_acc = 0.0_f64;
-    let mut passed = threshold <= 0.0;
-    let mut pre_u = false;
-    let mut pre_reset = false;
-    let mut pre_y = 0.0_f64;
-    let mut y = Vec::with_capacity(time.len());
-    let mut passed_samples = Vec::with_capacity(time.len());
-
-    for k in 0..time.len() {
-        let reset_rising = reset[k] && !pre_reset;
-        let u_rising = u[k] && !pre_u;
-        if reset_rising {
-            entry_time = time[k];
-            passed = threshold <= 0.0;
-            y_acc = 0.0;
-        } else if u_rising {
-            entry_time = time[k];
-            passed = threshold <= y_acc;
-        } else if u[k] && time[k] >= threshold + entry_time - y_acc {
-            passed = true;
-        } else if !u[k] {
-            y_acc = pre_y;
-        }
-
-        let yk = if u[k] {
-            y_acc + time[k] - entry_time
-        } else {
-            y_acc
-        };
-        y.push(r(yk));
-        passed_samples.push(b(passed));
-        pre_y = yk;
-        pre_u = u[k];
-        pre_reset = reset[k];
-    }
-
-    (y, passed_samples)
 }
 
 /// Build all CDL.Logical goldens.
@@ -405,21 +360,6 @@ fn edges_latches() -> Vec<Golden> {
     out
 }
 
-/// Upstream Buildings `Logical/Timer.mo` `passed` latch: `initial equation pre(passed) = t <= 0`;
-/// `when u` re-arms it to `t <= 0`; `elsewhen (u and time >= t + pre(entryTime))` sets it true;
-/// `elsewhen not u` clears it; no clause fires without an edge, so the latch otherwise holds.
-fn timer_passed_latch(pre_passed: bool, u: bool, pre_u: bool, y: f64, threshold: f64) -> bool {
-    if u && !pre_u {
-        threshold <= 0.0
-    } else if u && y >= threshold {
-        true
-    } else if !u && pre_u {
-        false
-    } else {
-        pre_passed
-    }
-}
-
 fn timing() -> Vec<Golden> {
     let mut out = Vec::new();
 
@@ -445,7 +385,7 @@ fn timing() -> Vec<Golden> {
                 entry_time = t[k]; // rising edge: re-arm the clock to now
             }
             let yk = if u[k] { t[k] - entry_time } else { 0.0 };
-            passed_latch = timer_passed_latch(passed_latch, u[k], pre_u, yk, threshold);
+            passed_latch = timer_passed_latch(passed_latch, u[k], pre_u, yk, threshold, t[k]);
             y.push(r(yk));
             passed.push(b(passed_latch));
             pre_u = u[k];
@@ -490,7 +430,7 @@ fn timing() -> Vec<Golden> {
                 entry_time = t[k];
             }
             let yk = if u[k] { t[k] - entry_time } else { 0.0 };
-            passed_latch = timer_passed_latch(passed_latch, u[k], pre_u, yk, threshold);
+            passed_latch = timer_passed_latch(passed_latch, u[k], pre_u, yk, threshold, t[k]);
             y.push(r(yk));
             passed.push(b(passed_latch));
             pre_u = u[k];
@@ -535,9 +475,9 @@ fn timing() -> Vec<Golden> {
         let mut passed_latch = threshold <= 0.0;
         let mut y = Vec::new();
         let mut passed = Vec::new();
-        for &u_now in &u {
+        for (&t_now, &u_now) in t.iter().zip(&u) {
             let yk = 0.0;
-            passed_latch = timer_passed_latch(passed_latch, u_now, pre_u, yk, threshold);
+            passed_latch = timer_passed_latch(passed_latch, u_now, pre_u, yk, threshold, t_now);
             y.push(r(yk));
             passed.push(b(passed_latch));
             pre_u = u_now;
@@ -647,24 +587,7 @@ fn timing() -> Vec<Golden> {
         let t = [0.0, 30.0, 100.0, 130.0, 160.0];
         let u = [false, true, true, true, false];
         let delay = 75.0;
-        let mut entry: Option<f64> = None; // time of most recent rising edge
-        let mut pre_u = false;
-        let mut y = Vec::new();
-        for k in 0..t.len() {
-            if u[k] && !pre_u {
-                entry = Some(t[k]);
-            }
-            let yk = if u[k] {
-                match entry {
-                    Some(e) => (t[k] - e) >= delay,
-                    None => false,
-                }
-            } else {
-                false
-            };
-            y.push(b(yk));
-            pre_u = u[k];
-        }
+        let y = true_delay_reference(&t, &u, delay);
         out.push(
             Golden::new(
                 "CDL.Logical.TrueDelay",
@@ -685,26 +608,7 @@ fn timing() -> Vec<Golden> {
         let u = [true, false, true, false, true];
         let true_hold = 300.0;
         let false_hold = 300.0;
-        // Reference: y starts following u at t0; tHold = time of last output change.
-        // While (t - tHold) < dwell(current y), output is frozen; once expired, follow u.
-        let mut y_state = u[0];
-        let mut t_hold = t[0];
-        let mut y = Vec::new();
-        for k in 0..t.len() {
-            if k == 0 {
-                y.push(b(y_state));
-                continue;
-            }
-            let dwell = if y_state { true_hold } else { false_hold };
-            if (t[k] - t_hold) >= dwell {
-                // dwell expired: output may follow u
-                if u[k] != y_state {
-                    y_state = u[k];
-                    t_hold = t[k];
-                }
-            }
-            y.push(b(y_state));
-        }
+        let y = true_false_hold_reference(&t, &u, true_hold, false_hold);
         out.push(Golden::new(
             "CDL.Logical.TrueFalseHold",
             "y",
@@ -723,27 +627,7 @@ fn timing() -> Vec<Golden> {
         let u = [false, true, false, false, true];
         let clr = [false, false, false, true, false];
         let duration = 200.0;
-        let mut pre_u = false;
-        let mut t_hold: Option<f64> = None; // start of current hold window
-        let mut y = Vec::new();
-        for k in 0..t.len() {
-            let rising = u[k] && !pre_u;
-            if rising {
-                t_hold = Some(t[k]);
-            }
-            let yk = if clr[k] {
-                t_hold = None;
-                false
-            } else {
-                let within = match t_hold {
-                    Some(h) => (t[k] - h) < duration,
-                    None => false,
-                };
-                within || u[k]
-            };
-            y.push(b(yk));
-            pre_u = u[k];
-        }
+        let y = true_hold_with_reset_reference(&t, &u, &clr, duration);
         out.push(Golden::new(
             "CDL.Logical.TrueHoldWithReset",
             "y",

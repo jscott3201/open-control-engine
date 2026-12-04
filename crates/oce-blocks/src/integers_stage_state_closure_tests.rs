@@ -5,6 +5,7 @@
 //! hold moves, the frame one hold later fires, but for the tie latch.
 
 use super::{Block, IntegerStage};
+use crate::dwell_tests::reference_reached;
 use crate::integers_stage::threshold;
 use crate::integers_stage_settled_tests::{Rng, sample};
 use crate::integers_stage_state_tests::{FAR_PAST_LATCH, assigned};
@@ -34,13 +35,17 @@ fn drawn_region(rng: &mut Rng, stage: &IntegerStage, t: f64) -> Vec<u64> {
         bound.next_down(),
         bound.next_up(),
         t,
+        t.next_up(),
         t - 1.0,
         t - hold,
         f64::INFINITY,
         -1e300,
     ]);
     let (check_upper, check_lower) = (rng.next() % 2, rng.next() % 2);
-    let condition = t >= t_next && (check_upper == 1 || check_lower == 0);
+    // Word 6 as check 2 derives it, under the dwell-expiry rule (issue #883): a draw one unit
+    // after the stored time is inside the tolerance of an ordinary hold.
+    let expired = reference_reached(t, t_next, hold, t);
+    let condition = expired && (check_upper == 1 || check_lower == 0);
     let condition = u64::from(condition) ^ u64::from(rng.next().is_multiple_of(8));
     vec![
         y.cast_unsigned(),
@@ -186,12 +191,51 @@ fn every_accepted_region_ticks_to_an_accepted_one_or_into_the_far_past_latch_and
     assert_eq!(
         tally,
         Tally {
-            accepted: 3_489,
-            refused: 16_511,
-            ticked: 9_771,
-            far_past_latch: 316,
-            fired: 3_428,
-            tie_latch: 43,
+            accepted: 3_215,
+            refused: 16_785,
+            ticked: 9_022,
+            far_past_latch: 286,
+            fired: 3_366,
+            tie_latch: 48,
         }
     );
+}
+
+/// The tie that set the cap of the expiry tolerance at a quarter of the hold (issue #883,
+/// `docs/design/dwell-expiry-tolerance.md`, section 2.3): at the `f64` below 1 s a hold of two
+/// units of that clock arms `tNext = 1`, exactly half a hold away. The frame that arms it, the
+/// first or a firing one, stores a false condition, and the state passes its own contract. At a
+/// cap of half the hold it stored a true one, which check 3 refuses.
+#[test]
+fn a_frame_arming_an_expiry_half_a_hold_away_stores_a_false_condition_it_can_capture() {
+    let t = 1.0_f64.next_down();
+    let hold = f64::EPSILON;
+    assert_eq!(t + hold, 1.0);
+    assert_eq!(1.0 - t, hold / 2.0);
+    let stage = IntegerStage {
+        n: 2,
+        hold_duration: hold,
+        h: 0.01,
+        pre_y_start: 0,
+    };
+    // The first frame, on an input that opens the upper check.
+    let mut region = vec![0; stage.state_len()];
+    stage.init_state(&mut region, &oce_model::ParamTable::default());
+    tick(&stage, &mut region, t, 0.8);
+    assert_eq!(f64::from_bits(region[1]), 1.0);
+    assert_eq!((region[4], region[6]), (1, 0));
+    stage.validate_state(&region, t, t).expect("its own state");
+    // A firing frame: armed at 0.5 s, fired at the tie.
+    let mut region = vec![0; stage.state_len()];
+    stage.init_state(&mut region, &oce_model::ParamTable::default());
+    tick(&stage, &mut region, 0.5, 0.0);
+    assert_eq!(tick(&stage, &mut region, t, 0.8), 2);
+    assert_eq!(f64::from_bits(region[1]), 1.0);
+    assert_eq!(region[6], 0);
+    stage.validate_state(&region, t, t).expect("its own state");
+    // The next frame, at 1 s, is at the expiry and fires again on a new input.
+    assert_eq!(tick(&stage, &mut region, 1.0, 0.2), 1);
+    stage
+        .validate_state(&region, 1.0, 1.0)
+        .expect("its own state");
 }

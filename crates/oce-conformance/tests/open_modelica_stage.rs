@@ -309,6 +309,9 @@ fn recurrence(n: i64, hold: f64, pre_y_start: i64, u: &[f64], evaluation: Evalua
                 !pre_check_upper && u > upper + h || pre_check_upper && u >= upper - h;
             let check_lower =
                 !pre_check_lower && u > lower + h || pre_check_lower && u >= lower - h;
+            // Exact, and it stays exact: this recurrence is the tool's equations, and the tool
+            // applies no early tolerance. The engine decides the same comparison by the
+            // dwell-expiry rule of issue #883; at these whole-second frames the two agree.
             let condition = time >= t_next && (check_upper || !check_lower);
             if pre_condition == Some(false) && condition {
                 y = if u >= threshold(n) {

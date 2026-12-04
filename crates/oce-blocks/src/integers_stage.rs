@@ -8,6 +8,7 @@ use alloc::string::String;
 
 use oce_model::{ParamTable, Value};
 
+use crate::dwell::dwell_reached;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_real};
 
@@ -52,13 +53,22 @@ fn stage_check(pre_check: bool, u: f64, threshold: f64, h: f64) -> bool {
     (!pre_check && u > threshold + h) || (pre_check && u >= threshold - h)
 }
 
-/// The source's `when` condition, `time >= pre(tNext) and (checkUpper or not checkLower)`.
+/// The source's `when` condition, `time >= pre(tNext) and (checkUpper or not checkLower)`, with
+/// the time comparison made by the dwell-expiry rule ([`dwell_reached`]) for the authored hold
+/// `hold`: true at or after `tNext`, and within the tolerance before it.
 ///
 /// After every update the stored condition word is this function of the stored time, `tNext`
-/// and check words (the frame that fires stores its settled evaluation, whose condition reads
-/// the `tNext` it assigned), so the state validator holds a restored region to it.
-pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower: bool) -> bool {
-    t >= t_next && (check_upper || !check_lower)
+/// and check words and of the hold (the frame that fires stores its settled evaluation, whose
+/// condition reads the `tNext` it assigned), so the state validator holds a restored region to
+/// it.
+pub(crate) fn when_condition(
+    t: f64,
+    t_next: f64,
+    check_upper: bool,
+    check_lower: bool,
+    hold: f64,
+) -> bool {
+    dwell_reached(t, t_next, hold, t) && (check_upper || !check_lower)
 }
 
 /// `CDL.Integers.Stage` — select the number of enabled stages from a normalized Real input.
@@ -70,6 +80,16 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 ///
 /// The block is stateful but direct-feedthrough: once `time >= pre(tNext)`, the current `u` can
 /// update and emit `y` on the same tick.
+///
+/// # When the hold has run
+///
+/// The hold has run at a frame at or after `tNext`, and at a frame short of it by no more than
+/// the expiry tolerance of the dwell-time classes: `1e-9 * holdDuration` plus four units in the
+/// last place of the larger of the frame time and `tNext`, capped at `holdDuration / 4` (issue
+/// #883, `docs/design/dwell-expiry-tolerance.md`). A frame clock whose period is not a power of
+/// two (0.1 s) cannot hold its instants exactly, and the frame a whole-frame hold names is often
+/// a rounding short of `tNext`; without the tolerance the block fired one frame late there. A
+/// hold of 0, a negative hold and a NaN hold take no tolerance.
 ///
 /// # The settled state
 ///
@@ -105,25 +125,31 @@ pub(crate) fn when_condition(t: f64, t_next: f64, check_upper: bool, check_lower
 ///
 /// # A hold that is not a multiple of the frame period
 ///
-/// The block compares `t >= tNext` at frame instants only, with `tNext` the last firing's frame
-/// time plus `holdDuration`, so its effective hold is the authored one rounded up to the frame
-/// grid; a Modelica tool fires at the hold's end, between frames, on the input it holds. The
-/// accepted limit, in the owner's ruling of 2026-12-02 on issue #874: "The engine never changes
-/// stage sooner than `holdDuration` after its own last change (exact, by construction). Against
-/// a Modelica tool, a hold that is not a multiple of the frame period gives a different firing
-/// sequence; no bound on how far apart the two are is claimed, and the measured maxima (lead
-/// 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are observations. A
-/// hold that is a multiple of the frame period is the documented way to follow the tool."
-/// "Exact" is to within the clock's rounding, since the comparison is in `f64` (issue #883 owns
-/// the question of a tolerance). `oce-conformance`'s `open_modelica_stage_off_grid.rs` and
-/// `open_modelica_stage_hold_claim.rs` hold the evidence.
+/// The block compares the frame time with `tNext` at frame instants only, with `tNext` the last
+/// firing's frame time plus `holdDuration`, so its effective hold ends at the first frame at or
+/// after the expiry, less the tolerance; a Modelica tool fires at the hold's end, between
+/// frames, on the input it holds. The accepted limit, in the owner's rulings of 2026-12-02 on
+/// issue #874 and of 2026-12-04 on issue #883: "The engine never changes stage sooner than
+/// `holdDuration`, less the expiry tolerance, after its own last change (the tolerance is at
+/// most `1e-9 * holdDuration` plus four units in the last place of the larger of the frame time
+/// and `tNext`, beside the rounding of `tNext` itself; `docs/design/dwell-expiry-tolerance.md`).
+/// Against a Modelica tool, a hold that is not a multiple of the frame period gives a different
+/// firing sequence; no bound on how far apart the two are is claimed, and the measured maxima
+/// (lead 1.5 s, trail 4.5 s, 8 differing frames at a 2.5 s hold on 1 s frames) are observations.
+/// A hold that is a multiple of the frame period is the documented way to follow the tool, at
+/// any frame period whose instants the host supplies to within a unit in the last place."
+/// `oce-conformance`'s `open_modelica_stage_off_grid.rs` and `open_modelica_stage_hold_claim.rs`
+/// hold the evidence.
 ///
 /// # Restored state
 ///
 /// A restore, and a capture, check the eight words against one another and against `n`,
 /// `holdDuration` and `pre_y_start` (issue #892; `state_contract_stage.rs` has each check and
 /// its proof). They refuse with a message naming the broken rule:
-/// - the condition word not equal to the condition of the time, `tNext` and check words;
+/// - the condition word not equal to the condition of the time, `tNext` and check words under
+///   the expiry rule. A 0.7.0 development build before issue #883 compared exactly, so a
+///   snapshot it took at a frame inside the tolerance before an expiry, with the condition word
+///   false, is refused;
 /// - the condition word true where the hold moves `tNext`. A 0.7.0 development build before
 ///   issue #874 wrote this shape once a firing's hold had run; restored, the block would miss
 ///   the firing owed at the end of that hold, and at the top stage keep its stage for good;
@@ -291,7 +317,8 @@ impl IntegerStage {
         let pre = self.stored_or_initial(ctx, region);
         let check_upper = stage_check(pre.prev_check_upper, u, pre.upper_threshold, self.h);
         let check_lower = stage_check(pre.prev_check_lower, u, pre.lower_threshold, self.h);
-        let condition = when_condition(t, pre.t_next, check_upper, check_lower);
+        let hold = self.hold_duration;
+        let condition = when_condition(t, pre.t_next, check_upper, check_lower, hold);
         let mut next = StageState {
             prev_check_upper: check_upper,
             prev_check_lower: check_lower,
@@ -319,8 +346,13 @@ impl IntegerStage {
             // this instant, because the first evaluation's was true.
             next.prev_check_upper = stage_check(check_upper, u, next.upper_threshold, self.h);
             next.prev_check_lower = stage_check(check_lower, u, next.lower_threshold, self.h);
-            next.prev_when_condition =
-                when_condition(t, next.t_next, next.prev_check_upper, next.prev_check_lower);
+            next.prev_when_condition = when_condition(
+                t,
+                next.t_next,
+                next.prev_check_upper,
+                next.prev_check_lower,
+                hold,
+            );
         }
 
         next

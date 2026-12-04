@@ -1,5 +1,6 @@
 //! G36 MultiZone VAV ReliefFan sequence oracle.
 
+use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{RELIEF_FAN, b, input_b, input_r, r, sequence_golden};
@@ -310,7 +311,7 @@ impl TimerState {
         let y = t - self.entry_time;
         TimerOutput {
             y,
-            passed: y >= self.threshold,
+            passed: dwell_reached(y, self.threshold, self.threshold, t),
         }
     }
 
@@ -351,4 +352,27 @@ fn relief_fan_inputs(building_pressure: &[f64], supply_fan_status: &[bool]) -> V
         input_r("building_pressure", building_pressure.iter().copied()),
         input_b("supply_fan_status", supply_fan_status.iter().copied()),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+
+    /// Issue #883: the timer passes at the frame its threshold names.
+    #[test]
+    fn the_timer_passes_at_the_frame_its_threshold_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let mut timer = TimerState::new(d);
+            let mut first = None;
+            for (k, &t) in clock.iter().enumerate() {
+                let u = k >= arm;
+                if timer.output(t, u).passed && first.is_none() {
+                    first = Some(k);
+                }
+                timer.update(t, u);
+            }
+            first
+        });
+    }
 }

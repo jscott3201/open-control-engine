@@ -23,7 +23,9 @@
 //! The condition is the value as grounded at load equal to zero: `0.0`, `-0.0` (which moves no
 //! clock either) or an Integer `0`. A positive hold below half an ulp of the frame time also
 //! leaves `tNext` at the firing frame and so behaves like 0, but whether it does depends on the
-//! frame clock, which the load does not know; it is not warned (issue #883 owns a tolerance).
+//! frame clock, which the load does not know; it is not warned. The expiry tolerance of issue
+//! #883 (`docs/design/dwell-expiry-tolerance.md`) does not change either case: a hold of 0 takes
+//! none, and the tolerance of a positive hold is capped at a quarter of it.
 //!
 //! How many can warn. Each warning holds its message (315 bytes: the class, then `CONSEQUENCE`)
 //! and its subject in the pass's [`DiagnosticList`], whose text is bounded at
