@@ -241,6 +241,13 @@ and a gate that accepted any text would restore exactly the false assurance desc
   PC-030's admission range, become the items they meant. The no-DB pass-4 comment header is
   re-targeted to the `FACADE_STORAGE` pattern. No source file gains a marker. The contract moves
   to revision 30, traceability only.
+- **Published product-contract evidence links open at the cited item** (GitHub #871). The
+  contract cites evidence as `path#item_name`, and GitHub ignores a fragment that is not a line
+  number, so a published link opened at the top of the file. `scripts/docs/stage.py` now resolves a
+  bare item name on a `.rs`, `.py` or `.sh` target with the product-contract checker's
+  `item_declarations` and writes `#L<n>` into the revision-pinned blob URL; a name with no
+  declaration or more than one, a line anchor and a non-code target stay as written. The source
+  Markdown keeps its stable names.
 ### Verification
 
 - **`DVG-000017` registers, open and not accepted, `Integers.Stage`'s late firing at 0.1 s frames

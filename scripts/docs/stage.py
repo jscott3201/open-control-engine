@@ -11,6 +11,7 @@ and test paths resolve to the exact repository revision being built.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import posixpath
 import re
 import shutil
@@ -19,6 +20,19 @@ import sys
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 
+
+def _load_product_contract_checker():
+    """Load the product-contract checker under its own name; several `check` modules exist."""
+
+    path = Path(__file__).resolve().parents[1] / "product_contract" / "check.py"
+    spec = importlib.util.spec_from_file_location("product_contract_check", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses and lru_cache resolve the module by name
+    spec.loader.exec_module(module)
+    return module
+
+
+PRODUCT_CONTRACT = _load_product_contract_checker()
 
 STAGE_MARKER = ".open-control-docs-stage"
 STAGE_MARKER_CONTENT = "owned disposable docs staging tree\n"
@@ -129,8 +143,24 @@ def repository_link(root: Path, source: PurePosixPath, target: str, revision: st
     if parsed.query:
         rewritten += f"?{parsed.query}"
     if parsed.fragment:
-        rewritten += f"#{parsed.fragment}"
+        rewritten += f"#{item_line_fragment(local_target, parsed.fragment)}"
     return rewritten
+
+
+def item_line_fragment(local_target: Path, fragment: str) -> str:
+    """Return ``L<n>`` for an item name that names one declaration, else the fragment.
+
+    GitHub ignores a fragment that is not a line number, so a link cited by item name would
+    open at the top of the file. The blob URL is revision-pinned, so the line cannot drift.
+    The declaration rules are the product-contract checker's, not restated here.
+    """
+
+    if (local_target.suffix not in (".rs", ".py", ".sh") or not local_target.is_file()
+            or PRODUCT_CONTRACT.ITEM_ANCHOR.fullmatch(fragment) is None):
+        return fragment
+    text = local_target.read_text(encoding="utf-8")
+    lines = PRODUCT_CONTRACT.item_declarations(local_target.name, text, fragment)
+    return f"L{lines[0]}" if len(lines) == 1 else fragment
 
 
 def rewrite_staged_links(root: Path, staged_path: Path, source: PurePosixPath, revision: str) -> None:
