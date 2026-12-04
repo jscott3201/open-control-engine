@@ -500,7 +500,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - **Breaking: a nested composite port is refused where it meets a port two disabled blocks list,
   and a disabled nested input is held to the rule for sides the importer cannot tell** (GitHub
-  #PR, issue #907; owner rulings of 2026-12-04). The importer tells which side of a nested
+  #911, issue #907; owner rulings of 2026-12-04). The importer tells which side of a nested
   composite a disabled port sits on from the one disabled block that lists it in `hasInput` or
   `hasOutput`. Where two or more distinct disabled blocks list it the same way (`d1.y`, listed by
   a disabled `sub.d1` and by a disabled `d2` at the root), every pass skipped it, and a document
