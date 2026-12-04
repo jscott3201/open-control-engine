@@ -502,6 +502,11 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_whole_frame_hold_follo
         "A hold that is a multiple of the frame period is the documented way to follow a \
          Modelica tool"
     ));
+    // The accepted limit as reworded with the dwell-expiry rule (issue #883).
+    assert!(pitfall.text.contains(
+        "It never changes stage sooner than holdDuration, less the expiry tolerance, after its \
+         own last change."
+    ));
 
     // "At the top stage n": there from 3 s, u is 0 from 5 s but for one frame.
     let to_the_top = [
@@ -550,7 +555,7 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_whole_frame_hold_follo
         stage_outputs(2, 1.0, 0, &crossing),
         [0, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2]
     );
-    // "Another hold gives a different firing sequence": at 0.3 s the tool fires every 0.3 s
+    // "Another hold fires differently": at 0.3 s the tool fires every 0.3 s
     // at the top stage and reads u between the frames (`stage_off_grid.canonical.csv`,
     // `counterexample_s03`: 0 2 2 2 2 2 1 2 2 2 2 1); the engine fires at frames.
     let counterexample = [0.0, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.6, 0.2, 0.6, 0.2, 0.2];
@@ -558,8 +563,9 @@ fn stage_with_a_zero_hold_stops_following_its_input_and_a_whole_frame_hold_follo
         stage_outputs(2, 0.3, 0, &counterexample),
         [0, 2, 1, 2, 2, 1, 1, 2, 1, 2, 1, 1]
     );
-    // "It never changes stage sooner than holdDuration after its own last change": at 1 s
-    // frames a hold of 1.5 s or 2.5 s puts two or three frames between changes at the least.
+    // "It never changes stage sooner than holdDuration, less the expiry tolerance, after its own
+    // last change": at 1 s frames a hold of 1.5 s or 2.5 s puts two or three frames between
+    // changes at the least (the tolerance, a few nanoseconds here, moves no whole-second frame).
     let cross = [
         0.0, 0.2, 0.2, 0.6, 0.6, 0.2, 0.495, 0.505, 0.505, 0.6, 0.2, 0.0, 0.3, 0.7, 0.7, 0.7, 0.2,
         0.2, 0.6, 0.495, 0.495, 0.2, 0.6, 0.2, 0.6, 0.2, 0.0, 0.0, 0.6, 0.6,

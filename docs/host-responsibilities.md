@@ -187,9 +187,10 @@ Supply time from a source you trust to be monotonic. The engine cannot detect a 
 **A dwell can end up to its tolerance early, and needs a clock that is right to a unit.** The eight
 classes that wait a duration (`Stage`, `Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`,
 `TrueHoldWithReset`, `Proof` and `VariablePulse`'s minimum hold) decide that it has run by the
-[expiry rule](execution-profile.md#dwell-expiry): at the duration, or up to
-`1e-9 * duration` plus four units in the last place of the frame time before it (and never more
-than a quarter of the duration). That is what lets a delay of thirty 0.1 s frames end at the
+[expiry rule](execution-profile.md#dwell-expiry): at the duration, or up to a tolerance before
+it, `1e-9 * duration` plus four units in the last place of the larger of the frame time and the
+expiry time (the duration itself, for a class that compares an elapsed time), and never more
+than a quarter of the duration. That is what lets a delay of thirty 0.1 s frames end at the
 thirtieth frame although `f64` cannot hold those instants. Three things follow for a host:
 
 - Supply each frame instant to within a unit in the last place: the nearest `f64` to the real

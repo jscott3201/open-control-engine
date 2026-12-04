@@ -72,24 +72,27 @@ and a gate that accepted any text would restore exactly the false assurance desc
   to each instant has none late); none is early. **What changes for a model:** a dwell that
   ended a frame late on such a clock ends at the frame it names, and a duration authored to end
   up to the tolerance after a frame (1e-6 s for a 60 s dwell at UNIX epoch time) ends at that
-  frame. On a clock whose instants and durations are exact in `f64` (whole seconds, powers of
-  two) nothing moves, and the 46 fixture goldens and 429 provenance goldens are byte-identical.
-  No tolerance where `d` is zero, negative, NaN or infinite: `Stage` with `holdDuration = 0`
-  latches as before. `Timer.y` and `TimerAccumulating.y` are emitted as computed.
-  `TrueHoldWithReset` keeps `timer < duration` beside the rule, so a restored NaN timer still
-  releases. No state layout changes and `state_contract_revision` stays 1; `Stage`'s snapshot
-  validator derives its stored condition by the rule, so a 0.7.0 development snapshot taken
-  inside the tolerance before `tNext` with the condition false is refused. No version bump: 0.7.0 is not tagged. Two documented limits on a clock below
-  zero, where the unit shrinks toward zero: `Proof`'s inner timer needs frame steps of at least
-  four units in the last place of the frame time, and `TimerAccumulating`'s `passed` can read
-  true, false, true across a rising edge of `u` when the clock passes a power of two in between
+  frame. On a clock whose instants are exact in `f64` (whole seconds, powers of two), with
+  durations that are whole frames, nothing moves, and the 46 fixture goldens and 429 provenance
+  goldens are byte-identical. No tolerance where `d` is zero, negative, NaN or infinite:
+  `Stage` with `holdDuration = 0` latches as before. `Timer.y` and `TimerAccumulating.y` are
+  emitted as computed. `TrueHoldWithReset` keeps `timer < duration` beside the rule, so a
+  restored NaN timer still releases. No state layout changes and `state_contract_revision` stays
+  1; `Stage`'s snapshot validator derives its stored condition by the rule, so a 0.7.0
+  development snapshot taken inside the tolerance before `tNext` with the condition false is
+  refused. No version bump: 0.7.0 is not tagged. Two documented limits on a clock below zero,
+  where the unit shrinks toward zero: `Proof`'s inner timer needs frame steps of at least four
+  units in the last place of the frame time, and `TimerAccumulating`'s `passed` can read true,
+  false, true across a rising edge of `u` when the clock passes a power of two in between
   (accepted by the lead session, not an owner ruling). `Reals.MovingAverage` (issue #909) and
   `VariablePulse`'s cycle window and `Sources.Pulse` (issue #910) keep their exact comparisons.
   The golden generator's oracles take the same rule in their own arithmetic (22 call sites),
   each with a test on a 0.1 s clock that fails under the exact comparison. The accepted limit of
   `Stage` at a hold off the frame grid (`DVG-000016`) reads "never sooner than `holdDuration`,
-  less the expiry tolerance"; the execution profile has a new section, "Dwell expiry", and
-  `docs/host-responsibilities.md` says what a host's clock owes.
+  less the expiry tolerance", as does `oce-vocab`'s `holdDuration` pitfall note (shown by
+  `oce catalog`), its last clause shortened to fit the note's 400 bytes; the execution profile
+  has a new section, "Dwell expiry", and `docs/host-responsibilities.md` says what a host's
+  clock owes.
 - **`SampleTrigger` fires its instants before `t = 0`** (GitHub #889, issue #835; design note
   `docs/design/sample-trigger-negative-start.md`). The block's instants are the lattice
   `mod(shift, period) + k · period` for every integer `k`, as in the pinned `SampleTrigger.mo`.
