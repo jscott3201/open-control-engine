@@ -19,9 +19,8 @@
 //! are indexed separately ([`CompositeOrientation::index_pruned`]). A parent walk through pruned
 //! containers takes at most [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops, so the pass costs a bounded
 //! number of lookups per authored edge. A relation beyond that depth is not oriented here; where
-//! it meets an active nested port, `dropped_drivers` refuses it (issue #855), and where it drives
-//! a disabled nested output related to an active input of its composite, `same_composite` does
-//! (issue #866).
+//! it meets an active nested port, `dropped_drivers` refuses the port (issue #855), and where it
+//! meets a disabled nested output, that output (issue #866).
 //!
 //! A port the declarations of inactive nodes give two directions has none to check, so a relation
 //! to it would load whatever it joins: such a port is refused where a relation names it

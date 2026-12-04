@@ -50,18 +50,31 @@
 //!   nested port is dropped with its edges as before (GitHub #194).
 //!
 //! Both tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
-//! neither is a rule of the published composite-rule catalog. A disabled nested output is no
-//! port this pass refuses: where one is related to an active input of its composite, its drivers
-//! decide how that relation reads, and `same_composite` refuses it with the same words when an
-//! inside driver or lister of it has no side to tell (issue #866).
+//! neither is a rule of the published composite-rule catalog.
+//!
+//! **A disabled nested output** is held to the same rule (issue #866; owner rulings of
+//! 2026-12-03 and 2026-12-04): a disabled output of an active nested composite is refused, with
+//! the same code and words, when an inactive end related to it, a driver or a reader, or a pruned
+//! node listing it as its own output, has a side the walk cannot tell, whatever it is related to
+//! and whatever else drives it. Its drivers are often disabled with it, under one guard, and
+//! whether they sat inside its composite decides how a relation with an input of that composite
+//! reads (`same_composite`). An active end related to it sits in active containment, which the
+//! containment walk has already bounded and held to a tree, so only a relation whose ends are
+//! both disabled is read for it. It is refused for nothing else here: a disabled port is removed
+//! with its connections. A disabled nested input is not held to this rule.
 //!
 //! Active containment that is no tree is already refused (`shared-instance`,
 //! `composite/contains-cycle`), so it adds nothing here.
 //!
+//! The pass raises its refusals in `@graph` order of their subject, so which of them a full
+//! diagnostic list keeps does not depend on hash order; the importer sorts the list it reports
+//! by subject, code and message.
+//!
 //! Cost: one pass over the authored edges, each distinct relation with an inactive end
-//! classified with one bounded walk; one bounded walk per pruned lister of a boundary port; one
-//! refusal per port and kind, each subject one copy of an `@id`, raised through the bounded
-//! diagnostic list.
+//! classified with one bounded walk, and each distinct relation between two disabled ends with
+//! at most two; one bounded walk per pruned lister of a boundary port or of a disabled nested
+//! output; one refusal per port and kind, each subject one copy of an `@id`, raised through the
+//! bounded diagnostic list.
 
 use oce_diag::DiagnosticList;
 
@@ -69,10 +82,9 @@ use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use super::inactive::Sideless;
 use super::*;
 
-/// Why a nested boundary port is refused here, or, for a side the walk cannot tell, by the
-/// same-composite pass (`same_composite`, issue #866).
+/// Why a nested boundary port is refused here.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub(super) enum Finding {
+enum Finding {
     /// Every driver it had was dropped; `input` tells an input from an output.
     Dropped { input: bool },
     /// An inactive node related to it sits past the walk's bound.
@@ -85,7 +97,7 @@ pub(super) enum Finding {
 impl Finding {
     /// The refusal a side the walk cannot tell makes, if any: none for active containment that
     /// is no tree, which is refused where the containment walk meets it.
-    pub(super) fn of_sideless(reason: Sideless) -> Option<Self> {
+    fn of_sideless(reason: Sideless) -> Option<Self> {
         match reason {
             Sideless::TooDeep => Some(Self::TooDeep),
             Sideless::ListedTwice => Some(Self::ListedTwice),
@@ -94,7 +106,7 @@ impl Finding {
     }
 
     /// The refusal of the port the finding is about, without its subject.
-    pub(super) fn diagnostic(self) -> Diagnostic {
+    fn diagnostic(self) -> Diagnostic {
         match self {
             Self::Dropped { input: false } => Diagnostic::error(
                 DiagCode::InactiveConditionalNode,
@@ -126,19 +138,19 @@ impl Finding {
 
 /// What the pruned nodes listing one nested port as their own output tell about it.
 #[derive(Clone, Copy, Debug, Default)]
-pub(super) struct ListerSides {
+struct ListerSides {
     /// One sits on the side the port is driven from.
-    pub(super) drove: bool,
+    drove: bool,
     /// The side of one sits past the walk's bound.
-    pub(super) too_deep: bool,
+    too_deep: bool,
     /// One, or a pruned composite it sits in, is listed by more than one composite.
-    pub(super) listed_twice: bool,
+    listed_twice: bool,
 }
 
 impl CompositeOrientation {
     /// Refuse every active nested composite boundary port whose every driver was dropped, and
-    /// every one related to an inactive node whose side the walk cannot tell, in `@graph` order
-    /// (see the module documentation).
+    /// every one, or every disabled nested output, related to or listed by an inactive node whose
+    /// side the walk cannot tell (see the module documentation).
     pub(in crate::resolve) fn refuse_dropped_nested_drivers(
         &self,
         canonical: &CanonicalConnections<'_>,
@@ -202,7 +214,22 @@ impl CompositeOrientation {
                         }
                     }
                 }
-                (true, true) => {}
+                (true, true) => {
+                    // A disabled nested output related to an inactive end, a driver or a reader,
+                    // whose side the walk cannot tell (issue #866).
+                    for (port, other) in [(source, target), (target, source)] {
+                        let (port_end, other_end) = (endpoints.get(port), endpoints.get(other));
+                        let Some(boundary @ (_, false)) = self.nested_role(port_end.role) else {
+                            continue;
+                        };
+                        if let Some((_, location)) = self.inactive_end(other_end, port_end)
+                            && let Err(reason) = self.on_driven_side(boundary, location)
+                            && let Some(finding) = Finding::of_sideless(reason)
+                        {
+                            sideless.insert((port, finding));
+                        }
+                    }
+                }
             }
         }
         // Collected from hash containers, then put in `@graph` order: no hash order leaks.
@@ -221,17 +248,24 @@ impl CompositeOrientation {
             let endpoint = endpoints.get(port);
             (endpoint.position, endpoint.iri, finding)
         }));
-        // A pruned node on the driven side listing the port as its own output drove it.
+        // A pruned node on the driven side listing an active port as its own output drove it; one
+        // listing an active port or a disabled nested output may have no side to tell.
+        let active_listers = self.pruned_output_listers.iter().map(|entry| (entry, true));
+        let disabled_listers = self
+            .disabled_output_listers
+            .iter()
+            .map(|entry| (entry, false));
         refused.extend(
-            self.pruned_output_listers
-                .iter()
-                .filter_map(|(port, listers)| {
-                    Some((port.as_str(), self.nested_owner(port)?, listers))
+            active_listers
+                .chain(disabled_listers)
+                .filter_map(|((port, listers), active)| {
+                    Some((port.as_str(), self.nested_owner(port)?, listers, active))
                 })
-                .flat_map(|(port, boundary, listers)| {
+                .flat_map(|(port, boundary, listers, active)| {
                     let sides = self.listers_sides(boundary, listers);
-                    let drove =
-                        sides.drove && !endpoints.lookup(port).is_some_and(|ix| live.contains(&ix));
+                    let drove = active
+                        && sides.drove
+                        && !endpoints.lookup(port).is_some_and(|ix| live.contains(&ix));
                     let position = self.position(port);
                     let input = boundary.1;
                     [
@@ -253,11 +287,7 @@ impl CompositeOrientation {
 
     /// What the pruned nodes `listers`, each listing the nested boundary port `boundary` as its
     /// own output, tell about it ([`ListerSides`]); stops once everything is known.
-    pub(super) fn listers_sides(
-        &self,
-        boundary: (NodeIx, bool),
-        listers: &[NodeIx],
-    ) -> ListerSides {
+    fn listers_sides(&self, boundary: (NodeIx, bool), listers: &[NodeIx]) -> ListerSides {
         let mut sides = ListerSides::default();
         for &lister in listers {
             match self.on_driven_side(boundary, lister) {

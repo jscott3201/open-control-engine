@@ -1,5 +1,5 @@
-//! The cost of the rule on hostile fan-out: many relations, and one long IRI authored many
-//! times.
+//! The cost of the rule on hostile fan-out: many relations, one long IRI authored many times,
+//! and many distinct listers and readers of one disabled output, each walked to the bound.
 
 use std::time::{Duration, Instant};
 
@@ -93,11 +93,72 @@ fn long_deep_driver_of_a_disabled_output_authored_many_times_is_refused_once() {
         Value::Array(vec![reference("sub.yd"); usize::from(u16::MAX)]);
     graph.extend(driver);
     graph.push(real_out("y", &[], false));
-    assert_eq!(
-        import_within_budget(graph),
-        Outcome::Refused(vec![
-            error(DiagCode::MalformedDocument, TOO_DEEP, "sub.yd"),
-            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
-        ])
-    );
+    assert_eq!(import_within_budget(graph), yd_too_deep_and_y_undriven());
+}
+
+/// `sub.yd` refused once for a side past the walk's bound, beside the undriven warning of `y`.
+fn yd_too_deep_and_y_undriven() -> Outcome {
+    Outcome::Refused(vec![
+        error(DiagCode::MalformedDocument, TOO_DEEP, "sub.yd"),
+        warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+    ])
+}
+
+/// `sub`, with `sub.u → sub.y → y` and the disabled output `sub.yd`, related to `sub.u` when
+/// `related`, over a pruned chain 200 composites deep whose bottom composite holds 15,000
+/// disabled gain blocks `n0`, `n1`, … (four nodes each, so the document stays within the
+/// reader's 65,536 nodes); `meet` joins each block, by name, to `sub.yd`.
+fn disabled_output_beside_many_deep_blocks(
+    related: bool,
+    meet: impl Fn(&str, &mut [Value]),
+) -> Vec<Value> {
+    let names: Vec<String> = (0..15_000).map(|index| format!("n{index}")).collect();
+    let children: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite(
+        "sub",
+        &["sub.d0"],
+        &["sub.u"],
+        &["sub.y", "sub.yd"],
+    ));
+    let u_to: &[&str] = if related {
+        &["sub.y", "sub.yd"]
+    } else {
+        &["sub.y"]
+    };
+    graph.push(real_in("sub.u", u_to, false));
+    graph.push(real_out("sub.yd", &[], true));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.extend(pruned_chain("sub.d0", 200, "bottom"));
+    graph.extend(composite("bottom", &children, &[], &[]));
+    for name in &names {
+        let mut block = gain(name, &[], false);
+        meet(name, block.as_mut_slice());
+        graph.extend(block);
+    }
+    graph.push(real_out("y", &[], false));
+    graph
+}
+
+/// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each list the
+/// disabled `sub.yd`, which is related to `sub.u`, as their own output: each lister's walk stops
+/// at its bound, and `sub.yd` is refused once (issue #866).
+#[test]
+fn many_deep_listers_of_a_disabled_output_are_each_walked_to_the_bound_once() {
+    let graph = disabled_output_beside_many_deep_blocks(true, |name, block| {
+        let own = format!("{name}.y");
+        block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
+    });
+    assert_eq!(import_within_budget(graph), yd_too_deep_and_y_undriven());
+}
+
+/// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each read the
+/// disabled `sub.yd`, which is related to no input: each reader's walk stops at its bound, and
+/// `sub.yd` is refused once (issue #866).
+#[test]
+fn many_deep_readers_of_a_disabled_output_are_each_walked_to_the_bound_once() {
+    let graph = disabled_output_beside_many_deep_blocks(false, |_, block| {
+        block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
+    });
+    assert_eq!(import_within_budget(graph), yd_too_deep_and_y_undriven());
 }
