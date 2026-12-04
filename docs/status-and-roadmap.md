@@ -65,19 +65,21 @@ reader was hardened where M3 had left it open.
   by rounding; a clock that adds its period from a large start time keeps a rate error the rule
   does not cover (`DVG-000017` resolved; [design note](design/dwell-expiry-tolerance.md)).
 - **The CXF reader.** The costliest document a search found at the 8 MiB admission reads at
-  about 186 MB, under the 200 MB target, where the costliest at v0.6.0 read at about 413 MB; a
-  member written twice anywhere in a document, a `@context` map that binds a term twice and a
-  term rebound to a different IRI across the maps of a `@context` list are refused at parse; and
-  a nested composite port is refused where a disabled port that meets it has a side the importer
-  cannot tell, or where two disabled blocks claim the port it meets
+  about 186 MB, under the 200 MB target, where the costliest at v0.6.0 read at about 413 MB (the
+  largest peak found, not a proven bound); a member written twice anywhere in a document and a
+  `@context` map that binds a term twice are refused at parse; a term rebound to a different IRI
+  across the maps of a `@context` list is refused by the import, though `parse_document` still
+  reads it; and a nested composite port is refused where a disabled port that meets it has a
+  side the importer cannot tell, or where two disabled blocks claim the port it meets
   ([host responsibilities](host-responsibilities.md),
   [CXF composite subset](cxf-composite-subset.md)).
 
 The divergence register holds seventeen entries: eleven open (ten accepted limits and
-`DVG-000013`) and six resolved ([verification and evidence](verification-evidence.md)). Every
-batched engine gate row ran green first-hand on `development` across the release, the last at
-its tip. No existing file of the fixture and provenance goldens and none of the 46
-whole-sequence traces changed a byte: the new goldens are added cases. The bump re-blessed the
+`DVG-000013`) and six resolved ([execution profile](execution-profile.md),
+[`TESTING.md`](../TESTING.md)). Every batched engine gate row ran green first-hand on
+`development` across the release, the last at its tip. No existing golden of the fixture and
+provenance goldens changed and none of the 46 whole-sequence traces moved: the new goldens are
+added cases, which `MANIFEST.txt` lists. The bump re-blessed the
 version bytes of the blob and receipt fixtures, and moved the content ids and blobs of the three
 G36 fixtures that hold a `SampleTrigger`, whose outputs did not move.
 [`CHANGELOG.md`](../CHANGELOG.md#070) lists the refusals a document author meets and the

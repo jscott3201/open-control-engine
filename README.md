@@ -189,7 +189,7 @@ CXF reader hardening after v0.6.0, which completed the verification product. Lib
 | Portable core (M1b) | A `no_std` execution core and the compiled-schedule blob | Released, v0.4.0 |
 | Authoring layer (M2) | Write a sequence in a text form instead of JSON-LD; the `oce` tool | Released, v0.5.0 |
 | Verification (M3) | Replay vectors with receipts and mutant scores, tolerance funnels, commissioning against trends, content ids, diff | Released, v0.6.0 |
-| Correctness and reader hardening | `SampleTrigger` before `t = 0`, `Stage` that follows its input, dwell expiry within a rounding tolerance, a CXF reader that refuses repeated members and bounds its memory | Released, v0.7.0 |
+| 0.7.0 Correctness and reader hardening | `SampleTrigger` before `t = 0`, `Stage` that follows its input, dwell expiry within a rounding tolerance, a CXF reader that refuses repeated members and holds the worst case found under 200 MB | Released, v0.7.0 |
 | Library integration (M3b) | Fetch sequences from the library by index; check that ids agree | Planned |
 | API stabilization | Settle the public API before the bindings are built on it | Planned |
 | WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
