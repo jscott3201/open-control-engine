@@ -128,7 +128,7 @@ Whether a **disabled** output's other ends count toward `I(y)` depends on which 
 sit. A disabled driver, or a pruned node listing `y` as its own output, whose side the walk
 through pruned containers cannot derive (a node more than one composite lists, or one past the
 walk's bound of 65 hops) can be counted neither way, so the rule cannot read a relation of `y`.
-The owner ruled one rule for active and disabled ports: issue #855's, under which an active
+The owner ruled one rule for active ports and disabled outputs: issue #855's, under which an active
 nested port related to, or listed by, an inactive node whose side cannot be derived is refused
 whatever else drives it (probe Q18f), and so is one that only feeds such a node (probe P6). A
 disabled output of an active nested composite is held to the same rule, whatever it is related
@@ -150,8 +150,8 @@ dropped-driver pass refuses it, as it refuses an active nested port; this rule c
 neither way, and the refusal stands beside whatever this rule finds. An active end related to `y`
 sits in active containment, whose side is always derived, so only a relation whose ends are both
 disabled can meet the case. Within the bound, and for a node one composite lists, nothing
-changes: a driver counts as a dropped one, as in the table, and a reader is not counted. A
-disabled nested **input** is not held to this rule.
+changes: a driver counts as a dropped one, as in the table, and a reader is not counted.
+Disabled nested **inputs** are not held to this rule yet; they follow in issue #907.
 
 The rule is the narrowest that removes every silent miswiring. It refuses exactly the rows where
 the two readings give different models or different refusals, and where the interior reading is

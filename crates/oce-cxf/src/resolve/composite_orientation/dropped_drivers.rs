@@ -61,14 +61,16 @@
 //! reads (`same_composite`). An active end related to it sits in active containment, which the
 //! containment walk has already bounded and held to a tree, so only a relation whose ends are
 //! both disabled is read for it. It is refused for nothing else here: a disabled port is removed
-//! with its connections. A disabled nested input is not held to this rule.
+//! with its connections. Disabled nested inputs are not held to this rule yet; they follow in
+//! issue #907.
 //!
 //! Active containment that is no tree is already refused (`shared-instance`,
 //! `composite/contains-cycle`), so it adds nothing here.
 //!
 //! The pass raises its refusals in `@graph` order of their subject, so which of them a full
-//! diagnostic list keeps does not depend on hash order; the importer sorts the list it reports
-//! by subject, code and message.
+//! diagnostic list keeps does not depend on hash order. The importer sorts the list it reports
+//! (`finalize_diags`): first by the subject's connector id where the subject is a connector's
+//! IRI, those subjects first, then by the subject itself, the code and the message.
 //!
 //! Cost: one pass over the authored edges, each distinct relation with an inactive end
 //! classified with one bounded walk, and each distinct relation between two disabled ends with

@@ -42,8 +42,9 @@
 //! pass cannot read for that reason never loads.
 //!
 //! The pass raises its refusals in `@graph` order of the input, so which of them a full
-//! diagnostic list keeps does not depend on hash order; the importer sorts the list it reports
-//! by subject, code and message.
+//! diagnostic list keeps does not depend on hash order. The importer sorts the list it reports
+//! (`finalize_diags`): first by the subject's connector id where the subject is a connector's
+//! IRI, those subjects first, then by the subject itself, the code and the message.
 //!
 //! Cost: one pass over the authored relations, each distinct one classified once and only when
 //! an end is a nested boundary port; each port keeps at most two distinct live drivers, two

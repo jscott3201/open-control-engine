@@ -501,7 +501,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - **Breaking: a disabled output of a nested composite is refused when a disabled node connected
   to it, or listing it as its own output, has a side the importer cannot tell** (GitHub #905,
   issue #866; owner rulings of 2026-12-03 and 2026-12-04). An active nested port in that case is
-  refused under the ruling on issue #855; now one rule covers active and disabled ports. A
+  refused under the ruling on issue #855; now one rule covers active ports and disabled outputs. A
   disabled block driving a disabled `sub.yd` or reading it, or a disabled block listing it as its
   own output, whose side of `sub` the walk through pruned containers cannot tell, because more
   than one composite lists it (or a disabled composite it sits in) in `containsBlock` or it sits
@@ -515,9 +515,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
   related to (an active input of `sub`, a disabled one, a port of another composite, or nothing)
   and whatever else drives it, including a live driver of `sub.u` outside `sub`; an active
   `sub.yd` was refused so already. Within the bound, and for a node one composite lists, nothing
-  changes. A disabled nested input is not held to the rule. The index of the pruned blocks that
-  list a disabled output, which this reads, already held only outputs of nested composites
-  (GitHub #865), so it is unchanged. No tracked or `open-control-library` document changes
+  changes. Disabled nested inputs are not held to the rule yet; they follow in issue #907. The
+  index of the pruned blocks that list a disabled output, which this reads, already held only
+  outputs of nested composites (GitHub #865), so it is unchanged. No tracked or `open-control-library` document changes
   outcome: none of the 265 tracked CXF documents or the 139 library documents holds a
   conditional output of a nested composite, which the rule needs (29 tracked documents nest a
   composite, 9 list a node in two composites, 8 hold a `containsBlock` cycle, and none nests

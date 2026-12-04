@@ -22,6 +22,8 @@ use crate::resolve_inactive_edges::{
 mod cost;
 #[path = "resolve_same_composite_relations/disabled_output.rs"]
 mod disabled_output;
+#[path = "resolve_same_composite_relations/scope_controls.rs"]
+mod scope_controls;
 #[path = "resolve_same_composite_relations/underivable_side.rs"]
 mod underivable_side;
 

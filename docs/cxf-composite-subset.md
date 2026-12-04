@@ -158,14 +158,15 @@ there: a pruned node listed twice that meets no nested port is dropped with its 
 root output leaves it to the root rule.
 
 Both refusals reach a **disabled** output of a nested composite too: one rule holds for active
-and disabled ports (owner rulings of 2026-12-03 and 2026-12-04, issue #866). A disabled node
+ports and disabled outputs (owner rulings of 2026-12-03 and 2026-12-04, issue #866). A disabled node
 connected to the disabled output, driving it or reading it, or a pruned node listing it as its
 own output, whose side the walk cannot tell refuses the output with the same code and words, the
 output as subject, whatever it is related to and whatever else drives it. The output's drivers
 inside its composite decide how a relation with an input of the same composite reads
 ([Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics)), and such a node can be counted
 neither inside nor outside. Before, it was not counted, and the document loaded with only the
-warnings its missing wiring left. A disabled nested input is not held to this rule.
+warnings its missing wiring left. Disabled nested inputs are not held to this rule yet; they
+follow in issue #907.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 

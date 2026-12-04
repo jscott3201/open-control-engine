@@ -162,3 +162,17 @@ fn many_deep_readers_of_a_disabled_output_are_each_walked_to_the_bound_once() {
     });
     assert_eq!(import_within_budget(graph), yd_too_deep_and_y_undriven());
 }
+
+/// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each both list the
+/// disabled `sub.yd`, related to `sub.u`, as their own output and read it: every lister and
+/// every reader is walked to the bound once, so the cost is their sum, never their product, and
+/// `sub.yd` is refused once (issue #866).
+#[test]
+fn many_deep_blocks_that_both_list_and_read_a_disabled_output_are_each_walked_once() {
+    let graph = disabled_output_beside_many_deep_blocks(true, |name, block| {
+        let own = format!("{name}.y");
+        block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.yd"]);
+        block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
+    });
+    assert_eq!(import_within_budget(graph), yd_too_deep_and_y_undriven());
+}
