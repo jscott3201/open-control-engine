@@ -37,8 +37,73 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.7.0
+
+Prepared 2026-12-04 on `development`; the release date is the date the `v0.7.0` tag is cut from
+`main`. Every workspace member is 0.7.0, since GitHub #889 (issue #835). Nothing is published to
+crates.io.
+
+0.7.0 is the interim release between milestone M3 and the next two, M3b and the pre-publish API pass
+(tracking issue #877, owner decision of 2026-12-02): correctness fixes found by running classes
+against OpenModelica, and hardening of the CXF reader. For a reader coming from 0.6.0: a
+compiled-schedule blob or a state snapshot written by 0.6.0 is refused with `EngineVersionMismatch`
+(GitHub #889, issue #835), which `crates/oce-api/tests/engine_0_6_0_artefacts.rs` pins on a blob and
+two snapshots captured on tag `v0.6.0` and never re-blessed; there is no importer, so recompile the
+blob from its source, and start the run again or `resume`. Three behaviours change: `SampleTrigger`
+fires its instants before `t = 0` (GitHub #889, issue #835; `DVG-000014` resolved); `Integers.Stage`
+stores the state its own equations settle to, so a hold of one frame follows its input (GitHub #891,
+issue #874; `DVG-000015` resolved); and the eight dwell-time classes expire a dwell within a
+rounding tolerance of its end, where on a frame clock whose period is not a power of two 28% of the
+measured expiries came a frame late (GitHub #913, issue #883; `DVG-000017` resolved); 2,982 of
+2,987,562 measured expiries are still a frame late, every one a 600-frame dwell on a clock that adds
+0.1 s from 1.7e9 s, whose rate error the rule does not cover. `Stage` at a hold off the frame grid
+is an accepted limit, `DVG-000016` (GitHub #893); a `Stage` with `holdDuration = 0` loads with a
+warning, advice in the authoring layer (GitHub #895, issue #879); and a restore refuses a `Stage`
+state the block cannot have written (GitHub #896, issue #892). The divergence register holds
+seventeen entries: eleven open (ten accepted limits and `DVG-000013`) and six resolved. The
+costliest CXF document a search found at the 8 MiB admission reads at about 186 MB, under the
+owner's 200 MB target, where the costliest found at 0.6.0 read at about 413 MB (GitHub #873, #882;
+issues #864, #875); these are the largest peaks found, not a proven bound (issue #886). A document
+author meets these refusals, each new in 0.7.0: a member written twice in any object, at any depth
+and under any spelling of its key (GitHub #897, #900; issues #890, #899) and a `@context` map that
+binds one term twice (GitHub #900, issue #898), both refused by the parse; a term bound to a
+different IRI in a later map of a `@context` list, refused by the import as `non-subset-construct`
+while `parse_document` still reads it (GitHub #914, issue #902); a `unit`, `quantity` or
+`displayUnit` that repeats `@value`, `@type` or `@id` on a node that also writes a key by its IRI
+(GitHub #882, issue #875); a disabled output of a nested composite when a disabled node connected to
+it has a side the importer cannot tell (GitHub #905, issue #866); and a nested composite port where
+it meets a port two disabled blocks list, with a disabled nested input held to the same rule for
+sides the importer cannot tell (GitHub #911, issue #907). A Rust embedder of `oce-cxf` meets three
+breaking type changes: `CxfValue::Typed` holds a boxed `TypedLiteral` (GitHub #873), and a node's
+four optional strings are boxed and every value no field models is held as `JsonText` and
+`JsonMembers` (GitHub #882). The workspace keeps 19 members, 10 publishable and nine private. Since
+`v0.6.0` no existing golden of the fixture and Tier-A provenance goldens
+(`tools/golden-gen/goldens`) changed and none of the 46 whole-sequence Tier-2 traces moved: 21
+golden files were added, two `SampleTrigger` negative-start cases (GitHub #889) and five `Stage`
+cases (GitHub #891), and `MANIFEST.txt` lists them, so the census is 429 provenance records. The
+bump re-blessed the version bytes of every version-bearing fixture, and the class signature hash of
+`SampleTrigger` moved the content ids, blobs, blob summaries and frame-state digests of the three
+G36 fixtures that hold one, whose outputs did not move (GitHub #889).
+
 ### Release
 
+- **0.7.0 closeout** (GitHub #916, issue #877). No version moves in this change: `development`
+  has carried 0.7.0 since GitHub #889 (issue #835), so every workspace member, the internal
+  path+version table, `Cargo.lock`, the descriptor's `oce-api-version:0.7.0`, the content-id
+  pin's engine-version line, the blob and snapshot headers and every version-bearing golden
+  already name it, and nothing is re-blessed. The changelog's unreleased section becomes this
+  one. Two references cited an issue as `GitHub #N` and now name the pull request beside it:
+  the published evidence links' `(GitHub #871)` is `(GitHub #906, issue #871)`, and the
+  compact-IRI refusal's `(GitHub #591)` in the `@context` list entry is `(GitHub #613, issue
+  #591)`; a missing blank line before `### Verification` is restored. Four pull requests carried
+  no entry of their own: GitHub #868, #881 and #908, the design notes for `SampleTrigger` before
+  `t = 0` (issue #835), `Stage`'s settled state (issue #874) and the dwell-expiry tolerance
+  (issue #883), whose builds have entries of their own, and the v0.6.0 sync-back merge GitHub
+  #876, which carried no change. No catalog,
+  contract-schema, state-format, execution-ABI, blob-format, replay-format, vector-format or
+  receipt-format revision changes; every one stays at 1.
 - **The workspace is 0.7.0, and a blob or a snapshot release 0.6.0 wrote is refused** (GitHub
   #889, issue #835). Standing rule 10: the `SampleTrigger` change below moves a class's state
   layout while every revision stays at 1, so the engine version is what separates the two. A
@@ -278,13 +343,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
   PC-030's admission range, become the items they meant. The no-DB pass-4 comment header is
   re-targeted to the `FACADE_STORAGE` pattern. No source file gains a marker. The contract moves
   to revision 30, traceability only.
-- **Published product-contract evidence links open at the cited item** (GitHub #871). The
-  contract cites evidence as `path#item_name`, and GitHub ignores a fragment that is not a line
+- **Published product-contract evidence links open at the cited item** (GitHub #906, issue #871).
+  The contract cites evidence as `path#item_name`, and GitHub ignores a fragment that is not a line
   number, so a published link opened at the top of the file. `scripts/docs/stage.py` now resolves a
   bare item name on a `.rs`, `.py` or `.sh` target with the product-contract checker's
   `item_declarations` and writes `#L<n>` into the revision-pinned blob URL; a name with no
   declaration or more than one, a line anchor and a non-code target stay as written. The source
   Markdown keeps its stable names.
+
 ### Verification
 
 - **`DVG-000017` is resolved: `Integers.Stage` at 0.1 s frames equals OpenModelica on every run
@@ -630,10 +696,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
   accepted. The same IRI is the same text byte for byte after JSON unescaping, as JSON-LD compares
   IRI mappings; `null`, a compact IRI through a bound prefix and every other binding the reader
   never makes keep their own refusals and are not compared. A prefix rebound to a different IRI is
-  refused beside the existing refusal of a term spelled as a compact IRI through it (GitHub #591),
-  each naming its own term, and a document whose `S231` is rebound is refused for that alone, no
-  longer as `vocabulary-namespace-mismatch`. `parse_document` still reads such a document: two
-  maps are two objects. No tracked or `open-control-library` document changes outcome: of 1,060
+  refused beside the existing refusal of a term spelled as a compact IRI through it (GitHub #613,
+  issue #591), each naming its own term, and a document whose `S231` is rebound is refused for
+  that alone, no longer as `vocabulary-namespace-mismatch`. `parse_document` still reads such a
+  document: two maps are two objects. No tracked or `open-control-library` document changes outcome: of 1,060
   JSON and JSON-LD files here one holds a `@context` list, a refused node-scoped fixture of one
   map, and none of the library's does.
 - **A node's own key written twice is quoted as every other repeated key is** (GitHub #914,
