@@ -11,6 +11,7 @@ and test paths resolve to the exact repository revision being built.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import posixpath
 import re
 import shutil
@@ -19,10 +20,19 @@ import sys
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "product_contract"))
-from check import ITEM_ANCHOR, item_declarations  # noqa: E402  (the checker's own item rules)
 
+def _load_product_contract_checker():
+    """Load the product-contract checker under its own name; several `check` modules exist."""
+
+    path = Path(__file__).resolve().parents[1] / "product_contract" / "check.py"
+    spec = importlib.util.spec_from_file_location("product_contract_check", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses and lru_cache resolve the module by name
+    spec.loader.exec_module(module)
+    return module
+
+
+PRODUCT_CONTRACT = _load_product_contract_checker()
 
 STAGE_MARKER = ".open-control-docs-stage"
 STAGE_MARKER_CONTENT = "owned disposable docs staging tree\n"
@@ -146,10 +156,10 @@ def item_line_fragment(local_target: Path, fragment: str) -> str:
     """
 
     if (local_target.suffix not in (".rs", ".py", ".sh") or not local_target.is_file()
-            or ITEM_ANCHOR.fullmatch(fragment) is None):
+            or PRODUCT_CONTRACT.ITEM_ANCHOR.fullmatch(fragment) is None):
         return fragment
     text = local_target.read_text(encoding="utf-8")
-    lines = item_declarations(local_target.name, text, fragment)
+    lines = PRODUCT_CONTRACT.item_declarations(local_target.name, text, fragment)
     return f"L{lines[0]}" if len(lines) == 1 else fragment
 
 
