@@ -15,6 +15,10 @@ its six open questions (2026-12-02, on issue #874); they are folded into the
 [execution profile](../execution-profile.md) stays the authority for shipped behaviour until
 the build PR changes it.
 
+**Superseded in part (2026-12-04, issue #883).** Decision 10 and the words "exact, by
+construction" are superseded by
+[One tolerant expiry rule for the dwell-time classes](dwell-expiry-tolerance.md).
+
 **As landed (2026-12-02, issue #874).** The rule of section 2 is built as written
 (`blocks/integers_stage.rs`, `next_state`), the validator holds word 6 to the equality of
 section 5, and the execution profile carries decision 11's sentence, an "`Integers.Stage`"
