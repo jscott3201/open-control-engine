@@ -1,10 +1,12 @@
 //! The cost of the rule on hostile fan-out: many relations, one long IRI authored many times,
-//! and many distinct listers and readers of one disabled output, each walked to the bound.
+//! many distinct listers and readers of one disabled output and many distinct drivers, readers
+//! and listers of one disabled input, each walked to the bound, and many claimants of one port.
 
 use std::time::{Duration, Instant};
 
 use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
 
+use super::shared_claims::SHARED_PORT;
 use super::*;
 
 /// `import`, asserting it took less than 30 seconds.
@@ -175,4 +177,83 @@ fn many_deep_blocks_that_both_list_and_read_a_disabled_output_are_each_walked_on
         block[2]["S231:isConnectedTo"] = references(&["sub.yd"]);
     });
     assert_eq!(import_within_budget(graph), yd_too_deep_and_y_undriven());
+}
+
+/// `sub`, with `sub.u → sub.y → y` and the disabled INPUT `sub.ud`, over a pruned chain 200
+/// composites deep whose bottom composite holds 15,000 disabled gain blocks `n0`, `n1`, …; `meet`
+/// joins each block, by name, to `sub.ud`.
+fn disabled_input_beside_many_deep_blocks(meet: impl Fn(&str, &mut [Value])) -> Vec<Value> {
+    let names: Vec<String> = (0..15_000).map(|index| format!("n{index}")).collect();
+    let children: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite(
+        "sub",
+        &["sub.d0"],
+        &["sub.u", "sub.ud"],
+        &["sub.y"],
+    ));
+    graph.push(real_in("sub.u", &["sub.y"], false));
+    graph.push(real_in("sub.ud", &[], true));
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.extend(pruned_chain("sub.d0", 200, "bottom"));
+    graph.extend(composite("bottom", &children, &[], &[]));
+    for name in &names {
+        let mut block = gain(name, &[], false);
+        meet(name, block.as_mut_slice());
+        graph.extend(block);
+    }
+    graph.push(real_out("y", &[], false));
+    graph
+}
+
+/// 15,000 distinct pruned blocks, under 201 pruned composites inside `sub`, each drive the
+/// disabled input `sub.ud`, read it, and list it as their own output: every driver, reader and
+/// lister is walked to the bound once, so the cost is their sum, and `sub.ud` is refused once
+/// (issue #907).
+#[test]
+fn many_deep_drivers_readers_and_listers_of_a_disabled_input_are_each_walked_once() {
+    let graph = disabled_input_beside_many_deep_blocks(|name, block| {
+        let own = format!("{name}.y");
+        block[0]["S231:hasOutput"] = references(&[own.as_str(), "sub.ud"]);
+        block[2]["S231:isConnectedTo"] = references(&["sub.ud"]);
+        block[3]["S231:isConnectedTo"] = references(&["sub.ud"]);
+    });
+    assert_eq!(
+        import_within_budget(graph),
+        Outcome::Refused(vec![
+            error(DiagCode::MalformedDocument, TOO_DEEP, "sub.ud"),
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+        ])
+    );
+}
+
+/// 20,000 distinct pruned blocks at the root each list `d1.y` as their own output beside `d1`,
+/// inside `sub`, and `d1.y` drives `sub.u`, written 20,000 times: the claims are merged once
+/// each, with no walk, and `sub.u` is refused once (issue #907).
+#[test]
+fn many_claimants_of_one_port_refuse_the_nested_port_it_meets_once() {
+    let names: Vec<String> = (0..20_000).map(|index| format!("c{index}")).collect();
+    let mut children: Vec<&str> = names.iter().map(String::as_str).collect();
+    children.push("sub");
+    let mut graph = root(&children, &[], &["y"]);
+    graph.extend(composite("sub", &["d1"], &["sub.u"], &["sub.y"]));
+    graph.push(real_in("sub.u", &["sub.y"], false));
+    graph.push(real_out("sub.y", &["y"], false));
+    let mut d1 = constant("d1", &[], true);
+    d1[2]["S231:isConnectedTo"] = Value::Array(vec![reference("sub.u"); 20_000]);
+    graph.extend(d1);
+    for name in &names {
+        let mut claimant = constant(name, &[], true);
+        let own = format!("{name}.y");
+        claimant[0]["S231:hasOutput"] = references(&[own.as_str(), "d1.y"]);
+        graph.extend(claimant);
+    }
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import_within_budget(graph),
+        Outcome::Refused(vec![
+            error(DiagCode::MalformedDocument, SHARED_PORT, "sub.u"),
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+        ])
+    );
 }

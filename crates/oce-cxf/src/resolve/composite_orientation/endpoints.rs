@@ -19,6 +19,7 @@ use std::sync::Arc;
 use crate::dto::Node;
 
 use super::super::specialize::Specialization;
+use super::inactive::PrunedClaim;
 use super::{CompositeOrientation, NodeIx, Role};
 
 /// Dense identity of one distinct endpoint IRI within one document's lowering.
@@ -42,9 +43,10 @@ pub(in crate::resolve) struct Endpoint<'a> {
     pub(super) role: Option<Option<Role>>,
     /// The node the endpoint sits in (see `CompositeOrientation::location`).
     pub(super) location: Option<NodeIx>,
-    /// For a port pruned nodes list, the one pruned node that claims it and whether as an input;
-    /// `None` for no claim or claims that disagree (see `CompositeOrientation::index_pruned`).
-    pub(super) pruned: Option<(NodeIx, bool)>,
+    /// For a port pruned nodes list, what their claims tell: its owner where one pruned node
+    /// claims it, and its direction where the claims agree; `None` for no claim (see
+    /// `CompositeOrientation::index_pruned`).
+    pub(super) pruned: Option<PrunedClaim>,
     /// An `@graph` node carries this `@id`.
     pub(in crate::resolve) node: bool,
     /// A node-less connector identity synthesized from an instance interface.
@@ -81,7 +83,7 @@ impl<'a> LoweringEndpoints<'a> {
             elided: orientation.is_elided_boundary_source(iri),
             role: orientation.roles.get(iri).copied(),
             location: orientation.location(iri),
-            pruned: orientation.pruned_claims.get(iri).copied().flatten(),
+            pruned: orientation.pruned_claims.get(iri).copied(),
             node: by_id.contains_key(iri),
             synthesized: orientation.is_synthesized_source(iri),
             position: orientation.position(iri),

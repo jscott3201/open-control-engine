@@ -97,16 +97,16 @@ pub(super) struct CompositeOrientation {
     tree: bool,
     positions: HashMap<String, usize>,
     /// Port claims of pruned nodes (`inactive`): owner and whether the port is an input.
-    pruned_claims: HashMap<String, Option<(NodeIx, bool)>>,
+    pruned_claims: HashMap<String, inactive::PrunedClaim>,
     /// The composite listing each pruned node, `None` where two do (`inactive`).
     pruned_parents: HashMap<NodeIx, Option<NodeIx>>,
     /// Each active port a pruned node lists as its own output, with every such pruned node
     /// (`dropped_drivers`): the port was reinstated for an active composite that declares it.
     pruned_output_listers: HashMap<String, Vec<NodeIx>>,
-    /// Each disabled output of a nested composite a pruned node lists as its own output, with
-    /// every such pruned node (`same_composite` and `dropped_drivers`): a disabled output's
-    /// drivers are often disabled with it.
-    disabled_output_listers: HashMap<String, Vec<NodeIx>>,
+    /// Each disabled boundary port of a nested composite, input or output, a pruned node lists as
+    /// its own output, with every such pruned node (`same_composite` and `dropped_drivers`): a
+    /// disabled port's neighbours are often disabled with it.
+    disabled_boundary_listers: HashMap<String, Vec<NodeIx>>,
 }
 
 impl CompositeOrientation {

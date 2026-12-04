@@ -19,12 +19,14 @@
 //! are indexed separately ([`CompositeOrientation::index_pruned`]). A parent walk through pruned
 //! containers takes at most [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops, so the pass costs a bounded
 //! number of lookups per authored edge. A relation beyond that depth is not oriented here; where
-//! it meets an active nested port, `dropped_drivers` refuses the port (issue #855), and where it
-//! meets a disabled nested output, that output (issue #866).
+//! it meets a nested boundary port, active or disabled, `dropped_drivers` refuses that port
+//! (issues #855, #866 and #907).
 //!
 //! A port the declarations of inactive nodes give two directions has none to check, so a relation
 //! to it would load whatever it joins: such a port is refused where a relation names it
-//! ([`refuse_undirected_inactive_ends`], issue #849).
+//! ([`refuse_undirected_inactive_ends`], issue #849). A port two or more distinct pruned nodes
+//! claim has no owner to start the walk from, so no side either ([`shared_claim`]): where it
+//! meets a nested boundary port, `dropped_drivers` refuses that port (issue #907).
 
 use oce_diag::DiagnosticList;
 use oce_model::Dir;
@@ -39,7 +41,8 @@ impl CompositeOrientation {
     /// derivation-shaped instance's listed class ports) and the composite listing each pruned
     /// node in its `containsBlock`. Ports a pruned node lists are claimed only while they are
     /// inactive: a reinstated declared port keeps its owner's claim. The pruned nodes that list a
-    /// port as their own output are recorded beside it, active ports and disabled ones apart.
+    /// port as their own output are recorded beside it, active ports apart from disabled
+    /// boundary ports of nested composites, inputs and outputs alike (issue #907).
     pub(super) fn index_pruned(
         &mut self,
         doc: &CxfDocument,
@@ -54,13 +57,16 @@ impl CompositeOrientation {
             if specialization.is_inactive(&node.id) {
                 let mut claim = |port: &str, input: bool| {
                     if specialization.is_inactive(port) {
-                        disagree_to_none(
-                            self.pruned_claims.entry(port.to_owned()),
-                            (position, input),
-                        );
-                        if !input && self.outputs.contains(port) && !self.top_outputs.contains(port)
-                        {
-                            self.disabled_output_listers
+                        self.pruned_claims
+                            .entry(port.to_owned())
+                            .and_modify(|claim| claim.record(position, input))
+                            .or_insert(PrunedClaim::new(position, input));
+                        // A disabled boundary port of a nested composite, input or output.
+                        let nested = (self.outputs.contains(port)
+                            && !self.top_outputs.contains(port))
+                            || (self.inputs.contains(port) && !self.top_inputs.contains(port));
+                        if !input && nested {
+                            self.disabled_boundary_listers
                                 .entry(port.to_owned())
                                 .or_default()
                                 .push(position);
@@ -141,7 +147,8 @@ impl CompositeOrientation {
     /// The polarity of the inactive end `port` toward its active `peer`, and the node it sits in:
     /// from its role in the active index (a conditional port of an active composite, the root's
     /// included), or from the claim of the pruned node that lists it, read like a leaf's port.
-    /// `None` for a conflicted claim or a location that cannot be derived.
+    /// `None` for a conflicted claim, a port two pruned nodes claim ([`shared_claim`]) or a
+    /// location that cannot be derived.
     pub(super) fn inactive_end(
         &self,
         port: &Endpoint<'_>,
@@ -151,7 +158,7 @@ impl CompositeOrientation {
             Some(Some(_)) => Some((self.polarity(port, peer)?, port.location?)),
             Some(None) => None,
             None => {
-                let (owner, input) = port.pruned?;
+                let (owner, input) = port.pruned?.sole()?;
                 let polarity = if input {
                     Polarity::Sink
                 } else {
@@ -188,7 +195,8 @@ impl CompositeOrientation {
             if !self.is_non_root_boundary(active) && !self.is_non_root_boundary(inactive) {
                 return None;
             }
-            let declared_flat = inactive.pruned.is_some() || self.is_root_port(inactive);
+            let declared_flat = inactive.pruned.and_then(PrunedClaim::sole).is_some()
+                || self.is_root_port(inactive);
             if active_ix == source
                 && active.elided
                 && reached_boundaries.contains(&source)
@@ -341,6 +349,56 @@ pub(in crate::resolve) fn refuse_undirected_inactive_ends(
             });
         }
     }
+}
+
+/// What the pruned nodes listing one inactive port in their `hasInput` or `hasOutput` claim
+/// about it ([`CompositeOrientation::index_pruned`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct PrunedClaim {
+    /// The one pruned node that claims it; `None` where two or more distinct ones do.
+    owner: Option<NodeIx>,
+    /// Whether it is claimed as an input; `None` where the claims disagree.
+    input: Option<bool>,
+}
+
+impl PrunedClaim {
+    /// The claim of one pruned node, `owner`.
+    fn new(owner: NodeIx, input: bool) -> Self {
+        Self {
+            owner: Some(owner),
+            input: Some(input),
+        }
+    }
+
+    /// Add the claim of `owner`: what disagrees with an earlier claim is lost.
+    fn record(&mut self, owner: NodeIx, input: bool) {
+        if self.owner != Some(owner) {
+            self.owner = None;
+        }
+        if self.input != Some(input) {
+            self.input = None;
+        }
+    }
+
+    /// The owner and direction of a port one pruned node claims one way.
+    pub(super) fn sole(self) -> Option<(NodeIx, bool)> {
+        Some((self.owner?, self.input?))
+    }
+
+    /// Whether every claim gives the port one direction.
+    pub(super) fn directed(self) -> bool {
+        self.input.is_some()
+    }
+}
+
+/// The claims on the inactive end `port` when two or more distinct pruned nodes claim it and no
+/// active node does (issue #907): the walk through pruned containers starts from a port's one
+/// owner, so such a port has no side of a composite to read, whatever its claims' directions.
+pub(super) fn shared_claim(port: &Endpoint<'_>) -> Option<PrunedClaim> {
+    if port.role.is_some() {
+        return None;
+    }
+    port.pruned.filter(|claim| claim.owner.is_none())
 }
 
 /// Record `value` in an entry, or `None` where an earlier record disagrees.
