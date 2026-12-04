@@ -183,22 +183,48 @@ fn a_term_bound_twice_to_one_iri_or_under_an_escaped_spelling_is_refused_too() {
 }
 
 #[test]
-fn a_term_bound_in_two_maps_of_a_context_list_takes_the_later_binding() {
-    // JSON-LD 1.1 processes a list of contexts in order, a later definition replacing an
-    // earlier one: no repeat, and unchanged. `lo` reads as `min`, as `S231:min` would.
-    let later = edited(&[
-        (r#""@context": {"#, r#""@context": [{"#),
-        (
-            "},\n  \"@graph\"",
-            &format!("}}, {{\"lo\": \"{MAX}\"}}, {{\"lo\": \"{MIN}\"}}],\n  \"@graph\""),
-        ),
-        (r#""S231:min": 0.0,"#, r#""lo": 5.0,"#),
-    ]);
-    let compact = edited(&[(r#""S231:min": 0.0,"#, r#""S231:min": 5.0,"#)]);
-    assert!(outcome(&compact).starts_with("ok "));
-    assert_eq!(outcome(&later), outcome(&compact));
-    // `S231` bound to a foreign namespace and then to its own loads as the fixture does; the
-    // other order binds it to the foreign one, which is refused for that.
+fn a_term_bound_in_two_maps_of_a_context_list_is_no_repeat_and_the_import_refuses_a_rebinding() {
+    // Two maps of a list are two objects, so the parse reads the document. JSON-LD 1.1 lets the
+    // later binding win, so `lo` read as `min`; the import refuses a term bound to two different
+    // IRIs that way, in either order (issue #902), and not as a repeat.
+    let refusal = |term: &str, first: usize, later: usize| {
+        vec![(
+            DiagCode::NonSubsetConstruct,
+            Some(term.to_owned()),
+            format!(
+                "@context term `{term}` is bound in entry {first} of the `@context` list and to a \
+                 different IRI in entry {later}; JSON-LD 1.1 lets the later map replace the \
+                 binding, which this engine does not read, because the last map of the list would \
+                 then decide what the term means; bind the term in one map, or to the same IRI in \
+                 each"
+            ),
+        )]
+    };
+    let imported = |doc: &[u8]| match import_cxf(doc, &ResolveOptions::default()) {
+        Err(CxfError::Validation(diagnostics)) => {
+            diagnostics.iter().map(triple).collect::<Vec<_>>()
+        }
+        other => panic!("the import refuses the rebinding: {:?}", other.map(|_| ())),
+    };
+    for (first, second) in [(MAX, MIN), (MIN, MAX)] {
+        let later = edited(&[
+            (r#""@context": {"#, r#""@context": [{"#),
+            (
+                "},\n  \"@graph\"",
+                &format!("}}, {{\"lo\": \"{first}\"}}, {{\"lo\": \"{second}\"}}],\n  \"@graph\""),
+            ),
+            (r#""S231:min": 0.0,"#, r#""lo": 5.0,"#),
+        ]);
+        assert!(parse_document(&later).is_ok(), "no repeat");
+        assert_eq!(
+            imported(&later),
+            refusal("lo", 1, 2),
+            "{first} then {second}"
+        );
+    }
+    // `S231` bound to a foreign namespace in one map and to its own in the next, in either order,
+    // is refused as rebound and only so: the namespace is judged on a context nothing else
+    // refused.
     let rebound = |first: &str, second: &str| {
         edited(&[
             (
@@ -216,20 +242,20 @@ fn a_term_bound_in_two_maps_of_a_context_list_takes_the_later_binding() {
         "http://example.org/foreign#",
         "http://data.ashrae.org/S231#",
     );
+    for (first, second) in [(foreign, own), (own, foreign)] {
+        let doc = rebound(first, second);
+        assert!(parse_document(&doc).is_ok(), "no repeat");
+        assert_eq!(
+            imported(&doc),
+            refusal("S231", 0, 1),
+            "{first} then {second}"
+        );
+    }
+    // Bound again to the same IRI, `S231` loads as the fixture does.
+    assert!(outcome(CONNECTOR_ATTRS.as_bytes()).starts_with("ok "));
     assert_eq!(
-        outcome(&rebound(foreign, own)),
+        outcome(&rebound(own, own)),
         outcome(CONNECTOR_ATTRS.as_bytes())
-    );
-    let Err(CxfError::Validation(diagnostics)) =
-        import_cxf(&rebound(own, foreign), &ResolveOptions::default())
-    else {
-        panic!("the foreign binding is refused");
-    };
-    assert!(
-        diagnostics
-            .iter()
-            .all(|d| d.code == DiagCode::VocabularyNamespaceMismatch),
-        "{diagnostics:?}"
     );
 }
 
@@ -357,7 +383,7 @@ fn a_typed_literals_or_a_references_other_key_written_twice_is_refused() {
 }
 
 #[test]
-fn a_nodes_own_key_written_twice_keeps_the_diagnostic_the_resolver_gave_it() {
+fn a_nodes_own_key_written_twice_is_refused_with_the_node_as_subject() {
     let own = |node: &str| {
         (
             DiagCode::MalformedDocument,
@@ -382,6 +408,36 @@ fn a_nodes_own_key_written_twice_keeps_the_diagnostic_the_resolver_gave_it() {
     assert_eq!(
         refused(&unnamed),
         [own("@graph[5]"), under_node_key("urn:late", "y", "a", 2)]
+    );
+}
+
+#[test]
+fn a_nodes_own_long_or_hidden_key_is_quoted_as_an_excerpt_with_its_invisible_characters_escaped() {
+    // A 1 MiB key behind a right-to-left override, written twice on a node: the message quoted it
+    // whole and raw, over 1 MiB with the override in it, until issue #901.
+    let long = format!("\\u202E{}", "k".repeat(1 << 20));
+    let doc = on_node(PORT, &format!(r#""{long}": 1, "{long}": 2"#));
+    let quoted = format!("\\u{{202E}}{}…", "k".repeat(61));
+    let expected = (
+        DiagCode::MalformedDocument,
+        Some(PORT.to_owned()),
+        format!(
+            "node `{PORT}` writes the key `{quoted}` 2 times; a key may appear once per node, and \
+             a repeat would silently keep only one of the values"
+        ),
+    );
+    let diagnostics = refused(&doc);
+    assert_eq!(diagnostics, [expected]);
+    assert!(diagnostics[0].2.len() < 256, "{}", diagnostics[0].2.len());
+    assert!(!diagnostics[0].2.contains('\u{202e}'));
+    // A short key with no invisible character is named as written.
+    let plain = on_node(PORT, r#""S231:Unit": "K", "S231:Unit": "degC""#);
+    assert_eq!(
+        refused(&plain)[0].2,
+        format!(
+            "node `{PORT}` writes the key `S231:Unit` 2 times; a key may appear once per node, \
+             and a repeat would silently keep only one of the values"
+        )
     );
 }
 

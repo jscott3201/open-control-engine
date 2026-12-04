@@ -122,8 +122,9 @@ pub enum CxfError {
 /// `@context` map or of one map of a `@context` list, or a key of the document itself (issues
 /// #898 and #899). JSON leaves such an object to each reader, and keeping either value would
 /// pick one of two the author wrote. Keys are compared after JSON unescaping, byte for byte, with
-/// no Unicode normalization. A term bound in two maps of a `@context` list is not a repeat: the
-/// later binding wins, as JSON-LD processes a list of contexts.
+/// no Unicode normalization. A term bound in two maps of a `@context` list is not a repeat, and
+/// this parse, which assigns no meaning, reads it; [`import_cxf`] refuses one bound to two
+/// different IRIs that way (issue #902).
 ///
 /// # Errors
 /// - [`CxfError::Json`] if `bytes` is not valid JSON in the CXF document shape. A modeled key
@@ -132,14 +133,15 @@ pub enum CxfError {
 ///   twice; such an error is returned before any repeat below.
 /// - [`CxfError::Validation`] if the document is otherwise read but writes a member twice: one
 ///   [`oce_diag::DiagCode::MalformedDocument`] error for each key of each object that writes it
-///   more than once, naming the key (at most 64 bytes of it, invisible characters escaped; a
-///   node's own key is the exception, named whole and as written, as that refusal always has
-///   been), how many times it is written and where, sorted as every refusal list is, within
-///   the budget of
-///   [`CxfError::Validation`]. Its subject is the node for a repeat on a node or in one of its
-///   values (its `@id`, or `@graph[i]` when it wrote none); the term for a term bound twice in a
-///   map of the `@context` and for a repeat inside a term's definition in the `@context` map;
-///   and none for a repeat inside an entry of a `@context` list or at the document's top level.
+///   more than once, naming the key (at most 64 bytes of it, invisible characters escaped, a
+///   node's own key included: issue #901), how many times it is written and where, sorted as
+///   every refusal list is, within the budget of [`CxfError::Validation`]. Its subject is the node
+///   for a repeat on a node or in one of its values (its `@id`, or `@graph[i]` when it wrote none);
+///   the term for a term bound twice in a map of the `@context` and for a repeat inside a term's
+///   definition in the `@context` map; and none for a repeat inside an entry of a `@context` list
+///   or at the document's top level. A parse that cannot read back what it recorded is refused the
+///   same way, with one `MalformedDocument` error that says so, never returned as a document with
+///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
     let (parsed, repeats) =
         repeated_members::recording(|| serde_json::from_slice::<CxfDocument>(bytes));

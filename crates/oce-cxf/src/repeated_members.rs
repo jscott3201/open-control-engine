@@ -13,9 +13,10 @@
 //! `"\u0061"` and `"a"` are one key, while `"\u00e9"` and `"e\u0301"` (an `é` precomposed and
 //! decomposed) are two.
 //!
-//! A term bound in two maps of a `@context` list is not a repeat: JSON-LD 1.1 processes the maps
-//! in order and the later binding replaces the earlier one, which is defined behaviour, and the
-//! reader keeps it.
+//! A term bound in two maps of a `@context` list is not a repeat of one object, and the parse reads
+//! it: JSON-LD 1.1 processes the maps in order, the later binding replacing the earlier one. The
+//! `@context` reading of [`crate::import_cxf`] refuses a term bound to two different IRIs that way
+//! (issue #902), and accepts one bound again to the same IRI.
 //!
 //! **Where a repeat is found.** At the two places the reader already sorts an object's members by
 //! key: [`crate::json_text_read`] for a value held as text, and [`crate::JsonMembers`] for the keys
@@ -45,10 +46,16 @@
 //! text every refusal list has, so a document of a million repeats is refused with what fits and a
 //! count of the rest. A repeat inside a node waits for the node's end, where its `@id` is known;
 //! what waits is its key, quoted, its count and the key of the node it is under, and once what
-//! waits could not all be listed, a further repeat is only counted. Every key or term a new
-//! message quotes is at most 64 bytes of it with its invisible characters escaped
-//! ([`oce_diag::excerpt`], [`oce_diag::visible`]). A node's own key written twice is refused with
-//! the diagnostic the resolver gave it before the parse refused it, word for word.
+//! waits could not all be listed, a further repeat is only counted. Every key or term a message
+//! quotes is at most 64 bytes of it with its invisible characters escaped
+//! ([`oce_diag::excerpt`], [`oce_diag::visible`]), a node's own key included (issue #901): it
+//! kept the resolver's message word for word, so a node writing a 1 MiB key twice was refused with
+//! a message over 1 MiB, and a key holding U+202E reached the message unescaped.
+//!
+//! **Fail closed.** A parse whose recorder is gone when it ends, so that what it recorded cannot be
+//! read, is refused with one `malformed-document` error saying so ([`recorder_lost`]), never read
+//! as a parse that found no repeat (issue #901). Nothing in this crate takes the recorder out of
+//! the slot, and a thread whose slot is torn down cannot install one either, so it does not happen.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -105,7 +112,9 @@ std::thread_local! {
 
 /// Run `read` with a recorder installed on this thread and return what it returned and the
 /// repeats it recorded: none, or a `malformed-document` error for each key of each object written
-/// twice, in the order found, within the budget of every refusal list.
+/// twice, in the order found, within the budget of every refusal list. When the recorder is no
+/// longer in the slot as `read` ends, the list is the one error of [`recorder_lost`], whatever
+/// `read` returned: the parse fails closed.
 ///
 /// The slot is restored to what it held before when `read` returns or unwinds. Never panics on
 /// its own account.
@@ -114,10 +123,27 @@ pub(crate) fn recording<R>(read: impl FnOnce() -> R) -> (R, DiagnosticList) {
         outer: Some(swap(Some(Recorder::default()))),
     };
     let result = read();
-    let mut recorder = installed.restore().unwrap_or_default();
+    let Some(mut recorder) = installed.restore() else {
+        // What the read recorded cannot be known: refused, never read as no repeat.
+        let mut lost = DiagnosticList::new();
+        lost.push(recorder_lost());
+        return (result, lost);
+    };
     // A repeat no container has reported yet is never left out: it is listed as the document's.
     recorder.ended(Container::Document);
     (result, recorder.list)
+}
+
+/// The refusal of a parse whose recorder was not in this thread's slot when it ended: what the
+/// parse recorded is lost, so the document is refused rather than read as one with no member
+/// written twice (issue #901).
+fn recorder_lost() -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        "the check for a member written twice could not finish: the recorder of the parse was not \
+         where the parse left it, so the document is refused rather than read as one that writes \
+         no member twice",
+    )
 }
 
 /// Put `recorder` in this thread's slot and return what it held. Nothing is swapped, and `None`
@@ -217,8 +243,7 @@ fn quoted(text: &str) -> String {
 
 /// One repeat found, waiting for the subject and holder its diagnostic names.
 struct Found {
-    /// The key: whole for a node's own key, whose diagnostic quotes it whole as the resolver's
-    /// did; otherwise as [`quoted`].
+    /// The key, as [`quoted`].
     key: Box<str>,
     /// How many times the object writes it.
     count: usize,
@@ -277,11 +302,7 @@ impl Recorder {
             self.uncounted = self.uncounted.saturating_add(1);
             return;
         }
-        let key: Box<str> = if place == Place::NodeKeys {
-            key.into()
-        } else {
-            quoted(key).into()
-        };
+        let key: Box<str> = quoted(key).into();
         self.floor = self
             .floor
             .saturating_add(key.len().saturating_add(SHORTEST_TEXT));

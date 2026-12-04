@@ -616,6 +616,37 @@ and a gate that accepted any text would restore exactly the false assurance desc
   conditional output of a nested composite, which the rule needs (29 tracked documents nest a
   composite, 9 list a node in two composites, 8 hold a `containsBlock` cycle, and none nests
   deeper than 4; no library document nests a composite or holds a conditional node).
+- **Breaking: a term bound to a different IRI in a later map of a `@context` list is refused;
+  the later binding won** (GitHub #914, issue #902; owner ruling of 2026-12-04). JSON-LD 1.1
+  merges a list of contexts in order and lets a later definition replace an earlier one, and the
+  engine read it so: `[{"lo": "http://data.ashrae.org/S231#max"}, {"lo":
+  "http://data.ashrae.org/S231#min"}]` loaded a port's `"lo": 5.0` as its `min`, the silent
+  override GitHub #900 refused inside one map, and `[{"S231": "http://example.org/foreign#"},
+  {"S231": "http://data.ashrae.org/S231#"}]` loaded as if `S231` were bound once. The import now
+  refuses such a document as `non-subset-construct`, in either order, before any node is read:
+  one diagnostic per term, in term order, subject the term, "@context term `lo` is bound in entry
+  0 of the `@context` list and to a different IRI in entry 1; …", the term quoted in at most 64
+  bytes with invisible characters escaped and no IRI quoted. A term bound again to the same IRI is
+  accepted. The same IRI is the same text byte for byte after JSON unescaping, as JSON-LD compares
+  IRI mappings; `null`, a compact IRI through a bound prefix and every other binding the reader
+  never makes keep their own refusals and are not compared. A prefix rebound to a different IRI is
+  refused beside the existing refusal of a term spelled as a compact IRI through it (GitHub #591),
+  each naming its own term, and a document whose `S231` is rebound is refused for that alone, no
+  longer as `vocabulary-namespace-mismatch`. `parse_document` still reads such a document: two
+  maps are two objects. No tracked or `open-control-library` document changes outcome: of 1,060
+  JSON and JSON-LD files here one holds a `@context` list, a refused node-scoped fixture of one
+  map, and none of the library's does.
+- **A node's own key written twice is quoted as every other repeated key is** (GitHub #914,
+  issue #901). The refusal "node `<id>` writes the key `<key>` 2 times; …" quoted the key whole
+  and raw, as the resolver's refusal had (GitHub #897, #900): a node writing a 1 MiB key twice was
+  refused with a message over 1 MiB, and a key holding U+202E reached the message unescaped. The
+  key is now quoted in at most 64 bytes with invisible characters escaped; the words, code and
+  subject are unchanged, and so is the message of a short key with no invisible character.
+- **A parse that loses its record of repeated members is refused, never read as having none**
+  (GitHub #914, issue #901). `parse_document` read a recorder it could not take back as one
+  that had found no repeat, which would have returned the document. It now refuses it with one
+  `malformed-document` error saying so. Nothing in the engine takes the recorder away, so no
+  document changes outcome.
 - **A `@context` map that binds one term twice is refused; the reader read the last binding**
   (GitHub #900, issue #898). With `"lo": "http://data.ashrae.org/S231#max", "lo":
   "http://data.ashrae.org/S231#min"` in the `@context`, a port's `"lo": 5.0` loaded as its `min`,
@@ -630,6 +661,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   contexts. `[{"lo": "…#max"}, {"lo": "…#min"}]` reads `lo` as `min`, and `[{"S231":
   "http://example.org/foreign#"}, {"S231": "http://data.ashrae.org/S231#"}]` loads as the
   single binding does (the other order is refused for binding `S231` to a foreign namespace).
+  Issue #902 has since refused both (the entry above).
 - **A member written twice in any object of a CXF document is refused by the parse, at any
   depth; the reader kept the last value** (GitHub #900, issue #899). Wherever no field models
   a key, an object that wrote it twice was read as its last value: in a pass-through value at any
