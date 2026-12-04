@@ -97,16 +97,16 @@ pub(super) struct CompositeOrientation {
     tree: bool,
     positions: HashMap<String, usize>,
     /// Port claims of pruned nodes (`inactive`): owner and whether the port is an input.
-    pruned_claims: HashMap<String, Option<(NodeIx, bool)>>,
+    pruned_claims: HashMap<String, inactive::PrunedClaim>,
     /// The composite listing each pruned node, `None` where two do (`inactive`).
     pruned_parents: HashMap<NodeIx, Option<NodeIx>>,
     /// Each active port a pruned node lists as its own output, with every such pruned node
     /// (`dropped_drivers`): the port was reinstated for an active composite that declares it.
     pruned_output_listers: HashMap<String, Vec<NodeIx>>,
-    /// Each disabled output of a nested composite a pruned node lists as its own output, with
-    /// every such pruned node (`same_composite` and `dropped_drivers`): a disabled output's
-    /// drivers are often disabled with it.
-    disabled_output_listers: HashMap<String, Vec<NodeIx>>,
+    /// Each disabled boundary port of a nested composite, input or output, a pruned node lists as
+    /// its own output, with every such pruned node (`same_composite` and `dropped_drivers`): a
+    /// disabled port's neighbours are often disabled with it.
+    disabled_boundary_listers: HashMap<String, Vec<NodeIx>>,
 }
 
 impl CompositeOrientation {
@@ -193,7 +193,6 @@ impl CompositeOrientation {
                 }
             }
         }
-        index.index_pruned(doc, specialization, &contains_referents);
         // Only a node can be a location or a parent, so the containment walk runs over node
         // indices; a non-node child is never a parent and so never on a cycle.
         #[expect(
@@ -206,6 +205,8 @@ impl CompositeOrientation {
             }
         }
         index.tree &= !index.has_containment_cycle();
+        // After the active parents: a port several pruned nodes claim is resolved by the walk.
+        index.index_pruned(doc, specialization, &contains_referents);
         #[expect(
             clippy::iter_over_hash_type,
             reason = "builds the `roles` lookup map, one insert per distinct port; visit order is unobservable"

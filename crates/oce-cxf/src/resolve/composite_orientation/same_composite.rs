@@ -35,11 +35,12 @@
 //! both readings correctly.
 //!
 //! A disabled output's driver or pruned lister whose side the walk through pruned containers
-//! cannot tell (one more than one composite lists, or one past the walk's bound) is counted
-//! neither way here. The dropped-driver pass refuses such an output as `malformed-document`,
-//! whatever it is related to and whatever else drives it, as it refuses an active nested port in
-//! the same case (owner rulings of 2026-12-03 and 2026-12-04, issue #866), so a relation this
-//! pass cannot read for that reason never loads.
+//! cannot tell (one more than one composite lists, one past the walk's bound, or a port two
+//! pruned nodes claim) is counted neither way here. The dropped-driver pass refuses such an
+//! output as `malformed-document`, whatever it is related to and whatever else drives it, as it
+//! refuses every nested boundary port, active or disabled, in the same case (owner rulings of
+//! 2026-12-03 and 2026-12-04, issues #866 and #907), so a relation this pass cannot read for that
+//! reason never loads.
 //!
 //! The pass raises its refusals in `@graph` order of the input, so which of them a full
 //! diagnostic list keeps does not depend on hash order. The importer sorts the list it reports
@@ -183,7 +184,7 @@ impl CompositeOrientation {
         for port in self
             .pruned_output_listers
             .iter()
-            .chain(&self.disabled_output_listers)
+            .chain(&self.disabled_boundary_listers)
             .filter_map(|(port, listers)| {
                 let boundary @ (_, false) = self.nested_owner(port)? else {
                     return None;
