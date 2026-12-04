@@ -54,10 +54,9 @@
 //!   port has no side. The tag is a sibling of `composite/shared-inactive-instance`, which says
 //!   that a composite's `containsBlock` lists a node twice, not a port. A port whose claims also
 //!   disagree on its direction is refused itself, as `direction-mismatch`, where a relation to an
-//!   active end names it ([`refuse_undirected_inactive_ends`](super::refuse_undirected_inactive_ends)),
-//!   so it adds nothing at an active nested port; at a disabled one that refusal does not reach,
-//!   and the port is refused here. A shared port that meets no nested boundary port keeps its
-//!   outcome.
+//!   active end names it ([`refuse_undirected_inactive_ends`]), so it adds nothing at an active
+//!   nested port; at a disabled one that refusal does not reach, and the port is refused here. A
+//!   shared port that meets no nested boundary port keeps its outcome.
 //!
 //! The tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
 //! none is a rule of the published composite-rule catalog.
