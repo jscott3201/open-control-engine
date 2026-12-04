@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import stage as docs_stage
 
@@ -283,6 +283,33 @@ class SitePrefixAgreementTests(unittest.TestCase):
             "generated link check: PASS (1 HTML files, 0 internal references, 1 anchors)",
             checked.stdout,
         )
+
+
+class ItemLinkTests(unittest.TestCase):
+    """A repository link cited by item name opens at that item's line in the published book."""
+
+    SOURCE = PurePosixPath("docs/product-contract.md")
+
+    def link(self, root: Path, target: str) -> str:
+        return docs_stage.repository_link(root, self.SOURCE, target, "a" * 40)
+
+    def test_item_name_becomes_the_line_of_its_one_declaration(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "src").mkdir()
+            (root / "src/lib.rs").write_text("// head\n\npub fn only() {}\n\nfn twice() {}\nmod x {\n    fn twice() {}\n}\n")
+            (root / "tool.py").write_text("import os\n\n\ndef run():\n    pass\n")
+            (root / "tool.sh").write_text("#!/bin/sh\n\nrun_it() {\n  :\n}\n")
+            (root / "note.md").write_text("# note\n")
+            base = f"{docs_stage.REPOSITORY_URL}/blob/{'a' * 40}"
+            self.assertEqual(self.link(root, "../src/lib.rs#only"), f"{base}/src/lib.rs#L3")
+            self.assertEqual(self.link(root, "../tool.py#run"), f"{base}/tool.py#L4")
+            self.assertEqual(self.link(root, "../tool.sh#run_it"), f"{base}/tool.sh#L3")
+            # Two declarations, none, a line anchor and a non-code target stay as written.
+            self.assertEqual(self.link(root, "../src/lib.rs#twice"), f"{base}/src/lib.rs#twice")
+            self.assertEqual(self.link(root, "../src/lib.rs#absent"), f"{base}/src/lib.rs#absent")
+            self.assertEqual(self.link(root, "../src/lib.rs#L12"), f"{base}/src/lib.rs#L12")
+            self.assertEqual(self.link(root, "../note.md#note"), f"{base}/note.md#note")
 
 
 if __name__ == "__main__":
