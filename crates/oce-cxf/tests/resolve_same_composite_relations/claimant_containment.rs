@@ -189,6 +189,50 @@ fn port_whose_claimants_nesting_cannot_be_told_refuses_the_nested_port() {
     );
 }
 
+/// A claimant that lists the port twice is one claimant: `pc`, a composite pruned by its own
+/// guard, lists `pc.x.y`, and its child `pc.x` lists it twice in `hasOutput`, with `pc` before or
+/// after `pc.x` in `@graph`. The two claimants nest, so the port is read from `pc.x` as one
+/// claimant's port is: driving the disabled `sub.ud` it loads with `y` warned, and driving the
+/// active `sub.u` from outside `sub` it refuses `sub.u` as driven only by inactive nodes.
+#[test]
+fn port_a_nested_claimant_lists_twice_is_read_from_its_innermost_claimant() {
+    for target in ["sub.ud", "sub.u"] {
+        for parent_first in [true, false] {
+            let mut graph = root(&["sub", "pc"], &[], &["y"]);
+            graph.extend(sub_with_disabled_input(&["sub.idle"], &[]));
+            graph.extend(constant("sub.idle", &[], false));
+            let parent = lister("pc", &["pc.x"], &["pc.x.y"], true);
+            let mut child = constant("pc.x", &[target], false);
+            child[0]["S231:hasOutput"] = references(&["pc.x.y", "pc.x.y"]);
+            if parent_first {
+                graph.extend(parent);
+                graph.extend(child);
+            } else {
+                graph.extend(child);
+                graph.extend(parent);
+            }
+            graph.push(real_out("y", &[], false));
+            let expected = if target == "sub.ud" {
+                y_undriven_only()
+            } else {
+                Outcome::Refused(vec![
+                    error(
+                        DiagCode::InactiveConditionalNode,
+                        NESTED_INPUT_ONLY_DROPPED,
+                        "sub.u",
+                    ),
+                    warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+                ])
+            };
+            assert_eq!(
+                import(&document(graph)),
+                expected,
+                "{target}, pc first: {parent_first}"
+            );
+        }
+    }
+}
+
 /// Siblings stay shared (owner ruling of 2026-12-04): `pc`, a composite pruned by its own guard,
 /// holds `pc.b` and `pc.c`, which both list `pc.b.y`, with `pc` listing it too or not, and the
 /// two siblings in either `@graph` order. `pc.b` and `pc.c` nest in neither direction, so the
