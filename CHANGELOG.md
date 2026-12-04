@@ -88,7 +88,7 @@ outputs did not move (GitHub #889).
 
 ### Release
 
-- **0.7.0 closeout** (GitHub #PRNUM, issue #877). No version moves in this change: `development`
+- **0.7.0 closeout** (GitHub #916, issue #877). No version moves in this change: `development`
   has carried 0.7.0 since GitHub #889 (issue #835), so every workspace member, the internal
   path+version table, `Cargo.lock`, the descriptor's `oce-api-version:0.7.0`, the content-id
   pin's engine-version line, the blob and snapshot headers and every version-bearing golden
