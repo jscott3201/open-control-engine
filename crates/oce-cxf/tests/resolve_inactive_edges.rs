@@ -14,9 +14,9 @@ use serde_json::{Value, json};
 #[path = "resolve_inactive_edges/boundaries.rs"]
 mod boundaries;
 #[path = "resolve_inactive_edges/listed_twice.rs"]
-mod listed_twice;
+pub(crate) mod listed_twice;
 #[path = "resolve_inactive_edges/nested_bounds.rs"]
-mod nested_bounds;
+pub(crate) mod nested_bounds;
 #[path = "resolve_inactive_edges/nested_drivers.rs"]
 mod nested_drivers;
 #[path = "resolve_inactive_edges/nested_inputs.rs"]

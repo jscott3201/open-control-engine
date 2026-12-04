@@ -157,6 +157,17 @@ there: a pruned node listed twice that meets no nested port is dropped with its 
 (GitHub #194), so one wired to a block input leaves it to single assignment and one wired to a
 root output leaves it to the root rule.
 
+Both refusals reach a **disabled** output of a nested composite too: one rule holds for active
+ports and disabled outputs (owner rulings of 2026-12-03 and 2026-12-04, issue #866). A disabled node
+connected to the disabled output, driving it or reading it, or a pruned node listing it as its
+own output, whose side the walk cannot tell refuses the output with the same code and words, the
+output as subject, whatever it is related to and whatever else drives it. The output's drivers
+inside its composite decide how a relation with an input of the same composite reads
+([Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics)), and such a node can be counted
+neither inside nor outside. Before, it was not counted, and the document loaded with only the
+warnings its missing wiring left. Disabled nested inputs are not held to this rule yet; they
+follow in issue #907.
+
 ## Rule 1 — Composite discriminator (non-rejecting)
 
 > A node is a runtime composite if and only if its `S231:containsBlock` list is non-empty AND its
@@ -471,14 +482,18 @@ it, and the composite's other connections do not decide which", the input as sub
 input. That covers active feedback whose output is driven from inside (`sub.src.y → sub.yd`,
 `sub.yd → sub.u`), the same from a disabled `sub.yd` (its inside driver active, disabled with it
 under one guard, or a pruned block listing it), and a relation that drives a port twice either
-way. Where the input's only outside driver is disabled, issue #855's `inactive-conditional-node`
-of the same input stays beside the refusal: it is true under the pass-through reading, the reading
-in question. A relation with a disabled input is removed with it under either reading and keeps
-today's outcome. Two inputs and two outputs stay refused as contradictory, and a port related to
-itself keeps its refusal: contradictory when nothing drives it from outside, the boundary walk's
-cycle (`unresolved-reference` on the port) when something does. The root has no outside, so a root pass-through is outside the rule. Reading
-exterior feedback, and the input–input and output–output shapes, waits for composite lowering
-(M7). The [design note](design/same-composite-relations.md) enumerates every case.
+way. A disabled `sub.yd` with a disabled driver, reader or pruned lister whose side of `sub`
+cannot be derived is refused itself, as `malformed-document` with the subject `sub.yd`, related
+to `sub.u` or not ([Active nodes](#active-nodes); issue #866). Where the input's only outside
+driver is disabled, issue #855's `inactive-conditional-node` of the same input stays beside the
+refusal: it is true under the pass-through reading, the reading in question. A relation with a
+disabled input is removed with it under either reading and keeps today's outcome. Two inputs
+and two outputs stay refused as contradictory, and a port related to itself keeps its refusal:
+contradictory when nothing drives it from outside, the boundary walk's cycle
+(`unresolved-reference` on the port) when something does. The root has no outside, so a root
+pass-through is outside the rule. Reading exterior feedback, and the input–input and
+output–output shapes, waits for composite lowering (M7). The
+[design note](design/same-composite-relations.md) enumerates every case.
 
 The boundary walk preserves canonical target order and duplicate multiplicity below its resource
 limits. It checks an active-path cycle or missing boundary node before the hop limit, so those

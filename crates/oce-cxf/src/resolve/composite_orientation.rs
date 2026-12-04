@@ -104,8 +104,8 @@ pub(super) struct CompositeOrientation {
     /// (`dropped_drivers`): the port was reinstated for an active composite that declares it.
     pruned_output_listers: HashMap<String, Vec<NodeIx>>,
     /// Each disabled output of a nested composite a pruned node lists as its own output, with
-    /// every such pruned node (`same_composite`): a disabled output's drivers are often disabled
-    /// with it.
+    /// every such pruned node (`same_composite` and `dropped_drivers`): a disabled output's
+    /// drivers are often disabled with it.
     disabled_output_listers: HashMap<String, Vec<NodeIx>>,
 }
 
