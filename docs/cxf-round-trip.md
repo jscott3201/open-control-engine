@@ -267,9 +267,10 @@ and through it `import_cxf` and both facade load entry points, refuses it as `ma
 rather than keep one of the two values: a node's key, a key inside a value, a term bound twice in
 one map of the `@context`, a key of the document itself. Keys are compared after JSON unescaping,
 byte for byte, with no Unicode normalization; a key written twice with the same value is refused
-too. A term bound in two maps of a `@context` list is not a repeat and loads as before, the later
-binding winning. [Host responsibilities](host-responsibilities.md#a-member-written-twice) has the
-messages and what is refused first.
+too. A term bound in two maps of a `@context` list is not a repeat; `import_cxf` refuses one bound
+to two different IRIs that way as `non-subset-construct` (issue #902), and accepts one bound again
+to the same IRI. [Host responsibilities](host-responsibilities.md#a-member-written-twice) has the
+messages, what "the same IRI" means and what is refused first.
 
 Composite *nesting* is bounded at 64. Boundary lowering is iterative and separately rejects paths
 beyond 64 non-top `isConnectedTo` hops or documents beyond 65,536 target examinations or 8 MiB of

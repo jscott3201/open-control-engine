@@ -89,7 +89,7 @@ fn a_term_bound_again_to_the_same_iri_loads_as_if_bound_once() {
 
 #[test]
 fn an_escaped_spelling_of_the_same_iri_is_the_same_binding() {
-    // JSON unescaping comes first: `S231` is `S231`, `\/` is `/`.
+    // JSON unescaping comes first: `\u0053231` is `S231`, `\/` is `/`.
     let text = CONNECTOR_ATTRS.replacen(
         "\"@context\": {",
         "\"@context\": [{\"S231\": \"http:\\/\\/data.ashrae.org\\/\\u0053231#\"}, {",
@@ -105,6 +105,34 @@ fn an_escaped_spelling_of_the_same_iri_is_the_same_binding() {
     // An escape that spells another IRI is another binding.
     let other = text.replacen("\\u0053231#", "\\u0073231#", 1);
     assert_eq!(import(other.as_bytes()), Err(vec![rebound("S231", 0, 1)]));
+}
+
+#[test]
+fn an_escaped_spelling_of_a_term_in_another_map_is_the_same_term() {
+    // The first map writes the key `lo` as a JSON escape (a backslash, `u006c`, then `o`): once
+    // unescaped it is `lo`, one term bound to two IRIs, refused once.
+    let escaped = format!("{}u006co", '\\');
+    let text = CONNECTOR_ATTRS.replacen(
+        "\"@context\": {",
+        &format!("\"@context\": [{{\"{escaped}\": \"{MAX}\"}}, {{\"lo\": \"{MIN}\"}}, {{"),
+        1,
+    );
+    let text = text.replacen("},\n  \"@graph\"", "}],\n  \"@graph\"", 1);
+    assert!(text.contains(&escaped));
+    assert_eq!(import(text.as_bytes()), Err(vec![rebound("lo", 0, 1)]));
+}
+
+#[test]
+fn terms_that_differ_only_in_case_or_normalization_load_as_two_terms() {
+    let once = import(&bytes(&with_context(fixture_context()))).expect("the fixture loads");
+    for (first, second) in [("lo", "LO"), ("\u{e9}", "e\u{301}")] {
+        let doc = with_context(json!([fixture_context(), { first: MAX }, { second: MIN }]));
+        assert_eq!(
+            import(&bytes(&doc)),
+            Ok(once.clone()),
+            "{first:?} {second:?}"
+        );
+    }
 }
 
 #[test]

@@ -447,26 +447,27 @@ spellings keeps its point paths; a relative `@id` that no `@context` can canonic
 at load with a typed `relative-iri` diagnostic rather than admitted under a spelling-dependent
 key, and so is a relative `@type` or `isOfDataType` token (issue #636, below). The supported `@context` form is an inline prefix map — a single map, or a list of maps
 merged in order (one map binds a term once: a term bound twice in one map is refused, and so is a
-term a later map of a list binds to a different IRI, [below](#a-member-written-twice)); a remote context reference, `@base`, `@import`,
-`@vocab`, prefix bindings that are not absolute IRIs, and term definitions that use another active
-prefix are refused at load as non-subset constructs rather than silently ignored. The last case is
-a nested compact IRI; it includes an absolute-looking value such as `urn:oce:names#` when the same
-context also declares `urn` as a term. Recursive context-term expansion is outside the supported
-subset. A term whose name is itself spelled as an IRI or a compact IRI (a `:` anywhere but first or
-last, or a `/` anywhere) must bind its own expansion (issue #591). An empty term is refused as
-`malformed-document`, subject the empty term, the error JSON-LD 1.1 calls an invalid term
-definition, and the term `_` as a non-subset construct, subject `_`, since JSON-LD 1.1 reads a
-`_:` token as a blank node identifier and never through a term (issue #612): through them a token
-with an empty prefix (`:R.con`) or a blank node token (`_:…Constant`) would load. A term matches a token before any
-other reading, so `"S231:ExtensionBlock": "http://example.org#Foo"` would let the document redirect
-a standard spelling; it is refused as `malformed-document`, the error JSON-LD 1.1 calls an invalid
-IRI mapping. Such a term must still bind its own expansion once every map of a list is merged,
-because a later map may bind the prefix it was read through for the first time; that shape, which
-JSON-LD accepts, is refused as a non-subset construct (a later map that binds the prefix to a
-different IRI is refused for the prefix too). A direct `@context` on an `@graph` node, one of its
-identity/type reference objects, or a modeled value/term object is also refused: context bindings
-are document-level only, and the engine never applies a scoped context to one semantic value. The
-canonical-key guarantee therefore holds for every document that loads at all.
+term a later map of a list binds to a different IRI, [below](#a-member-written-twice)); a remote
+context reference, `@base`, `@import`, `@vocab`, prefix bindings that are not absolute IRIs, and
+term definitions that use another active prefix are refused at load as non-subset constructs rather
+than silently ignored. The last case is a nested compact IRI; it includes an absolute-looking value
+such as `urn:oce:names#` when the same context also declares `urn` as a term. Recursive context-term
+expansion is outside the supported subset. A term whose name is itself spelled as an IRI or a
+compact IRI (a `:` anywhere but first or last, or a `/` anywhere) must bind its own expansion (issue
+#591). An empty term is refused as `malformed-document`, subject the empty term, the error JSON-LD
+1.1 calls an invalid term definition, and the term `_` as a non-subset construct, subject `_`, since
+JSON-LD 1.1 reads a `_:` token as a blank node identifier and never through a term (issue #612):
+through them a token with an empty prefix (`:R.con`) or a blank node token (`_:…Constant`) would
+load. A term matches a token before any other reading, so `"S231:ExtensionBlock":
+"http://example.org#Foo"` would let the document redirect a standard spelling; it is refused as
+`malformed-document`, the error JSON-LD 1.1 calls an invalid IRI mapping. Such a term must still
+bind its own expansion once every map of a list is merged, because a later map may bind the prefix
+it was read through for the first time; that shape, which JSON-LD accepts, is refused as a
+non-subset construct (a later map that binds the prefix to a different IRI is refused for the prefix
+too). A direct `@context` on an `@graph` node, one of its identity/type reference objects, or a
+modeled value/term object is also refused: context bindings are document-level only, and the engine
+never applies a scoped context to one semantic value. The canonical-key guarantee therefore holds
+for every document that loads at all.
 
 A reference object (each value of a structural edge, `hasInput`, `hasOutput`, `hasParameter`,
 `hasConstant`, `containsBlock`, `hasInstance` or `isConnectedTo`, and of `isOfDataType`) is read as
@@ -780,13 +781,13 @@ and the message names the IRI found and the IRI expected:
 
 In a list of context maps each term the check reads has one IRI: a term a later map binds to a
 different IRI is refused first, as a non-subset construct ([A member written
-twice](#a-member-written-twice)), and the namespace is not judged. Another prefix bound to the published IRI is the same namespace under another name and is
-accepted. A node that writes one property in two spellings
-(an explicit `null` or `[]` compact key counts; `S231:unit` beside `qudt:hasUnit` is two
-spellings of `unit`, and is refused even when the two values agree) and a key that names a modeled
-property only after trimming surrounding whitespace (`"S231:hasUnit "`, `"qudt:hasUnit "`), or
-is a refused `hasUnit` key only then (`"qudt:hasUnit "` with no `qudt` binding), are refused as
-`malformed-document`, as is any key — modeled or
+twice](#a-member-written-twice)), and the namespace is not judged. Another prefix bound to the
+published IRI is the same namespace under another name and is accepted. A node that writes one
+property in two spellings (an explicit `null` or `[]` compact key counts; `S231:unit` beside
+`qudt:hasUnit` is two spellings of `unit`, and is refused even when the two values agree) and a key
+that names a modeled property only after trimming surrounding whitespace (`"S231:hasUnit "`,
+`"qudt:hasUnit "`), or is a refused `hasUnit` key only then (`"qudt:hasUnit "` with no `qudt`
+binding), are refused as `malformed-document`, as is any key — modeled or
 not — written more than once on one `@graph` node, since JSON parsing would silently keep only one
 of the values. None of these is silently
 dropped.
@@ -1007,18 +1008,19 @@ refused too.
 The refusal is `oce_cxf::parse_document`'s, so `import_cxf` and both facade load entry points give
 it, and nothing is loaded: `malformed-document`, one diagnostic for each key of each object that
 writes it more than once, naming the key (64 bytes of it at most, invisible characters escaped,
-a node's own key included since issue #901), how many times it is written, and where, sorted as every refusal list is and held to the list's
-budget ([A refusal list is a bounded answer](#a-refusal-list-is-a-bounded-answer)). The subject is
-the node for a repeat on a node or in one of its values (its `@id`, or `@graph[<i>]` when it wrote
-none); the term for a term bound twice in a `@context` map, and for a repeat inside a term's
-definition in the `@context` map; none for a repeat inside an entry of a `@context` list or at the
-document's top level. A node's own key written twice keeps the words, code and subject it had
-when the resolver refused it ("node `<id>` writes the key `<key>` 3 times; a key may appear once
-per node, and a repeat would silently keep only one of the values"), with the key quoted as every
-other key is: until issue #901 it was quoted whole and raw, so a node writing a 1 MiB key twice
-was refused with a message over 1 MiB, and a key holding U+202E reached the message unescaped. A
-parse that cannot read back what it recorded, which nothing in the engine causes, is refused with
-one `malformed-document` error saying so, never read as a document that writes no member twice.
+a node's own key included since issue #901), how many times it is written, and where, sorted as
+every refusal list is and held to the list's budget ([A refusal list is a bounded
+answer](#a-refusal-list-is-a-bounded-answer)). The subject is the node for a repeat on a node or in
+one of its values (its `@id`, or `@graph[<i>]` when it wrote none); the term for a term bound twice
+in a `@context` map, and for a repeat inside a term's definition in the `@context` map; none for a
+repeat inside an entry of a `@context` list or at the document's top level. A node's own key written
+twice keeps the words, code and subject it had when the resolver refused it ("node `<id>` writes the
+key `<key>` 3 times; a key may appear once per node, and a repeat would silently keep only one of
+the values"), with the key quoted as every other key is: until issue #901 it was quoted whole and
+raw, so a node writing a 1 MiB key twice was refused with a message over 1 MiB, and a key holding
+U+202E reached the message unescaped. A parse that cannot read back what it recorded, which nothing
+in the engine causes, is refused with one `malformed-document` error saying so, never read as a
+document that writes no member twice.
 
 Two things change for such a document. First, the parse errors a repeat met before are returned
 first and unchanged (`CxfError::Json`, no code and no subject): a modeled key written twice on a

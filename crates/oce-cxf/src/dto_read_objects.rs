@@ -336,8 +336,8 @@ impl<'de> Visitor<'de> for ContextVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Context, A::Error> {
-        // Each entry's own keys are terms; a term bound in two entries is no repeat, the later
-        // binding winning when the maps are merged.
+        // Each entry's own keys are terms; a term bound in two entries is no repeat of one object.
+        // The import refuses one bound to two different IRIs when the maps are merged (issue #902).
         let mut entries = Vec::new();
         while let Some(entry) = seq.next_element_seed(TextAt(Place::ContextTerms))? {
             repeated_members::ended_under(Container::Context, Holder::Entry(entries.len()));

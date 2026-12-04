@@ -14,7 +14,7 @@
 //! after JSON unescaping ([`super::merge_context_entries`]); a token read through the term means
 //! that text, never re-expanded. So two bindings are the same IRI when their text is equal byte
 //! for byte, which is how JSON-LD 1.1 compares IRI mappings: no case folding (`HTTP://` and
-//! `http://` differ), no percent-decoding, no Unicode normalization, while `"x"` and `"x"`
+//! `http://` differ), no percent-decoding, no Unicode normalization, while `"\u0078"` and `"x"`
 //! are one. The forms a binding cannot take are refused by the rules that already own them, and
 //! never reach this comparison:
 //!

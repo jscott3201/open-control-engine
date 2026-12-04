@@ -582,7 +582,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   {"S231": "http://data.ashrae.org/S231#"}]` loaded as if `S231` were bound once. The import now
   refuses such a document as `non-subset-construct`, in either order, before any node is read:
   one diagnostic per term, in term order, subject the term, "@context term `lo` is bound in entry
-  1 of the `@context` list and to a different IRI in entry 2; …", the term quoted in at most 64
+  0 of the `@context` list and to a different IRI in entry 1; …", the term quoted in at most 64
   bytes with invisible characters escaped and no IRI quoted. A term bound again to the same IRI is
   accepted. The same IRI is the same text byte for byte after JSON unescaping, as JSON-LD compares
   IRI mappings; `null`, a compact IRI through a bound prefix and every other binding the reader

@@ -264,6 +264,59 @@ fn a_long_or_hidden_term_is_quoted_as_an_excerpt_with_its_invisible_characters_e
 }
 
 #[test]
+fn a_refused_binding_between_two_different_iris_is_refused_beside_the_rebinding() {
+    // The refused middle binding is never one, so the rebinding names the first and third maps,
+    // and both refusals are raised.
+    for (middle, code) in [
+        (json!({ "lo": null }), DiagCode::MalformedDocument),
+        (json!({ "lo": "relative" }), DiagCode::NonSubsetConstruct),
+    ] {
+        let context = list(&[json!({ "lo": MAX }), middle.clone(), json!({ "lo": MIN })]);
+        let (_, diags) = read(&context);
+        assert_eq!(diags.len(), 2, "{middle}: {diags:?}");
+        assert_eq!(diags[0].code, code, "{middle}");
+        assert_eq!(diags[0].subject.as_deref(), Some("lo"), "{middle}");
+        assert_eq!(diags[1], rebound("lo", 0, 2), "{middle}");
+    }
+}
+
+#[test]
+fn a_remote_entry_beside_a_rebinding_is_refused_with_it() {
+    let remote = "http://example.org/context.jsonld";
+    let (_, diags) = read(&list(&[
+        json!({ "lo": MAX }),
+        json!(remote),
+        json!({ "lo": MIN }),
+    ]));
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
+    assert_eq!(diags[0].subject.as_deref(), Some(remote));
+    assert_eq!(diags[1], rebound("lo", 0, 2));
+}
+
+#[test]
+fn a_term_bound_only_in_two_later_maps_is_named_by_their_positions() {
+    let (_, diags) = read(&list(&[
+        json!({ "a": MAX }),
+        json!({ "lo": MAX }),
+        json!({ "b": MIN }),
+        json!({ "lo": MIN }),
+    ]));
+    assert_eq!(diags, [rebound("lo", 1, 3)]);
+}
+
+#[test]
+fn terms_that_differ_only_in_case_or_normalization_are_two_terms() {
+    // Terms are compared as keys are, byte for byte: no case folding, no Unicode normalization.
+    for (first, second) in [("lo", "LO"), ("\u{e9}", "e\u{301}")] {
+        let (table, diags) = read(&list(&[json!({ first: MAX }), json!({ second: MIN })]));
+        assert!(diags.is_empty(), "{first:?} {second:?}: {diags:?}");
+        assert_eq!(table[first], MAX);
+        assert_eq!(table[second], MIN);
+    }
+}
+
+#[test]
 fn many_maps_of_many_rebound_terms_cost_one_lookup_a_binding_and_a_bounded_list() {
     // 64 maps of 4,096 terms each, every term bound to a new IRI in every map: 262,144 bindings,
     // 4,096 refusals, one per term, each naming entries 0 and 1.

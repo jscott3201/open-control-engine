@@ -67,9 +67,9 @@
 //! binds to an IRI other than the one an earlier map bound it to is refused as
 //! `NonSubsetConstruct`, one diagnostic per term, where JSON-LD lets the later binding win; a term
 //! bound again to the same IRI, byte for byte, is accepted (issue #902, owner ruling of
-//! 2026-12-04; see [`context_list_rebinding`] for what "the same IRI" is). Within a map, `@base`, `@import`, and `@vocab` are refused as
-//! `NonSubsetConstruct`: all change identity semantics this engine does not implement, and
-//! skipping them silently
+//! 2026-12-04; see [`context_list_rebinding`] for what "the same IRI" is). Within a map, `@base`,
+//! `@import`, and `@vocab` are refused as `NonSubsetConstruct`: all change identity semantics this
+//! engine does not implement, and skipping them silently
 //! would reintroduce the exact spelling-dependent-identity hazard this pass exists to close.
 //! Every other `@`-keyword entry (`@version`, `@protected`, …) is skipped. An empty term is
 //! refused as `MalformedDocument` (JSON-LD 1.1 calls it an invalid term definition) and the term

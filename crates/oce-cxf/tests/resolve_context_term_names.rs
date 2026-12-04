@@ -241,8 +241,8 @@ fn a_term_bound_to_its_own_expansion_is_accepted() {
 
 #[test]
 fn every_context_map_is_judged_whatever_a_later_map_says() {
-    // In a list of maps a later binding replaces an earlier one, but JSON-LD refuses an invalid
-    // definition where it is made: a redirect is refused whether a later map restores the
+    // In a list of maps JSON-LD lets a later binding replace an earlier one, but it refuses an
+    // invalid definition where it is made: a redirect is refused whether a later map restores the
     // identity mapping or the redirect is the later map.
     let full = format!("{S231_NS}ExtensionBlock");
     let refused = vec![redirect(
