@@ -184,6 +184,28 @@ epoch configuration and realtime/storage orchestration are not facade capabiliti
 
 Supply time from a source you trust to be monotonic. The engine cannot detect a clock that jumped.
 
+**A dwell can end up to its tolerance early, and needs a clock that is right to a unit.** The eight
+classes that wait a duration (`Stage`, `Timer`, `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`,
+`TrueHoldWithReset`, `Proof` and `VariablePulse`'s minimum hold) decide that it has run by the
+[expiry rule](execution-profile.md#dwell-expiry): at the duration, or up to a tolerance before
+it, `1e-9 * duration` plus four units in the last place of the larger of the frame time and the
+expiry time (the duration itself, for a class that compares an elapsed time), and never more
+than a quarter of the duration. That is what lets a delay of thirty 0.1 s frames end at the
+thirtieth frame although `f64` cannot hold those instants. Three things follow for a host:
+
+- Supply each frame instant to within a unit in the last place: the nearest `f64` to the real
+  instant, or `t0 + k * period`. A clock made by adding the period (`t += period`) drifts, and at
+  a large start time (UNIX epoch seconds) its rate is off by more than the tolerance covers: a
+  long dwell then ends a frame late, as every dwell could before the rule.
+- Do not author a duration to end a hair after a frame and expect the next frame: within the
+  tolerance it ends at that frame.
+- Keep frame steps at or above four units in the last place of the frame time (about 1e-6 s at
+  UNIX epoch seconds; under 6e-11 s at run times below a day). On a
+  negative clock a smaller step can make `Proof`'s inner timer read expired at one frame and not
+  at the next, because the unit shrinks as the clock runs toward zero; and a negative clock that
+  passes a power of two toward zero can clear `TimerAccumulating`'s `passed` for a few frames
+  across a rising edge of `u`. A clock at or above 0 does neither.
+
 ## One call is one HostTick transition
 
 The engine uses the fixed [HostTick v1 execution profile](execution-profile.md). Every successful

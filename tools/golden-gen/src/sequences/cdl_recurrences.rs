@@ -1,5 +1,7 @@
 //! Per-tick recurrence helpers for CDL source semantics and named execution-profile projections.
 
+use crate::dwell::dwell_reached;
+
 pub(crate) fn buildings_line(x1: f64, f1: f64, x2: f64, f2: f64, u: f64) -> f64 {
     let x_lim = clamp(u, x1, x2);
     let slope = (f2 - f1) / (x2 - x1);
@@ -36,7 +38,11 @@ pub(crate) fn true_delay(time: &[f64], u: &[bool], delay_time: f64) -> Vec<bool>
         if input && !previous_u {
             entry_time = Some(t);
         }
-        out.push(input && entry_time.is_some_and(|entry| t - entry >= delay_time));
+        out.push(
+            input
+                && entry_time
+                    .is_some_and(|entry| dwell_reached(t - entry, delay_time, delay_time, t)),
+        );
         if !input {
             entry_time = None;
         }
@@ -115,7 +121,7 @@ pub(crate) fn true_delay_output(
         (delay <= 0.0, 0.0)
     } else {
         let next_timer = timer + (t - previous_time).max(0.0);
-        (next_timer >= delay, next_timer)
+        (dwell_reached(next_timer, delay, delay, t), next_timer)
     }
 }
 
@@ -292,4 +298,41 @@ pub(crate) fn pre(u: &[bool], pre_u_start: bool) -> Vec<bool> {
 pub(crate) fn true_delay_on_init(time: &[f64], u: &[bool], delay_time: f64) -> Vec<bool> {
     assert_eq!(time.len(), u.len(), "TrueDelay time/input length mismatch");
     true_delay(time, u, delay_time)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+
+    /// Issue #883: `TrueDelay` from its entry time.
+    #[test]
+    fn the_true_delay_from_its_entry_time_ends_at_the_frame_its_delay_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let u: Vec<bool> = (0..clock.len()).map(|k| k >= arm).collect();
+            true_delay(clock, &u, d).iter().position(|y| *y)
+        });
+    }
+
+    /// Issue #883: `TrueDelay` as a summed timer, with and without the delay on the first
+    /// instant.
+    #[test]
+    fn the_true_delay_with_a_summed_timer_ends_at_the_frame_its_delay_names() {
+        for delay_on_init in [false, true] {
+            assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+                let (mut prev_time, mut prev_u, mut held, mut timer) = (None, false, false, 0.0);
+                let mut first = None;
+                for (k, &t) in clock.iter().enumerate() {
+                    let u = k >= arm;
+                    let (y, next_timer) =
+                        true_delay_output(t, u, d, delay_on_init, prev_time, prev_u, held, timer);
+                    (prev_time, prev_u, held, timer) = (Some(t), u, y, next_timer);
+                    if y && first.is_none() {
+                        first = Some(k);
+                    }
+                }
+                first
+            });
+        }
+    }
 }

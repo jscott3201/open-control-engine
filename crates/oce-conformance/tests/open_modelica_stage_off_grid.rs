@@ -9,7 +9,10 @@
 //!   the late expiry of `docs/design/stage-settled-state.md` section 2.3, and a start below `-h`
 //!   at `holdDuration = 0`, 1.5 s and 2 s (the last a whole number of frames, as a control).
 //! - `StageTenthFramePilot`: two hundred 0.1 s frames, holds of one, three and ten frames, where
-//!   `time + holdDuration` need not be a frame instant in `f64`.
+//!   `time + holdDuration` need not be a frame instant in `f64`. The engine ends each of those
+//!   holds at the frame it names all the same, by the dwell-expiry rule of issue #883
+//!   (`docs/design/dwell-expiry-tolerance.md`), and equals OpenModelica on all nine runs on all
+//!   three clocks.
 //!
 //! **How the input is held.** `u` changes at a frame instant and is constant until the next. As
 //! in `open_modelica_stage.rs` each trace drives every `Stage` twice, from a variable set inside
@@ -33,26 +36,31 @@
 //! at the frames and between them, and for where the engine's frame-sampled output equals it.
 //! **It is not an oracle for** which of the two is right when they differ: by the owner's ruling
 //! of 2026-12-02 on issue #874 a hold that is not a multiple of the frame period is accepted as
-//! frame sampling, with the limit revised on this evidence the same day: "The engine never
-//! changes stage sooner than `holdDuration` after its own last change (exact, by construction).
-//! Against a Modelica tool, a hold that is not a multiple of the frame period gives a different
-//! firing sequence; no bound on how far apart the two are is claimed". The engine tables are
-//! those of the settled-state rule of issue #874 (`docs/design/stage-settled-state.md`), which
-//! resolved `DVG-000015` on the on-grid runs of `StagePilot`. What the ruling rests on is tested
-//! in `open_modelica_stage_hold_claim.rs`, with the equations that explain each difference, and
-//! the engine equals those equations evaluated by the settled-state rule on every run and clock.
+//! frame sampling, with the limit as the owner adopted it on 2026-12-04 with the expiry rule of
+//! issue #883: "The engine never changes stage sooner than `holdDuration`, less the expiry
+//! tolerance, after its own last change [...]. Against a Modelica tool, a hold that is not a
+//! multiple of the frame period gives a different firing sequence; no bound on how far apart
+//! the two are is claimed". The engine tables are those of the settled-state rule of issue #874
+//! (`docs/design/stage-settled-state.md`), which resolved `DVG-000015` on the on-grid runs of
+//! `StagePilot`, and of the dwell-expiry rule of issue #883, which resolved `DVG-000017` on the
+//! 0.1 s runs. What the ruling rests on is tested in `open_modelica_stage_hold_claim.rs`, with
+//! the equations that explain each difference, and the engine equals those equations evaluated
+//! by the settled-state rule on every run and clock.
 //!
 //! **The register.** Every run that differs is registered, under the entry of its cause
 //! ([`Expect::Registered`] rows; [`Expect`] has no other way to differ). The 17 runs on 1 s frames
 //! that differ, every one at a hold of 0.3, 1.5 or 2.5 s, are `DVG-000016`, an accepted and
-//! documented limit registered open after that build re-blessed these tables. The six runs on
-//! 0.1 s frames that differ are `DVG-000017`, open and not accepted: each hold there is one or
-//! three frames, and what separates them from OpenModelica is `f64` clock arithmetic alone.
-//! Issue #883 decides that entry: keep the exact comparison and accept it, or compare with a
-//! tolerance and resolve it.
+//! documented limit registered open after issue #874's build re-blessed these tables.
 //! `registered_runs_name_exactly_the_open_entries_this_file_compares` holds the rows to the
-//! register both ways, a row under `DVG-000016` to a hold off the frame grid and one under
-//! `DVG-000017` to a hold on it at 0.1 s frames, and each entry's evidence to the tables it binds.
+//! register both ways, a row under `DVG-000016` to a hold off the frame grid, and the entry's
+//! evidence to the tables it binds.
+//!
+//! The six runs on 0.1 s frames that differed under the exact comparison `t >= tNext` (each at
+//! a hold of one or three frames, by `f64` clock arithmetic alone) were `DVG-000017`, resolved
+//! by issue #883's build: the register keeps the engine table it was registered with, byte for
+//! byte, as `stage_tenth_frame.exact_expiry.engine.csv`, and
+//! `the_resolved_entry_keeps_the_table_of_the_exact_expiry` holds it to the frames where it
+//! parted from OpenModelica.
 //!
 //! This file is in the `conformance` binary, which no per-PR job runs (nightly
 //! `release-gate.yml` and `gate.sh full`).
@@ -75,10 +83,6 @@ pub(crate) const WINDOW: f64 = 1e-6;
 /// The accepted limit of issue #874: with a hold that is not a multiple of the frame period the
 /// engine fires on another sequence than OpenModelica.
 const OFF_GRID_HOLD: &str = "DVG-000016";
-/// Open and not accepted, for issue #883 to decide: at 0.1 s frames a hold of a whole number of
-/// frames can end an ulp past the frame it names in `f64`, and the engine fires at a later one.
-const CLOCK_ARITHMETIC: &str = "DVG-000017";
-
 /// How the engine's output must relate to OpenModelica's over one run, on the table's clock.
 /// There is no way to differ outside a registered entry.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -217,7 +221,7 @@ pub(crate) struct Pilot {
     /// Frames per second: 1 or 10.
     pub(crate) rate: usize,
     pub(crate) clocks: &'static [Clock],
-    canonical: &'static str,
+    pub(crate) canonical: &'static str,
     firings: &'static str,
     engine: &'static str,
     provenance: &'static str,
@@ -347,32 +351,15 @@ pub(crate) fn pilots() -> [Pilot; 2] {
                 ("2.0", Equal),
             ]),
         ]),
-        // Every hold here is one, three or ten frames, on the grid. What differs is `f64` clock
-        // arithmetic: a hold that ends an ulp past the frame it names. It is not `DVG-000016`'s
-        // cause; it is `DVG-000017`'s, open and not accepted, which issue #883 decides.
+        // Every hold here is one, three or ten frames, on the grid, and the engine ends each at
+        // the frame it names (the dwell-expiry rule of issue #883). Under the exact comparison
+        // six of these runs differed by `f64` clock arithmetic: `DVG-000017`, resolved, whose
+        // frames `open_modelica_stage_exact_expiry.rs` keeps.
         pilot!("StageTenthFramePilot", "stage_tenth_frame", 200, 10,
             &[Clock::Table, Clock::Product, Clock::Sum], vec![
-            trace("cycle", "cycle", (8, None, 0), &[
-                ("0.1", Registered(CLOCK_ARITHMETIC, &[(3, 3), (12, 12), (14, 14), (17, 17), (19, 19), (23, 23), (28, 28),
-                    (33, 33), (38, 38), (162, 162), (164, 164), (167, 167), (169, 169), (172, 172), (174, 174), (177, 177),
-                    (179, 179), (182, 182), (184, 184), (187, 187), (189, 189), (192, 192), (194, 194), (197, 197), (199, 199)])),
-                ("0.3", Registered(CLOCK_ARITHMETIC, &[(87, 101), (111, 131), (141, 164), (174, 194)])),
-                ("1.0", Equal),
-            ]),
-            trace("alternate", "alternate", (2, None, 0), &[
-                ("0.1", Registered(CLOCK_ARITHMETIC, &[(3, 3), (12, 12), (14, 14), (17, 17), (23, 23), (28, 28), (33, 33),
-                    (38, 38), (162, 162), (164, 164), (167, 167), (172, 172), (174, 174), (177, 177), (182, 182), (184, 184),
-                    (187, 187), (192, 192), (194, 194), (197, 197)])),
-                ("0.3", Registered(CLOCK_ARITHMETIC, &[(87, 88), (90, 92), (96, 98), (100, 101), (103, 104), (108, 109),
-                    (111, 112), (114, 116), (126, 128), (130, 131), (133, 134), (138, 139), (141, 142), (144, 146), (156, 158),
-                    (160, 161), (163, 164), (166, 167), (174, 176), (178, 179), (181, 182), (186, 187), (189, 190), (192, 194)])),
-                ("1.0", Equal),
-            ]),
-            trace("top_stage", "topStage", (2, None, 0), &[
-                ("0.1", Registered(CLOCK_ARITHMETIC, &[(169, 169)])),
-                ("0.3", Registered(CLOCK_ARITHMETIC, &[(170, 170)])),
-                ("1.0", Equal),
-            ]),
+            trace("cycle", "cycle", (8, None, 0), &[("0.1", Equal), ("0.3", Equal), ("1.0", Equal)]),
+            trace("alternate", "alternate", (2, None, 0), &[("0.1", Equal), ("0.3", Equal), ("1.0", Equal)]),
+            trace("top_stage", "topStage", (2, None, 0), &[("0.1", Equal), ("0.3", Equal), ("1.0", Equal)]),
         ]),
     ]
 }
@@ -395,6 +382,11 @@ fn csv_rows(text: &str, header: &str) -> Vec<Vec<String>> {
 }
 
 impl Pilot {
+    /// This pilot with another committed engine table in place of its own.
+    pub(crate) fn with_engine_table(self, engine: &'static str) -> Pilot {
+        Pilot { engine, ..self }
+    }
+
     /// The canonical table as named columns, a value per frame.
     pub(crate) fn reference(&self) -> BTreeMap<String, Vec<f64>> {
         let table = CombiTimeTable::parse(self.canonical).expect("the canonical table");
@@ -536,7 +528,7 @@ pub(crate) fn differing_frames(a: &[f64], b: &[f64]) -> Vec<usize> {
     (0..a.len()).filter(|k| a[*k] != b[*k]).collect()
 }
 
-fn expand(ranges: &[(usize, usize)]) -> Vec<usize> {
+pub(crate) fn expand(ranges: &[(usize, usize)]) -> Vec<usize> {
     assert!(ranges.windows(2).all(|pair| pair[0].1 + 1 < pair[1].0));
     ranges
         .iter()
@@ -636,12 +628,13 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
         let runs: usize = pilot.traces.iter().map(|trace| trace.runs.len()).sum();
         assert_eq!(recorded.len(), 1 + runs * clocks, "{}", pilot.stem);
     }
-    // Of the 34 runs the engine equals OpenModelica at every frame on eleven: the six at a
+    // Of the 34 runs the engine equals OpenModelica at every frame on seventeen: the six at a
     // 0.5 s hold on 1 s frames (every frame is at or after the hold's end, and the tool's firings
     // between frames do not move `y` on these traces), the start below `-h` at
-    // `holdDuration = 0` (neither stages) and at a hold of two frames, and the three runs at
-    // 0.1 s frames whose hold is ten frames, on the table's clock. Before the settled-state rule
-    // of issue #874 it was five: the 0.5 s holds then followed the zero hold's latch.
+    // `holdDuration = 0` (neither stages) and at a hold of two frames, and all nine runs at
+    // 0.1 s frames, on the table's clock. Under the exact expiry comparison it was eleven (the
+    // nine less the six of `DVG-000017`); before the settled-state rule of issue #874, five: the
+    // 0.5 s holds then followed the zero hold's latch.
     assert_eq!(
         equal,
         [
@@ -653,26 +646,71 @@ fn the_engine_equals_openmodelica_or_differs_at_exactly_the_pinned_frames() {
             "stage_off_grid eight hold 0.5",
             "stage_off_grid start_low hold 0.0",
             "stage_off_grid start_low hold 2.0",
+            "stage_tenth_frame cycle hold 0.1",
+            "stage_tenth_frame cycle hold 0.3",
             "stage_tenth_frame cycle hold 1.0",
+            "stage_tenth_frame alternate hold 0.1",
+            "stage_tenth_frame alternate hold 0.3",
             "stage_tenth_frame alternate hold 1.0",
+            "stage_tenth_frame top_stage hold 0.1",
+            "stage_tenth_frame top_stage hold 0.3",
             "stage_tenth_frame top_stage hold 1.0",
         ]
     );
 }
 
+/// At 0.1 s frames the engine equals OpenModelica at every frame of all nine runs on each of
+/// the three clocks: the instants a host would read (`k / 10`), `k * 0.1`, and 0.1 added `k`
+/// times, which differ from each other in the last place and none of which holds every instant
+/// exactly. Under the exact comparison the ten-frame holds alone differed at 281 frames on the
+/// summed clock and 11 on the product.
+#[test]
+fn at_tenth_second_frames_the_engine_equals_openmodelica_on_every_clock() {
+    let [_, tenth] = pilots();
+    let reference = tenth.reference();
+    let recorded = tenth.recorded_engine();
+    let mut compared = 0;
+    for trace in &tenth.traces {
+        let u = &reference[&format!("{}_u", trace.stem)];
+        for run in &trace.runs {
+            let openmodelica = &reference[&format!("{}_s{}", trace.stem, run.tag())];
+            for clock in tenth.clocks {
+                let label = format!("{} hold {} {clock:?}", trace.stem, run.hold);
+                let engine = tenth.engine_outputs(trace, run, *clock, u);
+                assert_eq!(
+                    engine,
+                    recorded[&engine_column(trace, run, *clock)],
+                    "{label}"
+                );
+                assert_eq!(&engine, openmodelica, "{label}");
+                compared += 1;
+            }
+        }
+    }
+    assert_eq!(compared, 27);
+    // The three clocks are three clocks: they differ at most frames.
+    let (table, product, sum) = (
+        tenth.instants(Clock::Table),
+        tenth.instants(Clock::Product),
+        tenth.instants(Clock::Sum),
+    );
+    assert!(differing_frames(&table, &product).len() > 10);
+    assert!(differing_frames(&table, &sum).len() > 100);
+}
+
 /// The `Registered` runs track the register, through the check `open_modelica_stage.rs` and
 /// `open_modelica_pulse_events.rs` use too: every id a run names is an open entry compared here,
 /// and every open entry compared here has runs. A run that differs can only be registered
-/// ([`Expect`]), and it is under the entry of its cause: `DVG-000016` if its hold is off its
-/// pilot's frame grid, `DVG-000017` if the hold is on the grid of 0.1 s frames (clock
-/// arithmetic, issue #883; `open_modelica_stage_hold_claim.rs` shows that each is the whole
-/// cause). `DVG-000016` binds the four committed tables by digest, `DVG-000017` the 0.1 s pair.
+/// ([`Expect`]), and it is under the entry of its cause: `DVG-000016`, a hold off its pilot's
+/// frame grid (`open_modelica_stage_hold_claim.rs` shows that it is the whole cause).
+/// `DVG-000016` binds the four committed tables by digest. No run on the frame grid differs:
+/// `DVG-000017`, which held the six that did at 0.1 s frames, is resolved (below).
 #[test]
 fn registered_runs_name_exactly_the_open_entries_this_file_compares() {
     const HERE: &str = "crates/oce-conformance/tests/open_modelica_stage_off_grid.rs";
     const TABLES: &str = "crates/oce-conformance/tests/fixtures/open_modelica/integers_stage";
     let mut named = BTreeSet::new();
-    let (mut off_grid, mut clock) = (Vec::new(), Vec::new());
+    let mut off_grid = Vec::new();
     let (mut engine, mut canonical) = (Vec::new(), Vec::new());
     for pilot in pilots() {
         for trace in &pilot.traces {
@@ -688,11 +726,6 @@ fn registered_runs_name_exactly_the_open_entries_this_file_compares() {
                         assert!(!on_the_grid, "{label}: under {id}, its hold on the grid");
                         off_grid.push(label);
                     }
-                    CLOCK_ARITHMETIC => {
-                        assert!(on_the_grid, "{label}: under {id}, its hold off the grid");
-                        assert_eq!(pilot.rate, 10, "{label}: under {id}, not at 0.1 s frames");
-                        clock.push(label);
-                    }
                     other => panic!("{label}: {other} is not an entry this file compares"),
                 }
             }
@@ -702,35 +735,19 @@ fn registered_runs_name_exactly_the_open_entries_this_file_compares() {
         canonical.push((path("canonical"), sha256(pilot.canonical.as_bytes())));
     }
     known_divergence::assert_rows_name_exactly_the_open_entries_compared_in(HERE, &named);
-    assert_eq!(named, BTreeSet::from([OFF_GRID_HOLD, CLOCK_ARITHMETIC]));
-    // Every run of the 1 s pilot that differs is the first entry's, every one of the 0.1 s
-    // pilot the second's.
+    assert_eq!(named, BTreeSet::from([OFF_GRID_HOLD]));
+    // Every run that differs is on the 1 s pilot.
     assert_eq!(off_grid.len(), 17);
     assert!(
         off_grid
             .iter()
             .all(|run| run.starts_with("stage_off_grid "))
     );
-    assert_eq!(
-        clock,
-        [
-            "stage_tenth_frame cycle hold 0.1",
-            "stage_tenth_frame cycle hold 0.3",
-            "stage_tenth_frame alternate hold 0.1",
-            "stage_tenth_frame alternate hold 0.3",
-            "stage_tenth_frame top_stage hold 0.1",
-            "stage_tenth_frame top_stage hold 0.3",
-        ]
-    );
-    // Each entry is open and binds the engine tables, then OpenModelica's: the register's order.
-    // The 0.1 s pilot is the second.
-    let tenth_frame = vec![engine[1].clone(), canonical[1].clone()];
+    // The entry is open and binds the engine tables, then OpenModelica's: the register's order.
     engine.extend(canonical);
-    for (id, tables) in [(OFF_GRID_HOLD, engine), (CLOCK_ARITHMETIC, tenth_frame)] {
-        let (state, evidence) = known_divergence::registered_evidence(id);
-        assert_eq!(state, known_divergence::reader::State::Open, "{id}");
-        assert_eq!(evidence, tables, "{id}");
-    }
+    let (state, evidence) = known_divergence::registered_evidence(OFF_GRID_HOLD);
+    assert_eq!(state, known_divergence::reader::State::Open);
+    assert_eq!(evidence, engine);
 }
 
 #[test]

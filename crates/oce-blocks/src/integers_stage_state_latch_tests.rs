@@ -6,6 +6,7 @@
 //! latched; and the regions next to the class that stay accepted.
 
 use super::IntegerStage;
+use crate::dwell_tests::reference_reached;
 use crate::integers_stage::threshold;
 use crate::integers_stage_state_tests::{
     CONDITION_HOLD, FAR_PAST_LATCH, assert_accepted, assert_refused,
@@ -118,7 +119,11 @@ fn the_check_starts_at_the_negative_next_event_time_nearest_zero_that_the_hold_c
         }
         for t in [t_next, edge, TWO_53, TWO_53 + 4.0, 1e300] {
             assert!(!moves(1.0, t), "{t:e}");
-            if t >= t_next {
+            // The block's condition for a latched region, under the dwell-expiry rule. At
+            // these times every gap is at least a unit of 1 s against a tolerance capped at a
+            // quarter of the 1 s hold, so the rule and the exact comparison agree.
+            assert_eq!(reference_reached(t, t_next, 1.0, t), t >= t_next);
+            if reference_reached(t, t_next, 1.0, t) {
                 assert_accepted(&stage, &latched(2, 0.5, 0.5, t_next, t));
             }
         }

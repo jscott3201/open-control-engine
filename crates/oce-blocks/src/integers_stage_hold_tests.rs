@@ -42,19 +42,46 @@ fn holds_one_ulp_either_side_of_the_frame_period() {
     follows.resize(20, 2);
     let just_under = stage_with_default_hysteresis(2, 1.0_f64.next_down(), 0);
     assert_eq!(outputs_at_one_second_frames(&just_under, &inputs), follows);
-    // One ulp over: the first expiry, `0 + holdDuration`, is after the 1 s frame, so the first
-    // event waits a frame. At a whole-second frame from 1 s on, `t + holdDuration` rounds to
-    // `t + 1` (a tie, to even), so every later hold is exactly one frame.
+    // One ulp over: the first expiry, `0 + holdDuration`, is one unit after the 1 s frame, which
+    // is inside the expiry tolerance (issue #883), so the first event is at that frame as well.
+    // Before the tolerance it waited a frame.
     let just_over = stage_with_default_hysteresis(2, 1.0_f64.next_up(), 0);
-    let mut waits_then_follows = follows.clone();
-    waits_then_follows[1] = 0;
-    assert_eq!(
-        outputs_at_one_second_frames(&just_over, &inputs),
-        waits_then_follows
-    );
+    assert_eq!(outputs_at_one_second_frames(&just_over, &inputs), follows);
     let words = words_after_each(&just_over, &one_second_frames(&inputs));
     assert_eq!(words[0][1], 1.0_f64.next_up().to_bits());
-    assert_eq!(f64::from_bits(words[2][1]), 3.0);
+    // The frame at 1 s fired and re-armed from its own time: `1 + holdDuration` is a tie,
+    // rounded to even.
+    assert_eq!(f64::from_bits(words[1][1]), 2.0);
+}
+
+/// The edge of the tolerance through the block: a hold that ends after the 1 s frame by less
+/// than `1e-9 * holdDuration` plus four units of the expiry fires at that frame, and one that
+/// ends later waits for the next. The tolerance here is written out, not read from the helper.
+#[test]
+fn a_hold_ending_just_after_a_frame_fires_there_only_inside_the_tolerance() {
+    let inputs = input_crossing_a_threshold_every_frame();
+    let mut inside = 0;
+    let mut outside = 0;
+    let about_the_edge = 1.0_f64 + 1e-9;
+    for steps in -6_i32..=12 {
+        let mut hold = about_the_edge;
+        for _ in 0..steps.unsigned_abs() {
+            hold = if steps > 0 {
+                hold.next_up()
+            } else {
+                hold.next_down()
+            };
+        }
+        // `tNext = 0 + hold`; the frame at 1 s is `hold - 1` short of it.
+        let tolerance = 1e-9 * hold + 4.0 * f64::EPSILON;
+        let fires_at_one_second = hold - 1.0 <= tolerance;
+        let stage = stage_with_default_hysteresis(2, hold, 0);
+        let y = outputs_at_one_second_frames(&stage, &inputs);
+        assert_eq!(y[1] == 1, fires_at_one_second, "hold {hold:e}");
+        inside += u32::from(fires_at_one_second);
+        outside += u32::from(!fires_at_one_second);
+    }
+    assert!(inside >= 4 && outside >= 4, "{inside} {outside}");
 }
 
 /// Section 2.3 of the design note: a hold that ends between two frames is seen at the first
@@ -128,11 +155,12 @@ fn a_hold_too_small_to_move_the_clock_behaves_as_a_zero_hold() {
     );
 }
 
-/// Decision 10 of the note: the expiry comparison stays exact, so at 0.1 s frames a nominal
-/// three-frame hold waits a fourth frame wherever `t(k) + 0.3` lands after `t(k + 3)` in `f64`.
-/// The single evaluation before issue #874 fired at the same frames on this trace.
+/// Issue #883 (`docs/design/dwell-expiry-tolerance.md`): at 0.1 s frames a nominal three-frame
+/// hold fires every third frame, on the product clock and on the summed one, although
+/// `t(k) + 0.3` lands after `t(k + 3)` in `f64` at the frames listed. Under the exact comparison
+/// the block waited a fourth frame at each of them.
 #[test]
-fn a_nominal_three_frame_hold_at_tenth_second_frames_waits_a_frame_where_the_sum_lands_late() {
+fn a_nominal_three_frame_hold_at_tenth_second_frames_fires_every_third_frame() {
     let product: Vec<f64> = (0..200).map(|k| f64::from(k) * 0.1).collect();
     let accumulated: Vec<f64> = (0..200)
         .scan(0.0, |t, _| {
@@ -141,39 +169,32 @@ fn a_nominal_three_frame_hold_at_tenth_second_frames_waits_a_frame_where_the_sum
             Some(now)
         })
         .collect();
-    let late_on_the_product: &[usize] =
-        &[10, 86, 96, 100, 110, 120, 130, 140, 150, 160, 173, 183, 196];
-    let late_on_the_sum: &[usize] = &[
-        7, 11, 42, 46, 50, 54, 58, 62, 66, 70, 74, 78, 82, 86, 90, 94, 98, 102, 106, 110, 114, 118,
-        122, 126, 130, 134, 138, 142, 146, 150, 154, 158,
-    ];
-    for (times, firings, late) in [
-        (&product, 62, late_on_the_product),
-        (&accumulated, 55, late_on_the_sum),
-    ] {
+    // Firings whose frame is before the `tNext` it answers in `f64`: the tolerance decided.
+    for (times, short_of_the_expiry) in [(&product, SHORT_ON_PRODUCT), (&accumulated, SHORT_ON_SUM)]
+    {
         let stage = stage_with_default_hysteresis(2, 0.3, 0);
         let steps: Vec<(f64, f64)> = times.iter().map(|t| (*t, 0.8)).collect();
         let words = words_after_each(&stage, &steps);
         let fired: Vec<usize> = (1..words.len())
             .filter(|&k| words[k][1] != words[k - 1][1])
             .collect();
-        assert_eq!(fired.len(), firings);
-        assert_eq!(fired[0], 3);
-        for pair in fired.windows(2) {
-            let first_at_or_after = (pair[0] + 1..times.len())
-                .find(|&j| times[j] >= times[pair[0]] + 0.3)
-                .expect("within the trace");
-            assert_eq!(pair[1], first_at_or_after);
-            assert!(pair[1] - pair[0] == 3 || pair[1] - pair[0] == 4);
+        assert_eq!(fired, (1..=66).map(|k| 3 * k).collect::<Vec<_>>());
+        let short = fired
+            .iter()
+            .filter(|&&k| times[k] < f64::from_bits(words[k - 1][1]))
+            .count();
+        assert_eq!(short, short_of_the_expiry);
+        // Never early: no firing is more than the tolerance before its expiry.
+        for &k in &fired {
+            let t_next = f64::from_bits(words[k - 1][1]);
+            assert!(t_next - times[k] <= 1e-9 * 0.3 + 4.0 * (t_next.next_up() - t_next));
         }
-        let waited: Vec<usize> = fired
-            .windows(2)
-            .filter(|pair| pair[1] - pair[0] == 4)
-            .map(|pair| pair[1])
-            .collect();
-        assert_eq!(waited, late);
     }
 }
+
+/// How many of the 66 firings above land one rounding short of `tNext`, per clock.
+const SHORT_ON_PRODUCT: usize = 15;
+const SHORT_ON_SUM: usize = 41;
 
 #[test]
 fn a_zero_hold_latches_from_a_start_below_the_hysteresis_and_a_hold_stages() {

@@ -5,6 +5,7 @@
 
 mod fine_step;
 
+use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{FREEZE_PROTECTION, b, i, input_b, input_r, r, sequence_golden};
@@ -434,7 +435,7 @@ impl TimerState {
         };
         let passed = if u && !self.prev_u {
             self.threshold <= 0.0
-        } else if u && y >= self.threshold {
+        } else if u && dwell_reached(y, self.threshold, self.threshold, t) {
             true
         } else if !u && self.prev_u {
             false
@@ -532,7 +533,7 @@ impl TrueFalseHoldState {
             } else {
                 self.false_hold_duration.max(0.0)
             };
-            if timer >= required {
+            if dwell_reached(timer, required, required, t) {
                 (u, 0.0)
             } else {
                 (self.held, timer)
@@ -569,5 +570,46 @@ impl PidState {
         let corrected_error = error - anti_windup_gain;
         self.integral += (Self::K / Self::TI) * corrected_error * dt;
         self.prev_t = Some(t);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+
+    /// Issue #883: the timer passes at the frame its threshold names.
+    #[test]
+    fn the_timer_passes_at_the_frame_its_threshold_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let mut timer = TimerState::new(d);
+            let mut first = None;
+            for (k, &t) in clock.iter().enumerate() {
+                let u = k >= arm;
+                if timer.output(t, u).passed && first.is_none() {
+                    first = Some(k);
+                }
+                timer.update(t, u);
+            }
+            first
+        });
+    }
+
+    /// Issue #883: the hold lets the output follow at the frame its duration names.
+    #[test]
+    fn the_true_false_hold_follows_its_input_at_the_frame_its_hold_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let mut hold = TrueFalseHoldState::new(d, d);
+            let mut released = None;
+            for (k, &t) in clock.iter().enumerate().skip(arm) {
+                // `y` starts true with `u` at the arming frame; `u` is false from the next.
+                let u = k == arm;
+                if !hold.output(t, u) && released.is_none() {
+                    released = Some(k);
+                }
+                hold.update(t, u);
+            }
+            released
+        });
     }
 }

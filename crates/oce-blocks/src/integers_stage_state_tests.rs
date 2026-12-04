@@ -7,6 +7,7 @@
 //! closure and liveness properties are `integers_stage_state_closure_tests.rs`.
 
 use super::{Block, IntegerStage};
+use crate::dwell_tests::reference_reached;
 use crate::integers_stage::threshold;
 use crate::integers_stage_tests::{init_region, tick};
 
@@ -82,8 +83,10 @@ fn the_condition_and_next_event_words_are_accepted_exactly_where_the_contract_al
     ];
     // At hold 0: the four times at or before 1 s, each Boolean pair with its one condition word.
     // At hold 1: those four with the one pair whose condition is false (word 6 true needs a hold
-    // that cannot move `tNext`), and the two times after 1 s and within the hold with all four.
-    for (hold_duration, expected_count) in [(0.0, 4 * 4), (1.0, 4 + 2 * 4)] {
+    // that cannot move `tNext`); the time one unit after 1 s, which is inside the tolerance of
+    // the dwell-expiry rule (issue #883) and so has expired, with that one pair too; and 2 s,
+    // within the hold and not expired, with all four.
+    for (hold_duration, expected_count) in [(0.0, 4 * 4), (1.0, 4 + 1 + 4)] {
         let stage = IntegerStage {
             hold_duration,
             ..stage
@@ -102,7 +105,8 @@ fn the_condition_and_next_event_words_are_accepted_exactly_where_the_contract_al
                             .iter()
                             .all(|word| *word <= 1);
                         let time_word = !t_next.is_nan() && t_next != f64::NEG_INFINITY;
-                        let settled = t >= t_next && (check_upper == 1 || check_lower == 0);
+                        let expired = reference_reached(t, t_next, hold_duration, t);
+                        let settled = expired && (check_upper == 1 || check_lower == 0);
                         let equality = (condition == 1) == settled;
                         let latch = condition != 1
                             || hold_duration <= 0.0
@@ -126,6 +130,54 @@ fn the_condition_and_next_event_words_are_accepted_exactly_where_the_contract_al
         }
         assert_eq!(accepted, expected_count, "hold {hold_duration}");
     }
+}
+
+/// Check 2 under the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`,
+/// section 5): a stored time inside the tolerance before `tNext` has expired, so the condition
+/// word must say so. A 0.7.0 development build before the rule compared exactly and stored the
+/// word false there; that snapshot is refused. The block itself never stands there with the
+/// checks open: it fires, and re-arms.
+#[test]
+fn a_stored_time_inside_the_expiry_tolerance_must_carry_the_expired_condition() {
+    let (stage, base) = after_a_firing();
+    let inside = 1.0_f64.next_up();
+    let mut exact_build = base.clone();
+    exact_build[1] = inside.to_bits();
+    assert_refused(&stage, &exact_build, CONDITION_EQUALITY);
+    // Nor can the word be true there: the hold moves that `tNext`.
+    let mut claimed = exact_build.clone();
+    claimed[6] = 1;
+    assert_refused(&stage, &claimed, CONDITION_HOLD);
+    // With the checks closed (upper false, lower true) the condition is false whatever the
+    // time, and the region passes.
+    let mut closed = exact_build.clone();
+    (closed[4], closed[5]) = (0, 1);
+    assert_accepted(&stage, &closed);
+    // Outside the tolerance (1e-9 s for this 1 s hold, plus four units) nothing has expired,
+    // and the false word is the right one.
+    for outside in [1.0 + 2e-9, 1.5, 2.0] {
+        let mut waiting = base.clone();
+        waiting[1] = f64::to_bits(outside);
+        assert_accepted(&stage, &waiting);
+    }
+    // The edge, to the unit: four units and 1e-9 of the hold.
+    let tolerance = 1e-9 + 4.0 * f64::EPSILON;
+    let mut refused = 0;
+    let mut accepted = 0;
+    let mut t_next = 1.0_f64 + 1e-9;
+    for _ in 0..12 {
+        let mut region = base.clone();
+        region[1] = t_next.to_bits();
+        if t_next - 1.0 <= tolerance {
+            assert_refused(&stage, &region, CONDITION_EQUALITY);
+            refused += 1;
+        } else {
+            assert_accepted(&stage, &region);
+            accepted += 1;
+        }
+        t_next = t_next.next_up();
+    }
+    assert!(refused >= 2 && accepted >= 2, "{refused} {accepted}");
 }
 
 #[test]

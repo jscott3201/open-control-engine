@@ -18,7 +18,8 @@ the build PR changes it.
 **Superseded in part (2026-12-04, issue #883).** Decision 10, the words "exact, by
 construction", section 2.3's last bullet, and "never closer", "never down" and "not faster than
 authored" where section 2.3 and decision 12 say them without a tolerance, are superseded by
-[One tolerant expiry rule for the dwell-time classes](dwell-expiry-tolerance.md).
+[One tolerant expiry rule for the dwell-time classes](dwell-expiry-tolerance.md). That note's
+build resolved `DVG-000017`, which the paragraph below records as open.
 
 **As landed (2026-12-02, issue #874).** The rule of section 2 is built as written
 (`blocks/integers_stage.rs`, `next_state`), the validator holds word 6 to the equality of

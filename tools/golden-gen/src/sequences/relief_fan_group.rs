@@ -4,6 +4,7 @@
 //! as one-transition HostTick memories. It is independent of `oce-blocks`, but it is not a Modelica
 //! event-iteration oracle.
 
+use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{RELIEF_FAN_GROUP, input_b, input_i, input_r, r, sequence_golden};
@@ -464,7 +465,7 @@ impl TimerState {
             return TimerOutput { passed: false };
         }
         TimerOutput {
-            passed: t - self.entry_time >= self.threshold,
+            passed: dwell_reached(t - self.entry_time, self.threshold, self.threshold, t),
         }
     }
 
@@ -532,9 +533,9 @@ impl TrueDelayState {
     }
 
     fn output(&self, t: f64, u: bool) -> bool {
-        u && self
-            .entry_time
-            .is_some_and(|entry_time| t - entry_time >= self.delay_time)
+        u && self.entry_time.is_some_and(|entry_time| {
+            dwell_reached(t - entry_time, self.delay_time, self.delay_time, t)
+        })
     }
 
     fn update(&mut self, t: f64, u: bool) {
@@ -544,5 +545,45 @@ impl TrueDelayState {
             self.entry_time = None;
         }
         self.previous_u = u;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+
+    /// Issue #883: the timer passes at the frame its threshold names.
+    #[test]
+    fn the_timer_passes_at_the_frame_its_threshold_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let mut timer = TimerState::new(d);
+            let mut first = None;
+            for (k, &t) in clock.iter().enumerate() {
+                let u = k >= arm;
+                if timer.output(t, u).passed && first.is_none() {
+                    first = Some(k);
+                }
+                timer.update(t, u);
+            }
+            first
+        });
+    }
+
+    /// Issue #883: the delay ends at the frame it names.
+    #[test]
+    fn the_true_delay_ends_at_the_frame_its_delay_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let mut delay = TrueDelayState::new(d);
+            let mut first = None;
+            for (k, &t) in clock.iter().enumerate() {
+                let u = k >= arm;
+                if delay.output(t, u) && first.is_none() {
+                    first = Some(k);
+                }
+                delay.update(t, u);
+            }
+            first
+        });
     }
 }
