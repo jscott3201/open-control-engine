@@ -53,10 +53,14 @@
 //!   rulings of 2026-12-04, issue #907), with the `composite/shared-inactive-port` tag: the walk
 //!   starts from a port's one owner, so such a port has no side. Claimants each of which
 //!   contains the next (a pruned composite listing its pruned child's port as its own output)
-//!   give the port its innermost claimant as owner, and it is read as one claimant's port is;
-//!   where the walk that tells whether they nest fails, past its bound or at a node two
-//!   composites list, the port is refused with that failure's tag. The tag is a sibling of `composite/shared-inactive-instance`, which says
-//!   that a composite's `containsBlock` lists a node twice, not a port. A port whose claims also
+//!   give the port its innermost claimant as owner, and it is read as one claimant's port is.
+//!   Siblings, two claimants that share a pruned parent but nest in neither direction, stay
+//!   shared even where that parent lists the port too. Otherwise each claimant's walk is taken,
+//!   whatever their `@graph` order, and the port is refused once for each reason found, under
+//!   that reason's tag: claimants two of which do not nest, a walk past its bound, a walk
+//!   meeting a node two composites list. The tag is a sibling of
+//!   `composite/shared-inactive-instance`, which says that a composite's `containsBlock` lists a
+//!   node twice, not a port. A port whose claims also
 //!   disagree on its direction is refused itself, as `direction-mismatch`, where a relation to an
 //!   active end names it ([`refuse_undirected_inactive_ends`]), so it adds nothing at an active
 //!   nested port; at a disabled one that refusal does not reach, and the port is refused here. A
@@ -231,9 +235,11 @@ impl CompositeOrientation {
                         // `refuse_undirected_inactive_ends` meets this relation.
                         if inactive_port.pruned.is_some_and(PrunedClaim::directed)
                             && let Some(owner) = inactive_owner(inactive_port)
-                            && let Some(finding) = self.side_finding(boundary, owner)
                         {
-                            sideless.insert((active, finding));
+                            for finding in self.side_findings(boundary, owner).into_iter().flatten()
+                            {
+                                sideless.insert((active, finding));
+                            }
                         }
                         continue;
                     };
@@ -259,10 +265,11 @@ impl CompositeOrientation {
                         let Some(boundary) = self.nested_role(port_end.role) else {
                             continue;
                         };
-                        if let Some(owner) = inactive_owner(other_end)
-                            && let Some(finding) = self.side_finding(boundary, owner)
-                        {
-                            sideless.insert((port, finding));
+                        if let Some(owner) = inactive_owner(other_end) {
+                            for finding in self.side_findings(boundary, owner).into_iter().flatten()
+                            {
+                                sideless.insert((port, finding));
+                            }
                         }
                     }
                 }
@@ -321,16 +328,23 @@ impl CompositeOrientation {
         }
     }
 
-    /// The refusal of the nested boundary port `boundary` that an inactive end sitting in `owner`
-    /// makes when its side cannot be told, if any.
-    fn side_finding(&self, boundary: (NodeIx, bool), owner: ClaimOwner) -> Option<Finding> {
+    /// The refusals of the nested boundary port `boundary` that an inactive end sitting in
+    /// `owner` makes when its side cannot be told: none, one, or, for a port with no one owner,
+    /// one per condition found.
+    fn side_findings(&self, boundary: (NodeIx, bool), owner: ClaimOwner) -> [Option<Finding>; 3] {
         match owner {
-            ClaimOwner::One(location) => self
-                .on_driven_side(boundary, location)
-                .err()
-                .and_then(Finding::of_sideless),
-            ClaimOwner::Shared => Some(Finding::SharedPort),
-            ClaimOwner::Sideless(reason) => Finding::of_sideless(reason),
+            ClaimOwner::One(location) => [
+                self.on_driven_side(boundary, location)
+                    .err()
+                    .and_then(Finding::of_sideless),
+                None,
+                None,
+            ],
+            ClaimOwner::Unowned(unowned) => [
+                unowned.shared.then_some(Finding::SharedPort),
+                unowned.too_deep.then_some(Finding::TooDeep),
+                unowned.listed_twice.then_some(Finding::ListedTwice),
+            ],
         }
     }
 

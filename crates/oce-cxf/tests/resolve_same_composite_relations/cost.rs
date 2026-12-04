@@ -1,6 +1,7 @@
 //! The cost of the rule on hostile fan-out: many relations, one long IRI authored many times,
 //! many distinct listers and readers of one disabled output and many distinct drivers, readers
-//! and listers of one disabled input, each walked to the bound, and many claimants of one port.
+//! and listers of one disabled input, each walked to the bound, and many claimants of one port:
+//! unrelated, nested in one chain past the bound, or one node listing it many times.
 
 use std::time::{Duration, Instant};
 
@@ -340,5 +341,69 @@ fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
                 "y",
             )],
         }
+    );
+}
+
+/// `sub`, holding an idle block, with `sub.u → sub.y → y` and the disabled input `sub.ud`.
+fn sub_with_disabled_input() -> Vec<Value> {
+    let mut nodes = composite("sub", &["sub.idle"], &["sub.u", "sub.ud"], &["sub.y"]);
+    nodes.push(real_in("sub.u", &["sub.y"], false));
+    nodes.push(real_in("sub.ud", &[], true));
+    nodes.push(real_out("sub.y", &["y"], false));
+    nodes.extend(constant("sub.idle", &[], false));
+    nodes
+}
+
+/// A chain of 10,000 pruned composites `k0` ⊃ `k1` ⊃ … at the root, every one listing `leaf.y`,
+/// the output of the block `leaf` at its bottom, which drives the disabled `sub.ud`: 10,001
+/// claimants that all nest, each walked to the bound, so each does the most work a claimant can.
+/// No claimant's walk meets every other within the bound, so the port's side cannot be derived
+/// and `sub.ud` is refused once as past the bound, never as shared.
+#[test]
+fn many_claimants_nesting_in_one_chain_past_the_bound_are_each_walked_at_most_twice() {
+    let levels: Vec<String> = (0..10_000).map(|index| format!("k{index}")).collect();
+    let mut graph = root(&["sub", "k0"], &[], &["y"]);
+    graph.extend(sub_with_disabled_input());
+    for (index, level) in levels.iter().enumerate() {
+        let child = levels.get(index + 1).map_or("leaf", String::as_str);
+        let mut nodes = composite(level, &[child], &[], &["leaf.y"]);
+        if index == 0 {
+            guard(&mut nodes[0]);
+        }
+        graph.extend(nodes);
+    }
+    graph.extend(constant("leaf", &["sub.ud"], false));
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import_within_budget(graph),
+        Outcome::Refused(vec![
+            error(DiagCode::MalformedDocument, TOO_DEEP, "sub.ud"),
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+        ])
+    );
+}
+
+/// `d1` and `d2`, pruned at the root, each list `d1.y` 100,000 times in `hasOutput`, and `d1.y`
+/// drives the disabled `sub.ud`: the copies are one claim per node, the two claimants are
+/// resolved once, and `sub.ud` is refused once as meeting a shared port.
+#[test]
+fn port_one_node_lists_many_times_is_claimed_once_per_node() {
+    let mut graph = root(&["sub", "d1", "d2"], &[], &["y"]);
+    graph.extend(sub_with_disabled_input());
+    let mut first = constant("d1", &["sub.ud"], true);
+    first[0]["S231:hasOutput"] = references(&vec!["d1.y"; 100_000]);
+    graph.extend(first);
+    let mut second = constant("d2", &[], true);
+    let mut listed = vec!["d2.y"];
+    listed.extend(vec!["d1.y"; 100_000]);
+    second[0]["S231:hasOutput"] = references(&listed);
+    graph.extend(second);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import_within_budget(graph),
+        Outcome::Refused(vec![
+            error(DiagCode::MalformedDocument, SHARED_PORT, "sub.ud"),
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+        ])
     );
 }

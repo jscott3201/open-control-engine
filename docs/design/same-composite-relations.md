@@ -128,15 +128,15 @@ outputs, and a port related to itself keep today's outcome (the table's first th
 of `C` they sit. A disabled driver, or a pruned node listing `y` as its own output, whose side the
 walk through pruned containers cannot derive (a node more than one composite lists, one past the
 walk's bound of 65 hops, or a port two or more distinct pruned nodes claim, two of which do not
-nest in one another, which has no one owner to start the walk from) can be counted neither way, so the rule cannot read a relation of
-`y`. The owner ruled one rule, with no exception, for every nested boundary port, active or
-disabled, input or output: issue #855's, under which an active nested port related to, or listed
-by, an inactive node whose side cannot be derived is refused whatever else drives it (probe
-Q18f), and so is one that only feeds such a node (probe P6). A disabled boundary port of an active
-nested composite, output or input, is held to the same rule, whatever it is related to and
-whatever else drives it: a disabled node related to it, driver or reader, or a pruned node
-listing it as its own output, whose side cannot be derived refuses it as `malformed-document`, the
-port as subject, in the words an active nested port gets in the same case:
+nest in one another, which has no one owner to start the walk from) can be counted neither way,
+so the rule cannot read a relation of `y`. The owner ruled one rule, with no exception, for every
+nested boundary port, active or disabled, input or output: issue #855's, under which an active
+nested port related to, or listed by, an inactive node whose side cannot be derived is refused
+whatever else drives it (probe Q18f), and so is one that only feeds such a node (probe P6). A
+disabled boundary port of an active nested composite, output or input, is held to the same rule,
+whatever it is related to and whatever else drives it: a disabled node related to it, driver or
+reader, or a pruned node listing it as its own output, whose side cannot be derived refuses it as
+`malformed-document`, the port as subject, in the words an active nested port gets in the same case:
 
 > composite/nesting-too-deep: the side of an inactive conditional node connected to, or listing,
 > this nested composite port cannot be derived: its containsBlock containment is a cycle or nests
@@ -155,18 +155,21 @@ in `containsBlock`; a port listed twice in `hasInput` or `hasOutput` is a differ
 the shared port's claims also disagree on its direction and its relation's other end is active,
 issue #849 refuses the port itself as `direction-mismatch`, and nothing is added. Claimants each
 of which contains the next are no shared port: the innermost owns it (owner ruling of
-2026-12-04). Only an end's side is read here, so an end its one pruned owner declares both ways is
-walked from that owner; its missing direction, and a port active nodes claim beside pruned ones,
-are left to issue #912. So `y` is refused related to an active `u`, to a disabled input, or to no input of `C` at all,
-beside a live driver of `u` outside `C`, and when it only feeds such a node. Issue #855's
-dropped-driver pass refuses it, as it refuses an active nested port; this rule counts such an end
-neither way, and the refusal stands beside whatever this rule finds. An active end related to `y`
-sits in active containment, whose side is always derived, so only a relation whose ends are both
-disabled can meet the case. Within the bound, and for a node one composite lists, nothing
-changes: a driver counts as a dropped one, as in the table, and a reader is not counted. A
-disabled nested **input** is refused the same way (issue #907): a relation with it is removed
-under either reading, so this rule does not read it, but its neighbours' sides are held to the
-one rule as every other nested port's are.
+2026-12-04). Siblings, two claimants that share a pruned parent but nest in neither direction,
+stay shared even where that parent lists the port too. A port that has no side for more than one
+reason refuses the nested port once for each, whatever the order of its claimants in `@graph`:
+each claimant's walk is taken, none stopping at the first reason found. Only an end's side is read
+here, so an end its one pruned owner declares both ways is walked from that owner; its missing
+direction, and a port active nodes claim beside pruned ones, are left to issue #912. So `y` is
+refused related to an active `u`, to a disabled input, or to no input of `C` at all, beside a live
+driver of `u` outside `C`, and when it only feeds such a node. Issue #855's dropped-driver pass
+refuses it, as it refuses an active nested port; this rule counts such an end neither way, and the
+refusal stands beside whatever this rule finds. An active end related to `y` sits in active
+containment, whose side is always derived, so only a relation whose ends are both disabled can meet
+the case. Within the bound, and for a node one composite lists, nothing changes: a driver counts as
+a dropped one, as in the table, and a reader is not counted. A disabled nested **input** is refused
+the same way (issue #907): a relation with it is removed under either reading, so this rule does not
+read it, but its neighbours' sides are held to the one rule as every other nested port's are.
 
 The rule is the narrowest that removes every silent miswiring. It refuses exactly the rows where
 the two readings give different models or different refusals, and where the interior reading is

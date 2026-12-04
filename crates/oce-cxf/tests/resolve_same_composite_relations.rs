@@ -20,6 +20,8 @@ use crate::resolve_inactive_edges::{
 
 #[path = "resolve_same_composite_relations/claimant_containment.rs"]
 mod claimant_containment;
+#[path = "resolve_same_composite_relations/claimant_order.rs"]
+mod claimant_order;
 #[path = "resolve_same_composite_relations/cost.rs"]
 mod cost;
 #[path = "resolve_same_composite_relations/disabled_input.rs"]

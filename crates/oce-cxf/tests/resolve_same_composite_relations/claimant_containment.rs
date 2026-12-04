@@ -12,7 +12,7 @@ use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
 use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
 
 use super::scope_controls::y_undriven_only;
-use super::shared_claims::SHARED_PORT;
+use super::shared_claims::{NOT_OUTPUT_TO_INPUT, SHARED_PORT};
 use super::*;
 
 /// `sub`, holding `children`, with `sub.u → sub.y → y` and the disabled input `sub.ud`, wired to
@@ -189,28 +189,124 @@ fn port_whose_claimants_nesting_cannot_be_told_refuses_the_nested_port() {
     );
 }
 
+/// Siblings stay shared (owner ruling of 2026-12-04): `pc`, a composite pruned by its own guard,
+/// holds `pc.b` and `pc.c`, which both list `pc.b.y`, with `pc` listing it too or not, and the
+/// two siblings in either `@graph` order. `pc.b` and `pc.c` nest in neither direction, so the
+/// port has no side, and the nested port it drives, the disabled `sub.ud` or the active `sub.u`,
+/// is refused as meeting a shared port: a common parent's claim does not make them one.
+#[test]
+fn port_sibling_claimants_claim_is_shared_with_or_without_their_parent() {
+    for target in ["sub.ud", "sub.u"] {
+        for pc_lists in [false, true] {
+            for c_first in [false, true] {
+                let mut graph = root(&["sub", "pc"], &[], &["y"]);
+                graph.extend(sub_with_disabled_input(&["sub.idle"], &[]));
+                graph.extend(constant("sub.idle", &[], false));
+                let lists: &[&str] = if pc_lists { &["pc.b.y"] } else { &[] };
+                graph.extend(lister("pc", &["pc.b", "pc.c"], lists, true));
+                let first = constant("pc.b", &[target], false);
+                let mut second = constant("pc.c", &[], false);
+                second[0]["S231:hasOutput"] = references(&["pc.c.y", "pc.b.y"]);
+                if c_first {
+                    graph.extend(second);
+                    graph.extend(first);
+                } else {
+                    graph.extend(first);
+                    graph.extend(second);
+                }
+                graph.push(real_out("y", &[], false));
+                assert_eq!(
+                    import(&document(graph)),
+                    Outcome::Refused(vec![
+                        error(DiagCode::MalformedDocument, SHARED_PORT, target),
+                        warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+                    ]),
+                    "{target}, pc lists: {pc_lists}, pc.c first: {c_first}"
+                );
+            }
+        }
+    }
+}
+
+/// Two claimants that each contain the other: the disabled composites `pa` and `pb` list each
+/// other, and both list `pa.p`, which drives `sub`'s disabled `sub.ud` or its active `sub.u`,
+/// in either `@graph` order. Each walk meets the other claimant, so neither is innermost; the
+/// cycle has no top, so the port's side cannot be derived and the nested port is refused as past
+/// the walk's bound, never read from whichever claimant comes first.
+#[test]
+fn port_claimants_containing_each_other_refuse_the_nested_port_at_the_walks_bound() {
+    for target in ["sub.ud", "sub.u"] {
+        for b_first in [false, true] {
+            let mut graph = root(&["sub"], &[], &["y"]);
+            graph.extend(sub_with_disabled_input(&["sub.idle"], &[]));
+            graph.extend(constant("sub.idle", &[], false));
+            let first = lister("pa", &["pb"], &["pa.p"], true);
+            let second = lister("pb", &["pa"], &["pa.p"], true);
+            if b_first {
+                graph.extend(second);
+                graph.extend(first);
+            } else {
+                graph.extend(first);
+                graph.extend(second);
+            }
+            graph.push(real_out("pa.p", &[target], false));
+            graph.push(real_out("y", &[], false));
+            assert_eq!(
+                import(&document(graph)),
+                Outcome::Refused(vec![
+                    error(DiagCode::MalformedDocument, TOO_DEEP, target),
+                    warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+                ]),
+                "{target}, pb first: {b_first}"
+            );
+        }
+    }
+}
+
 /// A chain of `depth` pruned composites inside `sub`, its top `sub.d0` and its bottom block
-/// `deep` both claiming `deep.y`, which drives the disabled `sub.ud`: at 64 the walk tells that
-/// they nest and the port's side, and the document loads; at 65 the walk from `deep` to `sub`
-/// passes its bound, and `sub.ud` is refused. The claimants nest, so the port is never shared.
+/// `deep` both claiming `deep.y`, which drives `sub`'s disabled `sub.ud` or its active `sub.u`,
+/// with the chain before `deep` in `@graph` or after it and reversed: at 64 the walk tells that
+/// they nest and the port's side, and the document keeps the outcome of `deep` its only
+/// claimant; at 65 the walk from `deep` to `sub` passes its bound, and the nested port is
+/// refused. The claimants nest, so the port is never shared.
 #[test]
 fn port_claimants_nesting_past_the_walks_bound_refuses_the_nested_port() {
-    for depth in [64, 65] {
-        let mut graph = root(&["sub"], &[], &["y"]);
-        graph.extend(sub_with_disabled_input(&["sub.d0"], &[]));
-        let mut chain = pruned_chain("sub.d0", depth, "deep");
-        chain[0]["S231:hasOutput"] = references(&["deep.y"]);
-        graph.extend(chain);
-        graph.extend(constant("deep", &["sub.ud"], false));
-        graph.push(real_out("y", &[], false));
-        let expected = if depth <= 64 {
-            y_undriven_only()
-        } else {
-            Outcome::Refused(vec![
-                error(DiagCode::MalformedDocument, TOO_DEEP, "sub.ud"),
-                warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
-            ])
-        };
-        assert_eq!(import(&document(graph)), expected, "depth {depth}");
+    for target in ["sub.ud", "sub.u"] {
+        for chain_first in [true, false] {
+            for depth in [64, 65] {
+                let mut graph = root(&["sub"], &[], &["y"]);
+                graph.extend(sub_with_disabled_input(&["sub.d0"], &[]));
+                let mut chain = pruned_chain("sub.d0", depth, "deep");
+                chain[0]["S231:hasOutput"] = references(&["deep.y"]);
+                let deep = constant("deep", &[target], false);
+                if chain_first {
+                    graph.extend(chain);
+                    graph.extend(deep);
+                } else {
+                    graph.extend(deep);
+                    graph.extend(chain.into_iter().rev());
+                }
+                graph.push(real_out("y", &[], false));
+                let expected = if depth <= 64 && target == "sub.ud" {
+                    y_undriven_only()
+                } else if depth <= 64 {
+                    // `deep`, inside `sub`, drives `sub.u` from the side an input is read on.
+                    Outcome::Refused(vec![
+                        Diagnostic::error(DiagCode::DirectionMismatch, NOT_OUTPUT_TO_INPUT),
+                        warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+                    ])
+                } else {
+                    Outcome::Refused(vec![
+                        error(DiagCode::MalformedDocument, TOO_DEEP, target),
+                        warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+                    ])
+                };
+                assert_eq!(
+                    import(&document(graph)),
+                    expected,
+                    "{target}, chain first: {chain_first}, depth {depth}"
+                );
+            }
+        }
     }
 }

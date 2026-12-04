@@ -160,9 +160,12 @@ of a port that two or more distinct pruned nodes list in `hasInput` or `hasOutpu
 do not nest in one another, and no active node does. Claimants each of which contains the next (a
 pruned composite listing its pruned child's port as its own output, as an active one may) sit on
 one side of every active composite, so such a port is read from its innermost claimant, as one
-claimant's port is (owner ruling of 2026-12-04); where the walk that tells whether they nest
-fails, past its bound or at a node two composites list, the port's side cannot be derived and the
-refusals above apply. A shared port connected to a nested port, active or disabled, refuses that
+claimant's port is (owner ruling of 2026-12-04). Siblings, two claimants that share a pruned
+parent but nest in neither direction, stay shared even where that parent lists the port too.
+Otherwise each claimant's walk is taken, whatever the claimants' order in `@graph`, and the nested
+port is refused once for each reason found, under that reason's tag: two claimants that do not nest
+(below), or a claimant whose walk passes its bound or meets a node two composites list (above). A
+shared port connected to a nested port, active or disabled, refuses that
 port the same way (owner ruling of 2026-12-04, issue #907): `malformed-document`
 "composite/shared-inactive-port: the side of an inactive conditional port connected to this
 nested composite port cannot be derived: more than one inactive node lists it in hasInput or
@@ -175,8 +178,8 @@ relation's other end is active, the port itself is refused as `direction-mismatc
 and nothing is added for the nested port. A shared port that meets no nested port keeps its
 outcome. A port that active nodes claim as well as pruned ones is outside this rule, and so is the
 direction of a port its one pruned owner declares both an input and an output where its side is
-derived: both load today and are left to issue #912. The three tags are written into the message, as the containment walk's own
-`composite/nesting-too-deep` is, and none is a rule of the catalog below.
+derived: both load today and are left to issue #912. The three tags are written into the message, as
+the containment walk's own `composite/nesting-too-deep` is, and none is a rule of the catalog below.
 
 These refusals reach a **disabled** boundary port of a nested composite too, input or output:
 one rule holds for every nested boundary port, active or disabled, with no exception (owner

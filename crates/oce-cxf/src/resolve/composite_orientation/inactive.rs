@@ -26,11 +26,12 @@
 //! to it would load whatever it joins: such a port is refused where a relation names it
 //! ([`refuse_undirected_inactive_ends`], issue #849). A port two or more distinct pruned nodes
 //! claim, two of which do not nest in one another, has no owner to start the walk from, so no
-//! side either ([`ClaimOwner::Shared`]): where it meets a nested boundary port, `dropped_drivers`
+//! side either ([`ClaimOwner::Unowned`]): where it meets a nested boundary port, `dropped_drivers`
 //! refuses that port (issue #907). Claimants each of which contains the next (a pruned composite
 //! listing its pruned child's port as its own output) give the port its innermost claimant as
 //! owner (owner ruling of 2026-12-04), and a walk that cannot tell whether they nest leaves the
-//! port's side underivable ([`ClaimOwner::Sideless`]).
+//! port's side underivable. [`Unowned`] records every reason found, from every claimant's walk,
+//! so what is refused does not depend on the claimants' order in `@graph`.
 
 use std::collections::hash_map::Entry;
 
@@ -52,7 +53,8 @@ impl CompositeOrientation {
     ///
     /// A port two or more distinct pruned nodes claim is resolved once the parents are indexed
     /// ([`Self::claimant_owner`]): owned by the innermost where the claimants nest in one
-    /// another, otherwise shared. Runs after the active parents are indexed.
+    /// another, otherwise owned by none, with every reason found. Runs after the active parents
+    /// are indexed.
     pub(super) fn index_pruned<'d>(
         &mut self,
         doc: &'d CxfDocument,
@@ -128,7 +130,8 @@ impl CompositeOrientation {
         }
         #[expect(
             clippy::iter_over_hash_type,
-            reason = "each port's owner is resolved from its own claimants alone, in `@graph` order; visit order is unobservable"
+            reason = "each port's owner is resolved from its own set of claimants alone; \
+                      visit order is unobservable"
         )]
         for (port, owners) in claimants {
             let owner = self.claimant_owner(&owners);
@@ -138,37 +141,72 @@ impl CompositeOrientation {
         }
     }
 
-    /// The owner of a port the distinct pruned nodes `owners` (in `@graph` order) all claim
-    /// (owner ruling of 2026-12-04 on issue #907): the innermost where each contains the next,
-    /// as a pruned composite listing its pruned child's port as its own output does, for all of
-    /// them then sit on one side of any active composite; [`ClaimOwner::Shared`] where two do
-    /// not nest; [`ClaimOwner::Sideless`] where neither walk, up from one claimant toward the
-    /// other, meets it and one of them fails (past its bound, or at a node two composites list),
-    /// for then the port's side cannot be derived either. Each claimant costs at most two bounded
-    /// walks.
+    /// The owner of a port the pruned nodes `owners` all claim (owner ruling of 2026-12-04 on
+    /// issue #907), a property of the set of claimants, whatever their `@graph` order.
+    ///
+    /// The innermost claimant where each contains the next, as a pruned composite listing its
+    /// pruned child's port as its own output does: all of them then sit on one side of any active
+    /// composite. That claimant is the only one whose walk up through its parents, within the
+    /// walk's bound, meets every other claimant. Otherwise [`ClaimOwner::Unowned`],
+    /// with every condition found: `shared` where the claimants whose walk reaches the top do not
+    /// nest in one another, and `too_deep` or `listed_twice` where a claimant's walk fails, past
+    /// its bound or at a node two composites list, so that its place, and the port's side, cannot
+    /// be derived. Each claimant costs at most two bounded walks, and nothing returns early on a
+    /// condition, so no condition depends on the order the claimants are read in.
     fn claimant_owner(&self, owners: &[NodeIx]) -> ClaimOwner {
-        let Some((&first, rest)) = owners.split_first() else {
-            return ClaimOwner::Shared;
-        };
-        // Invariant: every claimant read so far is `inner` or contains it.
-        let mut inner = first;
-        for &claimant in rest {
-            if claimant == inner {
-                continue;
-            }
-            // Each walk stops where it meets the other claimant, so one that nests is told within
-            // the bound even where the other walk, which must reach the top, cannot be.
-            let up = self.walk_through_pruned(inner, claimant);
-            if up == Ok(true) {
-                continue;
-            }
-            match (up, self.walk_through_pruned(claimant, inner)) {
-                (_, Ok(true)) => inner = claimant,
-                (Ok(_), Ok(false)) => return ClaimOwner::Shared,
-                (Err(reason), _) | (Ok(_), Err(reason)) => return ClaimOwner::Sideless(reason),
+        let mut distinct = owners.to_vec();
+        distinct.sort_unstable();
+        distinct.dedup();
+        if let [only] = distinct[..] {
+            return ClaimOwner::One(only);
+        }
+        let claimants: HashSet<NodeIx> = distinct.iter().copied().collect();
+        let mut unowned = Unowned::default();
+        let mut innermost = Vec::new();
+        let mut reached_top = Vec::new();
+        for &claimant in &distinct {
+            match self.meets_every_other(claimant, &claimants) {
+                Ok(true) => innermost.push(claimant),
+                Ok(false) => reached_top.push(claimant),
+                Err(Sideless::TooDeep) => unowned.too_deep = true,
+                Err(Sideless::ListedTwice) => unowned.listed_twice = true,
+                Err(Sideless::NotATree) => {}
             }
         }
-        ClaimOwner::One(inner)
+        match innermost[..] {
+            [only] => return ClaimOwner::One(only),
+            // Claimants that each contain the other sit in a cycle among pruned composites,
+            // whose walks never reach the top: as past the bound (issue #855).
+            [] => {}
+            _ => unowned.too_deep = true,
+        }
+        let topped: HashSet<NodeIx> = reached_top.iter().copied().collect();
+        // Every walk from a member of `topped` reached the top before, so none fails here.
+        unowned.shared = reached_top.len() > 1
+            && !reached_top
+                .iter()
+                .any(|&claimant| self.meets_every_other(claimant, &topped) == Ok(true));
+        ClaimOwner::Unowned(unowned)
+    }
+
+    /// Whether the walk up from `item` (one of `claimants`) through active and pruned parents
+    /// meets every other member of `claimants` within the walk's bound: `Ok(false)` where it
+    /// reaches the top first, and the failures of [`Self::walk_through_pruned`], whose hops it
+    /// takes, where it stops short of both. A walk into a cycle among pruned composites meets
+    /// each of its members in one lap and then goes round until the bound, so a member counts
+    /// once and `item` never counts as met.
+    fn meets_every_other(
+        &self,
+        item: NodeIx,
+        claimants: &HashSet<NodeIx>,
+    ) -> Result<bool, Sideless> {
+        let mut met = HashSet::new();
+        self.walk_up(item, |parent| {
+            if parent != item && claimants.contains(&parent) {
+                met.insert(parent);
+            }
+            met.len() + 1 == claimants.len()
+        })
     }
 
     /// The canonical orientation of an authored relation with an inactive end (issue #849).
@@ -216,7 +254,7 @@ impl CompositeOrientation {
     /// The polarity of the inactive end `port` toward its active `peer`, and the node it sits in:
     /// from its role in the active index (a conditional port of an active composite, the root's
     /// included), or from the claim of the pruned node that lists it, read like a leaf's port.
-    /// `None` for a conflicted claim, a port two pruned nodes claim ([`ClaimOwner::Shared`]) or a
+    /// `None` for a conflicted claim, a port two pruned nodes claim ([`ClaimOwner::Unowned`]) or a
     /// location that cannot be derived.
     pub(super) fn inactive_end(
         &self,
@@ -338,6 +376,18 @@ impl CompositeOrientation {
         item: NodeIx,
         composite: NodeIx,
     ) -> Result<bool, Sideless> {
+        self.walk_up(item, |parent| parent == composite)
+    }
+
+    /// Walk up from `item` through active and pruned parents, at most
+    /// [`MAX_COMPOSITE_NESTING_DEPTH`] + 1 hops, offering each parent to `stop`: `Ok(true)` at
+    /// the first parent it accepts, `Ok(false)` at the top, or why the walk cannot go on. A
+    /// cycle among pruned composites is gone round until the bound.
+    fn walk_up(
+        &self,
+        item: NodeIx,
+        mut stop: impl FnMut(NodeIx) -> bool,
+    ) -> Result<bool, Sideless> {
         if !self.tree {
             return Err(Sideless::NotATree);
         }
@@ -350,7 +400,7 @@ impl CompositeOrientation {
                     None => return Ok(false),
                 },
             };
-            if parent == composite {
+            if stop(parent) {
                 return Ok(true);
             }
             cursor = parent;
@@ -436,11 +486,20 @@ pub(super) enum ClaimOwner {
     /// One pruned node claims it, or each of its claimants contains the next and this is the
     /// innermost (owner ruling of 2026-12-04 on issue #907).
     One(NodeIx),
-    /// Two of its claimants do not nest in one another: it has no one owner to start the walk
-    /// from, so no side (issue #907).
-    Shared,
-    /// The walk that tells whether its claimants nest failed, so its side cannot be derived.
-    Sideless(Sideless),
+    /// No one claimant owns it, so it has no side (issue #907): what was found.
+    Unowned(Unowned),
+}
+
+/// Why a port several pruned nodes claim has no one owner
+/// ([`CompositeOrientation::claimant_owner`]); every condition found is set.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct Unowned {
+    /// Two claimants whose walk reaches the top do not nest in one another.
+    pub(super) shared: bool,
+    /// A claimant's walk passes its bound.
+    pub(super) too_deep: bool,
+    /// A claimant's walk meets a pruned node more than one composite lists.
+    pub(super) listed_twice: bool,
 }
 
 impl PrunedClaim {
@@ -463,7 +522,7 @@ impl PrunedClaim {
     pub(super) fn sole(self) -> Option<(NodeIx, bool)> {
         match self.owner {
             ClaimOwner::One(owner) => Some((owner, self.input?)),
-            ClaimOwner::Shared | ClaimOwner::Sideless(_) => None,
+            ClaimOwner::Unowned(_) => None,
         }
     }
 

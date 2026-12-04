@@ -11,8 +11,9 @@
 //! #849 where the relation's other end is active.
 //!
 //! In each probe the disabled `d1` sits inside the composite `sub` (at the root where it drives
-//! `sub.u` from the side an input is driven from) and the disabled `d2` (and `d3`) at the root. Each test asserts every diagnostic and, for a document that loads, the
-//! surviving edges and boundary IO.
+//! `sub.u` from the side an input is driven from) and the disabled `d2` (and `d3`) at the root.
+//! Each test asserts every diagnostic and, for a document that loads, the surviving edges and
+//! boundary IO.
 
 use super::scope_controls::y_undriven_only;
 use super::*;
@@ -23,7 +24,8 @@ pub(crate) const SHARED_PORT: &str = "composite/shared-inactive-port: the side o
                                       in hasInput or hasOutput";
 const NESTED_OUTPUT_ONLY_DROPPED: &str =
     "nested composite output is driven only by inactive conditional nodes";
-const NOT_OUTPUT_TO_INPUT: &str = "connection to an inactive conditional node is not output→input";
+pub(crate) const NOT_OUTPUT_TO_INPUT: &str =
+    "connection to an inactive conditional node is not output→input";
 const NO_DIRECTION: &str = "inactive conditional port is declared both an input and an output, so \
                             a connection to it has no direction";
 
