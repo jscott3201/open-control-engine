@@ -933,7 +933,7 @@ with the `composite/nesting-too-deep` tag naming the nested port (issue #855), a
 whose side cannot be told because more than one composite lists it in `containsBlock` (owner
 ruling of 2026-12-01), as `malformed-document` with the `composite/shared-inactive-instance` tag
 naming the nested port. A disabled port that two or more disabled blocks list in `hasInput` or
-`hasOutput` has no one owner to tell its side from: connected to a nested port, it refuses that
+`hasOutput`, two of which do not contain one another, has no one owner to tell its side from: connected to a nested port, it refuses that
 port as `malformed-document` with the `composite/shared-inactive-port` tag (issue #907, owner
 ruling of 2026-12-04). One rule covers every nested boundary port, active or disabled,
 input or output: a disabled port of a nested composite is refused with any of these tags too,

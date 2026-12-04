@@ -49,9 +49,13 @@
 //!   is refused only here, at a nested boundary: a disabled node listed twice that meets no
 //!   nested port is dropped with its edges as before (GitHub #194);
 //! - where the inactive end is a port two or more distinct pruned nodes list in `hasInput` or
-//!   `hasOutput`, and no active node does (owner ruling of 2026-12-04, issue #907), with the
-//!   `composite/shared-inactive-port` tag: the walk starts from a port's one owner, so such a
-//!   port has no side. The tag is a sibling of `composite/shared-inactive-instance`, which says
+//!   `hasOutput`, two of which do not nest in one another, and no active node does (owner
+//!   rulings of 2026-12-04, issue #907), with the `composite/shared-inactive-port` tag: the walk
+//!   starts from a port's one owner, so such a port has no side. Claimants each of which
+//!   contains the next (a pruned composite listing its pruned child's port as its own output)
+//!   give the port its innermost claimant as owner, and it is read as one claimant's port is;
+//!   where the walk that tells whether they nest fails, past its bound or at a node two
+//!   composites list, the port is refused with that failure's tag. The tag is a sibling of `composite/shared-inactive-instance`, which says
 //!   that a composite's `containsBlock` lists a node twice, not a port. A port whose claims also
 //!   disagree on its direction is refused itself, as `direction-mismatch`, where a relation to an
 //!   active end names it ([`refuse_undirected_inactive_ends`]), so it adds nothing at an active
@@ -65,7 +69,9 @@
 //! owner rulings of 2026-12-03 and 2026-12-04, one rule with no exception): a disabled boundary
 //! port of an active nested composite is refused, with the same code and words, when an inactive
 //! end related to it, a driver or a reader, or a pruned node listing it as its own output, has a
-//! side the walk cannot tell, whatever it is related to and whatever else drives it. Its
+//! side the walk cannot tell, whatever it is related to and whatever else drives it. Only the
+//! end's side is read, so an end its one pruned owner declares both an input and an output is
+//! walked from that owner too. Its
 //! neighbours are often disabled with it, under one guard, and whether a disabled output's
 //! drivers sat inside its composite decides how a relation with an input of that composite reads
 //! (`same_composite`). An active end related to it sits in active containment, which the
@@ -83,14 +89,15 @@
 //!
 //! Cost: one pass over the authored edges, each distinct relation with an inactive end
 //! classified with one bounded walk, and each distinct relation between two disabled ends with
-//! at most two; a shared port is told from its interned claims, with no walk; one bounded walk
+//! at most two; whether a port's claimants nest is told once per port when the index is built,
+//! with at most two bounded walks per claimant, and read from the interned claim; one bounded walk
 //! per pruned lister of a boundary port or of a disabled nested port; one refusal per port and
 //! kind, each subject one copy of an `@id`, raised through the bounded diagnostic list.
 
 use oce_diag::DiagnosticList;
 
 use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
-use super::inactive::{PrunedClaim, Sideless, shared_claim};
+use super::inactive::{ClaimOwner, PrunedClaim, Sideless, inactive_owner};
 use super::*;
 
 /// Why a nested boundary port is refused here.
@@ -219,11 +226,14 @@ impl CompositeOrientation {
                     };
                     let Some((polarity, location)) = self.inactive_end(inactive_port, active_port)
                     else {
-                        // A port two pruned nodes claim one way has no side (issue #907); one
-                        // whose claims disagree is refused itself, where
+                        // A port two pruned nodes claim one way, which do not nest, has no side
+                        // (issue #907); one whose claims disagree is refused itself, where
                         // `refuse_undirected_inactive_ends` meets this relation.
-                        if shared_claim(inactive_port).is_some_and(PrunedClaim::directed) {
-                            sideless.insert((active, Finding::SharedPort));
+                        if inactive_port.pruned.is_some_and(PrunedClaim::directed)
+                            && let Some(owner) = inactive_owner(inactive_port)
+                            && let Some(finding) = self.side_finding(boundary, owner)
+                        {
+                            sideless.insert((active, finding));
                         }
                         continue;
                     };
@@ -242,19 +252,16 @@ impl CompositeOrientation {
                 (true, true) => {
                     // A disabled nested port, input or output, related to an inactive end, a
                     // driver or a reader, whose side the walk cannot tell (issues #866 and #907).
+                    // Only the side is read, so the end's direction is not needed: a port its one
+                    // owner declares both ways is walked from that owner.
                     for (port, other) in [(source, target), (target, source)] {
                         let (port_end, other_end) = (endpoints.get(port), endpoints.get(other));
                         let Some(boundary) = self.nested_role(port_end.role) else {
                             continue;
                         };
-                        let finding = match self.inactive_end(other_end, port_end) {
-                            Some((_, location)) => self
-                                .on_driven_side(boundary, location)
-                                .err()
-                                .and_then(Finding::of_sideless),
-                            None => shared_claim(other_end).map(|_| Finding::SharedPort),
-                        };
-                        if let Some(finding) = finding {
+                        if let Some(owner) = inactive_owner(other_end)
+                            && let Some(finding) = self.side_finding(boundary, owner)
+                        {
                             sideless.insert((port, finding));
                         }
                     }
@@ -311,6 +318,19 @@ impl CompositeOrientation {
         refused.dedup();
         for (_, port, finding) in refused {
             diags.raise(|| finding.diagnostic().with_subject(port.to_owned()));
+        }
+    }
+
+    /// The refusal of the nested boundary port `boundary` that an inactive end sitting in `owner`
+    /// makes when its side cannot be told, if any.
+    fn side_finding(&self, boundary: (NodeIx, bool), owner: ClaimOwner) -> Option<Finding> {
+        match owner {
+            ClaimOwner::One(location) => self
+                .on_driven_side(boundary, location)
+                .err()
+                .and_then(Finding::of_sideless),
+            ClaimOwner::Shared => Some(Finding::SharedPort),
+            ClaimOwner::Sideless(reason) => Finding::of_sideless(reason),
         }
     }
 

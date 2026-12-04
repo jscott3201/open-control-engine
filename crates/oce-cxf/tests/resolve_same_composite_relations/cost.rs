@@ -257,3 +257,88 @@ fn many_claimants_of_one_port_refuse_the_nested_port_it_meets_once() {
         ])
     );
 }
+
+/// 10,000 distinct pruned blocks at the root each list `d1.y` as their own output, and `d1.y`
+/// drives 10,000 distinct disabled inputs of `sub`: the claims are resolved once, not once a
+/// relation, so the cost is their sum, never their product, and each input is refused once.
+#[test]
+fn many_claimants_of_a_port_in_many_relations_are_resolved_once() {
+    let claimants: Vec<String> = (0..10_000).map(|index| format!("c{index}")).collect();
+    let inputs: Vec<String> = (0..10_000).map(|index| format!("sub.ud{index}")).collect();
+    let input_refs: Vec<&str> = inputs.iter().map(String::as_str).collect();
+    let mut children: Vec<&str> = claimants.iter().map(String::as_str).collect();
+    children.push("sub");
+    let mut graph = root(&children, &[], &["y"]);
+    let mut sub_inputs = vec!["sub.u"];
+    sub_inputs.extend_from_slice(&input_refs);
+    graph.extend(composite("sub", &["d1"], &sub_inputs, &["sub.y"]));
+    graph.push(real_in("sub.u", &["sub.y"], false));
+    for input in &input_refs {
+        graph.push(real_in(input, &[], true));
+    }
+    graph.push(real_out("sub.y", &["y"], false));
+    graph.extend(constant("d1", &input_refs, true));
+    for name in &claimants {
+        let mut claimant = constant(name, &[], true);
+        let own = format!("{name}.y");
+        claimant[0]["S231:hasOutput"] = references(&[own.as_str(), "d1.y"]);
+        graph.extend(claimant);
+    }
+    graph.push(real_out("y", &[], false));
+    let Outcome::Refused(diagnostics) = import_within_budget(graph) else {
+        panic!("expected a refusal");
+    };
+    let shared = diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.message == SHARED_PORT)
+        .count();
+    assert_eq!(shared, inputs.len());
+    assert_eq!(diagnostics.len(), inputs.len() + 1);
+}
+
+/// A chain of 64 pruned composites inside `sub` whose bottom block `deep` lists 2,000 outputs
+/// `deep.p0`, `deep.p1`, …, every composite of the chain listing all of them too: 130,000
+/// claims, each resolved with at most two walks of at most 65 hops. The claimants nest, so the
+/// ports have a side, and `deep.p0 → sub.ud` loads with `y` warned.
+#[test]
+fn many_nested_claimants_of_many_ports_are_each_walked_at_most_twice() {
+    let ports: Vec<String> = (0..2_000).map(|index| format!("deep.p{index}")).collect();
+    let port_refs: Vec<&str> = ports.iter().map(String::as_str).collect();
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(composite(
+        "sub",
+        &["sub.d0"],
+        &["sub.u", "sub.ud"],
+        &["sub.y"],
+    ));
+    graph.push(real_in("sub.u", &["sub.y"], false));
+    graph.push(real_in("sub.ud", &[], true));
+    graph.push(real_out("sub.y", &["y"], false));
+    let mut chain = pruned_chain("sub.d0", 64, "deep");
+    for node in chain.iter_mut().step_by(2) {
+        node["S231:hasOutput"] = references(&port_refs);
+    }
+    graph.extend(chain);
+    let mut deep = constant("deep", &[], false);
+    deep[0]["S231:hasOutput"] = references(&port_refs);
+    graph.extend(deep);
+    for (index, port) in port_refs.iter().enumerate() {
+        let to: &[&str] = if index == 0 { &["sub.ud"] } else { &[] };
+        graph.push(real_out(port, to, false));
+    }
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import_within_budget(graph),
+        Outcome::Loaded {
+            connections: Vec::new(),
+            external_inputs: Vec::new(),
+            boundary_inputs: Vec::new(),
+            boundary_outputs: Vec::new(),
+            diagnostics: vec![warning(
+                DiagCode::UndrivenBoundaryOutput,
+                UNDRIVEN_OUTPUT,
+                "y",
+            )],
+        }
+    );
+}

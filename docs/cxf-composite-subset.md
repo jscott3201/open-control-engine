@@ -156,9 +156,14 @@ before (GitHub #194), so one wired to a block input leaves it to single assignme
 to a root output leaves it to the root rule.
 
 The walk starts from the one pruned node that claims an inactive port, so it cannot tell the side
-of a port that two or more distinct pruned nodes list in `hasInput` or `hasOutput` and no active
-node does. Such a port connected to a nested port, active or disabled, refuses that port the same
-way (owner ruling of 2026-12-04, issue #907): `malformed-document`
+of a port that two or more distinct pruned nodes list in `hasInput` or `hasOutput`, two of which
+do not nest in one another, and no active node does. Claimants each of which contains the next (a
+pruned composite listing its pruned child's port as its own output, as an active one may) sit on
+one side of every active composite, so such a port is read from its innermost claimant, as one
+claimant's port is (owner ruling of 2026-12-04); where the walk that tells whether they nest
+fails, past its bound or at a node two composites list, the port's side cannot be derived and the
+refusals above apply. A shared port connected to a nested port, active or disabled, refuses that
+port the same way (owner ruling of 2026-12-04, issue #907): `malformed-document`
 "composite/shared-inactive-port: the side of an inactive conditional port connected to this
 nested composite port cannot be derived: more than one inactive node lists it in hasInput or
 hasOutput", the nested port as subject, whatever else drives it. The tag is a sibling of
@@ -168,7 +173,9 @@ port. Before, the port was skipped, and a document every reading refuses (`d1.y`
 warnings its missing wiring left. Where the claims also disagree on the port's direction and the
 relation's other end is active, the port itself is refused as `direction-mismatch` (issue #849)
 and nothing is added for the nested port. A shared port that meets no nested port keeps its
-outcome. The three tags are written into the message, as the containment walk's own
+outcome. A port that active nodes claim as well as pruned ones is outside this rule, and so is the
+direction of a port its one pruned owner declares both an input and an output where its side is
+derived: both load today and are left to issue #912. The three tags are written into the message, as the containment walk's own
 `composite/nesting-too-deep` is, and none is a rule of the catalog below.
 
 These refusals reach a **disabled** boundary port of a nested composite too, input or output:
@@ -176,7 +183,9 @@ one rule holds for every nested boundary port, active or disabled, with no excep
 rulings of 2026-12-03 and 2026-12-04, issues #866 and #907). A disabled node connected to the
 disabled port, driving it or reading it, or a pruned node listing it as its own output, whose
 side the walk cannot tell refuses the port with the same code and words, the port as subject,
-whatever it is related to and whatever else drives it. A disabled output's drivers inside its
+whatever it is related to and whatever else drives it. Only the side is read, so a neighbour
+its one pruned owner declares both an input and an output is walked from that owner too. A
+disabled output's drivers inside its
 composite decide how a relation with an input of the same composite reads
 ([Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics)), and such a node can be counted
 neither inside nor outside. Before, it was not counted, and the document loaded with only the

@@ -189,6 +189,38 @@ fn disabled_nested_input_with_a_deep_driver_is_refused_one_hop_past_the_walks_bo
     }
 }
 
+/// The disabled `sub.ud` read by `deep.u`, at the bottom of `depth` pruned composites beside
+/// `sub` at the root, written on either end: as for a driver there, 63 composites and the root
+/// fill the walk's 65 hops and the document loads; at 64 `sub.ud` is refused.
+#[test]
+fn disabled_nested_input_with_a_deep_reader_outside_is_refused_one_hop_past_the_walks_bound() {
+    for depth in [63, 64] {
+        for on_input in [false, true] {
+            let (ud_to, deep_to) = written(on_input, "deep.u");
+            let mut graph = root(&["sub", "d0"], &[], &["y"]);
+            graph.extend(sub_with_disabled_input(&["sub.idle"], &ud_to));
+            graph.extend(constant("sub.idle", &[], false));
+            graph.extend(pruned_chain("d0", depth, "deep"));
+            let mut reader = gain("deep", &[], false);
+            if !deep_to.is_empty() {
+                reader[2]["S231:isConnectedTo"] = references(&deep_to);
+            }
+            graph.extend(reader);
+            graph.push(real_out("y", &[], false));
+            let expected = if depth <= 63 {
+                y_undriven_only()
+            } else {
+                ud_refused_and_y_undriven(TOO_DEEP)
+            };
+            assert_eq!(
+                import(&document(graph)),
+                expected,
+                "depth {depth}, written on the input: {on_input}"
+            );
+        }
+    }
+}
+
 /// A pruned node lists the disabled `sub.ud` as its own output: `deep`, at the bottom of `depth`
 /// pruned composites beside `sub`, loads up to the walk's bound (63 composites and the root, as
 /// for a driver there) and is refused one hop past it; `dis`, which the root and `sub2` list, is

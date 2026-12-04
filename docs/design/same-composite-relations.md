@@ -127,8 +127,8 @@ outputs, and a port related to itself keep today's outcome (the table's first th
 2026-12-04). Whether a **disabled** output's other ends count toward `I(y)` depends on which side
 of `C` they sit. A disabled driver, or a pruned node listing `y` as its own output, whose side the
 walk through pruned containers cannot derive (a node more than one composite lists, one past the
-walk's bound of 65 hops, or a port two or more distinct pruned nodes claim, which has no one
-owner to start the walk from) can be counted neither way, so the rule cannot read a relation of
+walk's bound of 65 hops, or a port two or more distinct pruned nodes claim, two of which do not
+nest in one another, which has no one owner to start the walk from) can be counted neither way, so the rule cannot read a relation of
 `y`. The owner ruled one rule, with no exception, for every nested boundary port, active or
 disabled, input or output: issue #855's, under which an active nested port related to, or listed
 by, an inactive node whose side cannot be derived is refused whatever else drives it (probe
@@ -153,7 +153,11 @@ port as subject, in the words an active nested port gets in the same case:
 The last tag is a sibling of `composite/shared-inactive-instance`, which names a node listed twice
 in `containsBlock`; a port listed twice in `hasInput` or `hasOutput` is a different defect. Where
 the shared port's claims also disagree on its direction and its relation's other end is active,
-issue #849 refuses the port itself as `direction-mismatch`, and nothing is added. So `y` is refused related to an active `u`, to a disabled input, or to no input of `C` at all,
+issue #849 refuses the port itself as `direction-mismatch`, and nothing is added. Claimants each
+of which contains the next are no shared port: the innermost owns it (owner ruling of
+2026-12-04). Only an end's side is read here, so an end its one pruned owner declares both ways is
+walked from that owner; its missing direction, and a port active nodes claim beside pruned ones,
+are left to issue #912. So `y` is refused related to an active `u`, to a disabled input, or to no input of `C` at all,
 beside a live driver of `u` outside `C`, and when it only feeds such a node. Issue #855's
 dropped-driver pass refuses it, as it refuses an active nested port; this rule counts such an end
 neither way, and the refusal stands beside whatever this rule finds. An active end related to `y`

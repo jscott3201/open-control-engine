@@ -193,7 +193,6 @@ impl CompositeOrientation {
                 }
             }
         }
-        index.index_pruned(doc, specialization, &contains_referents);
         // Only a node can be a location or a parent, so the containment walk runs over node
         // indices; a non-node child is never a parent and so never on a cycle.
         #[expect(
@@ -206,6 +205,8 @@ impl CompositeOrientation {
             }
         }
         index.tree &= !index.has_containment_cycle();
+        // After the active parents: a port several pruned nodes claim is resolved by the walk.
+        index.index_pruned(doc, specialization, &contains_referents);
         #[expect(
             clippy::iter_over_hash_type,
             reason = "builds the `roles` lookup map, one insert per distinct port; visit order is unobservable"
