@@ -574,7 +574,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   composite, 9 list a node in two composites, 8 hold a `containsBlock` cycle, and none nests
   deeper than 4; no library document nests a composite or holds a conditional node).
 - **Breaking: a term bound to a different IRI in a later map of a `@context` list is refused;
-  the later binding won** (GitHub #PRNUM, issue #902; owner ruling of 2026-12-04). JSON-LD 1.1
+  the later binding won** (GitHub #914, issue #902; owner ruling of 2026-12-04). JSON-LD 1.1
   merges a list of contexts in order and lets a later definition replace an earlier one, and the
   engine read it so: `[{"lo": "http://data.ashrae.org/S231#max"}, {"lo":
   "http://data.ashrae.org/S231#min"}]` loaded a port's `"lo": 5.0` as its `min`, the silent
@@ -593,14 +593,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
   maps are two objects. No tracked or `open-control-library` document changes outcome: of 1,060
   JSON and JSON-LD files here one holds a `@context` list, a refused node-scoped fixture of one
   map, and none of the library's does.
-- **A node's own key written twice is quoted as every other repeated key is** (GitHub #PRNUM,
+- **A node's own key written twice is quoted as every other repeated key is** (GitHub #914,
   issue #901). The refusal "node `<id>` writes the key `<key>` 2 times; …" quoted the key whole
   and raw, as the resolver's refusal had (GitHub #897, #900): a node writing a 1 MiB key twice was
   refused with a message over 1 MiB, and a key holding U+202E reached the message unescaped. The
   key is now quoted in at most 64 bytes with invisible characters escaped; the words, code and
   subject are unchanged, and so is the message of a short key with no invisible character.
 - **A parse that loses its record of repeated members is refused, never read as having none**
-  (GitHub #PRNUM, issue #901). `parse_document` read a recorder it could not take back as one
+  (GitHub #914, issue #901). `parse_document` read a recorder it could not take back as one
   that had found no repeat, which would have returned the document. It now refuses it with one
   `malformed-document` error saying so. Nothing in the engine takes the recorder away, so no
   document changes outcome.
