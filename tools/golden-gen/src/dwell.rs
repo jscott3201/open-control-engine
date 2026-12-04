@@ -152,6 +152,52 @@ pub(crate) fn assert_each_dwell_ends_at_its_named_frame(
 mod tests {
     use super::*;
 
+    /// The cases this copy and the engine's helper both answer. The generator links no engine
+    /// crate, so the two copies of the rule are bound by data both read: the same file,
+    /// checked here and by `dwell_tests` in `oce-blocks`.
+    const SHARED_CASES: &str = include_str!("../dwell_expiry_cases.txt");
+
+    /// One row of [`SHARED_CASES`]: `value`, `target`, `duration` and `t`, the expected answer
+    /// and the label.
+    fn shared_case(line: &str) -> ([f64; 4], bool, &str) {
+        let fields: Vec<&str> = line.splitn(6, ' ').collect();
+        assert_eq!(fields.len(), 6, "{line}");
+        let operand = |field: &str| {
+            let hex = field.strip_prefix("0x").expect("a hex bit pattern");
+            f64::from_bits(u64::from_str_radix(hex, 16).expect("a 64-bit pattern"))
+        };
+        let expected = match fields[4] {
+            "true" => true,
+            "false" => false,
+            other => panic!("an answer, not {other:?}"),
+        };
+        let operands = [
+            operand(fields[0]),
+            operand(fields[1]),
+            operand(fields[2]),
+            operand(fields[3]),
+        ];
+        (operands, expected, fields[5].trim())
+    }
+
+    #[test]
+    fn the_copy_answers_every_case_of_the_table_the_engine_shares() {
+        let mut answers = [0_u32; 2];
+        for line in SHARED_CASES
+            .lines()
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        {
+            let ([value, target, duration, t], expected, label) = shared_case(line);
+            assert_eq!(
+                dwell_reached(value, target, duration, t),
+                expected,
+                "{label}"
+            );
+            answers[usize::from(expected)] += 1;
+        }
+        assert!(answers[0] >= 12 && answers[1] >= 12, "{answers:?}");
+    }
+
     #[test]
     fn the_unit_is_the_gap_to_the_next_larger_magnitude() {
         let values = [

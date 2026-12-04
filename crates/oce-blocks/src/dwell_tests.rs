@@ -428,3 +428,54 @@ fn the_helper_equals_the_rule_written_from_the_note_on_drawn_operands() {
         "{reached} {not_reached}"
     );
 }
+
+/// The cases this helper and the golden generator's own copy both answer. The generator links no
+/// engine crate (the anti-tautology firewall), so the two copies of the rule are bound by data
+/// both read: the same file, checked here and by `dwell::tests` in `tools/golden-gen`.
+const SHARED_CASES: &str = include_str!("../../../tools/golden-gen/dwell_expiry_cases.txt");
+
+/// One row of [`SHARED_CASES`]: `value`, `target`, `duration` and `t`, the expected answer and
+/// the label.
+fn shared_case(line: &str) -> ([f64; 4], bool, &str) {
+    let fields: Vec<&str> = line.splitn(6, ' ').collect();
+    assert_eq!(fields.len(), 6, "{line}");
+    let operand = |field: &str| {
+        let hex = field.strip_prefix("0x").expect("a hex bit pattern");
+        f64::from_bits(u64::from_str_radix(hex, 16).expect("a 64-bit pattern"))
+    };
+    let expected = match fields[4] {
+        "true" => true,
+        "false" => false,
+        other => panic!("an answer, not {other:?}"),
+    };
+    let operands = [
+        operand(fields[0]),
+        operand(fields[1]),
+        operand(fields[2]),
+        operand(fields[3]),
+    ];
+    (operands, expected, fields[5].trim())
+}
+
+#[test]
+fn the_helper_answers_every_case_of_the_table_the_golden_generator_shares() {
+    let mut answers = [0_u32; 2];
+    for line in SHARED_CASES
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    {
+        let ([value, target, duration, t], expected, label) = shared_case(line);
+        assert_eq!(
+            dwell_reached(value, target, duration, t),
+            expected,
+            "{label}"
+        );
+        assert_eq!(
+            reference_reached(value, target, duration, t),
+            expected,
+            "the note's formula: {label}"
+        );
+        answers[usize::from(expected)] += 1;
+    }
+    assert!(answers[0] >= 12 && answers[1] >= 12, "{answers:?}");
+}
