@@ -50,7 +50,10 @@
 //!   nested port is dropped with its edges as before (GitHub #194).
 //!
 //! Both tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
-//! neither is a rule of the published composite-rule catalog.
+//! neither is a rule of the published composite-rule catalog. A disabled nested output is no
+//! port this pass refuses: where one is related to an active input of its composite, its drivers
+//! decide how that relation reads, and `same_composite` refuses it with the same words when an
+//! inside driver or lister of it has no side to tell (issue #866).
 //!
 //! Active containment that is no tree is already refused (`shared-instance`,
 //! `composite/contains-cycle`), so it adds nothing here.
@@ -66,9 +69,10 @@ use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use super::inactive::Sideless;
 use super::*;
 
-/// Why a nested boundary port is refused here.
+/// Why a nested boundary port is refused here, or, for a side the walk cannot tell, by the
+/// same-composite pass (`same_composite`, issue #866).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-enum Finding {
+pub(super) enum Finding {
     /// Every driver it had was dropped; `input` tells an input from an output.
     Dropped { input: bool },
     /// An inactive node related to it sits past the walk's bound.
@@ -81,24 +85,54 @@ enum Finding {
 impl Finding {
     /// The refusal a side the walk cannot tell makes, if any: none for active containment that
     /// is no tree, which is refused where the containment walk meets it.
-    fn of_sideless(reason: Sideless) -> Option<Self> {
+    pub(super) fn of_sideless(reason: Sideless) -> Option<Self> {
         match reason {
             Sideless::TooDeep => Some(Self::TooDeep),
             Sideless::ListedTwice => Some(Self::ListedTwice),
             Sideless::NotATree => None,
         }
     }
+
+    /// The refusal of the port the finding is about, without its subject.
+    pub(super) fn diagnostic(self) -> Diagnostic {
+        match self {
+            Self::Dropped { input: false } => Diagnostic::error(
+                DiagCode::InactiveConditionalNode,
+                "nested composite output is driven only by inactive conditional nodes",
+            ),
+            Self::Dropped { input: true } => Diagnostic::error(
+                DiagCode::InactiveConditionalNode,
+                "nested composite input is driven only by inactive conditional nodes",
+            ),
+            Self::TooDeep => Diagnostic::error(
+                DiagCode::MalformedDocument,
+                format!(
+                    "composite/nesting-too-deep: the side of an inactive conditional node \
+                     connected to, or listing, this nested composite port cannot be derived: its \
+                     containsBlock containment is a cycle or nests deeper than the supported \
+                     depth ({MAX_COMPOSITE_NESTING_DEPTH})"
+                ),
+            ),
+            Self::ListedTwice => Diagnostic::error(
+                DiagCode::MalformedDocument,
+                "composite/shared-inactive-instance: the side of an inactive conditional node \
+                 connected to, or listing, this nested composite port cannot be derived: more \
+                 than one composite lists it, or a disabled composite it sits in, in \
+                 containsBlock",
+            ),
+        }
+    }
 }
 
 /// What the pruned nodes listing one nested port as their own output tell about it.
 #[derive(Clone, Copy, Debug, Default)]
-struct ListerSides {
+pub(super) struct ListerSides {
     /// One sits on the side the port is driven from.
-    drove: bool,
+    pub(super) drove: bool,
     /// The side of one sits past the walk's bound.
-    too_deep: bool,
+    pub(super) too_deep: bool,
     /// One, or a pruned composite it sits in, is listed by more than one composite.
-    listed_twice: bool,
+    pub(super) listed_twice: bool,
 }
 
 impl CompositeOrientation {
@@ -213,41 +247,17 @@ impl CompositeOrientation {
         refused.sort_unstable();
         refused.dedup();
         for (_, port, finding) in refused {
-            diags.raise(|| {
-                let diagnostic = match finding {
-                    Finding::Dropped { input: false } => Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "nested composite output is driven only by inactive conditional nodes",
-                    ),
-                    Finding::Dropped { input: true } => Diagnostic::error(
-                        DiagCode::InactiveConditionalNode,
-                        "nested composite input is driven only by inactive conditional nodes",
-                    ),
-                    Finding::TooDeep => Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        format!(
-                            "composite/nesting-too-deep: the side of an inactive conditional \
-                             node connected to, or listing, this nested composite port cannot be \
-                             derived: its containsBlock containment is a cycle or nests deeper \
-                             than the supported depth ({MAX_COMPOSITE_NESTING_DEPTH})"
-                        ),
-                    ),
-                    Finding::ListedTwice => Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        "composite/shared-inactive-instance: the side of an inactive \
-                         conditional node connected to, or listing, this nested composite port \
-                         cannot be derived: more than one composite lists it, or a disabled \
-                         composite it sits in, in containsBlock",
-                    ),
-                };
-                diagnostic.with_subject(port.to_owned())
-            });
+            diags.raise(|| finding.diagnostic().with_subject(port.to_owned()));
         }
     }
 
     /// What the pruned nodes `listers`, each listing the nested boundary port `boundary` as its
     /// own output, tell about it ([`ListerSides`]); stops once everything is known.
-    fn listers_sides(&self, boundary: (NodeIx, bool), listers: &[NodeIx]) -> ListerSides {
+    pub(super) fn listers_sides(
+        &self,
+        boundary: (NodeIx, bool),
+        listers: &[NodeIx],
+    ) -> ListerSides {
         let mut sides = ListerSides::default();
         for &lister in listers {
             match self.on_driven_side(boundary, lister) {

@@ -34,14 +34,28 @@
 //! reading in question, and the document is refused either way. Composite lowering (M7) is to read
 //! both readings correctly.
 //!
+//! A disabled output's inside driver or pruned lister whose side the walk through pruned
+//! containers cannot tell (one more than one composite lists, or one past the walk's bound) can
+//! be counted neither way, so the rule cannot read the relation. Such an output, related to an
+//! active input of its composite, is refused as `malformed-document`, the output as subject, in
+//! the words the dropped-driver pass gives an active nested port in the same case, whatever else
+//! drives either port (owner ruling of 2026-12-03, issue #866, as the ruling on issue #855 refuses
+//! the active case). Only a possible driver counts: a disabled input the output feeds drives
+//! nothing on either side, and a relation whose ends are both disabled is checked for nothing
+//! else. A disabled output related to no active input of its composite is not refused for it,
+//! because no relation reads its drivers.
+//!
 //! Cost: one pass over the authored relations, each distinct one classified once and only when
 //! an end is a nested boundary port; each port keeps at most two distinct live drivers, two
-//! distinct dropped ones and one flag for a pruned lister, however many relations drive it; one
-//! bounded walk per pruned lister of a nested output; one refusal per input, its subject one copy
-//! of an `@id`, raised through the bounded diagnostic list.
+//! distinct dropped ones, one flag for a pruned lister and two flags for a side that cannot be
+//! told, however many relations drive it; one bounded walk per pruned lister of an active nested
+//! output until one drove it, and of a disabled one until every finding is known; one refusal per
+//! input, and per disabled output and kind, its subject one copy of an `@id`, raised through the
+//! bounded diagnostic list.
 
 use oce_diag::DiagnosticList;
 
+use super::dropped_drivers::Finding;
 use super::*;
 
 /// Up to two distinct ends, in the order they were seen: enough to tell whether one other than a
@@ -80,8 +94,10 @@ struct Drivers {
 
 impl CompositeOrientation {
     /// Refuse every relation between an active input and an output of one nested composite that
-    /// flat CXF does not decide between an interior pass-through and exterior feedback, in
-    /// `@graph` order of the input (see the module documentation).
+    /// flat CXF does not decide between an interior pass-through and exterior feedback, the
+    /// input as subject, and every disabled output in such a relation whose inside driver or
+    /// lister has no side to tell, the output as subject, in `@graph` order of the subject (see
+    /// the module documentation).
     pub(in crate::resolve) fn refuse_unreadable_same_composite_relations(
         &self,
         canonical: &CanonicalConnections<'_>,
@@ -89,6 +105,8 @@ impl CompositeOrientation {
     ) {
         let endpoints = &canonical.endpoints;
         let mut drivers: HashMap<EndpointIx, Drivers> = HashMap::new();
+        // Disabled nested outputs with an inside driver or lister whose side cannot be told.
+        let mut sideless: HashSet<(EndpointIx, Finding)> = HashSet::new();
         let mut pairs: Vec<(EndpointIx, EndpointIx)> = Vec::new();
         // A relation authored again classifies as it did: each distinct one is read once.
         let mut classified: HashSet<(EndpointIx, EndpointIx)> = HashSet::new();
@@ -148,16 +166,24 @@ impl CompositeOrientation {
                 }
                 (true, true) => {
                     // A disabled end driving a disabled output from inside its composite: the
-                    // output's own drivers are often disabled with it, under one guard.
+                    // output's own drivers are often disabled with it, under one guard. One
+                    // whose side the walk cannot tell is kept for the output's refusal.
                     for (output, other) in [(source, target), (target, source)] {
                         let (output_port, other_port) =
                             (endpoints.get(output), endpoints.get(other));
-                        if let Some(boundary @ (_, false)) = self.nested_role(output_port.role)
-                            && let Some((Polarity::Source, location)) =
-                                self.inactive_end(other_port, output_port)
-                            && self.on_driven_side(boundary, location) == Ok(true)
-                        {
-                            drivers.entry(output).or_default().dropped.add(other);
+                        let Some(boundary @ (_, false)) = self.nested_role(output_port.role) else {
+                            continue;
+                        };
+                        let Some((Polarity::Source, location)) =
+                            self.inactive_end(other_port, output_port)
+                        else {
+                            continue;
+                        };
+                        match self.on_driven_side(boundary, location) {
+                            Ok(true) => drivers.entry(output).or_default().dropped.add(other),
+                            Ok(false) => {}
+                            Err(reason) => sideless
+                                .extend(Finding::of_sideless(reason).map(|kind| (output, kind))),
                         }
                     }
                 }
@@ -167,11 +193,11 @@ impl CompositeOrientation {
             return;
         }
         // A pruned node inside the composite listing an output, active or disabled, as its own
-        // output drove it.
-        for port in self
+        // output drove it. A lister of a disabled output whose side the walk cannot tell is kept
+        // for the output's refusal; of an active output, the dropped-driver pass refuses it.
+        let mut listed: Vec<EndpointIx> = self
             .pruned_output_listers
             .iter()
-            .chain(&self.disabled_output_listers)
             .filter_map(|(port, listers)| {
                 let boundary @ (_, false) = self.nested_owner(port)? else {
                     return None;
@@ -182,12 +208,36 @@ impl CompositeOrientation {
                     .then_some(port)
             })
             .filter_map(|port| endpoints.lookup(port))
+            .collect();
+        for (port, sides) in self
+            .disabled_output_listers
+            .iter()
+            .filter_map(|(port, listers)| {
+                let boundary @ (_, false) = self.nested_owner(port)? else {
+                    return None;
+                };
+                Some((
+                    endpoints.lookup(port)?,
+                    self.listers_sides(boundary, listers),
+                ))
+            })
             .collect::<Vec<_>>()
         {
+            if sides.drove {
+                listed.push(port);
+            }
+            if sides.too_deep {
+                sideless.insert((port, Finding::TooDeep));
+            }
+            if sides.listed_twice {
+                sideless.insert((port, Finding::ListedTwice));
+            }
+        }
+        for port in listed {
             drivers.entry(port).or_default().listed = true;
         }
-        // Collected from a hash container, then put in `@graph` order: no hash order leaks.
-        let mut refused: Vec<(usize, &str)> = pairs
+        // Collected from hash containers, then put in `@graph` order: no hash order leaks.
+        let mut refused: Vec<(usize, &str, Option<Finding>)> = pairs
             .iter()
             .filter(|&&(input, output)| {
                 let inner = drivers.get(&output).copied().unwrap_or_default();
@@ -199,20 +249,35 @@ impl CompositeOrientation {
             })
             .map(|&(input, _)| {
                 let port = endpoints.get(input);
-                (port.position, port.iri)
+                (port.position, port.iri, None)
             })
             .collect();
+        // A disabled output related to an active input of its composite, whose inside driver
+        // or lister has no side to tell (issue #866), whatever else drives either port.
+        let related: HashSet<EndpointIx> = pairs.iter().map(|&(_, output)| output).collect();
+        refused.extend(
+            sideless
+                .iter()
+                .filter(|(output, _)| related.contains(output))
+                .map(|&(output, finding)| {
+                    let port = endpoints.get(output);
+                    (port.position, port.iri, Some(finding))
+                }),
+        );
         refused.sort_unstable();
         refused.dedup();
-        for (_, input) in refused {
+        for (_, port, finding) in refused {
             diags.raise(|| {
-                Diagnostic::error(
-                    DiagCode::DirectionMismatch,
-                    "connection between an input and an output of one nested composite cannot be \
-                     read: it is a pass-through inside the composite or feedback outside it, and \
-                     the composite's other connections do not decide which",
-                )
-                .with_subject(input.to_owned())
+                let diagnostic = match finding {
+                    None => Diagnostic::error(
+                        DiagCode::DirectionMismatch,
+                        "connection between an input and an output of one nested composite \
+                         cannot be read: it is a pass-through inside the composite or feedback \
+                         outside it, and the composite's other connections do not decide which",
+                    ),
+                    Some(finding) => finding.diagnostic(),
+                };
+                diagnostic.with_subject(port.to_owned())
             });
         }
     }

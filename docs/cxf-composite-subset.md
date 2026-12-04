@@ -157,6 +157,16 @@ there: a pruned node listed twice that meets no nested port is dropped with its 
 (GitHub #194), so one wired to a block input leaves it to single assignment and one wired to a
 root output leaves it to the root rule.
 
+Both refusals reach a **disabled** output of a nested composite too, where it is related to an
+active input of the same composite (owner ruling of 2026-12-03, issue #866). There the output's
+drivers inside the composite decide how that relation reads
+([Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics)), so a disabled driver of it, or a
+pruned node listing it as its own output, whose side the walk cannot tell refuses the disabled
+output with the same code and words, the output as subject, whatever else drives either port.
+Before, such a driver or lister was not counted and the document loaded with only the warnings
+its missing wiring left. A disabled input the output feeds is no driver on either side and is not
+counted, and a disabled output related to no active input of its composite is not refused for it.
+
 ## Rule 1 — Composite discriminator (non-rejecting)
 
 > A node is a runtime composite if and only if its `S231:containsBlock` list is non-empty AND its
@@ -471,7 +481,9 @@ it, and the composite's other connections do not decide which", the input as sub
 input. That covers active feedback whose output is driven from inside (`sub.src.y → sub.yd`,
 `sub.yd → sub.u`), the same from a disabled `sub.yd` (its inside driver active, disabled with it
 under one guard, or a pruned block listing it), and a relation that drives a port twice either
-way. Where the input's only outside driver is disabled, issue #855's `inactive-conditional-node`
+way. A disabled `sub.yd` with a disabled driver or pruned lister whose side of `sub` cannot be
+derived is refused itself, as `malformed-document` with the subject `sub.yd`
+([Active nodes](#active-nodes); issue #866). Where the input's only outside driver is disabled, issue #855's `inactive-conditional-node`
 of the same input stays beside the refusal: it is true under the pass-through reading, the reading
 in question. A relation with a disabled input is removed with it under either reading and keeps
 today's outcome. Two inputs and two outputs stay refused as contradictory, and a port related to

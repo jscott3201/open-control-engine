@@ -3,6 +3,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
+
 use super::*;
 
 /// `import`, asserting it took less than 30 seconds.
@@ -68,4 +70,34 @@ fn long_feedback_output_authored_many_times_is_refused_once() {
     graph.push(real_out("sub.y", &["y"], false));
     graph.push(real_out("y", &[], false));
     assert_eq!(import_within_budget(graph), refused_at_u_and_y_undriven());
+}
+
+/// A disabled driver with a one-mebibyte `@id` at the bottom of 200 pruned composites inside
+/// `sub`, authored to 65,535 copies of the disabled `sub.yd`, which is related to `sub.u`: the
+/// relation is walked once, the walk stops at its bound, and `sub.yd` is refused once for the
+/// driver's side (issue #866).
+#[test]
+fn long_deep_driver_of_a_disabled_output_authored_many_times_is_refused_once() {
+    let long = format!("deep{}", "x".repeat(1024 * 1024));
+    let mut graph = root(&["sub"], &[], &["y"]);
+    graph.extend(sub_relating(
+        &["sub.d0"],
+        &["sub.y", "sub.yd"],
+        "sub.yd",
+        true,
+        true,
+    ));
+    graph.extend(pruned_chain("sub.d0", 200, &long));
+    let mut driver = constant(&long, &[], false);
+    driver[2]["S231:isConnectedTo"] =
+        Value::Array(vec![reference("sub.yd"); usize::from(u16::MAX)]);
+    graph.extend(driver);
+    graph.push(real_out("y", &[], false));
+    assert_eq!(
+        import_within_budget(graph),
+        Outcome::Refused(vec![
+            error(DiagCode::MalformedDocument, TOO_DEEP, "sub.yd"),
+            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+        ])
+    );
 }

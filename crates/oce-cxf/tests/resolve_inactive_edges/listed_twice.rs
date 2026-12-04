@@ -16,7 +16,7 @@ const NESTED_INPUT_ONLY_DROPPED: &str =
     "nested composite input is driven only by inactive conditional nodes";
 const NESTED_OUTPUT_ONLY_DROPPED: &str =
     "nested composite output is driven only by inactive conditional nodes";
-const LISTED_TWICE: &str = "composite/shared-inactive-instance: the side of an inactive \
+pub(crate) const LISTED_TWICE: &str = "composite/shared-inactive-instance: the side of an inactive \
                             conditional node connected to, or listing, this nested composite \
                             port cannot be derived: more than one composite lists it, or a \
                             disabled composite it sits in, in containsBlock";
