@@ -11,8 +11,9 @@ the golden generator, the build's change list and what stays unverified until th
 first draft left three questions and a reworded limit; the owner ruled on all four the same day
 ([rulings on this note](#rulings-on-this-note)): **the cap is `d/4`**, not the `d/2` first
 ruled, `MovingAverage` and `VariablePulse`'s cycle window stay out (issues #909 and #910), and
-the reworded accepted limit is adopted. The build waits on nothing. One narrower question, found
-in review, is [left for the owner](#one-question-left-for-the-owner) and does not hold the build.
+the reworded accepted limit is adopted. One narrower question, found in review, was settled as
+this note recommended by the lead session, not by an owner ruling
+([below](#settled-without-an-owner-ruling)). No question is open and the build waits on nothing.
 The [execution profile](../execution-profile.md) stays the authority for shipped behaviour until
 the build PR changes it.
 
@@ -122,7 +123,8 @@ boundary between them can double the unit. Four is the smallest power of two abo
 
 The two terms are added, not maximised: the sum bounds the shortening in one expression. With
 both, the measurements leave one residue, a summed clock at 1.7e9 s at 600-frame durations
-(2,982 late of 4,481,346 firings). That clock runs fast or slow by up to 1.2e-6 of its rate: a
+(2,982 late of the 2,987,562 firings at the four periods that are not dyadic; the two control
+periods add 1,493,784 firings, none late). That clock runs fast or slow by up to 1.2e-6 of its rate: a
 clock error, the host's ([host responsibilities](../host-responsibilities.md)), and outside any
 rounding tolerance.
 
@@ -133,7 +135,9 @@ whole frames nothing fires early (0 early in every run). Against a Modelica tool
 at or after `tNext`, the engine leads by at most the tolerance, which is inside the 1e-6 s
 window of the committed comparisons while `d < 500 s` and both `|t|` and `|target|` are below
 `2^30` s (there it is at most `5e-7 + 4 * 2^-23 = 9.8e-7` s). Beyond either bound it can exceed
-the window: at `d = 1000 s` and `t = 1e9 s` it is 1.48e-6 s.
+the window: at `d = 1000 s` and `t = 1e9 s` it is 1.48e-6 s, and at UNIX epoch time (1.7e9 s,
+which the engine supports) the unit term alone is 9.54e-7 s, so the lead can pass 1e-6 s for any
+`d` above about 46 s.
 
 ### 2.3 The cap
 
@@ -204,13 +208,14 @@ grows and the answer, once true, stays true as the value grows.
 - **`TimerAccumulating`'s two sites ask at different frames**, any distance apart, so the step
   bound does not help. With an accumulated time short of the threshold by between the two
   tolerances, `passed` is set by the threshold comparison at one frame, cleared by the
-  rising-edge comparison at a later frame nearer zero, and set again a frame after. Reproduced
-  in `f64` arithmetic outside the engine: threshold 10 s, shortfall 7.05e-7 s, expired at
-  `t = -2^30 - 5` (tolerance 9.6e-7 s) and not at `t = -2^29` (4.9e-7 s). It needs a negative
-  clock whose magnitude at least halves between the two frames, large enough that the unit
-  term matters, and an accumulated time in a window at most two units wide. The rule as ruled
-  is kept at both sites; whether the rising edge should also keep a stored true is
-  [left for the owner](#one-question-left-for-the-owner).
+  rising-edge comparison at a later frame nearer zero, and set again a frame after. It needs
+  only that **the clock passes a power of two toward zero between the two frames**, however
+  near they are. Reproduced in `f64` arithmetic outside the engine: threshold 10 s, shortfall
+  7.05e-7 s, expired at `t = -(2^30 + 1)` (tolerance 9.64e-7 s) and not at `t = -(2^30 - 1)`
+  (4.87e-7 s). The accumulated time must sit in the window between the two tolerances, whose
+  width is `4 * (1 - 2^-k)` units of the earlier frame's unit when the clock passes `k` powers
+  of two: two units for one, under four for any number. The rule as ruled is kept at both
+  sites and the limit is documented ([settled below](#settled-without-an-owner-ruling)).
 
 ## 3. One helper
 
@@ -227,7 +232,7 @@ pub(crate) fn dwell_reached(value: f64, target: f64, duration: f64, t: f64) -> b
     if value >= target {
         return true;
     }
-    if !(duration > 0.0) || duration == f64::INFINITY {
+    if duration.is_nan() || duration <= 0.0 || duration == f64::INFINITY {
         return false;
     }
     let gap = target - value;
@@ -269,9 +274,9 @@ at `f64::MAX`, where it stays finite (`2^971`).
 | Input | Behaviour | Why |
 | --- | --- | --- |
 | `value >= target` | Expired. | The exact comparison; the tolerance only ever adds firings. |
-| `d = 0`, `d = -0` | Exact. | `!(d > 0)`. `Stage`'s `holdDuration = 0` latches exactly as today and as `Stage.mo` does; `stage-zero-hold` is unchanged. |
+| `d = 0`, `d = -0` | Exact. | `d <= 0`. `Stage`'s `holdDuration = 0` latches exactly as today and as `Stage.mo` does; `stage-zero-hold` is unchanged. |
 | `d < 0` | Exact. | Only a blob or a direct construction carries one for `Stage`; `TrueDelay`, `TrueFalseHold` and `TrueHoldWithReset` clamp to 0 first (`positive_duration`); a negative `Timer` threshold has always passed. |
-| `d = NaN` | Exact. | `!(NaN > 0)` is true. |
+| `d = NaN` | Exact. | Tested first, by `is_nan`, as `blocks/state_contract_stage.rs` writes its NaN tests; a negated comparison would trip `clippy::neg_cmp_op_on_partial_ord`. |
 | `d = +inf` | Exact. | Both terms and the cap would be infinite and every finite gap would pass; a dwell that never ends must not end. |
 | `value` or `target` NaN | Not expired. | `value >= target` is false and `gap` is NaN, as the exact `>=` answers. A site that today asks the negation, `value < target`, must keep that comparison beside the helper: [section 4.4](#44-nan-site-by-site). |
 | `target = +inf` (a `tNext` that overflowed) or `value = -inf` | Not expired. | `gap` is infinite. |
@@ -321,11 +326,16 @@ threshold comparison has already judged that same number, at the frame that prod
 That is why both sites adopt, or neither can. If only the threshold site took the rule, a
 `passed` set inside the tolerance would be cleared at the next rising edge by the exact
 `t <= acc`, and set again one frame later by the threshold site: true, false, true, from a
-value that never changed. With the rule at both sites the edge answers what the threshold site
-answered. (On a negative clock the two frames' tolerances can still differ:
-[section 2.4](#24-a-clock-running-toward-zero).) Read from the source and the engine, not run;
-the build pins exactly that sequence: accumulate to one unit short of the threshold on a 0.1 s
-clock, see `passed` true, drop `u`, raise it, and see `passed` true at the edge.
+value that never changed. With the rule at both sites, on a clock at or above 0, **true stays
+true**: the edge is at a later time, its scale is no smaller, and a value the threshold site
+found expired is expired at the edge. The other direction is not symmetric and is harmless: a
+value the threshold site found short can be found expired at a later edge in a higher binade,
+where the unit is larger. That is the tolerance applied at the later frame, moving `passed`
+from false to true once, toward the expiry. (On a negative clock true can fail to stay true:
+[section 2.4](#24-a-clock-running-toward-zero).) Read from the source and the engine, not run.
+The build pins the sequence by the failure it prevents: accumulate to one unit short of the
+threshold on a 0.1 s clock at or above 0, see `passed` true, drop `u`, raise it, and require
+that `passed` is not false at the edge, so that the output never reads true, false, true.
 
 ### 4.2 What is excluded, and why
 
@@ -334,7 +344,7 @@ clock, see `passed` true, drop `u`, raise it, and see `passed` true at the edge.
   anchored at `t0`: a frame is inside a window or not, and nothing is held for a minimum time.
   It is the periodic family's question (which lattice cell is this instant in), and the engine
   floors the quotient there without the index tolerance the other periodic classes have.
-  `Logical.Sources.Pulse` does the same (`blocks/source_pulse.rs:233` floors `t / period`).
+  `Logical.Sources.Pulse` does the same (`blocks/source_pulse.rs:234` floors `t / period`).
   Both are issue #910, outside 0.7.0 (owner ruling of 2026-12-04 on this note).
 - **`MovingAverage`.** `when time >= tStart+delta then mode=true` is a one-shot switch of the
   divisor, from the elapsed time plus 1e-3 to `delta`, once the first window is full. It ends no
@@ -428,7 +438,8 @@ content id or parameter changes.
 ## 6. The golden generator
 
 `tools/golden-gen` restates each class's recurrence without an `oce-blocks` dependency, so it
-carries its own copy of the helper (the same text, in a module of its own) and every oracle that
+carries its own copy of the helper (the same arithmetic in the same order, in a module of its
+own; the text may differ where the two workspaces' lints do) and every oracle that
 compares a dwell calls it. **Each oracle keeps its own arithmetic form.** Several are written
 from an entry time where the engine sums a timer, and one moves the accumulated time to the
 other side; that independence is the oracle's worth, and the helper is applied to the pair the
@@ -463,7 +474,11 @@ authored duration in each, `t` the frame time):
 | `sequences/freeze_protection.rs:535` | `TrueFalseHold` | `timer >= required` | `timer`, `required` |
 
 Found by the same sweep and left exact: `logical_variable_pulse.rs:190` (the cycle window, issue
-#910); `reals_moving_average.rs:32` and `:170` (issue #909); `sequences/time_suppression.rs:151`
+#910); `MovingAverage`'s switch, in `reals_moving_average.rs:32` and `:170` and restated as
+`t >= t_start + Self::DELTA` in `sequences/return_fan_direct_pressure.rs:176`,
+`sequences/relief_fan_group.rs:325` and `sequences/relief_fan.rs:166`, with the window lookups
+beside each (`target <= first_t` and `target <= t_now`, at `:218` and `:235`, `:367` and `:384`,
+`:208` and `:225`), all issue #909; `sequences/time_suppression.rs:151`
 and `:168` and `sequences/cooling_only_controller_conditioning.rs:92`, which compare a `Timer`'s
 `y` with a window through a `Greater` block of the model (decision 12); the parameter-only tests
 (`threshold <= 0.0`, `delay <= 0.0`); and comparisons of time that end no dwell: the scenario
@@ -515,10 +530,21 @@ One PR, `Closes #883`, determinism lane.
    `integers_stage_settled_tests::the_block_stores_what_a_literal_event_iteration_settles_to_on_a_seeded_sweep`
    (its reference iteration takes the helper), and
    `integers_stage_state_tests::the_condition_and_next_event_words_are_accepted_exactly_where_the_contract_allows`.
+   Three more restate the exact `t >= tNext` and pass either way, so nothing would show them
+   stale: `integers_stage_state_closure_tests.rs:43`, whose region generator computes word 6
+   and takes the helper, so the regions it draws stay ones check 2 accepts when a draw lands
+   inside the tolerance; `integers_stage_state_latch_tests.rs:121`, whose guard restates the
+   block's condition for a latched region and takes the helper likewise (at its times, near
+   `2^53` with a 1 s hold, every gap is at least a unit of 1 s against a tolerance capped at
+   0.25 s, so its assertions do not move); and
+   `crates/oce-conformance/tests/open_modelica_stage.rs:312`, which **stays exact**: that
+   recurrence is the model of the tool's equations iterated to a fixed point, the tool applies
+   no early tolerance (section 1), and its frames are whole seconds, where the helper and the
+   exact comparison agree. The build adds a comment there saying so.
    New: each adopting class on the three clocks at 0.1 s frames at starts 0, 1e6 and 1.7e9 s,
    firing at the named frame; an authored duration just inside and just outside the tolerance
    after a frame; `TimerAccumulating`'s sequence of section 4.1 (`passed` true inside the
-   tolerance, `u` dropped and raised, `passed` true at the edge); `TrueHoldWithReset` restored
+   tolerance, `u` dropped and raised, `passed` never false at the edge); `TrueHoldWithReset` restored
    with a NaN timer word, releasing as today; the closure test seeded with the tie of section
    2.3. The probe switched only `Stage`, `Timer`, `TrueDelay` and `TrueFalseHold`, so which
    existing tests of `Proof`, `TimerAccumulating`, `TrueHoldWithReset` and `VariablePulse` pin
@@ -576,7 +602,7 @@ The correction is this note's, made after the ruling, and is flagged to the owne
 
 Where a decision is marked *Owner ruling (2026-12-04)* it is one of the three recorded on
 issue #883 that day, or one of the four on this note ([below](#rulings-on-this-note)). The
-rest are this note's own. None waits.
+rest are this note's own, one of them accepted by the lead session (decision 16). None waits.
 
 1. **One two-term tolerance for the family.** *Owner ruling (2026-12-04):* "A dwell expires when
    `value − target >= −min(1e-9·d + 4·ulp(max(|t|, |target|)), d/2)`, where `d` is the authored
@@ -613,8 +639,12 @@ rest are this note's own. None waits.
     shows each converted with a test that fails under the exact comparison (section 6).
 15. **The scale is not changed for a clock running toward zero.** The rule stands as ruled; the
     frame-step precondition of section 2.4 is documented as the host's.
-16. **The periodic classes are not touched** (section 4.3).
-17. **`DVG-000017`'s engine table is kept** under another name when the entry resolves, as
+16. **`TimerAccumulating`'s rising edge does not keep a stored true.** The rule stands as
+    ruled at both sites and the limit on a clock passing a power of two toward zero is
+    documented (section 2.4). *Accepted as recommended (lead session, 2026-12-04); not an
+    owner ruling.*
+17. **The periodic classes are not touched** (section 4.3).
+18. **`DVG-000017`'s engine table is kept** under another name when the entry resolves, as
     `DVG-000015`'s was.
 
 ## Rulings on this note
@@ -628,22 +658,26 @@ The first draft asked three questions and proposed one text. The owner ruled on 
 3. **`VariablePulse`'s cycle window** is issue #910, outside 0.7.0.
 4. **The reworded accepted limit is adopted** as proposed.
 
-## One question left for the owner
+## Settled without an owner ruling
 
-Found in the review of this note, after those rulings. It does not hold the build: the build
-implements the rule as ruled at both `TimerAccumulating` sites.
+One question was found in the review of this note, after those rulings.
 
-- **Should `TimerAccumulating`'s rising edge keep a stored true?** On a negative clock whose
-  magnitude at least halves between two intervals of `u`, the edge's tolerance can be smaller
-  than the one under which `passed` was set, and `passed` goes true, false, true
-  (section 2.4). Writing the edge as `pre(passed) or dwell_reached(yAcc, t, ..)` removes that.
-  It equals `TimerAccumulating.mo:50` in exact arithmetic for every state the block writes (a
-  true `passed` there means the accumulated time has reached the threshold since the last
-  reset, or `t <= 0`). It differs for a restored region whose `passed` word is true with an
-  accumulated time short of the threshold, which the validator accepts and which today is
-  cleared at the edge. *This note's recommendation:* keep the rule as ruled and document the
-  limit; the case needs a model clock at a large negative time, and the alternative changes
-  what a restored region does. *Alternative:* adopt the stored-true form in the build.
+- **Should `TimerAccumulating`'s rising edge keep a stored true?** When a negative clock
+  passes a power of two toward zero between the frame that set `passed` and a later rising
+  edge of `u`, the edge's tolerance can be smaller than the one under which `passed` was set,
+  and `passed` goes true, false, true (section 2.4). Writing the edge as
+  `pre(passed) or dwell_reached(yAcc, t, ..)` would remove that. It equals
+  `TimerAccumulating.mo:50` in exact arithmetic for every state the block writes (a true
+  `passed` there means the accumulated time has reached the threshold since the last reset, or
+  `t <= 0`). It differs for a restored region whose `passed` word is true with an accumulated
+  time short of the threshold, which the validator accepts and which today is cleared at the
+  edge. This note recommended keeping the rule as ruled and documenting the limit: the case
+  needs a negative model clock and an accumulated time in a window under four units wide, and
+  the alternative changes what a restored region does.
+
+  **Accepted as recommended (lead session, 2026-12-04); not an owner ruling.** The owner was
+  told and can still overrule. The build implements the rule as ruled at both sites and
+  states the limit in the block's rustdoc and the execution profile.
 
 ## Not verified here
 
