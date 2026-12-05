@@ -1,0 +1,42 @@
+exit: 1
+--- stdout
+{
+  "command": "validate",
+  "errors": [],
+  "findings": [
+    {
+      "code": "unused-boundary-input",
+      "detail": "declared boundary input is read by no connection",
+      "origin": "engine",
+      "severity": "error",
+      "span": {
+        "column": 4,
+        "line": 8
+      },
+      "subject": "spare"
+    },
+    {
+      "code": "stage-zero-hold",
+      "detail": "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change",
+      "origin": "engine",
+      "severity": "warning",
+      "span": {
+        "column": 39,
+        "line": 11
+      },
+      "subject": "sta.holdDuration"
+    }
+  ],
+  "input": "tests/fixtures/inputs/stage_zero_hold_unused_input.oce",
+  "ok": false,
+  "schema": "oce-report/1",
+  "stages": [
+    "author",
+    "engine"
+  ],
+  "tool": "oce"
+}
+--- stderr
+tests/fixtures/inputs/stage_zero_hold_unused_input.oce:8:4: error[unused-boundary-input] spare: declared boundary input is read by no connection
+tests/fixtures/inputs/stage_zero_hold_unused_input.oce:11:39: warning[stage-zero-hold] sta.holdDuration: `holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change
+oce validate tests/fixtures/inputs/stage_zero_hold_unused_input.oce: 1 error finding(s) and 1 warning finding(s)

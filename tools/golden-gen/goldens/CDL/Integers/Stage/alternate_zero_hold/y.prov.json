@@ -1,0 +1,21 @@
+{
+  "class_path": "CDL.Integers.Stage",
+  "scenario": "alternate_zero_hold",
+  "signal": "y",
+  "tier": "A",
+  "source": "closed-form from CDL spec (_spec/03,02,01; CDL §7.x); independent re-derivation",
+  "value_kind": "Integer",
+  "compare_regime": "exact (atoly=0)",
+  "n_samples": 20,
+  "n_reference_columns": 3,
+  "reference_csv": "reference.csv",
+  "reference_columns": ["time", "u", "y"],
+  "inputs": [
+    { "name": "u", "value_kind": "Real", "values": [0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6, 0.0, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6] }
+  ],
+  "input": "scenario=alternate_zero_hold; n=2, holdDuration=0, h=0.01; u=[0,0.2,0.6,0.2,0.6,0.2,0.6,0.6,0.2,0.2,0,0.6,0,0.6,0.6,0.6,0.6,0.6,0.6,0.6] (OpenModelica pilot trace alternate)",
+  "reference_rule": "the firing at 1 s settles checkUpper false against staThr[2], so u=0.6 at 2 s is a rising edge and selects y=2; at the top stage holdDuration=0 keeps the condition true for good",
+  "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
+  "generator": "golden-gen 0.0.0",
+  "depends_on_oce_blocks": false
+}

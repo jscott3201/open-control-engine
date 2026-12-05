@@ -1,0 +1,21 @@
+# Two `Stage`s at a zero hold and one at a minute (issue #879): the engine loads the emitted
+# document with one `stage-zero-hold` warning for each of the two, and each is a warning finding
+# here, advice that refuses nothing (authoring decision 14 as amended).
+sequence stage_zero_hold
+derived_from none
+
+in u : Real
+out yCoo : Integer
+out yHea : Integer
+out yFan : Integer
+
+block cooSta = CDL.Integers.Stage(n = 4, holdDuration = 0)
+block heaSta = CDL.Integers.Stage(n = 1, holdDuration = 0.0)
+block fanSta = CDL.Integers.Stage(n = 2, holdDuration = 60)
+
+u -> cooSta.u
+u -> heaSta.u
+u -> fanSta.u
+cooSta.y -> yCoo
+heaSta.y -> yHea
+fanSta.y -> yFan

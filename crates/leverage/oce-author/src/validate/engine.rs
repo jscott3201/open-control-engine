@@ -18,10 +18,15 @@
 //!   gives every node an IRI and [`oce_api::LoadReport`] exposes no connector list, so such a
 //!   finding is attached to the `sequence` with the raw subject quoted in `detail`;
 //! - every warning becomes an error finding with the engine's code (decision 14), because the
-//!   emitter's contract is a warning-free import; informational records are not findings.
+//!   emitter's contract is a warning-free import, except a warning about a configuration CDL
+//!   admits, which stays a warning finding (decision 14 as amended for issue #879: today
+//!   `stage-zero-hold`; the table is [`super::engine_severity`]); informational records are not
+//!   findings.
 //!
-//! A load that fails without any coded diagnostic is one [`LOAD_FAILED`] finding on the
-//! sequence; an emitter refusal after a clean stage 1 (only the document size can fail) is one
+//! A load that fails with no coded error among its findings (no coded diagnostic, or only
+//! informational records and advice) adds one [`LOAD_FAILED`] finding on the sequence, so a
+//! failed load always has an error finding; an emitter refusal after a clean stage 1 (only the
+//! document size can fail) is one
 //! [`DOCUMENT_TOO_LARGE`] finding with `origin = author`. Every other finding here has
 //! `origin = engine`.
 
@@ -35,9 +40,11 @@ use crate::identifier::Identifier;
 use crate::model::{Endpoint, Sequence};
 use crate::validate::catalog::{element_base, lookup_class};
 
+use super::engine_severity::finding_severity;
 use super::{Anchor, Finding, Findings, Origin, Severity};
 
-/// The engine refused the load without a coded diagnostic; the detail carries its message.
+/// The engine refused the load with no coded error among its diagnostics; the detail carries
+/// its message.
 pub const LOAD_FAILED: &str = "load-failed";
 /// The emitted document is larger than [`oce_api::MAX_CXF_BYTES`].
 pub const DOCUMENT_TOO_LARGE: &str = "document-too-large";
@@ -82,31 +89,93 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
 }
 
 /// Load `bytes` — the emission of `sequence` under `namespace` — in a throwaway engine and map
-/// every diagnostic back onto the model.
+/// every diagnostic back onto the model ([`findings_of`]). A failed load always has an error
+/// finding.
 pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<Finding> {
-    let mut findings = Findings::default();
     let scheme = Scheme::new(namespace, sequence.name.as_str());
     let mut engine = Engine::new();
     match engine.load_cxf_with_receipt(bytes) {
         Ok((receipt, _)) => {
-            for record in receipt.diagnostics().records() {
-                record_finding(sequence, &scheme, record, &mut findings);
-            }
+            let records = receipt.diagnostics().records().iter().map(Record::of);
+            findings_of(sequence, &scheme, records, None)
         }
         Err(failure) => {
-            let records = failure.diagnostics().records();
-            for record in records {
-                record_finding(sequence, &scheme, record, &mut findings);
-            }
-            if records.is_empty() {
-                findings.push(engine_finding(
-                    Anchor::Sequence,
-                    LOAD_FAILED,
-                    "sequence",
-                    failure.error().to_string(),
-                ));
-            }
+            let records = failure.diagnostics().records().iter().map(Record::of);
+            findings_of(
+                sequence,
+                &scheme,
+                records,
+                Some(failure.error().to_string()),
+            )
         }
+    }
+}
+
+/// One coded engine diagnostic as stage 2 reads it: its key's severity and code, its subject
+/// when the key has an opaque one, and its message.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Record<'a> {
+    /// The key's severity.
+    pub(super) severity: DiagnosticSeverity,
+    /// The key's code spelling (`stage-zero-hold`).
+    pub(super) code: &'a str,
+    /// The key's opaque subject, if it has one.
+    pub(super) subject: Option<&'a str>,
+    /// The record's message.
+    pub(super) message: &'a str,
+}
+
+impl<'a> Record<'a> {
+    /// Read `record`.
+    fn of(record: &'a DiagnosticRecord) -> Self {
+        let key = record.key();
+        Self {
+            severity: key.severity(),
+            code: key.code(),
+            subject: match key.subject() {
+                DiagnosticSubject::Opaque(raw) => Some(raw.as_str()),
+                _ => None,
+            },
+            message: record.message(),
+        }
+    }
+}
+
+/// The findings of one load of `sequence`'s emission under `scheme`: each record's finding (an
+/// informational record has none), and, when the load failed (`failure` is its message), one
+/// [`LOAD_FAILED`] finding on the sequence unless a record's finding is already an error.
+///
+/// **A failed load always has an error finding.** Most refusals carry a coded error, but a
+/// failure can carry none (a refusal with no coded diagnostic) or only records that are no error
+/// finding: informational ones, or warnings the authoring layer keeps as advice
+/// (`stage-zero-hold`, raised before a later stage refused the model). Without the
+/// [`LOAD_FAILED`] finding such a failure would read as accepted, and `oce emit` would write
+/// bytes the engine refused. A load that succeeded gets no [`LOAD_FAILED`] finding, whatever its
+/// records. Pure; never panics.
+pub(super) fn findings_of<'a>(
+    sequence: &Sequence,
+    scheme: &Scheme,
+    records: impl IntoIterator<Item = Record<'a>>,
+    failure: Option<String>,
+) -> Vec<Finding> {
+    let mut findings = Findings::default();
+    let mut has_error = false;
+    for record in records {
+        if let Some(finding) = record_finding(sequence, scheme, record) {
+            has_error |= finding.severity == Severity::Error;
+            findings.push(finding);
+        }
+    }
+    if let Some(message) = failure
+        && !has_error
+    {
+        findings.push(engine_finding(
+            Anchor::Sequence,
+            LOAD_FAILED,
+            Severity::Error,
+            "sequence",
+            message,
+        ));
     }
     findings.finish()
 }
@@ -114,12 +183,13 @@ pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<F
 fn engine_finding(
     anchor: Anchor,
     code: &'static str,
+    severity: Severity,
     subject: impl Into<String>,
     detail: String,
 ) -> Finding {
     Finding {
         code,
-        severity: Severity::Error,
+        severity,
         subject: subject.into(),
         span: None,
         detail,
@@ -128,24 +198,13 @@ fn engine_finding(
     }
 }
 
-fn record_finding(
-    sequence: &Sequence,
-    scheme: &Scheme,
-    record: &DiagnosticRecord,
-    findings: &mut Findings,
-) {
-    let key = record.key();
-    if key.severity() == DiagnosticSeverity::Info {
-        return;
-    }
-    let code = intern(key.code());
-    let message = record.message().to_owned();
-    let raw = match key.subject() {
-        DiagnosticSubject::Opaque(raw) => Some(raw.as_str()),
-        _ => None,
-    };
-    let (anchor, subject, detail) = map_subject(sequence, scheme, raw, message);
-    findings.push(engine_finding(anchor, code, subject, detail));
+/// The finding `record` becomes, or `None` for an informational record.
+fn record_finding(sequence: &Sequence, scheme: &Scheme, record: Record<'_>) -> Option<Finding> {
+    let severity = finding_severity(record.severity, record.code)?;
+    let code = intern(record.code);
+    let message = record.message.to_owned();
+    let (anchor, subject, detail) = map_subject(sequence, scheme, record.subject, message);
+    Some(engine_finding(anchor, code, severity, subject, detail))
 }
 
 /// The anchor, subject and detail of an engine diagnostic with subject `raw` and `message`: a
@@ -292,3 +351,7 @@ mod tests;
 #[cfg(test)]
 #[path = "engine_extent_tests.rs"]
 mod extent_tests;
+
+#[cfg(test)]
+#[path = "engine_load_failure_tests.rs"]
+mod load_failure_tests;

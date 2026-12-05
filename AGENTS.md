@@ -92,11 +92,12 @@ cells, debug and release codegen on both architectures, with the debug-against-r
 comparisons, on every determinism-lane PR, so the `determinism` row issue #545 introduced is
 gone. `bash .agents/gate.sh determinism` remains as a mode, to reproduce a red release cell on
 one host. The last row is for what only the workspace suite or `full` mode itself
-checks: for a pin advance, `oce-conformance`'s `conformance` binary, six of whose modules read
+checks: for a pin advance, `oce-conformance`'s `conformance` binary, nine of whose modules read
 vendored files (`g36_freeze_protection_heating_coil_continuous_time`,
 `g36_reference_frame_rate_labels` and `g36_reference_provenance_labels`, which also reads the
-reference catalog; `open_modelica_event_triggers`, and `open_modelica_event_pulses` and
-`open_modelica_integrator_ramp` through its `vendored_source`), that crate's `clean_room` unit tests
+reference catalog; `open_modelica_event_triggers`, `open_modelica_pulse_events`, and
+`open_modelica_event_pulses`, `open_modelica_integrator_ramp`, `open_modelica_stage` and
+`open_modelica_stage_off_grid` through `open_modelica_event_triggers`'s `vendored_source`), that crate's `clean_room` unit tests
 and `open_modelica_nand` binary, which pin the vendored `Nand.mo` by path, line and equation, and
 the doctests (the pin-guard tests themselves run per PR); and the
 script's own `full`-only steps, with the two files only they exercise. `full` is also
@@ -110,7 +111,7 @@ strict-bit matrix: the merge decision still reads `CI OK` from the `pr-gate` run
 No row runs every crate's suite, and the PR owes the changed crates' suites itself
 (`cargo nextest run -p <crate> --locked --profile ci --no-tests=fail`). An update of the branch
 from `development` **with no conflicts** needs `CI OK` reported on the new head, not a local
-re-run; a rebase with conflicts, or a fix round, re-runs the changed crates' suites. Then confirm the 46 fixture goldens and 422 provenance goldens
+re-run; a rebase with conflicts, or a fix round, re-runs the changed crates' suites. Then confirm the 46 fixture goldens and 429 provenance goldens
 are byte-identical (`git status --porcelain -- tools/golden-gen/goldens` prints nothing) unless the
 issue says the PR exists to regenerate them — then the description says why and which.
 

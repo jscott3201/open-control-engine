@@ -8,8 +8,9 @@
 //! 127.3 MB, 3,184 bytes a node (refused at expansion, so with two copies), and `{}` nodes at
 //! 3,287 bytes a node, 1,095 times their bytes: an 8 MiB document of them would have peaked at
 //! about 7.8 GB (computed). Now the read expands and lowers the parsed document in place, and a
-//! node is 672 bytes (its seven value and term members are boxed), so a read's peak is its parse:
-//! the node array while it grows. A document lists at most `oce_cxf::MAX_DOCUMENT_NODES` (65,536)
+//! node is 496 bytes (its seven value and term members and four strings most nodes do not write
+//! are boxed, and the keys no field models cost it and each reference it holds a pointer; 672
+//! before issue #875), so a read's peak is its parse: the node array while it grows. A document lists at most `oce_cxf::MAX_DOCUMENT_NODES` (65,536)
 //! nodes, counted before any is built.
 //!
 //! Measured with `allocation-counter`, whose counters are local to the measuring thread. The
@@ -29,8 +30,8 @@ const CONTEXT: &str = r#""@context":{"S231":"http://data.ashrae.org/S231#"}"#;
 const MODEL_NODES: usize = 23;
 
 /// The room the parse's node array holds at most while it grows to the budget: room for 32,768
-/// nodes and for 65,536 at once, 672 bytes each (66,060,288 bytes).
-const BUDGET_ARRAY_PEAK: u64 = (MAX_DOCUMENT_NODES as u64 / 2 + MAX_DOCUMENT_NODES as u64) * 672;
+/// nodes and for 65,536 at once, 496 bytes each (48,758,784 bytes).
+const BUDGET_ARRAY_PEAK: u64 = (MAX_DOCUMENT_NODES as u64 / 2 + MAX_DOCUMENT_NODES as u64) * 496;
 
 /// The issue's shape: `n` nodes `{"@id":"n<i>"}`, which expansion refuses as relative.
 fn relative_ids(n: usize) -> Vec<u8> {
@@ -121,7 +122,7 @@ fn warm_up() {
 
 /// The reader's peak a node over `n`, 2n and 4n units of `build` (`nodes(n)` nodes each), and
 /// the peak over the nodes at each size; whether each reads is `reads`, and the facade's load
-/// peaks where the reader does.
+/// peaks no more than 64 KiB above the reader's.
 fn per_node(
     build: impl Fn(usize) -> Vec<u8>,
     nodes: impl Fn(usize) -> usize,
@@ -161,49 +162,52 @@ fn assert_per_node(shape: &str, (slope, each): (u64, Vec<u64>), ceiling: u64) {
 
 #[test]
 #[cfg(target_pointer_width = "64")]
-fn a_node_is_held_in_672_bytes() {
-    // The seven value and term members are boxed, 72 bytes each inline. [measured: 672; base:
-    // 1,120]
-    assert_eq!(std::mem::size_of::<oce_cxf::Node>(), 672);
+fn a_node_is_held_in_496_bytes() {
+    // The seven value and term members are boxed, 32 or 56 bytes each inline; the keys no field
+    // models are a pointer on the node and on each reference, so an edge is 32 bytes; and
+    // `access`, `size_dims`, `fmu_path` and `cond_expr` are boxed strings of 16 bytes.
+    // [measured: 496; 672 before issue #875, 528 with the pointer alone; base: 1,120]
+    assert_eq!(std::mem::size_of::<oce_cxf::Node>(), 496);
 }
 
 #[test]
 fn a_node_costs_the_read_a_fixed_size_whatever_it_writes() {
     // 10,000, 20,000 and 40,000 nodes, the issue's sizes. A node costs the parse's node array:
     // room for 98,304 nodes at once while the array grows to 65,536 for 40,000 nodes, about 2.46
-    // nodes' room a node (1,653 bytes); then a node's own strings and the read's tables, which
-    // come after the array has stopped growing.
+    // nodes' room a node (1,219 bytes); then a node's own strings and the read's tables, which
+    // come after the array has stopped growing. A node of 672 bytes, as before issue #875, fails
+    // every ceiling.
     warm_up();
-    // The issue's shape, refused at expansion. [measured: 1,656 bytes a node at each size, the
-    // peak 99 to 104 times the document; base: 3,184, 190 to 200 times]
+    // The issue's shape, refused at expansion. [measured: 1,222 to 1,223 bytes a node; 1,656
+    // before issue #875; base: 3,184]
     assert_per_node(
         "relative @ids",
         per_node(relative_ids, |n| n, 10_000, false),
-        1_700,
+        1_260,
     );
-    // `{}`, refused for its missing `@id`. [measured: 1,651, 550 times the document; base:
-    // 3,287, 1,095 times]
-    assert_per_node("{}", per_node(empty_nodes, |n| n, 10_000, false), 1_700);
-    // Nodes that are only an `@id`, beside the minimal loop: they load. [measured: 1,655 to
-    // 1,659, 80 times the document; base: 4,252, 204 times]
+    // `{}`, refused for its missing `@id`. [measured: 1,218, 406 times the document; 1,651
+    // before issue #875; base: 3,287, 1,095 times]
+    assert_per_node("{}", per_node(empty_nodes, |n| n, 10_000, false), 1_260);
+    // Nodes that are only an `@id`, beside the minimal loop: they load. [measured: 1,223 to
+    // 1,227; 1,655 to 1,659 before issue #875; base: 4,252]
     assert_per_node(
         "@id only",
         per_node(orphans, |n| n + MODEL_NODES, 10_000, true),
-        1_700,
+        1_260,
     );
-    // `AddParameter` blocks, four nodes each, wired in a chain: they load. [measured: 1,762 to
-    // 1,765, 14.4 times the document; base: 4,897, 40 times]
+    // `AddParameter` blocks, four nodes each, wired in a chain: they load. [measured: 1,471 to
+    // 1,473; 1,762 to 1,765 before issue #875; base: 4,897]
     assert_per_node(
         "AddParameter chain",
         per_node(|n| chain(n, false), |n| 4 * n + 3, 2_500, true),
-        1_850,
+        1_520,
     );
     // The same with a `unit`, a `quantity`, a `min` and a `max` on every port, four boxes on the
-    // heap for each port node. [measured: 1,951 to 1,953]
+    // heap for each port node. [measured: 1,603 to 1,606; 1,951 to 1,953 before issue #875]
     assert_per_node(
         "AddParameter chain with attributes",
         per_node(|n| chain(n, true), |n| 4 * n + 3, 2_500, true),
-        2_050,
+        1_660,
     );
 }
 
@@ -211,9 +215,10 @@ fn a_node_costs_the_read_a_fixed_size_whatever_it_writes() {
 fn a_read_peaks_where_its_parse_does() {
     // The read holds the parsed nodes and no copy of them: after the parse, what expansion,
     // lowering and the rest of the read hold for about 40,000 nodes stays under the parse's own
-    // peak. One copy more would hold room for 65,536 nodes and 40,000 more at once, 70.9 MB, over
-    // it. [measured: 66,381,360 for the read and for the parse alone, and 66,246,456 for both on
-    // the issue's shape; base: the read 170,119,073 and 127,332,535]
+    // peak. One copy more would hold room for 65,536 nodes and 40,000 more at once, 52.3 MB, over
+    // it. [measured: 49,078,541 for the read and for the parse alone, and 48,944,378 for both on
+    // the issue's shape; 66,381,360 and 66,246,456 before issue #875; base: the read 170,119,073
+    // and 127,332,535]
     warm_up();
     for document in [orphans(40_000), relative_ids(40_000)] {
         let mut parsed = None;
@@ -243,7 +248,8 @@ fn assert_budget_refusal(result: Result<(), CxfError>) {
 fn a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_built() {
     warm_up();
     // Exactly 65,536 nodes, the minimal loop and 65,513 nodes beside it, read and load, at the
-    // node array's peak while it grows. [measured: 66,381,360 for the read and the load]
+    // node array's peak while it grows. [measured: 49,078,541 for the read and the load;
+    // 66,381,360 before issue #875]
     let at = orphans(MAX_DOCUMENT_NODES - MODEL_NODES);
     let (reader, outcome) = read(&at);
     outcome.expect("a document of the budget reads");
@@ -280,21 +286,27 @@ fn a_document_of_the_budget_loads_and_one_node_more_is_refused_before_any_is_bui
 #[test]
 fn the_budget_bounds_the_cheapest_nodes_at_the_admission() {
     // `{}` costs the most for its bytes. At the budget the read builds every node and then refuses
-    // each for its missing `@id`: its peak is the node array's while it grows. [measured:
-    // 66,060,952; the array's room alone is 66,060,288]
+    // each for its missing `@id`. Its peak is the nodes it holds, 65,536 of 496 bytes, and the
+    // 65,536 refusals, about 323 bytes each: since issue #875 that is more than the node array's
+    // room while it grows (48,758,784), which was the peak before. [measured: 53,654,988;
+    // 66,060,952 before issue #875, the array's room alone 66,060,288]
     warm_up();
     let (reader, outcome) = read(&empty_nodes(MAX_DOCUMENT_NODES));
     let Err(CxfError::Validation(diagnostics)) = outcome else {
         panic!("nodes with no @id are refused");
     };
     assert_eq!(diagnostics[0].code, DiagCode::MissingConnectorId);
+    // The 22 MiB is an allowance for the refusals as measured (21,149,132 bytes for them), which
+    // moves with the length of the diagnostic's message: it is not a bound on anything. What
+    // holds a node to its size exactly is `a_node_is_held_in_496_bytes`.
+    let held_and_refused = MAX_DOCUMENT_NODES as u64 * 496 + 22 * 1_024 * 1_024;
     assert!(
-        reader.bytes_max <= BUDGET_ARRAY_PEAK + 64 * 1_024,
+        reader.bytes_max <= held_and_refused,
         "the reader peaked at {}",
         reader.bytes_max
     );
     // An 8 MiB document of them, 2.8 million nodes, is refused before one is built. [measured:
-    // 416; computed, (2^21 + 2^22) nodes' room at once: about 4.2 GB at 672 bytes a node without
+    // 416; computed, (2^21 + 2^22) nodes' room at once: about 3.1 GB at 496 bytes a node without
     // the budget, about 7.8 GB on the base with its 1,120-byte node and its expansion's clone]
     let admission = empty_nodes(oce_api::MAX_CXF_BYTES / 3 - 40);
     assert!(admission.len() <= oce_api::MAX_CXF_BYTES);

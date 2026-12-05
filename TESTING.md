@@ -41,14 +41,24 @@ Enumerate the input domain and hit every boundary and degenerate case:
   path listed once and resolving through `lookup` to its own entry, at the tables
   `emitted_output_tables.rs` derives: its defaults, every point of the mixed-feedthrough grid
   (structural widths `0..=3`, Booleans, enumeration members, selectors and masks), matrix and table
-  shapes, array members, and the single and pair probes its rules admit. Every declared parameter
-  is bound by some table unless a pinned, reviewed list names it (the list is empty). It runs each
-  for 136 frames from three start times: each input kind's edges (zeros of both signs, a
-  subnormal, 2^53, the 32- and 64-bit integer limits, both infinities, NaN of both signs) in four
-  phases that put the ports on the same edge, on adjacent edges both ways round and five apart,
-  then held values. Every emission must be of its port's resolved kind and every declared output
-  written at every frame. A class registered later is covered without an edit, and two synthetic
-  blocks are its permanent positive controls.
+  shapes, array members, and the single and pair probes its rules admit (a product rule's Real is
+  probed at each bound divided by each Integer probe, so `Stage` is built at two and three
+  stages). Every declared parameter is bound by some table, off its default where the default is
+  a literal, unless a pinned, reviewed list names it (the list is empty). The probe filter is
+  pinned to refuse a probe under each of the 21 `ParamRule` kinds that can refuse one, and to
+  admit anything under the other six (array members, table cells and warnings). It runs each
+  table for 874 frames from three start times. A ramp from zero to one comes first, which steps
+  `Stage` through every stage. Then each input kind's edges (zeros of both signs, a subnormal,
+  2^53, the 32- and 64-bit integer limits, both infinities, NaN of both signs) run in fifteen
+  phases: six put port `p` at `s * p` edges for `s` of 0, 1, -1, 2, 3 and 5; one holds every port
+  of a kind on one edge through every pair of a Real and an Integer edge; eight put any two of the
+  first 16 ports, consecutive or not, on adjacent edges both ways round (`inf` against `-inf`, `0`
+  against `-0`, NaN against `-NaN`). The higher-indexed of two ports `d` apart therefore stands
+  `0`, `d`, `-d`, `2d`, `3d`, `5d`, `1` or `-1` edges along its list (modulo its length) from the
+  other; other edge pairs on two ports of one kind are not met. Held values follow. Every
+  emission must be of its port's resolved kind and every declared output written at every frame.
+  A class registered later is covered without an edit, and two synthetic blocks are its permanent
+  positive controls.
 - **Malformed input must produce a typed diagnostic, never a panic.** Expression nesting and
   construction are bounded by `MAX_NESTING_DEPTH` / `MAX_EXPR_NODES`, returning the specific
   `NestingTooDeep` / `ExpressionTooLarge` variant. Composite lowering is bounded by
@@ -174,8 +184,8 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   §7.7.2 expression-semantics vectors (R10.x). `compare()` is implemented
   (`crates/oce-conformance/src/funnel.rs`), and the crate carries golden traces and tolerance
   fixtures under `tests/fixtures/golden/`.
-- **The Tier-A layer is `tools/golden-gen`.** It emits **422 Tier-A provenance records — 287 CDL
-  records (285 signal goldens plus two fold-time provenance-only records), plus 135 G36 sequence
+- **The Tier-A layer is `tools/golden-gen`.** It emits **429 Tier-A provenance records — 294 CDL
+  records (292 signal goldens plus two fold-time provenance-only records), plus 135 G36 sequence
   signal goldens spanning all 46 catalog fixtures** (two of them in a 1/16 s FreezeProtection
   scenario that reuses its fixture). The
   sequence side is compared by per-fixture suites in `crates/oce-conformance/tests/`: a shared
@@ -187,7 +197,7 @@ OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
   f64, 19 exact encoded integer, 12 exact 0.0/1.0). The funnel band is an *additive* Real-only
   layer, never the primary comparison — Boolean and Integer outputs are deliberately kept off it
   because the funnel is type-blind (`g36_funnel_band/policy.rs`).
-  Of the 420 signal goldens, 398 check CDL / Buildings source semantics. The other 22 are exact
+  Of the 427 signal goldens, 405 check CDL / Buildings source semantics. The other 22 are exact
   HostTick v1 profile references: 20 for `Generic.TimeSuppression`, `CoolingOnly.Controller`, and
   `ReliefFanGroup`, whose fixtures contain `CDL.Logical.Pre`, and the two standalone
   `CDL.Logical.Pre` goldens; they do not claim Modelica event-iteration equivalence. The generator is deliberately kept **off the workspace** and
@@ -211,16 +221,38 @@ Detected disagreements may be recorded in
 `crates/oce-conformance/tests/fixtures/known_divergence/register.json` after human adjudication.
 The register is evidence only: membership does not change discrepancies, comparison settings,
 tier status, goldens, or test results. Its initial revision was empty because no clean-room Nand
-discrepancy reproduces; it now holds thirteen entries. `DVG-000001` and `DVG-000002`, the engine and
+discrepancy reproduces; it now holds seventeen entries. `DVG-000001` and `DVG-000002`, the engine and
 OpenModelica apart where a pulse was true on two consecutive frames (GitHub #796), are resolved by
 the settled-value rule of issue #800 and keep their evidence, and `DVG-000008`, a negated sample
-on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. The other ten,
+on a `Latch`'s `clr`, by issue #810, which stores `clr`'s previous value. Ten more,
 `DVG-000003` to `DVG-000013`, are the limits that rule leaves (a cone with a `Pre`, at frame 0
 too; several sample instants in one frame; an event between frames shown at the next; a data
 input carrying a converted pulse; OpenModelica's reinit on a negated sample's fall; and the
 order of a sample and a host level at one instant), open and each pinned by a test that holds
 the engine to its registered evidence. All but `DVG-000013` are limits the owner accepted;
-that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28. The
+that one, registered by issue #810, was merged open by the owner's ruling of 2026-11-28.
+`DVG-000014` was no limit of that rule: `SampleTrigger` fired no instant before `t = 0`, where
+the pinned `SampleTrigger.mo` does. It is resolved by issue #835, the build of
+[its design note](docs/design/sample-trigger-negative-start.md): three OpenModelica runs that
+start at negative time now compare exactly in the same test, and the entry keeps the tables of
+the engine before the change. `DVG-000015` was no limit of the rule either: `Integers.Stage`
+evaluated its `when` once per frame, where the pinned `Stage.mo` in OpenModelica iterates the
+event to a fixed point. The owner ruled on 2026-12-02 to fix it and to register it open first; it
+is resolved by issue #874, whose build stores the block's settled state: the four NaN-free runs
+of `open_modelica_stage.rs` that were its evidence now compare exactly, and the entry keeps the
+engine's table from before the change. The file's run with a NaN sample is outside it.
+`DVG-000016` is an accepted and documented limit of `Integers.Stage` (owner rulings of
+2026-12-02 on issue #874, reworded on 2026-12-04 with issue #883): with a `holdDuration` that is
+not a multiple of the frame period the engine fires on another sequence than OpenModelica, and
+keeps its own hold to within the expiry tolerance. It covers the 17 off-grid runs of
+`open_modelica_stage_off_grid.rs` that differ (below). `DVG-000017`, registered open and not
+accepted by the owner's ruling of 2026-12-02 on issue #883, is resolved by that issue's build:
+at 0.1 s frames a hold of a whole number of frames can end an ulp past the frame it names in
+`f64`, and the engine, which compared exactly and fired at a later frame, now decides every
+dwell's expiry within a rounding tolerance
+([the rule](docs/execution-profile.md#dwell-expiry)). The six on-grid runs that were its
+evidence compare exactly in the same file, and the entry keeps the engine's table from before
+the change. That leaves eleven entries open and six resolved. The
 settled-value rule itself is also checked per PR by `oce-api`'s `settled_rule_differential.rs`
 (3,000 seeded random graphs against an independent model of the rule and a model of Modelica's
 event iteration, asserting the acceptance bar with no exempt column), `latch_clear_state.rs`
@@ -263,8 +295,51 @@ pilots and `regenerate.sh` under `tools/openmodelica-event-reference/`, provenan
 `open_modelica_integrator_ramp.rs` compares `IntegratorWithReset` on a nonzero input: an exact
 one-frame lag at its uniform frame step with held inputs, the same after a reset as after the start,
 halving on finer frames. `open_modelica_event_pulses.rs` and `open_modelica_pulse_events.rs`
-check the settled-value rule (issue #800), the second against the pinned Buildings classes. These
-runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
+check the settled-value rule (issue #800), the second against the pinned Buildings classes, and
+the second also runs `SampleTrigger` from negative start times (issue #835; exact since that
+issue resolved `DVG-000014`).
+`open_modelica_stage.rs` compares `Integers.Stage` at `holdDuration = 0` and above with the pinned
+`Stage.mo` over thirty runs of twenty frames (issue #874). It is an oracle for the engine on the
+29 runs it equals OpenModelica at every frame: the zero-hold latches (top stage, 0, a start above
+`h`), and the four runs of `DVG-000015`, resolved by issue #874's build, which stores the block's
+settled state (the entry keeps the engine's table from before, and the test checks it against the
+tool frame for frame). On the NaN run it pins a difference frame for frame instead (the tool's
+own relation handling, outside any entry), and there it is evidence of the difference, not an
+oracle for the engine.
+It says nothing about a hold that is not a whole number of frames, a non-default `h` or `n`
+above 4: `open_modelica_stage_off_grid.rs` runs those (issues #874 and #883), 34 runs over two
+pilots, holds of 0.3, 0.5, 1.5 and 2.5 s at 1 s frames and of one, three and ten frames at 0.1 s
+frames, with every firing of the tool's `when` between frames kept beside the frame projection.
+It is an oracle for what OpenModelica does with the pinned class on those inputs, and for the
+seventeen runs where the engine equals it (the six at a hold of half a frame, a start below `-h`
+at holds of 0 and 2 s, and all nine at 0.1 s frames, which equal it on the table's clock, on
+`k * 0.1` and on accumulated time); on the other 17 it pins the differing frames and is evidence
+of the difference, not an oracle for the engine. Those are all on 1 s frames, each at a hold off
+the frame grid, and are registered as `DVG-000016`, the accepted limit. Under the exact expiry
+comparison six of the 0.1 s runs, at holds of one and three frames, differed by `f64` clock
+arithmetic alone: `DVG-000017`, resolved by issue #883's build, whose kept engine table a test
+holds to the frames where it parted from the tool. Every row that differs names its entry (the
+file has no other way to pin a difference), and a test holds the rows to the register both
+ways, and the entry to the tables it binds by digest.
+`open_modelica_stage_hold_claim.rs` beside it holds the equations that explain each difference
+(the pinned class in continuous time is OpenModelica; settled at each frame it is the engine,
+which the file asserts on every run and clock; once a frame it is the engine before issue #874's
+build; settled at each frame under the exact comparison it is the engine before issue #883's
+build, held to the kept table on every run and clock). It shows that a hold off the frame grid
+is the one cause left: settled at each frame on an exact clock, the equations give
+OpenModelica's output on every run whose hold is a whole number of frames, and the engine's on
+every run at 1 s frames. It tests what the owner's ruling rests on: it is an oracle for "the
+engine never fires sooner than `holdDuration`, less the expiry tolerance, after its own last
+firing", which holds on every run and clock (the earliest firing is one unit in the last place
+before its `tNext`), and it sets each of the engine's 289 changes of `y` on the
+1 s runs beside OpenModelica's output and pins the frames: 206 meet it, 23 trail it, 48 lead it
+and 12 cross it. By the owner's ruling of 2026-12-02 on issue #874, "no bound on how far apart
+the two are is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at
+a 2.5 s hold on 1 s frames) are observations": the file pins those maxima as observations, not
+bounds. It keeps the figures of the engine before the fix beside them. It is not an oracle for
+the size of the expiry tolerance: its clocks run from 0 to 30 s, where one unit in the last place
+decides every case (`oce-blocks`' `dwell_tests.rs` and `dwell_frame_clock_tests.rs` hold the
+rule's edge and the eight classes at 1e6 s and UNIX epoch time, with no tool beside them). These runs are not repeated and carry no OCI manifest or projection mutation, unlike the four cases above;
 a provenance record binds each one's pilot, simulation script, raw result and canonical tables by
 digest, and the class source OpenModelica ran to the vendored copy. `oce-verify`'s
 `building_33_openmodelica_frames.rs` compares upstream's `CoolingCoilValve` on 78 synthetic frames

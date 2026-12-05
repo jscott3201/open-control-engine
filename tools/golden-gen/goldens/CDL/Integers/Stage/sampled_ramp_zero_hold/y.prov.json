@@ -1,0 +1,21 @@
+{
+  "class_path": "CDL.Integers.Stage",
+  "scenario": "sampled_ramp_zero_hold",
+  "signal": "y",
+  "tier": "A",
+  "source": "closed-form from CDL spec (_spec/03,02,01; CDL §7.x); independent re-derivation",
+  "value_kind": "Integer",
+  "compare_regime": "exact (atoly=0)",
+  "n_samples": 20,
+  "n_reference_columns": 3,
+  "reference_csv": "reference.csv",
+  "reference_columns": ["time", "u", "y"],
+  "inputs": [
+    { "name": "u", "value_kind": "Real", "values": [0.0, 0.3, 0.5, 0.6, 0.8, 0.9, 1.0, 1.0, 0.9, 0.8, 0.6, 0.5, 0.3, 0.0, 0.0, 0.0, 0.3, 0.6, 0.9, 1.0] }
+  ],
+  "input": "scenario=sampled_ramp_zero_hold; n=4, holdDuration=0, h=0.005; u=[0,0.3,0.5,0.6,0.8,0.9,1,1,0.9,0.8,0.6,0.5,0.3,0,0,0,0.3,0.6,0.9,1] (OpenModelica pilot trace sampled_ramp)",
+  "reference_rule": "each firing leaves the checks settled against the thresholds it assigns, so the condition falls and rises again as u climbs: the output reaches the top stage, where holdDuration=0 then keeps the condition true for good",
+  "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
+  "generator": "golden-gen 0.0.0",
+  "depends_on_oce_blocks": false
+}

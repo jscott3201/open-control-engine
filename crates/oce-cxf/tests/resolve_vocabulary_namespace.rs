@@ -9,6 +9,7 @@
 //! refused, and nothing reads it. Every other document here is built from `minimal_loop.jsonld`
 //! by editing its `@context` or one node, with the expected result stated by hand.
 
+use oce_cxf::JsonText;
 use oce_cxf::{
     Context, CxfError, CxfValue, ResolveOptions, export, import_cxf, parse_document, write_document,
 };
@@ -99,7 +100,7 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
         panic!("the 0.4.0 export carries an inline context map");
     };
     assert_eq!(context.len(), 1);
-    assert_eq!(context["S231"], json!(RETIRED));
+    assert_eq!(context.get("S231"), Some(&JsonText::string(RETIRED)));
 
     // Today's export of the same model, with the two label members removed, the binding spelled
     // the old way and one parameter literal written as release 0.4.0 held it, is the 0.4.0 export
@@ -112,11 +113,11 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
     let root = &mut current.graph[0];
     assert_eq!(
         root.other.remove("S231:translationSoftware"),
-        Some(json!("open-control-engine"))
+        Some(JsonText::string("open-control-engine"))
     );
     assert_eq!(
         root.other.remove("S231:translationSoftwareVersion"),
-        Some(json!(env!("CARGO_PKG_VERSION")))
+        Some(JsonText::string(env!("CARGO_PKG_VERSION")))
     );
     let y_start = current
         .graph
@@ -134,8 +135,8 @@ fn the_previous_layout_differs_from_the_current_export_in_the_namespace_the_labe
         panic!("the export carries an inline context map");
     };
     assert_eq!(
-        context.insert("S231".into(), json!(RETIRED)),
-        Some(json!(PUBLISHED))
+        context.insert("S231", JsonText::string(RETIRED)),
+        Some(JsonText::string(PUBLISHED))
     );
     assert_eq!(
         write_document(&current).expect("serialize"),
@@ -229,13 +230,23 @@ fn another_prefix_bound_to_the_published_namespace_is_accepted() {
 }
 
 #[test]
-fn only_the_binding_in_force_is_judged_in_a_list_of_context_maps() {
+fn a_list_of_context_maps_is_judged_once_no_term_is_rebound() {
     let baseline = outcome(MINIMAL_LOOP.as_bytes());
-    // A later map replaces an earlier binding (JSON-LD context processing order).
-    let replaced = with_context(json!([{ "S231": RETIRED }, { "S231": PUBLISHED }]));
-    assert_eq!(outcome(&replaced), baseline);
-    let reverted = with_context(json!([{ "S231": PUBLISHED }, { "S231": RETIRED }]));
-    assert_eq!(refusal(&reverted), [binding_refusal("S231", RETIRED)]);
+    // JSON-LD lets a later map replace a binding; the engine refuses `S231` rebound to another
+    // IRI in either order, as rebound and not for its namespace (issue #902).
+    for context in [
+        json!([{ "S231": RETIRED }, { "S231": PUBLISHED }]),
+        json!([{ "S231": PUBLISHED }, { "S231": RETIRED }]),
+    ] {
+        let diags = refusal(&with_context(context.clone()));
+        assert_eq!(diags.len(), 1, "{context}: {diags:?}");
+        assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct, "{context}");
+        assert_eq!(diags[0].subject.as_deref(), Some("S231"), "{context}");
+    }
+    // Bound again to the published IRI it loads; a retired namespace under another term is
+    // judged as in one map.
+    let again = with_context(json!([{ "S231": PUBLISHED }, { "S231": PUBLISHED }]));
+    assert_eq!(outcome(&again), baseline);
     let aside = with_context(json!([{ "S231": PUBLISHED }, { "legacy": RETIRED }]));
     assert_eq!(refusal(&aside), [binding_refusal("legacy", RETIRED)]);
 }

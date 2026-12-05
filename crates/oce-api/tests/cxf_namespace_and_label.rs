@@ -98,9 +98,22 @@ fn the_content_id_and_the_blob_do_not_depend_on_the_context_spelling_or_the_labe
     second_prefix["@context"]["cdl"] = json!(PUBLISHED);
     variants.push(("a second prefix for the namespace", second_prefix));
 
+    // A binding a later map replaces with another IRI is refused (issue #902); one bound again to
+    // the same IRI is the context spelled in two maps.
     let mut listed = fixture();
-    listed["@context"] = json!([{ "S231": RETIRED }, { "S231": PUBLISHED }]);
-    variants.push(("a replaced binding in a context list", listed));
+    listed["@context"] = json!([{ "S231": PUBLISHED }, { "S231": PUBLISHED, "cdl": PUBLISHED }]);
+    variants.push(("a binding repeated in a context list", listed));
+    let mut replaced = fixture();
+    replaced["@context"] = json!([{ "S231": RETIRED }, { "S231": PUBLISHED }]);
+    let refused = Engine::new()
+        .load_cxf(&bytes(&replaced))
+        .expect_err("a replaced binding is refused");
+    let OcError::Cxf(oce_cxf::CxfError::Validation(diagnostics)) = &refused else {
+        panic!("a CXF refusal: {refused:?}");
+    };
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].code, DiagCode::NonSubsetConstruct);
+    assert_eq!(diagnostics[0].subject.as_deref(), Some("S231"));
 
     for (name, software, version) in [
         (

@@ -146,7 +146,8 @@ pub(crate) fn refused_for_minting(diagnostics: &[Diagnostic], expected: &Diagnos
 fn a_million_element_broadcast_and_its_fill_are_refused_before_an_element_is_built() {
     // `q[1048576]` broadcasting 1.5, the issue's 5.6 KB document, and the same array as
     // `fill(1.5, 1048576)`: refused before the value is read, at the cost of reading the
-    // document. [measured: peaks of 126,587 and 126,425 bytes; before, the broadcast read at a
+    // document. [measured: peaks of 41,862 and 41,848 bytes (base of issue #864: 41,926 and
+    // 41,872); before the minted budget, the broadcast read at a
     // peak of about 355 MB (339 bytes an element at 32,768 to 131,072) and loaded at 786 MB]
     for value in ["[ 1.5 ]", "\"fill(1.5, 1048576)\""] {
         let (refused, info) = read(&one(&[1_048_576], value));
@@ -175,7 +176,7 @@ fn a_million_element_broadcast_and_its_fill_are_refused_before_an_element_is_bui
 #[test]
 fn a_refused_broadcast_costs_the_same_however_many_elements_it_asks_for() {
     // 262,144, 524,288 and 1,048,576 elements: one refusal each, at the same peak.
-    // [measured: 126,583 / 126,583 / 126,587 bytes]
+    // [measured: 41,860 / 41,860 / 41,862 bytes]
     let peaks: Vec<u64> = [262_144, 524_288, 1_048_576]
         .into_iter()
         .map(|n| read(&one(&[n], "[ 1.5 ]")).1.bytes_max)
@@ -232,10 +233,11 @@ fn exactly_the_budget_is_minted_and_one_element_more_is_refused_on_every_minting
                     && d.message.starts_with("array parameter mints")),
             "{path}: {diagnostics:?}"
         );
-        // [measured: peaks of 22,275,406 (broadcast), 22,472,623 (two dimensions), 23,847,110
-        // (expression) and 22,278,104 (two arrays) bytes at the budget]
+        // [measured: peaks of 10,525,288 (broadcast), 10,722,499 (two dimensions), 6,854,320
+        // (expression) and 10,525,449 (two arrays) bytes at the budget; on the base of issue #864,
+        // 22,190,768, 22,387,979, 23,762,584 and 22,191,009]
         assert!(
-            info.bytes_max <= 40 * 1024 * 1024,
+            info.bytes_max <= 16 * 1024 * 1024,
             "{path}: a peak of {}",
             info.bytes_max
         );
@@ -309,9 +311,9 @@ fn a_written_out_list_past_the_minted_budget_still_reads() {
     let elements = vec!["1.5"; MINTED + 1].join(", ");
     let (refused, info) = read(&one(&[MINTED + 1], &format!("[ {elements} ]")));
     assert!(refused.is_none(), "{refused:?}");
-    // [measured: a peak of 40,099,814 bytes; the written list's JSON is most of the difference]
+    // [measured: a peak of 7,378,704 bytes; 26,908,368 on the base of issue #864]
     assert!(
-        info.bytes_max <= 48 * 1024 * 1024,
+        info.bytes_max <= 12 * 1024 * 1024,
         "a peak of {}",
         info.bytes_max
     );
@@ -369,8 +371,8 @@ pub(crate) fn rooted_gain(root: &str, rows: usize, cols: usize) -> Vec<u8> {
 fn a_whole_load_at_the_minted_budget_is_bounded() {
     // A `MatrixGain` whose `K` mints the whole budget, 65,536 elements, loads through the facade:
     // what a host pays for the most a document may mint. One element more is refused.
-    // [measured: a 82,856-byte document loads at a peak of 30,577,248 bytes, 95,000,839
-    // requested]
+    // [measured: a 82,856-byte document loads at a peak of 31,695,928 bytes, 64,533,737
+    // requested (78,427,413 on the base of issue #864)]
     Engine::new()
         .load_cxf(MODEL.as_bytes())
         .expect("the model loads");
@@ -412,8 +414,9 @@ fn written_q(id: &str) -> String {
 fn a_written_array_listed_again_mints_each_further_listing() {
     // A written `q[1024]` listed 65 times, by one leaf or by 65 leaves: the first listing writes
     // its elements and the 64 further listings mint 65,536, which reads; a 66th listing is
-    // refused, before it builds an element. [measured: one leaf, a peak of 19,453,563 bytes; 65
-    // leaves, 13,918,219; before, every listing read, 1,024 listings about 304 MB]
+    // refused, before it builds an element. [measured: one leaf, a peak of 10,234,919 bytes; 65
+    // leaves, 4,596,982 (19,215,431 and 7,523,550 on the base of issue #864); before the minted
+    // budget, every listing read, 1,024 listings about 304 MB]
     let node = [written_q("urn:a.q")];
     for listings in [65, 66] {
         let one_leaf = leaves(1, |_| vec!["urn:a.q".to_owned(); listings], &node);
@@ -430,7 +433,7 @@ fn a_written_array_listed_again_mints_each_further_listing() {
                 );
             }
             assert!(
-                info.bytes_max <= 24 * 1024 * 1024,
+                info.bytes_max <= 16 * 1024 * 1024,
                 "{shape}: a peak of {}",
                 info.bytes_max
             );
@@ -455,8 +458,9 @@ fn the_facade_refuses_a_leaf_listing_one_array_again() {
     // duplicate refusal comes after a reader peak of about 19.5 MB and a facade peak of about
     // 25.7 MB (owner ruling of 2026-11-22: accepted, as any minted array at the cap); the minted
     // path budget does not change this for short names (these paths take 0.8 MB).
-    // [measured: 65 listings, a facade peak of 25,673,877 bytes, refused as duplicates; 66, a
-    // peak of 19,453,920, refused by the minted budget]
+    // [measured: 65 listings, a facade peak of 25,678,997 bytes, refused as duplicates; 66, a
+    // peak of 10,235,150, refused by the minted budget (base of issue #864: 25,673,877 and
+    // 19,215,662)]
     let node = [written_q("urn:a.q")];
     for listings in [65, 66] {
         let document = leaves(1, |_| vec!["urn:a.q".to_owned(); listings], &node);

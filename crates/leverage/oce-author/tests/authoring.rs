@@ -32,6 +32,7 @@ mod emit_goldens;
 mod emit_namespaces;
 mod emit_permutations;
 mod emit_values;
+mod engine_advice;
 mod engine_findings;
 mod enum_member_oracle;
 mod finding_codes;

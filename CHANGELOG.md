@@ -39,6 +39,874 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 Nothing yet.
 
+## 0.7.0
+
+Prepared 2026-12-04 on `development`; the release date is the date the `v0.7.0` tag is cut from
+`main`. Every workspace member is 0.7.0, since GitHub #889 (issue #835). Nothing is published to
+crates.io.
+
+0.7.0 is the interim release between milestone M3 and the next two, M3b and the pre-publish API pass
+(tracking issue #877, owner decision of 2026-12-02): correctness fixes found by running classes
+against OpenModelica, and hardening of the CXF reader. For a reader coming from 0.6.0: a
+compiled-schedule blob or a state snapshot written by 0.6.0 is refused with `EngineVersionMismatch`
+(GitHub #889, issue #835), which `crates/oce-api/tests/engine_0_6_0_artefacts.rs` pins on a blob and
+two snapshots captured on tag `v0.6.0` and never re-blessed; there is no importer, so recompile the
+blob from its source, and start the run again or `resume`. Three behaviours change: `SampleTrigger`
+fires its instants before `t = 0` (GitHub #889, issue #835; `DVG-000014` resolved); `Integers.Stage`
+stores the state its own equations settle to, so a hold of one frame follows its input (GitHub #891,
+issue #874; `DVG-000015` resolved); and the eight dwell-time classes expire a dwell within a
+rounding tolerance of its end, where on a frame clock whose period is not a power of two 28% of the
+measured expiries came a frame late (GitHub #913, issue #883; `DVG-000017` resolved); 2,982 of
+2,987,562 measured expiries are still a frame late, every one a 600-frame dwell on a clock that adds
+0.1 s from 1.7e9 s, whose rate error the rule does not cover. `Stage` at a hold off the frame grid
+is an accepted limit, `DVG-000016` (GitHub #893); a `Stage` with `holdDuration = 0` loads with a
+warning, advice in the authoring layer (GitHub #895, issue #879); and a restore refuses a `Stage`
+state the block cannot have written (GitHub #896, issue #892). The divergence register holds
+seventeen entries: eleven open (ten accepted limits and `DVG-000013`) and six resolved. The
+costliest CXF document a search found at the 8 MiB admission reads at about 186 MB, under the
+owner's 200 MB target, where the costliest found at 0.6.0 read at about 413 MB (GitHub #873, #882;
+issues #864, #875); these are the largest peaks found, not a proven bound (issue #886). A document
+author meets these refusals, each new in 0.7.0: a member written twice in any object, at any depth
+and under any spelling of its key (GitHub #897, #900; issues #890, #899) and a `@context` map that
+binds one term twice (GitHub #900, issue #898), both refused by the parse; a term bound to a
+different IRI in a later map of a `@context` list, refused by the import as `non-subset-construct`
+while `parse_document` still reads it (GitHub #914, issue #902); a `unit`, `quantity` or
+`displayUnit` that repeats `@value`, `@type` or `@id` on a node that also writes a key by its IRI
+(GitHub #882, issue #875); a disabled output of a nested composite when a disabled node connected to
+it has a side the importer cannot tell (GitHub #905, issue #866); and a nested composite port where
+it meets a port two disabled blocks list, with a disabled nested input held to the same rule for
+sides the importer cannot tell (GitHub #911, issue #907). A Rust embedder of `oce-cxf` meets three
+breaking type changes: `CxfValue::Typed` holds a boxed `TypedLiteral` (GitHub #873), and a node's
+four optional strings are boxed and every value no field models is held as `JsonText` and
+`JsonMembers` (GitHub #882). The workspace keeps 19 members, 10 publishable and nine private. Since
+`v0.6.0` no existing golden of the fixture and Tier-A provenance goldens
+(`tools/golden-gen/goldens`) changed and none of the 46 whole-sequence Tier-2 traces moved: 21
+golden files were added, two `SampleTrigger` negative-start cases (GitHub #889) and five `Stage`
+cases (GitHub #891), and `MANIFEST.txt` lists them, so the census is 429 provenance records. The
+bump re-blessed the version bytes of every version-bearing fixture, and the class signature hash of
+`SampleTrigger` moved the content ids, blobs, blob summaries and frame-state digests of the three
+G36 fixtures that hold one, whose outputs did not move (GitHub #889).
+
+### Release
+
+- **0.7.0 closeout** (GitHub #916, issue #877). No version moves in this change: `development`
+  has carried 0.7.0 since GitHub #889 (issue #835), so every workspace member, the internal
+  path+version table, `Cargo.lock`, the descriptor's `oce-api-version:0.7.0`, the content-id
+  pin's engine-version line, the blob and snapshot headers and every version-bearing golden
+  already name it, and nothing is re-blessed. The changelog's unreleased section becomes this
+  one. Two references cited an issue as `GitHub #N` and now name the pull request beside it:
+  the published evidence links' `(GitHub #871)` is `(GitHub #906, issue #871)`, and the
+  compact-IRI refusal's `(GitHub #591)` in the `@context` list entry is `(GitHub #613, issue
+  #591)`; a missing blank line before `### Verification` is restored. Four pull requests carried
+  no entry of their own: GitHub #868, #881 and #908, the design notes for `SampleTrigger` before
+  `t = 0` (issue #835), `Stage`'s settled state (issue #874) and the dwell-expiry tolerance
+  (issue #883), whose builds have entries of their own, and the v0.6.0 sync-back merge GitHub
+  #876, which carried no change. No catalog,
+  contract-schema, state-format, execution-ABI, blob-format, replay-format, vector-format or
+  receipt-format revision changes; every one stays at 1.
+- **The workspace is 0.7.0, and a blob or a snapshot release 0.6.0 wrote is refused** (GitHub
+  #889, issue #835). Standing rule 10: the `SampleTrigger` change below moves a class's state
+  layout while every revision stays at 1, so the engine version is what separates the two. A
+  compiled-schedule blob or a state snapshot whose header says 0.6.0 is refused with
+  `EngineVersionMismatch`, on `BlobError` (`decode`, `Executable::from_blob`, `inspect_blob`)
+  and on `EngineStateError` (`from_bytes` and the host's restore path, which leaves the target
+  untouched). `tests/engine_0_6_0_artefacts.rs` keeps one of each, never re-blessed: the
+  `trim_and_respond_have_hol_false` blob as tag `v0.6.0` holds it, and a snapshot of a model
+  with a `SampleTrigger` captured on that tag. With only the version rewritten, the blob is
+  refused one check later with `ClassSignatureMismatch` and the snapshot with
+  `IncompatibleExecution`. There is no importer: recompile the blob from its source, and start
+  the run again or `resume`. The version bytes of all 46 blob goldens, the receipts and every
+  other fixture that records the engine version were re-blessed; the sum of the 46 blob lengths
+  is unchanged at 123,098 bytes. No tag is cut by this change.
+
+### Block library
+
+- **A dwell expires within a rounding tolerance of its end, for the eight dwell-time classes**
+  (GitHub #913, issue #883; design note `docs/design/dwell-expiry-tolerance.md`; owner rulings of
+  2026-12-04). `Integers.Stage` (`holdDuration`), `Logical.Timer` and `TimerAccumulating` (the
+  threshold `t`), `TrueDelay`, `TrueFalseHold`, `TrueHoldWithReset`, `Proof` (its four delays and
+  its inner timer) and `VariablePulse` (the minimum hold) decided that a duration `d` had run
+  with an exact `f64` comparison. On a frame clock whose period is not a power of two (0.1 s,
+  0.3 s, 1/3 s) the frame a whole-frame duration names is often a rounding short of the computed
+  end, and the class then answered **one frame late**: on 712,301 of 2,572,325 expiries (28%)
+  measured for `Stage`, `Timer`, `TrueDelay` and `TrueFalseHold` at such periods from 0, 1e6 and
+  1.7e9 s. All eight now decide it by one rule: expired when `value >= target`, or when
+  `target - value <= min(1e-9 * d + 4 * ulp(max(|t|, |target|)), d / 4)`. Under it 2,982 of
+  2,987,562 measured expiries are late, every one a 600-frame dwell on a clock that adds 0.1 s
+  from 1.7e9 s, whose rate error the rule does not cover (`t0 + k * period` or the nearest `f64`
+  to each instant has none late); none is early. **What changes for a model:** a dwell that
+  ended a frame late on such a clock ends at the frame it names, and a duration authored to end
+  up to the tolerance after a frame (1e-6 s for a 60 s dwell at UNIX epoch time) ends at that
+  frame. On a clock whose instants are exact in `f64` (whole seconds, powers of two), with
+  durations that are whole frames, nothing moves, and the 46 fixture goldens and 429 provenance
+  goldens are byte-identical. No tolerance where `d` is zero, negative, NaN or infinite:
+  `Stage` with `holdDuration = 0` latches as before. `Timer.y` and `TimerAccumulating.y` are
+  emitted as computed. `TrueHoldWithReset` keeps `timer < duration` beside the rule, so a
+  restored NaN timer still releases. No state layout changes and `state_contract_revision` stays
+  1; `Stage`'s snapshot validator derives its stored condition by the rule, so a 0.7.0
+  development snapshot taken inside the tolerance before `tNext` with the condition false is
+  refused. No version bump: 0.7.0 is not tagged. Two documented limits on a clock below zero,
+  where the unit shrinks toward zero: `Proof`'s inner timer needs frame steps of at least four
+  units in the last place of the frame time, and `TimerAccumulating`'s `passed` can read true,
+  false, true across a rising edge of `u` when the clock passes a power of two in between
+  (accepted by the lead session, not an owner ruling). `Reals.MovingAverage` (issue #909) and
+  `VariablePulse`'s cycle window and `Sources.Pulse` (issue #910) keep their exact comparisons.
+  The golden generator's oracles take the same rule in their own arithmetic (22 call sites),
+  each with a test on a 0.1 s clock that fails under the exact comparison. The accepted limit of
+  `Stage` at a hold off the frame grid (`DVG-000016`) reads "never sooner than `holdDuration`,
+  less the expiry tolerance", as does `oce-vocab`'s `holdDuration` pitfall note (shown by
+  `oce catalog`), its last clause shortened to fit the note's 400 bytes; the execution profile
+  has a new section, "Dwell expiry", and `docs/host-responsibilities.md` says what a host's
+  clock owes.
+- **`SampleTrigger` fires its instants before `t = 0`** (GitHub #889, issue #835; design note
+  `docs/design/sample-trigger-negative-start.md`). The block's instants are the lattice
+  `mod(shift, period) + k · period` for every integer `k`, as in the pinned `SampleTrigger.mo`.
+  Before, its index was clamped at `-1`: a run that started at negative time fired nothing until
+  `t = mod(shift, period)`, and a start on a negative instant did not fire at its first frame.
+  **A run that starts at `t >= 0` emits what it emitted before**, at every frame, warnings
+  included, with one exception the owner ruled on 2026-12-01: a first frame within
+  `1e-9 · period` after an instant now fires (`period = 86400`, `shift = -5e-5` at `t = 0`;
+  `shift = -1e-17`, whose phase equals the period), where the pinned source does not;
+  `docs/execution-profile.md` states it. The block holds two state words in place of one: the
+  last reached index, of any sign, and a flag word (`started`, `warned`). It keys its first
+  frame on the `started` flag, not on the frame's initial mark, and the span warning compares
+  without overflow across the whole `i64` range. A restored region must be exactly two words,
+  carry no other flag bit, have `started` set and hold the index of the snapshot's time.
+  What moved, and nothing else: the class signature hash of `SampleTrigger`; the content ids,
+  blobs, blob summaries and frame-state digests of the three G36 fixtures that hold one
+  (`multizone_vav_supply_fan`, `multizone_vav_supply_temperature`,
+  `trim_and_respond_have_hol_false`), whose outputs at every frame did not move. Two Tier-A
+  goldens are added (`CDL/Logical/Sources/SampleTrigger/negative_start` and
+  `negative_start_coarse`, with `MANIFEST.txt`), so the census is 424 provenance records; no
+  existing golden under `tools/golden-gen/goldens` changed a byte.
+- **`Integers.Stage` stores its settled state, so a hold of one frame follows its input**
+  (GitHub #891, issue #874; design note `docs/design/stage-settled-state.md`). In a frame where
+  its `when` fires, the block now computes its two checks and its condition once more, against
+  the thresholds and `tNext` it has just assigned, and stores those, as a Modelica tool's event
+  iteration leaves them; the frame's emitted `y` is the first evaluation's, as before. There is
+  no loop: two evaluations are the fixed point, and a third changes nothing. Before, it stored
+  the firing evaluation's checks and condition, so once an event had fired a `holdDuration` up
+  to the frame period behaved like 0. **Outputs change after an event**: a hold up to the frame
+  period now follows `u` (`n = 2`, a 1 s hold on 1 s frames, `u` alternating across 0.5:
+  0 1 2 1 2 1 2 2 1 1 1 2, where it gave 0 1 1 1 2 and then 2); a zero hold reaches the stage
+  the tool reaches before it latches; and a sample in a hysteresis band right after an event is
+  read from the side the checks settled on. A repeated timestamp with the same `u` now leaves
+  all eight state words unchanged. The layout, `state_len` and `state_contract_revision` stay at
+  what they were; words 4, 5 and 6 now hold the settled checks and condition, and a restore
+  refuses with `InvalidBlockState` a region whose condition word is not
+  `word 7 >= word 1 and (word 4 or not word 5)`. A snapshot release 0.6.0 wrote of a `Stage`
+  after a firing frame is refused by its version, and stamped with this version by hand, by that
+  equality (`tests/engine_0_6_0_artefacts.rs`, with a new fixture that is never re-blessed). The
+  restore still accepts some regions the block never writes, and `integers_stage_state_tests.rs`
+  pins them as accepted:
+  - the condition word left true after the hold has run. A 0.7.0 development build before this
+    change wrote that shape; restored here it misses the firing owed at the end of that hold,
+    and at the top stage keeps its stage for good;
+  - any `y`;
+  - a `tNext` that freezes `y` or lets one change beat the hold.
+
+  The entry for issue #892 below refuses the first, the stage out of range and the `tNext`
+  that freezes `y`. The class signature hash, the blob goldens,
+  the content ids and the frame digests do not move, since no fixture document holds a `Stage`
+  and the hash covers a class's shape, not its tick. The engine never changes stage sooner than `holdDuration` after its own last change; at a hold
+  that is not a multiple of the frame period it fires on another sequence than a Modelica tool,
+  an accepted limit that `docs/execution-profile.md` quotes.
+- **A `Stage` with `holdDuration = 0` loads with a warning** (GitHub #895, issue #879). CDL
+  admits the value, so the load is not refused, but `y` can then latch for good, in the engine
+  and in OpenModelica alike: at `pre_y_start` when `u` starts above `h` or below `-h`, at the top
+  stage `n`, and at 0 after `u < 0`; at `n = 1` the first change is the last. The load gate's
+  parameter pass raises the new advisory code `DiagCode::StageZeroHold` (`stage-zero-hold`) once
+  for each such instance, its subject the instance's flattened `@id`, with the message
+  "`holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop
+  following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at
+  the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period,
+  to re-arm the block after each change". It reads the hold as grounded at load: `0.0`, `-0.0`, an
+  Integer `0` and a binding that evaluates to 0 warn, and any positive hold does not, even one too
+  small to move the frame clock, since which holds those are depends on the clock (issue #883); a
+  hold that does not ground is refused with its own code and no warning. `Engine::load_cxf`,
+  `Engine::load_cxf_with_receipt` and `oce_validate::validate_block_parameters` all raise it
+  (`oce_api::class_ports`, which reads only that check's errors, and so `oce catalog --param`,
+  do not report it); the warning changes nothing the block does. Each warning takes 315 bytes
+  plus its subject of the validator's 8 MiB diagnostic list, so 21,788 instances at 70-byte
+  subjects fit and one more is refused as `resource-limit-exceeded`. It is raised beside the
+  class rules, not as one, so no class signature hash, content id, blob or golden moves.
+- **The authoring layer reports `stage-zero-hold` as advice** (GitHub #895, issue #879; owner
+  ruling of 2026-12-03, authoring decision 14 as amended: "a warning about a CDL-legal
+  configuration is advice"). Stage 2 of `oce_author::validate` makes it a `Severity::Warning`
+  finding at the `holdDuration` assignment, origin `engine`; every other engine warning stays an
+  error finding, and a warning the table in `validate/engine_severity.rs` does not list is an
+  error. `oce_author::emit_validated` returns the bytes beside such a finding, and a sequence
+  with it and an error finding is refused with both reported. A failed load always has an
+  error finding: stage 2 adds `load-failed` to a failure whose records hold no coded error (none
+  at all, only informational records, or only the advice). A hold-0 `Stage` raised no warning
+  before, so the exit codes for a text or wire sequence whose only findings are
+  `stage-zero-hold` are unchanged, and each verb now shows the finding. `oce check` exits 0, with
+  the finding in `findings` and the warning in `load_warnings`. `oce validate` exits 0 ("no error
+  finding; N warning finding(s)"). `oce emit` exits 0 and writes the CXF; the finding is in the
+  report on stdout under `-o`, and otherwise only in the stderr rendering. `oce id` exits 0 with
+  the id, and shows the finding under `--json`. `oce verify` runs such a subject as before, its
+  receipt now counts the load warning, and so `--deny-warnings` now answers no (exit 1), as on
+  `oce verify --commission` for a CXF reference. Beside an error finding, `check`, `validate` and
+  `emit` exit 1 (nothing written) and `id` exits 2 (`not-loadable`). The authoring verbs take no
+  `--deny-warnings`. The `Stage` vocabulary note's evidence cites the code (`warns:
+  stage-zero-hold`), held to the engine by `oce-vocab`'s `engine_agreement.rs`.
+- **A restore refuses a `Stage` state the block cannot have written** (GitHub #896, issue #892;
+  `docs/design/stage-settled-state.md`, section 5). The state contract of `Integers.Stage` now
+  reads the instance's `n`, `holdDuration` and `pre_y_start` beside its eight words, and refuses
+  with `InvalidBlockState`, naming the rule broken, a region:
+  - whose condition word is true where the hold moves `tNext`. A 0.7.0 development build before
+    GitHub #891 left that shape once a firing's hold had run; restored, it kept the top stage
+    for good;
+  - whose condition word is true at a negative `tNext` the hold cannot move, behind a stored
+    time the hold moves (`tNext = -f64::MAX` at 1000 s, say). Where no input can make the
+    condition fall, `y` stayed for good at any hold;
+  - whose `tNext` is more than one hold after its time, which froze `y`; `+inf` too, except
+    where the stored time plus the hold itself rounds to `+inf`, where the block stores it;
+  - whose stage is neither `pre_y_start` nor in `0..=n`, or whose thresholds are not the ones
+    a firing assigns with that stage. Far apart, they froze `y` too.
+
+  Capture validates the same way. Each check but the one on a far-past `tNext` is proven in
+  `state_contract_stage.rs` to pass every region the block writes, except at a NaN or `-inf`
+  hold, which only a direct construction holds, or a negative hold whose sum with a frame time
+  overflows to `-inf` (a blob's `-f64::MAX` at a frame at `-1e300`). That one refuses, by the
+  owner's ruling of 2026-12-03, one class of state the block writes: a run that starts or
+  fires at a negative time the hold cannot move, always before `-holdDuration * 2^53` (at 1 s
+  the nearest is `-(2^53 + 4)` s; at 1 ns any time before `-2^24` s, about 194 days), latches
+  there and later stands at a time the hold moves. Such a state can no longer be captured or
+  restored, and the engine runs on. Every region of the settled-state sweep's 4,000 seeded
+  traces is still accepted; of 20,000 regions drawn near the boundaries, every one of the 3,489
+  accepted ticks to an accepted region, but for 316 runs into that class, each asserted to be
+  exactly it, and every accepted region whose stored time the hold moves fires one hold later,
+  but for 43 of the block's own tie latch, which arises only at times past
+  `holdDuration * 2^53` (a positive `tNext` the hold cannot move, and a stored time in its
+  binade at which the hold is exactly half an ulp of both, `tNext`'s significand even and the
+  stored time's odd). The facade's restore and capture paths and the decoded blob's restore
+  refuse each new case. What a region that passes can still do, since neither the input nor
+  the time of the last firing is stored: with its condition word false, bring the next change
+  sooner than `holdDuration` after the last change before the restore, once; hold a wrong stage
+  in `0..=n` with its own thresholds until the next firing; carry any pair of check words the
+  condition word agrees with; and, at a stored time the hold cannot move, enter the block's own
+  latch. One freeze remains open to a host: a snapshot whose own clock is a time the hold
+  cannot move, with its condition word true, passes every check, being the block's own latch
+  at its own time (a run at `-1e300` s with `n = 2` and a 1 s hold writes
+  `[2, -1e300, 0.5, 0.5, 1, 1, 1, -1e300]`). The restore bounds only the clock's magnitude and
+  the frame driver takes a later frame at an ordinary time; from then `y` stays latched, for
+  good where the upper threshold is not above the lower, and every later capture is refused.
+  It takes a host that restores a snapshot whose clock is that far from the present; the clock
+  and a snapshot's authenticity are the host's (`docs/host-responsibilities.md`).
+  `state_contract_revision` stays 1, and no class signature, blob, content id, frame digest or
+  golden moves.
+
+### Documentation
+
+- **The execution profile lists the classes that store their settled state, and documents
+  `Integers.Stage`** (GitHub #891, issue #874). After HostTick v1's sentence on same-time
+  evaluation comes the owner's enumerated sentence of 2026-12-02: a class listed there may store,
+  in its one update, the values its own equations settle to at the instant, by a fixed number of
+  evaluations proven in its design note, reading only its frame inputs and its own state; the
+  schedule is still evaluated once. `Integers.Stage` is the one class listed, and the pulse rule
+  is not on the list. A new section gives `Stage`'s rule as a boundary table and quotes the
+  accepted limit for a hold that is not a multiple of the frame period, and the conformance
+  boundary marks `DVG-000015` resolved and says the off-grid runs are covered by no entry yet.
+  The `holdDuration` pitfall note of `oce-vocab` (shown by `oce catalog`) no longer says that a
+  hold up to the frame period stops following `u`. It lists the four zero-hold latches, a start
+  below `-h` among them, and gives the ruled limit as far as the note's 400 bytes allow: `y`
+  never changes stage sooner than `holdDuration` after its own last change, and a hold that is
+  a multiple of the frame period is the documented way to follow a Modelica tool. Another hold
+  gives a different firing sequence, no bound claimed on how far from it. Its engine-agreement
+  test checks each claim against a
+  loaded engine and OpenModelica's pinned outputs. `TESTING.md`, `docs/verification-evidence.md`,
+  `docs/cdl-coverage.md`, `docs/state-compatibility.md`, `.agents/project-facts.md` and the
+  design note's "As landed" paragraph follow.
+- **The product contract cites its evidence by name, not by line number** (GitHub #870, issue
+  #846). `docs/product-contract.md` pinned each test and source citation to a line range, so an
+  edit anywhere above a cited test moved the pin and failed the contract check (GitHub #838 hit it
+  three times). A source-file fragment is now the name of one item. A test link's fragment is the
+  test's own name. A grounding link's fragment names a Rust fn, struct, enum, union, trait, mod,
+  type, const, static or macro_rules macro; a Python def, class or module-level name; a shell
+  function written `name()`, `function name` or `function name()`; or a column-0 shell variable.
+  The checker (`scripts/product_contract/check.py`) blanks comments and string literals first
+  (Rust macro_rules bodies and shell here-documents too), then resolves the name to exactly one
+  declaration. An unterminated literal or comment, or a here-document word it does not parse,
+  blanks to the end of the file, so it fails closed. It refuses, with the citation in the message, a name with no declaration or with
+  more than one, a line-number fragment, and a fragment on a file type it cannot read
+  declarations from. A cited test is located lexically. In Rust, a `test` attribute counts among
+  any attributes, doc comments and comments above the fn, in either order. In Python, the test is
+  an undecorated method taking only self in an undecorated module-level class, so a class-level
+  skip or a method under `if False:` is refused. The hostile tests record these accepted gaps:
+  an ignored, cfg-gated or body-skipped test is not told apart from one that runs (PC-037 cites
+  an ignored test that the strict-bit fan-in runs); a Rust test fn nested in another fn passes; a
+  Python test method of a class that is not a TestCase passes; and a double-quoted shell string
+  nested in a command substitution within double quotes ends the outer string early. All 138 line-pinned links are converted: 124 test
+  links, and 14 grounding links that become 21 named links. Two of those ranges had drifted off
+  their items. PC-015's parameter-lifecycle and state-precondition ranges, and PC-004's and
+  PC-030's admission range, become the items they meant. The no-DB pass-4 comment header is
+  re-targeted to the `FACADE_STORAGE` pattern. No source file gains a marker. The contract moves
+  to revision 30, traceability only.
+- **Published product-contract evidence links open at the cited item** (GitHub #906, issue #871).
+  The contract cites evidence as `path#item_name`, and GitHub ignores a fragment that is not a line
+  number, so a published link opened at the top of the file. `scripts/docs/stage.py` now resolves a
+  bare item name on a `.rs`, `.py` or `.sh` target with the product-contract checker's
+  `item_declarations` and writes `#L<n>` into the revision-pinned blob URL; a name with no
+  declaration or more than one, a line anchor and a non-code target stay as written. The source
+  Markdown keeps its stable names.
+
+### Verification
+
+- **`DVG-000017` is resolved: `Integers.Stage` at 0.1 s frames equals OpenModelica on every run
+  and clock** (GitHub #913, issue #883). The six runs of `StageTenthFramePilot` that differed at
+  25, 81, 20, 56, 1 and 1 of 200 frames, where `tNext` landed one ulp past the frame the hold
+  names, compare exactly since the dwell-expiry rule: `stage_tenth_frame.engine.csv` is
+  re-blessed (195 of its 200 rows), all 27 of its columns (nine runs on `k / 10`, `k * 0.1` and
+  0.1 added `k` times) equal OpenModelica's, and `open_modelica_stage_off_grid.rs` compares
+  seventeen runs as equal where it compared eleven. The entry keeps the table it was registered
+  with, byte for byte, as `stage_tenth_frame.exact_expiry.engine.csv`; a test holds it to the
+  frames where it parted from the tool, and `open_modelica_stage_hold_claim.rs` holds the
+  pinned equations under the exact comparison to it on every run and clock. `DVG-000016`'s
+  disposition takes the reworded limit and its control evidence the new digest; its 1 s table
+  did not move. The engine's firings on the two pilots rise from 2,570 to 2,760 and its changes
+  of `y` from 1,823 to 2,023, and the earliest firing is one unit in the last place (3.6e-15 s)
+  before its `tNext`. The register holds seventeen entries, eleven of them open.
+- **`DVG-000017` registers, open and not accepted, `Integers.Stage`'s late firing at 0.1 s frames
+  from `f64` clock arithmetic** (GitHub #894, issue #883). Six runs of `StageTenthFramePilot`, `cycle`,
+  `alternate` and `top_stage` at holds of one and three 0.1 s frames, differ from OpenModelica at
+  25, 81, 20, 56, 1 and 1 of 200 frames on the table's clock: at a firing the block sets
+  `tNext = t + holdDuration` in `f64`, which at some frames lands one ulp past the frame the hold
+  names (`0.2 + 0.1 = 0.30000000000000004`, `8.4 + 0.3 = 8.700000000000001`), so `t >= tNext`
+  fails there and the block fires at a later frame, where OpenModelica fires at the named one.
+  By the owner's ruling of 2026-12-02 on issue #883 they are registered as an open entry that is
+  not an accepted limit (the `DVG-000013` kind), and that issue decides it: keep the exact
+  comparison and accept it, or compare with a tolerance and resolve it. The entry binds the 0.1 s
+  engine and OpenModelica tables by digest. The six rows of `open_modelica_stage_off_grid.rs`,
+  pinned outside every entry until now, name it at the same frames, the four that pinned a count,
+  a first and a last frame now at every frame; the file's `Expect` loses its two unregistered
+  variants, so a run that differs can only be registered. The register check there holds each row
+  to the entry of its hold, `DVG-000016` off the frame grid and `DVG-000017` on it at 0.1 s
+  frames, and each entry to the tables it binds; eight mutations of the rows and the register
+  each fail a test there or the build. `DVG-000016`'s disposition names the new entry where it
+  said the six were outside it. The register holds seventeen entries, twelve of them open. No
+  behaviour, version, table or golden changes.
+- **`DVG-000016` registers, open, the accepted limit of `Integers.Stage` at a hold off the frame
+  grid** (GitHub #893, issue #874). With a `holdDuration` that is not a multiple of the frame
+  period the engine can act on an expired hold only at the next frame, where OpenModelica's
+  `when` fires at the hold's end itself, between frames (and again every hold at the top stage),
+  so after one such difference the two fire on different sequences. The owner ruled on
+  2026-12-02 to register it as an entry of its own, not the `DVG-000005` kind, after the `Stage`
+  fix (GitHub #891) re-blessed the off-grid engine tables; the entry's disposition quotes the
+  ruled limit in full ("The engine never changes stage sooner than `holdDuration` after its own
+  last change (exact, by construction)", no bound against the tool claimed, a hold that is a
+  multiple of the frame period the documented way to follow it). Its scope is the 17 runs of
+  `StageOffGridPilot` that differ, every one at a hold of 0.3, 1.5 or 2.5 s on 1 s frames, at
+  the frames `open_modelica_stage_off_grid.rs` pinned; those rows now name it. The six runs of
+  `StageTenthFramePilot` that differ are outside it: their holds are one and three 0.1 s frames,
+  on the grid, and they differ by `f64` clock arithmetic alone (issue #883), so they stay pinned
+  outside every entry. A new test in `open_modelica_stage_hold_claim.rs` shows the two causes
+  never mix: settled at each frame on an exact clock, the pinned equations give OpenModelica's
+  output on every run whose hold is a whole number of frames, and the engine's on every 1 s run.
+  The entry binds both pilots' engine and OpenModelica tables by digest, and a test in
+  `open_modelica_stage_off_grid.rs` holds the rows to the register both ways, a registered run
+  to a hold off the grid and an unregistered difference to one on it, and the evidence to the
+  committed tables. Nine mutations of the register, the rows and the exact clock each fail one
+  of these tests. `known_divergence.rs` gains the read of an entry's evidence that
+  `open_modelica_stage.rs` now uses too. `DVG-000015`'s resolved disposition names the new
+  entry where it said no entry covered these runs. The register holds sixteen entries, eleven of
+  them open. No behaviour, version, table or golden changes.
+- **`DVG-000015` is resolved: `Integers.Stage` equals OpenModelica on every NaN-free run of
+  `StagePilot`** (GitHub #891, issue #874). The entry's four runs now compare exactly in
+  `open_modelica_stage.rs`, 29 of its 30 runs in all; the run with a NaN sample still differs at
+  hold 0 and stays pinned, outside any entry (issues #363 and #653). `stage.engine.csv` is
+  re-blessed (`OCE_BLESS_STAGE=1`); the engine table from before the change is kept byte for byte
+  as `stage.single_evaluation.engine.csv`, which the entry's evidence now binds by digest, and a
+  test checks that it still differs from OpenModelica at exactly the entry's frames. The test's
+  recurrence asserts that the equations iterated to a fixed point equal OpenModelica and the
+  engine. The register holds fifteen entries, ten of them open. The two off-grid engine tables of
+  GitHub #888 are re-blessed (`OCE_BLESS_STAGE_OFF_GRID=1`): the engine equals the equations
+  settled at each frame on every run and clock, which `open_modelica_stage_hold_claim.rs` now
+  asserts directly, and equals OpenModelica on 11 of the 34 runs (5 before), every run at half a
+  frame among them. It still never changes `y` sooner than `holdDuration` after its own last
+  change (1,823 changes over every run and clock; the tightest elapsed time less the hold is
+  -1.05e-15 s, clock rounding). On the 1 s runs 206 of its 289 changes meet OpenModelica's, 23
+  trail, 48 lead and 12 cross; the measured maxima of the owner's ruling (lead 1.5 s, trail
+  4.5 s, 8 differing frames at a 2.5 s hold) are unchanged. No register entry covers the off-grid
+  runs; `DVG-000016` is to come in its own PR. Five Tier-A goldens are added under
+  `tools/golden-gen/goldens/CDL/Integers/Stage/` (`sampled_ramp_zero_hold`,
+  `alternate_zero_hold`, `alternate_frame_hold`, `band_two_two_frame_hold` and
+  `eight_stages_frame_hold`, with `MANIFEST.txt`) by a generator whose `Stage` reference is
+  rewritten as a literal event iteration of `Stage.mo`, apart from the block; each tells the
+  settled state from the single evaluation, and the five existing `Stage` goldens did not change
+  a byte. The census is 429 provenance records (294 CDL records, 292 of them signal goldens).
+- **`Integers.Stage` ran in OpenModelica with holds off the frame grid: the engine keeps its
+  own hold since its own last change, and it is not always the later of the two**
+  (GitHub #888, issues #874 and #883). Evidence only: `Stage` is unchanged and this change
+  registers nothing; `DVG-000015` covers the four on-grid runs of `StagePilot` (GitHub #878).
+  Two pilots run the pinned `Stage.mo` in the digest-pinned OpenModelica 1.25.1
+  container (`regenerate.sh ... stage-off-grid`): `StageOffGridPilot.mo`, thirty 1 s frames with
+  holds of 0.3, 0.5, 1.5 and 2.5 s at `n` = 2, 4 and 8, `h` at both validated bounds, the
+  counterexample and the late expiry of `docs/design/stage-settled-state.md` and a start below
+  `-h`; and `StageTenthFramePilot.mo`, two hundred 0.1 s frames with holds of one, three and ten
+  frames. `u` is constant between frames and drives every `Stage` twice (inside the frame's
+  sample event and from a held table, which agree on all 34 runs); the runs keep the protected
+  `tNext`, so every firing between frames is on file (`*.firings.csv`).
+  `open_modelica_stage_off_grid.rs` drives the engine with the same parameters and inputs and
+  keeps its outputs (`OCE_BLESS_STAGE_OFF_GRID=1` rewrites them).
+  - **The tool confirms the design note's models.** OpenModelica fires at the hold's end on the
+    sample it holds (2.5 s on `u = 0.6`, where the engine fires at frame 3 on 0.2); it fires
+    again every hold while the condition stays true, 32 times in a row at the top stage at a
+    0.3 s hold, its hold walking across the frames; the counterexample gives 0 2 2 2 with
+    firings at 1, 1.3, 1.6, 1.9 and 2.2 s; and from a start below `-h` at `holdDuration = 0`
+    neither tool ever stages.
+  - **Frame for frame the engine equals OpenModelica on 5 of the 34 runs, on the table's
+    clock** (the zero-hold latch, the on-grid control and the three ten-frame holds at 0.1 s
+    frames; on `k * 0.1` one of those three differs, at 11 frames, and on accumulated time all
+    three, at 173, 77 and 31) and differs at pinned frames on the rest.
+    `open_modelica_stage_hold_claim.rs` shows why: the pinned equations in continuous time with
+    the input held equal OpenModelica at every frame and every firing, and evaluated once a
+    frame they equal the engine. Each engine hold is the authored one rounded up to the frame
+    grid where the tool's is exact, and both fire again at the top stage, so the two firing
+    sequences have different periods and their phases walk against each other; the expiry is
+    seen late on a newer sample; the single evaluation of `DVG-000015` governs wherever the
+    hold is at most the frame period; and at 0.1 s frames what is left is clock arithmetic
+    (issue #883).
+  - **The engine keeps its own hold, and may be ahead of the tool or behind it.** The engine
+    never changes `y` sooner than `holdDuration` after its own last change, on every run and
+    clock: 661 changes read from its own tables, exact to within the clock's rounding (and 931
+    firings of the once-a-frame equations, by construction). Of its 142
+    changes on the 1 s runs 87 reach a stage in the same frame interval as OpenModelica, 17
+    trail it (OpenModelica had been there for up to 4.5 s at a 2.5 s hold), 26 lead it (in 23
+    OpenModelica follows, up to 1.5 s later at a 2.5 s hold) and 12 come where OpenModelica
+    moved to another stage. Pinned frame by frame; the times are observed, not bounds. The
+    same checks run on a model of the engine after the fix (the equations settled at each
+    frame; not engine evidence): at a hold of half a frame it equals OpenModelica at every
+    frame, at 0.3 s it differs at single frames, and at 1.5 and 2.5 s it is today's engine but
+    for one change.
+  - **Owner ruling (2026-12-02, issue #874), revised on this evidence.** The accepted limit
+    reads: "The engine never changes stage sooner than `holdDuration` after its own last
+    change (exact, by construction). Against a Modelica tool, a hold that is not a multiple of
+    the frame period gives a different firing sequence; no bound on how far apart the two are
+    is claimed, and the measured maxima (lead 1.5 s, trail 4.5 s, 8 differing frames at a
+    2.5 s hold on 1 s frames) are observations. A hold that is a multiple of the frame period
+    is the documented way to follow the tool." The longest the tool took to follow after
+    moving elsewhere first is 2.0 s; 4 of the 17 trails are longer than the hold. No register
+    entry covers these runs yet:
+    `DVG-000016` will be registered as an accepted limit in its own PR after the `Stage` fix
+    re-blesses the two off-grid engine tables. `docs/design/stage-settled-state.md` section
+    2.3 says so.
+  - **For issue #883.** At 0.1 s frames OpenModelica fires at the frame a hold names every
+    time; the engine's exact comparison waits one more frame on 12 of 61 holds of 0.3 s on the
+    table's clock, 13 of 61 on `k * 0.1` and 32 of 54 on accumulated time, and on 0 of 18, 0
+    of 18 and 11 of 17 holds of 1 s.
+  - No block, golden or format changed. Both test files are in the `conformance` binary
+    (nightly). `docs/ci-and-the-gate.md`, `.agents/project-facts.md` and `AGENTS.md` now list
+    the nine modules of that binary that read vendored files (`open_modelica_pulse_events`
+    was missing).
+- **`DVG-000014` is resolved, and `OptimalStart` is replayed at its true start times** (GitHub
+  #889, issue #835). The three OpenModelica runs that start before `t = 0`, registered open in
+  GitHub #880, now equal the engine in all 32 columns at every frame, with no registered row;
+  the register keeps the tables of the engine before the fix
+  (`<stem>.clamped_index.engine.csv`), and a test holds each to the frames where it parted.
+  The register has fifteen entries, eleven open. The two `Utilities.OptimalStart` replays whose
+  Dymola references start at `-172800 s` and `-660000 s` run on the reference's own clock, not
+  one moved by whole days, and match `tOpt`, `optOn` and `TZon` at 101 of 101 instants. Issue
+  #835 measured `tOpt` at those start times on the engine before the fix: 67 and 37 of 101
+  (not re-measured in this change).
+- **`Integers.Stage` ran in OpenModelica: a zero hold that stops following its input is
+  upstream's behaviour, and the engine differs from the tool where an event needs a second
+  evaluation** (GitHub #878, issue #874). `StagePilot.mo` runs the pinned `Stage.mo` in the digest-pinned
+  OpenModelica 1.25.1 container (`regenerate.sh ... stage`): fifteen traces at twenty 1 s frames,
+  each at `holdDuration = 0` and at a hold above 0, at `n` = 1, 2 and 4, every NaN-free trace
+  driven twice (inside the frame's sample event and from a held table, which agree).
+  `open_modelica_stage.rs` drives the engine with the same parameters and inputs.
+  - **Confirmed as upstream's, and now pinned and documented.** At `holdDuration = 0`
+    OpenModelica and the engine agree frame for frame that the output never leaves the top stage
+    `n`, never leaves 0 after a negative sample, and stays at `pre_y_start` when `u` starts
+    above `h` (at `n` = 1, 2 and 4); on those same traces with a hold of 2 to 5 s both follow
+    `u`. `oce-blocks` pins
+    those traces, the block's rustdoc states them, and the vocabulary gains a `pitfall` note on
+    `holdDuration` (14 notes over 12 classes), checked against a loaded engine.
+  - **Different, open, not registered.** On 5 of the 30 runs the engine does not equal
+    OpenModelica. Four have one cause: the tool iterates an event to a fixed point, so after the
+    `when` fires the condition can fall and rise again later, and the engine, under the HostTick
+    v1 profile (`docs/execution-profile.md`: "no hidden same-time evaluation, event queue
+    processing, rollback, or fixed-point search"; `docs/architecture.md`, "The current runtime"),
+    evaluates once a frame. The difference is a consequence of that profile. In the engine,
+    once an event has fired, a `holdDuration` up to the frame period behaves like 0
+    (`n = 2`, hold 1 s, `u` crossing 0.5 every frame: OpenModelica follows, the engine stops at
+    the top stage); before any event a nonzero hold still breaks the start-above-`h` latch, at
+    the first frame at or past the hold. A zero hold can stop at its first event where
+    OpenModelica goes on to the top stage, and a sample in a hysteresis band right after an
+    event is read from the other side (hold 2 s, two frames). `oce-blocks` pins the hold
+    boundary per PR. The pinned equations iterated to a fixed point equal OpenModelica on all
+    28 NaN-free runs; evaluated once they equal the engine. The fifth is a NaN sample, where a
+    relation's answer is the tool's own. The test holds each run to exactly its differing frames
+    and keeps the engine's outputs in `stage.engine.csv` (`OCE_BLESS_STAGE=1` rewrites it).
+    **`Stage` is unchanged and no known-divergence entry is registered here**: by the owner's
+    rulings of 2026-12-02 the divergence is registered as `DVG-000015` in a change of its own,
+    the NaN run is outside it (issues #363, #653), a load-time warning for `holdDuration = 0`
+    is issue #879, and `Stage` is to change, by a design note first (issue #874).
+  - No block, golden or format changed. The test is in the `conformance` binary (nightly).
+
+- **The declared-kind sweep adds strides of two and three, any two ports on adjacent edges and
+  every Integer edge against every Real one, builds `Stage` at two and three stages, and pins
+  every refusing rule kind of its probe filter** (GitHub #869, issue #844). The sweep of GitHub
+  #834 offset each port by 0, 1, -1 or 5 edges per index, so `inf` against `-inf`, `0` against
+  `-0` and NaN against `-NaN` met on consecutive ports only. An Integer edge met a Real edge only
+  where the two lists lined up. A `Line` that broke its kind for `inf` and `-inf` on ports 0 and 2
+  (or 1 and 3), for `0` and `-0` on the same pairs, or for NaN and `-NaN` on ports 0 and 4, and a
+  `RealExtractor` that broke it for index `i64::MIN` selecting NaN, all passed.
+  - **The program.** Each table now runs 874 frames, not 136. A ramp from zero to one comes
+    first, then fifteen phases. Six put port `p` at `s * p` edges for `s` of 0, 1, -1, 2, 3 and
+    5: the old four, kept, and two added. One holds every port of a kind on one edge through every
+    pair of a Real and an Integer edge. Eight put the ports whose index has one bit set (then
+    clear) one edge ahead, so any two of the first 16 ports meet on adjacent edges both ways
+    round. The widest instance has 9 inputs, and the suite fails if one passes 16.
+  - **No loss.** Every value pair the old program put on two of the first 16 ports, of any two
+    kinds, it still puts there, and every four consecutive Boolean ports still meet all 16
+    combinations. That was checked once, over 241,920 pairs and 1,456 quadruples, with none
+    missing. A pin test now holds every ordered pair of the first 16 ports to each stride, to
+    adjacent edges both ways round and to every Integer edge against every Real one.
+  - **`Stage` and the probe filter.** A product rule's Real is probed at each bound over each
+    Integer probe, so `Stage` is built at `n` of 2 and 3 with `h` at both bounds of
+    `0.001 <= h * n <= 0.5`, and the ramp steps it through every stage. With
+    `holdDuration = 0` the sweep cannot bring a `Stage` down from its top stage (issue #874), so
+    the ramp comes first. The filter is pinned to refuse a probe under each of the 21 `ParamRule`
+    kinds that can refuse one, and to admit anything under the other six: array members, table
+    cells and the three warnings. A declared parameter with a literal default now counts as
+    varied only when some table binds it off that default (two distinct members for an
+    enumeration); every one still is.
+  - **Measured.** The nine breaks above, an Integer `MultiSum` that broke its kind for 1 and 2
+    on ports 0 and 2, the filter ignoring each of the 21 refusing kinds, and the filter refusing
+    under each of the six admitting kinds all fail the suite; each was reverted. 2,418 tables, 7,155,438 frames, 13,157,196 emissions; no block changed.
+    The sweep takes about 4.3 s in debug codegen, from 0.5 s.
+- **`DVG-000014` registers, open, that `SampleTrigger` fires no instant before `t = 0`, against
+  OpenModelica** (GitHub #880, issue #835). The pinned `SampleTrigger.mo` anchors its first instant at
+  `integer(start/period)*period + mod(shift, period)`, so a run that starts at negative time fires
+  the negative points of its lattice; the engine fires nothing until `t = mod(shift, period)`.
+  Three pilots in the pinned image (OpenModelica 1.25.1, `tools/openmodelica-event-reference/`)
+  run `SampleTrigger` into `OnCounter` and `TriggeredSampler` from -6 s and -5.5 s, an instant of
+  every trigger (periods 1, 1.5, 2 and 3 s at shift 0; period 1 s shifted by 0.5 and -0.5, period
+  2 s by 0.5 and 2.5), and from -4.25 s, an instant of none, with the held input moving an eighth
+  of a frame after each frame so that frame snapping does not show. Every count is behind
+  OpenModelica's by the instants before zero, and every sampler holds `y_start` until the
+  engine's first instant and equals OpenModelica from there. `open_modelica_pulse_events.rs` (the
+  `conformance` binary, nightly) holds the 32 differing columns to the committed engine tables as
+  `DVG-000014` rows, and a new test there requires every id those rows name to be an open entry
+  and every open entry that names the file as its comparison to have rows. The owner ruled on
+  2026-12-01 to fix it after `v0.6.0` and to register it first, in a PR of its own; the build of
+  `docs/design/sample-trigger-negative-start.md` will resolve the entry. The register holds
+  fourteen entries, eleven of them open. Two regenerations of all thirteen pulse runs, the ten
+  earlier ones included, were byte-identical. No behaviour, version or golden changes.
+- **`DVG-000015` registers, open, that `Integers.Stage` evaluates its `when` once per frame where
+  OpenModelica iterates the event to a fixed point** (GitHub #887, issue #874). On four of the 28
+  NaN-free runs of GitHub #878 the engine differs from the pinned `Stage.mo` in OpenModelica
+  1.25.1: after the `when` fires, the tool evaluates the checks again with the new thresholds and
+  `tNext`, so the condition can fall inside the event and rise at a later frame, and in the
+  engine, once an event has fired, a `holdDuration` up to the frame period behaves like 0. The
+  entry's scope is those four runs at their exact frames: `sampled_ramp` at hold 0 (frames 3 to
+  19), `alternate` at hold 0 (2 and 3) and at hold 1 s (2, 5, 8, 9, 10 and 12), and `band_two`
+  at hold 2 s (5 and 7). It binds the committed `stage.engine.csv` and `stage.canonical.csv` by
+  digest. The `not_a_number` run at hold 0 also differs; it stays pinned by the same test and is
+  outside the entry by the owner's ruling (issues #363 and #653). `open_modelica_stage.rs` (the
+  `conformance` binary, nightly) names `DVG-000015` on the four runs, and a new test there fails
+  if the entry is marked resolved while they name it, or if they stop naming it while it is open;
+  that check is now one helper in `known_divergence.rs`, which `open_modelica_pulse_events.rs`
+  uses too. The owner ruled on 2026-12-02 to fix it, by a block-level settled-value rule whose
+  design note comes first (GitHub #881), and to register it first, in a PR of its own; the fix
+  will resolve the entry. The register holds fifteen entries, twelve of them open. No behaviour,
+  version or golden changes.
+### CXF import and export
+
+- **Breaking: a nested composite port is refused where it meets a port two disabled blocks list,
+  and a disabled nested input is held to the rule for sides the importer cannot tell** (GitHub
+  #911, issue #907; owner rulings of 2026-12-04). The importer tells which side of a nested
+  composite a disabled port sits on from the one disabled block that lists it in `hasInput` or
+  `hasOutput`. Where two or more distinct disabled blocks list it the same way (`d1.y`, listed by
+  a disabled `sub.d1` and by a disabled `d2` at the root), every pass skipped it, and a document
+  every reading refuses loaded with only the warnings its missing wiring left: `d1.y` driving a
+  disabled `sub.yd` related to `sub.u`, driving an active `sub.yd`, or driving `sub.u`. Unless
+  each claimant contains the next, such a port has no side: where it is connected to a nested
+  boundary port, active or disabled, input or output, that port is now refused as
+  `malformed-document`, the nested port as subject, "composite/shared-inactive-port: the side of an
+  inactive conditional port connected to this nested composite port cannot be derived: more than one
+  inactive node lists it in hasInput or hasOutput". The tag is a sibling of
+  `composite/shared-inactive-instance`, which names a node two composites list in `containsBlock`,
+  not a port. Where the blocks also disagree on the port's direction and the connection's other end
+  is active, the port itself is still refused as `direction-mismatch` (issue #849), with nothing
+  added; where both ends are disabled, which that refusal does not reach, the nested port is refused
+  as above. A shared port that meets no nested port keeps its outcome. Claimants each of which
+  contains the next (a disabled composite `pc` listing its child's `pc.dis.y` as its own output) are
+  no shared port (owner ruling of 2026-12-04): the port is read from its innermost claimant, as one
+  claimant's port is, so `pc.dis.y → sub.ud` (disabled) still loads, and `pc.dis.y → sub.u`, which
+  loaded with `y` warned, is now refused as `inactive-conditional-node` on `sub.u`, as it is with
+  `pc.dis` the only claimant. Siblings, two claimants that share a disabled parent but nest in
+  neither direction, stay shared even where that parent lists the port too. A port with no side for
+  more than one reason (claimants that do not nest, a walk past its bound, a walk meeting a node two
+  composites list) refuses the nested port once under each reason's tag, whatever the order of its
+  claimants in `@graph`. Second, one rule now holds for every nested boundary port, active or
+  disabled, input or output, with no exception: a disabled INPUT of a nested composite, like an
+  active port and, since GitHub #905, a disabled output, is refused as `malformed-document` with the
+  `composite/nesting-too-deep`, `composite/shared-inactive-instance` or
+  `composite/shared-inactive-port` words when a disabled block driving it or reading it, or one
+  listing it as its own output, has a side the importer cannot tell; it loaded with only the
+  warnings its missing wiring left. Only the side is read, so a neighbour its one disabled owner
+  declares both an input and an output, which every pass skipped, is walked from that owner too: a
+  disabled input or output beside one listed by two composites, or past the walk's bound, is now
+  refused as it is beside one declared one way. Left to issue #912 and loading as before: a port
+  active blocks claim beside disabled ones, and the direction of a port its one disabled owner
+  declares both ways where its side is derived. Disabled ports of a disabled composite, and of the
+  root, stay outside the rule. No tracked or `open-control-library` document changes outcome: of the
+  265 tracked CXF documents, the 2 that hold a conditional port of a nested composite (two G36
+  fixtures) list no node in two composites, hold no `containsBlock` cycle and nest no deeper than 4,
+  and the 2 that hold a port two nodes list nest no composite; none of the 139 library documents
+  nests a composite, holds a conditional node or lists a port twice.
+- **Breaking: a disabled output of a nested composite is refused when a disabled node connected
+  to it, or listing it as its own output, has a side the importer cannot tell** (GitHub #905,
+  issue #866; owner rulings of 2026-12-03 and 2026-12-04). An active nested port in that case is
+  refused under the ruling on issue #855; now one rule covers active ports and disabled outputs. A
+  disabled block driving a disabled `sub.yd` or reading it, or a disabled block listing it as its
+  own output, whose side of `sub` the walk through pruned containers cannot tell, because more
+  than one composite lists it (or a disabled composite it sits in) in `containsBlock` or it sits
+  past the walk's bound of 65 hops, was skipped: the document loaded with only the warnings its
+  missing wiring left (`undriven-boundary-output` on a root output that `sub.u` fed), or
+  with none. How a relation between `sub.u` and a disabled `sub.yd` reads depends on whether
+  anything drove `sub.yd` from inside `sub` (GitHub #865), and such a block can be counted
+  neither way. Such a `sub.yd` is now refused as `malformed-document`, `sub.yd` as subject, with
+  the code and words an active nested port gets in the same case
+  ("composite/shared-inactive-instance: …" or "composite/nesting-too-deep: …"), whatever it is
+  related to (an active input of `sub`, a disabled one, a port of another composite, or nothing)
+  and whatever else drives it, including a live driver of `sub.u` outside `sub`; an active
+  `sub.yd` was refused so already. Within the bound, and for a node one composite lists, nothing
+  changes. Disabled nested inputs were held to the rule later, by issue #907 (the entry above). The
+  index of the pruned blocks that list a disabled output, which this reads, already held only
+  outputs of nested composites (GitHub #865), so it is unchanged. No tracked or `open-control-library` document changes
+  outcome: none of the 265 tracked CXF documents or the 139 library documents holds a
+  conditional output of a nested composite, which the rule needs (29 tracked documents nest a
+  composite, 9 list a node in two composites, 8 hold a `containsBlock` cycle, and none nests
+  deeper than 4; no library document nests a composite or holds a conditional node).
+- **Breaking: a term bound to a different IRI in a later map of a `@context` list is refused;
+  the later binding won** (GitHub #914, issue #902; owner ruling of 2026-12-04). JSON-LD 1.1
+  merges a list of contexts in order and lets a later definition replace an earlier one, and the
+  engine read it so: `[{"lo": "http://data.ashrae.org/S231#max"}, {"lo":
+  "http://data.ashrae.org/S231#min"}]` loaded a port's `"lo": 5.0` as its `min`, the silent
+  override GitHub #900 refused inside one map, and `[{"S231": "http://example.org/foreign#"},
+  {"S231": "http://data.ashrae.org/S231#"}]` loaded as if `S231` were bound once. The import now
+  refuses such a document as `non-subset-construct`, in either order, before any node is read:
+  one diagnostic per term, in term order, subject the term, "@context term `lo` is bound in entry
+  0 of the `@context` list and to a different IRI in entry 1; …", the term quoted in at most 64
+  bytes with invisible characters escaped and no IRI quoted. A term bound again to the same IRI is
+  accepted. The same IRI is the same text byte for byte after JSON unescaping, as JSON-LD compares
+  IRI mappings; `null`, a compact IRI through a bound prefix and every other binding the reader
+  never makes keep their own refusals and are not compared. A prefix rebound to a different IRI is
+  refused beside the existing refusal of a term spelled as a compact IRI through it (GitHub #613,
+  issue #591), each naming its own term, and a document whose `S231` is rebound is refused for
+  that alone, no longer as `vocabulary-namespace-mismatch`. `parse_document` still reads such a
+  document: two maps are two objects. No tracked or `open-control-library` document changes outcome: of 1,060
+  JSON and JSON-LD files here one holds a `@context` list, a refused node-scoped fixture of one
+  map, and none of the library's does.
+- **A node's own key written twice is quoted as every other repeated key is** (GitHub #914,
+  issue #901). The refusal "node `<id>` writes the key `<key>` 2 times; …" quoted the key whole
+  and raw, as the resolver's refusal had (GitHub #897, #900): a node writing a 1 MiB key twice was
+  refused with a message over 1 MiB, and a key holding U+202E reached the message unescaped. The
+  key is now quoted in at most 64 bytes with invisible characters escaped; the words, code and
+  subject are unchanged, and so is the message of a short key with no invisible character.
+- **A parse that loses its record of repeated members is refused, never read as having none**
+  (GitHub #914, issue #901). `parse_document` read a recorder it could not take back as one
+  that had found no repeat, which would have returned the document. It now refuses it with one
+  `malformed-document` error saying so. Nothing in the engine takes the recorder away, so no
+  document changes outcome.
+- **A `@context` map that binds one term twice is refused; the reader read the last binding**
+  (GitHub #900, issue #898). With `"lo": "http://data.ashrae.org/S231#max", "lo":
+  "http://data.ashrae.org/S231#min"` in the `@context`, a port's `"lo": 5.0` loaded as its `min`,
+  and with the two bindings swapped as its `max`, with no diagnostic. The parse now refuses the
+  document as `malformed-document`, subject the term: "a map of the `@context` binds the term
+  `lo` 2 times; a map may bind a term once, and a repeat would silently keep only one of the
+  bindings". So it does in either order, for one IRI written twice, for an escaped spelling of
+  the term (`"\u006co"` is `lo`: keys are compared after JSON unescaping, byte for byte, with no
+  Unicode normalization), and in one map of a `@context` list. **Unchanged, and now pinned by
+  tests and stated in `docs/host-responsibilities.md`:** a term bound in two maps of a
+  `@context` list is not a repeat, and the later binding wins, as JSON-LD 1.1 merges a list of
+  contexts. `[{"lo": "…#max"}, {"lo": "…#min"}]` reads `lo` as `min`, and `[{"S231":
+  "http://example.org/foreign#"}, {"S231": "http://data.ashrae.org/S231#"}]` loads as the
+  single binding does (the other order is refused for binding `S231` to a foreign namespace).
+  Issue #902 has since refused both (the entry above).
+- **A member written twice in any object of a CXF document is refused by the parse, at any
+  depth; the reader kept the last value** (GitHub #900, issue #899). Wherever no field models
+  a key, an object that wrote it twice was read as its last value: in a pass-through value at any
+  depth (`"documentation": {"info": 1, "info": 2}` loaded with `info` 2), in a list inside one,
+  beside a reference's `@id` or a typed literal's `@value`, in a term's definition in the
+  `@context`, and at the document's top level. `oce_cxf::parse_document`, and through it
+  `import_cxf` and both facade load entry points, now refuses such a document with
+  `CxfError::Validation`: one `malformed-document` error for each key of each object that writes
+  it more than once, naming the key (at most 64 bytes of it, invisible characters escaped; a
+  node's own key is the exception, named whole and as written, as that refusal already did), how
+  many times and where, subject the node for a repeat on a node or in its values, sorted and held
+  to the refusal list's budget. Nothing is loaded. Export, `write_document` and every golden are
+  unchanged, and every CXF document the repository tracks still loads.
+  - **Behaviour changes beside the refusal.** A node's own key written twice was refused by the
+    resolver (GitHub #897); the parse refuses it now, with the same code, subject and message.
+    A document refused for a repeat is refused for its repeats alone, so one that also has other
+    defects now lists only the repeats. A modeled property written by its full IRI, another
+    prefix or a second spelling, with a member written twice in its value, was refused after the
+    parse with the compact key's message ("carries a modeled property written as `<key>` whose
+    value does not fit the modeled field: …", or `S231:unit is not a string, typed literal, or
+    IRI node — malformed term`); the parse now refuses it as "an object in the value of the
+    node's key `<key>` writes the key `<member>` 2 times; …", and the compact key gives the same
+    message naming `S231:<term>`, or the parse error it gave before. Two spellings of one repeat
+    can so be refused in different words; both refuse. The parse errors a repeat met before
+    come first and are unchanged: a modeled key written twice (`duplicate field`), a reference's
+    `@id`, `@context` or `@graph` written twice, and a typed literal that writes `@value` or
+    `@type` twice.
+  - **Surface.** `oce_cxf::JsonMembers` no longer implements `FromIterator`: collecting members
+    could only keep one of two values under one key. Its `Deserialize`, and `JsonText`'s, refuse
+    an object that writes a key twice with a `serde` error when read outside `parse_document`.
+    `JsonMembers::insert` still replaces a key's value: it is an update, not a read.
+  - **How.** The reader sorts each object it holds as text or as members already, and a key
+    written twice is two equal neighbours there: it is found with no allocation and no second
+    pass. `parse_document` installs a recorder for the parse (thread-local, as
+    `oce_expr::with_eval_budget` is; put back when the parse returns and when it unwinds, one per
+    thread and per nested parse) that lists each repeat when its node, the `@context` or the
+    document ends, under its subject. Without one, the reader refuses the first repeat, so no
+    path keeps one of two values. Its list keeps no record past the refusal list's budget: a
+    million repeats are refused with one closing count. `property_keys`'s own repeated-key check,
+    which nothing reaches now, is gone. Measured before and after (debug,
+    `allocation-counter`): every cost pin holds and every figure is equal or lower. A key
+    written twice on a node, a route `cxf_diagnostic_list_cost.rs` pins, costs 418 bytes and 7.0
+    allocations a further item (473 and 8.17 before), and 50,000 pass-through keys on one node
+    peak at 6,843,687 bytes (9,094,086), the resolver's count of each node's keys being gone. The
+    costliest document found at the admission reads at 185,977,995 bytes, as before, and the
+    other eight rows of that search are unchanged to the byte.
+- **A member written twice in the value of a modeled property is refused under every spelling of
+  its key, as under the compact key; under the full IRI, another prefix or a second spelling the
+  last of the two was kept and loaded** (GitHub #897, issue #890).
+  `"http://data.ashrae.org/S231#unit": {"@value":"K","@value":"degC","@type":"…#string"}` loaded
+  with unit `degC`. Under `S231:unit` the same value is refused, `S231:unit is not a string,
+  typed literal, or IRI node — malformed term`, and it now is under every key that names `unit`
+  (its full IRI, a prefix bound to the S231 namespace, a `@context` term, `S231:hasUnit`,
+  `qudt:hasUnit`), with that diagnostic; so are `quantity` and `displayUnit`. A typed literal
+  under `value`, `min`, `max` or `nominal` that repeats `@value` or `@type`, and a reference
+  under an edge or `isOfDataType` that repeats `@id`, as the value or in a list at any depth,
+  are a parse error under the compact key; under another spelling they are now refused as
+  `malformed-document`, subject the node: "carries a modeled property written as `<key>` whose
+  value does not fit the modeled field: <the parse's message>", as a value of the wrong shape
+  already was. A document that relied on the last member winning must write each member once.
+  - **How.** The value was read from its canonical text (`oce_cxf::JsonText`), which keeps the
+    last of a repeated member. The normalization's one pass over the authored bytes now also
+    writes down, token by token in the order written, the value of every key that names a
+    modeled property in another spelling, and the rewrite reads those values as a node with
+    the compact keys, through the reader the parse reads a node with. Before the fix 67 of 364
+    pairs of a spelling and a value shape loaded under the other spelling where the compact key
+    was refused; a differential over every modeled term and second spelling (29 keys × 19
+    values) and the `import_cxf` pairs in `resolve_property_keys_repeated_member.rs` hold every
+    pair to its compact twin now.
+  - **Cost.** No `serde_json::Value` is built for the value any more: maps nested 100 deep
+    under such a key cost the read 26 to 27 bytes a value (629 to 631), 1,833,637 bytes at the
+    value budget (41,320,715). The costliest document found reads at 185,977,995 bytes, as
+    before, and so does every other measured document with such a key.
+  - **Not changed:** a member written twice inside a value no field models, or inside a typed
+    literal's other keys, still keeps the last of the two under every key, as the canonical
+    text always has.
+- **Breaking: the DTO holds a value no field models as its canonical text
+  (`oce_cxf::JsonText`) and such keys as `oce_cxf::JsonMembers`, where it held
+  `serde_json::Value` maps; the costliest document found at the 8 MiB admission reads at about
+  186 MB, where the costliest found before read at about 238 MB** (GitHub #882, issue #875). Those are the
+  largest peaks a search found, not a proven maximum; issue #886 carries the remaining headroom
+  work (freeing the parsed list after its last listing, the cell vector).
+  `CxfDocument::other`, `Node::other`, `IriRef::other`,
+  `TypedLiteral::extra` and the `extra` of `TermAttr::Typed` and `TermAttr::Iri` were
+  `BTreeMap<String, serde_json::Value>` and are `JsonMembers`; `Context::Map` holds a
+  `JsonMembers`, `Context::List` a `Vec<JsonText>`, and `TermAttr::Other` a `JsonText`. A
+  downstream that built or matched these as maps no longer compiles.
+  - **The types.** `JsonMembers` has `get`, `contains_key`, `keys`, `iter`, `len`, `insert`,
+    `remove` and `to_object`, and collects from `(String, JsonText)`. `JsonText` has `as_str`,
+    `to_value`, `as_string`, `members`, `string` and `from_value`.
+  - **The text** is what `serde_json::to_string` writes for the `serde_json::Value` the same
+    input parses as: no whitespace, an object's members sorted by key with the last of a repeated
+    key kept, numbers and strings in `serde_json`'s spelling. The reader writes it token by
+    token and never builds the parsed value. So `write_document`, the export and every content
+    id are byte for byte what they were, `Debug` prints these fields as before, and the equality
+    of two values is the equality of their texts.
+  - **No check moved.** The three budgets are counted before the parse as before, a value nests
+    as deep as `serde_json` reads (127 levels) and no deeper in every position, and the resolver
+    reads a holder's keys unescaped as it read the map's.
+  - **Why.** A non-empty object held as a `serde_json::Value` was a map node of 632 bytes
+    whatever it wrote, 41.0 MB at the 65,536-value budget, and an empty map was 24 bytes on every
+    node, reference, typed literal and term. Nested maps that fill the budget now cost the read
+    836,159 bytes, 13 a value (626 before). A reference is 32 bytes (48), a term 56 (72), and a
+    list of references 100 bytes an element on the read (148).
+  - **`serde_json`'s `raw_value` feature is not used.** It makes `serde_json::Value` read an
+    object whose first key is the feature's private token as the text in that key's value, in
+    every crate of a build that turns it on.
+  - **Measured** (debug, `allocation-counter`, once each, not in the suites): the costliest
+    document found at the admission, a `MatrixGain` whose `K` is written out as 991 × 991
+    zeros beside a 65,536-element broadcast, 12,000 blocks and nodes and values that fill their
+    budgets, reads at 185,977,995 bytes (203,760,634 on the base); the costliest found on the
+    base, the same with its plain-JSON values as maps nested 100 deep, at 184,573,559
+    (238,430,833). The value budget spent on 65,535 `@context` prefix terms reads lower,
+    181,940,570. The 200 MB target of issue #864 is met on every document tried with no limit
+    changed. `docs/host-responsibilities.md` has the table and what the search varied.
+    `cxf_value_content_cost.rs` and `cxf_node_cost.rs` pin each
+    cost at 1x, 2x and 4x.
+  - **A key written by its IRI.** A node that spells a modeled key by its full IRI or through
+    another prefix has that key's value read into its field. The rewrite now parses the values
+    of those keys alone: the node's modeled fields and its other keys no field models are
+    neither written nor read again. The node it leaves and every refusal it raises are what
+    the whole re-read gave, held by a differential test over every modeled term, with the one
+    exception the next entry records.
+    A re-read of the whole node held everything on it parsed twice over: 82,294,014 bytes for
+    648 maps nested 100 deep beside one such key, where the read is 854,512, and 195,173,157
+    for a `MatrixGain` whose `K` is 1022 × 1022 zeros with such a key on the parameter's node,
+    where the read is 180,556,103. The value under such a key is still parsed once to be
+    read, a map node of 632 bytes an object in it: 41,320,715 bytes for the same maps under
+    the key (82,619,604). (Issue #890, the first entry of this section, reads it from its text
+    as written instead: 1,833,637.)
+- **A `unit`, `quantity` or `displayUnit` that repeats `@value`, `@type` or `@id` is refused on
+  a node that also writes a key by its IRI, as it is on any other node** (GitHub #882, issue
+  #875). `"S231:unit": {"@value":"K","@value":"K","@type":"…#string"}` is no typed literal and
+  no IRI node, and the reader refuses it: `S231:unit is not a string, typed literal, or IRI
+  node — malformed term`. On a node that also spelled any modeled key by its full IRI or
+  through another prefix (`"http://data.ashrae.org/S231#label":"o"`), the same term loaded,
+  with unit `K`: renaming that key re-read the whole node from what it writes, where each
+  member is there once. The rename now reads the renamed key's value alone, so the term is
+  refused with the same diagnostic either way. A document that relied on this must write each
+  member once. Measured first-hand on `development` at `76f48e0d` (loads) and on this change
+  (refused), for all three terms.
+- **Breaking: `Node::access`, `Node::size_dims`, `Node::fmu_path` and `Node::cond_expr` are
+  `Option<Box<str>>`, and a node is 496 bytes, where it was 672** (GitHub #882, issue #875). The four
+  were `Option<String>`, 24 bytes each on every node though most nodes write none of them; a
+  boxed string is 16. Read one with `as_deref()` as before; build one with `Some("…".into())`.
+  With the pointer `JsonMembers` costs a node and each reference it holds (the entry above), the
+  parse's node array costs a read at most 48,758,784 bytes while it grows to the 65,536-node
+  budget (66,060,288), and a node 1,218 to 1,227 bytes at 10,000 to 40,000 nodes (1,651 to
+  1,659). 65,536 `{}` nodes, each refused for its missing `@id`, now peak after the parse, at the
+  nodes held and their refusals: 53,654,988 bytes (66,060,952).
+- **The value budget's refusal says what the reader holds** (GitHub #882, issue #875). A document past
+  `oce_cxf::MAX_DOCUMENT_JSON_VALUES` was refused with "the reader holds each in a map or list of
+  its own, so it counts them before it builds any"; the message now reads "the reader keeps each
+  as text to write it back, so it counts them before it reads any". The code
+  (`resource-limit-exceeded`), the limit and what is counted are unchanged.
+- **Breaking: `CxfValue::Typed` holds a boxed `oce_cxf::TypedLiteral`, and an array parameter
+  written out costs the read about 121 bytes an element, where it cost 289; the reader's worst
+  case at the 8 MiB admission is about 232 MB, where it was 413 MB** (GitHub #873, issue #864).
+  `CxfValue::Typed` was a struct variant and is now `Typed(Box<TypedLiteral>)` (`value`,
+  `datatype`, `extra`), so a downstream `CxfValue::Typed { .. }` pattern or literal no longer
+  compiles: match `CxfValue::Typed(typed)` and read `typed.value`, and build one with the new
+  `CxfValue::typed(value, datatype)`. `Debug` prints it as before. A `CxfValue` is 32 bytes where
+  it was 72, so every list element and boxed value costs less (a value list of zeros 95 bytes an
+  element on the read, where it was 215). The resolver held every row of a leaf's parameter table
+  twice: once in the table and once as the sibling scope its later members read, an
+  `(Arc<str>, EvalResult)` of 72 bytes and a `HashMap` entry whose old and new buckets were held
+  at once while it grew. The sibling scope now reads the table itself, through a name index of
+  4-byte slots at most half full and an 8-byte cell an element that holds its binding once an
+  expression reads it, and the table makes room for a written array once. Measured (debug,
+  `allocation-counter`): a written 1022 × 1022 `MatrixGain` `K` reads at 126,597,696 bytes
+  (301,986,420 before); the same document beside nodes and plain-JSON values that fill their
+  budgets, an 8,388,552-byte document, at 231,683,833 (412,984,877); the costliest parse at
+  166,476,602 (256,652,642). No limit changed (the 1,048,576-element budget stays, owner ruling
+  of 2026-12-01), so the 200 MB target is not reached: the model's own parameter table, 66 bytes
+  an element, and the parse's other budgets, about 105 MB, remain; issue #875 tracks the path
+  under 200 MB. `cxf_written_array_cost.rs` pins the per-element cost at 1x, 2x and 4x;
+  `docs/host-responsibilities.md` restates the worst case term by term. Every diagnostic,
+  refusal, content id and model is unchanged; the goldens are byte-identical.
+
 ## 0.6.0
 
 Prepared 2026-12-01 on `development`; the release date is the date the `v0.6.0` tag is cut from

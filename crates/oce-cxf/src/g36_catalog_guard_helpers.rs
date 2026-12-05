@@ -54,9 +54,9 @@ pub(crate) fn parse_cxf(fixture: &FixtureSource, errors: &mut Vec<String>) -> Cx
     serde_json::from_str(fixture.text).unwrap_or_else(|err| {
         errors.push(format!("fixture-json-parse: {}:{err}", fixture.name));
         CxfDocument {
-            context: crate::Context::Map(BTreeMap::new()),
+            context: crate::Context::Map(crate::JsonMembers::new()),
             graph: Vec::new(),
-            other: BTreeMap::new(),
+            other: crate::JsonMembers::new(),
         }
     })
 }

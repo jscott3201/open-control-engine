@@ -7,16 +7,16 @@
 //! uses it, issue #726). A canonical `@id` is not cut: it is the identity the message is about.
 //! This module names a node's keys in one message.
 
-use std::collections::BTreeMap;
-
 use oce_diag::excerpt;
+
+use crate::json_members::JsonMembers;
 
 /// The most keys one message names; the rest are counted.
 const NAMED_KEYS: usize = 4;
 
 /// The keys of `keys`, in key order and each an [`excerpt`]: `` the key `k` `` for one,
 /// `` the keys `a`, `b` `` for several, at most four of them, then how many more.
-pub(crate) fn named_keys<V>(keys: &BTreeMap<String, V>) -> String {
+pub(crate) fn named_keys(keys: &JsonMembers) -> String {
     let named: Vec<String> = keys
         .keys()
         .take(NAMED_KEYS)
@@ -37,12 +37,18 @@ pub(crate) fn named_keys<V>(keys: &BTreeMap<String, V>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::repeated_members::Place;
     use oce_diag::EXCERPT_BYTES;
 
     #[test]
     fn keys_are_named_up_to_four_each_as_an_excerpt() {
-        let keys = |names: &[&str]| -> BTreeMap<String, ()> {
-            names.iter().map(|name| ((*name).to_owned(), ())).collect()
+        let keys = |names: &[&str]| -> JsonMembers {
+            let members = names
+                .iter()
+                .map(|name| (Box::<str>::from(*name), crate::JsonText::null()))
+                .collect();
+            JsonMembers::from_written::<serde_json::Error>(members, Place::Nested)
+                .expect("no key twice")
         };
         assert_eq!(named_keys(&keys(&["a"])), "the key `a`");
         assert_eq!(named_keys(&keys(&["b", "a"])), "the keys `a`, `b`");

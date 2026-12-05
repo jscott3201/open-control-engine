@@ -1,0 +1,14 @@
+# A `Stage` at a zero hold beside an input nothing reads (issue #879): the engine's
+# `unused-boundary-input` is an error finding, so the sequence is refused, and the zero hold's
+# `stage-zero-hold` warning finding is reported beside it.
+sequence stage_zero_hold_unused_input
+derived_from none
+
+in u : Real
+in spare : Real
+out y : Integer
+
+block sta = CDL.Integers.Stage(n = 2, holdDuration = 0)
+
+u -> sta.u
+sta.y -> y

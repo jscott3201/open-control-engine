@@ -58,6 +58,7 @@ pub use constructed::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, MAX_CONSTRUCTION
 mod conversions;
 mod discrete;
 mod discrete_sampled;
+mod dwell;
 mod dynamics;
 mod integers;
 mod integers_edge;
@@ -120,6 +121,8 @@ mod source_pulse;
 mod source_timetable;
 mod state_contract;
 mod state_contract_registry;
+mod state_contract_sample_clock;
+mod state_contract_stage;
 mod utilities;
 
 pub use conversions::{BooleanToInteger, BooleanToReal, IntegerToReal, RealToInteger};
@@ -944,6 +947,30 @@ mod integers_edge_tests;
 
 #[cfg(test)]
 mod integers_stage_tests;
+
+#[cfg(test)]
+mod dwell_tests;
+
+#[cfg(test)]
+mod dwell_frame_clock_tests;
+
+#[cfg(test)]
+mod dwell_class_edge_tests;
+
+#[cfg(test)]
+mod integers_stage_settled_tests;
+
+#[cfg(test)]
+mod integers_stage_hold_tests;
+
+#[cfg(test)]
+mod integers_stage_state_tests;
+
+#[cfg(test)]
+mod integers_stage_state_latch_tests;
+
+#[cfg(test)]
+mod integers_stage_state_closure_tests;
 
 #[cfg(test)]
 mod pid_reset_tests;

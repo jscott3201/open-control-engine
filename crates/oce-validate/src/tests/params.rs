@@ -227,29 +227,35 @@ fn stage_dependent_parameter_bounds_are_pinned() {
         ]
     };
 
-    assert!(
-        validate(&one_block_model(
-            "CDL.Integers.Stage",
-            &[ValueType::Real],
-            &[ValueType::Integer],
-            valid_base(),
-        ))
-        .expect("Stage n=4, holdDuration=0, default h is valid")
-        .is_empty()
+    // `holdDuration = 0` is the inclusive bound: it loads, with only its latch warning (issue
+    // #879, pinned in `rules/stage_hold_tests.rs`).
+    assert_eq!(
+        codes(
+            &validate(&one_block_model(
+                "CDL.Integers.Stage",
+                &[ValueType::Real],
+                &[ValueType::Integer],
+                valid_base(),
+            ))
+            .expect("Stage n=4, holdDuration=0, default h is valid")
+        ),
+        [DiagCode::StageZeroHold]
     );
 
     for h in [0.001 / 4.0, 0.5 / 4.0] {
         let mut params = valid_base();
         params.push(rp("h", h));
-        assert!(
-            validate(&one_block_model(
-                "CDL.Integers.Stage",
-                &[ValueType::Real],
-                &[ValueType::Integer],
-                params,
-            ))
-            .expect("Stage h boundary is inclusive")
-            .is_empty(),
+        assert_eq!(
+            codes(
+                &validate(&one_block_model(
+                    "CDL.Integers.Stage",
+                    &[ValueType::Real],
+                    &[ValueType::Integer],
+                    params,
+                ))
+                .expect("Stage h boundary is inclusive")
+            ),
+            [DiagCode::StageZeroHold],
             "h={h}"
         );
     }

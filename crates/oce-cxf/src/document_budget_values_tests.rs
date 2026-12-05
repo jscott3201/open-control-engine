@@ -4,8 +4,6 @@
 //! [`MAX_DOCUMENT_JSON_VALUES`] through the facade, are pinned by `oce-api`'s
 //! `tests/cxf_value_content_cost.rs`.
 
-use std::collections::BTreeMap;
-
 use oce_diag::DiagCode;
 use serde_json::Value;
 
@@ -13,7 +11,7 @@ use super::{
     Budget, Limits, MAX_DOCUMENT_JSON_VALUES, MAX_DOCUMENT_LIST_ELEMENTS, counted, crossed,
 };
 use crate::dto::{Context, CxfDocument, CxfValue, OneOrMany, TermAttr};
-use crate::{CxfError, ResolveOptions, import_cxf};
+use crate::{CxfError, JsonMembers, JsonText, ResolveOptions, import_cxf};
 
 const CONTEXT: &str = r#""@context":{"S231":"http://data.ashrae.org/S231#"}"#;
 
@@ -166,8 +164,13 @@ const NODES: &[&str] = &[
 ];
 
 /// The values held as plain JSON in `map`: each member's value with what it holds.
-fn map_values(map: &BTreeMap<String, Value>) -> usize {
-    map.values().map(|value| 1 + inside(value)).sum()
+fn map_values(map: &JsonMembers) -> usize {
+    map.iter().map(|(_, value)| 1 + inside_text(value)).sum()
+}
+
+/// The values inside the value `text` holds.
+fn inside_text(text: &JsonText) -> usize {
+    inside(&text.to_value().expect("held text parses"))
 }
 
 /// The list elements and plain-JSON values a parsed value holds.
@@ -179,7 +182,7 @@ fn literal_held(value: &CxfValue) -> (usize, usize) {
                 let (l, v) = literal_held(item);
                 (lists + l, values + v)
             }),
-        CxfValue::Typed { extra, .. } => (0, map_values(extra)),
+        CxfValue::Typed(typed) => (0, map_values(&typed.extra)),
         _ => (0, 0),
     }
 }
@@ -191,7 +194,7 @@ fn literal_held(value: &CxfValue) -> (usize, usize) {
 fn held(document: &CxfDocument) -> [usize; 3] {
     let mut values = match &document.context {
         Context::Map(map) => map_values(map),
-        Context::List(entries) => entries.iter().map(|entry| 1 + inside(entry)).sum(),
+        Context::List(entries) => entries.iter().map(|entry| 1 + inside_text(entry)).sum(),
         Context::Iri(_) => 0,
     } + map_values(&document.other);
     let mut lists = 0;
@@ -236,7 +239,7 @@ fn held(document: &CxfDocument) -> [usize; 3] {
             values += match &**term {
                 TermAttr::Bare(_) => 0,
                 TermAttr::Typed { extra, .. } | TermAttr::Iri { extra, .. } => map_values(extra),
-                TermAttr::Other(value) => 1 + inside(value),
+                TermAttr::Other(value) => 1 + inside_text(value),
             };
         }
     }

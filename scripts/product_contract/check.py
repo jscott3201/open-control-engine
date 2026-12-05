@@ -12,6 +12,7 @@ import argparse
 import ast
 from collections import Counter
 from dataclasses import dataclass
+from functools import lru_cache
 import posixpath
 from pathlib import Path
 import re
@@ -60,7 +61,16 @@ LINK = re.compile(r"\[([^\[\]\n]+)\]\(([^()\s]+)\)")
 IDENTIFIER = re.compile(r"\bPC-[0-9]+\b")
 OBLIGATION = re.compile(r"\bmust\b", re.IGNORECASE)
 ASSIGNMENT = re.compile(r"M[0-9]{2}-PR[0-9]{2}")
-LINE_ANCHOR = re.compile(r"L([1-9][0-9]*)(?:-L([1-9][0-9]*))?")
+# A source-file fragment names one item; a line number is refused because it moves with any edit
+# above it (issue #846). Line-number spellings stay recognised only to refuse them by name.
+LINE_ANCHOR = re.compile(r"L[0-9]+(?:-L[0-9]+)?")
+ITEM_ANCHOR = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+RUST_RAW = re.compile(r"r(#*)\"")
+RUST_SPECIAL = re.compile(r"[/\"'r]")
+SHELL_SPECIAL = re.compile(r"[\n\\#'\"<$]")
+# Only these here-document words are parsed; any other word after `<<` blanks to the end of file.
+SHELL_HEREDOC = re.compile(r"<<(-?)[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2(?=[\s;|&)<>]|$)")
+RUST_MACRO = re.compile(r"macro_rules\s*!\s*(?:r#)?[A-Za-z_][A-Za-z0-9_]*\s*([{(\[])")
 RETIRED_METHODS = ("tick", "tick_with", "set_input", "simulate", "step_realtime", "outputs",
                    "set_realtime_epoch_unix_nanos", "realtime_epoch_unix_nanos")
 RETIRED_TYPES = ("Outputs", "InputSource", "CollectSpec", "SimSpec", "SimMetrics", "StepReport",
@@ -138,6 +148,7 @@ class Repository:
         return text
 
 
+@lru_cache(maxsize=1024)
 def headings(text: str) -> dict[str, str]:
     """ATX heading slugs for the cited documentation, not a Markdown engine."""
     found: dict[str, str] = {}
@@ -172,15 +183,235 @@ def link_target(repository: Repository, source: str, destination: str) -> tuple[
             require(fragment in anchors, f"target: missing heading: {path}#{fragment}")
             selected = anchors[fragment]
         else:
-            match = LINE_ANCHOR.fullmatch(fragment)
-            if match is None:
-                raise ContractError(f"target: expected line anchor: {path}")
-            start = int(match[1])
-            end = int(match[2] or match[1])
-            lines = text.splitlines()
-            require(1 <= start <= end <= len(lines), f"target: line range: {path}#{fragment}")
-            selected = "\n".join(lines[start - 1:end])
+            selected = item_declaration(path, text, fragment)
     return path, fragment, selected
+
+
+def _blank(chars: list[str], start: int, end: int) -> None:
+    """Replace a span with spaces, keeping newlines so line numbers survive."""
+    for index in range(start, min(end, len(chars))):
+        if chars[index] != "\n":
+            chars[index] = " "
+
+
+def _close_bracket(text: str, start: int) -> int:
+    """Index of the bracket matching the opener at `start`, or the text's length if unclosed."""
+    pairs = {"{": "}", "(": ")", "[": "]"}
+    stack = [pairs[text[start]]]
+    index = start + 1
+    while index < len(text) and stack:
+        if text[index] in pairs:
+            stack.append(pairs[text[index]])
+        elif text[index] == stack[-1]:
+            stack.pop()
+            if not stack:
+                return index
+        index += 1
+    return len(text)
+
+
+@lru_cache(maxsize=256)
+def rust_code(text: str) -> str:
+    """Blank Rust comments, string/char/raw-string literals and macro_rules bodies.
+
+    A small lexer, not a parser: line and nested block comments (doc comments included), plain,
+    byte and raw strings with any number of hashes, char literals told apart from lifetimes, then
+    the body of every `macro_rules!` (its name stays declarable). Anything left unterminated is
+    blanked to the end of the file, so it fails closed. Newlines are kept.
+    """
+    chars = list(text)
+    index, length = 0, len(text)
+    ident = re.compile(r"[A-Za-z0-9_]")
+    while index < length:
+        char = text[index]
+        if text.startswith("//", index):
+            end = text.find("\n", index)
+            end = length if end < 0 else end
+            _blank(chars, index, end)
+            index = end
+        elif text.startswith("/*", index):
+            depth, end = 1, index + 2
+            while end < length and depth:
+                if text.startswith("/*", end):
+                    depth, end = depth + 1, end + 2
+                elif text.startswith("*/", end):
+                    depth, end = depth - 1, end + 2
+                else:
+                    end += 1
+            _blank(chars, index, end)
+            index = end
+        elif char == "r" and (raw := RUST_RAW.match(text, index)) and (
+                index == 0 or not ident.match(text[index - 1])
+                or (text[index - 1] in "bc" and (index < 2 or not ident.match(text[index - 2])))):
+            closing = '"' + raw[1]
+            end = text.find(closing, raw.end())
+            if end < 0:  # unterminated: everything after the opener is literal text
+                _blank(chars, raw.end(), length)
+                break
+            _blank(chars, raw.end(), end)
+            index = end + len(closing)
+        elif char == '"':
+            end = index + 1
+            while end < length and text[end] != '"':
+                end += 2 if text[end] == "\\" else 1
+            _blank(chars, index + 1, end)
+            index = end + 1
+        elif char == "'":
+            if text.startswith("\\", index + 1):
+                end = text.find("'", index + 3)
+                if end < 0 or "\n" in text[index:end]:  # no lifetime starts so: fail closed
+                    _blank(chars, index + 1, length)
+                    break
+                _blank(chars, index + 1, end)
+                index = end + 1
+            elif index + 2 < length and text[index + 2] == "'" and text[index + 1] != "\n":
+                _blank(chars, index + 1, index + 2)
+                index += 3
+            else:
+                index += 1  # a lifetime or label
+        else:
+            found = RUST_SPECIAL.search(text, index + 1)
+            index = found.start() if found else length
+    code = "".join(chars)
+    for match in RUST_MACRO.finditer(code):
+        _blank(chars, match.start(1) + 1, _close_bracket(code, match.start(1)))
+    return "".join(chars)
+
+
+@lru_cache(maxsize=64)
+def shell_code(text: str) -> str:
+    """Blank shell comments, quoted string contents and here-document bodies.
+
+    A small lexer, not a parser: `#` starts a comment only at the start of a word; single quotes
+    are literal, `$'...'` and double quotes honour backslash escapes and may span lines; a
+    `<<WORD` or `<<-WORD` redirection, WORD an identifier optionally in matching quotes, blanks
+    the lines up to its delimiter, and any other `<<` word blanks to the end of the file (a `<<<`
+    here-string or a shift inside `((` on the same line is not a redirection). Not handled: a
+    double-quoted string nested inside a `$(...)` within double quotes ends the outer string
+    early. Newlines are kept.
+    """
+    chars = list(text)
+    index, length = 0, len(text)
+    heredocs: list[tuple[str, bool]] = []
+    while index < length:
+        char = text[index]
+        if char == "\n":
+            index += 1
+            while heredocs:
+                delimiter, tabs = heredocs.pop(0)
+                while index < length:
+                    end = text.find("\n", index)
+                    end = length if end < 0 else end
+                    line = text[index:end]
+                    if (line.lstrip("\t") if tabs else line) == delimiter:
+                        index = end
+                        break
+                    _blank(chars, index, end)
+                    index = end + 1
+        elif char == "\\":
+            index += 2
+        elif char == "#" and (index == 0 or text[index - 1] in " \t\n;|&("):
+            end = text.find("\n", index)
+            end = length if end < 0 else end
+            _blank(chars, index, end)
+            index = end
+        elif char == "$" and text.startswith("'", index + 1):
+            # ANSI-C quoting: backslash escapes, including an escaped quote.
+            end = index + 2
+            while end < length and text[end] != "'":
+                end += 2 if text[end] == "\\" else 1
+            _blank(chars, index + 2, end)
+            index = end + 1
+        elif char == "'":
+            end = text.find("'", index + 1)
+            end = length if end < 0 else end
+            _blank(chars, index + 1, end)
+            index = end + 1
+        elif char == '"':
+            end = index + 1
+            while end < length and text[end] != '"':
+                end += 2 if text[end] == "\\" else 1
+            _blank(chars, index + 1, end)
+            index = end + 1
+        elif (char == "<" and text.startswith("<", index + 1) and not text.startswith("<<<", index)
+              and (index == 0 or text[index - 1] != "<")):
+            line_start = text.rfind("\n", 0, index) + 1
+            prefix = text[line_start:index]
+            if prefix.count("((") > prefix.count("))"):  # an arithmetic shift, not a redirection
+                index += 2
+            elif here := SHELL_HEREDOC.match(text, index):
+                heredocs.append((here[3], here[1] == "-"))
+                index = here.end()
+            else:  # a here-document word this lexer does not parse: fail closed
+                _blank(chars, index, length)
+                break
+        else:
+            found = SHELL_SPECIAL.search(text, index + 1)
+            index = found.start() if found else length
+    return "".join(chars)
+
+
+@lru_cache(maxsize=4096)
+def parse_python(text: str) -> ast.Module:
+    """Parse Python source once per distinct text; a SyntaxError is not cached."""
+    return ast.parse(text)
+
+
+@lru_cache(maxsize=65536)
+def item_declarations(path: str, text: str, name: str) -> tuple[int, ...]:
+    """Return the 1-based lines declaring `name` in one source file, by the file's own syntax.
+
+    Lexical for Rust and shell over code with comments, literals (and Rust macro_rules bodies,
+    shell here-documents) blanked; `ast` for Python. A narrow locator, not a compiler. Rust
+    counts fn, struct, enum, union, trait, mod, type, const, static and macro_rules items (never
+    impl blocks, which repeat); Python counts every def and class plus module-level assignments;
+    shell counts functions in the forms `name()`, `function name` and `function name()` (body
+    brace on the same line, one-liners included, or the next line) and column-0 variable
+    assignments, optionally after readonly, export or declare.
+    """
+    escaped = re.escape(name)
+    if path.endswith(".rs"):
+        text = rust_code(text)
+        pattern = (rf"(?m)^[ \t]*(?:pub(?:\([^()\n]*\))?[ \t]+)?"
+                   rf"(?:(?:const|async|unsafe|extern[ \t]+\"[^\"\n]*\")[ \t]+)*"
+                   rf"(?:fn|struct|enum|union|trait|mod|type|const|static(?:[ \t]+mut)?)[ \t]+"
+                   rf"{escaped}\b|^[ \t]*macro_rules[ \t]*![ \t]*(?:r#)?{escaped}\b")
+    elif path.endswith(".sh"):
+        text = shell_code(text)
+        pattern = (rf"(?m)^[ \t]*(?:function[ \t]+{escaped}(?:[ \t]*\(\))?|{escaped}[ \t]*\(\))"
+                   rf"[ \t]*(?:[{{(]|$)|"
+                   rf"^(?:readonly[ \t]+|export[ \t]+|declare(?:[ \t]+-[A-Za-z]+)*[ \t]+)?"
+                   rf"{escaped}=")
+    elif path.endswith(".py"):
+        try:
+            tree = parse_python(text)
+        except SyntaxError as error:
+            raise ContractError(f"target: invalid Python source: {path}") from error
+        found = [node.lineno for node in ast.walk(tree)
+                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                 and node.name == name]
+        for node in tree.body:
+            targets = (node.targets if isinstance(node, ast.Assign)
+                       else [node.target] if isinstance(node, ast.AnnAssign) else [])
+            found += [node.lineno for target in targets
+                      if isinstance(target, ast.Name) and target.id == name]
+        return tuple(sorted(found))
+    else:
+        raise ContractError(f"target: item anchors unsupported for this file type: {path}#{name}")
+    return tuple(text.count("\n", 0, match.start()) + 1 for match in re.finditer(pattern, text))
+
+
+def item_declaration(path: str, text: str, fragment: str) -> str:
+    """Resolve a source fragment to exactly one named declaration; fail closed otherwise."""
+    require(LINE_ANCHOR.fullmatch(fragment) is None,
+            f"target: line anchor refused, cite the item by name: {path}#{fragment}")
+    require(ITEM_ANCHOR.fullmatch(fragment) is not None,
+            f"target: expected item anchor: {path}#{fragment}")
+    lines = item_declarations(path, text, fragment)
+    require(bool(lines), f"target: anchor not found: {path}#{fragment}")
+    require(len(lines) == 1,
+            f"target: ambiguous anchor, {len(lines)} declarations: {path}#{fragment}")
+    return text.splitlines()[lines[0] - 1]
 
 
 def link_list(value: str) -> list[tuple[str, str]]:
@@ -191,31 +422,56 @@ def link_list(value: str) -> list[tuple[str, str]]:
     return [(match[1], match[2]) for match in matches if match is not None]
 
 
+def rust_test_attributes(code: str, position: int) -> list[str]:
+    """The outer attributes directly above `position` in blanked Rust code, nearest first."""
+    attributes = []
+    head = code[:position].rstrip()
+    while head.endswith("]"):
+        depth, index = 0, len(head) - 1
+        while index >= 0:
+            depth += {"]": 1, "[": -1}.get(head[index], 0)
+            if depth == 0:
+                break
+            index -= 1
+        if index < 1 or head[index - 1] != "#":
+            break
+        attributes.append(re.sub(r"\s+", "", head[index - 1:]))
+        head = head[:index - 1].rstrip()
+    return attributes
+
+
 def test_locator(repository: Repository, name: str, destination: str) -> None:
-    """Check a named declaration in a line range; execution/relevance stay separate."""
+    """Check a test link names one test declaration, located lexically; execution stays separate.
+
+    The fragment is the test's own name, so an edit elsewhere in the file leaves the citation
+    valid while a rename, deletion or move to another file refuses it (issue #846). Comments,
+    literals and macro bodies are blanked first, so a test commented out or quoted is absent.
+    Not distinguished: an ignored or cfg-gated Rust test (an `#[ignore]` or `#[cfg]` among its
+    attributes, or on an enclosing module) and a Python test skipped from inside its body.
+    """
     require(re.fullmatch(r"[a-z][a-z0-9_]+", name) is not None, "evidence: invalid test name")
-    path, fragment, selected = link_target(repository, DOCUMENT, destination)
-    require(bool(LINE_ANCHOR.fullmatch(fragment)), "evidence: test needs line anchor")
+    require(urlsplit(destination).fragment == name,
+            f"evidence: test anchor must be the test name: {name} at {destination}")
+    # Resolves the anchor to exactly one declaration of that name, or refuses.
+    path, _, _ = link_target(repository, DOCUMENT, destination)
     text = repository.read(path)
     if path.endswith(".rs"):
-        declaration = rf"(?m)^\s*fn {re.escape(name)}\(\)"
-        require(re.search(declaration, selected) is not None,
-                f"evidence: test not in range: {name} at {path}#{fragment}")
-        # Intentionally lexical and narrow: current cited tests use this exact form.
-        active = rf"(?m)^\s*#\[test\]\s*\n\s*fn {re.escape(name)}\(\)"
-        require(len(re.findall(active, text)) == 1, "evidence: unique test declaration required")
+        code = rust_code(text)
+        functions = list(re.finditer(rf"(?m)^[ \t]*fn[ \t]+{re.escape(name)}[ \t]*\([ \t]*\)", code))
+        require(len(functions) == 1 and "#[test]" in rust_test_attributes(code, functions[0].start()),
+                f"evidence: unique test declaration required: {path}#{name}")
     elif path.endswith(".py"):
-        require(re.search(rf"(?m)^\s*def {re.escape(name)}\(self\)(?: -> None)?:", selected) is not None,
-                "evidence: test not in range")
-        try:
-            tree = ast.parse(text)
-        except SyntaxError as error:
-            raise ContractError("evidence: invalid Python test source") from error
-        tests = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
-                 and node.name == name and name.startswith("test_") and not node.decorator_list]
-        require(len(tests) == 1, "evidence: unique test declaration required")
+        # A method of a module-level, undecorated class, itself undecorated, taking only self.
+        tests = [method for node in parse_python(text).body if isinstance(node, ast.ClassDef)
+                 and not node.decorator_list for method in node.body
+                 if isinstance(method, ast.FunctionDef) and method.name == name
+                 and name.startswith("test_") and not method.decorator_list
+                 and [argument.arg for argument in method.args.args] == ["self"]
+                 and not (method.args.vararg or method.args.kwarg or method.args.kwonlyargs
+                          or method.args.posonlyargs)]
+        require(len(tests) == 1, f"evidence: unique test declaration required: {path}#{name}")
     else:
-        raise ContractError("evidence: unsupported test source")
+        raise ContractError(f"evidence: unsupported test source: {path}")
 
 
 @dataclass(frozen=True)
@@ -352,7 +608,7 @@ def validate(repository: Repository) -> str:
 
 def validate_frame_boundary(repository: Repository, revision: str, rows: list[Requirement]) -> None:
     """Bounded contraction sentinels, not a compiler or proof of behavioral test relevance."""
-    require(revision == "29", "frame-only: document revision must be 29")
+    require(revision == "30", "frame-only: document revision must be 30")
     contraction = next((row for row in rows if row.identifier == "PC-035"), None)
     require(contraction is not None and contraction.status == "CURRENT",
             "frame-only: contraction is current")

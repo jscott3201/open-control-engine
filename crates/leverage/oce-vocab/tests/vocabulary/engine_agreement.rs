@@ -2,8 +2,9 @@
 //!
 //! A curated note is advice an agent acts on, so each seeded claim that the engine can decide
 //! is decided here: which classes break an algebraic loop, which input is which, what
-//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave and what `Sampler` does
-//! between sample instants. Each case is one block in a flat CXF document, loaded with
+//! `delayOnInit` changes, how `TrueHoldWithReset`'s connectors behave, what `Sampler` does
+//! between sample instants and where `Stage` with a zero hold stops following its input. Each
+//! case is one block in a flat CXF document, loaded with
 //! `Engine::load_cxf` and run with complete frames.
 
 use std::collections::BTreeMap;
@@ -460,6 +461,158 @@ fn sampler_passes_the_input_at_sample_instants_and_holds_in_between() {
     }
 }
 
+/// `Stage`'s output over one-second frames from 0 s, each holding one of `inputs`.
+fn stage_outputs(n: i64, hold: f64, pre_y_start: i64, inputs: &[f64]) -> Vec<i64> {
+    let parameters = [
+        ("n", Value::Integer(n)),
+        ("holdDuration", real(hold)),
+        ("pre_y_start", Value::Integer(pre_y_start)),
+    ];
+    let mut stage = loaded("CDL.Integers.Stage", &parameters);
+    inputs
+        .iter()
+        .enumerate()
+        .map(
+            |(k, u)| match frame(&mut stage, k as f64, &[("u", real(*u))], "y") {
+                Value::Integer(y) => y,
+                other => panic!("frame {k}: {other:?}"),
+            },
+        )
+        .collect()
+}
+
+/// The frames at which `y` changes.
+fn changes(y: &[i64]) -> Vec<usize> {
+    (1..y.len()).filter(|&k| y[k] != y[k - 1]).collect()
+}
+
+#[test]
+fn stage_with_a_zero_hold_stops_following_its_input_and_a_whole_frame_hold_follows_the_tool() {
+    let stage = class_vocab("CDL.Integers.Stage").expect("a class");
+    let pitfall = stage
+        .notes_about("holdDuration")
+        .find(|note| note.kind == NoteKind::Pitfall)
+        .expect("the pitfall note");
+    assert!(
+        pitfall
+            .text
+            .starts_with("At holdDuration = 0, as in Stage.mo, y can latch for good")
+    );
+    assert!(pitfall.text.contains(
+        "A hold that is a multiple of the frame period is the documented way to follow a \
+         Modelica tool"
+    ));
+    // The accepted limit as reworded with the dwell-expiry rule (issue #883).
+    assert!(pitfall.text.contains(
+        "It never changes stage sooner than holdDuration, less the expiry tolerance, after its \
+         own last change."
+    ));
+
+    // "At the top stage n": there from 3 s, u is 0 from 5 s but for one frame.
+    let to_the_top = [
+        0.0, 0.2, 0.2, 0.6, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0,
+    ];
+    assert_eq!(
+        stage_outputs(2, 0.0, 0, &to_the_top),
+        [0, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+    );
+    // A hold of one frame, or of five, leaves it.
+    assert_eq!(
+        stage_outputs(2, 1.0, 0, &to_the_top),
+        [0, 1, 1, 2, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1]
+    );
+    assert_eq!(
+        stage_outputs(2, 5.0, 0, &to_the_top),
+        [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1]
+    );
+    // "At pre_y_start if u starts outside [-h, h]", whatever u does next: above h (`checkUpper`
+    // starts true) or below -h (`checkLower` starts false); `h = 0.02 / n`.
+    let from_above = [0.8, 0.8, 0.3, 0.8, 0.8, 0.1, 0.1, 0.9];
+    assert_eq!(stage_outputs(2, 0.0, 0, &from_above), [0; 8]);
+    assert_eq!(stage_outputs(4, 0.0, 2, &from_above), [2; 8]);
+    assert_eq!(
+        stage_outputs(2, 3.0, 0, &from_above),
+        [0, 0, 0, 2, 2, 2, 1, 1]
+    );
+    let from_below = [-0.1, 0.8, 0.3, 0.8, 0.8, 0.1, 0.1, 0.9];
+    assert_eq!(stage_outputs(2, 0.0, 1, &from_below), [1; 8]);
+    assert_eq!(stage_outputs(4, 0.0, 2, &from_below), [2; 8]);
+    assert_eq!(
+        stage_outputs(2, 1.0, 1, &from_below),
+        [1, 2, 1, 2, 2, 1, 1, 2]
+    );
+    // "A hold that is a multiple of the frame period is the documented way to follow a Modelica
+    // tool": u crosses the stage 2 threshold at most frames. The outputs are OpenModelica
+    // 1.25.1's on the pinned `Stage.mo` for the same samples (oce-conformance,
+    // `stage.canonical.csv`, the first 12 frames of `alternate_s0` and `alternate_s1`): the
+    // zero hold stops at the top stage, the one-frame hold follows u.
+    let crossing = [0.0, 0.2, 0.6, 0.2, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.0, 0.6];
+    assert_eq!(
+        stage_outputs(2, 0.0, 0, &crossing),
+        [0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]
+    );
+    assert_eq!(
+        stage_outputs(2, 1.0, 0, &crossing),
+        [0, 1, 2, 1, 2, 1, 2, 2, 1, 1, 1, 2]
+    );
+    // "Another hold fires differently": at 0.3 s the tool fires every 0.3 s
+    // at the top stage and reads u between the frames (`stage_off_grid.canonical.csv`,
+    // `counterexample_s03`: 0 2 2 2 2 2 1 2 2 2 2 1); the engine fires at frames.
+    let counterexample = [0.0, 0.6, 0.2, 0.6, 0.6, 0.2, 0.2, 0.6, 0.2, 0.6, 0.2, 0.2];
+    assert_eq!(
+        stage_outputs(2, 0.3, 0, &counterexample),
+        [0, 2, 1, 2, 2, 1, 1, 2, 1, 2, 1, 1]
+    );
+    // "It never changes stage sooner than holdDuration, less the expiry tolerance, after its own
+    // last change": at 1 s frames a hold of 1.5 s or 2.5 s puts two or three frames between
+    // changes at the least (the tolerance, a few nanoseconds here, moves no whole-second frame).
+    let cross = [
+        0.0, 0.2, 0.2, 0.6, 0.6, 0.2, 0.495, 0.505, 0.505, 0.6, 0.2, 0.0, 0.3, 0.7, 0.7, 0.7, 0.2,
+        0.2, 0.6, 0.495, 0.495, 0.2, 0.6, 0.2, 0.6, 0.2, 0.0, 0.0, 0.6, 0.6,
+    ];
+    for (hold, frames) in [(0.3, 1), (1.5, 2), (2.5, 3)] {
+        let moved = changes(&stage_outputs(2, hold, 0, &cross));
+        assert!(moved.len() > 4, "hold {hold}");
+        assert!(
+            moved.windows(2).all(|pair| pair[1] - pair[0] >= frames),
+            "hold {hold}: {moved:?}"
+        );
+    }
+    // "Or at 0 after u < 0".
+    let through_zero = [0.0, -0.1, 0.6, 0.6, 0.2, 1.0, 0.0, 0.6];
+    assert_eq!(
+        stage_outputs(2, 0.0, 1, &through_zero),
+        [1, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(
+        stage_outputs(2, 2.0, 1, &through_zero),
+        [1, 1, 2, 2, 1, 1, 1, 2]
+    );
+    // The note's pitfall is also the load warning `stage-zero-hold` (issue #879), which its
+    // evidence cites (the text has no room): a zero hold warns at every stage count, a hold of
+    // a frame not.
+    assert!(
+        pitfall.evidence.ends_with("; warns: stage-zero-hold"),
+        "{}",
+        pitfall.evidence
+    );
+    let load_warnings = |n: i64, hold: f64| -> Vec<String> {
+        let parameters = [("n", Value::Integer(n)), ("holdDuration", real(hold))];
+        let (report, _) = Engine::new()
+            .load_cxf(&one_block("CDL.Integers.Stage", &parameters, None))
+            .expect("CDL admits a zero hold");
+        report
+            .warnings
+            .iter()
+            .map(|warning| warning.code.as_str().to_owned())
+            .collect()
+    };
+    for n in [1, 2, 4] {
+        assert_eq!(load_warnings(n, 0.0), ["stage-zero-hold"], "n = {n}");
+        assert!(load_warnings(n, 1.0).is_empty(), "n = {n}");
+    }
+}
+
 #[test]
 fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
     // A new note of a kind the engine can decide needs a case above; this pins the set so one
@@ -475,7 +628,7 @@ fn every_class_with_a_seeded_note_is_checked_against_the_engine_here() {
         counted,
         [
             (NoteKind::Convention, 1),
-            (NoteKind::Pitfall, 1),
+            (NoteKind::Pitfall, 2),
             (NoteKind::PortOrder, 4),
             (NoteKind::Loop, 7),
         ]

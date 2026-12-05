@@ -5,6 +5,7 @@
 
 use oce_model::{ParamTable, Value, determinism::det_max};
 
+use crate::dwell::dwell_reached;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool};
@@ -37,6 +38,12 @@ const TIMER_PASSED_WORD: usize = 3;
 /// the threshold `y >= t` while `u` is true sets it, a falling `u` clears it (`elsewhen not u`),
 /// and it otherwise holds its previous value — no when-clause fires without an edge. `[S]`,
 /// feedthrough `y,passed <- {u}`, not a loop cut.
+///
+/// The threshold crossing is the dwell-expiry rule (issue #883,
+/// `docs/design/dwell-expiry-tolerance.md`): `passed` is set once `y` has reached `t` or is
+/// within the tolerance of it, so a threshold of a whole number of frames passes at the frame it
+/// names on a clock whose period is not a power of two. `y` is emitted as computed; a model that
+/// compares `y` itself compares exactly. A threshold at or below 0 takes no tolerance.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Timer {
     pub(crate) t: f64,
@@ -55,14 +62,14 @@ impl Timer {
         }
     }
 
-    fn passed_now(self, inputs: &[Value], region: &[u64], live_y: f64) -> bool {
+    fn passed_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64], live_y: f64) -> bool {
         let u = read_bool(inputs, 0);
         let prev_u = word_bool(region[PREV_U_WORD]);
         let pre_passed = word_bool(region[TIMER_PASSED_WORD]);
         if u && !prev_u {
             // Upstream `when u`: the first (highest-priority) clause re-arms the latch.
             self.t <= 0.0
-        } else if u && live_y >= self.t {
+        } else if u && dwell_reached(live_y, self.t, self.t, ctx.t()) {
             // Upstream `elsewhen (u and time >= t + pre(entryTime))`.
             true
         } else if !u && prev_u {
@@ -113,7 +120,7 @@ impl Block for Timer {
         emit: &mut dyn FnMut(usize, Value),
     ) {
         let y = self.y_now(ctx, inputs, region);
-        let passed = self.passed_now(inputs, region, y);
+        let passed = self.passed_now(ctx, inputs, region, y);
         emit_real(0, y, emit);
         emit(1, Value::Boolean(passed));
     }
@@ -121,7 +128,7 @@ impl Block for Timer {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let u = read_bool(inputs, 0);
         let y = self.y_now(ctx, inputs, region);
-        let passed = self.passed_now(inputs, region, y);
+        let passed = self.passed_now(ctx, inputs, region, y);
         if u && (is_first_tick(region[PREV_T_WORD]) || !word_bool(region[PREV_U_WORD])) {
             region[ACC_WORD] = ctx.t().to_bits();
         }
@@ -143,6 +150,21 @@ const TA_PASSED_WORD: usize = 4;
 /// `u` samples the accumulated value before the new interval, crossing the threshold while `u` is
 /// true sets it, and `not u` holds the previous value. `[S]`, feedthrough
 /// `y,passed <- {u,reset}`, not a loop cut.
+///
+/// Both comparisons of the accumulated time with the threshold, while `u` is true and at a
+/// rising `u`, are the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`):
+/// reached, or within the tolerance. They are the same comparison of one value with one
+/// threshold, so a `passed` set inside the tolerance is not cleared at the next rising edge.
+/// `y` is emitted as computed. A threshold at or below 0 takes no tolerance.
+///
+/// **A limit on a negative clock.** The tolerance's unit is that of the frame time, which
+/// shrinks as a negative clock runs toward zero. If the clock passes a power of two toward zero
+/// between the frame that set `passed` and a later rising edge of `u`, with no accumulation in
+/// between, the edge can find the same accumulated time outside its smaller tolerance and clear
+/// `passed` for the frames until the threshold comparison sets it again: true, false, true.
+/// For a threshold of 10 s it takes an accumulated time between 4.9e-7 s and 9.6e-7 s short and
+/// a clock crossing `-2^30` s. A clock at or above 0 cannot do it (design note, section 2.4;
+/// accepted by the lead session on 2026-12-04, not an owner ruling).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TimerAccumulating {
     pub(crate) t: f64,
@@ -178,8 +200,11 @@ impl TimerAccumulating {
         if reset_rising {
             self.t <= 0.0
         } else if u_rising {
-            self.t <= f64::from_bits(region[ACC_WORD])
-        } else if u && live_y >= self.t {
+            // Upstream `when u then passed = t <= yAcc`: the same value against the same
+            // threshold as the clause below, so the same rule, or a `passed` set inside the
+            // tolerance would be cleared here.
+            dwell_reached(f64::from_bits(region[ACC_WORD]), self.t, self.t, ctx.t())
+        } else if u && dwell_reached(live_y, self.t, self.t, ctx.t()) {
             true
         } else {
             pre_passed
@@ -253,6 +278,11 @@ const TD_HELD_WORD: usize = 3;
 
 /// `CDL.Logical.TrueDelay` — delays rising edges by `delayTime`; falling edges pass immediately.
 /// `[S]`, feedthrough `y <- {u}`, not a loop cut.
+///
+/// The delay has run once the summed timer has reached `delayTime` or is within the tolerance
+/// of the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`), so a delay of
+/// a whole number of frames ends at the frame it names on a clock whose period is not a power
+/// of two. A `delayTime` at or below 0 takes no tolerance.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TrueDelay {
     pub(crate) delay_time: f64,
@@ -282,7 +312,7 @@ impl TrueDelay {
         } else {
             let timer =
                 f64::from_bits(region[TD_TIMER_WORD]) + tick_dt(ctx.t(), region[TD_PREV_T_WORD]);
-            (timer >= delay, timer)
+            (dwell_reached(timer, delay, delay, ctx.t()), timer)
         }
     }
 }
@@ -346,6 +376,10 @@ const TFH_PREV_T_WORD: usize = 2;
 /// `CDL.Logical.TrueFalseHold` — minimum dwell time for both true and false output states.
 /// `[S]`, feedthrough `y <- {u}`, not a loop cut.
 ///
+/// A hold has run once the summed timer has reached its duration or is within the tolerance of
+/// the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`). A duration at or
+/// below 0 takes no tolerance.
+///
 /// The registry factory is the source of truth for parameter defaults: `falseHoldDuration` defaults
 /// to the resolved `trueHoldDuration`, while the bare Rust [`Default`] uses zero durations.
 #[derive(Clone, Copy, Debug)]
@@ -380,7 +414,7 @@ impl TrueFalseHold {
             } else {
                 positive_duration(self.false_hold_duration)
             };
-            if timer >= required {
+            if dwell_reached(timer, required, required, ctx.t()) {
                 (u, 0.0)
             } else {
                 (held, timer)
@@ -446,6 +480,12 @@ const THR_PREV_T_WORD: usize = 2;
 /// `CDL.Logical.TrueHoldWithReset` — true output is held for at least `duration`; `clr` resets.
 /// `[S]`, feedthrough `y <- {u, clr}`, not a loop cut.
 ///
+/// The hold goes on while `timer < duration` and the dwell-expiry rule (issue #883,
+/// `docs/design/dwell-expiry-tolerance.md`) does not find `duration` reached: it is released at
+/// `duration`, or within the tolerance before it. The strict comparison is kept beside the
+/// rule so that a timer word that is NaN (the state validator does not refuse one) releases
+/// the hold, as it always has; the rule alone answers "not reached" for a NaN.
+///
 /// The min-hold behaviour follows the CDL specification's Logical block catalog
 /// (`obc.lbl.gov/specification`), which still lists this class although current Buildings master
 /// does not carry the `.mo` — it is equivalent to [`TrueFalseHold`] with `falseHoldDuration = 0`.
@@ -481,7 +521,10 @@ impl TrueHoldWithReset {
             0.0
         };
         let duration = positive_duration(self.duration);
-        let y = u || (held && timer < duration);
+        // The exact `<` stays beside the rule: a NaN timer (a restored word the validator does
+        // not check) fails it and releases, where the rule alone would answer "not reached".
+        let holding = timer < duration && !dwell_reached(timer, duration, duration, ctx.t());
+        let y = u || (held && holding);
         let next_timer = if y {
             if held { timer } else { 0.0 }
         } else {

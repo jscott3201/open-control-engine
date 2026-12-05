@@ -307,7 +307,7 @@ fn seeded_notes() -> BTreeMap<String, Vec<(NoteKind, String)>> {
 }
 
 #[test]
-fn the_seed_is_the_prototypes_three_rules_over_eleven_classes_and_the_sampler_pitfall() {
+fn the_notes_are_the_prototypes_three_rules_over_eleven_classes_and_two_pitfalls() {
     let class_note = |kind: NoteKind| (kind, String::new());
     let expected: BTreeMap<String, Vec<(NoteKind, String)>> = [
         // Rule 5, port order.
@@ -339,11 +339,16 @@ fn the_seed_is_the_prototypes_three_rules_over_eleven_classes_and_the_sampler_pi
             "CDL.Discrete.Sampler",
             vec![class_note(NoteKind::Pitfall), class_note(NoteKind::Loop)],
         ),
+        // Issue #874: a zero hold that stops following its input, as OpenModelica confirms.
+        (
+            "CDL.Integers.Stage",
+            vec![(NoteKind::Pitfall, "holdDuration".to_owned())],
+        ),
     ]
     .into_iter()
     .map(|(class, notes)| (class.to_owned(), notes))
     .collect();
-    assert_eq!(expected.len(), 11);
+    assert_eq!(expected.len(), 12);
     assert_eq!(seeded_notes(), expected);
 }
 

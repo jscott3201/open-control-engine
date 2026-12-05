@@ -2,7 +2,9 @@
 //!
 //! Stage 1 judges the model against the catalog; stage 2 runs only when stage 1 found no error
 //! (`oce_author::validate`). The report's `stages` names the stages that ran. Exit `0` with no
-//! error finding, `1` with one, `2` when the input could not be read or parsed.
+//! error finding, `1` with one, `2` when the input could not be read or parsed. A warning finding
+//! (stage 2's `stage-zero-hold`, decision 14 as amended for issue #879) is in `findings` and the
+//! verdict and leaves the exit at `0`.
 
 use oce_author::{Finding, Origin, Severity, validate, validate_author_side};
 use serde_json::Value;
@@ -33,12 +35,24 @@ pub(crate) fn run(source: &Source, author_side: bool, streams: &mut Streams<'_>)
         .iter()
         .filter(|f| f.severity == Severity::Error)
         .count();
-    report.verdict(if errors == 0 {
-        "clean".to_owned()
-    } else {
-        format!("{errors} error finding(s)")
+    let warnings = warning_count(&findings);
+    report.verdict(match (errors, warnings) {
+        (0, 0) => "clean".to_owned(),
+        (0, warnings) => format!("no error finding; {warnings} warning finding(s)"),
+        (errors, 0) => format!("{errors} error finding(s)"),
+        (errors, warnings) => {
+            format!("{errors} error finding(s) and {warnings} warning finding(s)")
+        }
     });
     Outcome::judged(report)
+}
+
+/// How many findings are warnings: advice, which refuses nothing.
+pub(crate) fn warning_count(findings: &[Finding]) -> usize {
+    findings
+        .iter()
+        .filter(|f| f.severity == Severity::Warning)
+        .count()
 }
 
 /// Record findings and the stages that ran: stage 2 runs unless `author_side` or a stage-1 error.

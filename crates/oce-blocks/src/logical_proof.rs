@@ -7,6 +7,7 @@
 
 use oce_model::{ParamTable, Value, determinism::det_max};
 
+use crate::dwell::dwell_reached;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_bool};
 
@@ -59,6 +60,11 @@ const STATE_LEN: usize = LOC_TRU + LATCH_LEN;
 ///
 /// The upstream `feedbackDelay >= debounce` assertion is warning-only load validation; the runtime
 /// uses the authored parameters without clamping.
+///
+/// The four delays and the timer inside the class expire by the dwell-expiry rule (issue #883,
+/// `docs/design/dwell-expiry-tolerance.md`), as `TrueDelay` and `Timer` do. The inner timer's
+/// `passed` is recomputed every frame, so on a negative clock it relies on frame steps of at
+/// least four units in the last place of the frame time (`docs/host-responsibilities.md`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Proof {
     /// Measured input debounce time, seconds.
@@ -109,7 +115,7 @@ fn true_delay_output_and_timer(
     } else {
         let timer =
             f64::from_bits(region[TD_TIMER_WORD]) + tick_dt(ctx.t(), region[TD_PREV_T_WORD]);
-        (timer >= delay, timer)
+        (dwell_reached(timer, delay, delay, ctx.t()), timer)
     }
 }
 
@@ -133,7 +139,7 @@ fn timer_y_now(ctx: &Ctx<'_>, u: bool, region: &[u64]) -> f64 {
 }
 
 fn timer_passed(ctx: &Ctx<'_>, u: bool, threshold: f64, region: &[u64]) -> bool {
-    u && timer_y_now(ctx, u, region) >= threshold
+    u && dwell_reached(timer_y_now(ctx, u, region), threshold, threshold, ctx.t())
 }
 
 fn update_timer(ctx: &Ctx<'_>, u: bool, region: &mut [u64]) {

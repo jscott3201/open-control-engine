@@ -1,0 +1,19 @@
+{
+  "class_path": "CDL.Logical.Sources.SampleTrigger",
+  "scenario": "negative_start_coarse",
+  "signal": "y",
+  "tier": "A",
+  "source": "closed-form from CDL spec (_spec/03,02,01; CDL §7.x); independent re-derivation",
+  "value_kind": "Boolean",
+  "compare_regime": "exact 0.0/1.0 (atoly=0)",
+  "n_samples": 4,
+  "n_reference_columns": 2,
+  "reference_csv": "reference.csv",
+  "reference_columns": ["time", "y"],
+  "inputs": [],
+  "input": "scenario=negative_start_coarse; period=1.0, shift=0.0; ticks t=[-4,-1.5,1,3.5] (start on an instant, tick step 2.5 > period)",
+  "reference_rule": "SampleTrigger.mo: t0=integer(start/period)*period+mod(shift,period)=-4 is the start, so the first tick is an instant; every later tick passes two or three instants and is true once (HostTick v1: one output per tick)",
+  "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
+  "generator": "golden-gen 0.0.0",
+  "depends_on_oce_blocks": false
+}

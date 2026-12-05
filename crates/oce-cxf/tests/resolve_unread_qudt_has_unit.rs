@@ -300,30 +300,36 @@ fn a_context_term_that_expands_to_an_unread_has_unit_is_refused_like_the_key_it_
 }
 
 #[test]
-fn only_the_binding_in_force_decides_in_a_list_of_context_maps() {
+fn a_prefix_rebound_across_a_list_of_context_maps_is_refused_before_any_key_is_read() {
     let near = "https://qudt.org/schema/qudt#";
-    // A later map replaces an earlier one: a near miss replaced by a read namespace reads the
-    // unit, and the reverse is refused.
-    let repaired =
-        json!([{ "S231": S231, "unit": UNIT_HASH, "qudt": near }, { "qudt": QUDT_HASH }]);
+    // JSON-LD lets a later map replace a binding: a near miss replaced by a read namespace read
+    // the unit, and the reverse was refused for the namespace. The engine refuses `qudt` rebound
+    // in either order (issue #902), before any key is read through it.
+    for context in [
+        json!([{ "S231": S231, "unit": UNIT_HASH, "qudt": near }, { "qudt": QUDT_HASH }]),
+        json!([{ "S231": S231, "unit": UNIT_HASH, "qudt": QUDT_HASH }, { "qudt": near }]),
+    ] {
+        let doc = with(
+            document(context.clone()),
+            MEMBER,
+            "qudt:hasUnit",
+            json!({ "@id": "unit:PA" }),
+        );
+        let diags = refusal(&doc);
+        assert_eq!(diags.len(), 1, "{context}: {diags:?}");
+        assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct, "{context}");
+        assert_eq!(diags[0].subject.as_deref(), Some("qudt"), "{context}");
+    }
+    // Bound again to the read namespace, the key reads the unit.
+    let again =
+        json!([{ "S231": S231, "unit": UNIT_HASH, "qudt": QUDT_HASH }, { "qudt": QUDT_HASH }]);
     let doc = with(
-        document(repaired),
+        document(again),
         MEMBER,
         "qudt:hasUnit",
         json!({ "@id": "unit:PA" }),
     );
     assert_eq!(terms(&loaded(&doc), MEMBER), unit_only("Pa"));
-    let broken = json!([{ "S231": S231, "unit": UNIT_HASH, "qudt": QUDT_HASH }, { "qudt": near }]);
-    let doc = with(
-        document(broken),
-        MEMBER,
-        "qudt:hasUnit",
-        json!({ "@id": "unit:PA" }),
-    );
-    assert_eq!(
-        refusal(&doc),
-        vec![wrong_namespace(MEMBER, "qudt:hasUnit", near)]
-    );
 }
 
 #[test]

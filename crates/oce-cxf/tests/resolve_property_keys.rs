@@ -604,7 +604,7 @@ fn unrelated_full_iri_properties_still_pass_through_losslessly() {
     let parsed = parse_document(&bytes(&with_modeled)).unwrap();
     let port = parsed.graph.iter().find(|n| n.id == SOURCE_PORT).unwrap();
     for (key, _) in &unrelated {
-        assert!(port.other.contains_key(*key), "{key} kept");
+        assert!(port.other.contains_key(key), "{key} kept");
     }
     assert!(port.other.contains_key(&format!("{S231_NS}max")));
     assert!(port.max.is_none(), "Layer A never rewrites keys");
@@ -738,11 +738,18 @@ fn a_repeated_pass_through_key_is_refused_too() {
         assert_eq!(diags[0].code, DiagCode::MalformedDocument);
         assert_eq!(diags[0].message, repeated_key_message(key, 2));
     }
-    // Distinct keys are fine, and a repeat inside a value object is not a node key.
+    // Distinct keys are fine. A repeat inside a value object is not a node key, and loaded
+    // keeping the last until issues #898 and #899; the parse refuses it now, on the node.
     let distinct = with_raw_members(r#""cdlLineNumStart":1,"cdlLineNumEnd":2"#);
     assert!(outcome(&distinct).starts_with("ok "));
-    let nested = with_raw_members(r#""documentation":{"info":1,"info":2}"#);
-    assert!(outcome(&nested).starts_with("ok "));
+    let nested = refusal(&with_raw_members(r#""documentation":{"info":1,"info":2}"#));
+    let expected = "an object in the value of the node's key `documentation` writes the key \
+                    `info` 2 times; an object may write a key once, and a repeat would silently \
+                    keep only one of the values";
+    assert_eq!(nested.len(), 1, "{nested:?}");
+    assert_eq!(nested[0].code, DiagCode::MalformedDocument);
+    assert_eq!(nested[0].subject.as_deref(), Some(SOURCE_PORT));
+    assert_eq!(nested[0].message, expected);
 }
 
 #[test]

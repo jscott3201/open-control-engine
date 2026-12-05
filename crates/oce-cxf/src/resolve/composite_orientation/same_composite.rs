@@ -34,6 +34,19 @@
 //! reading in question, and the document is refused either way. Composite lowering (M7) is to read
 //! both readings correctly.
 //!
+//! A disabled output's driver or pruned lister whose side the walk through pruned containers
+//! cannot tell (one more than one composite lists, one past the walk's bound, or a port two
+//! pruned nodes claim) is counted neither way here. The dropped-driver pass refuses such an
+//! output as `malformed-document`, whatever it is related to and whatever else drives it, as it
+//! refuses every nested boundary port, active or disabled, in the same case (owner rulings of
+//! 2026-12-03 and 2026-12-04, issues #866 and #907), so a relation this pass cannot read for that
+//! reason never loads.
+//!
+//! The pass raises its refusals in `@graph` order of the input, so which of them a full
+//! diagnostic list keeps does not depend on hash order. The importer sorts the list it reports
+//! (`finalize_diags`): first by the subject's connector id where the subject is a connector's
+//! IRI, those subjects first, then by the subject itself, the code and the message.
+//!
 //! Cost: one pass over the authored relations, each distinct one classified once and only when
 //! an end is a nested boundary port; each port keeps at most two distinct live drivers, two
 //! distinct dropped ones and one flag for a pruned lister, however many relations drive it; one
@@ -80,8 +93,8 @@ struct Drivers {
 
 impl CompositeOrientation {
     /// Refuse every relation between an active input and an output of one nested composite that
-    /// flat CXF does not decide between an interior pass-through and exterior feedback, in
-    /// `@graph` order of the input (see the module documentation).
+    /// flat CXF does not decide between an interior pass-through and exterior feedback, the input
+    /// as subject (see the module documentation).
     pub(in crate::resolve) fn refuse_unreadable_same_composite_relations(
         &self,
         canonical: &CanonicalConnections<'_>,
@@ -171,7 +184,7 @@ impl CompositeOrientation {
         for port in self
             .pruned_output_listers
             .iter()
-            .chain(&self.disabled_output_listers)
+            .chain(&self.disabled_boundary_listers)
             .filter_map(|(port, listers)| {
                 let boundary @ (_, false) = self.nested_owner(port)? else {
                     return None;

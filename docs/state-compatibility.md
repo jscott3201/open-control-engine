@@ -140,7 +140,14 @@ another version: `state_engine_0_5_0.hex`, captured on tag `v0.5.0`
 and differs from this build's capture of the same state only in the version field, the
 fingerprint and the trailer. The workspace moved to 0.6.0 for a change of meaning with no change
 of snapshot layout (issue #683: a Real parameter written as an Integer is held as a Real), and
-the version field is what keeps the two apart.
+the version field is what keeps the two apart. A fifth is `state_engine_0_6_0.hex`, the snapshot
+of `pulse_snapshot.jsonld` captured on tag `v0.6.0` (`tests/engine_0_6_0_artefacts.rs`), refused
+with `EngineVersionMismatch` (found 0.6.0). The workspace moved to 0.7.0 so that `SampleTrigger`
+can hold an index of any sign in a second state word (issue #835). A sixth is
+`state_engine_0_6_0_stage.hex`, the snapshot of one `CDL.Integers.Stage` captured on the same tag
+after a firing frame, refused the same way. In 0.7.0 that block's layout and
+`state_contract_revision` are unchanged and its words 4, 5 and 6 mean the settled state of a firing
+frame (issue #874), so the version field is again what keeps the two apart.
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -153,7 +160,7 @@ the version field is what keeps the two apart.
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (393,216 bytes for 0.6.0, and none under the byte cap once the patch is above
+this build's version (458,752 bytes for 0.7.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
@@ -285,6 +292,32 @@ or a host `NO_EVAL` window, is host frame policy.
   sound in every respect and refused by its version field, from `from_bytes` and on the host's
   restore path; equal to this build's capture restamped 0.5.0 by hand; and refused by its
   trailer, then its fingerprint, when only the version bytes are edited.
+- `tests/engine_0_6_0_artefacts.rs`: the snapshot release 0.6.0 wrote of a model with a
+  `SampleTrigger` (issue #835), sound in every respect and refused by its version field, from
+  `from_bytes` and on the host's restore path, and by its trailer, then its fingerprint, when
+  only the version bytes are edited. Unlike the 0.5.0 file it does not equal this build's
+  capture restamped: stamped with this version by hand it is refused with
+  `IncompatibleExecution` at the trigger's state length, one word then and two now, and this
+  build's capture of the same state is eight bytes longer. Its second snapshot, of a `Stage`
+  after a firing frame (issue #874), is sound and refused by its version field too; stamped with
+  this version by hand it has the length of this build's capture and differs from it in words 4
+  and 6 alone, and the block's state contract refuses it with `InvalidBlockState`, because its
+  condition word (the firing frame's own, 1) is not the condition of its other words.
+- `tests/sample_trigger_negative_start.rs`: a capture before `t = 0` restores and continues bit
+  for bit, and a resealed snapshot whose `SampleTrigger` region holds another index, no
+  `started` flag or an unknown flag bit is refused with `InvalidBlockState`.
+- `tests/stage_settled_state.rs`: a `Stage` captured after any frame restores and continues bit
+  for bit. A resealed snapshot whose `Stage` region breaks the condition equality, holds its
+  condition word true where the hold moves `tNext`, or true at a negative `tNext` the hold
+  cannot move behind a time it moves, puts `tNext` more than one hold after its time, or holds a
+  stage or thresholds the block cannot write is refused with `InvalidBlockState`, the target left
+  at its load state, and the decoded blob refuses the same words (issue #892). The one such
+  state the block writes itself, a run latched at -2^60 s that then stands at 0 s at a 1 s hold,
+  fails capture with the same error while the engine runs on (owner ruling of 2026-12-03). What
+  the contract still admits is pinned too: a snapshot captured latched at a clock the hold
+  cannot move (-1e300 s, the top stage) restores, keeps `y` at 2 from a host frame at 1000 s on,
+  and cannot be captured again. The clock and a snapshot's authenticity are the host's
+  ([host responsibilities](host-responsibilities.md)).
 - `src/tests/state_manifest_refusal_tests.rs`: rechecksummed field mutation corpus, repeat typed
   diagnostics, full snapshot/checkpoint before/after images and retained lifecycle fences; capture refuses a deliberately injected noncanonical producer image.
 - `src/tests/state_format_golden_tests.rs`, `state_tests.rs`, `state_io.rs`: independent full

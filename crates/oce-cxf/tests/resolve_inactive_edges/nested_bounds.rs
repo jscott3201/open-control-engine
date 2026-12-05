@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-pub(super) const TOO_DEEP: &str = "composite/nesting-too-deep: the side of an inactive \
+pub(crate) const TOO_DEEP: &str = "composite/nesting-too-deep: the side of an inactive \
                                    conditional node connected to, or listing, this nested \
                                    composite port cannot be derived: its containsBlock \
                                    containment is a cycle or nests deeper than the supported \
@@ -24,7 +24,7 @@ const UNDRIVEN_OUTPUT: &str = "declared boundary output has no internal driver";
 
 /// `depth` composites, each holding the next, the first (`top`) disabled by a guard; the last
 /// holds `leaf`. Everything in the chain is pruned with the first.
-fn pruned_chain(top: &str, depth: usize, leaf: &str) -> Vec<Value> {
+pub(crate) fn pruned_chain(top: &str, depth: usize, leaf: &str) -> Vec<Value> {
     let mut graph = Vec::new();
     let mut name = top.to_owned();
     for level in 0..depth {

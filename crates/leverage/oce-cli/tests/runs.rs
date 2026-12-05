@@ -163,6 +163,40 @@ fn validate_renders_findings_on_stderr_when_asked() {
 }
 
 #[test]
+fn validate_answers_yes_with_a_zero_hold_and_renders_its_warning_findings() {
+    // Advice (authoring decision 14 as amended, issue #879): exit 0, the two `stage-zero-hold`
+    // warning findings in the report, and the verdict counts them.
+    case(
+        "validate_stage_zero_hold",
+        0,
+        &[
+            "validate",
+            "--render",
+            "always",
+            &input("stage_zero_hold.oce"),
+        ],
+        b"",
+    );
+}
+
+#[test]
+fn validate_answers_no_on_a_zero_hold_beside_an_error_finding_and_lists_both() {
+    // The unused input is an error finding; the advice is listed beside it, and the verdict
+    // counts both.
+    case(
+        "validate_stage_zero_hold_with_error",
+        1,
+        &[
+            "validate",
+            "--render",
+            "always",
+            &input("stage_zero_hold_unused_input.oce"),
+        ],
+        b"",
+    );
+}
+
+#[test]
 fn validate_renders_a_refusal_on_stderr_when_asked() {
     case(
         "validate_render_refusal",
@@ -210,6 +244,27 @@ fn emit_refuses_engine_findings_and_writes_nothing() {
         "emit_engine_refusal",
         1,
         &["emit", &input("unused_input.oce")],
+        b"",
+    );
+}
+
+#[test]
+fn emit_writes_a_zero_hold_and_renders_its_warning_findings() {
+    // The CXF is stdout (exit 0); the warning findings reach the stderr rendering.
+    case(
+        "emit_stage_zero_hold",
+        0,
+        &["emit", "--render", "always", &input("stage_zero_hold.oce")],
+        b"",
+    );
+}
+
+#[test]
+fn emit_refuses_a_zero_hold_beside_an_error_finding_and_lists_both() {
+    case(
+        "emit_stage_zero_hold_with_error",
+        1,
+        &["emit", &input("stage_zero_hold_unused_input.oce")],
         b"",
     );
 }

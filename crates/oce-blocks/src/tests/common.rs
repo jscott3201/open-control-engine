@@ -60,7 +60,7 @@ pub(super) fn emit(b: &dyn Block, inputs: &[Value], region: &[u64]) -> Vec<Value
 /// Drive an `[S]` block across a sequence of `(inputs, t)` ticks, returning the single-output
 /// Boolean trace. Mirrors the engine's per-tick order exactly (`01` §9): `emit_from_state` reads the
 /// **prior** state, then `update_state` advances it. The block seeds its own state via `init_state`
-/// (Edge from `pre_u_start`, SampleTrigger to `last_k = -1`), so the `ParamTable` is unused here.
+/// (Edge from `pre_u_start`, SampleTrigger to "not started"), so the `ParamTable` is unused here.
 pub(super) fn drive_bool(b: &dyn Block, steps: &[(Vec<Value>, Time)]) -> Vec<bool> {
     let mut region = vec![0u64; b.state_len()];
     b.init_state(&mut region, &ParamTable::default());

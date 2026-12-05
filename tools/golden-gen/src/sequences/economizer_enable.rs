@@ -1,5 +1,6 @@
 //! G36 MultiZone VAV Economizers.Subsequences.Enable restricted oracle.
 
+use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, ValueKind};
 
 use super::{ECONOMIZER_ENABLE, input_b, input_i, input_r, r, sequence_golden};
@@ -98,7 +99,7 @@ impl TrueFalseHoldState {
         self.previous_time = t;
         if u == self.held {
             self.held
-        } else if self.timer >= 600.0 {
+        } else if dwell_reached(self.timer, 600.0, 600.0, t) {
             self.held = u;
             self.timer = 0.0;
             self.held
@@ -134,7 +135,7 @@ impl TrueDelayState {
             delay <= 0.0
         } else {
             self.timer += (t - self.previous_time).max(0.0);
-            self.timer >= delay
+            dwell_reached(self.timer, delay, delay, t)
         };
 
         self.initialized = true;
@@ -253,4 +254,50 @@ fn economizer_enable_inputs(rows: &[Row]) -> Vec<InputSeries> {
             rows.iter().map(|row| row.freeze_protection_stage),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dwell::{
+        Pair, assert_each_dwell_ends_at_its_named_frame,
+        assert_each_dwell_ends_at_its_named_frame_on, summed_tenth_second_clock,
+    };
+
+    /// Issue #883: the 600 s hold of the enable signal ends 6000 frames of 0.1 s after the
+    /// output last changed.
+    #[test]
+    fn the_ten_minute_hold_ends_at_the_frame_it_names() {
+        assert_each_dwell_ends_at_its_named_frame_on(
+            summed_tenth_second_clock,
+            Pair::Elapsed,
+            &[6000],
+            |clock, arm, _| {
+                let mut hold = TrueFalseHoldState::default();
+                let mut released = None;
+                for (k, &t) in clock.iter().enumerate().skip(arm) {
+                    // `y` starts true with `u` at the arming frame; `u` is false from the next.
+                    if !hold.tick(t, k == arm) && released.is_none() {
+                        released = Some(k);
+                    }
+                }
+                released
+            },
+        );
+    }
+
+    /// Issue #883: the enable delay ends at the frame it names.
+    #[test]
+    fn the_enable_delay_ends_at_the_frame_it_names() {
+        assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
+            let mut delay = TrueDelayState::default();
+            let mut first = None;
+            for (k, &t) in clock.iter().enumerate() {
+                if delay.tick(t, k >= arm, d) && first.is_none() {
+                    first = Some(k);
+                }
+            }
+            first
+        });
+    }
 }

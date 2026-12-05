@@ -752,7 +752,10 @@ prints the id and one line feed for a CXF document, or for the CXF a text or wir
 whose only findings are engine warnings has no id, because the emitter's validator counts every
 engine warning as an error finding ([authoring note](authoring-layer.md), decision 14), while the
 same graph as a CXF document loads and has one; `oce verify` has the same asymmetry between an
-authored and a CXF subject ([vectors note](vectors.md), "Binding and running", step 1). The re-stamp replaces a
+authored and a CXF subject ([vectors note](vectors.md), "Binding and running", step 1).
+*As amended (issue #879):* except `stage-zero-hold`, which decision 14 as amended keeps as a
+warning finding, so an authored file whose only findings are that warning has an id, the one its
+emitted CXF document has, and `oce verify` runs it as a subject. The re-stamp replaces a
 card's id only where the card's stored id equals the table's old id for that source; a card with
 no row, or whose stored id disagrees, is reported and left alone, never guessed. M3's gate row "ids
 agree" then checks every re-stamped id against the id of the emitter's output for the same

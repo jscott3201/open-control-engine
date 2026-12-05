@@ -63,10 +63,13 @@
 //! exclusions at once.
 //!
 //! `@context` handling: the supported form is an **inline prefix map** — a single map, or a
-//! list of maps merged in order with later bindings overriding earlier ones (JSON-LD context
-//! processing order). Within a map, `@base`, `@import`, and `@vocab` are refused as
-//! `NonSubsetConstruct`: all change identity semantics this engine does not implement, and
-//! skipping them silently
+//! list of maps merged in order (JSON-LD context processing order). A term a later map of the list
+//! binds to an IRI other than the one an earlier map bound it to is refused as
+//! `NonSubsetConstruct`, one diagnostic per term, where JSON-LD lets the later binding win; a term
+//! bound again to the same IRI, byte for byte, is accepted (issue #902, owner ruling of
+//! 2026-12-04; see [`context_list_rebinding`] for what "the same IRI" is). Within a map, `@base`,
+//! `@import`, and `@vocab` are refused as `NonSubsetConstruct`: all change identity semantics this
+//! engine does not implement, and skipping them silently
 //! would reintroduce the exact spelling-dependent-identity hazard this pass exists to close.
 //! Every other `@`-keyword entry (`@version`, `@protected`, …) is skipped. An empty term is
 //! refused as `MalformedDocument` (JSON-LD 1.1 calls it an invalid term definition) and the term
@@ -86,8 +89,9 @@
 //! type everywhere in the document, which JSON-LD 1.1 refuses as an invalid IRI mapping (GitHub
 //! issue #591; see [`iri_shaped_term_refusal`]). Such a term must still bind its own expansion
 //! once the whole context is merged, or it is refused as `NonSubsetConstruct`: a later map of a
-//! list may bind the prefix it was read through anew, which JSON-LD allows (see
-//! [`rebound_term_refusals`]). A **remote
+//! list may bind the prefix it was read through for the first time, which JSON-LD allows (see
+//! [`rebound_term_refusals`]); one that binds that prefix to a different IRI is refused for the
+//! prefix too. A **remote
 //! context** — the whole `@context` a string IRI, or a string element inside the list — is refused
 //! as `NonSubsetConstruct`: a deterministic embedded engine dereferences nothing at load.
 //! A direct `@context` on any `@graph` node, followed identity/typing reference, or modeled
@@ -117,10 +121,13 @@ use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
 
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany, TermAttr};
 use crate::format_controls::{describe, first_format_or_control};
+use crate::json_text::JsonText;
 use crate::resolve::term_shape;
 use crate::unit_iri::unit_of_iri;
 use oce_diag::DiagnosticList;
 
+#[path = "context_list_rebinding.rs"]
+mod context_list_rebinding;
 #[path = "context_scope.rs"]
 mod context_scope;
 #[path = "expansion_budget.rs"]
@@ -142,6 +149,7 @@ mod vocabulary_namespace;
 #[path = "vocabulary_terms.rs"]
 mod vocabulary_terms;
 
+use context_list_rebinding::ListBindings;
 use expansion_budget::{ExpansionBudget, Site};
 use token_expansion::{Expansion, Iri, PrefixTable, expand_curie, expand_token, is_absolute_iri};
 
@@ -165,9 +173,11 @@ pub(crate) fn expand_document(
 /// second copy of every node for the whole read). R-3's "retain the raw string" lives in the
 /// authored bytes, which the caller keeps, not in the resolved graph.
 ///
-/// `raw` is the authored JSON `doc` was parsed from, when the caller has it; property-key
-/// normalization reads it only to see a compact key the DTO cannot represent (an explicit `null`
-/// or `[]`), and only on a node that also spells the same property another way.
+/// `raw` is the authored JSON `doc` was parsed from, when the caller has it. Property-key
+/// normalization reads it, in one pass, for what the DTO cannot show: a key a node writes twice,
+/// a compact key the DTO dropped (an explicit `null` or `[]`), and the value of a key that
+/// names a modeled property in another spelling, as written (issue #890). Without it a node
+/// with such a key is refused.
 pub(crate) fn expand_owned(
     doc: CxfDocument,
     raw: Option<&[u8]>,
@@ -219,31 +229,33 @@ pub(crate) fn expand_owned(
 }
 
 /// Build the prefix/term table from the document `@context`: a single inline map, or a list of
-/// inline maps merged in order (later bindings win). Remote references, `@base`, `@import`,
-/// `@vocab`, malformed term values, and a term spelled as an IRI that does not bind its own
-/// expansion are refused — see the module docs for why each is a refusal rather than a skip.
+/// inline maps merged in order. Remote references, `@base`, `@import`, `@vocab`, malformed term
+/// values, a term spelled as an IRI that does not bind its own expansion, and a term a later map
+/// of a list binds to a different IRI (issue #902) are refused — see the module docs for why each
+/// is a refusal rather than a skip.
 fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
     let mut table = PrefixTable::new();
+    let mut list = ListBindings::default();
     match context {
-        Context::Map(map) => merge_context_entries(map.iter(), &mut table, diags),
+        Context::Map(map) => merge_context_entries(map.iter(), &mut table, None, diags),
         Context::List(entries) => {
-            for entry in entries {
-                match entry {
-                    serde_json::Value::Object(map) => {
-                        merge_context_entries(map.iter(), &mut table, diags);
-                    }
-                    serde_json::Value::String(reference) => {
-                        diags.push(remote_context_refusal(reference));
-                    }
-                    other => diags.push(Diagnostic::error(
+            for (position, entry) in entries.iter().enumerate() {
+                if let Some(map) = entry.members() {
+                    let at = Some((position, &mut list));
+                    merge_context_entries(map.iter(), &mut table, at, diags);
+                } else if let Some(reference) = entry.as_string() {
+                    diags.push(remote_context_refusal(&reference));
+                } else {
+                    diags.push(Diagnostic::error(
                         DiagCode::MalformedDocument,
-                        format!("@context list entry must be an inline map, got `{other}`"),
-                    )),
+                        format!("@context list entry must be an inline map, got `{entry}`"),
+                    ));
                 }
             }
         }
         Context::Iri(reference) => diags.push(remote_context_refusal(reference)),
     }
+    list.refuse(diags);
     rebound_term_refusals(&table, diags);
     table
 }
@@ -261,16 +273,20 @@ fn remote_context_refusal(reference: &str) -> Diagnostic {
     .with_subject(reference.to_owned())
 }
 
-/// Merge one inline context map's entries into `table`. Entries are processed in order and a
-/// later binding for the same term overrides an earlier one (JSON-LD context processing
-/// order), which is what gives a list of maps its later-wins semantics.
+/// Merge one inline context map's entries into `table`. A map binds a term once (the parse
+/// refuses a term bound twice in one map: issues #898 and #899). `list` is the map's position in a
+/// `@context` list and the list's bindings so far, or `None` for a `@context` that is one map: a
+/// binding a map of a list makes replaces one an earlier map made, as JSON-LD merges a list, and
+/// one that binds the term to a different IRI is recorded there and refused once the list is read
+/// (issue #902; [`context_list_rebinding`]).
 fn merge_context_entries<'a>(
-    entries: impl Iterator<Item = (&'a String, &'a serde_json::Value)>,
+    entries: impl Iterator<Item = (&'a str, &'a JsonText)>,
     table: &mut PrefixTable,
+    mut list: Option<(usize, &mut ListBindings)>,
     diags: &mut DiagnosticList,
 ) {
     let entries: Vec<_> = entries.collect();
-    let local_terms: BTreeSet<&str> = entries.iter().map(|(term, _)| term.as_str()).collect();
+    let local_terms: BTreeSet<&str> = entries.iter().map(|(term, _)| *term).collect();
     for &(term, value) in &entries {
         if term == "@base" || term == "@import" || term == "@vocab" {
             // These keywords change identity semantics this engine does not implement.
@@ -285,7 +301,7 @@ fn merge_context_entries<'a>(
                          instead"
                     ),
                 )
-                .with_subject(term.clone()),
+                .with_subject(term.to_owned()),
             );
             continue;
         }
@@ -307,8 +323,10 @@ fn merge_context_entries<'a>(
             diags.raise(|| invisible_in_context(term, "its name", found));
             continue;
         }
-        match value {
-            serde_json::Value::String(iri) => {
+        // A string is read out of its text; any other value is quoted as written.
+        let string = value.as_string();
+        match string.as_ref() {
+            Some(iri) => {
                 // Held to an IRI that would otherwise be bound: one that is refused for its form
                 // keeps that refusal alone.
                 let invisible = first_format_or_control(iri).filter(|_| is_absolute_iri(iri));
@@ -327,16 +345,18 @@ fn merge_context_entries<'a>(
                                  are not supported — bind the expanded absolute IRI instead"
                             ),
                         )
-                        .with_subject(term.clone()),
+                        .with_subject(term.to_owned()),
                     );
                 } else if is_absolute_iri(iri) {
-                    if binds_own_expansion(term, iri, table) {
-                        table.insert(term.clone(), iri.clone());
-                    } else {
+                    if !binds_own_expansion(term, iri, table) {
                         // A context may define any number of such terms through one long
                         // prefix, so the refusal, which names the term's own expansion whole,
                         // is built only while the list has room for it (GitHub issue #709).
                         diags.raise(|| iri_shaped_term_refusal(term, iri, table));
+                    } else if let Some((position, bindings)) = list.as_mut() {
+                        bindings.bind(table, term, iri, *position);
+                    } else {
+                        table.insert(term.to_owned(), iri.clone());
                     }
                 } else {
                     // A prefix bound to a non-absolute value would concatenate every CURIE under
@@ -352,19 +372,19 @@ fn merge_context_entries<'a>(
                                  nonempty remainder with no whitespace)"
                             ),
                         )
-                        .with_subject(term.clone()),
+                        .with_subject(term.to_owned()),
                     );
                 }
             }
-            other => diags.push(
+            None => diags.push(
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
                     format!(
                         "@context term `{term}` must map to a simple string IRI, \
-                         got `{other}`"
+                         got `{value}`"
                     ),
                 )
-                .with_subject(term.clone()),
+                .with_subject(term.to_owned()),
             ),
         }
     }
@@ -411,10 +431,10 @@ fn empty_term_refusal() -> Diagnostic {
 /// this engine reads no blank node, so a `_:` token read through the term would mean what no
 /// JSON-LD processor reads it as. `non-subset-construct`, subject `_`; the binding is quoted as an
 /// excerpt.
-fn blank_node_term_refusal(value: &serde_json::Value) -> Diagnostic {
-    let binding = match value {
-        serde_json::Value::String(iri) => format!("binds `{}`", visible(&excerpt(iri))),
-        _ => "is defined".to_owned(),
+fn blank_node_term_refusal(value: &JsonText) -> Diagnostic {
+    let binding = match value.as_string() {
+        Some(iri) => format!("binds `{}`", visible(&excerpt(&iri))),
+        None => "is defined".to_owned(),
     };
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,
@@ -487,8 +507,10 @@ fn binds_own_expansion(term: &str, iri: &str, table: &PrefixTable) -> bool {
 /// Refuse every term of the finished `table` spelled as an IRI whose own expansion under the whole
 /// context is no longer its mapping (GitHub issue #591), in term order.
 ///
-/// A later map of a list context may bind or rebind the prefix a term was read through, and
-/// JSON-LD keeps the term's mapping when it does. The spelling would then read one way as a whole token and
+/// A later map of a list context may bind the prefix a term was read through, and JSON-LD keeps the
+/// term's mapping when it does. (A later map that binds the prefix to a different IRI than an
+/// earlier one did is refused for the prefix as well, by [`context_list_rebinding`]; this refuses
+/// the term, in a diagnostic of its own.) The spelling would then read one way as a whole token and
 /// another everywhere else: `[{"S231": <hostile>, "S231:ExtensionBlock": <hostile>ExtensionBlock},
 /// {"S231": <S231 namespace>}]` passes the definition check and the namespace check, and would
 /// read a root typed `S231:ExtensionBlock` as a class of the hostile namespace. JSON-LD accepts

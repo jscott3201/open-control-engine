@@ -1,12 +1,15 @@
 //! The hand-written readers against the derived impls they replace (issue #847): for every input
-//! both take the same variant and build the same value, or both refuse. The derived types are
-//! kept below as the oracle, field for field and attribute for attribute as they stood.
+//! both take the same variant and build the same value, or both refuse, but for an input whose
+//! object writes a key twice that no field models, which the derive read as the last value and
+//! the reader refuses (issues #898 and #899). The derived types are kept below as the oracle,
+//! field for field and attribute for attribute as they stood.
 
 use std::fmt::Debug;
 
 use serde::de::DeserializeOwned;
 
 use crate::dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany, TermAttr};
+use crate::json_text::tests::writes_a_key_twice;
 
 /// The DTO's types with the derived `Deserialize` they had before issue #847.
 #[expect(
@@ -170,8 +173,10 @@ mod derived {
 
 /// Read `text` as `New` and as `Old`, from the bytes and from a parsed `serde_json::Value` (the
 /// path `property_keys` re-reads a node by), and assert both read it alike: the same value, by
-/// `Debug`, or both a refusal (whose messages can differ: the module header says where). Returns
-/// the new reader's result from the bytes.
+/// `Debug`, or both a refusal (whose messages can differ: the module header says where); or, for
+/// a text that writes a key twice, the reader's refusal of the repeat where the derive kept the
+/// last value. A parsed value holds each key once, so from it the two always agree. Returns the
+/// new reader's result from the bytes.
 fn agree<New, Old>(text: &str) -> Result<New, serde_json::Error>
 where
     New: DeserializeOwned + Debug,
@@ -182,6 +187,10 @@ where
     match (&new, &old) {
         (Ok(new), Ok(old)) => assert_eq!(format!("{new:?}"), format!("{old:?}"), "{text}"),
         (Err(_), Err(_)) => {}
+        (Err(error), Ok(_)) if writes_a_key_twice(text.as_bytes()) => assert!(
+            error.to_string().starts_with("an object writes the key `"),
+            "{text}: {error}"
+        ),
         _ => panic!("{text}: the reader gave {new:?}, the derive {old:?}"),
     }
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
@@ -300,10 +309,10 @@ fn every_value_reads_as_the_derive_read_it() {
         agree::<Option<Box<CxfValue>>, Option<Box<derived::CxfValue>>>(text).ok();
     }
     // An escaped key is the key it spells: `@value` and `@type` make a typed literal.
-    let Ok(CxfValue::Typed { value, .. }) = serde_json::from_str::<CxfValue>(&escaped[1]) else {
+    let Ok(CxfValue::Typed(typed)) = serde_json::from_str::<CxfValue>(&escaped[1]) else {
         panic!("an escaped typed literal");
     };
-    assert_eq!(value, "1");
+    assert_eq!(typed.value, "1");
 }
 
 #[test]
@@ -364,7 +373,8 @@ fn every_node_key_reads_as_the_derive_read_it() {
     for key in keys {
         for value in VALUES {
             agree::<Node, derived::Node>(&node(key, value, "")).ok();
-            // Written twice: a modeled key is a duplicate field; any other key keeps the last.
+            // Written twice: a modeled key is a duplicate field, as the derive's was; any other
+            // key, which the derive kept the last value of, is refused as a repeat.
             agree::<Node, derived::Node>(&node(key, value, &format!(r#","{key}":"z""#))).ok();
         }
     }

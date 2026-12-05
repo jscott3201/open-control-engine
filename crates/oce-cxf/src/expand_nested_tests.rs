@@ -2,20 +2,24 @@
 
 use super::*;
 
+/// `value` as the text the reader holds it in.
+fn text(value: serde_json::Value) -> JsonText {
+    JsonText::from_value(&value).expect("a shallow value")
+}
+
 #[test]
 fn nested_compact_context_bindings_are_refused_before_identity_expansion() {
     for context in [
-        Context::Map(
-            [
-                ("alias".to_owned(), serde_json::json!("ex:A")),
-                ("ex".to_owned(), serde_json::json!("http://example.org#")),
-            ]
-            .into_iter()
-            .collect(),
-        ),
+        Context::Map(crate::JsonMembers::of_distinct([
+            ("alias".to_owned(), text(serde_json::json!("ex:A"))),
+            (
+                "ex".to_owned(),
+                text(serde_json::json!("http://example.org#")),
+            ),
+        ])),
         Context::List(vec![
-            serde_json::json!({ "ex": "http://example.org#" }),
-            serde_json::json!({ "alias": "ex:A" }),
+            text(serde_json::json!({ "ex": "http://example.org#" })),
+            text(serde_json::json!({ "alias": "ex:A" })),
         ]),
     ] {
         let mut diags = DiagnosticList::new();
@@ -34,17 +38,16 @@ fn nested_compact_context_bindings_are_refused_before_identity_expansion() {
 
 #[test]
 fn declared_scheme_does_not_capture_double_slash_context_values() {
-    let context = Context::Map(
-        [
-            ("http".to_owned(), serde_json::json!("http://trap.example/")),
-            (
-                "alias".to_owned(),
-                serde_json::json!("http://example.org#A"),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-    );
+    let context = Context::Map(crate::JsonMembers::of_distinct([
+        (
+            "http".to_owned(),
+            text(serde_json::json!("http://trap.example/")),
+        ),
+        (
+            "alias".to_owned(),
+            text(serde_json::json!("http://example.org#A")),
+        ),
+    ]));
     let mut diags = DiagnosticList::new();
     let table = prefix_table(&context, &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
@@ -53,11 +56,10 @@ fn declared_scheme_does_not_capture_double_slash_context_values() {
 
 #[test]
 fn large_flat_context_preserves_every_binding() {
-    let context = Context::Map(
-        (0..50_000)
-            .map(|index| (format!("p{index:05}"), serde_json::json!("urn:x")))
-            .collect(),
-    );
+    let context =
+        Context::Map(crate::JsonMembers::of_distinct((0..50_000).map(|index| {
+            (format!("p{index:05}"), text(serde_json::json!("urn:x")))
+        })));
     let mut diags = DiagnosticList::new();
     let table = prefix_table(&context, &mut diags);
     assert!(diags.is_empty(), "{diags:?}");

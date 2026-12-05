@@ -18,10 +18,24 @@ use crate::resolve_inactive_edges::{
     import, real_in, real_out, reference, references, root, warning,
 };
 
+#[path = "resolve_same_composite_relations/claimant_containment.rs"]
+mod claimant_containment;
+#[path = "resolve_same_composite_relations/claimant_order.rs"]
+mod claimant_order;
 #[path = "resolve_same_composite_relations/cost.rs"]
 mod cost;
+#[path = "resolve_same_composite_relations/disabled_input.rs"]
+mod disabled_input;
 #[path = "resolve_same_composite_relations/disabled_output.rs"]
 mod disabled_output;
+#[path = "resolve_same_composite_relations/one_owner_both_ways.rs"]
+mod one_owner_both_ways;
+#[path = "resolve_same_composite_relations/scope_controls.rs"]
+mod scope_controls;
+#[path = "resolve_same_composite_relations/shared_claims.rs"]
+mod shared_claims;
+#[path = "resolve_same_composite_relations/underivable_side.rs"]
+mod underivable_side;
 
 const UNREADABLE: &str = "connection between an input and an output of one nested composite \
                           cannot be read: it is a pass-through inside the composite or feedback \

@@ -1,10 +1,11 @@
 //! Runtime-state revisions and structural validation owned by the block library.
+//! The sample-clocked blocks' contracts are in `state_contract_sample_clock.rs`, and
+//! `CDL.Integers.Stage`'s in `state_contract_stage.rs`.
 
 use alloc::{format, string::String, string::ToString};
 use oce_model::determinism::CANONICAL_NAN_BITS;
 
 use crate::BlockKind;
-use crate::math;
 use crate::state_contract_registry::{self, Validator};
 
 const PREV_T_UNSET: u64 = u64::MAX;
@@ -43,7 +44,6 @@ pub(crate) fn validate(
             bool_word(region, 2)?;
             exact_word(region, 3, 1, "has_history")
         }
-        Validator::IntegerStage => validate_integer_stage(region, prev_t),
         Validator::LogicalEdge => {
             expect_len(region, 1)?;
             bool_word(region, 0)
@@ -105,82 +105,9 @@ pub(crate) fn validate(
         Validator::SunRiseSet => validate_sun_rise_set(region),
         Validator::Sampled
         | Validator::SampleTrigger
+        | Validator::IntegerStage
         | Validator::Pid
         | Validator::MovingAverage => Err("state validator requires resolved block data".into()),
-    }
-}
-
-pub(crate) fn validate_sampled(
-    region: &[u64],
-    state_t: f64,
-    period: f64,
-    first_order: bool,
-    unit_delay: bool,
-) -> Result<(), String> {
-    let (initialized, t0, last, sample_time) = if first_order {
-        expect_len(region, 7)?;
-        (0, 1, 2, Some(3))
-    } else if unit_delay {
-        expect_len(region, 5)?;
-        (4, 2, 3, None)
-    } else {
-        expect_len(region, 4)?;
-        (3, 1, 2, None)
-    };
-    exact_word(region, initialized, 1, "initialized")?;
-    let t0_value = finite(region, t0, "sample origin")?;
-    if !rounded_grid_origin(t0_value, period) {
-        return Err("sample origin is not on the rounded period grid".into());
-    }
-    if t0_value > state_t {
-        let quotient = math::floor(state_t / period);
-        let product = quotient * period;
-        if !quotient.is_finite()
-            || !product.is_finite()
-            || round_six(product).to_bits() != region[t0]
-        {
-            return Err("sample origin is later than its rounded grid origin".into());
-        }
-    }
-    let expected = sampled_index(state_t, t0_value, period)
-        .ok_or_else(|| "sample index is not representable".to_string())?;
-    let stored = region[last].cast_signed();
-    if stored != expected {
-        return Err(format!(
-            "sample index {stored} does not match model time ({expected})"
-        ));
-    }
-    if let Some(sample_time) = sample_time {
-        let sample = finite(region, sample_time, "sample time")?;
-        if region[sample_time] == region[t0] {
-        } else if sampled_index(sample, t0_value, period) != Some(stored) {
-            return Err("sample time does not belong to the stored sample index".into());
-        }
-        if sample > state_t && region[sample_time] != region[t0] {
-            return Err("sample time is later than model time".into());
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn validate_sample_trigger(
-    region: &[u64],
-    state_t: f64,
-    period: f64,
-    shift: f64,
-) -> Result<(), String> {
-    expect_len(region, 1)?;
-    let expected = sample_trigger_index(state_t, period, shift)
-        .ok_or_else(|| "sample index is not representable".to_string())?
-        .max(-1);
-    // A warned word (issue #800) stores `-(index + 2)`; it marks a span, so its index is `>= 1`.
-    let (index, warned) = crate::logical::sample_trigger_word(region[0]);
-    match (index == expected, warned && index < 1) {
-        (false, _) => Err(format!(
-            "sample index {index} does not match model time ({expected})"
-        )),
-        (true, true) => Err(format!("span warning recorded at sample index {index}")),
-        (true, false) => Ok(()),
     }
 }
 
@@ -202,112 +129,6 @@ pub(crate) fn validate_pid(
         bool_word(region, trigger_index)?;
     }
     Ok(())
-}
-
-pub(crate) fn sampled_time_representable(
-    t_now: f64,
-    region: &[u64],
-    period: f64,
-    initialized_word: usize,
-    t0_word: usize,
-) -> bool {
-    let Some(&initialized) = region.get(initialized_word) else {
-        return false;
-    };
-    if initialized > 1 || !period.is_finite() || period <= 0.0 {
-        return false;
-    }
-    let t0 = if initialized == 0 {
-        let q = math::floor(t_now / period);
-        let r = q * period;
-        let rounded = round_six(r);
-        if !q.is_finite() || !r.is_finite() || !rounded.is_finite() {
-            return false;
-        }
-        rounded
-    } else {
-        let Some(&bits) = region.get(t0_word) else {
-            return false;
-        };
-        let value = f64::from_bits(bits);
-        if !value.is_finite() {
-            return false;
-        }
-        value
-    };
-    sampled_index(t_now, t0, period).is_some()
-}
-
-pub(crate) fn sampled_horizon_representable(first: f64, last: f64, period: f64) -> bool {
-    if !period.is_finite() || period <= 0.0 {
-        return false;
-    }
-    let quotient = math::floor(first / period);
-    let product = quotient * period;
-    let t0 = round_six(product);
-    quotient.is_finite()
-        && product.is_finite()
-        && t0.is_finite()
-        && sampled_index(first, t0, period).is_some()
-        && sampled_index(last, t0, period).is_some()
-}
-
-pub(crate) fn sample_trigger_time_representable(t_now: f64, period: f64, shift: f64) -> bool {
-    sample_trigger_index(t_now, period, shift).is_some()
-}
-
-pub(crate) fn sample_trigger_horizon_representable(
-    first: f64,
-    last: f64,
-    period: f64,
-    shift: f64,
-) -> bool {
-    sample_trigger_index(first, period, shift).is_some()
-        && sample_trigger_index(last, period, shift).is_some()
-}
-
-fn sampled_index(t_now: f64, t0: f64, period: f64) -> Option<i64> {
-    if !period.is_finite() || period <= 0.0 || !t0.is_finite() {
-        return None;
-    }
-    checked_index(math::floor((t_now - t0) / period + 1e-9))
-}
-
-fn rounded_grid_origin(t0: f64, period: f64) -> bool {
-    if !period.is_finite() || period <= 0.0 || !t0.is_finite() {
-        return false;
-    }
-    let quotient = math::round(t0 / period);
-    let product = quotient * period;
-    quotient.is_finite() && product.is_finite() && round_six(product).to_bits() == t0.to_bits()
-}
-
-fn sample_trigger_index(t_now: f64, period: f64, shift: f64) -> Option<i64> {
-    if !period.is_finite() || period <= 0.0 || !shift.is_finite() {
-        return None;
-    }
-    let quotient = math::floor(shift / period);
-    let product = quotient * period;
-    let phase = shift - product;
-    if !quotient.is_finite() || !product.is_finite() || !phase.is_finite() {
-        return None;
-    }
-    checked_index(math::floor((t_now - phase) / period + 1e-9))
-}
-
-fn checked_index(value: f64) -> Option<i64> {
-    const I64_MIN_F64: f64 = -9_223_372_036_854_775_808.0;
-    const I64_END_F64: f64 = 9_223_372_036_854_775_808.0;
-    (value.is_finite() && (I64_MIN_F64..I64_END_F64).contains(&value)).then_some(value as i64)
-}
-
-fn round_six(value: f64) -> f64 {
-    const FACTOR: f64 = 1_000_000.0;
-    if value > 0.0 {
-        math::floor(value * FACTOR + 0.5) / FACTOR
-    } else {
-        math::ceil(value * FACTOR - 0.5) / FACTOR
-    }
 }
 
 fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
@@ -335,20 +156,6 @@ fn validate_triggered_moving_mean(region: &[u64]) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-fn validate_integer_stage(region: &[u64], prev_t: f64) -> Result<(), String> {
-    expect_len(region, 8)?;
-    let t_next = f64::from_bits(region[1]);
-    if t_next.is_nan() || (t_next.is_infinite() && t_next.is_sign_negative()) {
-        return Err("next-event time must be finite or positive infinity".into());
-    }
-    finite(region, 2, "upper threshold")?;
-    finite(region, 3, "lower threshold")?;
-    bool_word(region, 4)?;
-    bool_word(region, 5)?;
-    bool_word(region, 6)?;
-    prev_word(region, 7, prev_t)
 }
 
 fn validate_timer(region: &[u64], state_t: f64, prev_t: f64) -> Result<(), String> {
@@ -446,7 +253,7 @@ fn validate_sun_rise_set(region: &[u64]) -> Result<(), String> {
     Err("solar event state is neither finite nor the canonical invalid-state tuple".into())
 }
 
-fn expect_len(region: &[u64], expected: usize) -> Result<(), String> {
+pub(crate) fn expect_len(region: &[u64], expected: usize) -> Result<(), String> {
     if region.len() == expected {
         Ok(())
     } else {
@@ -457,7 +264,12 @@ fn expect_len(region: &[u64], expected: usize) -> Result<(), String> {
     }
 }
 
-fn exact_word(region: &[u64], index: usize, expected: u64, name: &str) -> Result<(), String> {
+pub(crate) fn exact_word(
+    region: &[u64],
+    index: usize,
+    expected: u64,
+    name: &str,
+) -> Result<(), String> {
     match region.get(index) {
         Some(actual) if *actual == expected => Ok(()),
         Some(actual) => Err(format!("{name} word is {actual}, expected {expected}")),
@@ -465,7 +277,7 @@ fn exact_word(region: &[u64], index: usize, expected: u64, name: &str) -> Result
     }
 }
 
-fn bool_word(region: &[u64], index: usize) -> Result<(), String> {
+pub(crate) fn bool_word(region: &[u64], index: usize) -> Result<(), String> {
     match region.get(index) {
         Some(0 | 1) => Ok(()),
         Some(value) => Err(format!("word {index} is not a canonical Boolean: {value}")),
@@ -473,7 +285,7 @@ fn bool_word(region: &[u64], index: usize) -> Result<(), String> {
     }
 }
 
-fn finite(region: &[u64], index: usize, name: &str) -> Result<f64, String> {
+pub(crate) fn finite(region: &[u64], index: usize, name: &str) -> Result<f64, String> {
     let bits = *region
         .get(index)
         .ok_or_else(|| format!("{name} word is missing"))?;
@@ -494,7 +306,7 @@ fn finite_not_after(region: &[u64], index: usize, state_t: f64, name: &str) -> R
     }
 }
 
-fn prev_word(region: &[u64], index: usize, prev_t: f64) -> Result<(), String> {
+pub(crate) fn prev_word(region: &[u64], index: usize, prev_t: f64) -> Result<(), String> {
     let word = *region
         .get(index)
         .ok_or_else(|| "previous-time word is missing".to_string())?;
@@ -581,18 +393,6 @@ mod tests {
     }
 
     #[test]
-    fn sampled_index_bounds_do_not_saturate() {
-        assert_eq!(checked_index(-9_223_372_036_854_775_808.0), Some(i64::MIN));
-        assert_eq!(
-            checked_index(9_223_372_036_854_773_760.0),
-            Some(i64::MAX - 2047)
-        );
-        assert_eq!(checked_index(9_223_372_036_854_775_808.0), None);
-        assert_eq!(checked_index(f64::INFINITY), None);
-        assert_eq!(checked_index(f64::NAN), None);
-    }
-
-    #[test]
     fn every_default_stateful_registry_instance_validates_after_one_tick() {
         for entry in crate::catalog() {
             let params = ParamTable::default();
@@ -631,6 +431,15 @@ mod tests {
             ("CDL.Discrete.UnitDelay", 4, 2),
             ("CDL.Integers.OnCounter", 3, 0),
             ("CDL.Integers.Stage", 7, PREV_T_UNSET),
+            // The stored `when` condition disagreeing with the time, `tNext` and check words.
+            ("CDL.Integers.Stage", 6, 1),
+            // At the default `n = 1`, hold 0 and `pre_y_start = 0`, after one frame at 0 s: a
+            // stage past `n`, a `tNext` past one hold after the stored time, and thresholds that
+            // are not the ones the block assigns with stage 0.
+            ("CDL.Integers.Stage", 0, 2),
+            ("CDL.Integers.Stage", 1, 1.0f64.to_bits()),
+            ("CDL.Integers.Stage", 2, 0.5f64.to_bits()),
+            ("CDL.Integers.Stage", 3, 0.5f64.to_bits()),
             ("CDL.Logical.Pre", 0, 2),
             ("CDL.Logical.Latch", 0, 2),
             ("CDL.Logical.Proof", 19, 2),
@@ -639,6 +448,9 @@ mod tests {
                 0,
                 i64::MAX.cast_unsigned(),
             ),
+            // Its flag word: `STARTED` cleared, and a bit outside the two flags.
+            ("CDL.Logical.Sources.SampleTrigger", 1, 0),
+            ("CDL.Logical.Sources.SampleTrigger", 1, 1 | 1 << 2),
             ("CDL.Logical.Timer", 1, PREV_T_UNSET),
             ("CDL.Logical.TimerAccumulating", 1, PREV_T_UNSET),
             ("CDL.Logical.TrueDelay", 1, PREV_T_UNSET),
@@ -738,11 +550,8 @@ mod tests {
         future_cycle[1] = 3.0f64.to_bits();
         assert!(validate("CDL.Logical.VariablePulse", &future_cycle, state_t, prev_t).is_err());
 
-        let stage = [0, f64::INFINITY.to_bits(), 0, 0, 0, 0, 0, prev_t.to_bits()];
-        assert!(validate_integer_stage(&stage, prev_t).is_ok());
-        let mut bad_stage = stage;
-        bad_stage[1] = f64::NEG_INFINITY.to_bits();
-        assert!(validate_integer_stage(&bad_stage, prev_t).is_err());
+        // `CDL.Integers.Stage`'s time words are judged against its hold:
+        // `integers_stage_state_tests.rs`.
 
         let sun = [0, 0, 0, 1, 0];
         assert!(validate_sun_rise_set(&sun).is_ok());

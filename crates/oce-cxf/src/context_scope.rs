@@ -86,7 +86,7 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
 
 fn collect_value_refusals(value: &CxfValue, slot: &str, refuse: &mut impl FnMut(String)) {
     match value {
-        CxfValue::Typed { extra, .. } if extra.contains_key("@context") => {
+        CxfValue::Typed(typed) if typed.extra.contains_key("@context") => {
             refuse(format!("{slot} typed literal"));
         }
         CxfValue::List(values) => {
@@ -103,7 +103,9 @@ fn term_declares_context(term: &TermAttr) -> bool {
         TermAttr::Typed { extra, .. } | TermAttr::Iri { extra, .. } => {
             extra.contains_key("@context")
         }
-        TermAttr::Other(serde_json::Value::Object(value)) => value.contains_key("@context"),
-        TermAttr::Bare(_) | TermAttr::Other(_) => false,
+        TermAttr::Other(value) => value
+            .members()
+            .is_some_and(|members| members.contains_key("@context")),
+        TermAttr::Bare(_) => false,
     }
 }
