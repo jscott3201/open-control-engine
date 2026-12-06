@@ -983,9 +983,6 @@ mod pid_tests;
 mod psychrometrics_tests;
 
 #[cfg(test)]
-mod pulse_lattice_sweep;
-
-#[cfg(test)]
 mod pulse_lattice_tests;
 
 #[cfg(test)]

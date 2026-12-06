@@ -13,7 +13,7 @@
     { "name": "u", "value_kind": "Real", "values": [0.75, 0.75, 0.75, 0.75, 0.75] }
   ],
   "input": "period=4, deltaU=0.01, minTruFalHol=0.04; constant u=0.75",
-  "reference_rule": "Buildings VariablePulse.mo Cycle: t0 reset on initial width sample, t_sta=t0+round(integer((time-t0)/period)*period,n=6), t_end=t_sta+u*period, true on [t_sta,t_end), then TrueFalseHold",
+  "reference_rule": "Buildings VariablePulse.mo Cycle: t0 reset on initial width sample; true on [t0+k*period, t0+(k+u)*period) for every whole k, the source's t_sta=t0+round(integer((time-t0)/period)*period,n=6), t_end=t_sta+u*period without the six-decimal rounding; a frame t decides its cycle by the pulse lattice rule (issue #910): x=(t-t0)/period+tol, tol=min(1e-9+4*ulp(max(|t|,|t0|))/period, u/4, (1-u)/4), true when x-floor(x)<u; then TrueFalseHold",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false

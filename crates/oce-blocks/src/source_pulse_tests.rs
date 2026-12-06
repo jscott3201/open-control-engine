@@ -5,7 +5,7 @@ use super::{
     Block, BlockKind, Ctx, IntegerPulse, LogicalPulse, NoopDiagnostics, ParamRule, PortKind,
     RealPulse, Time, lookup,
 };
-use crate::pulse_lattice_sweep::{
+use crate::pulse_lattice_tests::{
     LARGE_STARTS, Lattice, Misreads, NEAR_ZERO_STARTS, TICKS_PER_SECOND, lattices, runs,
 };
 
@@ -406,6 +406,26 @@ fn non_finite_times_and_parameters_degrade_without_panicking() {
         shift: 1e300,
     };
     assert_eq!(bool_trace(&overflowed, &[0.0, 1.0, -1.0]), vec![false; 3]);
+    // So does a folded phase whose rounding to six decimals overflows: 5e304 * 1e6 is +inf. A
+    // phase of 1e302 s still rounds, and its lattice opens at the phase.
+    let rounding_overflowed = LogicalPulse {
+        width: 0.5,
+        period: 1e305,
+        shift: 5e304,
+    };
+    assert_eq!(5e304 * 1e6, f64::INFINITY);
+    assert_eq!(
+        bool_trace(&rounding_overflowed, &[0.0, 5e304, 1e305, 1.5e305, -1.0]),
+        vec![false; 5]
+    );
+    let rounded = LogicalPulse {
+        shift: 1e302,
+        ..rounding_overflowed
+    };
+    assert_eq!(
+        bool_trace(&rounded, &[0.0, 1e302, 5e304, 1e305, 1.5e305]),
+        vec![false, true, true, false, true]
+    );
 }
 
 #[test]

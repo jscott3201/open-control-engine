@@ -10,7 +10,8 @@
 # Columns: frame time t, anchor, period and width as f64 bit patterns in hex; the expected
 # answer of `x - floor(x) < width` with `x = (t - anchor) / period + tol` and
 # `tol = min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, width / 4, (1 - width) / 4)`, false
-# for a t or anchor that is not finite; a label.
+# for a t or anchor that is not finite and for a period that is not finite or not positive; a
+# label.
 0x3ff8000000000000 0x3fe0000000000000 0x3ff0000000000000 0x3fe0000000000000 true  a frame exactly on a cell start is high
 0x3ff0000000000000 0x3fe0000000000000 0x3ff0000000000000 0x3fe0000000000000 false a frame exactly on a fall is low
 0xbff8000000000000 0x3fe0000000000000 0x4000000000000000 0x3fd0000000000000 true  at negative time, a cell start is high
@@ -45,6 +46,11 @@
 0xfff0000000000000 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 false a -inf time reads low
 0x0000000000000000 0x7ff8000000000000 0x3ff0000000000000 0x3fe0000000000000 false a NaN anchor reads low
 0x0000000000000000 0xfff0000000000000 0x3ff0000000000000 0x3fe0000000000000 false a -inf anchor reads low
+0x0000000000000000 0x0000000000000000 0x7ff0000000000000 0x3fe0000000000000 false a +inf period (VariablePulse's adjusted period past a hold of 8.9e307 s) reads low, on a start
+0x0000000000000000 0x0000000000000000 0xfff0000000000000 0x3fe0000000000000 false a -inf period reads low
+0x0000000000000000 0x0000000000000000 0x7ff8000000000000 0x3fe0000000000000 false a NaN period reads low
+0x0000000000000000 0x0000000000000000 0x0000000000000000 0x3fe0000000000000 false a zero period reads low
+0x0000000000000000 0x0000000000000000 0xbff0000000000000 0x3fe0000000000000 false a negative period reads low
 0x7e37e43c8800759c 0x0000000000000000 0x3841039d428a8b8f 0x3fe0000000000000 false a quotient that overflows reads low
 0xfe37e43c8800759c 0x0000000000000000 0x3841039d428a8b8f 0x3fe0000000000000 false a quotient that overflows toward -inf reads low
 0x43b0000000000000 0x0000000000000000 0x3fe8000000000000 0x3fe0000000000000 true  past 2^52 cells the fraction is 0 and every frame reads high

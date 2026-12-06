@@ -50,8 +50,9 @@ which section 4.2 keeps out of the dwell rule, take a rule of their own, ruled b
 family's index tolerance `1e-9` plus the dwell rule's four units of the clock, capped at a quarter
 of the narrower stretch. One helper (`blocks/pulse_lattice.rs`, `pulse_high`) serves both
 classes; the generator carries its own copy (`tools/golden-gen/src/pulse_lattice.rs`). One
-golden row moved, by owner ruling (section 4.2.1). The periodic family keeps its rule; its limit
-at large time is issue #919.
+golden row moved, two provenance records state the new rule, and two added goldens pin its
+clock-unit term, each by owner ruling (section 4.2.1). The periodic family keeps its rule; its
+limit at large time is issue #919.
 
 **What this note supersedes.** In [`Stage` stores its settled state](stage-settled-state.md):
 decision 10 ("the expiry comparison stays exact"); the words "(exact, by construction)" in the
@@ -412,8 +413,15 @@ high when x - floor(x) < width
   `k * period`, which moves a start by up to 5e-7 s where `k * period` is not a multiple of
   1e-6 (a period of 1/3 s). Neither class's guards change: `Sources.Pulse` is true at width 1,
   false at a time that is not finite, and degrades invalid parameters as before; `VariablePulse`
-  is false at `u <= 0`, true at `u >= 1`, false for a `u`, `t` or `t0` that is not finite. Its
-  minimum hold keeps the dwell rule, its state layout is unchanged, and there is no version bump.
+  is false at `u <= 0`, true at `u >= 1`, false for a `u`, `t` or `t0` that is not finite (at
+  `u = +inf` the source's arithmetic, `t_end = t_sta + inf`, gives true: a difference that
+  predates this change). The helper reads a `period` that is not finite, or not positive, as
+  false: `VariablePulse`'s adjusted period `max(period, 2.02 * minTruFalHol)` is `+inf` for a
+  minimum hold above about 8.9e307 s, where the source's `integer((time-t0)/period)*period` is
+  `0 * inf`, NaN, and its cycle false. `Sources.Pulse` is false too where its anchor is not
+  finite, by a fold that overflows or by a folded phase above about 1.8e302 s, whose rounding to
+  six decimals overflows. `VariablePulse`'s minimum hold keeps the dwell rule, its state layout
+  is unchanged, and there is no version bump.
 - **`1e-9`** is the periodic family's index tolerance (`SAMPLE_INDEX_EPS`, `blocks/logical.rs`).
   Alone it is not enough: one unit of the clock is 3.7e-9 s at 31,536,000 s, 1.2e-7 s at 1e9 s
   and 2.4e-7 s at 1.7e9 s, far more than `1e-9` of a sub-second period.
@@ -440,22 +448,36 @@ high when x - floor(x) < width
   comparison; a width whose quarter underflows takes none.
 - **The cost.** A frame up to `1e-9 * period + 4 * ulp(max(|t|, |anchor|))` before an edge
   counts as on it: 9.5e-7 s at 1.7e9 s for a period of a second or less.
-- **The golden row that moved.** *Owner ruling (2026-12-06):* re-bless one row only.
+- **The goldens that moved.** *Owner ruling (2026-12-06):* re-bless one row only.
   `tools/golden-gen/goldens/CDL/Logical/Sources/Pulse/y.csv` and `reference.csv` (width 0.2,
   period 2, shift 0.6) pinned `y = 1` at `t = -1.0`; it is now 0. `-1.0` is the exclusive fall
   of the cell `[-1.4, -1.0)`; the old 1 came from `t1 = -1.4 + 0.4`, which is
-  `-0.9999999999999999` in `f64`. A Modelica tool evaluating `Pulse.mo` in `f64` computes the
-  same `t1` and reports 1 at that instant: the engine's fall leads the tool's by 1.1e-16 s,
-  inside the tolerance. The unit test `source_boundaries_are_rising_inclusive_and_falling_exclusive`
-  moved with it; no other golden, fixture or test expectation moved.
+  `-0.9999999999999999` in `f64`. The source's own arithmetic in `f64` gives that `t1`, and so
+  1 at that instant (inferred from the arithmetic; no Modelica tool was run): the engine's fall
+  leads it by 1.1e-16 s, inside the tolerance. The unit test
+  `source_boundaries_are_rising_inclusive_and_falling_exclusive` moved with it; no other data
+  row, fixture or test expectation moved.
+- **The provenance and the added goldens.** *Owner rulings (2026-12-06), on the review of this
+  change.* The two provenance records that stated the rule before it now state the lattice
+  rule beside the Modelica source they name: the `reference_rule` of
+  `CDL/Logical/Sources/Pulse/y.prov.json` and of `CDL/Logical/VariablePulse/y.prov.json`, their
+  bytes only. The `Reals` and `Integers` pulse composites and the cooling-only controller name
+  `Logical.Sources.Pulse` without restating its timing and are unchanged. Two goldens pin the
+  clock-unit term: `CDL/Logical/Sources/Pulse/unix_time` (width 1/3, period 0.9 s, 30 frames of
+  0.3 s from 1767225600 s) and `CDL/Logical/VariablePulse/unix_time` (period 4 s, `u = 0.2`,
+  21 frames of 0.4 s from `t0` = 1767225600 s), each frame the nearest `f64` to its instant.
+  The `1e-9` term alone reads 10 of the first's frames (two starts and eight falls) and the two
+  falls of the second the other way; the generator's tests assert both, and `oce-conformance`
+  replays both exactly. The Tier-A census is 431 provenance records, 296 of them CDL.
 - **Bound and tested.** The generator's copy (`tools/golden-gen/src/pulse_lattice.rs`) is read by
   its three restatements (`source_pulse.rs`, `logical_variable_pulse.rs`,
   `sequences/cooling_only_controller.rs`); the two copies answer one table
   (`tools/golden-gen/pulse_lattice_cases.txt`). `blocks/pulse_lattice_tests.rs` holds the rule
-  to the formula, the cost and the cap; `blocks/pulse_lattice_sweep.rs` drives both classes over
+  to the formula, the cost, the cap and the period guard, and holds the frame-clock sweeps with
+  which `source_pulse_tests.rs` and `logical_variable_pulse_tests.rs` drive both classes over
   44 lattices of 0.1, 0.2, 0.3 and 1/3 s frames from 0, -7.5 s, ±31,536,000 s, ±(1e9 + 0.7) s
   and ±1.7e9 s against an integer oracle on the frame index, about 3 million frames, and
-  requires the plain floor (near zero) and `1e-9` alone (at large magnitudes) to misread at
+  require the plain floor (near zero) and `1e-9` alone (at large magnitudes) to misread at
   least a quarter of a percent of them.
 - **The periodic family is not touched.** `SampleTrigger` and the sampled `Discrete` classes
   keep their index rule (section 4.3); they have the same limit at large `|t|` (at 0.3 s frames,
@@ -775,7 +797,9 @@ The first draft asked three questions and proposed one text. The owner ruled on 
 On 2026-12-06 the owner ruled on issue #910: `Sources.Pulse` and `VariablePulse`'s cycle window
 take the capped clock-unit rule of section 4.2.1, the periodic family stays out (issue #919),
 and the one generator golden row it moves (`CDL/Logical/Sources/Pulse`, `t = -1.0`) is
-re-blessed, that row only.
+re-blessed, that row only. On the review of the change the owner ruled that the provenance text
+still describing the old rule be corrected (provenance bytes only, no data row) and that two
+goldens be added to pin the clock-unit term (section 4.2.1).
 
 ## Settled without an owner ruling
 

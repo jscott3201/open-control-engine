@@ -6,6 +6,28 @@ use crate::pulse_lattice::pulse_high;
 
 const CLASS: &str = "CDL.Logical.VariablePulse";
 
+/// The reference rule of the goldens whose cycle window decides the output: the source's cycle,
+/// and the rule a frame decides its cycle by (issue #910).
+const CYCLE_RULE: &str = "Buildings VariablePulse.mo Cycle: t0 reset on initial width sample; true on [t0+k*period, t0+(k+u)*period) for every whole k, the source's t_sta=t0+round(integer((time-t0)/period)*period,n=6), t_end=t_sta+u*period without the six-decimal rounding; a frame t decides its cycle by the pulse lattice rule (issue #910): x=(t-t0)/period+tol, tol=min(1e-9+4*ulp(max(|t|,|t0|))/period, u/4, (1-u)/4), true when x-floor(x)<u; then TrueFalseHold";
+
+/// The `unix_time` scenario's cycle anchor: 1767225600 s, 2026-01-01 on a Unix-time clock.
+const UNIX_TIME_T0: f64 = 1_767_225_600.0;
+
+/// The `unix_time` scenario's steps: 0.4 s frames from [`UNIX_TIME_T0`] at a constant duty ratio
+/// of 0.2, each frame the nearest `f64` to its instant (a test checks it).
+fn unix_time_steps() -> Vec<(f64, f64)> {
+    (0..21)
+        .map(|k| (UNIX_TIME_T0 + f64::from(k) * 0.4, 0.2))
+        .collect()
+}
+
+/// The parameters of the base scenario, which `endpoints` and `unix_time` share.
+const BASE_PARAMS: TraceParams = TraceParams {
+    period: 4.0,
+    delta_u: 0.01,
+    min_hold: 0.04,
+};
+
 fn b(x: bool) -> Sample {
     Sample::Boolean(x)
 }
@@ -19,11 +41,7 @@ pub fn goldens() -> Vec<Golden> {
     vec![
         golden(
             None,
-            TraceParams {
-                period: 4.0,
-                delta_u: 0.01,
-                min_hold: 0.04,
-            },
+            BASE_PARAMS,
             &[
                 (0.0, 0.75),
                 (2.999_999, 0.75),
@@ -32,15 +50,11 @@ pub fn goldens() -> Vec<Golden> {
                 (4.0, 0.75),
             ],
             "period=4, deltaU=0.01, minTruFalHol=0.04; constant u=0.75",
-            "Buildings VariablePulse.mo Cycle: t0 reset on initial width sample, t_sta=t0+round(integer((time-t0)/period)*period,n=6), t_end=t_sta+u*period, true on [t_sta,t_end), then TrueFalseHold",
+            CYCLE_RULE,
         ),
         golden(
             Some("endpoints"),
-            TraceParams {
-                period: 4.0,
-                delta_u: 0.01,
-                min_hold: 0.04,
-            },
+            BASE_PARAMS,
             &[(0.0, 0.0), (1.0, 0.0), (2.0, 1.0), (5.0, 1.0)],
             "scenario=endpoints; period=4, deltaU=0.01, minTruFalHol=0.04; u exercises exact 0 and 1 duty-ratio endpoints",
             "Source declares u in [0,1]; Cycle output is always false for u<=0 and always true for u>=1",
@@ -86,6 +100,13 @@ pub fn goldens() -> Vec<Golden> {
             &[(0.0, 0.5), (0.75, 0.5), (1.02, 0.5)],
             "scenario=adjusted_period; period=1, minTruFalHol=1",
             "Source warning path uses adjustedPeriod=max(period,2.02*minTruFalHol) for Cycle while warning that period must be >= 2*minTruFalHol",
+        ),
+        golden(
+            Some("unix_time"),
+            BASE_PARAMS,
+            &unix_time_steps(),
+            "scenario=unix_time; period=4, deltaU=0.01, minTruFalHol=0.04; constant u=0.2 from t0=1767225600 s (2026-01-01 on a Unix-time clock), 0.4 s frames each the nearest f64 to its instant; the clock-unit term of the tolerance decides the falls at frames 2 and 12 (counted from 0), which the 1e-9 term alone reads true",
+            CYCLE_RULE,
         ),
     ]
 }
@@ -203,6 +224,7 @@ fn adjusted_period(params: TraceParams) -> f64 {
 mod tests {
     use super::*;
     use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
+    use crate::pulse_lattice::pulse_high_without_clock_units;
 
     /// Issue #910: on a 0.3 s clock each cycle of 0.6 s opens at the frame it names, from time
     /// zero (frame 6 is a rounding short of 1.8 s) and from an anchor a year in.
@@ -239,5 +261,46 @@ mod tests {
             let y = trace(params, &steps);
             y.iter().position(|value| !*value).map(|k| arm + k)
         });
+    }
+
+    /// The `unix_time` golden pins the clock-unit term: every frame is the nearest `f64` to its
+    /// instant and reads as the frame it names (true for the first 0.8 s of every 4 s cycle), and
+    /// the `1e-9` term alone reads the falls at frames 2 and 12 as still true.
+    #[test]
+    fn the_clock_unit_term_decides_frames_of_the_unix_time_golden() {
+        let steps = unix_time_steps();
+        for (k, &(t, _)) in (0_i64..).zip(&steps) {
+            let tenths = 17_672_256_000_i64 + 4 * k;
+            let instant = format!("{}.{}", tenths / 10, tenths % 10);
+            assert_eq!(instant.parse::<f64>(), Ok(t), "frame {k}");
+        }
+        let named: Vec<bool> = (0..steps.len()).map(|k| k % 10 < 2).collect();
+        assert_eq!(trace(BASE_PARAMS, &steps), named);
+        let period = adjusted_period(BASE_PARAMS);
+        let decided: Vec<usize> = steps
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(t, u))| {
+                cycle_y(t, u, UNIX_TIME_T0, period)
+                    != pulse_high_without_clock_units(t, UNIX_TIME_T0, period, u)
+            })
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(decided, [2, 12]);
+    }
+
+    /// A minimum hold above about 8.9e307 s makes the adjusted period `+inf`. The source's cycle
+    /// start is then NaN (`0 * inf`) and its cycle false; so is the trace, where an unguarded
+    /// quotient of 0 would read every frame true.
+    #[test]
+    fn an_adjusted_period_that_overflows_reads_false() {
+        let params = TraceParams {
+            period: 4.0,
+            delta_u: 0.01,
+            min_hold: 1e308,
+        };
+        assert_eq!(adjusted_period(params), f64::INFINITY);
+        let steps = [(0.0, 0.5), (1.0, 0.5), (4.0, 0.5), (8.0, 0.5)];
+        assert_eq!(trace(params, &steps), [false; 4]);
     }
 }

@@ -22,10 +22,15 @@ use crate::dwell::ulp;
 
 /// Whether frame time `t` (seconds) lies in the true stretch of its cell of the lattice anchored
 /// at `anchor` (seconds) with cell length `period` (seconds) and true fraction `width`. Callers
-/// make `period` positive and finite and `0 < width < 1`. False for a `t` or an `anchor` that is
-/// not finite.
+/// make `0 < width < 1`. False for a `t` or an `anchor` that is not finite, and for a `period`
+/// that is not finite or not positive (`VariablePulse`'s adjusted period `max(period,
+/// 2.02 * minTruFalHol)` overflows to `+inf` for a minimum hold above about 8.9e307 s, where the
+/// source's `integer((time-t0)/period)*period` is `0 * inf`, NaN, and its cycle is false).
 pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
     if !t.is_finite() || !anchor.is_finite() {
+        return false;
+    }
+    if !period.is_finite() || period <= 0.0 {
         return false;
     }
     let scale = if t.abs() > anchor.abs() {
@@ -43,6 +48,23 @@ pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
         cap_low
     };
     let tolerance = if sum < cap { sum } else { cap };
+    let x = (t - anchor) / period + tolerance;
+    x - x.floor() < width
+}
+
+/// The rule without its clock-unit term: the `1e-9` index tolerance alone, capped as
+/// [`pulse_high`] caps it, for finite operands. The goldens that pin the unit term (the
+/// `unix_time` scenarios) assert in a test that this reads some of their frames the other way.
+#[cfg(test)]
+pub(crate) fn pulse_high_without_clock_units(t: f64, anchor: f64, period: f64, width: f64) -> bool {
+    let cap_high = 0.25 * width;
+    let cap_low = 0.25 * (1.0 - width);
+    let cap = if cap_high < cap_low {
+        cap_high
+    } else {
+        cap_low
+    };
+    let tolerance = if 1e-9 < cap { 1e-9 } else { cap };
     let x = (t - anchor) / period + tolerance;
     x - x.floor() < width
 }

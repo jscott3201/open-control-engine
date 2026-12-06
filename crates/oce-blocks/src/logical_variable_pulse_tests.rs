@@ -7,7 +7,7 @@ use oce_model::{ParamTable, Value};
 use super::{
     Block, BlockKind, Ctx, LogicalVariablePulse, NoopDiagnostics, ParamRule, PortKind, lookup,
 };
-use crate::pulse_lattice_sweep::{
+use crate::pulse_lattice_tests::{
     LARGE_STARTS, Misreads, NEAR_ZERO_STARTS, TICKS_PER_SECOND, lattices, runs,
 };
 
@@ -398,14 +398,15 @@ fn narrow_duty_ratios_take_a_quarter_of_their_stretch_as_tolerance() {
 }
 
 #[test]
-fn duty_ratio_guards_and_non_finite_frames_read_as_the_source_says() {
+fn duty_ratios_outside_the_open_unit_interval_read_as_the_source_arithmetic_gives() {
+    // The source's t_end = t_sta + u * period: no frame of the cycle lies before it for u <= 0
+    // (or -inf, or NaN), every frame does for u >= 1.
     let block = variable_pulse(1.0, 0.01, 0.01);
     for (u, expected) in [
         (-0.5, false),
         (0.0, false),
         (1.0, true),
         (1.5, true),
-        (f64::INFINITY, false),
         (f64::NEG_INFINITY, false),
         (f64::NAN, false),
     ] {
@@ -415,7 +416,42 @@ fn duty_ratio_guards_and_non_finite_frames_read_as_the_source_says() {
             "u {u}"
         );
     }
+}
+
+#[test]
+fn a_duty_ratio_of_plus_infinity_reads_false() {
+    // The engine reads a u that is not finite as false. The source's arithmetic differs here:
+    // t_end = t_sta + inf * period is +inf, so VariablePulse.mo is true at every frame. This
+    // predates issue #910 and is kept; it is reported for an issue of its own.
+    let block = variable_pulse(1.0, 0.01, 0.01);
+    let u = f64::INFINITY;
+    assert_eq!(
+        run(&block, &[(0.0, u), (0.5, u), (0.75, u)]),
+        vec![false; 3]
+    );
+}
+
+#[test]
+fn frames_whose_time_is_not_finite_read_false() {
+    let block = variable_pulse(1.0, 0.01, 0.01);
     for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(run(&block, &[(t, 0.5)]), vec![false], "t {t}");
     }
+}
+
+#[test]
+fn a_minimum_hold_that_overflows_the_adjusted_period_reads_false() {
+    // A minimum hold above about 8.9e307 s makes the adjusted period max(period, 2.02 *
+    // minTruFalHol) +inf. The source's cycle start is then NaN (0 * inf) and its cycle false; the
+    // pulse lattice reads a period that is not finite as false too, where an unguarded quotient
+    // of 0 would read every frame true.
+    assert_eq!(1e308 * 2.02, f64::INFINITY);
+    let block = variable_pulse(4.0, 0.01, 1e308);
+    assert_eq!(
+        run(&block, &[(0.0, 0.5), (1.0, 0.5), (4.0, 0.5), (8.0, 0.5)]),
+        vec![false; 4]
+    );
+    // Below the overflow the period is the hold's 2.02 times and the cycle opens at t0.
+    let block = variable_pulse(4.0, 0.01, 1e307);
+    assert_eq!(run(&block, &[(0.0, 0.5), (1.0, 0.5)]), vec![true; 2]);
 }

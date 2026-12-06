@@ -156,6 +156,8 @@ CDL.Logical.Sources.Pulse reference -> goldens/CDL/Logical/Sources/Pulse/referen
 CDL.Logical.Sources.Pulse y -> goldens/CDL/Logical/Sources/Pulse/y.csv
 CDL.Logical.Sources.Pulse/negative_shift_folded reference -> goldens/CDL/Logical/Sources/Pulse/negative_shift_folded/reference.csv
 CDL.Logical.Sources.Pulse/negative_shift_folded y -> goldens/CDL/Logical/Sources/Pulse/negative_shift_folded/y.csv
+CDL.Logical.Sources.Pulse/unix_time reference -> goldens/CDL/Logical/Sources/Pulse/unix_time/reference.csv
+CDL.Logical.Sources.Pulse/unix_time y -> goldens/CDL/Logical/Sources/Pulse/unix_time/y.csv
 CDL.Logical.Sources.Pulse/width_one reference -> goldens/CDL/Logical/Sources/Pulse/width_one/reference.csv
 CDL.Logical.Sources.Pulse/width_one y -> goldens/CDL/Logical/Sources/Pulse/width_one/y.csv
 CDL.Logical.Sources.SampleTrigger reference -> goldens/CDL/Logical/Sources/SampleTrigger/reference.csv
@@ -206,6 +208,8 @@ CDL.Logical.VariablePulse/endpoints reference -> goldens/CDL/Logical/VariablePul
 CDL.Logical.VariablePulse/endpoints y -> goldens/CDL/Logical/VariablePulse/endpoints/y.csv
 CDL.Logical.VariablePulse/minimum_hold reference -> goldens/CDL/Logical/VariablePulse/minimum_hold/reference.csv
 CDL.Logical.VariablePulse/minimum_hold y -> goldens/CDL/Logical/VariablePulse/minimum_hold/y.csv
+CDL.Logical.VariablePulse/unix_time reference -> goldens/CDL/Logical/VariablePulse/unix_time/reference.csv
+CDL.Logical.VariablePulse/unix_time y -> goldens/CDL/Logical/VariablePulse/unix_time/y.csv
 CDL.Logical.Xor reference -> goldens/CDL/Logical/Xor/reference.csv
 CDL.Logical.Xor y -> goldens/CDL/Logical/Xor/y.csv
 CDL.Psychrometrics.DewPoint_TDryBulPhi TDewPoi -> goldens/CDL/Psychrometrics/DewPoint_TDryBulPhi/TDewPoi.csv

@@ -11,7 +11,7 @@
   "reference_columns": ["time", "y"],
   "inputs": [],
   "input": "width=0.2, period=2, shift=0.6; negative start, exact rising and falling boundaries",
-  "reference_rule": "Buildings Logical/Sources/Pulse.mo: t0=round(integer(time/period)*period+mod(shift,period),n=6), t1=t0+width*period, y true on [t0,t1)",
+  "reference_rule": "Buildings Logical/Sources/Pulse.mo: sample(t0,period) walks the lattice a+k*period from a=round(mod(shift,period),n=6), y true on [a+k*period, a+(k+width)*period) for every whole k; a frame t decides its cell by the pulse lattice rule (issue #910): x=(t-a)/period+tol, tol=min(1e-9+4*ulp(max(|t|,|a|))/period, width/4, (1-width)/4), y true when x-floor(x)<width",
   "format": "Modelica CombiTimeTable CSV (_spec/07 §9); signal CSV is time+one output; reference.csv is time+inputs+all outputs; ryu shortest-round-trip f64",
   "generator": "golden-gen 0.0.0",
   "depends_on_oce_blocks": false

@@ -47,7 +47,10 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// `t0 + round(integer((time-t0)/period)*period, n=6)`; the engine does not round `k * period`
 /// to six decimals, so where `k * period` is not a multiple of 1e-6 (a period of 1/3 s) a cycle
 /// starts and ends up to 5e-7 s from where the source puts it. `u <= 0` is false, `u >= 1` true,
-/// and a `u`, `t` or `t0` that is not finite false.
+/// and a `u`, `t` or `t0` that is not finite false; for `u = +inf` the source's arithmetic
+/// (`t_end = t_sta + inf`) is true instead. A minimum hold above about 8.9e307 s makes the
+/// adjusted period `+inf`, and the cycle is false, as the source's is (its cycle start is
+/// `0 * inf`, NaN).
 ///
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses

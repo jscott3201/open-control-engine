@@ -55,12 +55,19 @@ const CAP: f64 = 0.25;
 /// Whether frame time `t` (seconds) lies in the high stretch of its cell of the lattice anchored at
 /// `anchor` (seconds) with cell length `period` (seconds) and high fraction `width`.
 ///
-/// The callers' guards make `period` positive and finite and `0 < width < 1`. A `t` or an `anchor`
-/// that is not finite reads low, and so does a quotient `(t - anchor) / period` that overflows.
-/// Where the quotient's magnitude reaches `2^52` its fraction is 0 and every frame reads high: the
-/// lattice cannot be resolved there (a period below about `|t| * 2^-52`). Never panics.
+/// The callers' guards make `0 < width < 1`. `Sources.Pulse`'s guard makes `period` positive and
+/// finite; `VariablePulse`'s adjusted period, `max(period, 2.02 * minTruFalHol)`, is `+inf` for a
+/// minimum hold above about 8.9e307 s. A `period` that is not finite, or not positive, reads low,
+/// as the source's cycle does there: its `integer((time-t0)/period)*period` is `0 * inf`, NaN, so
+/// no frame lies in `[t_sta, t_end)`. A `t` or an `anchor` that is not finite reads low, and so
+/// does a quotient `(t - anchor) / period` that overflows. Where the quotient's magnitude reaches
+/// `2^52` its fraction is 0 and every frame reads high: the lattice cannot be resolved there (a
+/// period below about `|t| * 2^-52`). Never panics.
 pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
     if !t.is_finite() || !anchor.is_finite() {
+        return false;
+    }
+    if !period.is_finite() || period <= 0.0 {
         return false;
     }
     let scale = if t.abs() > anchor.abs() {

@@ -240,8 +240,10 @@ impl Block for IntegerPulse {
 /// `CDL.Constants.small` is 1 s, a `width` that is not finite is 0.5 and others clamp into
 /// `[CDL.Constants.small, 1]`, a `shift` that is not finite is 0), answers true for `width = 1`
 /// and false for a `t` that is not finite, and otherwise asks the lattice anchored at the folded
-/// phase rounded to six decimals. An anchor that is not finite (a fold that overflows, from a
-/// `shift` beyond about `period * 1.8e308`) reads false.
+/// phase rounded to six decimals. An anchor that is not finite reads false. There are two ways to
+/// one: a fold that overflows (a `shift` beyond about `period * 1.8e308`), and a folded phase above
+/// about 1.8e302 s, whose rounding to six decimals overflows at `phase * 1e6` (a `period` of
+/// 1e305 s with a `shift` of 5e304 s).
 fn source_pulse_high_at(t: Time, width: f64, period: f64, shift: f64) -> bool {
     if !t.is_finite() {
         return false;
