@@ -11,7 +11,7 @@ use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::dwell::dwell_reached;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
-use crate::math;
+use crate::pulse_lattice::pulse_high;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time, read_real};
 
 const SAMPLED_U_WORD: usize = 0;
@@ -34,8 +34,20 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 ///
 /// The minimum hold has run once the held-state timer has reached `minTruFalHol` or is within
 /// the tolerance of the dwell-expiry rule (issue #883, `docs/design/dwell-expiry-tolerance.md`).
-/// The cycle window (`time >= tStart and time < tEnd`) is not a dwell and keeps its own
-/// comparison (issue #910).
+///
+/// The cycle window is not a dwell: it is a position on a lattice anchored at the cycle anchor
+/// `t0`, true on `[t0 + k * period, t0 + (k + u) * period)` for every whole `k`. The frame decides
+/// which cycle it is in by the pulse lattice's rule (`crate::pulse_lattice`, issue #910, owner
+/// ruling of 2026-12-06), within at most `1e-9 * period` plus four units in the last place of the
+/// larger of `|t|` and `|t0|`, and never more than a quarter of the narrower of the true and
+/// false stretches. So at a frame period that is not a power of two the frame that starts or ends
+/// a cycle does so at the frame it names, including at a large `t0`, on a host clock that
+/// supplies each instant to within a unit in the last place (`docs/host-responsibilities.md`),
+/// and a frame up to that tolerance before an edge counts as on it. The source writes the cycle start as
+/// `t0 + round(integer((time-t0)/period)*period, n=6)`; the engine does not round `k * period`
+/// to six decimals, so where `k * period` is not a multiple of 1e-6 (a period of 1/3 s) a cycle
+/// starts and ends up to 5e-7 s from where the source puts it. `u <= 0` is false, `u >= 1` true,
+/// and a `u`, `t` or `t0` that is not finite false.
 ///
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses
@@ -198,10 +210,7 @@ fn cycle_output(t: Time, u: f64, t0: Time, period: f64) -> bool {
     if u >= 1.0 {
         return true;
     }
-
-    let t_start = t0 + buildings_round_six(math::floor((t - t0) / period) * period);
-    let t_end = t_start + u * period;
-    t >= t_start && t < t_end
+    pulse_high(t, t0, period, u)
 }
 
 fn adjusted_period(block: LogicalVariablePulse) -> f64 {
@@ -227,15 +236,6 @@ fn effective_min_hold(min_hold: f64) -> f64 {
         min_hold
     } else {
         MIN_VARIABLE_PULSE_TIME
-    }
-}
-
-fn buildings_round_six(x: f64) -> f64 {
-    const FACTOR: f64 = 1_000_000.0;
-    if x > 0.0 {
-        math::floor(x * FACTOR + 0.5) / FACTOR
-    } else {
-        math::ceil(x * FACTOR - 0.5) / FACTOR
     }
 }
 

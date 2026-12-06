@@ -6,6 +6,7 @@
 //! evaluated only during generation; runtime tests replay the frozen CSV bytes.
 
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
+use crate::pulse_lattice::pulse_high;
 
 use super::cooling_only_controller_airflow::{
     AlarmInput, AlarmsState, DamperInput, DamperState, SystemRequestInput, SystemRequestsState,
@@ -329,24 +330,12 @@ fn source_ramp(t: f64, height: f64, duration: f64, offset: f64, start: f64) -> f
         }
 }
 
+/// `CDL.Logical.Sources.Pulse` at `t`: the lattice anchored at `round(mod(shift, period), 6)`,
+/// the frame deciding its cell by the pulse lattice's rule (`crate::pulse_lattice`, issue #910).
+/// The controller's pulses have widths below 1.
 fn source_pulse(t: f64, width: f64, period: f64, shift: f64) -> bool {
-    let phase = shift - (shift / period).floor() * period;
-    let mut t0 = round_six((t / period).floor() * period + phase);
-    let mut t1 = t0 + width * period;
-    if t + period < t1 {
-        t0 -= period;
-        t1 -= period;
-    }
-    if t >= t1 {
-        t0 += period;
-    } else if t < t0 {
-        t1 -= period;
-    }
-    if t0 < t1 {
-        t >= t0 && t < t1
-    } else {
-        !(t >= t1 && t < t0)
-    }
+    let anchor = round_six(shift - (shift / period).floor() * period);
+    pulse_high(t, anchor, period, width)
 }
 
 fn round_six(value: f64) -> f64 {

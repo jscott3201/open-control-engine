@@ -1,6 +1,7 @@
 //! Typed `CDL.*.Sources.Pulse` goldens derived from the Buildings source equations.
 
 use crate::oracle::{Golden, Sample, ValueKind};
+use crate::pulse_lattice::pulse_high;
 
 fn b(x: bool) -> Sample {
     Sample::Boolean(x)
@@ -159,30 +160,18 @@ fn integer_pulse_y(
     }
 }
 
+/// `Pulse.mo`'s output at `t`: true on `[a + k * period, a + (k + width) * period)` for every
+/// integer `k`, with `a = round(mod(shift, period), 6)`, the first instant the source computes
+/// (`round(integer(time/period)*period + mod(shift,period), n=6)`) for a run starting in
+/// `[0, period)`; its later `sample(t0, period)` instants are `a + k * period`, not rounded one
+/// by one. The frame decides its cell by the pulse lattice's rule (`crate::pulse_lattice`, issue
+/// #910). A `width` of 1 is always true.
 fn logical_pulse_y(t: f64, width: f64, period: f64, shift: f64) -> bool {
     if width >= 1.0 {
         return true;
     }
-
-    let phase = modelica_mod(shift, period);
-    let mut t0 = buildings_round_six((t / period).floor() * period + phase);
-    let mut t1 = t0 + width * period;
-
-    if t + period < t1 {
-        t0 -= period;
-        t1 -= period;
-    }
-    if t >= t1 {
-        t0 += period;
-    } else if t < t0 {
-        t1 -= period;
-    }
-
-    if t0 < t1 {
-        t >= t0 && t < t1
-    } else {
-        !(t >= t1 && t < t0)
-    }
+    let anchor = buildings_round_six(modelica_mod(shift, period));
+    pulse_high(t, anchor, period, width)
 }
 
 fn modelica_mod(x: f64, y: f64) -> f64 {
@@ -195,5 +184,43 @@ fn buildings_round_six(x: f64) -> f64 {
         (x * FACTOR + 0.5).floor() / FACTOR
     } else {
         (x * FACTOR - 0.5).ceil() / FACTOR
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Issue #910: 6 * 0.3 is a rounding short of the fourth cell's start at 1.8 s. Compared raw
+    /// against that start rounded to six decimals, the frame read as in the third cell.
+    #[test]
+    fn a_frame_a_rounding_short_of_a_cell_start_opens_the_pulse() {
+        let frames: Vec<bool> = (0..12)
+            .map(|k| logical_pulse_y(f64::from(k) * 0.3, 0.5, 0.6, 0.0))
+            .collect();
+        let expected: Vec<bool> = (0..12).map(|k| k % 2 == 0).collect();
+        assert_eq!(frames, expected);
+    }
+
+    /// The golden row this rule moved: -1.0 is the exclusive fall of the cell [-1.4, -1.0). An
+    /// f64 evaluation of the source's `t1 = -1.4 + 0.4` is -0.9999999999999999 and reads true
+    /// there; the lattice reads the frame on the fall.
+    #[test]
+    fn the_fall_of_the_negative_cell_is_exclusive() {
+        assert_eq!(-1.4 + 0.2 * 2.0, -0.9999999999999999);
+        assert!(logical_pulse_y(-1.4, 0.2, 2.0, 0.6));
+        assert!(!logical_pulse_y(-1.0, 0.2, 2.0, 0.6));
+    }
+
+    /// A shift off the microsecond grid anchors the lattice at its fold rounded to six decimals.
+    #[test]
+    fn the_phase_is_the_folded_shift_rounded_to_six_decimals() {
+        for shift in [0.300_000_4, -0.699_999_6] {
+            let y: Vec<bool> = [0.299_999_9, 0.3, 0.799_999_9, 0.8]
+                .iter()
+                .map(|&t| logical_pulse_y(t, 0.5, 1.0, shift))
+                .collect();
+            assert_eq!(y, [false, true, true, false], "shift {shift}");
+        }
     }
 }

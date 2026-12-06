@@ -2,6 +2,7 @@
 
 use crate::dwell::dwell_reached;
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
+use crate::pulse_lattice::pulse_high;
 
 const CLASS: &str = "CDL.Logical.VariablePulse";
 
@@ -179,6 +180,11 @@ fn trace(params: TraceParams, steps: &[(f64, f64)]) -> Vec<bool> {
     out
 }
 
+/// The cycle window: true on `[t0 + k * period, t0 + (k + u) * period)` for every whole `k`, the
+/// frame deciding its cycle by the pulse lattice's rule (`crate::pulse_lattice`, issue #910). The
+/// source writes the cycle start as `t0 + round(integer((time-t0)/period)*period, n=6)`; the
+/// lattice does not round `k * period`, which moves a start by up to 5e-7 s where `k * period` is
+/// not a multiple of 1e-6 (none of the goldens' periods).
 fn cycle_y(time: f64, u: f64, t0: f64, period: f64) -> bool {
     if u <= 0.0 {
         return false;
@@ -186,22 +192,11 @@ fn cycle_y(time: f64, u: f64, t0: f64, period: f64) -> bool {
     if u >= 1.0 {
         return true;
     }
-    let t_start = t0 + buildings_round_six(((time - t0) / period).floor() * period);
-    let t_end = t_start + u * period;
-    time >= t_start && time < t_end
+    pulse_high(time, t0, period, u)
 }
 
 fn adjusted_period(params: TraceParams) -> f64 {
     params.period.max(params.min_hold * 2.02)
-}
-
-fn buildings_round_six(x: f64) -> f64 {
-    const FACTOR: f64 = 1_000_000.0;
-    if x > 0.0 {
-        (x * FACTOR + 0.5).floor() / FACTOR
-    } else {
-        (x * FACTOR - 0.5).ceil() / FACTOR
-    }
 }
 
 #[cfg(test)]
@@ -209,8 +204,24 @@ mod tests {
     use super::*;
     use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
 
+    /// Issue #910: on a 0.3 s clock each cycle of 0.6 s opens at the frame it names, from time
+    /// zero (frame 6 is a rounding short of 1.8 s) and from an anchor a year in.
+    #[test]
+    fn cycles_open_and_close_at_the_frames_they_name() {
+        let params = TraceParams {
+            period: 0.6,
+            delta_u: 0.01,
+            min_hold: 0.001,
+        };
+        for t0 in [0.0, 31_536_000.0, 1e9 + 0.7] {
+            let steps: Vec<(f64, f64)> = (0..40).map(|k| (t0 + f64::from(k) * 0.3, 0.5)).collect();
+            let expected: Vec<bool> = (0..40).map(|k| k % 2 == 0).collect();
+            assert_eq!(trace(params, &steps), expected, "from {t0}");
+        }
+    }
+
     /// Issue #883: the minimum hold ends at the frame it names. The width is 0 or 1, so the
-    /// cycle window (which keeps its own rule) is a level and only the hold decides.
+    /// cycle window (the pulse lattice, issue #910) is a level and only the hold decides.
     #[test]
     fn the_minimum_hold_ends_at_the_frame_it_names() {
         assert_each_dwell_ends_at_its_named_frame(Pair::Elapsed, |clock, arm, d| {
