@@ -422,7 +422,7 @@ fn duty_ratios_outside_the_open_unit_interval_read_as_the_source_arithmetic_give
 fn a_duty_ratio_of_plus_infinity_reads_false() {
     // The engine reads a u that is not finite as false. The source's arithmetic differs here:
     // t_end = t_sta + inf * period is +inf, so VariablePulse.mo is true at every frame. This
-    // predates issue #910 and is kept; it is reported for an issue of its own.
+    // predates issue #910 and is kept; it is issue #921.
     let block = variable_pulse(1.0, 0.01, 0.01);
     let u = f64::INFINITY;
     assert_eq!(
