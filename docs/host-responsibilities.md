@@ -206,6 +206,13 @@ thirtieth frame although `f64` cannot hold those instants. Three things follow f
   passes a power of two toward zero can clear `TimerAccumulating`'s `passed` for a few frames
   across a rising edge of `u`. A clock at or above 0 does neither.
 
+**Pulses need the same clock.** `Sources.Pulse` and `VariablePulse`'s cycle window decide which
+cell of their lattice a frame lies in within a tolerance of the same shape (the
+[pulse lattice](execution-profile.md#pulse-lattice), issue #910): a frame up to `1e-9 * period`
+plus four units in the last place before an edge counts as on it. The first two points above
+hold for them too. A clock made by adding the period drifts past that tolerance even from time
+zero (at 0.1 s frames, after about 1535 s), and the pulse then opens or closes a frame late.
+
 ## One call is one HostTick transition
 
 The engine uses the fixed [HostTick v1 execution profile](execution-profile.md). Every successful

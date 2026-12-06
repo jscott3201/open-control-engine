@@ -346,8 +346,34 @@ where `ulp(x)` is the distance from `|x|` to the next larger `f64`.
 | Early by | At most the tolerance: a duration authored to end up to the tolerance after a frame ends at that frame. For a 60 s dwell at UNIX epoch time that is 1e-6 s. |
 | A negative clock | The unit shrinks as a negative clock runs toward zero, so the answer for one dwell is not monotone across a power of two. `Stage` stores its condition and is unaffected. `Proof`'s inner timer is recomputed each frame and needs frame steps of at least four units in the last place of the frame time ([host responsibilities](host-responsibilities.md)). `TimerAccumulating` compares one accumulated time at two sites: if the clock passes a power of two toward zero between the frame that set `passed` and a later rising edge of `u`, the edge can clear `passed` until the threshold comparison sets it again (true, false, true), a documented limit accepted by the lead session on 2026-12-04, not an owner ruling. A clock at or above 0 cannot do any of this. |
 | Outputs that are times | `Timer.y` and `TimerAccumulating.y` are emitted as computed. A model that compares one with a constant through a `Greater` block compares exactly. |
-| Left exact | `Reals.MovingAverage`'s switch from the start-up mean to the window mean (issue #909); `VariablePulse`'s cycle window and `Sources.Pulse`'s floor (issue #910), which are positions in a period, not dwells; parameter tests such as `t <= 0`. |
+| Left exact | `Reals.MovingAverage`'s switch from the start-up mean to the window mean (issue #909); parameter tests such as `t <= 0`. `VariablePulse`'s cycle window and `Sources.Pulse` are positions in a period, not dwells: they take the [pulse lattice](#pulse-lattice)'s rule (issue #910). |
 | State | No layout changes. `TrueHoldWithReset` keeps its strict `timer < duration` beside the rule, so a restored NaN timer word still releases the hold. |
+
+## Pulse lattice
+
+`Logical.Sources.Pulse` (and the `Reals` and `Integers` pulses built on it) and
+`Logical.VariablePulse`'s cycle window are pulse trains on a lattice: cells one `period` long
+that start at `anchor + k * period` for every integer `k`, each true for its first `width` of a
+period (`u` for `VariablePulse`), rising edge inclusive and falling edge exclusive. The anchor is
+`round(mod(shift, period), 6)` for `Sources.Pulse` and the cycle anchor `t0` for `VariablePulse`.
+A frame at time `t` decides which cell it lies in and how far into it by one rule (issue #910;
+owner ruling of 2026-12-06; [design note, section 4.2.1](design/dwell-expiry-tolerance.md#421-the-pulse-lattice-issue-910)):
+
+```text
+tol = min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, width / 4, (1 - width) / 4)
+x   = (t - anchor) / period + tol
+true when x - floor(x) < width
+```
+
+| Boundary | HostTick v1 behavior |
+| --- | --- |
+| Why | At a frame period that is not a power of two the frame that should open or close a pulse is often a rounding short of the edge, and the classes read it a frame late. |
+| The terms | `1e-9` is the periodic family's index tolerance; four units of the clock cover the rounding of the instants and of the quotient at any magnitude (one unit is 2.4e-7 s at 1.7e9 s). |
+| The cap | A quarter of the narrower of the true and false stretches, so a frame exactly on a start is true and one exactly on a fall false however narrow either stretch, down to a few units of the quotient `(t - anchor) / period`. |
+| On which clocks | A host that supplies each frame instant to within a unit in the last place (the nearest `f64`, `t0 + k * dt` or `k * dt`): at 0.1, 0.2, 0.3 and 1/3 s frames from starts between -1.7e9 and 1.7e9 s, a float-exact port of the rule (not the engine) read none of 957 million frames wrong; the engine's own tests drive both classes over about 3 million such frames, and two goldens pin frames at 1767225600 s that the `1e-9` term alone reads wrong. A clock made by adding the period drifts past the tolerance (at 0.1 s frames from 0, after about 1535 s); that is the host's ([host responsibilities](host-responsibilities.md)). |
+| Early by | At most `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`: a frame that close before an edge counts as on it. 9.5e-7 s at 1.7e9 s for a period of a second or less. |
+| Against the source | `Sources.Pulse`'s `sample(t0, period)` instants are not rounded one by one, and neither is the lattice. `VariablePulse.mo` rounds each cycle start `k * period` to six decimals; the engine does not, so a start can differ by up to 5e-7 s where `k * period` is not a multiple of 1e-6 (a period of 1/3 s). |
+| Unchanged | `Sources.Pulse` at width 1 is true; a time that is not finite is false; invalid parameters degrade as before. `VariablePulse` is false at `u <= 0`, true at `u >= 1`, false for a non-finite `u`, `t` or `t0` (at `u = +inf` the source's arithmetic gives true); its minimum hold keeps the dwell rule; no state layout changes. A period that is not finite or not positive is false: `VariablePulse`'s adjusted period is `+inf` for a minimum hold above about 8.9e307 s, where the source's cycle is false too. The periodic family (`SampleTrigger`, the sampled `Discrete` classes) keeps its own index rule (issue #919). |
 
 ## Host observation
 

@@ -7,6 +7,9 @@ use oce_model::{ParamTable, Value};
 use super::{
     Block, BlockKind, Ctx, LogicalVariablePulse, NoopDiagnostics, ParamRule, PortKind, lookup,
 };
+use crate::pulse_lattice_tests::{
+    LARGE_STARTS, Misreads, NEAR_ZERO_STARTS, TICKS_PER_SECOND, lattices, runs,
+};
 
 fn init_region(block: &dyn Block) -> Vec<u64> {
     let mut region = vec![0u64; block.state_len()];
@@ -248,4 +251,207 @@ fn repeated_runs_are_deterministic() {
         .collect::<Vec<_>>();
     assert_eq!(left, right);
     assert_eq!(left_region, right_region);
+}
+
+/// `frames` frames of a clock that adds `dt` to `t0` once per frame, all at duty ratio `u`.
+fn product_frames(t0: f64, dt: f64, frames: i32, u: f64) -> Vec<(f64, f64)> {
+    (0..frames).map(|k| (t0 + f64::from(k) * dt, u)).collect()
+}
+
+#[test]
+fn a_frame_a_rounding_short_of_a_cycle_start_opens_the_cycle() {
+    // Issue #910: frame 6 of a 0.3 s clock is 1.7999999999999998, a rounding short of the fourth
+    // cycle's start at 1.8 s. The window before compared the frame time raw against that start
+    // rounded to six decimals, 1.8, and read the frame as in the third cycle, a frame late.
+    let block = variable_pulse(0.6, 0.01, 0.001);
+    let expected: Vec<bool> = (0..12).map(|k| k % 2 == 0).collect();
+    assert_eq!(run(&block, &product_frames(0.0, 0.3, 12, 0.5)), expected);
+}
+
+#[test]
+fn cycles_keep_their_frames_from_a_large_anchor() {
+    // A year in, one unit of the clock is 3.7e-9 s, 1.2e-8 of a 0.3 s cycle: 1e-9 alone puts the
+    // frame on the fall of a third of a cycle, t0 + 4 * 0.1, a rounding short and reads it true.
+    let block = variable_pulse(0.3, 0.01, 0.001);
+    let expected: Vec<bool> = (0..9).map(|k| k % 3 == 0).collect();
+    assert_eq!(
+        run(&block, &product_frames(31_536_000.0, 0.1, 9, 1.0 / 3.0)),
+        expected
+    );
+    let block = variable_pulse(0.6, 0.01, 0.001);
+    let expected: Vec<bool> = (0..8).map(|k| k % 2 == 0).collect();
+    assert_eq!(
+        run(&block, &product_frames(1e9 + 0.7, 0.3, 8, 0.5)),
+        expected
+    );
+}
+
+/// Drives `VariablePulse` over every run from `starts`, a fresh block per run so the cycle anchor
+/// is the run's first frame, and requires every frame to read as the oracle names it. Answers what
+/// the rejected rules would have misread on the same frames.
+fn variable_pulse_sweep(starts: &[i64]) -> Misreads {
+    let mut misreads = Misreads::default();
+    for run in runs(starts) {
+        let lattice = run.lattice;
+        let block = variable_pulse(lattice.period(), 0.01, 0.001);
+        let mut region = init_region(&block);
+        let t0 = run.times[0];
+        for (k, &t) in (0_i64..).zip(&run.times) {
+            let expected = lattice.oracle(k, 0);
+            assert_eq!(
+                tick_at(&block, &mut region, t, lattice.width()),
+                expected,
+                "{lattice:?} on the {:?} clock from tick {}: frame {k} at {t}",
+                run.clock,
+                run.start
+            );
+            misreads.count(t, t0, lattice, expected);
+        }
+    }
+    misreads
+}
+
+#[test]
+fn cycle_edges_fall_on_the_frames_they_name_near_time_zero() {
+    let misreads = variable_pulse_sweep(&NEAR_ZERO_STARTS);
+    assert!(misreads.is_a_share(misreads.exact_floor), "{misreads:?}");
+}
+
+#[test]
+fn cycle_edges_fall_on_the_frames_they_name_at_large_magnitudes_of_time() {
+    let misreads = variable_pulse_sweep(&LARGE_STARTS);
+    assert!(
+        misreads.is_a_share(misreads.index_tolerance_alone),
+        "{misreads:?}"
+    );
+}
+
+#[test]
+fn a_summed_clock_from_time_zero_reads_every_frame_as_named_for_six_thousand_frames() {
+    // Near time zero a clock that adds its period stays inside the tolerance for 6000 frames; its
+    // drift past that is the host's to prevent (`docs/host-responsibilities.md`).
+    for lattice in lattices() {
+        let block = variable_pulse(lattice.period(), 0.01, 0.001);
+        let mut region = init_region(&block);
+        let dt = lattice.frame_ticks as f64 / TICKS_PER_SECOND as f64;
+        let mut t = 0.0;
+        for k in 0..6000 {
+            assert_eq!(
+                tick_at(&block, &mut region, t, lattice.width()),
+                lattice.oracle(k, 0),
+                "{lattice:?}: frame {k} at {t}"
+            );
+            t += dt;
+        }
+    }
+}
+
+#[test]
+fn cycle_starts_are_not_rounded_to_six_decimals() {
+    // The source writes the cycle start as t0 + round(k * period, 6): with a period of 1/3 s it
+    // puts the second cycle at 0.333333 s (true until 0.4999997 s) and the third at 0.666667 s.
+    // The engine keeps the lattice t0 + k * period: true at 0.4999999 s and at 0.6666668 s.
+    let block = variable_pulse(1.0 / 3.0, 0.01, 0.001);
+    assert_eq!(
+        run(
+            &block,
+            &[
+                (0.0, 0.5),
+                (0.499_999_9, 0.5),
+                (0.5, 0.5),
+                (0.666_666_8, 0.5)
+            ]
+        ),
+        vec![true, true, false, true]
+    );
+}
+
+#[test]
+fn narrow_duty_ratios_take_a_quarter_of_their_stretch_as_tolerance() {
+    // A true stretch of 2^-48 of a 1 s cycle: a quarter of it before the start reads as on it,
+    // and a quarter of it before the fall as on the fall.
+    let stretch: f64 = 1.0 / 281_474_976_710_656.0;
+    let quarter = stretch / 4.0;
+    let block = variable_pulse(1.0, 0.01, 1e-30);
+    let frames = [
+        0.0,
+        0.5,
+        (1.0 - quarter).next_down(),
+        1.0 - quarter,
+        (1.0 + stretch - quarter).next_down(),
+        1.0 + stretch - quarter,
+    ];
+    let steps: Vec<(f64, f64)> = frames.iter().map(|&t| (t, stretch)).collect();
+    assert_eq!(
+        run(&block, &steps),
+        vec![true, false, false, true, true, false]
+    );
+    // A false stretch one unit wide: the frame on it is false, the next start true.
+    let widest = 1.0_f64.next_down();
+    let steps = [
+        (0.0, widest),
+        (0.5, widest),
+        (widest, widest),
+        (1.0, widest),
+    ];
+    assert_eq!(run(&block, &steps), vec![true, true, false, true]);
+}
+
+#[test]
+fn duty_ratios_outside_the_open_unit_interval_read_as_the_source_arithmetic_gives() {
+    // The source's t_end = t_sta + u * period: no frame of the cycle lies before it for u <= 0
+    // (or -inf, or NaN), every frame does for u >= 1.
+    let block = variable_pulse(1.0, 0.01, 0.01);
+    for (u, expected) in [
+        (-0.5, false),
+        (0.0, false),
+        (1.0, true),
+        (1.5, true),
+        (f64::NEG_INFINITY, false),
+        (f64::NAN, false),
+    ] {
+        assert_eq!(
+            run(&block, &[(0.0, u), (0.5, u), (0.75, u)]),
+            vec![expected; 3],
+            "u {u}"
+        );
+    }
+}
+
+#[test]
+fn a_duty_ratio_of_plus_infinity_reads_false() {
+    // The engine reads a u that is not finite as false. The source's arithmetic differs here:
+    // t_end = t_sta + inf * period is +inf, so VariablePulse.mo is true at every frame. This
+    // predates issue #910 and is kept; it is issue #921.
+    let block = variable_pulse(1.0, 0.01, 0.01);
+    let u = f64::INFINITY;
+    assert_eq!(
+        run(&block, &[(0.0, u), (0.5, u), (0.75, u)]),
+        vec![false; 3]
+    );
+}
+
+#[test]
+fn frames_whose_time_is_not_finite_read_false() {
+    let block = variable_pulse(1.0, 0.01, 0.01);
+    for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(run(&block, &[(t, 0.5)]), vec![false], "t {t}");
+    }
+}
+
+#[test]
+fn a_minimum_hold_that_overflows_the_adjusted_period_reads_false() {
+    // A minimum hold above about 8.9e307 s makes the adjusted period max(period, 2.02 *
+    // minTruFalHol) +inf. The source's cycle start is then NaN (0 * inf) and its cycle false; the
+    // pulse lattice reads a period that is not finite as false too, where an unguarded quotient
+    // of 0 would read every frame true.
+    assert_eq!(1e308 * 2.02, f64::INFINITY);
+    let block = variable_pulse(4.0, 0.01, 1e308);
+    assert_eq!(
+        run(&block, &[(0.0, 0.5), (1.0, 0.5), (4.0, 0.5), (8.0, 0.5)]),
+        vec![false; 4]
+    );
+    // Below the overflow the period is the hold's 2.02 times and the cycle opens at t0.
+    let block = variable_pulse(4.0, 0.01, 1e307);
+    assert_eq!(run(&block, &[(0.0, 0.5), (1.0, 0.5)]), vec![true; 2]);
 }

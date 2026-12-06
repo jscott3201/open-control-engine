@@ -231,6 +231,20 @@ const SOURCE_PULSE_WIDTH_ONE_PARAMS: &[Param] = &[
         value: ParamValue::Real("0.6"),
     },
 ];
+const SOURCE_PULSE_UNIX_TIME_PARAMS: &[Param] = &[
+    Param {
+        name: "width",
+        value: ParamValue::Real("0.3333333333333333"),
+    },
+    Param {
+        name: "period",
+        value: ParamValue::Real("0.9"),
+    },
+    Param {
+        name: "shift",
+        value: ParamValue::Real("0.0"),
+    },
+];
 const VARIABLE_PULSE_PARAMS: &[Param] = &[
     Param {
         name: "period",
@@ -518,6 +532,14 @@ const CASES: &[BlockCase] = &[
         BOOL_Y,
     ),
     case(
+        "logical_variable_pulse_unix_time",
+        "CDL.Logical.VariablePulse",
+        "VariablePulse/unix_time",
+        U_REAL,
+        VARIABLE_PULSE_PARAMS,
+        BOOL_Y,
+    ),
+    case(
         "logical_sample_trigger",
         "CDL.Logical.Sources.SampleTrigger",
         "Sources/SampleTrigger",
@@ -581,6 +603,14 @@ const CASES: &[BlockCase] = &[
         SOURCE_PULSE_WIDTH_ONE_PARAMS,
         BOOL_Y,
     ),
+    case(
+        "logical_source_pulse_unix_time",
+        "CDL.Logical.Sources.Pulse",
+        "Sources/Pulse/unix_time",
+        &[],
+        SOURCE_PULSE_UNIX_TIME_PARAMS,
+        BOOL_Y,
+    ),
 ];
 
 const STATEFUL_LOGICAL_SLUGS: &[&str] = &[
@@ -608,6 +638,7 @@ const STATEFUL_LOGICAL_SLUGS: &[&str] = &[
     "logical_variable_pulse_endpoints",
     "logical_variable_pulse_minimum_hold",
     "logical_variable_pulse_adjusted_period",
+    "logical_variable_pulse_unix_time",
     "logical_sample_trigger",
     "logical_sample_trigger_shift_after_period",
     "logical_sample_trigger_negative_shift",

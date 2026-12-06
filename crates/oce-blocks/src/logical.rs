@@ -502,7 +502,10 @@ impl Block for Edge {
 /// `1e-9 · period` s **early**, never late (≈1 ns at `period = 1 s`; ≈3.6 µs at `period = 1 h`). This
 /// is bounded, well inside the conformance event-timing band (`07` §8 `atolx`), and never exercised
 /// on the `EventAligned` grid, which lands a tick exactly on every instant (`01` §11.1 req 2).
-const SAMPLE_INDEX_EPS: f64 = 1e-9;
+///
+/// The pulse lattice of `Sources.Pulse` and `VariablePulse`'s cycle window (`crate::pulse_lattice`,
+/// issue #910) uses the same constant as the relative term of its tolerance.
+pub(crate) const SAMPLE_INDEX_EPS: f64 = 1e-9;
 
 /// The warning a `SampleTrigger` emits, once, the first time one frame spans more than one of its
 /// sample instants (issue #800, decision 2): the frame fires once for all of them.

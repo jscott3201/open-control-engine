@@ -75,6 +75,7 @@ mod param_templates;
 mod pid;
 pub mod port_names;
 mod psychrometrics;
+mod pulse_lattice;
 mod reals_arithmetic;
 mod reals_comparators;
 mod reals_filters;
@@ -980,6 +981,9 @@ mod pid_tests;
 
 #[cfg(test)]
 mod psychrometrics_tests;
+
+#[cfg(test)]
+mod pulse_lattice_tests;
 
 #[cfg(test)]
 mod reals_integrator_tests;

@@ -37,7 +37,54 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
-Nothing yet.
+### Block library
+
+- **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
+  (GitHub #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,
+  section 4.2.1). Both are a pulse train on a lattice of cells `anchor + k * period`, true for
+  the first `width` (`u` for `VariablePulse`) of each, the anchor `round(mod(shift, period), 6)`
+  for `Sources.Pulse` and the cycle anchor `t0` for `VariablePulse`. Their predicates compared
+  the frame time raw against cell edges rounded to six decimals, so at a frame period that is
+  not a power of two (0.1 s, 0.3 s, 1/3 s) a frame a rounding short of an edge read **a frame
+  late**: frame 6 of a 0.3 s clock, `1.7999999999999998`, read false for a 0.6 s pulse whose
+  fourth cell starts at 1.8 s, and in a float-exact port 11.6 million of 494.4 million
+  `Sources.Pulse` frames from starts at or above zero read wrong. Both now ask one helper: with
+  `tol = min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, width / 4, (1 - width) / 4)` and
+  `x = (t - anchor) / period + tol`, true when `x - floor(x) < width`. The `1e-9` is the
+  periodic family's index tolerance; alone it misread 33.9 million of the 957.2 million frames
+  the same port measured at 0.1, 0.2, 0.3 and 1/3 s from starts between -1.7e9 and 1.7e9 s, all
+  of them at large magnitudes, and with four units of the clock (the dwell rule's term) none is
+  wrong on clocks whose instants are the nearest `f64`, `t0 + k * dt` or `k * dt`. The cap keeps a frame
+  exactly on a start true and one exactly on a fall false however narrow either stretch, down to
+  a few units of the quotient. **What changes for a model:** an edge a frame reaches a rounding
+  short takes effect at that frame, and a frame up to `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`
+  before an edge counts as on it (9.5e-7 s at 1.7e9 s). **One golden row moved**, by owner
+  ruling: `tools/golden-gen/goldens/CDL/Logical/Sources/Pulse/y.csv` and `reference.csv` (width
+  0.2, period 2, shift 0.6) now read `y = 0` at `t = -1.0`, the exclusive fall of the cell
+  `[-1.4, -1.0)`; they read 1 because the source's `t1 = -1.4 + 0.4` is `-0.9999999999999999`
+  in `f64`, and the source's arithmetic in `f64` gives 1 at that instant (inferred from the
+  arithmetic, not run in a Modelica tool; the engine's fall leads it by 1.1e-16 s, inside the
+  tolerance). The unit test `source_boundaries_are_rising_inclusive_and_falling_exclusive` moved
+  with it. By the owner's further rulings, **two provenance records** state the new rule beside
+  the Modelica source they name (the `reference_rule` of `CDL/Logical/Sources/Pulse/y.prov.json`
+  and `CDL/Logical/VariablePulse/y.prov.json`, no data row), and **two goldens are added** that
+  pin the clock-unit term: `CDL/Logical/Sources/Pulse/unix_time` (0.3 s frames) and
+  `CDL/Logical/VariablePulse/unix_time` (0.4 s frames), from 1767225600 s (2026-01-01 on a
+  Unix-time clock), with 10 of 30 and 2 of 21 frames that the `1e-9` term alone reads wrong.
+  The Tier-A census is 431 provenance records; every other data row and fixture is
+  byte-identical. `VariablePulse` no longer rounds each cycle start
+  `k * period` to six decimals as `VariablePulse.mo` does, so with a period that is not a whole
+  number of microseconds (1/3 s) a cycle starts up to 5e-7 s from the source's start. The guards
+  are unchanged (`Sources.Pulse` true at width 1; `VariablePulse` false at `u <= 0`, true at
+  `u >= 1`; a time or parameter that is not finite as before, an adjusted period that a
+  minimum hold above about 8.9e307 s overflows to `+inf` included), `VariablePulse`'s minimum hold
+  keeps the dwell rule, no state layout changes and there is no version bump. A host clock that
+  adds its period still drifts past the tolerance (at 0.1 s frames from zero, after about
+  1535 s). The periodic family (`SampleTrigger`, the sampled `Discrete` classes) keeps its own
+  rule; its limit at large `|t|` is issue #919. The golden generator's `Sources.Pulse`,
+  `VariablePulse` and cooling-only controller oracles call its own copy of the rule, bound to the
+  engine's by a shared case table (`tools/golden-gen/pulse_lattice_cases.txt`); the execution
+  profile has a new section, "Pulse lattice", and `docs/host-responsibilities.md` a paragraph.
 
 ## 0.7.0
 

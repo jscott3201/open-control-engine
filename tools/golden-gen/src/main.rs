@@ -26,6 +26,7 @@ mod logical_timing_tests;
 mod logical_variable_pulse;
 mod oracle;
 mod psychrometrics;
+mod pulse_lattice;
 mod reals;
 mod reals_filters;
 mod reals_integrator;
