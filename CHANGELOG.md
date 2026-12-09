@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Execution core
+
+- `oce-validate` now reports `single-assignment` when a connection drives a declared external
+  input in a host-built graph. Previously the wire silently displaced the frame's value
+  (GitHub #936, issue #476).
+
 ### Facade
 
 - Frame admission now refuses NaN and infinite Real inputs by default on the facade and on

@@ -22,7 +22,7 @@ fn valid_alias_matches_its_output_source() {
 #[test]
 fn reserved_pass_through_alias_satisfies_deep_graph_rules() {
     // CXF export owns wire representability for host-built references to reserved connectors;
-    // these tests pin the deep gate's current acceptance separately.
+    // the deep gate accepts an alias of the frame-driven pass-through's output.
     let model = ModelGraph {
         blocks: vec![block(0, "urn:oce:lowering#PassThrough.Real", &[0], &[1])],
         connectors: vec![
@@ -77,7 +77,7 @@ fn connection_from_reserved_output_satisfies_deep_graph_rules() {
 }
 
 #[test]
-fn connection_to_reserved_input_satisfies_deep_graph_rules() {
+fn connection_to_frame_driven_reserved_input_is_a_second_driver() {
     let model = ModelGraph {
         blocks: vec![
             block(0, "urn:oce:lowering#PassThrough.Real", &[0], &[1]),
@@ -93,11 +93,9 @@ fn connection_to_reserved_input_satisfies_deep_graph_rules() {
         ..ModelGraph::new()
     };
 
-    assert!(
-        validate(&model)
-            .expect("deep gate accepts reserved target connection")
-            .is_empty()
-    );
+    let error = validate(&model).expect_err("the wire would displace the frame input");
+    assert_eq!(codes(&error.diagnostics), [DiagCode::SingleAssignment]);
+    assert_eq!(error.diagnostics[0].subject.as_deref(), Some("connector#0"));
 }
 
 #[test]
