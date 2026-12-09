@@ -1,6 +1,7 @@
 //! G36 MultiZone VAV ReturnFanDirectPressure sequence oracle.
 
 use crate::oracle::{Golden, InputSeries, ValueKind};
+use crate::reals_moving_average::divisor;
 
 use super::{
     RETURN_FAN_DIRECT_PRESSURE, b, buildings_line, input_b, input_r, r, sequence_golden, unit_ticks,
@@ -163,7 +164,6 @@ struct MovingAverageState {
 
 impl MovingAverageState {
     const DELTA: f64 = 300.0;
-    const MIN_DELTA: f64 = 1e-5;
 
     fn mu_now(&self, t: f64, input: f64) -> f64 {
         self.mu + input * self.prev_t.map_or(0.0, |prev| t - prev)
@@ -173,13 +173,7 @@ impl MovingAverageState {
         let t_start = self.prev_t.map_or(t, |_| self.t_start);
         let mu_now = self.mu_now(t, input);
         let mu_del = self.mu_at(t - Self::DELTA, t, mu_now);
-        let denom = if t >= t_start + Self::DELTA {
-            let retained_lo = self.points.first().map_or(t_start, |point| point.0);
-            let t_lo = (t - Self::DELTA).max(retained_lo).max(t_start);
-            (t - t_lo).max(Self::MIN_DELTA)
-        } else {
-            t - t_start + 1e-3
-        };
+        let denom = divisor(t, t_start, Self::DELTA);
         (mu_now - mu_del) / denom
     }
 
@@ -258,4 +252,21 @@ fn return_fan_direct_pressure_inputs(
         ),
         input_b("supply_fan_status", supply_fan_status.iter().copied()),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MovingAverageState;
+
+    #[test]
+    fn rounded_pressure_frame_uses_the_full_window_divisor() {
+        let start = 1.7e9_f64;
+        let t = (start + 300.0).next_down();
+        let mut average = MovingAverageState::default();
+        average.update(start, 1.0);
+        assert_eq!(
+            average.output(t, 1.0).to_bits(),
+            ((t - start) / 300.0).to_bits()
+        );
+    }
 }

@@ -7,6 +7,8 @@
 //! never interpolates `mu`. `unbounded_history` replays the engine's documented recurrence with
 //! an unbounded `Vec` history, so whenever no tick coalesces the engine must match it bit for bit.
 
+mod startup;
+
 use crate::math;
 use std::cell::RefCell;
 
@@ -96,18 +98,24 @@ fn assert_trace_bits(got: &[Value], want: &[u64]) {
     }
 }
 
+/// Reference divisor on the finite clocks of the history tests.
+fn reference_divisor(t: f64, start: f64, delta: f64) -> f64 {
+    let magnitude = t.abs().max(start.abs());
+    let unit = magnitude.next_up() - magnitude;
+    let tol = (1e-9 + 4.0 * unit / delta).min(0.25);
+    if (t - start) / delta + tol >= 1.0 {
+        delta
+    } else {
+        t - start + 1e-3
+    }
+}
+
 /// Independent exact oracle: the mean over `[t_k - delta, t_k]` of the input held backward over
 /// each tick gap (`u_j` on `(t_{j-1}, t_j]`), or the upstream warm-up quotient before the first
 /// full window. Integrates piece by piece; never interpolates an accumulated integral.
 fn held_backward_mean(delta: f64, steps: &[(f64, f64)], k: usize) -> f64 {
     let t0 = steps[0].0;
     let t = steps[k].0;
-    if t < t0 + delta {
-        let integral = (1..=k)
-            .map(|j| steps[j].1 * (steps[j].0 - steps[j - 1].0))
-            .fold(0.0, |acc, x| acc + x);
-        return integral / (t - t0 + 1e-3);
-    }
     let lo = t - delta;
     let integral = (1..=k)
         .map(|j| {
@@ -120,7 +128,7 @@ fn held_backward_mean(delta: f64, steps: &[(f64, f64)], k: usize) -> f64 {
             }
         })
         .fold(0.0, |acc, x| acc + x);
-    integral / delta
+    integral / reference_divisor(t, t0, delta)
 }
 
 /// The documented recurrence over an unbounded checkpoint history.
@@ -148,11 +156,7 @@ fn unbounded_history(delta: f64, steps: &[(f64, f64)]) -> Vec<f64> {
             }
         };
         let t0 = steps[0].0;
-        let denom = if t >= t0 + delta {
-            delta
-        } else {
-            t - t0 + 1e-3
-        };
+        let denom = reference_divisor(t, t0, delta);
         out.push((mu_now - mu_del) / denom);
         history.push((t, mu_now));
         mu = mu_now;
@@ -385,48 +389,6 @@ fn hour_window_at_one_second_ticks_is_exact_and_never_coalesces() {
         }
     }
     assert!(diag.events.borrow().is_empty());
-}
-
-#[test]
-fn warm_up_and_window_boundary_edges_follow_the_upstream_quotients() {
-    let delta = 100.0;
-    let block = MovingAverage { delta };
-    let mut region = init_region(&block);
-    let steps: Vec<(f64, f64)> = (0..=250)
-        .map(|k| (f64::from(k), f64::from(k % 7)))
-        .collect();
-    for (k, &(t, u)) in steps.iter().enumerate() {
-        let y = real(&tick(&block, &mut region, t, u));
-        let integral = steps[1..=k].iter().map(|s| s.1).fold(0.0, |acc, x| acc + x);
-        if t < delta {
-            // Warm-up: mu over (t - tStart + 1e-3), including t=99, the last warm-up tick.
-            assert_eq!(y.to_bits(), (integral / (t + 1e-3)).to_bits(), "t={t}");
-        } else {
-            // t=100 is the first full window: its target t-delta=0 is exactly the start
-            // checkpoint, and every later target lands exactly on a retained checkpoint.
-            let window = steps[k + 1 - 100..=k]
-                .iter()
-                .map(|s| s.1)
-                .fold(0.0, |acc, x| acc + x);
-            assert_eq!(y.to_bits(), (window / delta).to_bits(), "t={t}");
-        }
-    }
-
-    // A target strictly between two checkpoints interpolates linearly in mu.
-    let block = MovingAverage { delta: 2.5 };
-    let steps = [(0.0, 0.0), (1.0, 4.0), (2.0, 8.0), (3.0, 2.0), (4.0, 6.0)];
-    let (trace, _) = drive(&block, &steps);
-    // t=3: window [0.5, 3] -> 4*0.5 + 8 + 2 = 12; t=4: window [1.5, 4] -> 8*0.5 + 2 + 6 = 12.
-    assert_eq!(real(&trace[3]).to_bits(), (12.0f64 / 2.5).to_bits());
-    assert_eq!(real(&trace[4]).to_bits(), (12.0f64 / 2.5).to_bits());
-
-    // A gap longer than the window: the target falls between the previous tick and now.
-    let block = MovingAverage { delta: 2.0 };
-    let steps = [(0.0, 1.0), (1.0, 1.0), (10.0, 5.0)];
-    let (trace, region) = drive(&block, &steps);
-    // mu(8) interpolates (1, 1)..(10, 46) to 36, so y = (46 - 36)/2 = 5 up to rounding.
-    assert!((real(&trace[2]) - 5.0).abs() <= 1e-12);
-    block.validate_state(&region, 10.0, 10.0).unwrap();
 }
 
 /// Drive `steps` and require no coalescing, no warning and a bit-exact unbounded-history trace.

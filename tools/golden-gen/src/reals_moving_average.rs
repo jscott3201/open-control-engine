@@ -16,6 +16,20 @@
 
 use crate::oracle::{Golden, InputSeries, Sample, ValueKind};
 
+/// Divisor in seconds from the start-anchored frame rule (issue #909). The integration
+/// limits are independent of this decision, including on the first tolerant full frame.
+pub(crate) fn divisor(t: f64, start: f64, delta: f64) -> f64 {
+    let elapsed = t - start;
+    let full = if t.is_finite() && start.is_finite() && delta.is_finite() {
+        let clock_unit = crate::dwell::ulp(start.abs().max(t.abs()));
+        let allowance = (1e-9 + 4.0 * clock_unit / delta).min(0.25);
+        elapsed / delta + allowance >= 1.0
+    } else {
+        t >= start + delta
+    };
+    if full { delta } else { elapsed + 1e-3 }
+}
+
 fn input_r(values: &[f64]) -> InputSeries {
     InputSeries::new(
         "u",
@@ -29,8 +43,7 @@ fn input_r(values: &[f64]) -> InputSeries {
 fn window_mean(time: &[f64], u: &[f64], delta: f64, k: usize) -> f64 {
     let t0 = time[0];
     let t = time[k];
-    let full = t >= t0 + delta;
-    let lo = if full { t - delta } else { t0 };
+    let lo = t - delta;
     let mut integral = 0.0;
     for j in 1..=k {
         let start = if time[j - 1] > lo { time[j - 1] } else { lo };
@@ -38,11 +51,7 @@ fn window_mean(time: &[f64], u: &[f64], delta: f64, k: usize) -> f64 {
             integral += u[j] * (time[j] - start);
         }
     }
-    if full {
-        integral / delta
-    } else {
-        integral / (t - t0 + 1e-3)
-    }
+    integral / divisor(t, t0, delta)
 }
 
 fn outputs(time: &[f64], u: &[f64], delta: f64) -> Vec<Sample> {
@@ -167,8 +176,7 @@ mod tests {
             };
             for k in 0..golden.time.len() {
                 let t = golden.time[k];
-                let full = t >= golden.time[0] + delta;
-                let lo = if full { t - delta } else { golden.time[0] };
+                let lo = t - delta;
                 let mut reversed = 0.0;
                 for j in (1..=k).rev() {
                     let start = golden.time[j - 1].max(lo);
@@ -176,11 +184,7 @@ mod tests {
                         reversed += u[j] * (golden.time[j] - start);
                     }
                 }
-                let denom = if full {
-                    delta
-                } else {
-                    t - golden.time[0] + 1e-3
-                };
+                let denom = divisor(t, golden.time[0], delta);
                 assert_eq!(
                     (reversed / denom).to_bits(),
                     real(&golden.samples[k]).to_bits(),
@@ -189,6 +193,40 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn first_window_divisors_match_the_shared_cases() {
+        let cases = include_str!("../moving_average_divisor_cases.txt");
+        for row in cases
+            .lines()
+            .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        {
+            let fields: Vec<_> = row.split_whitespace().collect();
+            let [t, start, delta, full] = fields[..] else {
+                panic!("expected t, start, delta and full: {row}");
+            };
+            let t: f64 = t.parse().unwrap();
+            let start: f64 = start.parse().unwrap();
+            let delta: f64 = delta.parse().unwrap();
+            let expected = if full.parse::<bool>().unwrap() {
+                delta
+            } else {
+                t - start + 1e-3
+            };
+            let actual = divisor(t, start, delta);
+            if expected.is_nan() {
+                assert!(actual.is_nan(), "{row}");
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits(), "{row}");
+            }
+        }
+    }
+
+    #[test]
+    fn rounded_boundary_divides_only_the_available_integral_by_the_full_window() {
+        let y = window_mean(&[0.2, 0.3], &[1.0, 1.0], 0.1, 1);
+        assert_eq!(y.to_bits(), 0x3fef_ffff_ffff_fffe);
     }
 
     #[test]
