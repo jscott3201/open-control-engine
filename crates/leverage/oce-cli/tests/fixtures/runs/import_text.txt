@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-sequence multizone_vav_economizer_limits_common
+sequence multizone_vav_economizer_limits_common @rootPrefix g36.source
 derived_from none
 param controllerType : SimpleController = SimpleController.PI
 param k : Real = 0.05

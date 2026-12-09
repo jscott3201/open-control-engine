@@ -147,8 +147,16 @@ fn corpus(keep: impl Fn(&str) -> bool) -> Vec<(String, Vec<u8>)> {
 /// The corpus families the sweep runs one test each over; together they are [`IMPORTED`].
 const FAMILIES: &[(&str, &[&str])] = &[
     (
-        "economizer high limits",
-        &["generic_air_economizer_high_limits_"],
+        "ASHRAE high limits",
+        &["generic_air_economizer_high_limits_ashrae_"],
+    ),
+    (
+        "Title 24 differential high limits",
+        &["generic_air_economizer_high_limits_title24_differential_"],
+    ),
+    (
+        "Title 24 fixed high limits",
+        &["generic_air_economizer_high_limits_title24_fixed_"],
     ),
     ("cooling only", &["cooling_only_"]),
     ("overrides and timers", &["reheat_", "generic_time_"]),
@@ -163,9 +171,10 @@ const FAMILIES: &[(&str, &[&str])] = &[
         "zones",
         &["thermal_zones_", "ventilation_zones_", "vav_single_"],
     ),
+    ("air handlers", &["ahu_"]),
     (
-        "air handlers",
-        &["ahu_", "multizone_vav_plant_", "multizone_vav_supply_"],
+        "plant and supply",
+        &["multizone_vav_plant_", "multizone_vav_supply_"],
     ),
 ];
 
@@ -196,8 +205,18 @@ fn the_families_partition_the_imported_corpus() {
 }
 
 #[test]
-fn a_sweep_over_the_economizer_high_limit_fixtures_never_panics() {
-    sweep_family("economizer high limits");
+fn a_sweep_over_the_ashrae_high_limits_never_panics() {
+    sweep_family("ASHRAE high limits");
+}
+
+#[test]
+fn a_sweep_over_the_title24_differential_high_limits_never_panics() {
+    sweep_family("Title 24 differential high limits");
+}
+
+#[test]
+fn a_sweep_over_the_title24_fixed_high_limits_never_panics() {
+    sweep_family("Title 24 fixed high limits");
 }
 
 #[test]
@@ -241,13 +260,17 @@ fn a_sweep_over_the_air_handler_fixtures_never_panics() {
 }
 
 #[test]
-fn a_sweep_over_every_emitted_golden_never_panics() {
+fn a_sweep_over_the_plant_and_supply_fixtures_never_panics() {
+    sweep_family("plant and supply");
+}
+
+fn emitted_goldens(huge: bool) -> Vec<(String, Vec<u8>)> {
     let mut paths: Vec<_> = std::fs::read_dir(fixture("emit"))
         .expect("goldens")
         .map(|e| e.expect("entry").path())
         .collect();
     paths.sort();
-    let documents: Vec<(String, Vec<u8>)> = paths
+    paths
         .iter()
         .map(|path| {
             let name = path
@@ -257,9 +280,18 @@ fn a_sweep_over_every_emitted_golden_never_panics() {
                 .to_owned();
             (name, std::fs::read(path).expect("golden"))
         })
-        .collect();
-    assert!(documents.len() >= 2);
-    assert!(sweep(import_cxf, &documents) > 10_000);
+        .filter(|(_, bytes)| (bytes.len() > 128 * 1024) == huge)
+        .collect()
+}
+
+#[test]
+fn a_sweep_over_the_largest_emitted_goldens_never_panics() {
+    assert!(sweep(import_cxf, &emitted_goldens(true)) > 800);
+}
+
+#[test]
+fn a_sweep_over_the_smaller_emitted_goldens_never_panics() {
+    assert!(sweep(import_cxf, &emitted_goldens(false)) > 9_200);
 }
 
 #[test]

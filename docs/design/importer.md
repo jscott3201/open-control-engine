@@ -437,8 +437,8 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 ## Names and namespace
 
 - **Sequence name.** The trailing identifier of the root `@id` after its last non-identifier
-  character. The corpus namespaces are `http://example.org#g36.source.` and, for three hand-written
-  fixtures, `http://example.org#g36.`. Four in-subset sequence names are exactly 64 bytes, the
+  character. The corpus namespace is `http://example.org#`, with local qualifiers `g36.source`
+  and `g36`. Four in-subset sequence names are exactly 64 bytes, the
   identifier limit; a longer one is refused (`invalid-name`), never truncated.
 - **Local names.** Every node `@id` is `{root}.{local}`, with `local` one identifier (a root member)
   or `block.member`. A part that breaks the identifier **syntax** (a dot, a non-ASCII byte, more than
@@ -510,7 +510,9 @@ this fixed order, whatever its node order: nested composite, conditional compone
 value, port attribute, name. Examples: `multizone_vav_supply_temperature` (nested, conditional,
 `hasConstant`, port bounds) is `nested-composite`; `…_fixed_21` (nested and a 72-byte sequence name)
 is `nested-composite`; `trim_and_respond_have_hol_false` (conditional and an expression) is
-`expression-value` (its declaration guards are supported). The importer checks those classes in that order before reading values, and
+`expression-value` (its declaration guards are supported). A document with conditional keys
+needs readable root ownership and parameter references to establish guard placement and scope;
+a malformed reference there is `wrong-shape`. The importer checks the construct classes in order, and
 the exclusion table, which names one kind per fixture, tests the order.
 
 ## Test plan

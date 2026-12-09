@@ -64,6 +64,17 @@ pub struct Sequence {
 }
 
 impl Sequence {
+    /// The root's local name, including its dot-separated qualifier when present.
+    /// This is the part of the emitted root IRI after the instance namespace.
+    #[must_use]
+    pub fn qualified_name(&self) -> String {
+        if self.root_prefix.is_empty() {
+            self.name.to_string()
+        } else {
+            format!("{}.{}", self.root_prefix, self.name)
+        }
+    }
+
     /// An empty sequence named `name`, derived from nothing, with no annotations.
     #[must_use]
     pub fn new(name: Identifier) -> Self {

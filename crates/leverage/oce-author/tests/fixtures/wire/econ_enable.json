@@ -1,5 +1,6 @@
 {
   "sequence": "econ_enable",
+  "root_prefix": "",
   "derived_from": "",
   "params": [
     {
@@ -12,6 +13,7 @@
     {
       "name": "TOut",
       "type": "Real",
+      "guard": "",
       "quantity": "ThermodynamicTemperature",
       "display_unit": "degC",
       "min": [],
@@ -30,6 +32,7 @@
     {
       "name": "TOutCut",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -50,6 +53,7 @@
     {
       "name": "ecoEna",
       "type": "Boolean",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -70,11 +74,15 @@
     {
       "name": "sub",
       "class": "CDL.Reals.Subtract",
+      "guard": "",
+      "ports": [],
       "params": []
     },
     {
       "name": "hys",
       "class": "CDL.Reals.Hysteresis",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "uLow",

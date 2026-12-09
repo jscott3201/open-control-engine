@@ -116,12 +116,8 @@ pub(crate) struct Scheme {
 
 impl Scheme {
     /// The scheme for `sequence` under `namespace`.
-    pub(crate) fn new(namespace: &str, qualifier: &str, sequence: &str) -> Self {
-        let root = if qualifier.is_empty() {
-            format!("{namespace}{sequence}")
-        } else {
-            format!("{namespace}{qualifier}.{sequence}")
-        };
+    pub(crate) fn new(namespace: &str, sequence: &str) -> Self {
+        let root = format!("{namespace}{sequence}");
         let prefix = format!("{root}.");
         Self { root, prefix }
     }

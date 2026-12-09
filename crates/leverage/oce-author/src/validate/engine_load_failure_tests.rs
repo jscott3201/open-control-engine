@@ -74,7 +74,7 @@ fn coded_error() -> Record<'static> {
 fn judged(records: &[Record<'static>], failed: bool) -> Vec<Finding> {
     findings_of(
         &sequence(),
-        &Scheme::new(NAMESPACE, "", "s"),
+        &Scheme::new(NAMESPACE, "s"),
         records.iter().copied(),
         failed.then(|| FAILURE.to_owned()),
     )

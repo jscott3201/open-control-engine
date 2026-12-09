@@ -183,7 +183,8 @@ an output nothing drives dropped, output bounds dropped, Integer inputs at their
 They agree on the graph and interface sections (`reordered` aside), their two flags, the block
 counts, the notes, the sequence names, the `sequence-renamed` entry and `equal` once those are
 the only entries counted, with the rename pass on and off.
-`tests/cxf_cross_level.rs` holds it over every ordered pair of the 42 tracked authoring fixtures
+Both levels report the qualified local root name (including `g36.source`, for example).
+`tests/cxf_cross_level.rs` holds it over every ordered pair of the 51 tracked authoring fixtures
 that load and over eleven edits of each.
 
 ## The blob comparison
@@ -387,8 +388,10 @@ JSON golden. Two oracles are never blessed. `tests/note_examples.rs` holds the e
 JSON, text and table rows, typed by hand from the note. `tests/rename_oracle.rs` holds a second
 implementation of the note's rename rules, written pair by pair as the note states them and
 sharing nothing with the crate's, and requires the two to agree on 135,168 enumerated pairs of
-small models, sides a validator refuses among them. `tests/model_coverage.rs` edits every field of
-the model one at a time and requires each edit to be reported in the section it belongs to.
+small models, sides a validator refuses among them. `tests/model_coverage.rs` edits the fields the
+authoring adapter reports, one at a time, and checks each edit's section. The authoring diff
+does not yet report declaration guards or instance port bounds; an edit confined to either
+can therefore compare equal at this level.
 
 The CXF adapter's tests: `tests/cxf_examples.rs` (the note's adapter test and the goldens),
 `tests/cxf_cross_level.rs` (the agreement above), `tests/cxf_corpus.rs` (every document of the

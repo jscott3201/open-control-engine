@@ -145,11 +145,7 @@ pub(crate) fn write(
     options: &EmitOptions,
     ports: &[Option<ClassPorts>],
 ) -> Result<Vec<u8>, EmitError> {
-    let scheme = Scheme::new(
-        &options.namespace,
-        &sequence.root_prefix,
-        sequence.name.as_str(),
-    );
+    let scheme = Scheme::new(&options.namespace, &sequence.qualified_name());
     let bytes = writer::document(sequence, &scheme, ports)?.into_bytes();
     check_size(bytes.len())?;
     Ok(bytes)

@@ -1,4 +1,4 @@
-sequence cooling_only_system_requests
+sequence cooling_only_system_requests @rootPrefix g36.source
 derived_from none
 param thrTemDif : Real = 3.0
 param twoTemDif : Real = 2.0

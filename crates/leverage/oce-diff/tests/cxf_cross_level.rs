@@ -16,7 +16,7 @@
 //! `grounded` writes the first list into the model; the corpus here has no narrowing port.
 //!
 //! The models are every tracked authoring fixture (the worked examples and the `every_kind`
-//! pair, the valid wire fixtures of `oce-author`, the 31 G36 corpus documents the importer
+//! pair, the valid wire fixtures of `oce-author`, the 40 G36 corpus documents the importer
 //! reads), every ordered pair of them, and each against a set of deterministic edits of it.
 
 mod support;
@@ -38,15 +38,15 @@ fn loadable(model: &Sequence) -> Option<Loaded> {
 
 /// Assert the claim for one pair of loaded models.
 fn agree(base: (&Sequence, &Loaded), head: (&Sequence, &Loaded), context: &str) {
-    let (grounded_base, grounded_head) = (grounded(base.0), grounded(head.0));
     for renames in [true, false] {
         let mut options = DiffOptions::default();
         options.renames = renames;
         let cxf = diff_topology(&base.1.topology, &head.1.topology, &options)
             .unwrap_or_else(|error| panic!("{context}: {error}"));
-        let authoring = diff(&grounded_base, &grounded_head, &options);
+        let authoring = diff(base.0, head.0, &options);
+        let shared = seen_by_both(&cxf);
         assert_eq!(
-            seen_by_both(&cxf),
+            shared,
             seen_by_both(&authoring),
             "{context}, renames {renames}"
         );
@@ -61,7 +61,7 @@ fn agree(base: (&Sequence, &Loaded), head: (&Sequence, &Loaded), context: &str) 
         );
         assert_eq!(
             serde_json::json!(cxf.summary.equal),
-            seen_by_both(&cxf)["seen_equal"],
+            shared["seen_equal"],
             "{context}"
         );
         assert_eq!(
@@ -97,8 +97,8 @@ fn tracked() -> Vec<(String, Sequence)> {
 #[test]
 fn the_tracked_models_are_the_ones_named_and_load_but_two() {
     let models = tracked();
-    // Ten example sides, three wire fixtures, 31 imported corpus documents.
-    assert_eq!(models.len(), 10 + 3 + 31);
+    // Ten example sides, three wire fixtures, 40 imported corpus documents.
+    assert_eq!(models.len(), 10 + 3 + 40);
     let refused: Vec<&str> = models
         .iter()
         .filter(|(_, model)| loadable(model).is_none())
@@ -109,14 +109,16 @@ fn the_tracked_models_are_the_ones_named_and_load_but_two() {
     assert_eq!(refused, ["every_kind.head", "wire note_example"]);
 }
 
-#[test]
-fn every_ordered_pair_of_tracked_models_agrees_across_the_levels() {
+fn compare_ordered_pairs(multizone_base: bool) {
     let models: Vec<(String, Sequence, Loaded)> = tracked()
         .into_iter()
-        .filter_map(|(name, model)| loadable(&model).map(|loaded| (name, model, loaded)))
+        .filter_map(|(name, model)| loadable(&model).map(|loaded| (name, grounded(&model), loaded)))
         .collect();
-    assert_eq!(models.len(), 42);
+    assert_eq!(models.len(), 51);
     for (base_name, base, base_loaded) in &models {
+        if base.name.as_str().starts_with("multizone_") != multizone_base {
+            continue;
+        }
         for (head_name, head, head_loaded) in &models {
             agree(
                 (base, base_loaded),
@@ -125,6 +127,16 @@ fn every_ordered_pair_of_tracked_models_agrees_across_the_levels() {
             );
         }
     }
+}
+
+#[test]
+fn each_multizone_base_agrees_across_the_levels_against_every_head() {
+    compare_ordered_pairs(true);
+}
+
+#[test]
+fn every_other_base_agrees_across_the_levels_against_every_head() {
+    compare_ordered_pairs(false);
 }
 
 /// A deterministic edit of a model, or `None` where it does not apply.
@@ -327,6 +339,7 @@ fn every_tracked_model_agrees_across_the_levels_with_each_edit_of_it() {
         let Some(loaded) = loadable(&model) else {
             continue;
         };
+        let base = grounded(&model);
         for (at, (edit_name, edit)) in EDITS.iter().enumerate() {
             let Some(edited) = edit(&model) else {
                 continue;
@@ -335,27 +348,28 @@ fn every_tracked_model_agrees_across_the_levels_with_each_edit_of_it() {
                 continue;
             };
             let context = format!("{name}, {edit_name}");
-            agree((&model, &loaded), (&edited, &edited_loaded), &context);
-            agree((&edited, &edited_loaded), (&model, &loaded), &context);
+            let head = grounded(&edited);
+            agree((&base, &loaded), (&head, &edited_loaded), &context);
+            agree((&head, &edited_loaded), (&base, &loaded), &context);
             compared[at].1 += 1;
         }
     }
-    // How many of the 42 loadable models each edit applied to and still loaded: pinned, so that
+    // How many of the 51 loadable models each edit applied to and still loaded: pinned, so that
     // an edit that stops applying cannot pass by comparing nothing.
     assert_eq!(
         compared,
         [
-            ("retune", 36),
-            ("rename one block", 42),
-            ("rename every block", 42),
-            ("drop a block", 10),
-            ("rewire", 24),
-            ("relabel an input", 33),
-            ("assign a default", 23),
-            ("retune a sequence parameter", 18),
-            ("rename the root", 42),
-            ("reverse every list", 42),
-            ("retune twice", 36),
+            ("retune", 45),
+            ("rename one block", 51),
+            ("rename every block", 51),
+            ("drop a block", 16),
+            ("rewire", 33),
+            ("relabel an input", 42),
+            ("assign a default", 29),
+            ("retune a sequence parameter", 22),
+            ("rename the root", 51),
+            ("reverse every list", 51),
+            ("retune twice", 45),
         ]
     );
 }

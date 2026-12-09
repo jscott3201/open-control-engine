@@ -93,7 +93,7 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
 /// every diagnostic back onto the model ([`findings_of`]). A failed load always has an error
 /// finding.
 pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<Finding> {
-    let scheme = Scheme::new(namespace, &sequence.root_prefix, sequence.name.as_str());
+    let scheme = Scheme::new(namespace, &sequence.qualified_name());
     let mut engine = Engine::new();
     match engine.load_cxf_with_receipt(bytes) {
         Ok((receipt, _)) => {

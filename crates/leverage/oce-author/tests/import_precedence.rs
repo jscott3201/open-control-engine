@@ -203,6 +203,18 @@ fn a_sequence_name_longer_than_an_identifier_is_refused_never_truncated() {
 }
 
 #[test]
+fn an_unreadable_root_parameter_list_cannot_establish_guard_scope() {
+    let mut document = host();
+    let root = document.root();
+    let (block, param) = document.first_block_parameter();
+    document.put(&block, "S231:isConditionalComponent", json!(true));
+    document.put(&block, "S231:conditionalExpression", json!("missing"));
+    document.put(&param, "S231:value", json!("a + b"));
+    document.put(&root, "S231:hasParameter", json!("unreadable"));
+    assert_eq!(refusal(&document), ("wrong-shape", root));
+}
+
+#[test]
 fn a_guard_on_a_declared_parameter_does_not_disguise_a_missing_type_as_an_unknown_name() {
     let mut document = host();
     let param = document.first("S231:hasParameter");

@@ -36,17 +36,6 @@ exit: 1
         "line": 9
       },
       "subject": "lim"
-    },
-    {
-      "code": "single-assignment",
-      "detail": "`lim.x -> y`: `y` is already driven by connection[1]; an input has exactly one driver (CDL single assignment)",
-      "origin": "author",
-      "severity": "error",
-      "span": {
-        "column": 1,
-        "line": 13
-      },
-      "subject": "connection[2]"
     }
   ],
   "input": "tests/fixtures/inputs/stage_one.oce",

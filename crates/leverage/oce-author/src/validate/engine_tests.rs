@@ -463,7 +463,7 @@ fn a_diagnostic_on_the_root_maps_to_the_sequence() {
 #[test]
 fn subjects_outside_the_scheme_stay_on_the_sequence_with_the_raw_subject() {
     let s = econ_enable();
-    let scheme = crate::emit::Scheme::new("urn:oce:author:", "", "econ_enable");
+    let scheme = crate::emit::Scheme::new("urn:oce:author:", "econ_enable");
     for raw in [
         "connector#3",
         "block#1",
@@ -611,11 +611,7 @@ m.y -> y
     let (sequence, spans) = crate::text::parse_text_with_spans(text).expect("parses");
     assert!(validate_author_side(&sequence).is_empty());
     let options = EmitOptions::default();
-    let scheme = Scheme::new(
-        &options.namespace,
-        &sequence.root_prefix,
-        sequence.name.as_str(),
-    );
+    let scheme = Scheme::new(&options.namespace, &sequence.qualified_name());
     let emitted = String::from_utf8(emit(&sequence, &options).expect("emits")).expect("UTF-8");
     let node = scheme.member("m", "k");
     assert!(emitted.contains(&format!("\"{node}\"")), "{emitted}");

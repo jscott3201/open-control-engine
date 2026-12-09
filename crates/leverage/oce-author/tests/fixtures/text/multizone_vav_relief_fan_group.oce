@@ -1,4 +1,4 @@
-sequence multizone_vav_relief_fan_group
+sequence multizone_vav_relief_fan_group @rootPrefix g36.source
 derived_from none
 param nSupFan : Integer = 2
 param nRelFan : Integer = 4

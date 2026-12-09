@@ -4,8 +4,8 @@
 //! whatever its node order: nested composite, conditional component, expression value, port
 //! attribute, name. The CXF reader checks the first (a second root) when it finds the root; this
 //! pass checks the other four, class by class over the whole graph, before any value is read. The
-//! pass is lenient about structure it does not need (a malformed relation is skipped here and
-//! refused by the reader, which then reports it in reading order).
+//! pass skips malformed relations it does not need. If a conditional key is present, the root's
+//! ownership and parameter relations must be readable to establish guard placement and scope.
 
 use std::collections::{BTreeMap, BTreeSet};
 

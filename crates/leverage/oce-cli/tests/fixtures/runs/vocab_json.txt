@@ -973,6 +973,11 @@ exit: 0
       "stage": 1
     },
     {
+      "code": "invalid-guard",
+      "meaning": "a declaration guard is malformed or does not type-check against the sequence parameters",
+      "stage": 1
+    },
+    {
       "code": "document-too-large",
       "meaning": "the emitted document is larger than the engine loads",
       "stage": 2
@@ -1085,7 +1090,7 @@ exit: 0
     },
     {
       "code": "conditional-component",
-      "meaning": "a conditional component (outside the subset)"
+      "meaning": "an unsupported guard, conditional flag or conditional declaration site"
     },
     {
       "code": "array-connector",
@@ -1101,7 +1106,7 @@ exit: 0
     },
     {
       "code": "port-attribute",
-      "meaning": "unit, quantity, displayUnit, min, max or nominal on a block port (not authorable)"
+      "meaning": "an instance-port attribute other than a supported numeric bound"
     },
     {
       "code": "connector-attribute",
@@ -1157,6 +1162,7 @@ exit: 0
     "in",
     "out",
     "block",
+    "port",
     "true",
     "false",
     "Real",
