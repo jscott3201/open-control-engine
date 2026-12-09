@@ -1,4 +1,4 @@
-//! Edge-case and never-panic integration tests for the §7.1 resolver (`TESTING.md` pillar 1).
+//! Edge-case and never-panic integration tests for the CXF resolver (`TESTING.md` pillar 1).
 //!
 //! Each test mutates a minimal valid 2-block composite ([`BASE`]) to trigger exactly one failure,
 //! then asserts a **specific** [`DiagCode`] (or [`CxfError::Json`]). The resolver is a *total*

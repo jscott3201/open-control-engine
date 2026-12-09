@@ -340,7 +340,7 @@ rejected is under [Rulings](#rulings).
      nothing registers entries at run time, and the same bytes give the same strings on every
      host.
    - **One recorded rule is reversed.** `TermAttr::Iri` said a unit IRI is never expanded and is
-     compared verbatim. That no longer holds for `unit` and `displayUnit`. A document that connects
+     compared verbatim. For `unit` and `displayUnit`, the reader compares the resolved unit. A document that connects
      an `S231:unit` IRI node to an equal unit string now loads (the third probe case). No corpus
      document does.
    - *(Ruled 2026-11-12.)*

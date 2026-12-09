@@ -359,6 +359,10 @@ G36 fixtures that hold one, whose outputs did not move (GitHub #889).
 
 ### Documentation
 
+- The facade and frame guides describe complete-frame execution and revision-1 descriptors; the
+  content-id guide documents the two-column pin of current ids (GitHub #538). The strict vector
+  and authoring wire reader docs clarify that a line feed in a string must be escaped (GitHub #707).
+
 - **The execution profile lists the classes that store their settled state, and documents
   `Integers.Stage`** (GitHub #891, issue #874). After HostTick v1's sentence on same-time
   evaluation comes the owner's enumerated sentence of 2026-12-02: a class listed there may store,

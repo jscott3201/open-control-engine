@@ -70,8 +70,9 @@ pub enum VectorErrorKind {
     /// format reads a time, outside the range in which every integer is a binary64
     /// ([`crate::MAX_TIME_INTEGER`]).
     IntegerOutOfRange,
-    /// A string carries a control character (anything in C0 but line feed, DEL or C1), raw or
-    /// escaped.
+    /// A string carries a control character, raw or escaped: anything in C0, DEL or C1. The one
+    /// exception is a line feed written as the escape `\n`; a raw line feed inside a string is
+    /// refused like the rest. `\u000A` is the equivalent Unicode escape.
     ControlCharacter,
     /// `schema` is a string other than [`crate::VECTORS_SCHEMA`].
     UnknownSchema,

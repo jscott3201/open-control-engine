@@ -623,8 +623,7 @@ frame restores and continues bit-exactly (`state_family_tests.rs`, with a hold o
 the refusal test of section 5; the frame-digest and blob goldens are confirmed unmoved.
 
 Docs in the build PR: the execution profile (section 4), `docs/verification-evidence.md`,
-`TESTING.md`, the block's rustdoc, the vocabulary `pitfall` note on `holdDuration` (it no longer
-says a hold up to the frame period stops following), `CHANGELOG.md`, and this note's "As landed"
+`TESTING.md`, the block's rustdoc, the vocabulary `pitfall` note on `holdDuration`, `CHANGELOG.md`, and this note's "As landed"
 paragraph.
 
 ## Decisions

@@ -628,7 +628,7 @@ receipt.
 | `too-many-instants`, `too-many-load-bytes`, `too-many-frame-bytes` | bind | the compared-instant, load-byte and byte-frame budgets, checked after the frame budget in that order, with `too-many-points` between the instant and the load-byte budgets *(added 2026-11-11, [work-budget note](vector-work-budget.md))* |
 | `mutant-missing`, `mutant-unlisted`, `too-many-mutant-bytes` | bind | mutant bytes not supplied, supplied without a listing, or past the total byte bound |
 | `mutant-load-failed`, `mutant-boundary-differs`, `mutant-identical` | bind | an invalid mutant |
-| `mutant-param-refused` | bind | a mutant that refuses a parameter edit the subject admits, with the cause `param-range`, `param-type`, `param-structural` or `param-path-unknown` *(added 2026-11-11, owner ruling with part 3; amended 2026-11-22, issue #748: `param-structural` is no longer reachable here, since a block carries only the parameters its class declares and no parameter name is settable on one class and structural on another, so an edit the subject admits is never structural on a mutant)* |
+| `mutant-param-refused` | bind | a mutant that refuses a parameter edit the subject admits, with the cause `param-range`, `param-type`, `param-structural` or `param-path-unknown` *(added 2026-11-11, owner ruling with part 3; amended 2026-11-22, issue #748: `param-structural` is unreachable here, since a block carries only the parameters its class declares and no parameter name is settable on one class and structural on another, so an edit the subject admits is never structural on a mutant)* |
 | `run-refused` | run | an `EngineRefusal::Run` refusal: about the run, not a frame |
 | `compare-refused` | run | a window the envelope gave no result for, with a `cause` from a closed table `oce-verify` owns: the funnel port's ten `CompareError` codes (`invalid-tolerance`, `length-mismatch`, `empty-series`, `too-many-points`, `non-finite-sample`, `x-not-non-decreasing`, `mismatched-endpoints`, `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope`) and `reference-outside-envelope`. A loaded set can reach four of them: `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope` and `reference-outside-envelope`; load and bind refuse the others first *(added 2026-11-20)* |
 | `replay-failed` | run | any other `ReplayError`, with `cause` from a closed kebab-case table `oce-verify` owns and pins (`trace-too-large`, `output-set-changed`, `grid-not-increasing`, `engine-setup`, `source`), never a Rust variant name; `engine-setup` also covers every replay error the table does not name *(amended 2026-11-10, reading 1)* |
@@ -1029,20 +1029,14 @@ library (a clock in a crate that runs none). *(Ruled 2026-11-09: accepted.)*
 **32. Exact mode is `{ "mode": "exact" }`.** No envelope fields. *(2026-11-20: decision 42 gives
 the header of a set with a `within` window.)*
 
-**33. `engine_version` is `CompatibilityDescriptor::current(None).oce_api_version()`, and it is
-hashed.** The facade's Cargo version, which is the workspace version: the first PR after a release
-tag that changes a format's bytes or meaning bumps it on `development` to the next milestone's
-version (#509); by that accessor's own words not a build identity. It stays inside `receipt_id`, so a version bump
-re-blesses every golden receipt. Rejected: leaving it out of the hashed part (two engine versions
-could then issue one receipt id). *(Amended 2026-11-12, owner ruling with issue #593:)* the field
-is filled from `oce_api::ENGINE_VERSION`, spelled `major.minor.patch`: the engine version every
-compiled-schedule blob and state snapshot header of the same build records, and the only one that
-build accepts there, so one name has one meaning. The descriptor's version keeps a pre-release
-suffix and the blob drops it, so a `0.6.0-rc.1` build would have issued receipts saying
-`0.6.0-rc.1` beside blobs saying `0.6.0`. The two agree at every version without a suffix, 0.5.0
-included: nothing written by 0.5.0 changes bytes or meaning, and the same ruling bumps no version
-for it. The field stays hashed, and a change of the pre-release suffix alone now moves no receipt
-id.
+**33. `engine_version` is part of `receipt_id`.** It identifies the engine version, not a
+particular build. The first PR after a release tag that changes a format's bytes or meaning
+bumps the workspace version on `development` (#509). A change to `engine_version` therefore
+requires fresh golden receipts: omitting it would let two engine versions issue one receipt id.
+*Amended 2026-11-12 (owner ruling, issue #593):* take `oce_api::ENGINE_VERSION`, spelled
+`major.minor.patch`, as in the compiled-schedule blob and state snapshot headers. For example,
+`0.6.0-rc.1` in the compatibility descriptor is `0.6.0` in all three places. A pre-release
+suffix alone cannot change a receipt id. For 0.5.0 the two spellings agree.
 
 **34. `oce verify <VECTORS> --subject <FILE>`.** As [CLI](#cli): one vector file and one subject
 per run, the form rule that reads `.cxf.json` as CXF, default emit options for an authored
@@ -1301,11 +1295,9 @@ content ids and blob bytes; `crates/oce-api/tests/engine_0_5_0_artefacts.rs` is 
 
 ## Dependencies and sequencing
 
-1. **#509** (the six format revisions reset to 1, `development` to 0.5.0) is ahead of this work on
-   the tracking checklist. Nothing here embeds one of the six: the receipt carries
-   `oce/receipt/v1`, the `oce:canon1:` id and the engine version (decision 33); the trace is
-   `TRACE_VERSION = 1`; the verifier takes no state snapshot. Golden receipts are blessed after it,
-   because they hash the version.
+1. **Format and engine versions (#509).** The receipt carries `oce/receipt/v1`, the
+   `oce:canon1:` id and the engine version (decision 33); the trace uses `TRACE_VERSION = 1`.
+   The verifier takes no state snapshot. Golden receipts pin the engine version in their hash.
 2. **#460 moves into M3**, as a core PR before part 2: `FrameSlots::output_types()` in slot order.
    Part 2's binding and part 3's boundary comparison both read it. It was headed for M6 until the
    ruling of 2026-11-09.
@@ -1518,7 +1510,7 @@ caps it was written under (#563), and nothing bounds the total work of a run, in
 loads included (#561, which part 4 waits for). *(2026-11-11: the second is closed by the
 [work-budget note](vector-work-budget.md), built in GitHub #570. 2026-12-01: the first is
 closed by pinning the caps, owner ruling of 2026-11-28, issue #563; see [The
-receipt](#the-receipt). "With a cap of zero" above no longer arises in a receipt.)*
+receipt](#the-receipt). A receipt cannot have the zero cap considered above.)*
 
 ### Part 3's readings
 
