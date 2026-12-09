@@ -68,7 +68,7 @@ result alone does not make a failed frame retryable.
 
 ### What an unchanged-state refusal costs
 
-There is no candidate today. `crates/oce-graph/src/frame.rs::FrameDriver::execute` stages directly into `RunState.values` and passes the supplied `&dyn Diagnostics` into evaluation. `eval_tick` sets the model time, writes `values` in emit order and then updates `words` in place. Only after it returns do the previous accepted time and sequence advance.
+Reference execution (`FrameDriver::execute`) stages directly into `RunState.values` and passes the supplied `&dyn Diagnostics` into evaluation. `eval_tick` sets the model time, writes `values` in emit order and then updates `words` in place. Only after it returns do the previous accepted time and sequence advance. The internal checked driver implements the full candidate below; the [host budget](../host-responsibilities.md) includes its private evaluator workspace. No public entry point selects it.
 
 **Corpus cost per frame that reaches evaluation.** On arm64, `size_of::<Value>()` measured 24 bytes, not eight. In each of the 46 G36 goldens in `crates/oce-api/tests/fixtures/blob/`, take the instance section's connector count `C` and sum its state lengths `W`. Those are the two lengths `tick.rs::allocate_state` uses. One copy carries `24C + 8W` bytes; a buffer swap on success needs no copy back.
 

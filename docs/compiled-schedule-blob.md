@@ -352,6 +352,16 @@ the decoder's peak is bounded:
 + 8 x MAX_STATE_WORDS                       32 MiB   the state budget
 ```
 
+This is the public reference decoder's bound. The internal checked executable then reserves
+`8 × state_words + size_of::<Value>() × connectors` and a private copy of the input-gather
+and event-shadow workspace **in addition** to the retained decode.
+Both have the same admission limits. Peak checked construction is the higher of the decoder
+peak and the retained executable plus these buffers; frame warning storage is separate.
+With a full 32 MiB word arena and three connectors, the 64-bit host retained 33,555,644 bytes
+after reference decode. The candidate added 33,554,504 bytes for the two arrays and 96 bytes
+for gather scratch, giving a measured checked construction peak of **67,110,244 bytes**.
+The ordinary `Executable::from_blob` does not make the additional reservation.
+
 The linear term is the decoded executable itself, sized from counts the structural pass checked
 against the bytes. Its costliest record is a connector id in an output list, four encoded bytes
 for about 184 decoded: a block of 200,000 unread outputs holds 44.2× its blob, the densest shape

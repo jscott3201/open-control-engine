@@ -15,6 +15,8 @@ use crate::frame::{
 };
 use oce_model::EnumClassId;
 
+mod unwind;
+
 /// An executable with a sampled delay (so time representability bites) and an adder, its slot
 /// table and its clock.
 struct Rig {

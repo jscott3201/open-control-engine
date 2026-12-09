@@ -164,6 +164,9 @@ fn len(region: &[u64]) -> usize {
 }
 
 fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64) -> f64 {
+    // A restored, ordered pair of finite clocks can span more than f64::MAX.
+    // Since t_start <= prev.0 <= next.0 <= t, ElapsedWindows sees that overflow
+    // later in this emission even if division by the infinite span gave zero.
     let den = next.0 - prev.0;
     if den == 0.0 {
         next.1

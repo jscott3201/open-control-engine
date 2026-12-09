@@ -151,6 +151,7 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
     for (name, _) in fixtures {
         let bytes = std::fs::read(root.join(format!("{name}.oceb"))).unwrap();
         let mut reference = Executable::from_blob(&bytes).unwrap();
+        let mut checked = crate::blob::CheckedExecutable::from_blob(&bytes).unwrap();
         let mut recorded = decode(&bytes).unwrap();
         let cell = Cell::new(None);
         // Decode has already seeded the reference values; run recording from type-zero slots.
@@ -199,9 +200,20 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
                 }
                 inputs.push(value);
             }
-            reference
-                .execute_frame(time, &inputs, &NoopDiagnostics)
-                .unwrap();
+            let warnings = super::CapturingDiagnostics::default();
+            let checked_warnings = super::CapturingDiagnostics::default();
+            let seq = reference.execute_frame(time, &inputs, &warnings).unwrap();
+            assert_eq!(
+                checked.execute_frame(time, &inputs, &checked_warnings),
+                Ok(seq),
+                "{name} frame {frame}"
+            );
+            assert_eq!(
+                *checked_warnings.events.borrow(),
+                *warnings.events.borrow(),
+                "{name} frame {frame}"
+            );
+            super::checked_frames::same_frame(&checked.live, &reference);
             eval_with_probe(
                 &mut EvalContext {
                     model: &recorded.model,

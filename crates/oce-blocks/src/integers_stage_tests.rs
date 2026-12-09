@@ -6,6 +6,59 @@ use oce_model::{ParamTable, Value};
 
 use super::{Block, BlockKind, Ctx, IntegerStage, NoopDiagnostics, PortKind, lookup};
 
+#[test]
+fn update_probes_only_thresholds_skipped_by_emit_or_used_in_settling() {
+    use crate::numeric::{Expression, Probe, Site};
+    use core::cell::Cell;
+    let stage = IntegerStage {
+        n: 3,
+        hold_duration: 2.0,
+        ..IntegerStage::default()
+    };
+    let initial = init_region(&stage);
+    // First tick settles the upper and lower checks to false and true.
+    let mut ready = initial.clone();
+    tick(&stage, &mut ready, 0.0, 0.0);
+    let mut latched = ready.clone();
+    latched[6] = 1;
+    // (emit, update) for the input, upper expression, lower expression respectively.
+    // A rising upper skips lower in emit. Both settled checks then use threshold - h.
+    for (pre, t, u, reads) in [
+        (&initial, 0.0, 0.0, [(false, true); 3]),
+        (&ready, 1.0, 0.0, [(false, true); 3]),
+        (&latched, 2.0, 0.0, [(false, true); 3]),
+        (&ready, 2.0, 0.0, [(true, false); 3]),
+        (
+            &ready,
+            2.0,
+            0.9,
+            [(true, false), (true, false), (false, true)],
+        ),
+    ] {
+        for (site, expected) in [
+            Site::Input(0),
+            Site::Expression(Expression::UpperHysteresisThreshold),
+            Site::Expression(Expression::LowerHysteresisThreshold),
+        ]
+        .into_iter()
+        .zip(reads)
+        {
+            let cell = Cell::new(None);
+            let cx = Ctx::new(t, &NoopDiagnostics)
+                .with_numeric(Probe::recording(&cell).with_nan_at_site(site));
+            let inputs = [Value::Real(u)];
+            stage.emit_from_state(&cx, &inputs, pre, &mut |_, _| {});
+            let emit = cell.take().is_some();
+            stage.update_state(&cx, &inputs, &mut pre.clone());
+            assert_eq!(
+                (emit, cell.get().is_some()),
+                expected,
+                "{site:?}, t={t}, u={u}"
+            );
+        }
+    }
+}
+
 pub(crate) fn init_region(block: &dyn Block) -> Vec<u64> {
     let mut region = vec![0u64; block.state_len()];
     block.init_state(&mut region, &ParamTable::default());

@@ -437,6 +437,16 @@ pub(crate) fn eval_with_probe(
     t_now: f64,
     probe: Probe<'_>,
 ) -> Result<(), EvaluationFault> {
+    eval_frame(ctx, t_now, probe, None)
+}
+
+/// A checked attempt owns all writable buffers but borrows the accepted state's slot directory.
+pub(crate) fn eval_frame(
+    ctx: &mut EvalContext,
+    t_now: f64,
+    probe: Probe<'_>,
+    layout: Option<(&[StateSlot], &[usize])>,
+) -> Result<(), EvaluationFault> {
     let model = ctx.model;
     let schedule = ctx.schedule;
     let blocks = ctx.blocks;
@@ -454,6 +464,7 @@ pub(crate) fn eval_with_probe(
         shadow_scratch,
         t,
     } = &mut *ctx.state;
+    let (slots, slot_of) = layout.unwrap_or((slots, slot_of));
     *t = t_now;
     let cx = Ctx::new(t_now, diag)
         .with_initial(initial)

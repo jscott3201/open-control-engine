@@ -76,6 +76,7 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
         // aren't mutated into invalid indices. Signed -1 is a legitimate integer value.
         let live: &[usize] = match class {
             "CDL.Discrete.FirstOrderHold" => {
+                assert_fields(class, &params, &words, &[]);
                 words[0] = 1;
                 &[1, 3, 4, 5, 6]
             }
@@ -84,6 +85,7 @@ fn every_registry_class_accounts_for_its_resolved_numeric_fields() {
                 &[0, 1]
             }
             "CDL.Discrete.UnitDelay" => {
+                assert_fields(class, &params, &words, &[0, 1]);
                 words[4] = 1;
                 &[0, 1, 2]
             }

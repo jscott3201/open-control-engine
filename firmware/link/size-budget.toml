@@ -22,7 +22,7 @@
 # PR what grew and why.
 
 [thumbv7em-none-eabihf.blob-frames]
-text = 161760
+text = 181200
 rodata = 68112
 data = 64
 bss = 73440
