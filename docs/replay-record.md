@@ -5,7 +5,7 @@
 This is the execution-maintainer detail of PC-039 in the [product contract](product-contract.md).
 It defines **one accepted-frame record**, not a sequence, historian, state snapshot, deployment
 receipt, network protocol or second evaluator. OCE remains synchronous, in-process, database-free
-and file-I/O-free. Nothing is published or qualified for cross-release migration by this format.
+and file-I/O-free. This format does not qualify replay across releases.
 Replay is current/current only (see the [host fallback checklist](host-responsibilities.md));
 the historical v0.1.0 source pin has no replay producer. Cross-build envelopes refuse
 outside OCE before decoding, not through an invented historical replay decoder.

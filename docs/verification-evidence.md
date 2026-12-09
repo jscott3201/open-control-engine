@@ -187,8 +187,8 @@ from every G36 record:
   They check that shared discretization, not continuous-time `.mo` behaviour.
 
   The criterion is `k·dt/Ti ≥ 2`. At that ratio forward Euler applied to the integrator's own
-  time constant has an amplification factor of −1 or below, so the discrete recurrence no longer
-  tracks the continuous PI.
+  time constant has an amplification factor of −1 or below, so the discrete recurrence fails to
+  track the continuous PI.
 
   PI references below the threshold use the same recurrence, but at their golden's step they are
   treated as frame-step-insensitive:
@@ -484,7 +484,7 @@ negated sample on a `Latch`'s `clr`, the fifth of that review, is resolved by is
 pilot column was also run on the engine before the rule: none agrees with OpenModelica there and
 not here. Issue #810 is held to a narrower statement: the two shapes it names agree at every
 frame, and the three `DVG-000013` columns in the table are further from OpenModelica than
-before it, no longer by `clr`: two by the order of a sample and a host level at one instant,
+before it for reasons independent of `clr`: two by the order of a sample and a host level at one instant,
 one by the snapping of an instant between frames. The owner ruled on 2026-11-28 to merge with
 that entry open; it is not accepted. `DVG-000014` was no limit of the rule either, and issue
 #835 resolved it ([design note](design/sample-trigger-negative-start.md)): the three runs from

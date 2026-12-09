@@ -86,6 +86,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
   engine's by a shared case table (`tools/golden-gen/pulse_lattice_cases.txt`); the execution
   profile has a new section, "Pulse lattice", and `docs/host-responsibilities.md` a paragraph.
 
+### Documentation
+
+- **The guides describe the engine as it is** (GitHub #924, issues #538 and #707). The facade and
+  frame guides describe complete-frame execution and revision-1 descriptors without migration
+  voice; the content-id guide documents the two-column pin of current ids; the product contract
+  is at document revision 31. The strict vector and authoring wire reader docs say that a line
+  feed in a string must be escaped: a raw one is refused as `control-character`.
+
 ### Verification
 
 - **The engine and `tools/golden-gen` now require `serde_json` 1.0.157 or later** (GitHub #925,

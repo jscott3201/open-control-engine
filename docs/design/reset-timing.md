@@ -288,8 +288,7 @@ to decide something the note left open, the record is here; the decided text abo
   state region from `init_state` and clears `prev_t`), and a blob load (the initial-state CRC is
   of `init_state`). A mutant that removed the marker check survived for that reason. With
   `true`, the word stays in the state contract's Boolean domain in every state, so the validator
-  needs no special case. The note had also suggested capture cannot see an untouched state; it
-  can (a snapshot after load and before any frame is valid), which no longer matters. Blobs
+  needs no special case. This also covers an untouched state: a snapshot after load and before any frame is valid. Blobs
   compiled before this change that hold `TriggeredSampler` are refused with
   `BlobError::InitialStateMismatch`.
 - **Building 33: four frames appended** (orchestrator's call of 2026-11-22). With the reset at

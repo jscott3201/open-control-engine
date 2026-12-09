@@ -1,9 +1,8 @@
 # Versioned facade contracts
 
-The additive `oce-api` contracts describe metadata and evidence independently of a loaded engine.
-Existing export reports, diagnostic aliases and value/IO types retain their signatures and
-behavior. Load entry points return a plain-data `LoadedModel` beside their report or receipt, and
-the facade no longer re-exports any storage-port item (GitHub #390). There is no enumerated surface baseline before 1.0;
+The `oce-api` contracts describe metadata and evidence independently of a loaded engine.
+Load entry points return a plain-data `LoadedModel` beside their report or receipt. Storage ports
+belong to `oce-store` and are not facade exports. There is no enumerated surface baseline before 1.0;
 the [product contract](product-contract.md) and pre-1.0 change control still apply.
 
 ## Identity glossary
@@ -51,8 +50,9 @@ the [product contract](product-contract.md) and pre-1.0 change control still app
   hand-built model. A load refuses a model with no id with that same error, and one no durable
   snapshot can be taken of with `OcError::State` (`IneligibleModel`) (issue #817), so every
   loaded model has an id and a snapshot; no public load path builds a hand-built model.
-- **Compatibility descriptor** versions the closed public-fact receipt itself. Equality does not
-  establish executable identity, model-specific IO equality, generation, state compatibility or trust.
+- **Compatibility descriptor** versions the closed public-fact receipt itself.
+  An equal descriptor is not a generation fence. Equality does not establish executable identity,
+  model-specific IO equality, state compatibility or trust.
 
 Frame preparation and latest-state inspection resolve model-local connector identities in the IO
 inventory, not storage handles. Load calls no storage port. Preparation admits only complete
@@ -66,13 +66,13 @@ is distinct from authored model identity and is neither portable nor serialized 
 owned vectors. A caller can clone them without retaining an engine or depending directly on
 `oce-blocks`. The [sole-facade consumer fixture](../crates/oce-api/tests/fixtures/catalog_consumer.rs)
 adapts every rule payload and all Studio-shaped catalog fields under the default build; `oce-api`
-declares no cargo features. The existing companion catalog remains supported during migration.
+declares no cargo features. The companion catalog is also supported.
 
 Entries retain registry order; ports, rules, defaults and enum members retain declaration order.
 The projection includes canonical class paths, ordered port kinds/names, named/positional/width-driven
 regimes, every rule and default payload, structural-width flags, conservative statefulness and
 reserved lowering identities. An exhaustive dispatch inside the registry owner requires a complete
-adapter for each rule variant. The prior owner manifest and its exhaustive serializer remain intact.
+adapter for each rule variant.
 
 Default-parameter ports are a metadata view; resolved instance arity can differ. Conservative
 statefulness is a class hint: for example, hysteresis-free comparators resolve algebraically.
@@ -102,10 +102,10 @@ The catalog golden is a metadata regression artifact. A separate byte-arithmetic
 
 ## Immutable producer evidence
 
-`Engine::load_cxf_with_receipt` and `Engine::export_cxf_with_receipt` share the legacy operation
-pipelines. Their success receipts contain the legacy report and independently captured
+`Engine::load_cxf_with_receipt` and `Engine::export_cxf_with_receipt` use the same pipelines as
+`load_cxf` and `export_cxf`. Their success receipts contain the report and an independently captured
 `DiagnosticReceipt`. `into_parts` separates them, so caller edits to report warnings cannot change
-the receipt's provenance. Legacy entrypoints avoid this additional evidence allocation.
+the receipt's provenance. The report-only entry points avoid this additional allocation.
 
 Failures return `OperationFailure`: terminal stage, completed-stage and terminal diagnostics, and
 the original `OcError`/standard error source chain. JSON and projection errors can carry no
@@ -114,7 +114,7 @@ An algebraic-loop refusal records one `Error` per member of one concrete cycle a
 `algebraic-loop` for a connector-level feedthrough cycle (subjects are member connector identities)
 and `block-algebraic-loop` for a block-granularity cycle that atomic firing cannot order (subjects
 are member block identities). A `block-algebraic-loop` refusal does not mean the model breaks CDL's
-model of computation (§7.16 of the OpenBuildingControl (OBC) specification). No connector-level
+model of computation (OBC §7.16). No connector-level
 cycle exists, so the model may be CDL-legal, and the refusal is a
 fail-closed engine coverage limit. The message says so and suggests splitting the block. The block
 shapes that can trigger it and the remedies are listed under
@@ -127,11 +127,10 @@ length and has the form `<kind> member <k> of <n>; next member: <identity>. <cau
 where `<k>` is the member's 1-based loop position; ordering records by `<k>`, or following each
 subject to its next member, reconstructs the loop. The message is still display text, not a
 machine field: the `DiagnosticKey` has no position field, so this is the only carrier. The
-`OperationFailure::error` chain is unchanged (`OcError::Build`, or `OcError::LoadContext` after a
-prior warning) and its display still lists every member in loop order; the legacy `load_cxf`
-error carries no such records.
-An unloaded export retains its existing `export-unsupported` diagnostic. A partial export still
-succeeds with warnings; use the legacy report's completeness check for emitted-document identity.
+`OperationFailure::error` chain carries `OcError::Build`, or `OcError::LoadContext` after a
+prior warning. Its display lists every member in loop order. `load_cxf` returns the error
+without receipt records. An unloaded export reports `export-unsupported`. A partial export
+succeeds with warnings; use `ExportReport::complete` to check whether the export is complete.
 
 Producer stages are explicit boundary labels, not inferred from codes. The ranks are:
 
@@ -163,7 +162,7 @@ list: the CXF reader lists its diagnostics while their messages and subjects fit
 a longer list with one `resource-limit-exceeded` error that counts the diagnostics it does not
 list. That record has no subject, so it sorts first among a receipt's `Import` records
 ([a refusal list is a bounded answer](host-responsibilities.md#a-refusal-list-is-a-bounded-answer)).
-The existing `all_diagnostics` and legacy warning order remain unchanged. The
+Receipt ordering does not reorder the report's `all_diagnostics` or warnings. The
 [receipt schema](../crates/oce-api/contracts/diagnostics.schema.json) describes this separate revision.
 
 ## Other contract descriptors
@@ -183,23 +182,17 @@ they do not promise new JSON wire codecs or schema-driven runtime validation.
 Every completed frame retains warnings. There is no public no-op-sink execution profile or engine
 write-back route. Load has no external side effect and commit ordering is unchanged. These descriptors add no rollback,
 warn-once, escalation, scheduler, equipment policy or safety guarantee. The separately documented
-serialized [admission](host-responsibilities.md#ingest-resource-bounds) and
+serialized [admission](host-responsibilities.md#treat-untrusted-cxf-as-untrusted-input) and
 [replacement](host-responsibilities.md#load-replacement-leaves-no-external-effect) policy
 uses `Import` for byte refusals without adding/reordering stages or changing descriptor bytes.
 
-## Consumer migration boundary
+## Consumer responsibilities
 
-Consumers of removed execution profiles need source migration. New adapters can depend on `oce-api`
-alone for the typed catalog and receipts. Studio retains its full source/build/features identity,
-catalog policy, diagnostic truncation and authored-target mapping. These are separate from the
-facade catalog content tag. No future OCE commit is embedded in the artifact, and this change
-advances no downstream source or pin. Coordinated companion removal remains later work.
-
-This additive contract is separate from the earlier facade contraction, which the product contract
-records under [Fulfilled facade contraction](product-contract.md#fulfilled-facade-contraction).
-Full local tests, exact public baselines and external
-compiler fixtures establish bounded implementation evidence; hosted cross-architecture checks and
-actual downstream qualification remain separate evidence.
+Adapters can depend on `oce-api` alone for the typed catalog and receipts. Studio owns its
+source/build/features identity, catalog policy, diagnostic truncation and authored-target mapping.
+The facade catalog content tag identifies catalog bytes, not the consumer's build. The
+[compiler controls](../scripts/facade_contract/check.py) check selected public and absent names;
+cross-architecture checks and downstream qualification require separate evidence.
 
 ## Closed host compatibility descriptor
 
@@ -274,36 +267,34 @@ generation fencing and equipment policy. OCE is not a signing/PKI authority. Sta
 executable fingerprints, generation tokens and native frame sequence are absent and remain private
 where currently private. Snapshots, restore, frames and admission limits retain their existing rules.
 
-## Complete-frame preparation adoption
+## Complete-frame preparation
 
-`Engine::input_definitions` and `Engine::prepare_frame` add the preparation part of the
+`Engine::input_definitions` and `Engine::prepare_frame` implement the preparation part of the
 [complete-frame contract](complete-frame-contract.md#current-preparation-api). Discover inputs from
 the owned exact-type definitions, not `io().iter().filter(In)`: that point projection includes
 internal driven points, omits strings and projects enums to Int. Supply every canonical definition
 once with a real host observation. The definition's exact inclusive bounds are schema domains, not
 input values or defaults. Missing values are refused rather than seeded or read from storage.
 
-Replace old per-value staging with one complete borrowed-key list passed
-to `prepare_frame(time, entries)`. Preparation returns an owned opaque `PreparedInputFrame` without
+Pass one complete borrowed-key list to `prepare_frame(time, entries)`.
+Preparation returns an owned opaque `PreparedInputFrame` without
 staging the loop's valid prefix. The plan carries all fan-out targets and exact native values, but
 no storage handles or public connector indices. There is no serializable plan or reusable schema/cache
 object. Refresh discovery after successful load/reconfiguration; old plans are invalid after reload
 or dirty resume, including same-byte reload and same-value edits. Clean resume and compatible restore
 alone preserve the context, while an advanced clock can make the submitted time ineligible.
 
-**Do not replace execution with preparation.** Pass the owned plan to `engine.execute_frame(plan)`
-for one complete transition and an owned `CompletedFrame`. The old execution methods and supporting
-types have been removed, without aliases. Hosts own quality, freshness, scheduling, persistence
-and actuation; neither missing observations nor duplicate names are silently accepted.
+Preparation does not advance the engine. Pass the owned plan to `engine.execute_frame(plan)`
+for one complete transition and an owned `CompletedFrame`. Hosts own quality, freshness,
+scheduling, persistence and actuation. Missing observations and duplicate names are refused.
 
 The [public tests](../crates/oce-api/tests/prepare_frame.rs),
 [stateful preservation matrix](../crates/oce-api/tests/prepare_frame_preservation.rs), and
 [private plan/lifecycle census](../crates/oce-api/src/frame_tests.rs) establish the bounded current
 preparation evidence. Execution, shared-core and frame-only contraction evidence make PC-033 through
-PC-035 current. Descriptors,
-catalog identity, state formats, HostTick v1, stable-release status and downstream pins are unchanged.
+PC-035 current.
 
-## Complete-frame execution adoption
+## Complete-frame execution
 
 Collect host observations, call `prepare_frame`, then move the plan into `execute_frame`. The latter
 rechecks readiness, incarnation, model time and sequence capacity before staging anything. Any
@@ -319,15 +310,15 @@ counts successful native frames only and never resets during this Engine's lifet
 or checkpoint rewind. Equal-time success is another transition, never an idempotent retry.
 
 Hosts decide whether to execute and what to do with completed values; persistence/actuation follow outside
-this API. Sibling consumers need to migrate; no sibling source or pin is changed or qualified here. See the
+this API. See the
 [execution contract and evidence](complete-frame-contract.md#current-execution-api).
 
 The single frame path retains the private HostTick evaluation/refresh implementation. Host loops
 submit complete frames and own cadence and trace capture. `get_output` and `watch` are latest-state,
 non-receipt views, including internal points. There is no raw output view or storage write helper.
-Parity evidence is limited to equivalent complete schedules, not arbitrary legacy workflows.
+Parity evidence covers equivalent complete schedules.
 
-## Slot-indexed execution adoption
+## Slot-indexed execution
 
 A host loop or replay that submits many frames resolves names once: `engine.frame_slots()?`
 returns a `FrameSlots` map whose input slots follow `input_definitions()` and whose output slots

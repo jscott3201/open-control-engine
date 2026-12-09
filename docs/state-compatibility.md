@@ -3,8 +3,7 @@
 ## Authority and scope
 
 This is the execution-maintainer contract for **same-loaded-executable continuation** (PC-038 in
-the [product contract](product-contract.md)). It is a pre-release supported boundary, not a
-cross-release migration promise. OCE is synchronous, in-process and database-free. It captures
+the [product contract](product-contract.md)). Support is bounded to a single qualified build. OCE is synchronous, in-process and database-free. It captures
 bytes, not durable storage, a replay log or permission to command equipment.
 
 The separate [canonical replay record](replay-record.md) describes one accepted frame. Optional
@@ -12,7 +11,7 @@ start/end snapshot bytes remain sidecars in the host's authenticated ordered env
 embedded in a record. Replay reuses this placement policy without exposing or relabeling the private
 execution fingerprint as build authority. Neither snapshot format nor execution ABI changes for replay.
 
-State is current/current only, with no N-1 support or cross-build state migration (see the
+State is current/current only, with no N-1 support or conversion between builds (see the
 [host fallback checklist](host-responsibilities.md)). The historical v0.1.0 source pin has no
 snapshot API.
 
@@ -105,7 +104,7 @@ restore incompatibility/state diagnostics is bounded. Do not match error prose t
 
 The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **HostTick v1**. Both
 numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the vectors
-are re-blessed, with no fallback, silent upgrade, migration or decoder that reads two layouts. Any
+are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any
 other format revision returns `UnsupportedFormat`, and any other execution-state ABI revision
 refuses at restore. Rollback uses the prior qualified build and its own authenticated state, or a
 host-approved cold start—not a header edit.

@@ -423,7 +423,7 @@ need only the provenance file. The prototype's CXF uses the namespace `urn:mecha
 which ends in `#`, so its names reduce cleanly under the content-id rule and the pairs need no
 re-stamp. `width_max_min` uses the width-driven `Reals.MultiMax`/`MultiMin` (`nin = 3`), so it
 also exercises the port synthesis of #440 and the extent questions of #467. One benchmark graph is
-added when #457 decides where the benchmark graphs live: v0 import is their migration path.
+added when #457 decides where the benchmark graphs live: the importer reads their v0 files.
 
 ## Names and namespace
 
@@ -515,7 +515,7 @@ the exclusion table, which names one kind per fixture, tests the order.
   importer work. Until #474 lands, most of the 31 are compared on export bytes plus deferral codes:
   an enumeration-valued block parameter (`controllerType` from a `SimpleController` reference) has no
   CXF literal in the export subset (`oce_cxf::export`), so those exports are partial and have no
-  complete export id. Once the canonical id is in, block order no longer bears on the comparison, so
+  complete export id. The canonical id compares independently of block order, so
   `multizone_vav_outdoor_airflow_sumzone` (#458) is compared like the others and its exclusion goes.
   Export bytes are still compared where block order agrees. `IMPORTED` grows from 4 to 31.
 - **The exclusion table** shrinks to 15 rows, each naming its `ImportErrorKind`: 4
@@ -577,7 +577,7 @@ Relation to other work:
 
 - **#475** (gate item 1 residual) closes with the importer PR; its 36 becomes 27 newly importing plus
   the corrected out-of-subset count, and the #455 gate row's denominator becomes 34.
-- **#458** closes: with the canonical id, node order no longer bears on the comparison.
+- **#458** closes: canonical ids compare independently of node order.
 - **#467** is unaffected; the importer carries out-of-extent element names and the validator (and,
   after #467, the load gate) reports them. *(Amended 2026-11-12, GitHub #626: neither did until
   then. The load gate now refuses a vector element past its length, as it already refused a matrix
@@ -651,7 +651,7 @@ fixtures, so refusing descriptive parameter attributes would block far more). Wh
 no parameter `min`/`max` (verified in review: `connector_attrs` is reached only for connectors and
 boundaries); `ImportReport` makes the drop visible. *(Landed in GitHub #498, 2026-11-09.)* The values
 stay unused, but a malformed shape is refused on both readers (GitHub #594, issue #559; owner ruling
-of 2026-11-11), so a list in place of a typed literal no longer imports.
+of 2026-11-11), so neither reader accepts a list in place of a typed literal.
 
 **10. Library constants are members.** `{"member": "OperationModes.occupied"}` covers enumeration
 members and Integer constants, resolved by the type name. Rejected: importing the ground Integer (the
@@ -673,7 +673,7 @@ authoring note's out-of-scope list. *(Landed in GitHub #498, 2026-11-09.)*
 
 **13. Names are carried, never repaired.** Syntax breaks are refused at import; reserved words,
 keywords and duplicates are carried for the validator. Rejected: renaming or suffixing (an imported
-sequence would no longer name the library's blocks, and the content id holds names). *(Landed in GitHub #498, 2026-11-09.)*
+sequence would name different blocks, and the content id holds names). *(Landed in GitHub #498, 2026-11-09.)*
 
 **14. The library re-stamp stays until library bundle v2.** Rejected: an emitter namespace that does
 not end in a delimiter (refused by the content-id note's review ruling 2). v0 fixtures need none.
@@ -766,7 +766,7 @@ The [review comment on GitHub #484](https://github.com/jscott3201/open-control-e
    schema `description` says so.
 6. **`ImportErrorKind`:** `#[non_exhaustive]` per crate policy, with the code list pinned by a test.
 7. **Conditional components:** a post-M2 design pass, #487.
-8. **v0 import:** kept as the migration path for the benchmark graphs (#457); the three golden pairs
+8. **v0 import:** reads the benchmark graphs (#457); the three golden pairs
    are vendored with a `PROVENANCE.md` (repository URL, copyright line), and one benchmark graph is
    added when #457 lands.
 9. **Constant members:** the emitter writes the package IRI as `isOfDataType`.

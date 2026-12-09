@@ -2,11 +2,10 @@
 
 **Design note, written before any content-id code (GitHub #470).** It fixes what one canonical
 content id covers, how a loaded sequence becomes canonical bytes, which hash names those bytes, and
-what moves on `ExportReport`, the `OCEB` blob header, the compatibility descriptor and the mapping
-table the library re-stamps its cards from. Decisions 1 to 3 are the owner's and are stated here,
+how `ExportReport` records completeness, how the `OCEB` blob header and compatibility descriptor
+carry the id, and how the corpus ids are pinned. Decisions 1 to 3 are the owner's and are stated here,
 not reopened. Decisions 4 to 17 were made while drafting and ruled on in review (see
-[Review rulings](#review-rulings)); the note is amended to match. The implementation is the core
-PR the issue names; nothing here is built yet.
+[Review rulings](#review-rulings)); the note is amended to match. Subsequent rulings are dated below.
 
 ## What the id is, and is not
 
@@ -16,8 +15,7 @@ reordering its arrays or moving it to another instance namespace leaves it uncha
 anything that reaches execution or the boundary I/O definitions (the inputs a frame takes, their
 types and acceptance domains, and the outputs it returns) moves it. It is not an identity for
 every host-visible fact: the point inventory and the snapshot manifest also name internal
-connectors, which the id leaves out (see [What equal ids promise](#what-equal-ids-promise)). It replaces today's
-`cxf:fnv1a128:` export tag outright (decision 1).
+connectors, which the id leaves out (see [What equal ids promise](#what-equal-ids-promise)).
 
 It is not:
 
@@ -662,10 +660,7 @@ model only with `TooLarge`, after a resume that lengthens a `String` parameter p
 - `CompiledBlob::content_id` becomes **`Option<ContentId>`**, typed rather than a string; `None`
   only for a hand-built model.
 - `oce_graph::blob::content_id_field(Option<u128>)` takes the 32 digest bytes instead.
-- The field's meaning changes, so `FORMAT_VERSION` goes from 1 to 2, as the blob note's decision 6
-  requires; layout, sections and CRC rules are unchanged. The version loop in
-  `crates/oce-api/tests/blob_hostile_bytes.rs` (~lines 132 to 150) and `format: 1` in
-  `crates/oce-api/tests/support/blob_image.rs` (line 130) follow.
+- `FORMAT_VERSION` stays at 1 until 1.0.0. The engine version in the header distinguishes layouts.
 - Both blob dumps regenerate: the worked example in the user-facing
   [`docs/compiled-schedule-blob.md`](../compiled-schedule-blob.md) and the one in this directory's
   [`compiled-schedule-blob.md`](compiled-schedule-blob.md) design note, whose decision 5 also gets
@@ -673,9 +668,8 @@ model only with `TooLarge`, after a resume that lengthens a `String` parameter p
 
 **Compatibility descriptor.**
 
-- The descriptor revision goes from 1 to 2, and `check_compatible`'s rule that both revisions are
-  1 becomes 2. The tenth line's label goes from `export` to `content`; its value is `none` or the
-  `oce:canon1:` id.
+- `check_compatible` requires both descriptor revisions to be 1. The tenth line is `content`;
+  its value is `none` or the `oce:canon1:` id.
 - `CompatibilityDescriptor::current` takes an `Option<&ContentId>`;
   `CompatibilityDescriptor::export_content_id()` becomes `content_id()`.
 - `CompatibilityMismatch::ExportPresence` and `ExportContent` are renamed `ContentIdPresence` and
@@ -694,7 +688,7 @@ model only with `TooLarge`, after a resume that lengthens a `String` parameter p
   `complete()`; `content_id_tracks_exported_synthetic_document_while_model_id_stays_authored` is
   rewritten against `Engine::content_id`; and
   `content_id_identifies_authored_graph_order_not_an_order_independent_model` **inverts**: authored
-  order no longer moves the id. The permutation and one-change tests below join the evidence.
+  order does not affect the id. The permutation and one-change tests below join the evidence.
 - PC-021 names **canonical content identity** as a role distinct from the authored model id,
   executable compatibility, export bytes and build identity.
 
@@ -708,8 +702,7 @@ model only with `TooLarge`, after a resume that lengthens a `String` parameter p
 
 **Docs in this repo.** The identity glossary in `facade-contracts.md` replaces "Complete export
 content identity … No order-independent model identity is provided" with the canonical id;
-`facade-migration.md` (line 143, the `content_id_complete()` row; the page was retired with issue
-#531); `cxf-round-trip.md`'s
+`cxf-round-trip.md`'s
 "`content_id_complete`: a checked integrity tag, not a digest" section (~lines 174 to 198); the
 "Dense IDs versus authored identity" row of `cxf-composite-subset.md`; `compiled-schedule-blob.md`;
 `replay-record.md`; and the M3 status row of `README.md` (the README has no other content-id
@@ -718,48 +711,21 @@ claim). The other design notes are listed under [Relation to other work](#relati
 **Leverage crates.** `oce-replay`'s `TraceMeta` records no content id, so nothing changes there. The
 `oce-verify` receipt header carries the canonical id when it is built.
 
-## Mapping table for the library re-stamp
+## Corpus content-id pin
 
-One UTF-8 line per document, three fields separated by one tab, every line ending in `\n`, sorted
-by source path:
+`crates/oce-api/tests/fixtures/content_id/pin.tsv` records the current id of each of the 47
+corpus documents: the 46 G36 catalog fixtures and `member_list_interface.jsonld`. Each data row
+is `<content id><TAB><source path>`, sorted by repository-relative path. The header names the
+engine version and the owner test, `crates/oce-api/tests/content_id_pin.rs`, which loads every
+document, computes its id and compares the entire file byte for byte. `OCE_BLESS=1` regenerates
+the pin. It contains no earlier ids.
 
-```text
-<old id><TAB><new id><TAB><source path>
-cxf:fnv1a128:b29d7a3dba44418987cd19f0ccd194d8	oce:canon1:<64 hex>	crates/oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld
--	oce:canon1:<64 hex>	crates/oce-cxf/tests/fixtures/g36/cooling_only_controller.jsonld
-```
-
-The old id is `-` where none existed (the export was partial). The source path is relative to the
-repository root, with `/` separators. Lines starting with `#` are comments and come first: the
-format line, the engine version the new ids were computed with and the owner test.
-
-**In this repo** the file is `crates/oce-api/tests/fixtures/content_id/pin.tsv`, one line per
-corpus document. Its owner test (`crates/oce-api/tests/content_id_pin.rs`) recomputes the id of
-every document and compares the whole file byte for byte; `OCE_BLESS=1` regenerates it. *Amended
-2026-11-09 (issue #509):* the old-id column is dropped here. The owner ruled that formats change in
-place before 1.0.0 with no importer, mapping table or dual-read path, so this repo keeps the file
-as a plain pin of current ids, `<content id><TAB><source path>`, and holds no retired id. The file
-and its test were first named `restamp.tsv` and `content_id_restamp.rs`, for the job the old-id
-column served; they were renamed with issue #531.
-
-**In the library** (track L3) the same format is produced by the library's own tooling: for every
-card, its stored old id and its source path, and the new id from `oce id <file>` (a one-line `oce`
-CLI verb printing `Engine::content_id`, cut with the core PR or after it). *Amended 2026-11-20
-(issue #513):* the verb is in: `oce id <FILE> [--from cxf|text|wire] [--namespace <NS>] [--json]`
-prints the id and one line feed for a CXF document, or for the CXF a text or wire file emits
-(exit 0), and the `oce-report/1` report when the input has no id (exit 2); the
-[`oce` README](../../crates/leverage/oce-cli/README.md#oce-id) is its contract. An authored file
-whose only findings are engine warnings has no id, because the emitter's validator counts every
-engine warning as an error finding ([authoring note](authoring-layer.md), decision 14), while the
-same graph as a CXF document loads and has one; `oce verify` has the same asymmetry between an
-authored and a CXF subject ([vectors note](vectors.md), "Binding and running", step 1).
-*As amended (issue #879):* except `stage-zero-hold`, which decision 14 as amended keeps as a
-warning finding, so an authored file whose only findings are that warning has an id, the one its
-emitted CXF document has, and `oce verify` runs it as a subject. The re-stamp replaces a
-card's id only where the card's stored id equals the table's old id for that source; a card with
-no row, or whose stored id disagrees, is reported and left alone, never guessed. M3's gate row "ids
-agree" then checks every re-stamped id against the id of the emitter's output for the same
-authoring form.
+For a library card, [`oce id`](../../crates/leverage/oce-cli/README.md#oce-id) reports the id of
+the CXF document, or of the CXF emitted from text or wire. By default it prints the id and one
+line feed on success (exit 0), or an `oce-report/1` report on refusal (exit 2). An engine warning
+that the authoring validator treats as an error can prevent emission even when the same CXF loads.
+`stage-zero-hold` stays a warning: on its own it prevents neither `oce id` nor `oce verify` from
+using the authored file ([authoring note](authoring-layer.md), decision 14).
 
 ## Decisions
 
@@ -849,21 +815,13 @@ is a claim that can drift from them). Why: the id names a model and is always de
 wants the id of a completely exportable model asks `Engine::content_id` and
 `ExportReport::complete`.
 
-**15. The blob field holds the digest, and `FORMAT_VERSION` becomes 2.** Rejected: keeping format
-1 because the decoder ignores the field (the blob note's decision 6 says a change of the field's
-meaning bumps the version, and a host comparing two blobs' ids must not compare across meanings).
+**15. The blob field holds the digest at `FORMAT_VERSION` 1.** *Amended 2026-11-09 (issue
+#509):* the engine version in the blob header distinguishes layouts; the format stays at 1
+until 1.0.0.
 
-**16. The compatibility descriptor gets a `content` line and a new revision number.** Rejected:
-keeping `export` at revision 1 with a new tag grammar (a persisted receipt would change meaning
-without a revision). Why: the descriptor's contract is exact-byte comparison and refusal of
-unknown revisions.
-
-*Amended 2026-11-09 (issue #509): decisions 15 and 16 are superseded on the numbers, not on the
-bytes.* The owner ruled that every format and schema stays at revision 1 until 1.0.0 and changes in
-place. The blob field still holds the digest and the descriptor still has its `content` line, but
-`FORMAT_VERSION` and the descriptor revision are both 1. What keeps a host from comparing across
-meanings is the engine version: the blob header and the descriptor's `oce-api-version` line carry
-it, and the workspace version moved to 0.5.0 with the reset.
+**16. The revision-1 compatibility descriptor carries the `content` line.** *Amended 2026-11-09
+(issue #509):* the descriptor changes in place. Its `oce-api-version` line distinguishes package
+versions in the exact-byte comparison.
 
 **17. Struck 2026-11-09 (issue #509).** As decided, the mapping table was plain TSV, sorted, with
 `-` for a missing old id, owned by a test in this repo and produced by the library's own tooling
@@ -890,7 +848,7 @@ which is all that survives of the decision.
 - **Other design notes: the implementation PR's doc scope.** Each of these becomes false or stale
   when the id ships, and the core PR amends it:
   - `diff.md`: "order moves the content id" (~line 98, under Categories, and decision 5, ~line
-    530) is no longer true, `reordered` stays its own kind only because it is not semantic; the
+    530) is false for canonical ids; `reordered` stays its own kind only because it is not semantic; the
     whole "Relation to content ids" section (~lines 153 to 163) is rewritten around this note, and
     decision 8 is narrowed as above.
   - `authoring-layer.md`: decision 6's rationale ("the content id is order-bearing") is superseded;
@@ -909,7 +867,7 @@ which is all that survives of the decision.
   match, because it is inside every name.
 - **The registry.** `oce fetch <id>@<content-id>` keys on this id, which is the reason for decision
   12. Resolving `derived_from` stays the registry's.
-- **Library L3.** The re-stamp consumes the mapping table as described above.
+- **Library L3.** The library can compute the id from a card’s source with `oce id`.
 - **`oce-verify` receipts.** The shared receipt header's content id is this id.
 - **M7, composite lowering.** The roadmap promises "a content id equal to the flattened form". This
   id is already defined over the flattened graph and ignores order, so a composite document and its
@@ -924,13 +882,12 @@ What the core PR must prove:
 - **Worked examples.** The three documents above are checked in; their canonical bytes equal the
   dumps byte for byte and their ids equal the ones printed, and the two `TrueDelay` documents have
   different ids. A hand-assembled byte vector in the test, not the encoder, is the oracle.
-- **Mapping table.** `restamp.tsv` (now `pin.tsv`, the content-id pin) pins the new id of all 46
-  fixtures; any change shows in review.
-- **Permutation classes, over all 46 fixtures**, enumerated, no RNG: `@graph` reversed and rotated;
+- **Content-id pin.** `pin.tsv` pins the current ids of all 47 corpus documents.
+- **Permutation classes, over all 47 documents**, enumerated, no RNG: `@graph` reversed and rotated;
   `containsBlock`, `isConnectedTo`, `hasInput`/`hasOutput` and `hasParameter` arrays reversed where
   the document still loads to the same ground values; compact and expanded IRIs; the namespace
-  rewritten to `urn:oce:author:`; load → export → load for the 33 complete exports (a prototype
-  measurement this test re-establishes). Each keeps the id.
+  rewritten to `urn:oce:author:`; load → export → load for the 34 complete exports (33 G36
+  fixtures and `member_list_interface`). Each keeps the id.
 - **Equal ids, equal behaviour.** For every fixture and each of its permuted variants, run the
   shared 160-frame schedule (`crates/oce-graph/tests/support/frame_schedule.rs`) and compare every
   boundary output by raw bits after every successful frame, keyed by name, and every block's state
@@ -997,10 +954,10 @@ The orchestrator's review of the draft PR ruled on the eleven questions it raise
 6. **Ports:** indices; the class signature hash pins names and kinds.
 7. **Defaults:** presence is the evaluated-or-not flag, and binding a default moves the id; the
    second worked example was added to show it.
-8. **Blob:** the digest fills the 32-byte field, present for the 13 partial-export fixtures; both
-   blob dumps regenerate. (`FORMAT_VERSION` went to 2 here and was reset to 1 by issue #509.)
-9. **Descriptor:** a `content` line, and the `Export*` mismatch variants are renamed. (The
-   descriptor revision went to 2 here and was reset to 1 by issue #509.)
+8. **Blob:** the digest fills the 32-byte field, including for the 13 partial-export fixtures.
+   `FORMAT_VERSION` stays at 1 (decision 15 as amended).
+9. **Descriptor:** the `content` line is part of revision 1 (decision 16 as amended).
+   `ContentIdPresence` and `ContentIdMismatch` distinguish absence from a different id.
 10. **`ExportReport`:** both id methods are dropped; the id comes only from `Engine::content_id`,
     and `ExportReport` keeps `complete() -> Result<(), ExportIncomplete>` (decision 14 rewritten).
 11. **`oce-diff` and the other notes:** decision 8 narrowed, the "Relation to content ids" section

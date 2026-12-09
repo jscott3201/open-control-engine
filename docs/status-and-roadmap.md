@@ -61,8 +61,8 @@ reader was hardened where M3 had left it open.
 - **One tolerant expiry rule for the dwell-time classes.** `Stage`, `Timer`,
   `TimerAccumulating`, `TrueDelay`, `TrueFalseHold`, `TrueHoldWithReset`, `Proof` and
   `VariablePulse` decide that a duration has run within a rounding tolerance of its end, so a
-  whole-frame dwell on a clock whose period is not a power of two no longer ends a frame late
-  by rounding; a clock that adds its period from a large start time keeps a rate error the rule
+  whole-frame dwell on a clock whose period is not a power of two ends on its intended frame
+  despite rounding; a clock that adds its period from a large start time keeps a rate error the rule
   does not cover (`DVG-000017` resolved; [design note](design/dwell-expiry-tolerance.md)).
 - **The CXF reader.** The costliest document a search found at the 8 MiB admission reads at
   about 186 MB, under the 200 MB target, where the costliest at v0.6.0 read at about 413 MB (the

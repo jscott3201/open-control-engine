@@ -199,9 +199,8 @@ always taken after a 20,000-tick warmup, which is exactly the discipline the loa
 schedule, state, outputs, io, params, store recovery). That is not a JSON parse, so a plain parser
 MB/s intuition does not apply. The measured revision re-ran pure validation in the build tail.
 Current `load_cxf` validates once before entering `build_validated_model_in_memory`
-(`crates/oce-api/src/engine.rs:312-327`), and no longer calls a storage port at all (GitHub #390),
-so this historical table includes work the current path no
-longer performs.
+and calls no storage port (GitHub #390). The historical table includes the cost of the second
+validation and the storage calls.
 
 **Observation — cost is linear in block count.** Across a 28× size range the per-block cost holds
 at roughly 11 ns (11.3 / 11.9 / 10.6 / 11.8 ns for the four largest). `vav_single_zone` is the

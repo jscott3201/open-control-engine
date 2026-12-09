@@ -358,8 +358,7 @@ a mismatch is `EngineVersionMismatch` naming both versions.
 
 *Amended 2026-11-09 (issue #509).* The owner ruled that every format the project defines stays at
 revision 1 until 1.0.0, with no backwards compatibility: a change of the kinds listed above is made
-in place and the goldens are re-blessed, and nothing reads two layouts. The format number therefore
-no longer separates layouts; the engine version does, because the header carries it and the decoder
+in place and the goldens are re-blessed, and nothing reads two layouts. The engine version therefore separates layouts, because the header carries it and the decoder
 accepts only its own. The first PR after a release tag that changes the format's bytes or meaning
 bumps the workspace version on `development`. This was found the hard way: with the number reset
 and the workspace still at 0.4.0, all 46 blobs of release 0.4.0 decoded, 33 of them presenting the

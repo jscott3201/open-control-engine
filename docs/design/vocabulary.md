@@ -175,7 +175,7 @@ the engine's behaviour and its tests.
 ## Units
 
 v1 carries each port's and parameter's **declared** unit and quantity as the CDL source spells
-them (`s`, `K`, `1`), the spelling the corpus and the engine's §7.10 check use. It also supplies the
+them (`s`, `K`, `1`), the spelling the corpus and the engine's OBC §7.10 check use. It also supplies the
 **scale-factor table** decision 13 waited for, and nothing more: a closed table of non-base symbols,
 each an exact positive integer multiple of a base unit, with no offsets. v1's table is time only:
 
@@ -340,7 +340,7 @@ exact decimal scaling with one rounding, and `unit-suffix-mismatch` against decl
 Rejected: `degC`/`degF` (affine; `20 degC` in a setpoint is the classic silent error, and an
 offset is not a scale); `%` and prefixed SI units (`kPa`) in v1 (no corpus need yet; they extend
 the same table later); a unit check on connections (ports are mostly unit-free, block-port unit
-attributes are refused, and the engine's §7.10 check covers declared units; a second semantics is
+attributes are refused, and the engine's OBC §7.10 check covers declared units; a second semantics is
 what authoring decision 4 rules out). Why: the one thing decision 13 deferred, delays and periods
 written in hours, with no new silent conversion. *(Ruled 2026-11-09: accepted; `degC`/`degF`, `%`
 and prefixed SI units stay refused. `unit-suffix-mismatch` is a stage-1, author-only parse-meaning

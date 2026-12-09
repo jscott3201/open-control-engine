@@ -126,8 +126,8 @@ instants from `0` on.
 `STARTED | WARNED` (any other bit, or `STARTED` clear, is refused); `INDEX` equals `k(state_t)`,
 any sign, with "sample index is not representable" when `k(state_t)` is not an `i64` as today. A
 warned word is accepted at any index: the check today's word makes ("a warned index is at least
-1") rests on the first index being `-1`, which no longer holds, and the block does not store its
-start time. The mark is a diagnostic latch; it changes no output
+1") assumes a first index of `-1`. A negative start invalidates that assumption, and the block
+does not store its start time. The mark is a diagnostic latch; it changes no output
 (`logical_tests.rs`, `the_warned_mark_does_not_change_what_the_block_emits`). A pre-first-tick
 snapshot is checked by the facade against `init_state`'s words (`crates/oce-api/src/state.rs:620-633`,
 `crates/oce-graph/src/blob/executable.rs:415-417`), so it must be `[0, 0]`.
@@ -275,7 +275,7 @@ What the bump moves:
 - **`engine_0_5_0_artefacts.rs` is rewritten.** Its `SAME_DOCUMENT_NOW` is this build's
   `trim_and_respond_have_hol_false`, so after the layout change
   `release_0_5_0_blob_differs_from_this_builds_in_one_parameter_and_what_covers_it` (from about
-  line 101) no longer finds one differing parameter, and
+  line 101) finds more than a parameter difference, and
   `release_0_5_0_blob_restamped_with_this_version_decodes_to_the_integer_this_build_never_writes`
   (from about line 137) gets `ClassSignatureMismatch`, because the 0.5.0 blob carries the old
   `SampleTrigger` hash. Both are restated as what they now show; the module header's "in this

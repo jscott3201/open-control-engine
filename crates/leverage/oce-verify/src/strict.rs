@@ -4,10 +4,11 @@
 //! It is the authoring wire form's profile, with the same bounds and the same code spellings:
 //! one UTF-8 JSON document, nesting at most [`MAX_DEPTH`], lists at most [`MAX_LIST_LEN`], string
 //! tokens at most [`MAX_STRING_BYTES`], no duplicate key (compared after unescaping, so `"a"` and
-//! `"a"` are one key), no control character in a string (anything in C0 but line feed, DEL
-//! or C1, raw or escaped), no `NaN` or `Infinity`, no real that overflows binary64 and no integer
-//! token outside `i64`. A number keeps the kind it was written as ([`Number`]): an integer token
-//! has no fraction and no exponent, and `-0` is the integer zero.
+//! `"\u0061"` are one key), no `NaN` or `Infinity`, no real that overflows binary64 and no integer
+//! token outside `i64`. Strings refuse control characters, raw or escaped: anything in C0, DEL
+//! or C1. The one exception is an escaped line feed (`\n` or `\u000A`); a raw line feed inside
+//! a string is refused like the rest. A number keeps the kind it was written as ([`Number`]): an
+//! integer token has no fraction and no exponent, and `-0` is the integer zero.
 //!
 //! A [`Cursor`] reads one value at a time and never looks ahead further than one byte, so a typed
 //! reader built on it stops at the first thing it does not expect and nothing is materialised for

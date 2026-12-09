@@ -312,9 +312,8 @@ One phrase differs from the text the owner adopted, which said "of the frame tim
 that of the larger of the frame time and `tNext`, the design note's correction after the ruling.
 On the committed runs the earliest firing is one unit in the last place (3.6e-15 s) before its
 `tNext`. The limit is registered as `DVG-000016`, open
-([conformance boundary](#conformance-boundary)). A hold that is a whole number of frames at a
-frame period `f64` cannot represent, such as 0.1 s, is no longer outside it: the engine ends it at
-the frame it names (`DVG-000017`, resolved).
+([conformance boundary](#conformance-boundary)). A hold that is a whole number of frames ends at the frame it names, even at a
+frame period `f64` cannot represent exactly, such as 0.1 s (`DVG-000017`, resolved).
 
 ## Dwell expiry
 

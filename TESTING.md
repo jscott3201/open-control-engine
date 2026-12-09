@@ -109,8 +109,8 @@ Enumerate the input domain and hit every boundary and degenerate case:
 
 ### 2. Golden tests — checked-in expected outputs, compared bit-exactly
 
-The engine's core contract is **bit-identical determinism** (CDL's model of computation, §7.16 of
-the OpenBuildingControl (OBC) specification). A golden test turns that
+The engine's core contract is **bit-identical determinism** (for CDL's model of computation, see
+OBC §7.16). A golden test turns that
 contract into an executable tripwire: a checked-in fixture, a checked-in expected output, and a
 comparison that fails if even one bit differs.
 
@@ -180,8 +180,8 @@ implementation can detect disagreements that an in-repository derivation misses.
 is a detector, not a verdict: adjudication follows analytical evidence, then Dymola, then
 OpenModelica. A mismatch never widens a tolerance or re-blesses a golden.
 
-- Oracle vectors live in the `oce-conformance` crate — the home for reference traces and the CDL
-  §7.7.2 expression-semantics vectors (R10.x). `compare()` is implemented
+- Oracle vectors live in the `oce-conformance` crate — the home for reference traces and the
+  OBC §7.7.2 expression-semantics vectors (R10.x). `compare()` is implemented
   (`crates/oce-conformance/src/funnel.rs`), and the crate carries golden traces and tolerance
   fixtures under `tests/fixtures/golden/`.
 - **The Tier-A layer is `tools/golden-gen`.** It emits **431 Tier-A provenance records — 296 CDL

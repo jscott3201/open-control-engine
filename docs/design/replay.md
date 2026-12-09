@@ -493,8 +493,8 @@ Rejected: zone names and local-time rules (a tz database in the crate); per-fram
 columns in the trace (8 B per frame for a value one header field determines).
 
 **18. one row per attempted frame.** Refused and skipped frames keep their row, with
-zero bits in output columns masked by status. Rejected: dropping them (times would no longer align
-with the source).
+zero bits in output columns masked by status. Rejected: dropping them (the remaining rows would
+lose alignment with source times).
 
 **19. default limits.** `max_rows` and `max_frames` 16,777,216 (194 days at 1 s),
 `max_columns` 4,096, `max_cell_bytes` 256, `max_source_bytes` 1 GiB, `max_steps` 1,000,000 per

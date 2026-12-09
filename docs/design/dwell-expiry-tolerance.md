@@ -450,7 +450,7 @@ high when x - floor(x) < width
   counts as on it: 9.5e-7 s at 1.7e9 s for a period of a second or less.
 - **The goldens that moved.** *Owner ruling (2026-12-06):* re-bless one row only.
   `tools/golden-gen/goldens/CDL/Logical/Sources/Pulse/y.csv` and `reference.csv` (width 0.2,
-  period 2, shift 0.6) pinned `y = 1` at `t = -1.0`; it is now 0. `-1.0` is the exclusive fall
+  period 2, shift 0.6) pin `y = 0` at `t = -1.0`. `-1.0` is the exclusive fall
   of the cell `[-1.4, -1.0)`; the old 1 came from `t1 = -1.4 + 0.4`, which is
   `-0.9999999999999999` in `f64`. The source's own arithmetic in `f64` gives that `t1`, and so
   1 at that instant (inferred from the arithmetic; no Modelica tool was run): the engine's fall
