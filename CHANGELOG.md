@@ -68,7 +68,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - Refuse an inactive port listed as both input and output by one active non-root node when
   it meets a nested boundary. A conflicting claim on a disabled nested port is also refused
-  when its peer is a leaf. Both report `malformed-document` on the port (issue #953).
+  when its peer is a leaf. Both report `malformed-document` on the port (GitHub #957, issue #953).
 - Refuse conflicting active owners of an inactive port connected to a nested boundary. Refuse
   a pruned interior port declared both ways only if counting it as a dropped driver of a disabled
   output changes the decision for a same-composite input. A live outside driver of the input
