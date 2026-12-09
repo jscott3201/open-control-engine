@@ -11,6 +11,7 @@
 //! [`MovingAverage`]), so the window always spans the full `delta`; the ring never evicts an
 //! in-window checkpoint.
 
+use crate::numeric::Expression;
 use alloc::string::String;
 use oce_model::{ParamTable, Value};
 
@@ -85,10 +86,12 @@ impl RingGeometry {
         )
     }
 
-    fn write(self, region: &mut [u64], logical: usize, t: f64, mu: f64) {
+    fn write(self, probe: Probe<'_>, region: &mut [u64], logical: usize, t: f64, mu: f64) {
         let slot = self.physical(region, logical);
-        region[self.time_idx(slot)] = t.to_bits();
-        region[self.mu_idx(slot)] = mu.to_bits();
+        let time = self.time_idx(slot);
+        let integral = self.mu_idx(slot);
+        region[time] = probe.state_bits(time, t);
+        region[integral] = probe.state_bits(integral, mu);
     }
 
     /// Drop the oldest checkpoint while the next one is still at or before `cutoff`, so exactly
@@ -106,7 +109,7 @@ impl RingGeometry {
     fn store(self, region: &mut [u64], t: f64, mu: f64, ctx: &Ctx<'_>) {
         let count = len(region);
         if count > 0 && region[self.time_idx(self.physical(region, count - 1))] == t.to_bits() {
-            self.write(region, count - 1, t, mu);
+            self.write(ctx.numeric, region, count - 1, t, mu);
             return;
         }
         let too_close = count >= 2 && t - self.point(region, count - 2).0 < 2.0 * self.resolution;
@@ -115,10 +118,10 @@ impl RingGeometry {
                 ctx.warn("CDL.Reals.MovingAverage", COALESCED_WARNING);
                 region[COALESCED_WORD] = 1;
             }
-            self.write(region, count - 1, t, mu);
+            self.write(ctx.numeric, region, count - 1, t, mu);
             return;
         }
-        self.write(region, count, t, mu);
+        self.write(ctx.numeric, region, count, t, mu);
         region[LEN_WORD] = (count + 1) as u64;
     }
 
@@ -130,7 +133,7 @@ impl RingGeometry {
             return mu_now;
         }
         let t_now = ctx.t();
-        let target = ctx.numeric.real("delayed time", t_now - delta);
+        let target = ctx.numeric.real(Expression::DelayedTime, t_now - delta);
         let first = self.point(region, 0);
         if target <= first.0 {
             return first.1;
@@ -160,10 +163,10 @@ fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64
     if den == 0.0 {
         next.1
     } else {
-        let difference = probe.real("checkpoint difference", next.1 - prev.1);
-        let fraction = probe.real("checkpoint fraction", (target - prev.0) / den);
-        let increment = probe.real("checkpoint increment", difference * fraction);
-        probe.real("interpolated integral", prev.1 + increment)
+        let difference = probe.real(Expression::CheckpointDifference, next.1 - prev.1);
+        let fraction = probe.real(Expression::CheckpointFraction, (target - prev.0) / den);
+        let increment = probe.real(Expression::CheckpointIncrement, difference * fraction);
+        probe.real(Expression::InterpolatedIntegral, prev.1 + increment)
     }
 }
 
@@ -264,7 +267,9 @@ impl MovingAverage {
         } else {
             t - t_start + 1e-3
         };
-        ctx.numeric.real("window integral", mu_now - mu_del) / denom
+        ctx.numeric
+            .real(Expression::WindowIntegral, mu_now - mu_del)
+            / denom
     }
 }
 
@@ -274,9 +279,9 @@ fn first_window_full(probe: Probe<'_>, t: f64, t_start: f64, delta: f64) -> bool
         return t >= t_start + delta;
     }
     let scale = t.abs().max(t_start.abs());
-    let units = probe.real("window clock tolerance", 4.0 * ulp(scale) / delta);
+    let units = probe.real(Expression::WindowClockTolerance, 4.0 * ulp(scale) / delta);
     let tol = (RELATIVE + units).min(0.25);
-    probe.real("elapsed windows", (t - t_start) / delta) + tol >= 1.0
+    probe.real(Expression::ElapsedWindows, (t - t_start) / delta) + tol >= 1.0
 }
 
 #[cfg(test)]
@@ -336,14 +341,14 @@ impl Block for MovingAverage {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let t = ctx.t();
-        let mu_now = self.mu_now(ctx, inputs, region);
+        let mu_now = self.mu_now(&ctx.already_emitted(), inputs, region);
         if is_first_tick(region[PREV_T_WORD]) {
-            region[T_START_WORD] = t.to_bits();
+            region[T_START_WORD] = ctx.numeric.state_bits(T_START_WORD, t);
         }
         let geometry = self.geometry();
         geometry.prune(region, t - self.delta_eff());
         geometry.store(region, t, mu_now, ctx);
-        region[MU_WORD] = mu_now.to_bits();
-        region[PREV_T_WORD] = t.to_bits();
+        region[MU_WORD] = ctx.numeric.state_bits(MU_WORD, mu_now);
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, t);
     }
 }

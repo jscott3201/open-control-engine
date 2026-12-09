@@ -1,5 +1,6 @@
 //! `CDL.Utilities` blocks that interact with diagnostics or model-time utility formulas.
 
+use crate::numeric::Expression;
 use alloc::sync::Arc;
 
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
@@ -203,7 +204,7 @@ impl Block for SunRiseSet {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, _inputs: &[Value], region: &mut [u64]) {
-        let step = self.step(ctx, region);
+        let step = self.step(&ctx.already_emitted(), region);
         if !step.valid && region[SUN_WARNED_WORD] == 0 {
             ctx.warn(
                 self.signature().class_path,
@@ -211,9 +212,15 @@ impl Block for SunRiseSet {
             );
             region[SUN_WARNED_WORD] = 1;
         }
-        region[SUN_NEXT_RISE_WORD] = canonicalize_real(step.next_sun_rise).to_bits();
-        region[SUN_NEXT_SET_WORD] = canonicalize_real(step.next_sun_set).to_bits();
-        region[SUN_START_TIME_WORD] = canonicalize_real(step.sta_tim).to_bits();
+        region[SUN_NEXT_RISE_WORD] = ctx
+            .numeric
+            .state_bits(SUN_NEXT_RISE_WORD, canonicalize_real(step.next_sun_rise));
+        region[SUN_NEXT_SET_WORD] = ctx
+            .numeric
+            .state_bits(SUN_NEXT_SET_WORD, canonicalize_real(step.next_sun_set));
+        region[SUN_START_TIME_WORD] = ctx
+            .numeric
+            .state_bits(SUN_START_TIME_WORD, canonicalize_real(step.sta_tim));
         region[SUN_INITIALIZED_WORD] = 1;
     }
 }
@@ -303,9 +310,9 @@ fn compute_sun_set(
 }
 
 fn solar_event_time(probe: Probe<'_>, hours: f64, next_day: Time, start: Time) -> Time {
-    let seconds = probe.real("solar event seconds", hours * 3600.0);
+    let seconds = probe.real(Expression::SolarEventSeconds, hours * 3600.0);
     let event = probe.real(
-        "solar event time",
+        Expression::SolarEventTime,
         seconds + math::floor(next_day / SECONDS_PER_DAY) * SECONDS_PER_DAY,
     );
     if start > event {

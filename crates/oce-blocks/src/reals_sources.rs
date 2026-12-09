@@ -4,6 +4,7 @@
 //! only from the scheduler-provided [`Ctx`]. They intentionally do not consult wall-clock or
 //! daylight-saving APIs.
 
+use crate::numeric::Expression;
 use oce_model::{Value, ZeroTime};
 
 use crate::math;
@@ -185,8 +186,8 @@ impl CalendarTime {
             return None;
         }
         let reference = self.time_offset()?;
-        let shifted = ctx.numeric.real("offset time", t + self.offset);
-        let unix = ctx.numeric.real("unix time", shifted + reference);
+        let shifted = ctx.numeric.real(Expression::OffsetTime, t + self.offset);
+        let unix = ctx.numeric.real(Expression::UnixTime, shifted + reference);
         calendar_fields(unix)
     }
 
@@ -360,10 +361,18 @@ impl SourceRamp {
         self.offset
             + if t < self.start_time {
                 0.0
-            } else if t < ctx.numeric.real("end time", self.start_time + duration) {
-                let elapsed = ctx.numeric.real("elapsed time", t - self.start_time);
-                let product = ctx.numeric.real("ramp product", elapsed * self.height);
-                ctx.numeric.real("ramp increment", product / duration)
+            } else if t < ctx
+                .numeric
+                .real(Expression::EndTime, self.start_time + duration)
+            {
+                let elapsed = ctx
+                    .numeric
+                    .real(Expression::ElapsedTime, t - self.start_time);
+                let product = ctx
+                    .numeric
+                    .real(Expression::RampProduct, elapsed * self.height);
+                ctx.numeric
+                    .real(Expression::RampIncrement, product / duration)
             } else {
                 self.height
             }
@@ -435,12 +444,14 @@ impl SourceSin {
                 0.0
             } else {
                 let omega = ctx.numeric.real(
-                    "angular frequency",
+                    Expression::AngularFrequency,
                     2.0 * core::f64::consts::PI * self.freq_hz,
                 );
-                let elapsed = ctx.numeric.real("elapsed time", t - self.start_time);
-                let angle = ctx.numeric.real("phase advance", omega * elapsed);
-                let phase = ctx.numeric.real("phase", angle + self.phase);
+                let elapsed = ctx
+                    .numeric
+                    .real(Expression::ElapsedTime, t - self.start_time);
+                let angle = ctx.numeric.real(Expression::PhaseAdvance, omega * elapsed);
+                let phase = ctx.numeric.real(Expression::Phase, angle + self.phase);
                 self.amplitude * math::sin(phase)
             }
     }

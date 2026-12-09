@@ -1,3 +1,4 @@
+use crate::numeric::Expression;
 use oce_model::{EnumClassId, ParamTable, Value};
 
 use crate::source_timetable::{
@@ -42,7 +43,7 @@ fn assert_reals(got: &[Value], want: &[f64]) {
 fn a_periodic_range_overflow_is_detected_before_the_table_falls_back_to_a_finite_row() {
     use crate::numeric::{Fault, NonFinite, Probe, Site};
     let overflow = Fault {
-        site: Site::Expression("periodic range"),
+        site: Site::Expression(Expression::PeriodicRange),
         kind: NonFinite::PositiveInfinity,
     };
     for (extent, reference, expected_fault) in [(1.0, 5.0, None), (f64::MAX, 3.0, Some(overflow))] {

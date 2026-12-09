@@ -1,6 +1,7 @@
 //! First live Real faults, compared with the same scheduled blocks in reference execution.
 
 use core::cell::Cell;
+use oce_blocks::numeric::Expression;
 
 use oce_blocks::numeric::{Fault, NonFinite, Probe, Site};
 
@@ -186,7 +187,7 @@ fn average_reports_overflow_in_the_sum_before_halving() {
         Err(expected(
             id,
             Pass::Emit,
-            Site::Expression("sum"),
+            Site::Expression(Expression::Sum),
             NonFinite::PositiveInfinity
         ))
     );
@@ -203,13 +204,13 @@ fn comparator_checks_a_shifted_threshold_only_when_the_latch_uses_it() {
         (
             "CDL.Reals.GreaterThreshold",
             -f64::MAX,
-            "lower hysteresis threshold",
+            Expression::LowerHysteresisThreshold,
             NonFinite::NegativeInfinity,
         ),
         (
             "CDL.Reals.LessThreshold",
             f64::MAX,
-            "upper hysteresis threshold",
+            Expression::UpperHysteresisThreshold,
             NonFinite::PositiveInfinity,
         ),
     ] {
@@ -357,7 +358,7 @@ fn sample_trigger_checks_the_clock_boundary_used_for_its_boolean_decision() {
         Err(expected(
             id,
             Pass::Emit,
-            Site::Expression("sample boundary"),
+            Site::Expression(Expression::SampleBoundary),
             NonFinite::PositiveInfinity
         ))
     );
@@ -384,7 +385,7 @@ fn moving_average_detects_the_integral_increment_before_delay_interpolation() {
                 Err(expected(
                     id,
                     Pass::Emit,
-                    Site::Expression("integral increment"),
+                    Site::Expression(Expression::IntegralIncrement),
                     NonFinite::PositiveInfinity
                 ))
             );
@@ -422,7 +423,7 @@ fn solar_event_checks_the_calendar_sum_before_comparing_rise_and_set() {
                 Err(expected(
                     id,
                     Pass::Emit,
-                    Site::Expression("solar event time"),
+                    Site::Expression(Expression::SolarEventTime),
                     NonFinite::PositiveInfinity
                 ))
             );
@@ -451,7 +452,7 @@ fn triggered_mean_checks_only_the_sum_of_an_active_sample() {
         Err(expected(
             id,
             Pass::Emit,
-            Site::Expression("sample sum"),
+            Site::Expression(Expression::SampleSum),
             NonFinite::PositiveInfinity
         ))
     );
@@ -483,7 +484,7 @@ fn stage_checks_an_overflowed_deadline_when_it_can_affect_the_emitted_stage() {
                 Err(expected(
                     id,
                     Pass::Emit,
-                    Site::Expression("stage deadline"),
+                    Site::Expression(Expression::StageDeadline),
                     NonFinite::PositiveInfinity
                 ))
             );
@@ -561,7 +562,7 @@ fn finite_proportional_clipping_is_clean_but_an_overflow_clipped_to_the_same_lim
             Err(expected(
                 id,
                 Pass::Emit,
-                Site::Expression("proportional term"),
+                Site::Expression(Expression::ProportionalTerm),
                 NonFinite::PositiveInfinity,
             )),
         ),
@@ -616,7 +617,7 @@ fn a_slew_limit_accepts_a_finite_increment_but_cannot_mask_filter_overflow() {
                     Err(expected(
                         id,
                         Pass::Emit,
-                        Site::Expression("weighted filter input"),
+                        Site::Expression(Expression::WeightedFilterInput),
                         NonFinite::PositiveInfinity
                     ))
                 );

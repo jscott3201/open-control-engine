@@ -5,6 +5,7 @@
 //! same-tick behavior in one fixed state region: every internal output is emitted from the prior
 //! internal state, then every internal state word is advanced together.
 
+use crate::numeric::Expression;
 use oce_model::{ParamTable, Value, determinism::det_max};
 
 use crate::dwell::dwell_reached_with_probe;
@@ -111,12 +112,12 @@ fn true_delay_output_and_timer(
         // Only the update consumes the timer member of this pair.
         return (true, positive_duration(delay_time));
     }
-    let delay = positive_duration(ctx.numeric.real("delay threshold", delay_time));
+    let delay = positive_duration(ctx.numeric.real(Expression::DelayThreshold, delay_time));
     if !prev_u {
         (delay <= 0.0, 0.0)
     } else {
         let timer = ctx.numeric.real(
-            "delay elapsed time",
+            Expression::DelayElapsedTime,
             f64::from_bits(region[TD_TIMER_WORD]) + tick_dt(ctx.t(), region[TD_PREV_T_WORD]),
         );
         (
@@ -126,10 +127,11 @@ fn true_delay_output_and_timer(
     }
 }
 
-fn update_true_delay(ctx: &Ctx<'_>, u: bool, delay_time: f64, region: &mut [u64]) {
-    let (y, timer) = true_delay_output_and_timer(ctx, u, delay_time, region);
-    region[TD_TIMER_WORD] = timer.to_bits();
-    region[TD_PREV_T_WORD] = ctx.t().to_bits();
+fn update_true_delay(ctx: &Ctx<'_>, u: bool, delay_time: f64, words: &mut [u64], base: usize) {
+    let region = &mut words[base..base + TRUE_DELAY_LEN];
+    let (y, timer) = true_delay_output_and_timer(&ctx.already_emitted(), u, delay_time, region);
+    region[TD_TIMER_WORD] = ctx.numeric.state_bits(base + TD_TIMER_WORD, timer);
+    region[TD_PREV_T_WORD] = ctx.numeric.state_bits(base + TD_PREV_T_WORD, ctx.t());
     region[TD_PREV_U_WORD] = bool_word(u);
     region[TD_HELD_WORD] = bool_word(y);
 }
@@ -148,9 +150,11 @@ fn timer_y_now(ctx: &Ctx<'_>, u: bool, region: &[u64]) -> f64 {
 fn timer_passed(ctx: &Ctx<'_>, u: bool, threshold: f64, region: &[u64]) -> bool {
     u && dwell_reached_with_probe(
         ctx.numeric,
-        ctx.numeric
-            .real("proof timer elapsed time", timer_y_now(ctx, u, region)),
-        ctx.numeric.real("timer threshold", threshold),
+        ctx.numeric.real(
+            Expression::ProofTimerElapsedTime,
+            timer_y_now(ctx, u, region),
+        ),
+        ctx.numeric.real(Expression::TimerThreshold, threshold),
         threshold,
         ctx.t(),
     )
@@ -158,9 +162,9 @@ fn timer_passed(ctx: &Ctx<'_>, u: bool, threshold: f64, region: &[u64]) -> bool 
 
 fn update_timer(ctx: &Ctx<'_>, u: bool, region: &mut [u64]) {
     if u && (is_first_tick(region[TIMER_PREV_T_WORD]) || !word_bool(region[TIMER_PREV_U_WORD])) {
-        region[TIMER_ENTRY_WORD] = ctx.t().to_bits();
+        region[TIMER_ENTRY_WORD] = ctx.numeric.state_bits(PAS_DEB + TIMER_ENTRY_WORD, ctx.t());
     }
-    region[TIMER_PREV_T_WORD] = ctx.t().to_bits();
+    region[TIMER_PREV_T_WORD] = ctx.numeric.state_bits(PAS_DEB + TIMER_PREV_T_WORD, ctx.t());
     region[TIMER_PREV_U_WORD] = bool_word(u);
 }
 
@@ -328,33 +332,13 @@ impl Block for Proof {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let signals = self.signals(ctx, inputs, region);
+        let signals = self.signals(&ctx.already_emitted(), inputs, region);
         let feedback_window = self.feedback_window();
 
-        update_true_delay(
-            ctx,
-            signals.u_m,
-            self.debounce,
-            &mut region[VAL_TRU..VAL_TRU + TRUE_DELAY_LEN],
-        );
-        update_true_delay(
-            ctx,
-            signals.not_u_m,
-            self.debounce,
-            &mut region[TRU_DEL..TRU_DEL + TRUE_DELAY_LEN],
-        );
-        update_true_delay(
-            ctx,
-            signals.u_s,
-            feedback_window,
-            &mut region[DEL_CHE_TRU..DEL_CHE_TRU + TRUE_DELAY_LEN],
-        );
-        update_true_delay(
-            ctx,
-            signals.not_u_s,
-            feedback_window,
-            &mut region[DEL_CHE_FAL..DEL_CHE_FAL + TRUE_DELAY_LEN],
-        );
+        update_true_delay(ctx, signals.u_m, self.debounce, region, VAL_TRU);
+        update_true_delay(ctx, signals.not_u_m, self.debounce, region, TRU_DEL);
+        update_true_delay(ctx, signals.u_s, feedback_window, region, DEL_CHE_TRU);
+        update_true_delay(ctx, signals.not_u_s, feedback_window, region, DEL_CHE_FAL);
         update_timer(
             ctx,
             signals.not_val_inp,

@@ -130,9 +130,9 @@ impl Block for Timer {
         let y = self.y_now(ctx, inputs, region);
         let passed = self.passed_now(ctx, inputs, region, y);
         if u && (is_first_tick(region[PREV_T_WORD]) || !word_bool(region[PREV_U_WORD])) {
-            region[ACC_WORD] = ctx.t().to_bits();
+            region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, ctx.t());
         }
-        region[PREV_T_WORD] = ctx.t().to_bits();
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_U_WORD] = bool_word(u);
         region[TIMER_PASSED_WORD] = bool_word(passed);
     }
@@ -263,8 +263,8 @@ impl Block for TimerAccumulating {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let y = self.y_now(ctx, inputs, region);
         let passed = self.passed_now(ctx, inputs, region, y);
-        region[ACC_WORD] = y.to_bits();
-        region[PREV_T_WORD] = ctx.t().to_bits();
+        region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, y);
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_U_WORD] = bool_word(read_bool(inputs, 0));
         region[TA_PREV_RESET_WORD] = bool_word(settled_input(inputs, 1, 2, 0).w);
         region[TA_PASSED_WORD] = bool_word(passed);
@@ -362,8 +362,8 @@ impl Block for TrueDelay {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let (y, timer) = self.output_and_timer(ctx, inputs, region);
-        region[TD_TIMER_WORD] = timer.to_bits();
-        region[TD_PREV_T_WORD] = ctx.t().to_bits();
+        region[TD_TIMER_WORD] = ctx.numeric.state_bits(TD_TIMER_WORD, timer);
+        region[TD_PREV_T_WORD] = ctx.numeric.state_bits(TD_PREV_T_WORD, ctx.t());
         region[TD_PREV_U_WORD] = bool_word(read_bool(inputs, 0));
         region[TD_HELD_WORD] = bool_word(y);
     }
@@ -468,8 +468,8 @@ impl Block for TrueFalseHold {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let (y, timer) = self.output_and_timer(ctx, inputs, region);
         region[TFH_HELD_WORD] = bool_word(y);
-        region[TFH_TIMER_WORD] = timer.to_bits();
-        region[TFH_PREV_T_WORD] = ctx.t().to_bits();
+        region[TFH_TIMER_WORD] = ctx.numeric.state_bits(TFH_TIMER_WORD, timer);
+        region[TFH_PREV_T_WORD] = ctx.numeric.state_bits(TFH_PREV_T_WORD, ctx.t());
     }
 }
 
@@ -579,7 +579,7 @@ impl Block for TrueHoldWithReset {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let (y, timer) = self.output_and_timer(ctx, inputs, region);
         region[THR_HELD_WORD] = bool_word(y);
-        region[THR_TIMER_WORD] = timer.to_bits();
-        region[THR_PREV_T_WORD] = ctx.t().to_bits();
+        region[THR_TIMER_WORD] = ctx.numeric.state_bits(THR_TIMER_WORD, timer);
+        region[THR_PREV_T_WORD] = ctx.numeric.state_bits(THR_PREV_T_WORD, ctx.t());
     }
 }

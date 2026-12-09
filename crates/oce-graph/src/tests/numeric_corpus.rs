@@ -11,7 +11,7 @@ use oce_blocks::{NoopDiagnostics, numeric::Probe};
 
 use crate::EvalContext;
 use crate::blob::{Executable, decode};
-use crate::tick::{eval_with_probe, seed_sources};
+use crate::tick::{eval_with_probe, seed_state};
 
 #[test]
 fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
@@ -33,13 +33,21 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
         {
             *value = connector.value_type.zero_value();
         }
-        seed_sources(
+        recorded.state.words.fill(0);
+        seed_state(
             &recorded.model,
             &recorded.blocks,
+            &recorded.state.slots,
+            &mut recorded.state.words,
             &mut recorded.state.values,
             Probe::recording(&cell),
         )
         .unwrap_or_else(|fault| panic!("{name} seed: {fault:?}"));
+        assert_eq!(
+            recorded.state.words,
+            reference.decoded().state.words,
+            "{name} seed"
+        );
         for (slot, expected) in reference.decoded().state.values.iter().enumerate() {
             assert!(
                 recorded.state.values[slot].bit_eq(expected),
@@ -78,6 +86,11 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
                 Probe::recording(&cell),
             )
             .unwrap_or_else(|fault| panic!("{name} frame {frame}: {fault:?}"));
+            assert_eq!(
+                recorded.state.words,
+                reference.decoded().state.words,
+                "{name} frame {frame} state words"
+            );
             // Includes every internal block output, even if no boundary path exposes it.
             for (slot, expected) in reference.decoded().state.values.iter().enumerate() {
                 assert!(

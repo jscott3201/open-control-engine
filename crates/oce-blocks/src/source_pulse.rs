@@ -5,6 +5,7 @@
 //! logical pulse and the corresponding Boolean conversion block, so this module keeps one shared
 //! timing predicate and typed output wrappers.
 
+use crate::numeric::Expression;
 use oce_model::Value;
 
 use crate::math;
@@ -279,14 +280,16 @@ fn finite_shift(shift: f64) -> f64 {
 }
 
 fn modelica_mod(ctx: &Ctx<'_>, x: f64, y: f64) -> f64 {
-    let quotient = ctx.numeric.real("shift in periods", x / y);
-    let multiple = ctx.numeric.real("whole periods", math::floor(quotient) * y);
-    ctx.numeric.real("folded phase", x - multiple)
+    let quotient = ctx.numeric.real(Expression::ShiftInPeriods, x / y);
+    let multiple = ctx
+        .numeric
+        .real(Expression::WholePeriods, math::floor(quotient) * y);
+    ctx.numeric.real(Expression::FoldedPhase, x - multiple)
 }
 
 fn buildings_round_six(ctx: &Ctx<'_>, x: f64) -> f64 {
     const FACTOR: f64 = 1_000_000.0;
-    let scaled = ctx.numeric.real("scaled phase", x * FACTOR);
+    let scaled = ctx.numeric.real(Expression::ScaledPhase, x * FACTOR);
     if x > 0.0 {
         math::floor(scaled + 0.5) / FACTOR
     } else {

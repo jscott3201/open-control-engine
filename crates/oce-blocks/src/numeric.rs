@@ -3,15 +3,25 @@
 
 use core::cell::Cell;
 
+#[path = "numeric_expression.rs"]
+mod expression;
+pub use expression::Expression;
+
+#[path = "numeric_state.rs"]
+mod state;
+pub use state::observe_live_state;
+
 /// Where a live Real was observed within a block firing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Site {
     /// Zero-based resolved input port.
     Input(usize),
     /// Intermediate on the active path through the equation.
-    Expression(&'static str),
+    Expression(Expression),
     /// Zero-based resolved output port.
     Output(usize),
+    /// Real field, identified by its word offset in this instance's resolved state region.
+    State(usize),
 }
 
 /// The three non-finite Real classes. NaN payloads do not affect classification.
@@ -75,8 +85,13 @@ impl<'a> Probe<'a> {
     }
 
     #[inline]
-    pub(crate) fn real(self, expression: &'static str, value: f64) -> f64 {
+    pub(crate) fn real(self, expression: Expression, value: f64) -> f64 {
         self.observe(Site::Expression(expression), value)
+    }
+
+    /// Observe a typed write before encoding it in the state arena.
+    pub(crate) fn state_bits(self, word: usize, value: f64) -> u64 {
+        self.observe(Site::State(word), value).to_bits()
     }
 }
 

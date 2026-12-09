@@ -24,6 +24,7 @@
 //! integer shift on the bit pattern: no division, no library function, no fused multiply-add.
 //! The result is therefore the same bit on every target.
 
+use crate::numeric::Expression;
 /// The tolerance's term in the authored duration, as a factor: `1e-9 * d`.
 const RELATIVE: f64 = 1e-9;
 
@@ -67,7 +68,7 @@ pub(crate) fn dwell_reached_with_probe(
     if duration.is_nan() || duration <= 0.0 || duration == f64::INFINITY {
         return false;
     }
-    let gap = probe.real("dwell gap", target - value);
+    let gap = probe.real(Expression::DwellGap, target - value);
     let scale = if t.abs() > target.abs() {
         t.abs()
     } else {

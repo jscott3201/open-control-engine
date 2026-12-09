@@ -5,6 +5,7 @@
 //! integrators, PID, derivatives, and slew limiters do not drift.
 
 use crate::Time;
+use crate::numeric::Expression;
 use crate::numeric::Probe;
 use oce_model::determinism::{det_max, det_min};
 
@@ -30,8 +31,8 @@ pub(crate) fn tick_dt(t_now: Time, prev_t_word: u64) -> f64 {
 
 #[must_use]
 pub(crate) fn forward_euler_accumulate(probe: Probe<'_>, x: f64, slope: f64, dt: f64) -> f64 {
-    let increment = probe.real("integral increment", slope * dt);
-    probe.real("integral sum", x + increment)
+    let increment = probe.real(Expression::IntegralIncrement, slope * dt);
+    probe.real(Expression::IntegralSum, x + increment)
 }
 
 #[must_use]
@@ -42,10 +43,10 @@ pub(crate) fn first_order_filter_implicit(
     time_const: f64,
     dt: f64,
 ) -> f64 {
-    let alpha = probe.real("filter step ratio", dt / time_const);
-    let contribution = probe.real("weighted filter input", alpha * input);
-    let numerator = probe.real("filter numerator", x + contribution);
-    probe.real("filtered value", numerator / (1.0 + alpha))
+    let alpha = probe.real(Expression::FilterStepRatio, dt / time_const);
+    let contribution = probe.real(Expression::WeightedFilterInput, alpha * input);
+    let numerator = probe.real(Expression::FilterNumerator, x + contribution);
+    probe.real(Expression::FilteredValue, numerator / (1.0 + alpha))
 }
 
 /// Limit the implicit filter's increment to the falling and rising steps for this frame.
@@ -59,8 +60,8 @@ pub(crate) fn slew_limited_step(
     rising: f64,
 ) -> f64 {
     let filtered = first_order_filter_implicit(probe, x, input, time_const, dt);
-    let increment = probe.real("filter increment", filtered - x);
-    let lower = probe.real("falling step", falling * dt);
-    let upper = probe.real("rising step", rising * dt);
+    let increment = probe.real(Expression::FilterIncrement, filtered - x);
+    let lower = probe.real(Expression::FallingStep, falling * dt);
+    let upper = probe.real(Expression::RisingStep, rising * dt);
     x + det_min(det_max(increment, lower), upper)
 }

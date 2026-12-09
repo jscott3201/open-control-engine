@@ -1,5 +1,6 @@
 //! Vector-reduction `CDL.Reals` tests.
 
+use crate::numeric::Expression;
 use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
@@ -34,8 +35,8 @@ fn weighted_reductions_name_the_first_bad_product_or_accumulator() {
     use crate::numeric::{Fault, NonFinite, Probe, Site};
 
     for (gains, expected, reference) in [
-        ([2.0, -2.0], Some("weighted term"), f64::NAN),
-        ([1.0, 1.0], Some("weighted sum"), f64::INFINITY),
+        ([2.0, -2.0], Some(Expression::WeightedTerm), f64::NAN),
+        ([1.0, 1.0], Some(Expression::WeightedSum), f64::INFINITY),
         ([1.0, -1.0], None, 0.0),
     ] {
         let sum = MultiSum::new(gains.to_vec());

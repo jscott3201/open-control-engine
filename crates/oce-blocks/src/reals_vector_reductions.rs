@@ -4,6 +4,7 @@
 //! vectors are source-legal: Modelica reduction identities produce `0` for `MultiSum`, `+Inf` for
 //! `MultiMin`, and `-Inf` for `MultiMax`.
 
+use crate::numeric::Expression;
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
@@ -83,8 +84,8 @@ pub(crate) fn weighted_sum(ctx: &Ctx<'_>, gains: &[f64], inputs: &[Value]) -> Op
     for (col, gain) in gains.iter().enumerate() {
         let term = ctx
             .numeric
-            .real("weighted term", gain * read_real(inputs, col));
-        sum = ctx.numeric.real("weighted sum", sum + term);
+            .real(Expression::WeightedTerm, gain * read_real(inputs, col));
+        sum = ctx.numeric.real(Expression::WeightedSum, sum + term);
         if ctx.numeric.is_faulted() {
             return None;
         }

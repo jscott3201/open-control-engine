@@ -1,0 +1,256 @@
+//! Closed vocabulary of intermediate Real operations.
+
+/// Identifies an arithmetic site independently of its address or diagnostic spelling.
+/// Values are explicit: adding an operation does not renumber an existing site.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Expression {
+    /// `angular frequency`.
+    AngularFrequency = 0,
+    /// `checkpoint difference`.
+    CheckpointDifference = 1,
+    /// `checkpoint fraction`.
+    CheckpointFraction = 2,
+    /// `checkpoint increment`.
+    CheckpointIncrement = 3,
+    /// `clock tolerance`.
+    ClockTolerance = 4,
+    /// `cycle index`.
+    CycleIndex = 5,
+    /// `decimal factor`.
+    DecimalFactor = 6,
+    /// `delay elapsed time`.
+    DelayElapsedTime = 7,
+    /// `delay threshold`.
+    DelayThreshold = 8,
+    /// `delayed time`.
+    DelayedTime = 9,
+    /// `derivative difference`.
+    DerivativeDifference = 10,
+    /// `derivative gain`.
+    DerivativeGain = 11,
+    /// `derivative scale`.
+    DerivativeScale = 12,
+    /// `derivative seed`.
+    DerivativeSeed = 13,
+    /// `derivative seed offset`.
+    DerivativeSeedOffset = 14,
+    /// `derivative seed product`.
+    DerivativeSeedProduct = 15,
+    /// `derivative term`.
+    DerivativeTerm = 16,
+    /// `derivative time`.
+    DerivativeTime = 17,
+    /// `dry air enthalpy`.
+    DryAirEnthalpy = 18,
+    /// `dry bulb term`.
+    DryBulbTerm = 19,
+    /// `duty change`.
+    DutyChange = 20,
+    /// `dwell gap`.
+    DwellGap = 21,
+    /// `elapsed time`.
+    ElapsedTime = 22,
+    /// `elapsed windows`.
+    ElapsedWindows = 23,
+    /// `end time`.
+    EndTime = 24,
+    /// `falling step`.
+    FallingStep = 25,
+    /// `filter increment`.
+    FilterIncrement = 26,
+    /// `filter numerator`.
+    FilterNumerator = 27,
+    /// `filter step ratio`.
+    FilterStepRatio = 28,
+    /// `filtered value`.
+    FilteredValue = 29,
+    /// `folded phase`.
+    FoldedPhase = 30,
+    /// `hold elapsed time`.
+    HoldElapsedTime = 31,
+    /// `hold increment`.
+    HoldIncrement = 32,
+    /// `hold timer`.
+    HoldTimer = 33,
+    /// `humidity ratio`.
+    HumidityRatio = 34,
+    /// `humidity square root`.
+    HumiditySquareRoot = 35,
+    /// `humidity to power 1.5`.
+    HumidityToPower15 = 36,
+    /// `ice pressure exponent`.
+    IcePressureExponent = 37,
+    /// `ice pressure power -1.25`.
+    IcePressurePowerNegative125 = 38,
+    /// `ice pressure power -1.5`.
+    IcePressurePowerNegative15 = 39,
+    /// `ice pressure term -1.25`.
+    IcePressureTermNegative125 = 40,
+    /// `ice pressure term -1.5`.
+    IcePressureTermNegative15 = 41,
+    /// `ice sublimation pressure`.
+    IceSublimationPressure = 42,
+    /// `integer table entry`.
+    IntegerTableEntry = 43,
+    /// `integral increment`.
+    IntegralIncrement = 44,
+    /// `integral sum`.
+    IntegralSum = 45,
+    /// `intercept`.
+    Intercept = 46,
+    /// `interpolated integral`.
+    InterpolatedIntegral = 47,
+    /// `interpolated value`.
+    InterpolatedValue = 48,
+    /// `interpolation fraction`.
+    InterpolationFraction = 49,
+    /// `liquid pressure exponent term`.
+    LiquidPressureExponentTerm = 50,
+    /// `liquid saturation pressure`.
+    LiquidSaturationPressure = 51,
+    /// `log vapor pressure`.
+    LogVaporPressure = 52,
+    /// `lower hysteresis threshold`.
+    LowerHysteresisThreshold = 53,
+    /// `minimum cycle period`.
+    MinimumCyclePeriod = 54,
+    /// `moisture contribution`.
+    MoistureContribution = 55,
+    /// `multiple`.
+    Multiple = 56,
+    /// `normalized error`.
+    NormalizedError = 57,
+    /// `offset time`.
+    OffsetTime = 58,
+    /// `percent humidity`.
+    PercentHumidity = 59,
+    /// `periodic range`.
+    PeriodicRange = 60,
+    /// `periodic table time`.
+    PeriodicTableTime = 61,
+    /// `phase`.
+    Phase = 62,
+    /// `phase advance`.
+    PhaseAdvance = 63,
+    /// `pressure difference`.
+    PressureDifference = 64,
+    /// `previous maximum`.
+    PreviousMaximum = 65,
+    /// `proof timer elapsed time`.
+    ProofTimerElapsedTime = 66,
+    /// `proportional plus derivative`.
+    ProportionalPlusDerivative = 67,
+    /// `proportional term`.
+    ProportionalTerm = 68,
+    /// `quotient`.
+    Quotient = 69,
+    /// `ramp increment`.
+    RampIncrement = 70,
+    /// `ramp product`.
+    RampProduct = 71,
+    /// `reset integral term`.
+    ResetIntegralTerm = 72,
+    /// `rise`.
+    Rise = 73,
+    /// `rising step`.
+    RisingStep = 74,
+    /// `run`.
+    Run = 75,
+    /// `sample boundary`.
+    SampleBoundary = 76,
+    /// `sample boundary offset`.
+    SampleBoundaryOffset = 77,
+    /// `sample clock tolerance`.
+    SampleClockTolerance = 78,
+    /// `sample elapsed time`.
+    SampleElapsedTime = 79,
+    /// `sample index`.
+    SampleIndex = 80,
+    /// `sample phase`.
+    SamplePhase = 81,
+    /// `sample phase multiple`.
+    SamplePhaseMultiple = 82,
+    /// `sample phase quotient`.
+    SamplePhaseQuotient = 83,
+    /// `sample sum`.
+    SampleSum = 84,
+    /// `scaled input`.
+    ScaledInput = 85,
+    /// `scaled phase`.
+    ScaledPhase = 86,
+    /// `scaled table time`.
+    ScaledTableTime = 87,
+    /// `segment duration`.
+    SegmentDuration = 88,
+    /// `segment elapsed time`.
+    SegmentElapsedTime = 89,
+    /// `setpoint minus measurement`.
+    SetpointMinusMeasurement = 90,
+    /// `shift in periods`.
+    ShiftInPeriods = 91,
+    /// `slope`.
+    Slope = 92,
+    /// `slope times limited input`.
+    SlopeTimesLimitedInput = 93,
+    /// `slope times x2`.
+    SlopeTimesX2 = 94,
+    /// `solar event seconds`.
+    SolarEventSeconds = 95,
+    /// `solar event time`.
+    SolarEventTime = 96,
+    /// `stage deadline`.
+    StageDeadline = 97,
+    /// `sum`.
+    Sum = 98,
+    /// `table difference`.
+    TableDifference = 99,
+    /// `table elapsed time`.
+    TableElapsedTime = 100,
+    /// `table increment`.
+    TableIncrement = 101,
+    /// `temperature plus humidity`.
+    TemperaturePlusHumidity = 102,
+    /// `time since anchor`.
+    TimeSinceAnchor = 103,
+    /// `timer threshold`.
+    TimerThreshold = 104,
+    /// `unix time`.
+    UnixTime = 105,
+    /// `unlimited output`.
+    UnlimitedOutput = 106,
+    /// `upper hysteresis threshold`.
+    UpperHysteresisThreshold = 107,
+    /// `vapor enthalpy`.
+    VaporEnthalpy = 108,
+    /// `vapor pressure`.
+    VaporPressure = 109,
+    /// `weighted filter input`.
+    WeightedFilterInput = 110,
+    /// `weighted sum`.
+    WeightedSum = 111,
+    /// `weighted term`.
+    WeightedTerm = 112,
+    /// `whole periods`.
+    WholePeriods = 113,
+    /// `window clock tolerance`.
+    WindowClockTolerance = 114,
+    /// `window integral`.
+    WindowIntegral = 115,
+    /// `integral slope`.
+    IntegralSlope,
+    /// `anti-windup numerator`.
+    AntiWindupNumerator,
+    /// `anti-windup denominator`.
+    AntiWindupDenominator,
+    /// `anti-windup correction`.
+    AntiWindupCorrection,
+    /// `corrected integral error`.
+    CorrectedIntegralError,
+    /// `integral gain`.
+    IntegralGain,
+    /// `sample difference`.
+    SampleDifference,
+    /// `first sample cutoff`.
+    FirstSampleCutoff,
+}

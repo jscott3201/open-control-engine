@@ -4,6 +4,7 @@
 //! delegate to the same table semantics as `Modelica.Blocks.Sources.CombiTimeTable`; Integer and
 //! Logical variants follow the Buildings CDL periodic step-table sources.
 
+use crate::numeric::Expression;
 use alloc::borrow::Cow;
 use alloc::{vec, vec::Vec};
 
@@ -210,7 +211,7 @@ impl TableData {
 
     fn time(&self, row: usize, probe: Probe<'_>) -> Time {
         // timeScale is applied at construction. A scaled time is live when consulted.
-        probe.real("scaled table time", self.times[row])
+        probe.real(Expression::ScaledTableTime, self.times[row])
     }
 
     fn sample(
@@ -243,13 +244,13 @@ impl TableData {
         if let Some(row) = self
             .times
             .iter()
-            .rposition(|&time| probe.real("scaled table time", time) == t)
+            .rposition(|&time| probe.real(Expression::ScaledTableTime, time) == t)
         {
             return Sample::Row(row);
         }
         let hi = self
             .times
-            .partition_point(|&time| probe.real("scaled table time", time) <= t);
+            .partition_point(|&time| probe.real(Expression::ScaledTableTime, time) <= t);
         let lo = hi.saturating_sub(1);
         if smoothness == TimeTableSmoothness::ConstantSegments {
             return Sample::Row(lo);
@@ -259,15 +260,15 @@ impl TableData {
 
     fn periodic_time(&self, t: Time, probe: Probe<'_>) -> Time {
         let range = probe.real(
-            "periodic range",
+            Expression::PeriodicRange,
             self.time(self.rows() - 1, probe) - self.time(0, probe),
         );
         if !range.is_finite() || range <= 0.0 {
             return self.times[0];
         }
-        let elapsed = probe.real("table elapsed time", t - self.times[0]);
+        let elapsed = probe.real(Expression::TableElapsedTime, t - self.times[0]);
         probe.real(
-            "periodic table time",
+            Expression::PeriodicTableTime,
             self.times[0] + math::rem_euclid(elapsed, range),
         )
     }
@@ -285,14 +286,14 @@ impl TableData {
             let hi = self
                 .times
                 .iter()
-                .position(|&time| probe.real("scaled table time", time) > first)?;
+                .position(|&time| probe.real(Expression::ScaledTableTime, time) > first)?;
             Some((0, hi))
         } else {
             let last = self.time(self.rows() - 1, probe);
             let lo = self
                 .times
                 .iter()
-                .rposition(|&time| probe.real("scaled table time", time) < last)?;
+                .rposition(|&time| probe.real(Expression::ScaledTableTime, time) < last)?;
             Some((lo, self.rows() - 1))
         }
     }
@@ -300,7 +301,7 @@ impl TableData {
     fn linear_between(&self, lo: usize, hi: usize, t: Time, probe: Probe<'_>) -> Sample {
         let t_lo = self.time(lo, probe);
         let t_hi = self.time(hi, probe);
-        let span = probe.real("segment duration", t_hi - t_lo);
+        let span = probe.real(Expression::SegmentDuration, t_hi - t_lo);
         if span == 0.0 || !span.is_finite() {
             return Sample::Row(lo);
         }
@@ -308,8 +309,8 @@ impl TableData {
             lo,
             hi,
             alpha: probe.real(
-                "interpolation fraction",
-                probe.real("segment elapsed time", t - t_lo) / span,
+                Expression::InterpolationFraction,
+                probe.real(Expression::SegmentElapsedTime, t - t_lo) / span,
             ),
         }
     }
@@ -409,9 +410,10 @@ impl Block for RealTimeTable {
                     let y0 = self.table.value(lo, out);
                     let delta = ctx
                         .numeric
-                        .real("table difference", self.table.value(hi, out) - y0);
-                    let increment = ctx.numeric.real("table increment", alpha * delta);
-                    ctx.numeric.real("interpolated value", y0 + increment)
+                        .real(Expression::TableDifference, self.table.value(hi, out) - y0);
+                    let increment = ctx.numeric.real(Expression::TableIncrement, alpha * delta);
+                    ctx.numeric
+                        .real(Expression::InterpolatedValue, y0 + increment)
                 }
             };
             emit_real(out, value + self.offsets[out], emit);
@@ -463,7 +465,8 @@ impl IntegerTimeTable {
             .times
             .iter()
             .rposition(|time| {
-                t_shifted >= ctx.numeric.real("scaled table time", *time) - MIN_TIMETABLE_PERIOD
+                t_shifted
+                    >= ctx.numeric.real(Expression::ScaledTableTime, *time) - MIN_TIMETABLE_PERIOD
             })
             .unwrap_or(0)
     }
@@ -471,7 +474,7 @@ impl IntegerTimeTable {
     fn value(&self, ctx: &Ctx<'_>, row: usize, out: usize) -> i64 {
         integer_table_value(
             ctx.numeric
-                .real("integer table entry", self.table.value(row, out)),
+                .real(Expression::IntegerTableEntry, self.table.value(row, out)),
         )
     }
 }

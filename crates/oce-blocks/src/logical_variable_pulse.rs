@@ -5,6 +5,7 @@
 //! scalar state in arena words: last sampled width, current cycle anchor time, held Boolean output,
 //! current held-state dwell timer, and previous tick time.
 
+use crate::numeric::Expression;
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::dwell::dwell_reached_with_probe;
@@ -94,7 +95,7 @@ impl LogicalVariablePulse {
             f64::from_bits(region[T0_WORD])
         };
 
-        let difference = ctx.numeric.real("duty change", sampled_u - u);
+        let difference = ctx.numeric.real(Expression::DutyChange, sampled_u - u);
         let width_changed = difference.abs() > effective_delta_u(self);
         let next_t0 = if first_tick || width_changed {
             t
@@ -167,12 +168,16 @@ impl Block for LogicalVariablePulse {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let step = self.step(ctx, inputs, region);
-        region[SAMPLED_U_WORD] = canonicalize_real(step.sampled_u).to_bits();
-        region[T0_WORD] = canonicalize_real(step.t0).to_bits();
+        let step = self.step(&ctx.already_emitted(), inputs, region);
+        region[SAMPLED_U_WORD] = ctx
+            .numeric
+            .state_bits(SAMPLED_U_WORD, canonicalize_real(step.sampled_u));
+        region[T0_WORD] = ctx.numeric.state_bits(T0_WORD, canonicalize_real(step.t0));
         region[HELD_WORD] = bool_word(step.held);
-        region[TIMER_WORD] = canonicalize_real(step.timer).to_bits();
-        region[PREV_T_WORD] = ctx.t().to_bits();
+        region[TIMER_WORD] = ctx
+            .numeric
+            .state_bits(TIMER_WORD, canonicalize_real(step.timer));
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
 
@@ -199,8 +204,8 @@ fn held_output_and_timer(
         return (held, previous + elapsed);
     }
     let timer = ctx.numeric.real(
-        "hold timer",
-        previous + ctx.numeric.real("hold elapsed time", elapsed),
+        Expression::HoldTimer,
+        previous + ctx.numeric.real(Expression::HoldElapsedTime, elapsed),
     );
     if dwell_reached_with_probe(ctx.numeric, timer, min_hold, min_hold, ctx.t()) {
         (cycle_y, 0.0)
@@ -214,10 +219,10 @@ fn cycle_output(ctx: &Ctx<'_>, u: f64, t0: Time, period: f64) -> bool {
     if !t.is_finite() || !t0.is_finite() || !period.is_finite() || period <= 0.0 {
         return false;
     }
-    let elapsed = ctx.numeric.real("time since anchor", t - t0);
+    let elapsed = ctx.numeric.real(Expression::TimeSinceAnchor, t - t0);
     if !ctx
         .numeric
-        .real("cycle index", elapsed / period)
+        .real(Expression::CycleIndex, elapsed / period)
         .is_finite()
     {
         return false;
@@ -237,7 +242,7 @@ fn cycle_output(ctx: &Ctx<'_>, u: f64, t0: Time, period: f64) -> bool {
 fn adjusted_period(block: LogicalVariablePulse, probe: Probe<'_>) -> f64 {
     let period = effective_period(block.period);
     let min_hold = effective_min_hold(block.min_true_false_hold);
-    period.max(probe.real("minimum cycle period", min_hold * 2.02))
+    period.max(probe.real(Expression::MinimumCyclePeriod, min_hold * 2.02))
 }
 
 fn effective_period(period: f64) -> f64 {

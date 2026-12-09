@@ -4,13 +4,14 @@
 //! same-tick output update once the minimum hold time has elapsed, while the selected stage and
 //! hysteresis thresholds persist between events.
 
+use crate::numeric::Expression;
 use alloc::string::String;
 
 use oce_model::{ParamTable, Value};
 
 use crate::dwell::{dwell_reached, dwell_reached_with_probe};
 use crate::dynamics::{PREV_T_UNSET, is_first_tick};
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_real};
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind};
 
 const Y_WORD: usize = 0;
 const T_NEXT_WORD: usize = 1;
@@ -312,7 +313,7 @@ impl IntegerStage {
     /// nothing and could not fire (the note's section 2.1). Outside that domain the same fixed
     /// arithmetic runs and its result is pinned by the tests, not claimed equal to a tool.
     fn next_state(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> StageState {
-        let u = read_real(inputs, 0);
+        let u = ctx.real_input(inputs, 0);
         let t = ctx.t();
         let pre = self.stored_or_initial(ctx, region);
         let check_upper = stage_check(pre.prev_check_upper, u, pre.upper_threshold, self.h);
@@ -358,15 +359,19 @@ impl IntegerStage {
         next
     }
 
-    fn write_state(state: StageState, t: f64, region: &mut [u64]) {
+    fn write_state(state: StageState, ctx: &Ctx<'_>, region: &mut [u64]) {
         region[Y_WORD] = i64_word(state.y);
-        region[T_NEXT_WORD] = state.t_next.to_bits();
-        region[UPPER_THRESHOLD_WORD] = state.upper_threshold.to_bits();
-        region[LOWER_THRESHOLD_WORD] = state.lower_threshold.to_bits();
+        region[T_NEXT_WORD] = ctx.numeric.state_bits(T_NEXT_WORD, state.t_next);
+        region[UPPER_THRESHOLD_WORD] = ctx
+            .numeric
+            .state_bits(UPPER_THRESHOLD_WORD, state.upper_threshold);
+        region[LOWER_THRESHOLD_WORD] = ctx
+            .numeric
+            .state_bits(LOWER_THRESHOLD_WORD, state.lower_threshold);
         region[PREV_CHECK_UPPER_WORD] = bool_word(state.prev_check_upper);
         region[PREV_CHECK_LOWER_WORD] = bool_word(state.prev_check_lower);
         region[PREV_WHEN_CONDITION_WORD] = bool_word(state.prev_when_condition);
-        region[PREV_T_WORD] = t.to_bits();
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
 
@@ -422,7 +427,7 @@ impl Block for IntegerStage {
         let pre = self.stored_or_initial(ctx, region);
         let mut y = pre.y;
         if !is_first_tick(region[PREV_T_WORD]) && !pre.prev_when_condition {
-            let deadline = ctx.numeric.real("stage deadline", pre.t_next);
+            let deadline = ctx.numeric.real(Expression::StageDeadline, pre.t_next);
             if dwell_reached_with_probe(ctx.numeric, ctx.t(), deadline, self.hold_duration, ctx.t())
             {
                 let u = ctx.real_input(inputs, 0);
@@ -438,6 +443,6 @@ impl Block for IntegerStage {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let next = self.next_state(ctx, inputs, region);
-        Self::write_state(next, ctx.t(), region);
+        Self::write_state(next, ctx, region);
     }
 }

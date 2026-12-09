@@ -1,5 +1,6 @@
 //! Periodic sampled/hold blocks from `CDL.Discrete`.
 
+use crate::numeric::Expression;
 use alloc::string::String;
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
@@ -131,17 +132,21 @@ impl Sampler {
         let period = self.period();
         if !Self::initialized(region) {
             let t0 = initial_sample_time(ctx.t(), period);
-            region[SAMPLED_HELD_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
-            region[SAMPLED_T0_WORD] = t0.to_bits();
+            region[SAMPLED_HELD_WORD] = ctx
+                .numeric
+                .state_bits(SAMPLED_HELD_WORD, canonicalize_real(read_real(inputs, 0)));
+            region[SAMPLED_T0_WORD] = ctx.numeric.state_bits(SAMPLED_T0_WORD, t0);
             region[SAMPLED_LAST_INDEX_WORD] = i64_word(sample_index(ctx, t0, period));
             region[SAMPLED_INITIALIZED_WORD] = bool_word(true);
             return;
         }
         let t0 = f64::from_bits(region[SAMPLED_T0_WORD]);
         let last = word_i64(region[SAMPLED_LAST_INDEX_WORD]);
-        let (due, index) = sample_due(ctx, t0, period, last);
+        let (due, index) = sample_due(&ctx.already_emitted(), t0, period, last);
         if due {
-            region[SAMPLED_HELD_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
+            region[SAMPLED_HELD_WORD] = ctx
+                .numeric
+                .state_bits(SAMPLED_HELD_WORD, canonicalize_real(read_real(inputs, 0)));
             region[SAMPLED_LAST_INDEX_WORD] = i64_word(index);
         }
     }
@@ -361,7 +366,7 @@ impl FirstOrderHold {
             pre_u
                 + ctx
                     .numeric
-                    .real("hold increment", slope * (ctx.t() - t_sample))
+                    .real(Expression::HoldIncrement, slope * (ctx.t() - t_sample))
         }
     }
 }
@@ -443,30 +448,48 @@ impl Block for FirstOrderHold {
         if !Self::initialized(region) {
             let t0 = initial_sample_time(ctx.t(), period);
             region[FIRST_ORDER_HOLD_INITIALIZED_WORD] = bool_word(true);
-            region[FIRST_ORDER_HOLD_T0_WORD] = t0.to_bits();
+            region[FIRST_ORDER_HOLD_T0_WORD] = ctx.numeric.state_bits(FIRST_ORDER_HOLD_T0_WORD, t0);
             region[FIRST_ORDER_HOLD_LAST_INDEX_WORD] = i64_word(sample_index(ctx, t0, period));
-            region[FIRST_ORDER_HOLD_T_SAMPLE_WORD] = t0.to_bits();
-            region[FIRST_ORDER_HOLD_U_SAMPLE_WORD] = u.to_bits();
-            region[FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD] = u.to_bits();
+            region[FIRST_ORDER_HOLD_T_SAMPLE_WORD] =
+                ctx.numeric.state_bits(FIRST_ORDER_HOLD_T_SAMPLE_WORD, t0);
+            region[FIRST_ORDER_HOLD_U_SAMPLE_WORD] =
+                ctx.numeric.state_bits(FIRST_ORDER_HOLD_U_SAMPLE_WORD, u);
+            region[FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD] = ctx
+                .numeric
+                .state_bits(FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD, u);
             region[FIRST_ORDER_HOLD_SLOPE_WORD] = 0.0f64.to_bits();
             return;
         }
 
         let t0 = f64::from_bits(region[FIRST_ORDER_HOLD_T0_WORD]);
         let last = word_i64(region[FIRST_ORDER_HOLD_LAST_INDEX_WORD]);
-        let (due, index) = sample_due(ctx, t0, period, last);
+        let (due, index) = sample_due(&ctx.already_emitted(), t0, period, last);
         if due {
             let previous_u = f64::from_bits(region[FIRST_ORDER_HOLD_U_SAMPLE_WORD]);
-            let first_trigger = ctx.t() <= t0 + period / 2.0;
+            let first_trigger = ctx.t()
+                <= ctx
+                    .numeric
+                    .real(Expression::FirstSampleCutoff, t0 + period / 2.0);
             region[FIRST_ORDER_HOLD_LAST_INDEX_WORD] = i64_word(index);
-            region[FIRST_ORDER_HOLD_T_SAMPLE_WORD] = ctx.t().to_bits();
-            region[FIRST_ORDER_HOLD_U_SAMPLE_WORD] = u.to_bits();
-            region[FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD] = previous_u.to_bits();
-            region[FIRST_ORDER_HOLD_SLOPE_WORD] = if first_trigger {
-                0.0f64.to_bits()
+            region[FIRST_ORDER_HOLD_T_SAMPLE_WORD] = ctx
+                .numeric
+                .state_bits(FIRST_ORDER_HOLD_T_SAMPLE_WORD, ctx.t());
+            region[FIRST_ORDER_HOLD_U_SAMPLE_WORD] =
+                ctx.numeric.state_bits(FIRST_ORDER_HOLD_U_SAMPLE_WORD, u);
+            region[FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD] = ctx
+                .numeric
+                .state_bits(FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD, previous_u);
+            let slope = if first_trigger {
+                0.0
             } else {
-                canonicalize_real((u - previous_u) / period).to_bits()
+                canonicalize_real(
+                    ctx.numeric
+                        .real(Expression::SampleDifference, u - previous_u)
+                        / period,
+                )
             };
+            region[FIRST_ORDER_HOLD_SLOPE_WORD] =
+                ctx.numeric.state_bits(FIRST_ORDER_HOLD_SLOPE_WORD, slope);
         }
     }
 }

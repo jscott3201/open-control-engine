@@ -408,6 +408,14 @@ impl<'a> Executable<'a> {
     /// # Errors
     /// A [`StateWordsRefusal`]; nothing was written.
     pub fn restore_state_words(&mut self, words: &[u64]) -> Result<(), StateWordsRefusal> {
+        self.restore_state_words_with_probe(words, oce_blocks::numeric::Probe::default())
+    }
+
+    pub(crate) fn restore_state_words_with_probe(
+        &mut self,
+        words: &[u64],
+        probe: oce_blocks::numeric::Probe<'_>,
+    ) -> Result<(), StateWordsRefusal> {
         if self.frame_tainted {
             return Err(StateWordsRefusal::FrameTainted);
         }
@@ -461,6 +469,16 @@ impl<'a> Executable<'a> {
                 }
             }
         }
+        crate::tick::check_continuation(
+            &self.decoded.model,
+            &self.decoded.blocks,
+            &state.slots,
+            words,
+            probe,
+        )
+        .map_err(|fault| StateWordsRefusal::InvalidRegion {
+            block: fault.block.0,
+        })?;
         self.decoded.state.words.copy_from_slice(words);
         Ok(())
     }

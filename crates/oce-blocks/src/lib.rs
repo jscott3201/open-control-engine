@@ -359,6 +359,15 @@ impl<'a> Ctx<'a> {
         self
     }
 
+    /// Re-evaluate feedthrough maths already observed during emit, for the same inputs
+    /// and prior state. Update-only arithmetic and state writes keep the original probe.
+    fn already_emitted(&self) -> Self {
+        Self {
+            numeric: numeric::Probe::default(),
+            ..*self
+        }
+    }
+
     /// Read a Real input used by the active equation, before a floor, cast or comparison.
     fn real_input(&self, inputs: &[Value], port: usize) -> f64 {
         self.numeric

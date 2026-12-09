@@ -6,6 +6,7 @@
 //! frame 0: initialisation leaves their `when trigger` inactive (Modelica 3.6 §8.6), and a trigger
 //! already true there becomes `pre(trigger)` for frame 1.
 
+use crate::numeric::Expression;
 use alloc::string::String;
 use oce_model::{
     ParamTable, Value,
@@ -150,7 +151,13 @@ impl Block for UnitDelay {
         let period = valid_sample_period(self.sample_period);
         if !word_bool(region[UNIT_DELAY_INITIALIZED_WORD]) {
             let t0 = initial_sample_time(ctx.t(), period);
-            let position = crate::sample_lattice::locate(ctx.t(), t0, period, true);
+            let position = crate::sample_lattice::locate_with_probe(
+                ctx.numeric,
+                ctx.t(),
+                t0,
+                period,
+                Some(true),
+            );
             // Upstream fires on `when sampleTrigger` with NO `initial()` (unlike the
             // Sampler/ZeroOrderHold/FirstOrderHold family): the first tick samples only when it
             // lands exactly on a sample instant, firing `y = pre(u_internal) = y_start` (held
@@ -158,19 +165,28 @@ impl Block for UnitDelay {
             // words at `y_start` until the next true instant (`last_index` still advances so
             // the next boundary fires).
             if position.on_grid {
-                region[UNIT_DELAY_STAGED_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
+                region[UNIT_DELAY_STAGED_WORD] = ctx.numeric.state_bits(
+                    UNIT_DELAY_STAGED_WORD,
+                    canonicalize_real(read_real(inputs, 0)),
+                );
             }
-            region[UNIT_DELAY_T0_WORD] = t0.to_bits();
+            region[UNIT_DELAY_T0_WORD] = ctx.numeric.state_bits(UNIT_DELAY_T0_WORD, t0);
             region[UNIT_DELAY_LAST_INDEX_WORD] = i64_word(position.index as i64);
             region[UNIT_DELAY_INITIALIZED_WORD] = bool_word(true);
             return;
         }
         let t0 = f64::from_bits(region[UNIT_DELAY_T0_WORD]);
         let last = word_i64(region[UNIT_DELAY_LAST_INDEX_WORD]);
-        let (due, index) = sample_due(ctx, t0, period, last);
+        let (due, index) = sample_due(&ctx.already_emitted(), t0, period, last);
         if due {
-            region[UNIT_DELAY_HELD_WORD] = region[UNIT_DELAY_STAGED_WORD];
-            region[UNIT_DELAY_STAGED_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
+            region[UNIT_DELAY_HELD_WORD] = ctx.numeric.state_bits(
+                UNIT_DELAY_HELD_WORD,
+                f64::from_bits(region[UNIT_DELAY_STAGED_WORD]),
+            );
+            region[UNIT_DELAY_STAGED_WORD] = ctx.numeric.state_bits(
+                UNIT_DELAY_STAGED_WORD,
+                canonicalize_real(read_real(inputs, 0)),
+            );
             region[UNIT_DELAY_LAST_INDEX_WORD] = i64_word(index);
         }
     }
@@ -262,8 +278,10 @@ impl Block for TriggeredSampler {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        region[TRIGGERED_SAMPLER_HELD_WORD] =
-            canonicalize_real(Self::output(ctx, inputs, region)).to_bits();
+        region[TRIGGERED_SAMPLER_HELD_WORD] = ctx.numeric.state_bits(
+            TRIGGERED_SAMPLER_HELD_WORD,
+            canonicalize_real(Self::output(&ctx.already_emitted(), inputs, region)),
+        );
         region[TRIGGERED_SAMPLER_PREV_TRIGGER_WORD] = bool_word(settled_input(inputs, 1, 2, 0).w);
     }
 }
@@ -304,7 +322,7 @@ impl TriggeredMax {
         let initial = ctx.is_initial() || !has_history;
         let prev_trigger = word_bool(region[TRIGGERED_MAX_PREV_TRIGGER_WORD]);
         if fire(initial, prev_trigger, trigger).any() {
-            let held = ctx.numeric.real("previous maximum", held);
+            let held = ctx.numeric.real(Expression::PreviousMaximum, held);
             det_max(held, ctx.real_input(inputs, 0).abs())
         } else {
             held
@@ -356,8 +374,10 @@ impl Block for TriggeredMax {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        region[TRIGGERED_MAX_HELD_WORD] =
-            canonicalize_real(Self::output(ctx, inputs, region)).to_bits();
+        region[TRIGGERED_MAX_HELD_WORD] = ctx.numeric.state_bits(
+            TRIGGERED_MAX_HELD_WORD,
+            canonicalize_real(Self::output(&ctx.already_emitted(), inputs, region)),
+        );
         region[TRIGGERED_MAX_PREV_TRIGGER_WORD] = bool_word(settled_input(inputs, 1, 2, 0).w);
         region[TRIGGERED_MAX_HAS_HISTORY_WORD] = bool_word(true);
     }
@@ -437,7 +457,7 @@ impl TriggeredMovingMean {
             } else {
                 f64::from_bits(region[TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START + i])
             };
-            sum = ctx.numeric.real("sample sum", sum + value);
+            sum = ctx.numeric.real(Expression::SampleSum, sum + value);
         }
         sum / next_counter as f64
     }
@@ -505,11 +525,20 @@ impl Block for TriggeredMovingMean {
             let n = self.window();
             let sample_index = self.next_sample_index(region);
             let next_counter = (self.sample_count(region) + samples).min(n);
-            let output = self.sampled_mean(ctx, read_real(inputs, 0), samples, region);
-            region[TRIGGERED_MOVING_MEAN_HELD_WORD] = canonicalize_real(output).to_bits();
+            let output = self.sampled_mean(
+                &ctx.already_emitted(),
+                read_real(inputs, 0),
+                samples,
+                region,
+            );
+            region[TRIGGERED_MOVING_MEAN_HELD_WORD] = ctx
+                .numeric
+                .state_bits(TRIGGERED_MOVING_MEAN_HELD_WORD, canonicalize_real(output));
             for j in 0..samples {
-                region[TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START + (sample_index + j) % n] =
-                    canonicalize_real(read_real(inputs, 0)).to_bits();
+                let word = TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START + (sample_index + j) % n;
+                region[word] = ctx
+                    .numeric
+                    .state_bits(word, canonicalize_real(read_real(inputs, 0)));
             }
             region[TRIGGERED_MOVING_MEAN_COUNTER_WORD] = next_counter as u64;
             region[TRIGGERED_MOVING_MEAN_NEXT_INDEX_WORD] = ((sample_index + samples) % n) as u64;

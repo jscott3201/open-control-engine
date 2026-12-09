@@ -3,6 +3,7 @@
 use super::*;
 use NonFinite::{NegativeInfinity, PositiveInfinity};
 use Value::{Boolean, Integer, Real};
+use oce_blocks::numeric::Expression;
 
 /// Faults may only occur on the last frame. Check all clean frames against a separate reference
 /// run, and return the final reference ports so a masked fault can pin its ordinary result.
@@ -54,73 +55,73 @@ fn arithmetic_intermediates_are_named_before_rounding_reduction_and_clipping() {
                 "CDL.Reals.Round",
                 vec![("n", Integer(1))],
                 vec![Real(x)],
-                "scaled input",
+                Expression::ScaledInput,
             ),
             (
                 "CDL.Reals.Modulo",
                 vec![],
                 vec![Real(x), Real(0.5)],
-                "quotient",
+                Expression::Quotient,
             ),
             (
                 "CDL.Reals.Line",
                 vec![],
                 vec![Real(0.0), Real(-x), Real(2.0), Real(x), Real(1.0)],
-                "rise",
+                Expression::Rise,
             ),
             (
                 "CDL.Reals.Line",
                 vec![],
                 vec![Real(-x), Real(0.0), Real(x), Real(1.0), Real(1.0)],
-                "run",
+                Expression::Run,
             ),
             (
                 "CDL.Reals.Line",
                 vec![],
                 vec![Real(0.0), Real(0.0), Real(0.5), Real(x), Real(0.25)],
-                "slope",
+                Expression::Slope,
             ),
             (
                 "CDL.Reals.Derivative",
                 vec![("y_start", Real(x))],
                 vec![Real(1.0), Real(2.0), Real(0.0)],
-                "derivative seed product",
+                Expression::DerivativeSeedProduct,
             ),
             (
                 "CDL.Reals.Derivative",
                 vec![("y_start", Real(x))],
                 vec![Real(0.5), Real(1.0), Real(0.0)],
-                "derivative seed offset",
+                Expression::DerivativeSeedOffset,
             ),
             (
                 "CDL.Reals.PID",
                 vec![],
                 vec![Real(x), Real(-x)],
-                "setpoint minus measurement",
+                Expression::SetpointMinusMeasurement,
             ),
             (
                 "CDL.Reals.PID",
                 vec![("r", Real(0.5))],
                 vec![Real(x), Real(0.0)],
-                "normalized error",
+                Expression::NormalizedError,
             ),
             (
                 "CDL.Reals.PID",
                 vec![("xi_start", Real(x))],
                 vec![Real(x), Real(0.0)],
-                "unlimited output",
+                Expression::UnlimitedOutput,
             ),
             (
                 "CDL.Psychrometrics.DewPoint_TDryBulPhi",
                 vec![],
                 vec![Real(300.0), Real(x)],
-                "vapor pressure",
+                Expression::VaporPressure,
             ),
             (
                 "CDL.Psychrometrics.WetBulb_TDryBulPhi",
                 vec![],
                 vec![Real(300.0), Real(x)],
-                "percent humidity",
+                Expression::PercentHumidity,
             ),
         ] {
             trace(
@@ -141,25 +142,25 @@ fn source_clocks_name_the_operation_before_a_guard_or_conversion() {
                 "CDL.Reals.Sources.Ramp",
                 vec![("height", Real(x)), ("duration", Real(3.0))],
                 2.0,
-                "ramp product",
+                Expression::RampProduct,
             ),
             (
                 "CDL.Reals.Sources.Sin",
                 vec![("freqHz", Real(x))],
                 1.0,
-                "angular frequency",
+                Expression::AngularFrequency,
             ),
             (
                 "CDL.Reals.Sources.Sin",
                 vec![("freqHz", Real(2.0))],
                 x / 4.0,
-                "phase advance",
+                Expression::PhaseAdvance,
             ),
             (
                 "CDL.Reals.Sources.CalendarTime",
                 vec![("offset", Real(x))],
                 x / 4.0,
-                "offset time",
+                Expression::OffsetTime,
             ),
         ] {
             trace(
@@ -183,7 +184,10 @@ fn source_clocks_name_the_operation_before_a_guard_or_conversion() {
                     ("timeScale", Real(2.0)),
                 ],
                 &[(0.0, &[])],
-                extreme.then_some((Site::Expression("scaled table time"), PositiveInfinity)),
+                extreme.then_some((
+                    Site::Expression(Expression::ScaledTableTime),
+                    PositiveInfinity,
+                )),
             );
         }
         for class in [
@@ -195,15 +199,90 @@ fn source_clocks_name_the_operation_before_a_guard_or_conversion() {
                 class,
                 &[("period", Real(0.25)), ("shift", Real(x))],
                 &[(0.0, &[])],
-                extreme.then_some((Site::Expression("shift in periods"), PositiveInfinity)),
+                extreme.then_some((
+                    Site::Expression(Expression::ShiftInPeriods),
+                    PositiveInfinity,
+                )),
             );
             trace(
                 class,
                 &[("period", Real(x)), ("shift", Real(x / 2.0))],
                 &[(0.0, &[])],
-                extreme.then_some((Site::Expression("scaled phase"), PositiveInfinity)),
+                extreme.then_some((Site::Expression(Expression::ScaledPhase), PositiveInfinity)),
             );
         }
+    }
+}
+
+#[test]
+fn timetable_guards_observe_the_segment_and_periodic_elapsed_time() {
+    for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
+        for (hi, extrapolation, t, site) in [
+            (x, 1, 0.0, Expression::SegmentDuration),
+            (-x / 2.0, 3, x / 4.0, Expression::TableElapsedTime),
+        ] {
+            trace(
+                "CDL.Reals.Sources.TimeTable",
+                &[
+                    ("table_1_1", Real(-x)),
+                    ("table_1_2", Real(0.0)),
+                    ("table_2_1", Real(hi)),
+                    ("table_2_2", Real(1.0)),
+                    (
+                        "extrapolation",
+                        Value::Enum {
+                            class: oce_model::EnumClassId::EXTRAPOLATION,
+                            ordinal: extrapolation,
+                        },
+                    ),
+                ],
+                &[(t, &[])],
+                extreme.then_some((Site::Expression(site), PositiveInfinity)),
+            );
+        }
+    }
+}
+
+#[test]
+fn clipped_falling_steps_and_window_decisions_preserve_the_first_fault() {
+    for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
+        trace(
+            "CDL.Reals.LimitSlewRate",
+            &[("fallingSlewRate", Real(-x)), ("Td", Real(1.0))],
+            &[(0.0, &[Real(1.0)]), (2.0, &[Real(1.0)])],
+            extreme.then_some((Site::Expression(Expression::FallingStep), NegativeInfinity)),
+        );
+        trace(
+            "CDL.Reals.MovingAverage",
+            &[("delta", Real(1e-5))],
+            &[(-x / 4.0, &[Real(0.0)]), (x / 4.0, &[Real(0.0)])],
+            extreme.then_some((
+                Site::Expression(Expression::ElapsedWindows),
+                PositiveInfinity,
+            )),
+        );
+    }
+}
+
+#[test]
+fn active_ramp_end_and_wet_bulb_argument_are_observed_before_masking() {
+    for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
+        trace(
+            "CDL.Reals.Sources.Ramp",
+            &[("duration", Real(x)), ("startTime", Real(x / 4.0))],
+            &[(x / 4.0, &[])],
+            extreme.then_some((Site::Expression(Expression::EndTime), PositiveInfinity)),
+        );
+        // Each term is finite, including the earlier dry-bulb product (~0.94 MAX).
+        trace(
+            "CDL.Psychrometrics.WetBulb_TDryBulPhi",
+            &[],
+            &[(0.0, &[Real(273.15 + 0.6 * x), Real(0.6 * x / 100.0)])],
+            extreme.then_some((
+                Site::Expression(Expression::TemperaturePlusHumidity),
+                PositiveInfinity,
+            )),
+        );
     }
 }
 
@@ -215,21 +294,24 @@ fn variable_pulse_observes_the_guarded_period_index_and_width_change() {
             class,
             &[("minTruFalHol", Real(x))],
             &[(0.0, &[Real(1.0)])],
-            extreme.then_some((Site::Expression("minimum cycle period"), PositiveInfinity)),
+            extreme.then_some((
+                Site::Expression(Expression::MinimumCyclePeriod),
+                PositiveInfinity,
+            )),
         );
         assert!(period[0].bit_eq(&Boolean(!extreme)));
         let index = trace(
             class,
             &[("period", Real(0.01)), ("minTruFalHol", Real(0.001))],
             &[(0.0, &[Real(1.0)]), (x / 4.0, &[Real(1.0)])],
-            extreme.then_some((Site::Expression("cycle index"), PositiveInfinity)),
+            extreme.then_some((Site::Expression(Expression::CycleIndex), PositiveInfinity)),
         );
         assert!(index[0].bit_eq(&Boolean(!extreme)));
         let width = trace(
             class,
             &[],
             &[(0.0, &[Real(-x)]), (2.0, &[Real(x)])],
-            extreme.then_some((Site::Expression("duty change"), NegativeInfinity)),
+            extreme.then_some((Site::Expression(Expression::DutyChange), NegativeInfinity)),
         );
         assert!(width[0].bit_eq(&Boolean(true)));
     }
@@ -245,13 +327,19 @@ fn elapsed_time_and_sample_arithmetic_follow_the_active_path() {
                 (0.0, &[Boolean(false), Boolean(false)]),
                 (1.0, &[Boolean(true), Boolean(false)]),
             ],
-            extreme.then_some((Site::Expression("delay threshold"), PositiveInfinity)),
+            extreme.then_some((
+                Site::Expression(Expression::DelayThreshold),
+                PositiveInfinity,
+            )),
         );
         trace(
             "CDL.Discrete.FirstOrderHold",
             &[("samplePeriod", Real(1.0))],
             &[(0.0, &[Real(-x)]), (1.0, &[Real(x)]), (1.5, &[Real(0.0)])],
-            extreme.then_some((Site::Expression("hold increment"), PositiveInfinity)),
+            extreme.then_some((
+                Site::Expression(Expression::HoldIncrement),
+                PositiveInfinity,
+            )),
         );
         for (class, active) in [("CDL.Reals.LimitSlewRate", false), ("CDL.Reals.Ramp", true)] {
             let mut inputs = vec![Real(1.0)];
@@ -266,14 +354,14 @@ fn elapsed_time_and_sample_arithmetic_follow_the_active_path() {
                     ("Td", Real(1.0)),
                 ],
                 &[(0.0, &inputs), (2.0, &inputs)],
-                extreme.then_some((Site::Expression("rising step"), PositiveInfinity)),
+                extreme.then_some((Site::Expression(Expression::RisingStep), PositiveInfinity)),
             );
         }
         trace(
             "CDL.Reals.MovingAverage",
             &[("delta", Real(1.0))],
             &[(0.0, &[Real(0.0)]), (1.0, &[Real(x)]), (2.0, &[Real(x)])],
-            extreme.then_some((Site::Expression("integral sum"), PositiveInfinity)),
+            extreme.then_some((Site::Expression(Expression::IntegralSum), PositiveInfinity)),
         );
     }
 }
@@ -285,7 +373,10 @@ fn pulse_lattice_tolerance_is_checked_for_fractional_duty_at_a_large_epoch() {
             "CDL.Logical.VariablePulse",
             &[("period", Real(1e-30)), ("minTruFalHol", Real(1e-37))],
             &[(t, &[Real(0.5)])],
-            extreme.then_some((Site::Expression("clock tolerance"), PositiveInfinity)),
+            extreme.then_some((
+                Site::Expression(Expression::ClockTolerance),
+                PositiveInfinity,
+            )),
         );
     }
 }
@@ -303,7 +394,7 @@ fn sampled_emit_names_the_index_before_integer_conversion() {
                 class,
                 &[("samplePeriod", Real(0.125))],
                 &[(0.0, &[Real(1.0)]), (time, &[Real(2.0)])],
-                extreme.then_some((Site::Expression("sample index"), PositiveInfinity)),
+                extreme.then_some((Site::Expression(Expression::SampleIndex), PositiveInfinity)),
             );
         }
     }
@@ -316,7 +407,7 @@ fn delayed_window_time_is_checked_before_selecting_the_first_checkpoint() {
             "CDL.Reals.MovingAverage",
             &[("delta", Real(x))],
             &[(-x / 4.0, &[Real(0.0)]), (-x / 8.0, &[Real(0.0)])],
-            extreme.then_some((Site::Expression("delayed time"), NegativeInfinity)),
+            extreme.then_some((Site::Expression(Expression::DelayedTime), NegativeInfinity)),
         );
     }
 }
@@ -357,13 +448,13 @@ fn comparator_latches_and_pid_reset_and_derivative_name_the_active_terms() {
             (
                 "CDL.Reals.Greater",
                 -x,
-                "lower hysteresis threshold",
+                Expression::LowerHysteresisThreshold,
                 NegativeInfinity,
             ),
             (
                 "CDL.Reals.Less",
                 x,
-                "upper hysteresis threshold",
+                Expression::UpperHysteresisThreshold,
                 PositiveInfinity,
             ),
         ] {
@@ -381,7 +472,10 @@ fn comparator_latches_and_pid_reset_and_derivative_name_the_active_terms() {
                 (0.0, &[Real(0.0), Real(0.0), Boolean(false)]),
                 (1.0, &[Real(-x), Real(0.0), Boolean(true)]),
             ],
-            extreme.then_some((Site::Expression("reset integral term"), PositiveInfinity)),
+            extreme.then_some((
+                Site::Expression(Expression::ResetIntegralTerm),
+                PositiveInfinity,
+            )),
         );
         let pd = Value::Enum {
             class: oce_model::EnumClassId::SIMPLE_CONTROLLER,
@@ -391,7 +485,10 @@ fn comparator_latches_and_pid_reset_and_derivative_name_the_active_terms() {
             "CDL.Reals.PID",
             &[("controllerType", pd), ("Td", Real(1.0)), ("Nd", Real(2.0))],
             &[(0.0, &[Real(0.0), Real(0.0)]), (1.0, &[Real(x), Real(0.0)])],
-            extreme.then_some((Site::Expression("derivative term"), PositiveInfinity)),
+            extreme.then_some((
+                Site::Expression(Expression::DerivativeTerm),
+                PositiveInfinity,
+            )),
         );
     }
 }
