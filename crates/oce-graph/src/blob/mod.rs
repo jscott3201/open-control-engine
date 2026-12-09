@@ -149,6 +149,13 @@ pub use error::{
     MalformedFault, OutputFault, ScheduleFault,
 };
 pub use executable::{Executable, StateWordsRefusal};
+
+/// The structural and numeric checks both precede installation of a proposed continuation.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RestoreFault {
+    Structural(StateWordsRefusal),
+    Numeric(crate::tick::EvaluationFault),
+}
 pub use summary::{Summary, SummaryClass, SummaryInstance, inspect};
 pub use wire::crc32c;
 

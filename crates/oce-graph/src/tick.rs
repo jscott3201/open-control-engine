@@ -201,9 +201,23 @@ pub(crate) fn check_continuation(
     blocks: &[Box<dyn Block>],
     slots: &[StateSlot],
     words: &[u64],
+    values: &[Value],
     probe: Probe<'_>,
 ) -> Result<(), EvaluationFault> {
     if probe.enabled() {
+        for instance in &model.blocks {
+            for (ports, site) in [
+                (&instance.inputs, Site::Input as fn(usize) -> Site),
+                (&instance.outputs, Site::Output),
+            ] {
+                for (i, port) in ports.iter().enumerate() {
+                    if let Value::Real(value) = values[port.0 as usize] {
+                        probe.observe(site(i), value);
+                    }
+                }
+            }
+            finish_firing(probe, instance.id, Pass::StateEntry)?;
+        }
         for slot in slots {
             let index = slot.block.0 as usize;
             oce_blocks::numeric::observe_live_state(

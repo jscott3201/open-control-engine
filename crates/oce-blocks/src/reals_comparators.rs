@@ -118,7 +118,7 @@ impl Block for Greater {
         emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(ctx, inputs, prev_bool(region));
+        let y = self.y_h(&ctx.already_emitted(), inputs, prev_bool(region));
         write_bool(region, y);
     }
 }
@@ -178,7 +178,7 @@ impl Block for GreaterThreshold {
         emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(ctx, inputs, prev_bool(region));
+        let y = self.y_h(&ctx.already_emitted(), inputs, prev_bool(region));
         write_bool(region, y);
     }
 }
@@ -243,7 +243,7 @@ impl Block for Less {
         emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(ctx, inputs, prev_bool(region));
+        let y = self.y_h(&ctx.already_emitted(), inputs, prev_bool(region));
         write_bool(region, y);
     }
 }
@@ -303,7 +303,7 @@ impl Block for LessThreshold {
         emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(ctx, inputs, prev_bool(region));
+        let y = self.y_h(&ctx.already_emitted(), inputs, prev_bool(region));
         write_bool(region, y);
     }
 }
@@ -368,7 +368,7 @@ impl Block for Hysteresis {
         emit_bool(self.y(ctx, inputs, prev_bool(region)), emit);
     }
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y(ctx, inputs, prev_bool(region));
+        let y = self.y(&ctx.already_emitted(), inputs, prev_bool(region));
         write_bool(region, y);
     }
 }

@@ -13,6 +13,16 @@ fn trace(
     frames: &[(f64, &[Value])],
     last_fault: Option<(Site, NonFinite)>,
 ) -> Vec<Value> {
+    trace_in_pass(class, params, frames, Pass::Emit, last_fault)
+}
+
+fn trace_in_pass(
+    class: &str,
+    params: &[(&str, Value)],
+    frames: &[(f64, &[Value])],
+    pass: Pass,
+    last_fault: Option<(Site, NonFinite)>,
+) -> Vec<Value> {
     let mut b = ModelBuilder::default();
     let (id, inputs, outputs) = b.block_real(make(class, params));
     let schedule = compile(&b.model, &b.blocks).unwrap();
@@ -28,11 +38,12 @@ fn trace(
         let fault = last_fault.filter(|_| index + 1 == frames.len());
         assert_eq!(
             result.err(),
-            fault.map(|(site, kind)| expected(id, Pass::Emit, site, kind)),
+            fault.map(|(site, kind)| expected(id, pass, site, kind)),
             "{class} frame {index}"
         );
         tick_once(&b.model, &schedule, &b.blocks, &mut reference, time);
         if fault.is_none() {
+            assert_eq!(state.words, reference.words, "{class} frame {index} state");
             for port in &outputs {
                 assert!(
                     state.values[port.0 as usize].bit_eq(&reference.values[port.0 as usize]),
@@ -325,19 +336,20 @@ fn elapsed_time_and_sample_arithmetic_follow_the_active_path() {
             &[("debounce", Real(x)), ("feedbackDelay", Real(x))],
             &[
                 (0.0, &[Boolean(false), Boolean(false)]),
-                (1.0, &[Boolean(true), Boolean(false)]),
+                (1.0, &[Boolean(true), Boolean(true)]),
             ],
             extreme.then_some((
                 Site::Expression(Expression::DelayThreshold),
                 PositiveInfinity,
             )),
         );
-        trace(
+        trace_in_pass(
             "CDL.Discrete.FirstOrderHold",
             &[("samplePeriod", Real(1.0))],
-            &[(0.0, &[Real(-x)]), (1.0, &[Real(x)]), (1.5, &[Real(0.0)])],
+            &[(0.0, &[Real(-x)]), (1.0, &[Real(x)])],
+            Pass::Update,
             extreme.then_some((
-                Site::Expression(Expression::HoldIncrement),
+                Site::Expression(Expression::SampleDifference),
                 PositiveInfinity,
             )),
         );

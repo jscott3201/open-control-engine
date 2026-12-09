@@ -109,7 +109,7 @@ fn true_delay_output_and_timer(
     let held = word_bool(region[TD_HELD_WORD]);
     let prev_u = word_bool(region[TD_PREV_U_WORD]);
     if first || held {
-        // Only the update consumes the timer member of this pair.
+        // The timer returned with a held output is overwritten before it can be read.
         return (true, positive_duration(delay_time));
     }
     let delay = positive_duration(ctx.numeric.real(Expression::DelayThreshold, delay_time));
@@ -130,7 +130,11 @@ fn true_delay_output_and_timer(
 fn update_true_delay(ctx: &Ctx<'_>, u: bool, delay_time: f64, words: &mut [u64], base: usize) {
     let region = &mut words[base..base + TRUE_DELAY_LEN];
     let (y, timer) = true_delay_output_and_timer(&ctx.already_emitted(), u, delay_time, region);
-    region[TD_TIMER_WORD] = ctx.numeric.state_bits(base + TD_TIMER_WORD, timer);
+    region[TD_TIMER_WORD] = if u && !y {
+        ctx.numeric.state_bits(base + TD_TIMER_WORD, timer)
+    } else {
+        timer.to_bits()
+    };
     region[TD_PREV_T_WORD] = ctx.numeric.state_bits(base + TD_PREV_T_WORD, ctx.t());
     region[TD_PREV_U_WORD] = bool_word(u);
     region[TD_HELD_WORD] = bool_word(y);

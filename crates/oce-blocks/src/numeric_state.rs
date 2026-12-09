@@ -7,6 +7,10 @@ use oce_model::ParamTable;
 
 use super::{Probe, Site};
 
+#[cfg(test)]
+#[path = "numeric_state_tests.rs"]
+mod tests;
+
 /// Observe the live numeric fields of an initialized region or a proposed continuation.
 /// The state contract owns the integer tags, sentinels and occupancies; they are never
 /// interpreted as floating point. The probe retains the first fault in declaration order.
@@ -29,6 +33,12 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         if !is_first_tick(words[i]) {
             real(i);
         }
+    };
+    let delay = |base: usize| {
+        if !is_first_tick(words[base + 1]) && words[base + 2] != 0 && words[base + 3] == 0 {
+            real(base);
+        }
+        clock(base + 1);
     };
     match contract {
         Validator::IntegerChange
@@ -83,32 +93,38 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         }
         Validator::Proof => {
             for base in [0, 4, 8, 12] {
-                real(base);
-                clock(base + 1);
+                delay(base);
             }
-            if words[18] != 0 {
+            if words[18] != 0 && !is_first_tick(words[17]) {
                 real(16);
             }
             clock(17);
         }
         Validator::Timer => {
-            if words[2] != 0 {
+            if words[2] != 0 && !is_first_tick(words[1]) {
                 real(0);
             }
             clock(1);
         }
-        Validator::Integrator | Validator::TimerAccumulating | Validator::TrueDelay => {
+        Validator::TrueDelay => delay(0),
+        Validator::Integrator | Validator::TimerAccumulating => {
             real(0);
             clock(1);
         }
         Validator::Derivative | Validator::LimitSlewRate => {
             if !is_first_tick(words[1]) {
-                real(0);
+                if matches!(contract, Validator::Derivative)
+                    || crate::registry::bool_param(params, "enable", true)
+                {
+                    real(0);
+                }
                 real(1);
             }
         }
         Validator::TrueHold => {
-            real(1);
+            if !is_first_tick(words[2]) && (class == "CDL.Logical.TrueFalseHold" || words[0] != 0) {
+                real(1);
+            }
             clock(2);
         }
         Validator::VariablePulse => {

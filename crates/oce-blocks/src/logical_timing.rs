@@ -5,8 +5,9 @@
 
 use oce_model::{ParamTable, Value, determinism::det_max};
 
-use crate::dwell::dwell_reached;
+use crate::dwell::dwell_reached_with_probe;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
+use crate::numeric::Expression;
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool};
 
@@ -69,7 +70,7 @@ impl Timer {
         if u && !prev_u {
             // Upstream `when u`: the first (highest-priority) clause re-arms the latch.
             self.t <= 0.0
-        } else if u && dwell_reached(live_y, self.t, self.t, ctx.t()) {
+        } else if u && dwell_reached_with_probe(ctx.numeric, live_y, self.t, self.t, ctx.t()) {
             // Upstream `elsewhen (u and time >= t + pre(entryTime))`.
             true
         } else if !u && prev_u {
@@ -128,7 +129,7 @@ impl Block for Timer {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let u = read_bool(inputs, 0);
         let y = self.y_now(ctx, inputs, region);
-        let passed = self.passed_now(ctx, inputs, region, y);
+        let passed = self.passed_now(&ctx.already_emitted(), inputs, region, y);
         if u && (is_first_tick(region[PREV_T_WORD]) || !word_bool(region[PREV_U_WORD])) {
             region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, ctx.t());
         }
@@ -203,8 +204,14 @@ impl TimerAccumulating {
             // Upstream `when u then passed = t <= yAcc`: the same value against the same
             // threshold as the clause below, so the same rule, or a `passed` set inside the
             // tolerance would be cleared here.
-            dwell_reached(f64::from_bits(region[ACC_WORD]), self.t, self.t, ctx.t())
-        } else if u && dwell_reached(live_y, self.t, self.t, ctx.t()) {
+            dwell_reached_with_probe(
+                ctx.numeric,
+                f64::from_bits(region[ACC_WORD]),
+                self.t,
+                self.t,
+                ctx.t(),
+            )
+        } else if u && dwell_reached_with_probe(ctx.numeric, live_y, self.t, self.t, ctx.t()) {
             true
         } else {
             pre_passed
@@ -262,7 +269,7 @@ impl Block for TimerAccumulating {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let y = self.y_now(ctx, inputs, region);
-        let passed = self.passed_now(ctx, inputs, region, y);
+        let passed = self.passed_now(&ctx.already_emitted(), inputs, region, y);
         region[ACC_WORD] = ctx.numeric.state_bits(ACC_WORD, y);
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_U_WORD] = bool_word(read_bool(inputs, 0));
@@ -312,7 +319,16 @@ impl TrueDelay {
         } else {
             let timer =
                 f64::from_bits(region[TD_TIMER_WORD]) + tick_dt(ctx.t(), region[TD_PREV_T_WORD]);
-            (dwell_reached(timer, delay, delay, ctx.t()), timer)
+            (
+                dwell_reached_with_probe(
+                    ctx.numeric,
+                    ctx.numeric.real(Expression::DelayElapsedTime, timer),
+                    delay,
+                    delay,
+                    ctx.t(),
+                ),
+                timer,
+            )
         }
     }
 }
@@ -361,8 +377,12 @@ impl Block for TrueDelay {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let (y, timer) = self.output_and_timer(ctx, inputs, region);
-        region[TD_TIMER_WORD] = ctx.numeric.state_bits(TD_TIMER_WORD, timer);
+        let (y, timer) = self.output_and_timer(&ctx.already_emitted(), inputs, region);
+        region[TD_TIMER_WORD] = if !y && read_bool(inputs, 0) {
+            ctx.numeric.state_bits(TD_TIMER_WORD, timer)
+        } else {
+            timer.to_bits()
+        };
         region[TD_PREV_T_WORD] = ctx.numeric.state_bits(TD_PREV_T_WORD, ctx.t());
         region[TD_PREV_U_WORD] = bool_word(read_bool(inputs, 0));
         region[TD_HELD_WORD] = bool_word(y);
@@ -414,7 +434,13 @@ impl TrueFalseHold {
             } else {
                 positive_duration(self.false_hold_duration)
             };
-            if dwell_reached(timer, required, required, ctx.t()) {
+            if dwell_reached_with_probe(
+                ctx.numeric,
+                ctx.numeric.real(Expression::HoldTimer, timer),
+                required,
+                required,
+                ctx.t(),
+            ) {
                 (u, 0.0)
             } else {
                 (held, timer)
@@ -466,7 +492,7 @@ impl Block for TrueFalseHold {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let (y, timer) = self.output_and_timer(ctx, inputs, region);
+        let (y, timer) = self.output_and_timer(&ctx.already_emitted(), inputs, region);
         region[TFH_HELD_WORD] = bool_word(y);
         region[TFH_TIMER_WORD] = ctx.numeric.state_bits(TFH_TIMER_WORD, timer);
         region[TFH_PREV_T_WORD] = ctx.numeric.state_bits(TFH_PREV_T_WORD, ctx.t());
@@ -523,8 +549,10 @@ impl TrueHoldWithReset {
         let duration = positive_duration(self.duration);
         // The exact `<` stays beside the rule: a NaN timer (a restored word the validator does
         // not check) fails it and releases, where the rule alone would answer "not reached".
-        let holding = timer < duration && !dwell_reached(timer, duration, duration, ctx.t());
-        let y = u || (held && holding);
+        let y = u
+            || (held
+                && ctx.numeric.real(Expression::HoldTimer, timer) < duration
+                && !dwell_reached_with_probe(ctx.numeric, timer, duration, duration, ctx.t()));
         let next_timer = if y {
             if held { timer } else { 0.0 }
         } else {
@@ -577,7 +605,7 @@ impl Block for TrueHoldWithReset {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let (y, timer) = self.output_and_timer(ctx, inputs, region);
+        let (y, timer) = self.output_and_timer(&ctx.already_emitted(), inputs, region);
         region[THR_HELD_WORD] = bool_word(y);
         region[THR_TIMER_WORD] = ctx.numeric.state_bits(THR_TIMER_WORD, timer);
         region[THR_PREV_T_WORD] = ctx.numeric.state_bits(THR_PREV_T_WORD, ctx.t());
