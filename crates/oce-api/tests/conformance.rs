@@ -324,7 +324,25 @@ type CompositeWarning = (
     &'static [(DiagCode, Option<&'static str>, &'static str)],
 );
 
-const COMPOSITE_REJECTIONS: [CompositeRejection; 24] = [
+const COMPOSITE_REJECTIONS: [CompositeRejection; 26] = [
+    (
+        "disabled_nested_output_undirected_driver.jsonld",
+        None,
+        &[(
+            DiagCode::MalformedDocument,
+            Some("http://example.org#p.sub.d.y"),
+            "inactive conditional port is declared both an input and an output, so a connection to it has no direction",
+        )],
+    ),
+    (
+        "nested_input_shared_active_output.jsonld",
+        None,
+        &[(
+            DiagCode::MalformedDocument,
+            Some("http://example.org#p.p"),
+            "connector referenced by multiple instance ports",
+        )],
+    ),
     (
         "disabled_nested_output_without_outside_driver.jsonld",
         None,

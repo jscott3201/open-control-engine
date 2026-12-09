@@ -1,4 +1,6 @@
 refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/composite_contract/accepted/disabled_nested_output_with_outside_driver.jsonld
 refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/composite_contract/accepted/nested_input_distinct_output_owners.jsonld
+refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/disabled_nested_output_undirected_driver.jsonld
 refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/disabled_nested_output_without_outside_driver.jsonld
 refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/nested_input_one_active_owner_dropped.jsonld
+refused	nested-composite	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/nested_input_shared_active_output.jsonld

@@ -67,6 +67,8 @@ listing — adding, removing, or renaming a fixture without updating this file f
 | `rejected/multi_root.jsonld` | 2 | Two unreferenced composites (`#M`, `#M2`). | `composite/root-count` (`malformed-document`); candidates enumerated in `@graph` order, first candidate is the subject. |
 | `rejected/disabled_nested_output_without_outside_driver.jsonld` | 6 | A one-direction interior driver is dropped; the active input lacks an outside driver. | `direction-mismatch` on the input. |
 | `rejected/nested_input_one_active_owner_dropped.jsonld` | 6 | One active and one pruned claimant of the nested input's only driver. | `inactive-conditional-node` on the input. |
+| `rejected/nested_input_shared_active_output.jsonld` | 6 | Two active constants and a pruned constant claim the nested input's driver. | `malformed-document` on the shared connector. |
+| `rejected/disabled_nested_output_undirected_driver.jsonld` | 6 | The pruned inner constant lists its port as both input and output. | `malformed-document` on that interior port. |
 | `rejected/pure_cycle.jsonld` | 2 | A pure `containsBlock` cycle `A→B→C→A` with no root at all. | `composite/root-count` (`malformed-document`) with **no subject** — zero candidate roots; never reported as a cycle. |
 | `rejected/reachable_cycle.jsonld` | 4 | A valid root reaching the cycle `A→B→C→A`. | `composite/contains-cycle` (`malformed-document`) naming all participants in path order, closing with the re-entered id `#A`, which is the subject. |
 | `rejected/self_loop.jsonld` | 4 | A composite containing itself (`A→A`). | `composite/contains-cycle` (`malformed-document`); the degenerate two-entry participant list `#A -> #A`. |

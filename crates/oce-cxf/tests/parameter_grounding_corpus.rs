@@ -85,6 +85,8 @@ fn every_tracked_fixture_imports_byte_identically() {
                     | "accepted/nested_input_distinct_output_owners.jsonld"
                     | "rejected/disabled_nested_output_without_outside_driver.jsonld"
                     | "rejected/nested_input_one_active_owner_dropped.jsonld"
+                    | "rejected/nested_input_shared_active_output.jsonld"
+                    | "rejected/disabled_nested_output_undirected_driver.jsonld"
             )
         )
     });
@@ -96,7 +98,7 @@ fn every_tracked_fixture_imports_byte_identically() {
     // snapshot model of `oce-api`'s settled-value tests (issue #800). Four are the
     // `Utilities.OptimalStart` specializations under `fixtures/utilities/` (GitHub #832).
     assert_eq!(corpus.len(), 231, "fixture corpus size changed");
-    assert_eq!(controls.len(), 4, "nested-boundary control count changed");
+    assert_eq!(controls.len(), 6, "nested-boundary fixture count changed");
     compare_corpus(&corpus, &golden_path());
     compare_corpus(
         &controls,

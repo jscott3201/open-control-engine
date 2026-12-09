@@ -10,8 +10,21 @@ use oce_diag::{DiagCode, Diagnostic};
 pub(crate) fn nested_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
     [
         (
+            "rejected/disabled_nested_output_undirected_driver.jsonld",
+            DiagCode::MalformedDocument,
+            "p.sub.d.y",
+            "inactive conditional port is declared both an input and an output, so a connection to it has no direction",
+        ),
+        (
+            "rejected/nested_input_shared_active_output.jsonld",
+            DiagCode::MalformedDocument,
+            "p.p",
+            "connector referenced by multiple instance ports",
+        ),
+        (
             "rejected/disabled_nested_output_without_outside_driver.jsonld",
             DiagCode::DirectionMismatch,
+            "p.sub.u",
             "connection between an input and an output of one nested composite cannot be read: it \
           is a pass-through inside the composite or feedback outside it, and the composite's \
           other connections do not decide which",
@@ -19,16 +32,17 @@ pub(crate) fn nested_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
         (
             "rejected/nested_input_one_active_owner_dropped.jsonld",
             DiagCode::InactiveConditionalNode,
+            "p.sub.u",
             "nested composite input is driven only by inactive conditional nodes",
         ),
     ]
     .into_iter()
-    .map(|(fixture, code, message)| {
+    .map(|(fixture, code, subject, message)| {
         (
             fixture,
             vec![
                 Diagnostic::error(code, message)
-                    .with_subject("http://example.org#p.sub.u".to_owned()),
+                    .with_subject(format!("http://example.org#{subject}")),
                 Diagnostic::warning(
                     DiagCode::UndrivenBoundaryOutput,
                     "declared boundary output has no internal driver",
