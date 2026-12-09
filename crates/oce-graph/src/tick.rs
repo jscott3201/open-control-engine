@@ -437,17 +437,15 @@ pub(crate) fn eval_with_probe(
     t_now: f64,
     probe: Probe<'_>,
 ) -> Result<(), EvaluationFault> {
-    ctx.state.t = t_now;
     eval_frame(ctx, t_now, probe, None)
 }
 
-/// Both paths use the installed directory and transient gather/shadow workspace.
-/// Only a checked attempt supplies separate persistent arrays.
+/// A checked attempt owns all writable buffers but borrows the accepted state's slot directory.
 pub(crate) fn eval_frame(
     ctx: &mut EvalContext,
     t_now: f64,
     probe: Probe<'_>,
-    candidate: Option<(&mut [Value], &mut [u64])>,
+    layout: Option<(&[StateSlot], &[usize])>,
 ) -> Result<(), EvaluationFault> {
     let model = ctx.model;
     let schedule = ctx.schedule;
@@ -464,9 +462,10 @@ pub(crate) fn eval_frame(
         shadow_s,
         shadow_i,
         shadow_scratch,
-        ..
+        t,
     } = &mut *ctx.state;
-    let (values, words) = candidate.unwrap_or((values, words));
+    let (slots, slot_of) = layout.unwrap_or((slots, slot_of));
+    *t = t_now;
     let cx = Ctx::new(t_now, diag)
         .with_initial(initial)
         .with_numeric(probe);

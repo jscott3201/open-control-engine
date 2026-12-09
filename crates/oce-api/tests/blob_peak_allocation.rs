@@ -199,7 +199,7 @@ pub(crate) const CONSTRUCTED_PEAK_BYTES: u64 =
 /// the state budget.
 /// This facade census exercises the public reference decoder. The internal checked decode
 /// census in `oce-graph/src/tests/checked_frames.rs` pins its separate peak to the greater
-/// of this decoder's measured peak and the retained executable plus both candidate arrays.
+/// of the measured reference peak and the retained executable plus the candidate's mutable buffers.
 pub(crate) fn documented_peak_bound(length: usize) -> u64 {
     LINEAR_PEAK_RATIO * length as u64
         + CONSTRUCTED_PEAK_BYTES

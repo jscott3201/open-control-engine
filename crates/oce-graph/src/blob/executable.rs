@@ -144,7 +144,7 @@ pub(crate) mod checked {
 
     pub(crate) struct CheckedExecutable<'a> {
         pub(crate) live: Executable<'a>,
-        candidate: Candidate,
+        pub(crate) candidate: Candidate,
     }
 
     impl<'a> CheckedExecutable<'a> {

@@ -32,6 +32,8 @@ struct Warnings {
     text: String,
     records: Vec<(usize, usize, f64)>,
     unavailable: bool,
+    #[cfg(test)]
+    record_limit: Option<usize>,
 }
 
 struct WarningBuffer<'a>(RefCell<&'a mut Warnings>);
@@ -43,6 +45,13 @@ impl Diagnostics for WarningBuffer<'_> {
             return;
         }
         let size = source.len().checked_add(message.len());
+        // Exercise a real try_reserve error on the selected record without exhausting the host.
+        #[cfg(test)]
+        let size = if warnings.record_limit == Some(warnings.records.len()) {
+            Some(usize::MAX)
+        } else {
+            size
+        };
         if size.is_none_or(|size| warnings.text.try_reserve(size).is_err())
             || warnings.records.try_reserve(1).is_err()
         {
@@ -81,14 +90,24 @@ fn reserved<T>(len: usize) -> Result<Vec<T>, CandidateUnavailable> {
     Ok(values)
 }
 
+fn workspace<T: Clone>(live: &[T]) -> Result<Vec<T>, CandidateUnavailable> {
+    let mut values = reserved(live.len())?;
+    values.extend_from_slice(live);
+    Ok(values)
+}
+
 /// Reserved on top of the admitted state, never by a reference build.
 pub(crate) struct Candidate {
-    values: Vec<Value>,
-    words: Vec<u64>,
+    state: RunState,
     warnings: Warnings,
 }
 
 impl Candidate {
+    #[cfg(test)]
+    pub(crate) fn limit_warning_records(&mut self, limit: usize) {
+        self.warnings.record_limit = Some(limit);
+    }
+
     pub(crate) fn reserve(live: &RunState) -> Result<Self, CandidateUnavailable> {
         Self::reserve_with_limit(live, usize::MAX)
     }
@@ -97,23 +116,33 @@ impl Candidate {
         live: &RunState,
         available_bytes: usize,
     ) -> Result<Self, CandidateUnavailable> {
-        let words = live
-            .words
-            .len()
-            .checked_mul(size_of::<u64>())
-            .ok_or(CandidateUnavailable)?;
-        let bytes = live
-            .values
-            .len()
-            .checked_mul(size_of::<Value>())
-            .and_then(|values| values.checked_add(words))
-            .ok_or(CandidateUnavailable)?;
+        // Each existing slice fits in address space. Their sum may not on a small target.
+        let bytes = [
+            size_of_val(live.values.as_slice()),
+            size_of_val(live.words.as_slice()),
+            size_of_val(live.scratch.as_slice()),
+            size_of_val(live.shadow_scratch.as_slice()),
+            live.shadow_w.len(),
+            live.shadow_s.len(),
+            live.shadow_i.len(),
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)
+        .ok_or(CandidateUnavailable)?;
         if bytes > available_bytes {
             return Err(CandidateUnavailable);
         }
         Ok(Self {
-            values: reserved(live.values.len())?,
-            words: reserved(live.words.len())?,
+            state: RunState {
+                values: reserved(live.values.len())?,
+                words: reserved(live.words.len())?,
+                scratch: workspace(&live.scratch)?,
+                shadow_scratch: workspace(&live.shadow_scratch)?,
+                shadow_w: workspace(&live.shadow_w)?,
+                shadow_s: workspace(&live.shadow_s)?,
+                shadow_i: workspace(&live.shadow_i)?,
+                ..RunState::default()
+            },
             warnings: Warnings::default(),
         })
     }
@@ -132,9 +161,18 @@ impl Candidate {
             .map_err(CheckedRefusal::Admission)?;
         *driver.tainted = true;
         let live = &mut driver.state;
-        self.values.clone_from(&live.values);
-        self.words.clone_from(&live.words);
-        stage(&mut self.values, inputs);
+        self.state.values.clone_from(&live.values);
+        self.state.words.clone_from(&live.words);
+        // Some scratch tails and the initial-event flags are not rewritten every frame.
+        // Preserve those too: the entire accepted RunState is visible through decoded().
+        self.state.scratch.clone_from_slice(&live.scratch);
+        self.state
+            .shadow_scratch
+            .clone_from_slice(&live.shadow_scratch);
+        self.state.shadow_w.copy_from_slice(&live.shadow_w);
+        self.state.shadow_s.copy_from_slice(&live.shadow_s);
+        self.state.shadow_i.copy_from_slice(&live.shadow_i);
+        stage(&mut self.state.values, inputs);
         let fault = Cell::new(None);
         let result = eval_frame(
             &mut EvalContext {
@@ -142,12 +180,12 @@ impl Candidate {
                 schedule: driver.schedule,
                 blocks: driver.blocks,
                 diagnostics: &WarningBuffer(RefCell::new(&mut self.warnings)),
-                state: live,
+                state: &mut self.state,
                 initial: driver.prev_t.is_none(),
             },
             time,
             Probe::recording(&fault),
-            Some((&mut self.values, &mut self.words)),
+            Some((&live.slots, &live.slot_of)),
         );
         let warnings = &mut self.warnings;
         let result = result.map_err(CheckedRefusal::Numeric).and_then(|()| {
@@ -158,15 +196,17 @@ impl Candidate {
             }
         });
         if let Err(reason) = result {
-            self.values.clear();
-            self.words.clear();
+            self.state.values.clear();
+            self.state.words.clear();
             warnings.clear();
             *driver.tainted = false;
             return Err(reason);
         }
-        mem::swap(&mut live.values, &mut self.values);
-        mem::swap(&mut live.words, &mut self.words);
-        live.t = time;
+        // The directory belongs to the model. Swap it into the new image, then install
+        // the entire image, including the accepted gather and event workspace.
+        mem::swap(&mut live.slots, &mut self.state.slots);
+        mem::swap(&mut live.slot_of, &mut self.state.slot_of);
+        mem::swap(*live, &mut self.state);
         *driver.prev_t = Some(time);
         *driver.sequence = next;
         // An unwinding host callback may already have consumed warnings. Never retry it.
@@ -194,5 +234,9 @@ mod tests {
             Err(CandidateUnavailable)
         ));
         assert!(Candidate::reserve_with_limit(&state, bytes).is_ok());
+        assert!(matches!(
+            reserved::<Value>(usize::MAX),
+            Err(CandidateUnavailable)
+        ));
     }
 }

@@ -27,18 +27,24 @@ fn a_full_word_arena_admits_the_candidate_on_top_of_the_live_state() {
         (3, crate::MAX_STATE_WORDS)
     );
     let arrays = size_of_val(state.values.as_slice()) + size_of_val(state.words.as_slice());
+    let workspace = size_of_val(state.scratch.as_slice())
+        + size_of_val(state.shadow_scratch.as_slice())
+        + state.shadow_w.len()
+        + state.shadow_s.len()
+        + state.shadow_i.len();
     let mut checked = None;
     let checked_heap = allocation_counter::measure(|| {
         checked = Some(CheckedExecutable::from_blob(&bytes).unwrap());
     });
-    let retained = u64::try_from(reference_heap.bytes_current).unwrap() + arrays as u64;
+    let retained =
+        u64::try_from(reference_heap.bytes_current).unwrap() + (arrays + workspace) as u64;
     assert_eq!(
         checked_heap.bytes_max,
         retained.max(reference_heap.bytes_max)
     );
     assert_eq!(checked_heap.bytes_current, retained as i64);
     println!(
-        "full word arena: live {} bytes; candidate {arrays}; checked peak {} bytes",
+        "full word arena: live {} bytes; candidate arrays {arrays} and workspace {workspace}; checked peak {} bytes",
         reference_heap.bytes_current, checked_heap.bytes_max
     );
     // The full 32-MiB copy and swap also fit their build-time reservation.
@@ -96,7 +102,7 @@ fn blob(classes: &[(&str, &[(&str, Value)])]) -> Vec<u8> {
     .unwrap()
 }
 
-fn same_frame(actual: &Executable<'_>, expected: &Executable<'_>) {
+pub(super) fn same_frame(actual: &Executable<'_>, expected: &Executable<'_>) {
     assert_eq!(actual.sequence(), expected.sequence());
     assert_eq!(
         actual.time().map(f64::to_bits),
@@ -105,14 +111,17 @@ fn same_frame(actual: &Executable<'_>, expected: &Executable<'_>) {
     let (actual, expected) = (&actual.decoded().state, &expected.decoded().state);
     assert_eq!(actual.t.to_bits(), expected.t.to_bits());
     assert_eq!(actual.words, expected.words);
-    assert_eq!(actual.values.len(), expected.values.len());
-    assert!(
-        actual
-            .values
-            .iter()
-            .zip(&expected.values)
-            .all(|(a, b)| a.bit_eq(b))
-    );
+    assert_eq!(actual.shadow_i, expected.shadow_i);
+    assert_eq!(actual.shadow_s, expected.shadow_s);
+    assert_eq!(actual.shadow_w, expected.shadow_w);
+    for (a, b) in [
+        (&actual.values, &expected.values),
+        (&actual.scratch, &expected.scratch),
+        (&actual.shadow_scratch, &expected.shadow_scratch),
+    ] {
+        assert_eq!(a.len(), b.len());
+        assert!(a.iter().zip(b).all(|(x, y)| x.bit_eq(y)));
+    }
 }
 
 #[test]
@@ -184,6 +193,41 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
             ("second", 2.0)
         ]
     );
+}
+
+#[test]
+fn exhausted_warning_storage_discards_earlier_warnings_and_allows_retry() {
+    use Value::{Boolean, Real};
+    let bytes = blob(&[
+        ("CDL.Utilities.Assert", &[]),
+        ("CDL.Utilities.Assert", &[]),
+        ("CDL.Reals.Divide", &[]),
+    ]);
+    let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+    let mut reference = Executable::from_blob(&bytes).unwrap();
+    checked.candidate.limit_warning_records(1);
+    let sink = CapturingDiagnostics::default();
+    let two = [Boolean(false), Boolean(false), Real(1.0), Real(1.0)];
+    let mut bad = two.clone();
+    bad[3] = Real(0.0);
+    assert!(matches!(
+        checked.execute_frame(2.0, &bad, &sink),
+        Err(CheckedRefusal::Numeric(_))
+    ));
+    assert_eq!(
+        checked.execute_frame(2.0, &two, &sink),
+        Err(CheckedRefusal::WarningStorage)
+    );
+    same_frame(&checked.live, &reference);
+    assert!(sink.events.borrow().is_empty());
+    let mut one = two;
+    one[0] = Boolean(true);
+    let oracle = CapturingDiagnostics::default();
+    reference.execute_frame(2.0, &one, &oracle).unwrap();
+    assert_eq!(checked.execute_frame(2.0, &one, &sink), Ok(1));
+    assert_eq!(sink.events.borrow().len(), 1);
+    assert_eq!(*sink.events.borrow(), *oracle.events.borrow());
+    same_frame(&checked.live, &reference);
 }
 
 #[test]
