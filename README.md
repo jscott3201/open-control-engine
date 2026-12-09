@@ -179,7 +179,7 @@ anything to a physical output.
 
 The current release is **v0.8.0** (December 2026), an interim release that corrects clock
 rounding at pulse edges, the first full moving-average window and periodic sample instants.
-Library integration (M3b) and the pre-publish API pass are next.
+`development` carries **0.9.0** for the pre-publish API pass. Library integration (M3b) is also planned.
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 

@@ -87,7 +87,7 @@ fn run_day_of(spec: &oce_verify::CommissioningSpec, options: &CommissionOptions)
 const EXAMPLE_SPEC_ID: &str = "spec:fnv1a128:9b422287934f07ba1470d7adcbf423fb";
 
 /// The day's `receipt_id`, derived by `derive_run.py`'s rule from the golden's text.
-const DAY_RECEIPT_ID: &str = "receipt:fnv1a128:1995b8f4a4e561da6c8d460c1449c22c";
+const DAY_RECEIPT_ID: &str = "receipt:fnv1a128:5ed25adab774cb293f2eefe1e9436c89";
 
 /// The receipt golden's path.
 const GOLDEN: &str = "commissioning/building33/receipts/day.receipt.json";

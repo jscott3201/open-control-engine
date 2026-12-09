@@ -35,7 +35,7 @@ exit: 0
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.8.0"
+      "S231:translationSoftwareVersion": "0.9.0"
     },
     {
       "@id": "urn:oce:author:econ_enable.dTHys",

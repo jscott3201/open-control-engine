@@ -281,7 +281,8 @@ field: the class signature hash covers the state length, so the 0.6.0 blob with 
 rewritten is refused one check later, with `ClassSignatureMismatch`, and so now is the 0.5.0
 one, whose sequence holds a `SampleTrigger`. The 0.8.0 bump changes no layout: the frozen
 `blob_engine_0_7_0.oceb` from tag `v0.7.0` is refused with `EngineVersionMismatch`
-(`tests/engine_0_7_0_artefacts.rs`).
+(`tests/engine_0_7_0_artefacts.rs`). The version-only 0.9.0 bump repeats this check with
+`blob_engine_0_8_0.oceb` from tag `v0.8.0` (`tests/engine_0_8_0_artefacts.rs`).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the
