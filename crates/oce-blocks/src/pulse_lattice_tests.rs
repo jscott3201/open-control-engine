@@ -33,7 +33,9 @@
 
 use crate::dwell_tests::{Draws, two_to};
 use crate::math;
-use crate::pulse_lattice::pulse_high;
+fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
+    crate::pulse_lattice::pulse_high_with_probe(t, anchor, period, width, Default::default())
+}
 use crate::sample_lattice::RELATIVE;
 
 /// The rule as the design note writes it, independent of the helper's arithmetic: with

@@ -7,7 +7,7 @@
 
 use oce_model::{ParamTable, Value, determinism::det_max};
 
-use crate::dwell::dwell_reached;
+use crate::dwell::dwell_reached_with_probe;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_bool};
 
@@ -119,7 +119,10 @@ fn true_delay_output_and_timer(
             "delay elapsed time",
             f64::from_bits(region[TD_TIMER_WORD]) + tick_dt(ctx.t(), region[TD_PREV_T_WORD]),
         );
-        (dwell_reached(timer, delay, delay, ctx.t()), timer)
+        (
+            dwell_reached_with_probe(ctx.numeric, timer, delay, delay, ctx.t()),
+            timer,
+        )
     }
 }
 
@@ -143,8 +146,10 @@ fn timer_y_now(ctx: &Ctx<'_>, u: bool, region: &[u64]) -> f64 {
 }
 
 fn timer_passed(ctx: &Ctx<'_>, u: bool, threshold: f64, region: &[u64]) -> bool {
-    u && dwell_reached(
-        timer_y_now(ctx, u, region),
+    u && dwell_reached_with_probe(
+        ctx.numeric,
+        ctx.numeric
+            .real("proof timer elapsed time", timer_y_now(ctx, u, region)),
         ctx.numeric.real("timer threshold", threshold),
         threshold,
         ctx.t(),

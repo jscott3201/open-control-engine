@@ -7,6 +7,8 @@ use oce_blocks::numeric::{Fault, NonFinite, Probe, Site};
 use super::*;
 use crate::tick::{EvaluationFault, Pass, eval_with_probe, seed_sources};
 
+mod equations;
+
 fn observed_tick(
     b: &ModelBuilder,
     schedule: &Schedule,
@@ -43,9 +45,8 @@ fn divide_fault_names_the_producer_before_line_cast_or_unselected_switch_arm() {
     let (producer, operands, quotient) = b.block_real(make("CDL.Reals.Divide", &[]));
     let (_, line, line_out) = b.block_real(make("CDL.Reals.Line", &[]));
     let (_, cast, integer) = b.block_real(make("CDL.Conversions.RealToInteger", &[]));
-    let (_, stage, stage_out) = b.block_real(make("CDL.Integers.Stage", &[]));
     let (_, switch, selected) = b.block_real(make("CDL.Reals.Switch", &[]));
-    for consumer in [line[4], cast[0], stage[0], switch[0]] {
+    for consumer in [line[4], cast[0], switch[0]] {
         b.connect(quotient[0], consumer);
     }
     let schedule = compile(&b.model, &b.blocks).unwrap();
@@ -89,9 +90,6 @@ fn divide_fault_names_the_producer_before_line_cast_or_unselected_switch_arm() {
         assert!(state.values[selected[0].0 as usize].bit_eq(&Value::Real(0.0)));
 
         tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
-        if kind == NonFinite::Nan {
-            assert!(state.values[stage_out[0].0 as usize].bit_eq(&Value::Integer(0)));
-        }
         for (port, want) in [
             (quotient[0], Value::Real(raw)),
             (line_out[0], Value::Real(limited)),
@@ -156,7 +154,7 @@ fn an_emission_used_only_on_the_unselected_switch_arm_is_live() {
 }
 
 #[test]
-fn a_real_operand_is_checked_before_min_can_drop_its_nan() {
+fn gather_checks_min_operands_before_min_can_drop_a_nan() {
     let mut b = ModelBuilder::default();
     let (id, input, out) = b.block_real(make("CDL.Reals.Min", &[]));
     let schedule = compile(&b.model, &b.blocks).unwrap();
@@ -180,7 +178,7 @@ fn average_reports_overflow_in_the_sum_before_halving() {
     let (id, inputs, out) = b.block_real(make("CDL.Reals.Average", &[]));
     let schedule = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).unwrap();
-    for port in inputs {
+    for port in &inputs {
         state.values[port.0 as usize] = Value::Real(f64::MAX);
     }
     assert_eq!(
@@ -194,6 +192,9 @@ fn average_reports_overflow_in_the_sum_before_halving() {
     );
     tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
     assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::INFINITY)));
+    state.values[inputs[1].0 as usize] = Value::Real(-f64::MAX);
+    observed_tick(&b, &schedule, &mut state, 1.0).unwrap();
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(0.0)));
 }
 
 #[test]

@@ -17,6 +17,35 @@ fn init_region(block: &dyn Block) -> Vec<u64> {
     region
 }
 
+#[test]
+fn a_stored_timer_only_counts_when_a_pending_edge_consults_it() {
+    use crate::numeric::{Fault, NonFinite, Probe, Site};
+    let block = LogicalVariablePulse::default();
+    let mut region = init_region(&block);
+    assert!(!tick_at(&block, &mut region, 0.0, 0.0));
+    for (stored_timer, duty, fault) in [
+        (f64::MAX, 0.0, false),
+        (0.0, 1.0, false),
+        (f64::MAX, 1.0, true),
+    ] {
+        // Exercise an already populated timer word without stepping through an unbounded trace.
+        region[3] = stored_timer.to_bits();
+        let cell = core::cell::Cell::new(None);
+        let ctx = Ctx::new(f64::MAX / 4.0, &NoopDiagnostics).with_numeric(Probe::recording(&cell));
+        let inputs = [Value::Real(duty)];
+        block.emit_from_state(&ctx, &inputs, &region, &mut |_, value| {
+            assert!(value.bit_eq(&Value::Boolean(duty == 1.0)))
+        });
+        assert_eq!(
+            cell.get(),
+            fault.then_some(Fault {
+                site: Site::Expression("hold timer"),
+                kind: NonFinite::PositiveInfinity
+            })
+        );
+    }
+}
+
 fn tick_at(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> bool {
     let diag = NoopDiagnostics;
     let cx = Ctx::new(t, &diag);

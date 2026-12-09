@@ -85,7 +85,7 @@ pub(crate) fn weighted_sum(ctx: &Ctx<'_>, gains: &[f64], inputs: &[Value]) -> Op
             .numeric
             .real("weighted term", gain * read_real(inputs, col));
         sum = ctx.numeric.real("weighted sum", sum + term);
-        if ctx.numeric.fault().is_some() {
+        if ctx.numeric.is_faulted() {
             return None;
         }
     }

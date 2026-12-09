@@ -145,7 +145,7 @@ impl Block for Ramp {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        let u = read_real(inputs, 0);
+        let u = ctx.real_input(inputs, 0);
         let active = read_bool(inputs, 1);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
         emit_real(0, self.output(ctx.numeric, u, active, region, dt), emit);

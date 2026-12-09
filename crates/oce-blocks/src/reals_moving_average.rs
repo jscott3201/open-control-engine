@@ -19,7 +19,7 @@ use crate::dynamics::{PREV_T_UNSET, forward_euler_accumulate, is_first_tick, tic
 use crate::math;
 use crate::numeric::Probe;
 use crate::sample_lattice::RELATIVE;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real};
 
 /// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
 const MIN_DELTA: f64 = 1e-5;
@@ -246,7 +246,7 @@ impl MovingAverage {
     fn mu_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         let mu = f64::from_bits(region[MU_WORD]);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        forward_euler_accumulate(ctx.numeric, mu, read_real(inputs, 0), dt)
+        forward_euler_accumulate(ctx.numeric, mu, ctx.real_input(inputs, 0), dt)
     }
 
     fn output(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {

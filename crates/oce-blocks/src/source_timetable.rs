@@ -400,7 +400,7 @@ impl Block for RealTimeTable {
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let sample = self.table.sample(ctx, self.smoothness, self.extrapolation);
         for out in 0..self.table.nout {
-            if ctx.numeric.fault().is_some() {
+            if ctx.numeric.is_faulted() {
                 return;
             }
             let value = match sample {

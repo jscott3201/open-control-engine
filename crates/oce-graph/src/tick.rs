@@ -196,10 +196,12 @@ pub(crate) enum Pass {
 }
 
 fn finish_firing(probe: Probe<'_>, block: BlockId, pass: Pass) -> Result<(), EvaluationFault> {
-    match probe.fault() {
-        Some(fault) => Err(EvaluationFault { block, pass, fault }),
-        None => Ok(()),
+    if probe.is_faulted()
+        && let Some(fault) = probe.fault()
+    {
+        return Err(EvaluationFault { block, pass, fault });
     }
+    Ok(())
 }
 
 fn store_output(
@@ -214,7 +216,7 @@ fn store_output(
         if let Value::Real(real) = value {
             probe.observe(Site::Output(port), real);
         }
-        if probe.fault().is_some() {
+        if probe.is_faulted() {
             return;
         }
     }

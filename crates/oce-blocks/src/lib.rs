@@ -390,9 +390,7 @@ impl<'a> Ctx<'a> {
 
     /// Emit a warning at this context's model time.
     pub fn warn(&self, source: &str, message: &str) {
-        if self.numeric.fault().is_none() {
-            self.diag.warn(source, message, self.t);
-        }
+        self.diag.warn(source, message, self.t);
     }
 }
 

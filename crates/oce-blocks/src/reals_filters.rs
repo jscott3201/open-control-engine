@@ -270,7 +270,7 @@ impl Block for LimitSlewRate {
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
         emit_real(
             0,
-            self.next_y(ctx.numeric, read_real(inputs, 0), region, dt),
+            self.next_y(ctx.numeric, ctx.real_input(inputs, 0), region, dt),
             emit,
         );
     }
