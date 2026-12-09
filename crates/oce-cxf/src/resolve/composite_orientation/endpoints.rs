@@ -20,7 +20,7 @@ use crate::dto::Node;
 
 use super::super::specialize::Specialization;
 use super::inactive::PrunedClaim;
-use super::{ActiveClaim, CompositeOrientation, NodeIx, Role};
+use super::{CompositeOrientation, NodeIx, Role};
 
 /// Dense identity of one distinct endpoint IRI within one document's lowering.
 ///
@@ -37,12 +37,17 @@ pub(in crate::resolve) struct Endpoint<'a> {
     pub(in crate::resolve) inactive: bool,
     /// A boundary port of any active runtime composite, the top one included.
     pub(super) boundary: bool,
-    /// A boundary port of a non-top composite: lowering erases it and re-anchors its edges.
+    /// Lowering erases this boundary port and re-anchors its edges.
     pub(in crate::resolve) elided: bool,
     /// The port role, `Some(None)` for a conflicted ownership claim, `None` for no claim.
     pub(super) role: Option<Option<Role>>,
-    /// Distinct active nodes claim this connector, or one non-root node declares it both ways.
-    pub(super) conflicting_active_claim: bool,
+    /// A non-root composite declares the port, independently of whether lowering erases it.
+    nested: bool,
+    /// The root declares the port both ways, independently of any other claimant.
+    dual_root: bool,
+    /// Facts about all authored relations, irrespective of which end authored the edge.
+    has_active_peer: bool,
+    has_nested_peer: bool,
     /// The node the endpoint sits in (see `CompositeOrientation::location`).
     pub(super) location: Option<NodeIx>,
     /// For a port pruned nodes list, what their claims tell: its owner where one pruned node
@@ -55,6 +60,17 @@ pub(in crate::resolve) struct Endpoint<'a> {
     pub(in crate::resolve) synthesized: bool,
     /// Original `@graph` position, `usize::MAX` for a non-node.
     pub(in crate::resolve) position: usize,
+}
+
+impl Endpoint<'_> {
+    /// An inactive connector with conflicting active declarations at a nested boundary. When
+    /// the root declares it both ways, *any* active peer makes the direction check take precedence.
+    pub(super) fn malformed_port_claim(&self) -> bool {
+        self.inactive
+            && matches!(self.role, Some(None))
+            && (self.nested || self.has_nested_peer)
+            && !(self.dual_root && self.has_active_peer)
+    }
 }
 
 /// Interning table from endpoint IRI to [`EndpointIx`] and its classification.
@@ -85,13 +101,14 @@ impl<'a> LoweringEndpoints<'a> {
             boundary: orientation.is_boundary(iri),
             elided: orientation.is_elided_boundary_source(iri),
             role,
-            conflicting_active_claim: matches!(role, Some(None))
-                && match orientation.owners.get(iri) {
-                    Some(ActiveClaim::Shared) => true,
-                    // Root declarations are checked by `refuse_undirected_inactive_ends`.
-                    Some(ActiveClaim::BothDirections(owner)) => Some(*owner) != orientation.root,
-                    _ => false,
-                },
+            nested: orientation
+                .owners
+                .get(iri)
+                .is_some_and(|claim| claim.nested),
+            dual_root: orientation.top_inputs.contains(iri)
+                && orientation.top_outputs.contains(iri),
+            has_active_peer: false,
+            has_nested_peer: false,
             location: orientation.location(iri),
             pruned: orientation.pruned_claims.get(iri).copied(),
             node: by_id.contains_key(iri),
@@ -100,6 +117,21 @@ impl<'a> LoweringEndpoints<'a> {
         });
         self.ids.insert(iri, id);
         id
+    }
+
+    /// Record peer evidence once per authored edge, using only interned endpoint facts.
+    pub(super) fn record_peers(&mut self, source: EndpointIx, target: EndpointIx) {
+        for (end, peer) in [(source, target), (target, source)] {
+            let (active, nested) = (!self.get(peer).inactive, self.get(peer).nested);
+            let port = &mut self.endpoints[end.0];
+            port.has_active_peer |= active;
+            port.has_nested_peer |= nested;
+        }
+    }
+
+    /// Endpoints named by authored connections, in first-seen order.
+    pub(super) fn iter(&self) -> impl Iterator<Item = &Endpoint<'a>> {
+        self.endpoints.iter()
     }
 
     /// The id of an IRI some authored edge names, if any does.

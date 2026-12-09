@@ -69,7 +69,8 @@
 //! The tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
 //! none is a rule of the published composite-rule catalog.
 //! Conflicting active claims on an inactive connector at a nested boundary get the ordinary
-//! untagged multiple-instance-port refusal (issues #912 and #953).
+//! untagged multiple-instance-port refusal (issues #912 and #953), unless the root declares
+//! the port both ways and it has an active peer; its direction refusal then suffices.
 //!
 //! **A disabled nested port**, input or output, is held to the same rule (issues #866 and #907;
 //! owner rulings of 2026-12-03 and 2026-12-04, one rule with no exception): a disabled boundary
@@ -200,19 +201,6 @@ impl CompositeOrientation {
         for &(source, target) in canonical.authored() {
             let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
             let roles = [source_port, target_port].map(|port| self.nested_role(port.role));
-            // A conflict can erase the only nested role on this relation. Boundary membership
-            // survives that conflict; report the inactive port once, even if its peer is a leaf.
-            for (id, end, peer_role) in [
-                (source, source_port, roles[1]),
-                (target, target_port, roles[0]),
-            ] {
-                if end.inactive
-                    && end.conflicting_active_claim
-                    && (end.elided || peer_role.is_some())
-                {
-                    sideless.insert((id, Finding::ActiveClaims));
-                }
-            }
             if roles == [None, None] || !classified.insert((source, target)) {
                 continue;
             }
@@ -293,6 +281,12 @@ impl CompositeOrientation {
         }
         // Collected from hash containers, then put in `@graph` order: no hash order leaks.
         let mut refused: Vec<(usize, &str, Finding)> = Vec::new();
+        refused.extend(
+            endpoints
+                .iter()
+                .filter(|end| end.malformed_port_claim())
+                .map(|end| (end.position, end.iri, Finding::ActiveClaims)),
+        );
         refused.extend(
             dropped
                 .iter()

@@ -118,6 +118,11 @@ fn every_tracked_fixture_imports_byte_identically() {
                     | "disabled_nested_output_dual_boundary_driver.jsonld"
                     | "nested_input_dual_port_pruned_by_lister.jsonld"
                     | "nested_input_dual_port_with_guard.jsonld"
+                    | "root_dual_port_claimed_by_leaf.jsonld"
+                    | "root_dual_port_claimed_by_nested_composite.jsonld"
+                    | "root_dual_port_to_disabled_nested_input.jsonld"
+                    | "root_shares_disabled_nested_input.jsonld"
+                    | "root_shares_disabled_nested_output.jsonld"
             )
         )
     });
@@ -144,7 +149,7 @@ fn every_tracked_fixture_imports_byte_identically() {
         &conditional,
         &golden_path().with_file_name("conditional_driver_import.txt"),
     );
-    assert_eq!(port_claims.len(), 4, "port-claim fixture count changed");
+    assert_eq!(port_claims.len(), 9, "port-claim fixture count changed");
     compare_corpus(
         &port_claims,
         &golden_path().with_file_name("port_claim_import.txt"),
