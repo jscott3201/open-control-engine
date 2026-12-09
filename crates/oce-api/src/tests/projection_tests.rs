@@ -22,6 +22,29 @@ const MINIMAL_LOOP_PROJECTION_GOLDEN: &str =
 const MINIMAL_LOOP: &str = include_str!("../../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
 
 #[test]
+fn a_loaded_pass_through_has_a_synthetic_projection_key() {
+    let mut engine = Engine::new();
+    let (_, loaded) = engine
+        .load_cxf(include_bytes!(
+            "../../tests/fixtures/content_id/pass_through.jsonld"
+        ))
+        .unwrap();
+    let lowered = engine
+        .model
+        .blocks
+        .iter()
+        .find(|b| b.instance_iri.is_none())
+        .unwrap();
+    let block = loaded
+        .model
+        .blocks
+        .iter()
+        .find(|b| b.class_iri == lowered.class_iri.as_ref())
+        .unwrap();
+    assert_eq!(block.key.as_str(), format!("block#{}", lowered.id.0));
+}
+
+#[test]
 fn projection_maps_effective_metadata_to_resolved_model_golden() {
     let (model, semantics) = fully_populated_projection_fixture();
     let resolved = project_resolved_model(&model, &semantics, None).expect("projection succeeds");

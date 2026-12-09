@@ -116,10 +116,7 @@ pub fn identity(engine: &Engine) -> String {
 pub fn executable(engine: &Engine) -> Vec<u8> {
     let blob = engine.compile_blob().expect("blob");
     let mut bytes = blob.bytes;
-    assert!(
-        blob.content_id.is_some(),
-        "a loaded model's blob records its id"
-    );
+    assert_eq!(&bytes[20..52], blob.content_id.digest());
     bytes[20..52].fill(0);
     let len = bytes.len();
     bytes[len - 4..].fill(0);

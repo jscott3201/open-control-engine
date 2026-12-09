@@ -29,8 +29,9 @@ executable.execute_frame(0.0, &inputs, &oce_blocks::NoopDiagnostics)?;
 let cutoff = executable.output(t_cut);                      // borrowed from the run state
 ```
 
-`Engine::compile_blob` refuses with `OcError::State` when no model is loaded or parameter edits are
-pending, and with `OcError::Blob` when the executable cannot be encoded. It decodes its own output
+`Engine::compile_blob` returns the loaded model's `ContentId` alongside its bytes. It refuses with
+`OcError::State` when no model is loaded or parameter edits are pending, `OcError::ContentId` if
+the id cannot be minted, and `OcError::Blob` when the executable cannot be encoded. It decodes its own output
 before returning, so every success is a blob the same build accepts. Executed frames do not change
 the bytes; a resumed parameter edit does. `oce_graph::blob::decode` alone returns the decoded parts
 (model arena, schedule, blocks, run state, I/O table); `Executable` wraps them with the HostTick v1
@@ -131,7 +132,7 @@ in the `no_std + alloc` core, returning a `Summary` whose paths borrow from the 
 ```rust,ignore
 let summary = oce_api::inspect_blob(&blob.bytes)?;           // BlobSummary, owned
 assert_eq!(summary.engine_version, oce_api::ENGINE_VERSION); // any other version is refused
-assert_eq!(summary.content_id, blob.content_id);             // Option<ContentId>
+assert_eq!(summary.content_id.as_ref(), Some(&blob.content_id));
 assert_eq!(summary.decode_refusal, None);                    // this build accepts the blob
 for instance in &summary.instances {
     let class = &summary.classes[instance.class as usize];   // the index is always in range

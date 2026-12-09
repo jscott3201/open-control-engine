@@ -55,6 +55,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
   blob targets. The host chooses a finite replacement or holds the frame. Select `Admit`
   explicitly to pass non-finite values to unbounded inputs (GitHub #943, issue #363).
 
+- `CompiledBlob::content_id` is now a `ContentId`. Every successful facade compilation returns
+  the ID it writes in the blob header; callers inspecting arbitrary blob bytes still receive an
+  `Option<ContentId>`. The blob and snapshot formats are unchanged (GitHub #948, issue #845).
+
 ## 0.8.0
 
 Prepared 2026-12-08 on `development`; the release date is the date the `v0.8.0` tag is cut from
