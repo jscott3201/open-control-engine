@@ -41,7 +41,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
   fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
-  One recording contains 47 blobs and 47 traces (issue #903).
+  One recording contains 47 blobs and 47 traces (GitHub #944, issue #903).
 
 ### Execution core
 
