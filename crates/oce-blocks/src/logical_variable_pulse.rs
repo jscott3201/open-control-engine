@@ -46,11 +46,11 @@ pub(crate) const MAX_DELTA_U: f64 = 0.5;
 /// and a frame up to that tolerance before an edge counts as on it. The source writes the cycle start as
 /// `t0 + round(integer((time-t0)/period)*period, n=6)`; the engine does not round `k * period`
 /// to six decimals, so where `k * period` is not a multiple of 1e-6 (a period of 1/3 s) a cycle
-/// starts and ends up to 5e-7 s from where the source puts it. `u <= 0` is false, `u >= 1` true,
-/// and a `u`, `t` or `t0` that is not finite false; for `u = +inf` the source's arithmetic
-/// (`t_end = t_sta + inf`) is true instead. A minimum hold above about 8.9e307 s makes the
-/// adjusted period `+inf`, and the cycle is false, as the source's is (its cycle start is
-/// `0 * inf`, NaN).
+/// starts and ends up to 5e-7 s from where the source puts it. For a finite adjusted period,
+/// `u >= 1` (including `+inf`) is true; `u <= 0` (including `-inf`) and NaN are false, as in
+/// the source's `time < t_sta + u * period`. A non-finite `t` or `t0` reads false. A minimum
+/// hold above about 8.9e307 s makes the adjusted period `+inf`: the source's cycle start is
+/// then NaN (`0 * inf`), so even a duty ratio of `+inf` reads false.
 ///
 /// `minTruFalHol` is the minimum dwell time for either output state. If
 /// `period < 2*minTruFalHol`, the Buildings source emits a warning and uses
@@ -207,7 +207,10 @@ fn cycle_output(t: Time, u: f64, t0: Time, period: f64) -> bool {
     if !t.is_finite() || !t0.is_finite() {
         return false;
     }
-    if !u.is_finite() || u <= 0.0 {
+    if !u.is_finite() {
+        return u == f64::INFINITY && period.is_finite();
+    }
+    if u <= 0.0 {
         return false;
     }
     if u >= 1.0 {

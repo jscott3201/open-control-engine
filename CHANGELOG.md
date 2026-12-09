@@ -42,6 +42,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - `oce-validate` now reports `single-assignment` when a connection drives a declared external
   input in a host-built graph. Previously the wire silently displaced the frame's value
   (GitHub #936, issue #476).
+- `CDL.Logical.VariablePulse` now reads a duty ratio of `+inf` as true for a finite adjusted
+  period, as in `VariablePulse.mo`; `-inf` and NaN read false. The minimum hold still applies.
+  This matters for non-finite values produced inside the graph or admitted at the boundary with
+  `NonFiniteInputPolicy::Admit`. The default `Refuse` policy planned in #363 rejects non-finite
+  external inputs before the block runs (issue #921).
 
 ### Facade
 
