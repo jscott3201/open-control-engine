@@ -51,7 +51,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - `CompiledBlob::content_id` is now a `ContentId`. Every successful facade compilation returns
   the ID it writes in the blob header; callers inspecting arbitrary blob bytes still receive an
-  `Option<ContentId>`. The blob and snapshot formats are unchanged (issue #845).
+  `Option<ContentId>`. The blob and snapshot formats are unchanged (GitHub #948, issue #845).
 
 ## 0.8.0
 
