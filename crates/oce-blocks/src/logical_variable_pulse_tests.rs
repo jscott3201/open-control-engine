@@ -423,12 +423,19 @@ fn duty_ratios_outside_the_open_unit_interval_read_as_the_source_arithmetic_give
 fn a_non_finite_duty_ratio_changes_the_output_only_after_the_hold() {
     let block = variable_pulse(4.0, 0.01, 1.0);
     let steps = [
+        // Zero duty starts the false hold.
         (0.0, 0.0),
+        // +inf requests true before the false hold expires.
         (0.5, f64::INFINITY),
+        // The false hold expires; +inf turns the output on.
         (1.0, f64::INFINITY),
+        // NaN requests false during the true hold.
         (1.5, f64::NAN),
+        // The true hold expires; NaN turns the output off.
         (2.0, f64::NAN),
+        // +inf turns it back on at the next expiry.
         (3.0, f64::INFINITY),
+        // -inf turns it off once the new true hold expires.
         (4.0, f64::NEG_INFINITY),
     ];
     assert_eq!(
@@ -442,6 +449,7 @@ fn frames_whose_time_is_not_finite_read_false() {
     let block = variable_pulse(1.0, 0.01, 0.01);
     for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(run(&block, &[(t, 0.5)]), vec![false], "t {t}");
+        assert_eq!(run(&block, &[(t, 1.0)]), vec![false], "t {t}, u 1");
         assert_eq!(run(&block, &[(t, f64::INFINITY)]), vec![false], "t {t}");
     }
 }
@@ -454,7 +462,13 @@ fn a_minimum_hold_that_overflows_the_adjusted_period_reads_false() {
     // of 0 would read every frame true.
     assert_eq!(1e308 * 2.02, f64::INFINITY);
     let block = variable_pulse(4.0, 0.01, 1e308);
-    assert_eq!(run(&block, &[(0.0, f64::INFINITY)]), vec![false]);
+    for u in [1.0, 1.5, 1e308, f64::INFINITY] {
+        assert_eq!(
+            run(&block, &[(0.0, u)]),
+            [false],
+            "overflowed period, u {u}"
+        );
+    }
     assert_eq!(
         run(&block, &[(0.0, 0.5), (1.0, 0.5), (4.0, 0.5), (8.0, 0.5)]),
         vec![false; 4]
@@ -462,4 +476,19 @@ fn a_minimum_hold_that_overflows_the_adjusted_period_reads_false() {
     // Below the overflow the period is the hold's 2.02 times and the cycle opens at t0.
     let block = variable_pulse(4.0, 0.01, 1e307);
     assert_eq!(run(&block, &[(0.0, 0.5), (1.0, 0.5)]), vec![true; 2]);
+}
+
+#[test]
+fn an_overflowed_cycle_index_closes_the_window_even_at_full_duty() {
+    // The difference can overflow, or a finite difference can overflow on division.
+    for (start, period) in [(-1e308, 1.0), (0.0, 0.25)] {
+        let block = variable_pulse(period, 0.01, 0.01);
+        for u in [0.5, 1.0, 1.5, f64::INFINITY] {
+            assert_eq!(
+                run(&block, &[(start, u), (1e308, u)]),
+                [true, false],
+                "start {start}, u {u}"
+            );
+        }
+    }
 }

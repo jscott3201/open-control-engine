@@ -411,10 +411,11 @@ high when x - floor(x) < width
   start as `t0 + round(integer((time-t0)/period)*period, n=6)`; the lattice does not round
   `k * period`, which moves a start by up to 5e-7 s where `k * period` is not a multiple of
   1e-6 (a period of 1/3 s). `Sources.Pulse` is true at width 1, false at a time that is not
-  finite, and degrades invalid parameters as before. For a finite adjusted period, `VariablePulse`
+  finite, and degrades invalid parameters as before. For a finite positive adjusted period and
+  finite cycle index `(t - t0) / period`, `VariablePulse`
   is false at `u <= 0` (including `-inf`) and at NaN, and true at `u >= 1` (including `+inf`):
-  the source compares `time < t_sta + u * period` (issue #921). A non-finite `t` or `t0` reads
-  false. The helper reads a `period` that is not finite, or not positive, as
+  the source compares `time < t_sta + u * period` (issue #921). A non-finite `t`, `t0` or
+  cycle index makes the cycle false for every duty ratio. The helper reads a `period` that is not finite, or not positive, as
   false: `VariablePulse`'s adjusted period `max(period, 2.02 * minTruFalHol)` is `+inf` for a
   minimum hold above about 8.9e307 s, where the source's `integer((time-t0)/period)*period` is
   `0 * inf`, NaN, and its cycle false. `Sources.Pulse` is false too where its anchor is not

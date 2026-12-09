@@ -207,10 +207,15 @@ fn trace(params: TraceParams, steps: &[(f64, f64)]) -> Vec<bool> {
 /// lattice does not round `k * period`, which moves a start by up to 5e-7 s where `k * period` is
 /// not a multiple of 1e-6 (none of the goldens' periods).
 fn cycle_y(time: f64, u: f64, t0: f64, period: f64) -> bool {
+    if !time.is_finite() || !t0.is_finite() || !period.is_finite() || period <= 0.0 {
+        return false;
+    }
+    if !((time - t0) / period).is_finite() {
+        return false;
+    }
     if !u.is_finite() {
         // With a finite cycle start, adding it cannot change an infinite or NaN end.
-        // An overflowed adjusted period instead makes the start itself NaN (0 * inf).
-        return time.is_finite() && t0.is_finite() && period.is_finite() && time < u * period;
+        return time < u * period;
     }
     if u <= 0.0 {
         return false;
@@ -240,6 +245,7 @@ mod tests {
             assert_eq!(trace(BASE_PARAMS, &steps), expected, "u {u}");
         }
         for t in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(trace(BASE_PARAMS, &[(t, 1.0)]), [false], "t {t}, u 1");
             assert_eq!(trace(BASE_PARAMS, &[(t, f64::INFINITY)]), [false], "t {t}");
         }
     }
@@ -318,8 +324,32 @@ mod tests {
             min_hold: 1e308,
         };
         assert_eq!(adjusted_period(params), f64::INFINITY);
-        assert_eq!(trace(params, &[(0.0, f64::INFINITY)]), [false]);
+        for u in [1.0, 1.5, 1e308, f64::INFINITY] {
+            assert_eq!(
+                trace(params, &[(0.0, u)]),
+                [false],
+                "overflowed period, u {u}"
+            );
+        }
         let steps = [(0.0, 0.5), (1.0, 0.5), (4.0, 0.5), (8.0, 0.5)];
         assert_eq!(trace(params, &steps), [false; 4]);
+    }
+
+    #[test]
+    fn an_overflowed_cycle_index_closes_the_window_even_at_full_duty() {
+        for (start, period) in [(-1e308, 1.0), (0.0, 0.25)] {
+            let params = TraceParams {
+                period,
+                min_hold: 0.01,
+                ..BASE_PARAMS
+            };
+            for u in [0.5, 1.0, 1.5, f64::INFINITY] {
+                assert_eq!(
+                    trace(params, &[(start, u), (1e308, u)]),
+                    [true, false],
+                    "start {start}, u {u}"
+                );
+            }
+        }
     }
 }
