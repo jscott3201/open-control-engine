@@ -1,6 +1,8 @@
 # When a block produces a non-finite Real
 
-**Draft for owner ruling, 2026-12-09 · GitHub #653, tracking #935.** A graph with two finite inputs can divide them, feed the quotient to a converter, and report a perfectly ordinary integer zero. By then the host cannot tell a failed calculation from a valid command. Refusing non-finite *external inputs* (#363, rulings of 2026-11-12 and 2026-12-09) cannot prevent this. That ruling leaves block maths alone; the change to the input-policy default is separate. This note proposes a checked execution policy and asks what “no masking” and “reset every word” should mean. The [frame contract](../complete-frame-contract.md) describes the shipped engine.
+**Status: ruled, 2026-12-09.**
+
+GitHub #653, tracking #935. A graph with two finite inputs can divide them, feed the quotient to a converter, and report a perfectly ordinary integer zero. By then the host cannot tell a failed calculation from a valid command. Refusing non-finite *external inputs* (#363, rulings of 2026-11-12 and 2026-12-09) cannot prevent this. That ruling leaves block maths alone; the change to the input-policy default is separate. This note records the checked execution policy and what “no masking” and “reset every word” mean for implementation. The [frame contract](../complete-frame-contract.md) describes the shipped engine.
 
 ## What can go wrong with finite inputs?
 
@@ -96,9 +98,11 @@ Warnings need their own transaction. During checked evaluation substitute a fram
 - **Divergences:** `crates/oce-conformance/tests/open_modelica_stage.rs` compares a NaN produced by the pilot's `log(-1)` with NaN supplied to the engine. At zero hold OpenModelica goes to stage 2 while the engine stays at 0; at 3 s hold they agree. Keep `stage.engine.csv`, `stage.canonical.csv` and the retained single-evaluation table in reference mode. Add the internal-producer graph to the checked tests. Do not reopen resolved `DVG-000015` (the NaN run is explicitly outside it), or amend the off-grid `DVG-000016` or dwell `DVG-000017`. Record checked refusal as host policy, not a new claim about Modelica tool output. A change to the *equations* instead would need fresh tool evidence and a separate register disposition.
 - **Rule 10:** this draft changes no bytes or contracts. The recommended build changes the meaning of a replayed run and records the policy in canonical trace bytes (`crates/leverage/oce-replay/src/canonical.rs`): re-bless `controller_grid_hold.trace`, `controller_minute_day.trace`, `csv_instants.trace`, `every_status.trace` and their derived digests, separately from numerical evidence. If first in the milestone to change a format's bytes or meaning, bump `0.8.0` to `0.9.0`, keep revisions at 1, and prove typed rejection of a 0.8.0 blob and snapshot; otherwise use the existing bump (possibly #528's). No blanket state re-layout or content-id change is required by the guard itself. Update the frame, execution, replay and host contracts on implementation.
 
-## Decisions for the owner
+## Rulings
 
-1. **Operational result:** propagate, warn, or refuse? Recommend typed refusal on the first live NaN or infinity, before masking. Count unused submitted Reals as live; reject empty extrema at checked load. Some valid CDL runs will refuse.
-2. **Failed frame:** full copy, per-block copy-on-write, or in-place taint? Recommend copying `values` and `words` and buffering warnings. Discard and clear #371 taint on numeric refusal; retain taint on unwind.
-3. **Reset:** keep #363’s every-word reset, or supersede it? Recommend superseding it for ordinary CDL events: preserve each reset equation, including PID’s derivative history; replace all live state on fault recovery.
-4. **Evidence:** change numerical goldens, or retain explicit reference execution? Recommend reference execution; record it and the independent input-admission policy for replay.
+1. [Refuse before masking.][owner] Checked execution returns a typed fault on the first live NaN or infinity, including an unused submitted Real; checked load refuses empty `MultiMin` and `MultiMax`. Some legal CDL runs will refuse. Explicit reference execution keeps the existing maths.
+2. [Copy the full candidate.][owner] Reserve `values` and `words` at build or decode, copy before staging, and swap on success. On numeric refusal discard the candidate and buffered warnings, clear #371 taint, and allow retry from the last accepted frame; retain taint on unwind. Charge the copy against load and decode budgets and measure it before shipping.
+3. [Preserve each ordinary CDL reset equation.][owner] This supersedes #363’s 2026-11-12 every-word reset clause: `PIDWithReset` retains its derivative history. Replace all live state only on fault recovery by reload or restore.
+4. [Keep the numerical evidence in reference mode.][owner] Preserve the 27 finite-input golden rows with non-finite outputs and the 60 non-finite strict-bit samples. Record execution mode and input admission separately for replay; re-bless the named traces with the 0.9.0 bump.
+
+[owner]: https://github.com/jscott3201/open-control-engine/pull/938#issuecomment-7556774474
