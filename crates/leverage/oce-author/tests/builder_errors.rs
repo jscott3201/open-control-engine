@@ -94,17 +94,33 @@ fn root_qualifiers_bound_each_segment_and_the_whole_local_prefix() {
         let text = oce_author::print_text(&model).unwrap();
         assert_eq!(oce_author::parse_text(&text).unwrap(), model);
     }
-    for invalid in [
-        ".a",
-        "a.",
-        "a..b",
-        "a.1b",
-        &format!("{segment}a"),
-        &format!("{at_limit}b"),
+    for (invalid, spellable) in [
+        (".a", false),
+        ("a.", false),
+        ("a..b", false),
+        ("a.1b", false),
+        ("g36.ü", false),
+        ("a#b", false),
+        ("a/b", false),
+        ("a:b", false),
+        (format!("{segment}a").as_str(), true),
+        (format!("{at_limit}b").as_str(), true),
     ] {
         assert_eq!(
             builder().root_prefix(invalid).err(),
             Some(BuildError::InvalidRootPrefix)
+        );
+        let mut model = econ_enable();
+        model.root_prefix = invalid.to_owned();
+        assert_eq!(
+            oce_author::print_text(&model).is_ok(),
+            spellable,
+            "{invalid}"
+        );
+        assert_eq!(
+            codes(&validate_author_side(&model)),
+            [("invalid-name", "sequence".into())],
+            "{invalid}"
         );
     }
 }

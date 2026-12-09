@@ -220,7 +220,7 @@ statement   = param-stmt | in-stmt | out-stmt | block-stmt | port-stmt | connect
 param-stmt  = "param" name ":" ( type | name ) "=" scalar   (a name: an enumeration type)
 in-stmt     = "in" name ":" type { tag }        (out-stmt alike, with "out")
 block-stmt  = "block" name "=" path [ "(" [ assign { "," assign } ] ")" ] [ "@if" string ]
-port-stmt   = "port" name "." name ( "@min" number | "@max" number )+
+port-stmt   = "port" name "." name { "@min" number | "@max" number }
 assign      = name "=" ( scalar | list )
 connection  = path "->" path                    (an endpoint: name or block.port)
 scalar      = number [ suffix ] | "true" | "false" | string | path
@@ -264,7 +264,8 @@ comment     = "#" to the end of the line, anywhere
 - A sequence parameter's type is `Real`, `Integer`, `Boolean` or any other word, read as an
   enumeration type name the validator resolves; a boundary's type is one of the three
   (`unknown-type`). `@min` and `@max` take one number token and nothing after it but another tag,
-  a comment or the end of the line (a unit suffix is `stray-token`).
+  a comment or the end of the line (a unit suffix is `stray-token`). A `port` statement with
+  neither bound parses, then stage 1 reports `invalid-bound`.
 - An integer token is a `Literal::Integer` and never becomes a Real; a token with a fraction or an
   exponent is a `Literal::Real`. A leading `+` or a leading zero is **refused**
   (`malformed-number`), not normalized; `-0` reads as the Integer `0`, as on the wire.

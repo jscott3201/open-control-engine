@@ -7,6 +7,7 @@ use super::{
     Anchor, DUPLICATE_NAME, Findings, INVALID_BOUND, INVALID_GUARD, INVALID_NAME, UNKNOWN_PORT,
     bounds,
 };
+use crate::counted::Counted;
 use crate::guard::{Spelling, translate};
 use crate::model::{Sequence, SignalType};
 
@@ -63,7 +64,7 @@ pub(super) fn check(
             let at = Anchor::Port(i, j);
             let name = port.name.as_str();
             let subject = format!("{}.{}", block.name, name);
-            if !seen.insert(name) {
+            if !seen.insert(Counted(name)) {
                 findings.error(at, DUPLICATE_NAME, &subject, "port bounds declared twice");
             }
             if port.min.is_none() && port.max.is_none() {

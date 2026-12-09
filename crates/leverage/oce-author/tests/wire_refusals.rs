@@ -397,11 +397,17 @@ fn duplicate_keys_are_refused_at_every_level() {
 #[test]
 fn non_finite_numbers_are_refused() {
     for spelled in ["NaN", "Infinity", "-Infinity", "1e999", "-1e999", "1.0e400"] {
-        let result = from_wire_str(&with_value(spelled));
-        assert!(
-            matches!(result, Err(WireError::NonFiniteNumber { .. })),
-            "{spelled}: {result:?}"
+        let with_bound = with_value("1").replace(
+            r#""ports":[]"#,
+            &format!(r#""ports":[{{"name":"y","min":[],"max":[{spelled}]}}]"#),
         );
+        for wire in [with_value(spelled), with_bound] {
+            let result = from_wire_str(&wire);
+            assert!(
+                matches!(result, Err(WireError::NonFiniteNumber { .. })),
+                "{wire}: {result:?}"
+            );
+        }
     }
 }
 

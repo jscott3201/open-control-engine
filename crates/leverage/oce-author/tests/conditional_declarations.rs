@@ -623,7 +623,7 @@ fn dropped_edges_still_require_a_resolved_target_of_the_right_direction() {
 
 #[test]
 fn guard_grammar_and_declared_types_agree_with_the_engine_at_the_guarded_subject() {
-    let graph = "param coil : HeatingCoil = HeatingCoil.WaterBased\nblock src = CDL.Reals.Sources.Constant(k = 1.0)\n";
+    let graph = "param coil : HeatingCoil = HeatingCoil.WaterBased\nparam n : Integer = 1\nparam x : Real = 1.0\nblock src = CDL.Reals.Sources.Constant(k = 1.0)\n";
     let prefix = "Buildings.Controls.OBC.ASHRAE.G36.Types.";
     for (author, cxf, engine_code) in [
         (
@@ -632,6 +632,13 @@ fn guard_grammar_and_declared_types_agree_with_the_engine_at_the_guarded_subject
             "conditional-guard-unknown-parameter",
         ),
         ("coil", "coil".into(), "conditional-guard-unsupported"),
+        ("(have", "(have".into(), "conditional-guard-unsupported"),
+        ("have)", "have)".into(), "conditional-guard-unsupported"),
+        ("()", "()".into(), "conditional-guard-unsupported"),
+        ("n", "n".into(), "conditional-guard-unsupported"),
+        ("!n", "not n".into(), "conditional-guard-unsupported"),
+        ("x", "x".into(), "conditional-guard-unsupported"),
+        ("!x", "not x".into(), "conditional-guard-unsupported"),
         (
             "have + 1",
             "have + 1".into(),
@@ -657,8 +664,8 @@ fn guard_grammar_and_declared_types_agree_with_the_engine_at_the_guarded_subject
             &format!("{}.src", doc.root()),
             DiagnosticSeverity::Error,
         );
-        let mut model = parse_text(&format!("{CHOICE}{graph}")).unwrap();
-        model.blocks[0].guard = Some(author.into());
+        let model =
+            parse_text(&format!("{CHOICE}{} @if \"{author}\"\n", graph.trim_end())).unwrap();
         assert_eq!(
             codes(&validate_author_side(&model)),
             [("invalid-guard", "src".into())]

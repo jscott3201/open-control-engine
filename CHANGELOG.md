@@ -44,6 +44,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
   evaluates the guards at load. Authoring diffs report root renames using the same qualified
   names as loaded CXF diffs (GitHub #955, issue #487).
 - `port block.port` carries numeric `min` and `max` on configured block inputs and outputs.
+  **Breaking authoring change:** `port` is now reserved. A sequence, parameter, boundary or
+  block previously named `port` must be renamed.
   With conditional declarations, 40 of 46 G36 documents now round-trip through both author
   forms with their original content IDs. The revision-1 wire shape requires `root_prefix`,
   `guard` and block `ports`; previous-shape documents are refused (GitHub #955, issue #486).

@@ -128,6 +128,15 @@ fn port_override_errors_point_to_the_named_instance_port() {
             findings[0].detail
         );
     }
+    let mut model = parse_text(&format!("{ABS}port abs.u @min 0\n")).unwrap();
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        model.blocks[0].ports[0].min = Some(oce_author::Bound::Real(value));
+        assert_eq!(
+            codes(&validate_author_side(&model)),
+            [("non-finite-bound", "abs.u".into())],
+            "{value}"
+        );
+    }
 }
 
 #[test]

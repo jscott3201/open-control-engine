@@ -297,8 +297,8 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
         .and_then(|()| comment_lines(&s.annotations.comments))
         .and_then(|()| comment_lines(&s.trailing_comments))
         .map_err(at("sequence"))?;
-    if !crate::identifier::valid_root_prefix(&s.root_prefix) {
-        return Err(at("sequence")("invalid root qualifier".into()));
+    if !s.root_prefix.is_empty() {
+        dotted(&s.root_prefix).map_err(at("sequence"))?;
     }
     if let Some(id) = &s.derived_from {
         let id = id.as_str();
