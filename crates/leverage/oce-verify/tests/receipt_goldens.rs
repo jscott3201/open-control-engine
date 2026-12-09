@@ -521,19 +521,19 @@ fn each_tolerance_receipt_id_is_the_one_derived_outside_the_crate() {
     for (name, id) in [
         (
             "tolerance_pass",
-            "receipt:fnv1a128:ba15d36a6c40bd24dd2f431048d0f50c",
+            "receipt:fnv1a128:9ebf7e995d4b1752ab34dcb7b64a693d",
         ),
         (
             "tolerance_fail",
-            "receipt:fnv1a128:7a9d4efb7062adb1ab34bd3a3d03ef2b",
+            "receipt:fnv1a128:1e89f9d2e64a94d53c01ec795f2d5b80",
         ),
         (
             "tolerance_masked",
-            "receipt:fnv1a128:d7e2f4b67ff3c4aefc651dc04392ea87",
+            "receipt:fnv1a128:f0cfcacc16fbf5ad5c142251ea1754c2",
         ),
         (
             "tolerance_no_data",
-            "receipt:fnv1a128:6fc4391e65ff5d71d3b6ac3419678709",
+            "receipt:fnv1a128:eb54d097b0a2a437aa49aa56725fab02",
         ),
     ] {
         let receipt = run(&tolerance(name), &VerifyOptions::default());

@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Release
+
+- Bump the workspace to 0.8.0 ahead of the sample-index change. Tests now verify that a blob
+  and a snapshot written by release 0.7.0 are refused with `EngineVersionMismatch`. This bump
+  changes neither execution behaviour nor artefact layout (GitHub #923).
+
 ### Block library
 
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**

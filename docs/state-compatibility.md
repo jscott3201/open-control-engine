@@ -147,6 +147,9 @@ can hold an index of any sign in a second state word (issue #835). A sixth is
 after a firing frame, refused the same way. In 0.7.0 that block's layout and
 `state_contract_revision` are unchanged and its words 4, 5 and 6 mean the settled state of a firing
 frame (issue #874), so the version field is again what keeps the two apart.
+`state_engine_0_7_0.hex` is the same three-frame `pulse_snapshot.jsonld` recipe captured on
+tag `v0.7.0`. The bump to 0.8.0 changes no layout; `tests/engine_0_7_0_artefacts.rs` checks
+that decode and host restore both report `EngineVersionMismatch` (found 0.7.0).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -159,7 +162,7 @@ frame (issue #874), so the version field is again what keeps the two apart.
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (458,752 bytes for 0.7.0, and none under the byte cap once the patch is above
+this build's version (524,288 bytes for 0.8.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
