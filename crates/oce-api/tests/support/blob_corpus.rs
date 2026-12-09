@@ -70,9 +70,9 @@ pub(crate) fn determinism_fixtures() -> impl Iterator<Item = &'static str> {
     FIXTURES.iter().copied().chain([STAGE_HOLDS])
 }
 
-/// The determinism-only case keeps its source and pins outside the catalog's directories.
+/// Workspace-wide fixture, outside the engine and leverage crates' document censuses.
 pub(crate) fn determinism_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../oce-api/tests/fixtures/determinism")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/determinism")
 }
 
 /// Path of the checked-in blob for a catalog or determinism-only fixture.

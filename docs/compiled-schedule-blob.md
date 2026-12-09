@@ -482,7 +482,8 @@ slot (and its path) or the state word index, and both bit patterns.
 `CDL.Integers.Stage` blocks share one input. The nominal three-frame hold (0.3 s) fires at
 frame 3, one ulp after expiry, and again at frame 6, one ulp before its re-armed deadline. The
 0.35 s hold expires between frames and fires on frames 4 and 8. These transitions are asserted
-before blessing. The source, blob, trace and digest live in `crates/oce-api/tests/fixtures/determinism/`.
+before blessing. The source, blob, trace and digest live in the workspace's `tests/fixtures/determinism/`,
+outside the crate document censuses.
 Regenerate the blob with the usual `OCE_BLESS_BLOB=1` `blob_goldens` test. Regenerate the Stage
 trace and digest with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test
 blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`. Then run

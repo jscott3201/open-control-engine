@@ -2,7 +2,7 @@
 //! under `tests/fixtures/blob/` and re-encoded byte for byte, decoded and re-encoded byte for byte,
 //! and the per-class signature-hash table is pinned. Bless with `OCE_BLESS_BLOB=1`.
 //!
-//! The named Stage fixture lives under `tests/fixtures/determinism/` and joins only the blob
+//! The named Stage fixture lives in the workspace's `tests/fixtures/determinism/` and joins only the blob
 //! comparison. With `OCE_BLOB_OUT` set, all 47 concatenated blobs are written there for the
 //! determinism matrix's cross-architecture and cross-codegen byte comparison in `pr-gate.yml`.
 

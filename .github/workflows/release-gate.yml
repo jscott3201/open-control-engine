@@ -569,7 +569,7 @@ jobs:
       # bytes must be identical: debug against release within an architecture, and x86_64 against
       # aarch64. Each cell already compared its bytes with the checked-in goldens; the size check
       # keeps a truncated or empty artifact from passing as four equal files. 123608 is the sum of
-      # the goldens' lengths (crates/oce-api/tests/fixtures/{blob,determinism}/*.oceb).
+      # the 46 G36 goldens' lengths plus tests/fixtures/determinism/stage_holds.oceb.
       - name: Compare compiled-schedule blob bytes across codegen profiles and architectures
         working-directory: target/determinism
         run: |
