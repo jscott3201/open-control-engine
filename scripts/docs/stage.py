@@ -243,6 +243,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 
 # Design notes
 
+- [Names of vector and matrix port elements](docs/design/port-names.md)
 - [Compiled-schedule blob (OCEB)](docs/design/compiled-schedule-blob.md)
 - [Authoring layer (M2)](docs/design/authoring-layer.md)
 - [The `oce check` load report](docs/design/check.md)
@@ -252,6 +253,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Structural diff (oce-diff)](docs/design/diff.md)
 - [Canonical content id](docs/design/content-id.md)
 - [Importer (oce-author)](docs/design/importer.md)
+- [Authoring conditional instances and block-port bounds](docs/design/conditional-instances.md)
 - [Vocabulary v1](docs/design/vocabulary.md)
 - [Vectors, the verify replayer and receipts](docs/design/vectors.md)
 - [Conformance kit for external CXF emitters](docs/design/conformance-kit.md)
@@ -264,6 +266,8 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [`Stage` stores its settled state](docs/design/stage-settled-state.md)
 - [One tolerant expiry rule for the dwell-time classes](docs/design/dwell-expiry-tolerance.md)
 - [Periodic sample boundaries](docs/design/periodic-sample-index.md)
+- [Run-time warning codes and instance paths](docs/design/runtime-warnings.md)
+- [When a block produces a non-finite Real](docs/design/internal-nonfinite.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")
 

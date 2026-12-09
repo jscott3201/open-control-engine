@@ -187,8 +187,8 @@ fn a_warning_bearing_export_is_incomplete_while_the_content_id_stays_defined() {
         .expect("a partial export still has a content id");
     assert_eq!(engine.content_id().unwrap(), id);
     assert_eq!(
-        engine.compile_blob().unwrap().content_id.as_ref(),
-        Some(&id),
+        engine.compile_blob().unwrap().content_id,
+        id,
         "the blob records the same id"
     );
 }

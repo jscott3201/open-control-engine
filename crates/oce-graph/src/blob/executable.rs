@@ -22,10 +22,9 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 /// slots once, at startup ([`Self::input_slot`], [`Self::output_slot`]), and passes one value per
 /// input slot each frame; no name is looked up at run time.
 ///
-/// The non-finite Real input policy starts at the default, [`NonFiniteInputPolicy::Admit`], as on
-/// the facade; a production host is recommended to select [`NonFiniteInputPolicy::Refuse`] with
-/// [`Self::set_non_finite_input_policy`] before its first frame. The policy is host
-/// configuration; the blob does not carry it.
+/// As on the facade, the default [`NonFiniteInputPolicy::Refuse`] rejects non-finite Real
+/// inputs. The host can change it with [`Self::set_non_finite_input_policy`]; the blob does
+/// not carry the policy.
 ///
 /// State is exposed as raw words ([`Self::state_words`], [`Self::restore_state_words`]): the
 /// stateful blocks' `RunState::words` in the decoded layout, with no portability tag, manifest or
@@ -57,7 +56,7 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 ///     use ::core::result::Result::{self, Err, Ok};
 ///     use ::oce_blocks::NoopDiagnostics;
 ///     use ::oce_graph::blob::{BlobError, Executable};
-///     use ::oce_graph::frame::{FrameRefusal, NonFiniteInputPolicy};
+///     use ::oce_graph::frame::FrameRefusal;
 ///     use ::oce_model::Value;
 ///
 ///     /// The blob, linked into flash as `.rodata`.
@@ -82,8 +81,7 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 ///
 ///     /// Decode once at boot, refuse non-finite inputs, and resolve the I/O slots by path.
 ///     pub fn boot() -> Result<Option<Controller>, BlobError> {
-///         let mut executable = Executable::from_blob(BLOB)?;
-///         executable.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
+///         let executable = Executable::from_blob(BLOB)?;
 ///         let (Some(t_ret), Some(t_cut)) =
 ///             (executable.input_slot(T_RET), executable.output_slot(T_CUT))
 ///         else {
@@ -210,7 +208,7 @@ impl FrameInputs for SlotValues<'_, '_> {
 
 impl<'a> Executable<'a> {
     /// Decode `bytes` ([`decode()`]) into an executable at model time zero, before its first
-    /// frame, with sequence zero and the default [`NonFiniteInputPolicy::Admit`].
+    /// frame, with sequence zero and the default [`NonFiniteInputPolicy::Refuse`].
     ///
     /// # Errors
     /// The decoder's [`BlobError`]; never a panic.
@@ -260,7 +258,7 @@ impl<'a> Executable<'a> {
             .ok()
     }
 
-    /// The non-finite Real input policy in force; [`NonFiniteInputPolicy::Admit`] until set.
+    /// The non-finite Real input policy in force; [`NonFiniteInputPolicy::Refuse`] until set.
     #[must_use]
     pub fn non_finite_input_policy(&self) -> NonFiniteInputPolicy {
         self.policy

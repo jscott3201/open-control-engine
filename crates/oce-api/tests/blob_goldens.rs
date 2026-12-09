@@ -116,10 +116,7 @@ fn the_content_id_field_is_the_canonical_digest_for_every_fixture_partial_export
     for name in FIXTURES {
         let compiled = compile(name);
         let decoded = decode(&compiled.bytes).unwrap();
-        let id = compiled
-            .content_id
-            .as_ref()
-            .unwrap_or_else(|| panic!("{name}: every loaded fixture has a content id"));
+        let id = &compiled.content_id;
         // The 32 header bytes are the SHA-256 digest in output order, with no padding, and the
         // id's hex digits spell exactly those bytes.
         assert_eq!(decoded.content_id, Some(*id.digest()), "{name}");
@@ -148,10 +145,7 @@ fn the_worked_example_has_the_design_note_layout() {
     assert_eq!(&bytes[4..8], [1, 0, 1, 0]);
     assert_eq!(&bytes[8..14], [0, 0, 8, 0, 0, 0]);
     assert_eq!(&bytes[14..20], [0, 0, 0xa2, 0x01, 0, 0]);
-    assert_eq!(
-        compiled.content_id.as_ref().map(oce_api::ContentId::as_str),
-        Some(WORKED_EXAMPLE_CONTENT_ID)
-    );
+    assert_eq!(compiled.content_id.as_str(), WORKED_EXAMPLE_CONTENT_ID);
     // Section frames at the offsets the note's dump shows.
     for (offset, id, length) in [
         (0x34, 1u32, 0x26u32),

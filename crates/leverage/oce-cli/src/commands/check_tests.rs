@@ -57,14 +57,14 @@ fn warned_documents() -> Vec<(String, Vec<u8>)> {
 
 /// The report `check` builds for `cxf` under `bound`, with what `collect` answered.
 fn collected(cxf: &[u8], bound: usize) -> (Report, Result<Collected, &'static str>) {
-    let (engine, load) = id::load(cxf).unwrap_or_else(|_| panic!("the document loads"));
-    let content_id = id::content_id(&engine).unwrap_or_else(|_| panic!("a loaded model has an id"));
+    let (engine, load, content_id) =
+        id::load(cxf, "document").unwrap_or_else(|_| panic!("the document loads"));
     let mut report = Report::new("check", Some("doc.cxf.json".to_owned()));
     report.set("form", Value::from("cxf"));
     let loaded = Loaded {
         engine: &engine,
         load: &load,
-        content_id,
+        content_id: content_id.to_string(),
     };
     let result = collect(&mut report, loaded, bound);
     (report, result)

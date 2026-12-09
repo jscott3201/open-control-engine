@@ -21,7 +21,6 @@ let blob = engine.compile_blob()?;          // CompiledBlob { bytes, content_id 
 
 // Target (no_std + alloc, same engine version): decode into a runnable executable.
 let mut executable = oce_graph::blob::Executable::from_blob(&blob.bytes)?;
-executable.set_non_finite_input_policy(oce_graph::frame::NonFiniteInputPolicy::Refuse);
 let t_ret = executable.input_slot(T_RET_PATH).unwrap();     // resolve paths once, at boot
 let t_cut = executable.output_slot(T_CUT_PATH).unwrap();
 let mut inputs = vec![Value::Real(0.0); executable.inputs().len()]; // one value per input slot
@@ -30,8 +29,9 @@ executable.execute_frame(0.0, &inputs, &oce_blocks::NoopDiagnostics)?;
 let cutoff = executable.output(t_cut);                      // borrowed from the run state
 ```
 
-`Engine::compile_blob` refuses with `OcError::State` when no model is loaded or parameter edits are
-pending, and with `OcError::Blob` when the executable cannot be encoded. It decodes its own output
+`Engine::compile_blob` returns the loaded model's `ContentId` alongside its bytes. It refuses with
+`OcError::State` when no model is loaded or parameter edits are pending, `OcError::ContentId` if
+the id cannot be minted, and `OcError::Blob` when the executable cannot be encoded. It decodes its own output
 before returning, so every success is a blob the same build accepts. Executed frames do not change
 the bytes; a resumed parameter edit does. `oce_graph::blob::decode` alone returns the decoded parts
 (model arena, schedule, blocks, run state, I/O table); `Executable` wraps them with the HostTick v1
@@ -94,9 +94,8 @@ frame are one implementation on both sides, and an equal timestamp advances stat
 - **Refusals** are `oce_graph::frame::FrameRefusal`, slot-indexed, in the facade's order: time,
   input count, then per slot type, non-finite policy and domain, then sequence. Each precedes any
   mutation.
-- **Non-finite inputs.** The policy starts at `NonFiniteInputPolicy::Admit`, the facade's default;
-  production hosts are recommended to select `Refuse` before the first frame. The blob does not
-  carry the policy.
+- **Non-finite inputs.** As on the facade, the default `NonFiniteInputPolicy::Refuse` rejects
+  NaN and infinite Real inputs. The host can select `Admit`; the blob does not carry the policy.
 - **Outputs** are borrowed from the run state (`output(slot)`, `output_values()`), never copied.
 - **Placement.** `target_bound()` reports a target-bound class, as `CompletedFrame` does.
 
@@ -133,7 +132,7 @@ in the `no_std + alloc` core, returning a `Summary` whose paths borrow from the 
 ```rust,ignore
 let summary = oce_api::inspect_blob(&blob.bytes)?;           // BlobSummary, owned
 assert_eq!(summary.engine_version, oce_api::ENGINE_VERSION); // any other version is refused
-assert_eq!(summary.content_id, blob.content_id);             // Option<ContentId>
+assert_eq!(summary.content_id.as_ref(), Some(&blob.content_id));
 assert_eq!(summary.decode_refusal, None);                    // this build accepts the blob
 for instance in &summary.instances {
     let class = &summary.classes[instance.class as usize];   // the index is always in range

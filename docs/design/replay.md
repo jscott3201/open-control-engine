@@ -465,7 +465,7 @@ prevent); requiring `max_age` on every grid run.
 **12. replay selects the non-finite policy.** `ReplayOptions::non_finite` defaults to
 `Refuse` and `Replay::new` applies it to the engine it owns, recording it in the trace metadata.
 NaN never reaches the engine (decision 2), so the option only governs ±∞ cells. Rejected:
-inheriting the engine's current default (`Admit` today, planned to become `Refuse` under #363),
+inheriting the engine's policy,
 which would make a replay's outcome depend on host configuration it does not record.
 
 **13. a source marks missing with `Option`.** Sources yield `&[Option<Value>]`; only the

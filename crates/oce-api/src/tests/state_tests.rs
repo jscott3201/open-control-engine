@@ -166,6 +166,43 @@ fn anonymous_hand_built_model_is_refused_at_load() {
 }
 
 #[test]
+fn only_local_checkpoints_can_key_an_unnamed_block_and_connector() {
+    use crate::state::BlockKey;
+
+    let mut engine = Engine::new();
+    engine.load_cxf(MINIMAL_LOOP).unwrap();
+    // Bypass admission one identity at a time, so neither durable refusal masks the other.
+    let model = Arc::make_mut(&mut engine.model);
+    let connector = model.blocks[0].outputs[0];
+    model.connectors[connector.0 as usize].iri = None;
+    assert!(matches!(
+        engine.state_snapshot(),
+        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+            if detail == "durable connector has no authored host-visible path"
+    ));
+    Arc::make_mut(&mut engine.model).blocks[0].instance_iri = None;
+    assert!(matches!(
+        engine.state_snapshot(),
+        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+            if detail == "durable block has no authored identity"
+    ));
+    let checkpoint = engine.checkpoint().unwrap();
+    let manifest = &checkpoint.image.manifest;
+    let block = manifest
+        .blocks
+        .iter()
+        .find(|b| b.key == BlockKey::Dense(0))
+        .unwrap();
+    let row = manifest
+        .connectors
+        .iter()
+        .find(|c| c.key == block.outputs[0])
+        .unwrap();
+    assert_eq!(row.path.as_ref(), format!("conn#{}", connector.0));
+    engine.restore_checkpoint(&checkpoint).unwrap();
+}
+
+#[test]
 fn durable_restore_refuses_an_advanced_target() {
     let mut source = Engine::new();
     source.load_cxf(MINIMAL_LOOP).unwrap();

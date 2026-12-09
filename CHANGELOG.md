@@ -48,6 +48,22 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - `oce-validate` now reports `single-assignment` when a connection drives a declared external
   input in a host-built graph. Previously the wire silently displaced the frame's value
   (GitHub #936, issue #476).
+- Under the default `Refuse` policy (GitHub #943), an external non-finite duty ratio is
+  refused before `CDL.Logical.VariablePulse` runs. A non-finite `u` produced inside the graph
+  or admitted by a host that selects `Admit` now reads as in `VariablePulse.mo`: `+inf` is
+  true for a finite positive adjusted period and a finite cycle index; `-inf` and NaN are
+  false. An overflowed period or index reads false for every duty. The minimum hold still
+  applies (GitHub #937, issue #921).
+
+### Facade
+
+- Frame admission now refuses NaN and infinite Real inputs by default on the facade and on
+  blob targets. The host chooses a finite replacement or holds the frame. Select `Admit`
+  explicitly to pass non-finite values to unbounded inputs (GitHub #943, issue #363).
+
+- `CompiledBlob::content_id` is now a `ContentId`. Every successful facade compilation returns
+  the ID it writes in the blob header; callers inspecting arbitrary blob bytes still receive an
+  `Option<ContentId>`. The blob and snapshot formats are unchanged (GitHub #948, issue #845).
 
 ## 0.8.0
 

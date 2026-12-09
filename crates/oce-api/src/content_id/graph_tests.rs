@@ -165,9 +165,12 @@ fn the_engine_surfaces_the_refusal_as_a_typed_error() {
             ContentIdError::UnnamedBlock { .. }
         ))
     ));
-    // An unnamed block is the "no content id" case, which no load admits (issue #817) and which
-    // is made here after the load: the blob records 32 zero bytes.
-    assert_eq!(engine.compile_blob().unwrap().content_id, None);
+    assert!(matches!(
+        engine.compile_blob(),
+        Err(crate::OcError::ContentId(
+            ContentIdError::UnnamedBlock { .. }
+        ))
+    ));
 }
 
 #[test]
