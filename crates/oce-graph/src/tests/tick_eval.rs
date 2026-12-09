@@ -34,7 +34,7 @@ fn init_warning_source_uses_noop_diagnostics_and_tick_delivers_to_sink() {
     let mut state = allocate_state(&b.model, &b.blocks).expect("state within budget");
     assert!(
         diag.events.borrow().is_empty(),
-        "init_values must use NoopDiagnostics and drop source warnings"
+        "pre-frame source seeding must drop warnings"
     );
 
     tick_with_diag(&b.model, &sched, &b.blocks, &mut state, 3.0, &diag);

@@ -17,8 +17,9 @@ use oce_model::{ParamTable, Value};
 use crate::dwell::ulp;
 use crate::dynamics::{PREV_T_UNSET, forward_euler_accumulate, is_first_tick, tick_dt};
 use crate::math;
+use crate::numeric::Probe;
 use crate::sample_lattice::RELATIVE;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real};
 
 /// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
 const MIN_DELTA: f64 = 1e-5;
@@ -123,11 +124,13 @@ impl RingGeometry {
 
     /// `mu` at `target` by linear interpolation over the retained checkpoints, closed by the
     /// current `(t_now, mu_now)` point.
-    fn mu_at(self, region: &[u64], target: f64, t_now: f64, mu_now: f64) -> f64 {
+    fn mu_at(self, ctx: &Ctx<'_>, region: &[u64], delta: f64, mu_now: f64) -> f64 {
         let count = len(region);
         if count == 0 {
             return mu_now;
         }
+        let t_now = ctx.t();
+        let target = ctx.numeric.real("delayed time", t_now - delta);
         let first = self.point(region, 0);
         if target <= first.0 {
             return first.1;
@@ -136,12 +139,12 @@ impl RingGeometry {
         for logical in 1..count {
             let next = self.point(region, logical);
             if target <= next.0 {
-                return interpolate(prev, next, target);
+                return interpolate(ctx.numeric, prev, next, target);
             }
             prev = next;
         }
         if target <= t_now {
-            interpolate(prev, (t_now, mu_now), target)
+            interpolate(ctx.numeric, prev, (t_now, mu_now), target)
         } else {
             mu_now
         }
@@ -152,12 +155,15 @@ fn len(region: &[u64]) -> usize {
     region[LEN_WORD] as usize
 }
 
-fn interpolate(prev: (f64, f64), next: (f64, f64), target: f64) -> f64 {
+fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64) -> f64 {
     let den = next.0 - prev.0;
     if den == 0.0 {
         next.1
     } else {
-        prev.1 + (next.1 - prev.1) * ((target - prev.0) / den)
+        let difference = probe.real("checkpoint difference", next.1 - prev.1);
+        let fraction = probe.real("checkpoint fraction", (target - prev.0) / den);
+        let increment = probe.real("checkpoint increment", difference * fraction);
+        probe.real("interpolated integral", prev.1 + increment)
     }
 }
 
@@ -240,7 +246,7 @@ impl MovingAverage {
     fn mu_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         let mu = f64::from_bits(region[MU_WORD]);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        forward_euler_accumulate(mu, read_real(inputs, 0), dt)
+        forward_euler_accumulate(ctx.numeric, mu, ctx.real_input(inputs, 0), dt)
     }
 
     fn output(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
@@ -252,24 +258,25 @@ impl MovingAverage {
         };
         let mu_now = self.mu_now(ctx, inputs, region);
         let delta = self.delta_eff();
-        let mu_del = self.geometry().mu_at(region, t - delta, t, mu_now);
-        let denom = if first_window_full(t, t_start, delta) {
+        let mu_del = self.geometry().mu_at(ctx, region, delta, mu_now);
+        let denom = if first_window_full(ctx.numeric, t, t_start, delta) {
             delta
         } else {
             t - t_start + 1e-3
         };
-        (mu_now - mu_del) / denom
+        ctx.numeric.real("window integral", mu_now - mu_del) / denom
     }
 }
 
 /// Whether the frame has reached the end of the first window, in units of its effective `delta`.
-fn first_window_full(t: f64, t_start: f64, delta: f64) -> bool {
+fn first_window_full(probe: Probe<'_>, t: f64, t_start: f64, delta: f64) -> bool {
     if !t.is_finite() || !t_start.is_finite() || !delta.is_finite() {
         return t >= t_start + delta;
     }
     let scale = t.abs().max(t_start.abs());
-    let tol = (RELATIVE + 4.0 * ulp(scale) / delta).min(0.25);
-    (t - t_start) / delta + tol >= 1.0
+    let units = probe.real("window clock tolerance", 4.0 * ulp(scale) / delta);
+    let tol = (RELATIVE + units).min(0.25);
+    probe.real("elapsed windows", (t - t_start) / delta) + tol >= 1.0
 }
 
 #[cfg(test)]

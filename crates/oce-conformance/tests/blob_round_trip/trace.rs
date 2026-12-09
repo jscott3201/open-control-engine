@@ -16,7 +16,8 @@ use oce_api::{Engine, InputDefinition, Value};
 use oce_blocks::Diagnostics;
 use oce_graph::blob::{BlobInput, Executable};
 
-use crate::frame_schedule::{RunDigest, TICKS, input_value, time_at};
+use crate::frame_schedule::RunDigest;
+use crate::schedule::Schedule;
 
 /// One warning a frame emitted, in emission order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -345,7 +346,10 @@ impl Diagnostics for RecordingSink {
 ///
 /// # Errors
 /// A load, compile or frame refusal, as text.
-pub fn run_facade(cxf: &[u8]) -> Result<(Trace, Vec<u8>, Vec<InputDefinition>), String> {
+pub fn run_facade(
+    cxf: &[u8],
+    schedule: Schedule,
+) -> Result<(Trace, Vec<u8>, Vec<InputDefinition>), String> {
     let mut engine = Engine::new();
     engine
         .load_cxf(cxf)
@@ -361,13 +365,13 @@ pub fn run_facade(cxf: &[u8]) -> Result<(Trace, Vec<u8>, Vec<InputDefinition>), 
         initial_words: engine.state_words().to_vec(),
         ..Trace::default()
     };
-    for k in 0..TICKS {
-        let time = time_at(k);
+    for k in 0..schedule.frames() {
+        let time = schedule.time(k);
         let entries: Vec<(&str, Value)> = definitions
             .iter()
             .enumerate()
             .map(|(slot, d)| {
-                let value = input_value(d.value_type, d.min.as_ref(), d.max.as_ref(), slot, k);
+                let value = schedule.input(d.value_type, d.min.as_ref(), d.max.as_ref(), slot, k);
                 (d.path.as_str(), value)
             })
             .collect();
@@ -445,7 +449,11 @@ pub fn compare_input_tables(
 ///
 /// # Errors
 /// A decode or frame refusal, or an input table that differs from `definitions`, as text.
-pub fn run_entry(blob: &[u8], definitions: &[InputDefinition]) -> Result<(Trace, String), String> {
+pub fn run_entry(
+    blob: &[u8],
+    definitions: &[InputDefinition],
+    schedule: Schedule,
+) -> Result<(Trace, String), String> {
     let mut executable = Executable::from_blob(blob).map_err(|error| format!("decode: {error}"))?;
     compare_input_tables(definitions, executable.inputs())?;
     let mut trace = Trace {
@@ -458,13 +466,13 @@ pub fn run_entry(blob: &[u8], definitions: &[InputDefinition]) -> Result<(Trace,
         frames: Vec::new(),
     };
     let mut digest = RunDigest::default();
-    for k in 0..TICKS {
-        let time = time_at(k);
+    for k in 0..schedule.frames() {
+        let time = schedule.time(k);
         let values: Vec<Value> = executable
             .inputs()
             .iter()
             .enumerate()
-            .map(|(slot, i)| input_value(i.value_type, i.min.as_ref(), i.max.as_ref(), slot, k))
+            .map(|(slot, i)| schedule.input(i.value_type, i.min.as_ref(), i.max.as_ref(), slot, k))
             .collect();
         let sink = RecordingSink::default();
         let sequence = executable

@@ -23,7 +23,14 @@ pub(crate) fn tick(block: &dyn Block, region: &mut [u64], t: f64, u: f64) -> i64
     });
     block.update_state(&cx, &inputs, region);
     match out.expect("Stage emits y") {
-        Value::Integer(y) => y,
+        Value::Integer(y) => {
+            assert_eq!(
+                region[0], // Stored stage y in the state contract.
+                y.cast_unsigned(),
+                "emit and next_state must agree at {t} with u={u}"
+            );
+            y
+        }
         other => panic!("expected integer y, got {other:?}"),
     }
 }

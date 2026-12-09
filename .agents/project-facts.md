@@ -162,7 +162,7 @@ determinism matrix: four native cells per PR, x86_64 on `ubuntu-latest` and aarc
 Its fan-in job compares a populated portable engine-state snapshot byte-for-byte across
 architectures and requires target-bound bytes to differ across architectures. Each architecture
 then parses and refuses the other's target-bound bytes through the public restore path, natively.
-The same fan-in requires the 46 compiled-schedule blobs each cell encodes (`OCE_BLOB_OUT`) to be
+The same fan-in requires the 47 compiled-schedule blobs (46 G36 and `stage_holds`) each cell encodes (`OCE_BLOB_OUT`) to be
 byte-identical in all four cells (GitHub #400), and portable and target-bound bytes and the
 round-trip recordings to match across debug/release codegen.
 The release-codegen cells ran only after the merge from issue #502 until issue #556: a release
@@ -171,7 +171,7 @@ built as a few binaries each. `bash .agents/gate.sh determinism` runs the subset
 codegen on your machine, to reproduce a red release cell; no PR owes it.
 The blob round trip (issue #403) rides on the same cells: each records
 `crates/oce-conformance/tests/blob_round_trip.rs` (facade against the `no_std` entry, every output,
-warning and raw state word after every frame of the 46 fixtures) into `OCE_ROUND_TRIP_OUT`, the
+warning and raw state word after every frame of the 47 determinism fixtures) into `OCE_ROUND_TRIP_OUT`, the
 fan-in requires the four cells' recordings identical and replays the x86_64 debug recording on aarch64
 through the aarch64 debug cell's archived suite, and `blob round trip (wasm32-wasip1 under wasmtime)` replays it on
 `wasm32-wasip1` under the wasmtime pinned in `scripts/ci/install-wasmtime.sh`. Locally,
@@ -183,7 +183,8 @@ PATH. The installer puts wasmtime in a user cache directory
 (`$OCE_WASMTIME_DIR`, else `${XDG_CACHE_HOME:-$HOME/.cache}/open-control-engine/wasmtime-bin`), not
 under `target/`, so the `cargo clean` at a merge boundary no longer deletes it and every worktree
 shares one copy (issue #545). A behaviour change that moves a run digest moves the recording
-with it; there is nothing extra to bless.
+with it. CI generates all 94 recording files on each run. The Stage fixture also has a checked-in
+trace and run digest; see [the blessing commands](../docs/compiled-schedule-blob.md#the-blob-round-trip).
 The standalone `cargo-deny` CI job runs `cargo deny check bans licenses sources` on every PR, and
 `.agents/gate.sh` runs it too.
 `advisories` is excluded from the script deliberately: it needs network and a writable
@@ -346,8 +347,12 @@ version-only bump ahead of issue #919).
 A version bump is not a release: it cuts no tag
 and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
-`[workspace.dependencies]`) and `Cargo.lock`, the 46 blob goldens (version bytes
-and CRC) and their 46 summaries under `blob_summary/` (the `engine_version` line), `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
+`[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
+and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
+(the `engine_version` line). After the blob bless, regenerate the Stage trace and digest with
+`OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
+the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`; do not run this unfiltered.
+The version bump also moves `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
 worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root `README.md` and in
 `docs/status-and-roadmap.md` that name the version `development` carries (also check the untested
@@ -691,6 +696,12 @@ dual-path test and `oce-graph`'s `blob_execution` test (run against the `no_std 
 trajectory, like the Tier-2 traces. Bless deliberately with
 `OCE_BLESS_FRAME_DIGESTS=1 cargo nextest run -p oce-api --lib -E 'test(/blob_dual_path/)'`, rerun
 both tests without the switch, and say in the PR which fixtures moved and why.
+
+`tests/fixtures/determinism/stage_holds.trace.tsv` and `stage_holds.digest.tsv` use a different
+schedule and writer. Bless them together with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
+oce-conformance --locked --test blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.
+Do not run this unfiltered: the full round trip reads the files that the filtered test writes.
+Rerun `blob_round_trip` with the switch unset to verify them.
 
 ## golden-gen hygiene is CI-only for now
 

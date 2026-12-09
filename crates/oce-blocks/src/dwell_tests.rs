@@ -8,6 +8,34 @@
 
 use crate::dwell::{dwell_reached, ulp_for_tests};
 
+#[test]
+fn an_overflowing_dwell_gap_faults_only_when_the_tolerance_is_used() {
+    use crate::numeric::{Fault, NonFinite, Probe, Site};
+    for (value, duration, expect_fault) in [
+        (-1.0, 1.0, false),
+        (-f64::MAX, 0.0, false),
+        (-f64::MAX, 1.0, true),
+    ] {
+        let cell = core::cell::Cell::new(None);
+        let reached = crate::dwell::dwell_reached_with_probe(
+            Probe::recording(&cell),
+            value,
+            f64::MAX,
+            duration,
+            0.0,
+        );
+        assert!(!reached);
+        assert_eq!(reached, reference_reached(value, f64::MAX, duration, 0.0));
+        assert_eq!(
+            cell.get(),
+            expect_fault.then_some(Fault {
+                site: Site::Expression("dwell gap"),
+                kind: NonFinite::PositiveInfinity
+            })
+        );
+    }
+}
+
 /// `2^exponent` for the exponent of a normal `f64`, built from its bits: `std`'s `powi` is not
 /// allowed in this crate (issue #399).
 pub(crate) fn two_to(exponent: i32) -> f64 {

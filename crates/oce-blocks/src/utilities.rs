@@ -5,6 +5,7 @@ use alloc::sync::Arc;
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
 use crate::math;
+use crate::numeric::Probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time, emit_real, read_bool};
 
 const SUN_NEXT_RISE_WORD: usize = 0;
@@ -83,7 +84,7 @@ impl SunRiseSet {
         }
 
         if !sun_initialized(region) {
-            return self.initial_step(ctx.t());
+            return self.initial_step(ctx);
         }
 
         let sta_tim = f64::from_bits(region[SUN_START_TIME_WORD]);
@@ -92,13 +93,17 @@ impl SunRiseSet {
         let mut next_sun_set = f64::from_bits(region[SUN_NEXT_SET_WORD]);
 
         if ctx.t() >= next_sun_rise {
-            let Some(next) = compute_sun_rise(ctx.t(), sta_tim, tim_dif_loc_civ, self.lat) else {
+            let Some(next) =
+                compute_sun_rise(ctx.numeric, ctx.t(), sta_tim, tim_dif_loc_civ, self.lat)
+            else {
                 return SunRiseSetStep::invalid();
             };
             next_sun_rise = next;
         }
         if ctx.t() >= next_sun_set {
-            let Some(next) = compute_sun_set(ctx.t(), sta_tim, tim_dif_loc_civ, self.lat) else {
+            let Some(next) =
+                compute_sun_set(ctx.numeric, ctx.t(), sta_tim, tim_dif_loc_civ, self.lat)
+            else {
                 return SunRiseSetStep::invalid();
             };
             next_sun_set = next;
@@ -113,17 +118,26 @@ impl SunRiseSet {
         }
     }
 
-    fn initial_step(self, t: Time) -> SunRiseSetStep {
+    fn initial_step(self, ctx: &Ctx<'_>) -> SunRiseSetStep {
+        let t = ctx.t();
         let sta_tim = t;
         let tim_dif_loc_civ = self.time_difference_local_civil();
-        let Some(next_sun_rise) =
-            compute_sun_rise(t - SECONDS_PER_DAY, sta_tim, tim_dif_loc_civ, self.lat)
-        else {
+        let Some(next_sun_rise) = compute_sun_rise(
+            ctx.numeric,
+            t - SECONDS_PER_DAY,
+            sta_tim,
+            tim_dif_loc_civ,
+            self.lat,
+        ) else {
             return SunRiseSetStep::invalid();
         };
-        let Some(mut next_sun_set) =
-            compute_sun_set(t - SECONDS_PER_DAY, sta_tim, tim_dif_loc_civ, self.lat)
-        else {
+        let Some(mut next_sun_set) = compute_sun_set(
+            ctx.numeric,
+            t - SECONDS_PER_DAY,
+            sta_tim,
+            tim_dif_loc_civ,
+            self.lat,
+        ) else {
             return SunRiseSetStep::invalid();
         };
 
@@ -264,30 +278,41 @@ fn next_hour_angle(t: Time, tim_dif_loc_civ: Time, lat: f64) -> Option<HourAngle
     None
 }
 
-fn compute_sun_rise(t: Time, sta_tim: Time, tim_dif_loc_civ: Time, lat: f64) -> Option<Time> {
+fn compute_sun_rise(
+    probe: Probe<'_>,
+    t: Time,
+    sta_tim: Time,
+    tim_dif_loc_civ: Time,
+    lat: f64,
+) -> Option<Time> {
     let hour = next_hour_angle(t, tim_dif_loc_civ, lat)?;
-    let sun_rise =
-        (12.0 - hour.hou_ang * 24.0 / (2.0 * core::f64::consts::PI) - hour.tim_cor / 3600.0)
-            * 3600.0
-            + math::floor(hour.t_next / SECONDS_PER_DAY) * SECONDS_PER_DAY;
-    Some(if sta_tim > sun_rise {
-        sun_rise + SECONDS_PER_DAY
-    } else {
-        sun_rise
-    })
+    let hours = 12.0 - hour.hou_ang * 24.0 / (2.0 * core::f64::consts::PI) - hour.tim_cor / 3600.0;
+    Some(solar_event_time(probe, hours, hour.t_next, sta_tim))
 }
 
-fn compute_sun_set(t: Time, sta_tim: Time, tim_dif_loc_civ: Time, lat: f64) -> Option<Time> {
+fn compute_sun_set(
+    probe: Probe<'_>,
+    t: Time,
+    sta_tim: Time,
+    tim_dif_loc_civ: Time,
+    lat: f64,
+) -> Option<Time> {
     let hour = next_hour_angle(t, tim_dif_loc_civ, lat)?;
-    let sun_set = (12.0 + hour.hou_ang * 24.0 / (2.0 * core::f64::consts::PI)
-        - hour.tim_cor / 3600.0)
-        * 3600.0
-        + math::floor(hour.t_next / SECONDS_PER_DAY) * SECONDS_PER_DAY;
-    Some(if sta_tim > sun_set {
-        sun_set + SECONDS_PER_DAY
+    let hours = 12.0 + hour.hou_ang * 24.0 / (2.0 * core::f64::consts::PI) - hour.tim_cor / 3600.0;
+    Some(solar_event_time(probe, hours, hour.t_next, sta_tim))
+}
+
+fn solar_event_time(probe: Probe<'_>, hours: f64, next_day: Time, start: Time) -> Time {
+    let seconds = probe.real("solar event seconds", hours * 3600.0);
+    let event = probe.real(
+        "solar event time",
+        seconds + math::floor(next_day / SECONDS_PER_DAY) * SECONDS_PER_DAY,
+    );
+    if start > event {
+        event + SECONDS_PER_DAY
     } else {
-        sun_set
-    })
+        event
+    }
 }
 
 fn current_cos_hour(t: Time, lat: f64) -> Option<f64> {

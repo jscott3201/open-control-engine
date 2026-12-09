@@ -138,7 +138,7 @@ impl Block for UnitDelay {
         let period = valid_sample_period(self.sample_period);
         let t0 = f64::from_bits(region[UNIT_DELAY_T0_WORD]);
         let last = word_i64(region[UNIT_DELAY_LAST_INDEX_WORD]);
-        let (due, _) = sample_due(ctx.t(), t0, period, last);
+        let (due, _) = sample_due(ctx, t0, period, last);
         let word = if due {
             UNIT_DELAY_STAGED_WORD
         } else {
@@ -167,7 +167,7 @@ impl Block for UnitDelay {
         }
         let t0 = f64::from_bits(region[UNIT_DELAY_T0_WORD]);
         let last = word_i64(region[UNIT_DELAY_LAST_INDEX_WORD]);
-        let (due, index) = sample_due(ctx.t(), t0, period, last);
+        let (due, index) = sample_due(ctx, t0, period, last);
         if due {
             region[UNIT_DELAY_HELD_WORD] = region[UNIT_DELAY_STAGED_WORD];
             region[UNIT_DELAY_STAGED_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
@@ -293,19 +293,19 @@ pub struct TriggeredMax;
 
 impl TriggeredMax {
     fn output(ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
-        let u = read_real(inputs, 0);
         let trigger = settled_input(inputs, 1, 2, 0);
         let has_history = word_bool(region[TRIGGERED_MAX_HAS_HISTORY_WORD]);
         // `initial equation y = u`: at the initial frame `pre(y)` is the current input.
         let held = if has_history {
             f64::from_bits(region[TRIGGERED_MAX_HELD_WORD])
         } else {
-            u
+            ctx.real_input(inputs, 0)
         };
         let initial = ctx.is_initial() || !has_history;
         let prev_trigger = word_bool(region[TRIGGERED_MAX_PREV_TRIGGER_WORD]);
         if fire(initial, prev_trigger, trigger).any() {
-            det_max(held, u.abs())
+            let held = ctx.numeric.real("previous maximum", held);
+            det_max(held, ctx.real_input(inputs, 0).abs())
         } else {
             held
         }
@@ -426,7 +426,7 @@ impl TriggeredMovingMean {
         (0..samples).any(|j| (first + j) % self.window() == i)
     }
 
-    fn sampled_mean(self, u: f64, samples: usize, region: &[u64]) -> f64 {
+    fn sampled_mean(self, ctx: &Ctx<'_>, u: f64, samples: usize, region: &[u64]) -> f64 {
         let n = self.window();
         let next_counter = (self.sample_count(region) + samples).min(n);
         let sample = canonicalize_real(u);
@@ -437,7 +437,7 @@ impl TriggeredMovingMean {
             } else {
                 f64::from_bits(region[TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START + i])
             };
-            sum += value;
+            sum = ctx.numeric.real("sample sum", sum + value);
         }
         sum / next_counter as f64
     }
@@ -445,7 +445,7 @@ impl TriggeredMovingMean {
     fn output(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         match self.samples(ctx, inputs, region) {
             0 => f64::from_bits(region[TRIGGERED_MOVING_MEAN_HELD_WORD]),
-            samples => self.sampled_mean(read_real(inputs, 0), samples, region),
+            samples => self.sampled_mean(ctx, read_real(inputs, 0), samples, region),
         }
     }
 }
@@ -505,7 +505,7 @@ impl Block for TriggeredMovingMean {
             let n = self.window();
             let sample_index = self.next_sample_index(region);
             let next_counter = (self.sample_count(region) + samples).min(n);
-            let output = self.sampled_mean(read_real(inputs, 0), samples, region);
+            let output = self.sampled_mean(ctx, read_real(inputs, 0), samples, region);
             region[TRIGGERED_MOVING_MEAN_HELD_WORD] = canonicalize_real(output).to_bits();
             for j in 0..samples {
                 region[TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START + (sample_index + j) % n] =

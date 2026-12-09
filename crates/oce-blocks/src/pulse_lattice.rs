@@ -7,7 +7,7 @@
 //! question is which cell `t` lies in and how far into it. A host frame clock whose period is not
 //! a power of two (0.1 s, 0.3 s, 1/3 s) cannot hold its instants exactly, so the frame that should
 //! open or close a cell is often a rounding short of it, and a plain floor of
-//! `(t - anchor) / period` then answers one frame late. [`pulse_high`] answers with a tolerance
+//! `(t - anchor) / period` then answers one frame late. [`pulse_high_with_probe`] answers with a tolerance
 //! in units of a cell:
 //!
 //! ```text
@@ -44,6 +44,7 @@
 
 use crate::dwell::ulp;
 use crate::math;
+use crate::numeric::Probe;
 use crate::sample_lattice::RELATIVE;
 
 /// The tolerance's term in units in the last place of the larger of `|t|` and `|anchor|`.
@@ -63,7 +64,13 @@ const CAP: f64 = 0.25;
 /// does a quotient `(t - anchor) / period` that overflows. Where the quotient's magnitude reaches
 /// `2^52` its fraction is 0 and every frame reads high: the lattice cannot be resolved there (a
 /// period below about `|t| * 2^-52`). Never panics.
-pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
+pub(crate) fn pulse_high_with_probe(
+    t: f64,
+    anchor: f64,
+    period: f64,
+    width: f64,
+    probe: Probe<'_>,
+) -> bool {
     if !t.is_finite() || !anchor.is_finite() {
         return false;
     }
@@ -75,7 +82,7 @@ pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
     } else {
         anchor.abs()
     };
-    let units = UNITS * ulp(scale) / period;
+    let units = probe.real("clock tolerance", UNITS * ulp(scale) / period);
     let sum = RELATIVE + units;
     let cap_high = CAP * width;
     let cap_low = CAP * (1.0 - width);
@@ -85,6 +92,8 @@ pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
         cap_low
     };
     let tolerance = if sum < cap { sum } else { cap };
-    let x = (t - anchor) / period + tolerance;
+    let elapsed = probe.real("time since anchor", t - anchor);
+    let index = probe.real("cycle index", elapsed / period);
+    let x = index + tolerance;
     x - math::floor(x) < width
 }

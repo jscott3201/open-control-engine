@@ -1,0 +1,127 @@
+//! Allocation-free first-fault recording shared by block equations and the evaluator.
+//! This is a scheduler instrument, not an execution or input-admission policy.
+
+use core::cell::Cell;
+
+/// Where a live Real was observed within a block firing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Site {
+    /// Zero-based resolved input port.
+    Input(usize),
+    /// Intermediate on the active path through the equation.
+    Expression(&'static str),
+    /// Zero-based resolved output port.
+    Output(usize),
+}
+
+/// The three non-finite Real classes. NaN payloads do not affect classification.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NonFinite {
+    /// Not a number.
+    Nan,
+    /// Positive infinity.
+    PositiveInfinity,
+    /// Negative infinity.
+    NegativeInfinity,
+}
+
+/// The first live non-finite Real within a firing, in evaluation order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Fault {
+    /// Port or expression which produced the observation.
+    pub site: Site,
+    /// Classification before masking or conversion.
+    pub kind: NonFinite,
+}
+
+/// An optional scheduler-owned recording cell. Its default observes nothing.
+#[derive(Clone, Copy, Default)]
+pub struct Probe<'a>(Option<&'a Cell<Option<Fault>>>);
+
+impl<'a> Probe<'a> {
+    /// Clear the cell and start a new recording. No later observation replaces its first fault.
+    pub fn recording(cell: &'a Cell<Option<Fault>>) -> Self {
+        cell.set(None);
+        Self(Some(cell))
+    }
+
+    /// Whether this firing observes numeric faults.
+    #[inline]
+    pub fn enabled(self) -> bool {
+        self.0.is_some()
+    }
+
+    /// The first fault, if any.
+    #[inline]
+    pub fn fault(self) -> Option<Fault> {
+        self.0.and_then(Cell::get)
+    }
+
+    /// Whether an earlier observation in this evaluation recorded a fault.
+    #[inline]
+    pub fn is_faulted(self) -> bool {
+        self.0.is_some_and(|cell| cell.get().is_some())
+    }
+
+    /// Observe a live Real without changing its bits or the reference arithmetic.
+    #[inline]
+    pub fn observe(self, site: Site, value: f64) -> f64 {
+        if let Some(cell) = self.0
+            && !value.is_finite()
+        {
+            record(cell, site, value);
+        }
+        value
+    }
+
+    #[inline]
+    pub(crate) fn real(self, expression: &'static str, value: f64) -> f64 {
+        self.observe(Site::Expression(expression), value)
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn record(cell: &Cell<Option<Fault>>, site: Site, value: f64) {
+    if cell.get().is_none() {
+        let kind = if value.is_nan() {
+            NonFinite::Nan
+        } else if value.is_sign_negative() {
+            NonFinite::NegativeInfinity
+        } else {
+            NonFinite::PositiveInfinity
+        };
+        cell.set(Some(Fault { site, kind }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recording_preserves_bits_classifies_nan_encodings_and_resets_reused_cells() {
+        let cell = Cell::new(None);
+        for (bits, kind) in [
+            (0xfff8_0000_0000_0000, NonFinite::Nan),
+            (0x7ff0_0000_0000_0001, NonFinite::Nan),
+            (0x7ff8_0000_0000_1234, NonFinite::Nan),
+            (f64::INFINITY.to_bits(), NonFinite::PositiveInfinity),
+            (f64::NEG_INFINITY.to_bits(), NonFinite::NegativeInfinity),
+        ] {
+            let probe = Probe::recording(&cell);
+            for finite in [f64::from_bits(1), -f64::from_bits(1), -0.0, f64::MAX] {
+                assert_eq!(
+                    probe.observe(Site::Input(0), finite).to_bits(),
+                    finite.to_bits()
+                );
+                assert!(!probe.is_faulted());
+            }
+            let site = Site::Output(1);
+            assert_eq!(probe.observe(site, f64::from_bits(bits)).to_bits(), bits);
+            probe.observe(Site::Output(2), f64::INFINITY);
+            assert_eq!(probe.fault(), Some(Fault { site, kind }));
+            assert!(probe.is_faulted());
+        }
+    }
+}

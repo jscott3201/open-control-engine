@@ -37,8 +37,17 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Verification
+
+- The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
+  fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
+  One recording contains 47 blobs and 47 traces (GitHub #944, issue #903).
+
 ### Execution core
 
+- The evaluator can detect the first live non-finite Real in algebraic arithmetic,
+  source seeding and scheduled outputs. Detection is internal; frame execution still
+  uses the reference equations (GitHub #946, issue #653).
 - `oce-validate` now reports `single-assignment` when a connection drives a declared external
   input in a host-built graph. Previously the wire silently displaced the frame's value
   (GitHub #936, issue #476).

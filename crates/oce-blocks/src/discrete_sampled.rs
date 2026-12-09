@@ -59,12 +59,24 @@ pub(crate) fn initial_sample_time(t_start: Time, sample_period: f64) -> f64 {
     buildings_round_six(math::floor(t_start / period) * period)
 }
 
-fn sample_index(t_now: Time, t0: f64, sample_period: f64) -> i64 {
-    crate::sample_lattice::locate(t_now, t0, valid_sample_period(sample_period), true).index as i64
+fn sample_index(ctx: &Ctx<'_>, t0: f64, sample_period: f64) -> i64 {
+    crate::sample_lattice::locate_with_probe(
+        ctx.numeric,
+        ctx.t(),
+        t0,
+        valid_sample_period(sample_period),
+        None,
+    )
+    .index as i64
 }
 
-pub(crate) fn sample_due(t_now: Time, t0: f64, sample_period: f64, last_index: i64) -> (bool, i64) {
-    let index = sample_index(t_now, t0, sample_period);
+pub(crate) fn sample_due(
+    ctx: &Ctx<'_>,
+    t0: f64,
+    sample_period: f64,
+    last_index: i64,
+) -> (bool, i64) {
+    let index = sample_index(ctx, t0, sample_period);
     (index > last_index, index)
 }
 
@@ -108,7 +120,7 @@ impl Sampler {
         }
         let t0 = f64::from_bits(region[SAMPLED_T0_WORD]);
         let last = word_i64(region[SAMPLED_LAST_INDEX_WORD]);
-        if sample_due(ctx.t(), t0, self.period(), last).0 {
+        if sample_due(ctx, t0, self.period(), last).0 {
             read_real(inputs, 0)
         } else {
             f64::from_bits(region[SAMPLED_HELD_WORD])
@@ -121,13 +133,13 @@ impl Sampler {
             let t0 = initial_sample_time(ctx.t(), period);
             region[SAMPLED_HELD_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
             region[SAMPLED_T0_WORD] = t0.to_bits();
-            region[SAMPLED_LAST_INDEX_WORD] = i64_word(sample_index(ctx.t(), t0, period));
+            region[SAMPLED_LAST_INDEX_WORD] = i64_word(sample_index(ctx, t0, period));
             region[SAMPLED_INITIALIZED_WORD] = bool_word(true);
             return;
         }
         let t0 = f64::from_bits(region[SAMPLED_T0_WORD]);
         let last = word_i64(region[SAMPLED_LAST_INDEX_WORD]);
-        let (due, index) = sample_due(ctx.t(), t0, period, last);
+        let (due, index) = sample_due(ctx, t0, period, last);
         if due {
             region[SAMPLED_HELD_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
             region[SAMPLED_LAST_INDEX_WORD] = i64_word(index);
@@ -340,13 +352,16 @@ impl FirstOrderHold {
         }
         let t0 = f64::from_bits(region[FIRST_ORDER_HOLD_T0_WORD]);
         let last = word_i64(region[FIRST_ORDER_HOLD_LAST_INDEX_WORD]);
-        if sample_due(ctx.t(), t0, self.period(), last).0 {
+        if sample_due(ctx, t0, self.period(), last).0 {
             f64::from_bits(region[FIRST_ORDER_HOLD_U_SAMPLE_WORD])
         } else {
             let pre_u = f64::from_bits(region[FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD]);
             let slope = f64::from_bits(region[FIRST_ORDER_HOLD_SLOPE_WORD]);
             let t_sample = f64::from_bits(region[FIRST_ORDER_HOLD_T_SAMPLE_WORD]);
-            pre_u + slope * (ctx.t() - t_sample)
+            pre_u
+                + ctx
+                    .numeric
+                    .real("hold increment", slope * (ctx.t() - t_sample))
         }
     }
 }
@@ -429,7 +444,7 @@ impl Block for FirstOrderHold {
             let t0 = initial_sample_time(ctx.t(), period);
             region[FIRST_ORDER_HOLD_INITIALIZED_WORD] = bool_word(true);
             region[FIRST_ORDER_HOLD_T0_WORD] = t0.to_bits();
-            region[FIRST_ORDER_HOLD_LAST_INDEX_WORD] = i64_word(sample_index(ctx.t(), t0, period));
+            region[FIRST_ORDER_HOLD_LAST_INDEX_WORD] = i64_word(sample_index(ctx, t0, period));
             region[FIRST_ORDER_HOLD_T_SAMPLE_WORD] = t0.to_bits();
             region[FIRST_ORDER_HOLD_U_SAMPLE_WORD] = u.to_bits();
             region[FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD] = u.to_bits();
@@ -439,7 +454,7 @@ impl Block for FirstOrderHold {
 
         let t0 = f64::from_bits(region[FIRST_ORDER_HOLD_T0_WORD]);
         let last = word_i64(region[FIRST_ORDER_HOLD_LAST_INDEX_WORD]);
-        let (due, index) = sample_due(ctx.t(), t0, period, last);
+        let (due, index) = sample_due(ctx, t0, period, last);
         if due {
             let previous_u = f64::from_bits(region[FIRST_ORDER_HOLD_U_SAMPLE_WORD]);
             let first_trigger = ctx.t() <= t0 + period / 2.0;

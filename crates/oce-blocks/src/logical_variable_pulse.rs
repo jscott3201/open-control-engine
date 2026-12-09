@@ -5,14 +5,13 @@
 //! scalar state in arena words: last sampled width, current cycle anchor time, held Boolean output,
 //! current held-state dwell timer, and previous tick time.
 
-use core::cmp::Ordering;
-
 use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
-use crate::dwell::dwell_reached;
+use crate::dwell::dwell_reached_with_probe;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
-use crate::pulse_lattice::pulse_high;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time, read_real};
+use crate::numeric::Probe;
+use crate::pulse_lattice::pulse_high_with_probe;
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time};
 
 const SAMPLED_U_WORD: usize = 0;
 const T0_WORD: usize = 1;
@@ -87,7 +86,7 @@ impl LogicalVariablePulse {
     fn step(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> VariablePulseStep {
         let first_tick = is_first_tick(region[PREV_T_WORD]);
         let t = ctx.t();
-        let u = read_real(inputs, 0);
+        let u = ctx.real_input(inputs, 0);
         let sampled_u = f64::from_bits(region[SAMPLED_U_WORD]);
         let old_t0 = if first_tick {
             t
@@ -95,14 +94,15 @@ impl LogicalVariablePulse {
             f64::from_bits(region[T0_WORD])
         };
 
-        let width_changed = width_change_exceeds_delta(sampled_u, u, effective_delta_u(self));
+        let difference = ctx.numeric.real("duty change", sampled_u - u);
+        let width_changed = difference.abs() > effective_delta_u(self);
         let next_t0 = if first_tick || width_changed {
             t
         } else {
             old_t0
         };
         let next_sampled_u = if width_changed { u } else { sampled_u };
-        let cycle_y = cycle_output(t, u, next_t0, adjusted_period(self));
+        let cycle_y = cycle_output(ctx, u, next_t0, adjusted_period(self, ctx.numeric));
 
         let (next_held, next_timer) = if first_tick {
             (cycle_y, 0.0)
@@ -110,7 +110,7 @@ impl LogicalVariablePulse {
             held_output_and_timer(
                 cycle_y,
                 region,
-                t,
+                ctx,
                 effective_min_hold(self.min_true_false_hold),
             )
         };
@@ -185,30 +185,41 @@ struct VariablePulseStep {
     timer: f64,
 }
 
-fn held_output_and_timer(cycle_y: bool, region: &[u64], t: Time, min_hold: f64) -> (bool, f64) {
+fn held_output_and_timer(
+    cycle_y: bool,
+    region: &[u64],
+    ctx: &Ctx<'_>,
+    min_hold: f64,
+) -> (bool, f64) {
     let held = word_bool(region[HELD_WORD]);
-    let timer = f64::from_bits(region[TIMER_WORD]) + tick_dt(t, region[PREV_T_WORD]);
+    let elapsed = tick_dt(ctx.t(), region[PREV_T_WORD]);
+    let previous = f64::from_bits(region[TIMER_WORD]);
     if cycle_y == held {
-        (held, timer)
-    } else if dwell_reached(timer, min_hold, min_hold, t) {
+        // Only the update pass needs the next timer when no edge is pending.
+        return (held, previous + elapsed);
+    }
+    let timer = ctx.numeric.real(
+        "hold timer",
+        previous + ctx.numeric.real("hold elapsed time", elapsed),
+    );
+    if dwell_reached_with_probe(ctx.numeric, timer, min_hold, min_hold, ctx.t()) {
         (cycle_y, 0.0)
     } else {
         (held, timer)
     }
 }
 
-fn width_change_exceeds_delta(sampled_u: f64, u: f64, delta_u: f64) -> bool {
-    matches!(
-        (sampled_u - u).abs().partial_cmp(&delta_u),
-        Some(Ordering::Greater)
-    )
-}
-
-fn cycle_output(t: Time, u: f64, t0: Time, period: f64) -> bool {
+fn cycle_output(ctx: &Ctx<'_>, u: f64, t0: Time, period: f64) -> bool {
+    let t = ctx.t();
     if !t.is_finite() || !t0.is_finite() || !period.is_finite() || period <= 0.0 {
         return false;
     }
-    if !((t - t0) / period).is_finite() {
+    let elapsed = ctx.numeric.real("time since anchor", t - t0);
+    if !ctx
+        .numeric
+        .real("cycle index", elapsed / period)
+        .is_finite()
+    {
         return false;
     }
     if !u.is_finite() {
@@ -220,13 +231,13 @@ fn cycle_output(t: Time, u: f64, t0: Time, period: f64) -> bool {
     if u >= 1.0 {
         return true;
     }
-    pulse_high(t, t0, period, u)
+    pulse_high_with_probe(t, t0, period, u, ctx.numeric)
 }
 
-fn adjusted_period(block: LogicalVariablePulse) -> f64 {
+fn adjusted_period(block: LogicalVariablePulse, probe: Probe<'_>) -> f64 {
     let period = effective_period(block.period);
     let min_hold = effective_min_hold(block.min_true_false_hold);
-    period.max(min_hold * 2.02)
+    period.max(probe.real("minimum cycle period", min_hold * 2.02))
 }
 
 fn effective_period(period: f64) -> f64 {
