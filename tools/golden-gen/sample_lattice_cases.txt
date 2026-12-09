@@ -32,6 +32,14 @@ bec0000000000000 c1d0000000000000 3ff0000000000000 true 1073741823 false exact
 be30000000000000 c1d0000000000000 3ff0000000000000 true 1073741824 true exact
 0000000000000000 c1d0000000000000 3ff0000000000000 true 1073741824 true exact
 
+# At b = 0 the -2^30 anchor supplies the clock unit; the quotient is still fractional.
+bea0000000000000 c1d0000000000000 3ff0000000000000 true 1073741824 true exact
+
+# Five smaller-binade units after -2^30 (trailing edge) and before +2^30 (leading edge).
+# Both frames use the larger unit at the boundary, not the smaller unit at the frame.
+c1cffffffffffffb 0000000000000000 3ff0000000000000 false -1073741824 true exact
+41cffffffffffffb 0000000000000000 3ff0000000000000 false 1073741824 true exact
+
 # a = 1 - 2^-24, k = 2^30 - 1: exact b = 2^30 - 2^-24 reconstructs as 2^30 (V = 2U).
 41cffffffffffffa 3fefffffe0000000 3ff0000000000000 false 1073741823 true early-band
 

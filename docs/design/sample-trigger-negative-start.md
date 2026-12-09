@@ -14,8 +14,10 @@ build PR changes it. **This note does not merge before the `v0.6.0` tag.** The b
 (issue #835): the execution profile now states this behaviour, `DVG-000014` is resolved, and the
 Tier-A census is 424 provenance records, two more than the 422 this note counts.
 
-The [periodic sample boundary rule](periodic-sample-index.md) (issue #919) supersedes the
-fixed epsilon below, including on the first frame. The two-word layout and span warning remain.
+**Superseded (2026-12-08, issue #919).** The `1e-9·period` first-frame window in the examples,
+pilot discussion and decision 5 below describes the #835 implementation. The
+[periodic sample boundary rule](periodic-sample-index.md) includes the clock unit at the boundary
+and anchor and keeps the trigger’s trailing endpoint open. The two-word layout and span warning remain.
 
 Paths are repository-relative. `CDL/` abbreviates the vendored
 `third_party/modelica-buildings-cdl/Buildings/Controls/OBC/CDL/`; `blocks/` abbreviates

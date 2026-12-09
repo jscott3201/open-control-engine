@@ -52,8 +52,8 @@ family's index tolerance `1e-9` plus the dwell rule's four units of the clock, c
 of the narrower stretch. One helper (`blocks/pulse_lattice.rs`, `pulse_high`) serves both
 classes; the generator carries its own copy (`tools/golden-gen/src/pulse_lattice.rs`). One
 golden row moved, two provenance records state the new rule, and two added goldens pin its
-clock-unit term, each by owner ruling (section 4.2.1). The periodic family keeps its rule; its
-limit at large time was subsequently addressed by the [boundary-index rule](periodic-sample-index.md) (#919).
+clock-unit term, each by owner ruling (section 4.2.1). That amendment left the periodic family’s
+sample index unchanged.
 
 **What this note supersedes.** In [`Stage` stores its settled state](stage-settled-state.md):
 decision 10 ("the expiry comparison stays exact"); the words "(exact, by construction)" in the
@@ -511,6 +511,10 @@ before. The generator applies the same divisor rule to its independent integrals
 is standalone; it does not depend on the periodic classes' issue #919.
 
 ### 4.3 Why the periodic classes keep their own rule
+
+**Superseded (2026-12-08, issue #919).** The fixed `1e-9` sample-index tolerance described
+here was the rule at the time of #910. The [periodic sample boundary rule](periodic-sample-index.md)
+keeps `1e-9` as its relative term and also accounts for the clock unit at the boundary and anchor.
 
 `SampleTrigger` and the sampled `Discrete` classes are `sample(t0, period)`: an indexed lattice,
 whose origin the source itself rounds to six decimals (`CDL/Logical/Sources/SampleTrigger.mo`,

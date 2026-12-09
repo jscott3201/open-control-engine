@@ -54,7 +54,7 @@ mod tests {
             assert!(fields.next().is_none());
             rows += 1;
         }
-        assert!(rows >= 26);
+        assert!(rows >= 29);
     }
 
     #[test]

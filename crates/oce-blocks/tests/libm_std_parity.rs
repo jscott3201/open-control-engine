@@ -1,5 +1,4 @@
-//! Oracle cross-check: the `libm` functions the `no_std + alloc` core four call in place of the
-//! `std`-only `f64` methods return the same bits as those methods.
+//! Bit-parity checks between selected `libm` functions and their `std` equivalents.
 //!
 //! The table covers `libm::{floor, ceil, trunc, round, sqrt}` against the corresponding `f64`
 //! methods. Each core crate's `math` module exposes only the operations it uses; these `f64`

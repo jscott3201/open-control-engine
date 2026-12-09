@@ -63,7 +63,7 @@ fn shared_sample_lattice_cases() {
         assert!(permitted, "{line}: {result:?}");
         rows += 1;
     }
-    assert!(rows >= 26);
+    assert!(rows >= 29);
 }
 
 #[test]
