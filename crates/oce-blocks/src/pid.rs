@@ -46,9 +46,7 @@ use crate::dynamics::{
     is_first_tick as prev_t_is_unset, tick_dt,
 };
 use crate::settled::{fire, settled_input};
-use crate::{
-    Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real, read_real,
-};
+use crate::{Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real};
 
 const CDL_EPS: f64 = 1e-15;
 /// `PIDWithReset`'s `trigger` input index.
@@ -152,7 +150,7 @@ impl ControllerConfig {
         let rev_act = if self.reverse_acting { 1.0 } else { -1.0 };
         let difference = ctx.numeric.real(
             "setpoint minus measurement",
-            read_real(inputs, 0) - read_real(inputs, 1),
+            ctx.real_input(inputs, 0) - ctx.real_input(inputs, 1),
         );
         ctx.numeric
             .real("normalized error", rev_act * difference / self.r_eff())

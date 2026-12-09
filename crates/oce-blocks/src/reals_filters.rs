@@ -103,13 +103,9 @@ impl Derivative {
     }
 
     fn output(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
-        let live_input = |port| {
-            ctx.numeric
-                .observe(crate::numeric::Site::Input(port), read_real(inputs, port))
-        };
-        let k = live_input(DERIVATIVE_K_INPUT);
-        let t_non_zero = positive(live_input(DERIVATIVE_T_INPUT));
-        let u = live_input(DERIVATIVE_U_INPUT);
+        let k = ctx.real_input(inputs, DERIVATIVE_K_INPUT);
+        let t_non_zero = positive(ctx.real_input(inputs, DERIVATIVE_T_INPUT));
+        let u = ctx.real_input(inputs, DERIVATIVE_U_INPUT);
         // Mirrors the upstream association exactly: `y = (k/T_nonZero)*(u-x)`.
         let gain = ctx.numeric.real("derivative gain", k / t_non_zero);
         let x = self.x_now(ctx.numeric, inputs, region);

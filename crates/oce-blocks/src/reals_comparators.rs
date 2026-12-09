@@ -74,8 +74,8 @@ impl Greater {
     fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
         above(
             ctx,
-            read_real(inputs, 0),
-            read_real(inputs, 1),
+            ctx.real_input(inputs, 0),
+            ctx.real_input(inputs, 1),
             self.h,
             prev,
         )
@@ -138,7 +138,7 @@ impl GreaterThreshold {
     }
 
     fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
-        above(ctx, read_real(inputs, 0), self.t, self.h, prev)
+        above(ctx, ctx.real_input(inputs, 0), self.t, self.h, prev)
     }
 }
 
@@ -199,8 +199,8 @@ impl Less {
     fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
         below(
             ctx,
-            read_real(inputs, 0),
-            read_real(inputs, 1),
+            ctx.real_input(inputs, 0),
+            ctx.real_input(inputs, 1),
             self.h,
             prev,
         )
@@ -263,7 +263,7 @@ impl LessThreshold {
     }
 
     fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
-        below(ctx, read_real(inputs, 0), self.t, self.h, prev)
+        below(ctx, ctx.real_input(inputs, 0), self.t, self.h, prev)
     }
 }
 
@@ -329,8 +329,8 @@ impl Default for Hysteresis {
 }
 
 impl Hysteresis {
-    fn y(&self, inputs: &[Value], prev: bool) -> bool {
-        let u = read_real(inputs, 0);
+    fn y(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
+        let u = ctx.real_input(inputs, 0);
         (!prev && u > self.u_high) || (prev && u >= self.u_low)
     }
 }
@@ -359,15 +359,15 @@ impl Block for Hysteresis {
     }
     fn emit_from_state(
         &self,
-        _ctx: &Ctx<'_>,
+        ctx: &Ctx<'_>,
         inputs: &[Value],
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_bool(self.y(inputs, prev_bool(region)), emit);
+        emit_bool(self.y(ctx, inputs, prev_bool(region)), emit);
     }
-    fn update_state(&self, _ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y(inputs, prev_bool(region));
+    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let y = self.y(ctx, inputs, prev_bool(region));
         write_bool(region, y);
     }
 }

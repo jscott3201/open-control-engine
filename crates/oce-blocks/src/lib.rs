@@ -359,6 +359,12 @@ impl<'a> Ctx<'a> {
         self
     }
 
+    /// Read a Real input used by the active equation, before a floor, cast or comparison.
+    fn real_input(&self, inputs: &[Value], port: usize) -> f64 {
+        self.numeric
+            .observe(numeric::Site::Input(port), read_real(inputs, port))
+    }
+
     /// The same context, marked as the initial frame when `initial` is true: the first frame after
     /// every state region was seeded by [`Block::init_state`] (a load, a `resume` after parameter
     /// edits, or a restore of a snapshot taken before any frame). The frame driver sets it from

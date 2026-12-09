@@ -397,6 +397,121 @@ fn moving_average_detects_the_integral_increment_before_delay_interpolation() {
 }
 
 #[test]
+fn solar_event_checks_the_calendar_sum_before_comparing_rise_and_set() {
+    for zone in [0.0, f64::MAX] {
+        let mut b = ModelBuilder::default();
+        let (id, _, out) = b.block_real(make(
+            "CDL.Utilities.SunRiseSet",
+            &[
+                ("lat", Value::Real(0.0)),
+                ("lon", Value::Real(0.0)),
+                ("timZon", Value::Real(zone)),
+            ],
+        ));
+        let schedule = compile(&b.model, &b.blocks).unwrap();
+        let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+        let t = f64::MAX / 8.0;
+        let result = observed_tick(&b, &schedule, &mut state, t);
+        if zone == 0.0 {
+            result.unwrap();
+            assert!(matches!(state.values[out[0].0 as usize], Value::Real(x) if x.is_finite()));
+        } else {
+            assert_eq!(
+                result,
+                Err(expected(
+                    id,
+                    Pass::Emit,
+                    Site::Expression("solar event time"),
+                    NonFinite::PositiveInfinity
+                ))
+            );
+            tick_once(&b.model, &schedule, &b.blocks, &mut state, t);
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::INFINITY)));
+        }
+    }
+}
+
+#[test]
+fn triggered_mean_checks_only_the_sum_of_an_active_sample() {
+    let mut b = ModelBuilder::default();
+    let (id, input, out) = b.block_real(make(
+        "CDL.Discrete.TriggeredMovingMean",
+        &[("n", Value::Integer(2))],
+    ));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    state.values[input[0].0 as usize] = Value::Real(f64::MAX);
+    observed_tick(&b, &schedule, &mut state, 0.0).unwrap();
+    observed_tick(&b, &schedule, &mut state, 1.0).unwrap();
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::MAX)));
+    state.values[input[1].0 as usize] = Value::Boolean(true);
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, 2.0),
+        Err(expected(
+            id,
+            Pass::Emit,
+            Site::Expression("sample sum"),
+            NonFinite::PositiveInfinity
+        ))
+    );
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, 2.0);
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::INFINITY)));
+}
+
+#[test]
+fn stage_checks_an_overflowed_deadline_when_it_can_affect_the_emitted_stage() {
+    let t = f64::MAX / 4.0;
+    for hold in [1.0, f64::MAX] {
+        let mut b = ModelBuilder::default();
+        let (id, input, out) = b.block_real(make(
+            "CDL.Integers.Stage",
+            &[("holdDuration", Value::Real(hold))],
+        ));
+        let schedule = compile(&b.model, &b.blocks).unwrap();
+        let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+        // Initial y is fixed; only the uninstrumented update writes t + hold.
+        observed_tick(&b, &schedule, &mut state, t).unwrap();
+        state.values[input[0].0 as usize] = Value::Real(1.0);
+        let result = observed_tick(&b, &schedule, &mut state, t);
+        if hold == 1.0 {
+            result.unwrap();
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Integer(1)));
+        } else {
+            assert_eq!(
+                result,
+                Err(expected(
+                    id,
+                    Pass::Emit,
+                    Site::Expression("stage deadline"),
+                    NonFinite::PositiveInfinity
+                ))
+            );
+            tick_once(&b.model, &schedule, &b.blocks, &mut state, t);
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Integer(0)));
+        }
+    }
+}
+
+#[test]
+fn triggered_max_checks_a_nan_sample_only_on_the_rising_edge() {
+    let mut b = ModelBuilder::default();
+    let (id, input, out) = b.block_real(make("CDL.Discrete.TriggeredMax", &[]));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    state.values[input[0].0 as usize] = Value::Real(3.0);
+    observed_tick(&b, &schedule, &mut state, 0.0).unwrap();
+    state.values[input[0].0 as usize] = Value::Real(f64::NAN);
+    observed_tick(&b, &schedule, &mut state, 1.0).unwrap();
+    state.values[input[1].0 as usize] = Value::Boolean(true);
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, 2.0),
+        Err(expected(id, Pass::Emit, Site::Input(0), NonFinite::Nan))
+    );
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, 2.0);
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(3.0)));
+}
+
+#[test]
 fn a_stateful_emission_is_checked_before_storing_the_held_value() {
     let mut b = ModelBuilder::default();
     let (id, input, out) = b.block_real(make(

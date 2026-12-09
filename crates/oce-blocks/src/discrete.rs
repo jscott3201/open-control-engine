@@ -293,19 +293,19 @@ pub struct TriggeredMax;
 
 impl TriggeredMax {
     fn output(ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
-        let u = read_real(inputs, 0);
         let trigger = settled_input(inputs, 1, 2, 0);
         let has_history = word_bool(region[TRIGGERED_MAX_HAS_HISTORY_WORD]);
         // `initial equation y = u`: at the initial frame `pre(y)` is the current input.
         let held = if has_history {
             f64::from_bits(region[TRIGGERED_MAX_HELD_WORD])
         } else {
-            u
+            ctx.real_input(inputs, 0)
         };
         let initial = ctx.is_initial() || !has_history;
         let prev_trigger = word_bool(region[TRIGGERED_MAX_PREV_TRIGGER_WORD]);
         if fire(initial, prev_trigger, trigger).any() {
-            det_max(held, u.abs())
+            let held = ctx.numeric.real("previous maximum", held);
+            det_max(held, ctx.real_input(inputs, 0).abs())
         } else {
             held
         }
