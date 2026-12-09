@@ -53,7 +53,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - After a frame unwinds during staging or evaluation, frames and state capture refuse with
   `FrameTainted`. Reload or restore known-good state; blob targets require a fresh decode
-  (issue #371).
+  (GitHub #945, issue #371).
 
 - Frame admission now refuses NaN and infinite Real inputs by default on the facade and on
   blob targets. The host chooses a finite replacement or holds the frame. Select `Admit`
