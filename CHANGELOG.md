@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Determinism evidence
+
+- The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
+  fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
+  One recording contains 47 blobs and 47 traces (issue #903).
+
 ### Execution core
 
 - `oce-validate` now reports `single-assignment` when a connection drives a declared external

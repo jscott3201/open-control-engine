@@ -11,13 +11,14 @@ use oce_model::EnumClassId;
 
 use crate::artifact::{self, ArtifactError, Recorded};
 use crate::trace::{self, FrameRecord, Place, RECORDED_VS_CURRENT, Trace, Warning};
-use crate::{Mode, fixture_cxf, mode_from, workspace_root};
+use crate::{Mode, Schedule, fixture_bytes, mode_from, workspace_root};
 
 /// A fixture whose Real outputs and state words move, for the perturbation controls.
 const VARIED: &str = "ahu_economizer";
 
 fn run(name: &str) -> (Trace, Vec<u8>) {
-    let (trace, blob, _) = trace::run_facade(&fixture_cxf(name)).unwrap_or_else(|e| panic!("{e}"));
+    let (trace, blob, _) = trace::run_facade(&fixture_bytes(name), Schedule::for_fixture(name))
+        .unwrap_or_else(|e| panic!("{e}"));
     (trace, blob)
 }
 

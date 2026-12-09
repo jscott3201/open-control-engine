@@ -228,7 +228,7 @@ and a state snapshot each carry it and are accepted only by the version that wro
 
 The execution core builds `no_std + alloc` with its math through `libm` and no hash collections. A
 loaded executable compiles to an `OCEB` blob that runs on a bare-metal target (in QEMU, nightly)
-through the facade's own frame driver, and one recorded run of the 46 fixtures' blobs replays bit for bit on x86_64,
+through the facade's own frame driver, and one recorded run of all 47 determinism blobs (46 G36 plus `stage_holds`) replays bit for bit on x86_64,
 arm64 and `wasm32-wasip1` on every engine pull request
 ([compiled-schedule blob](compiled-schedule-blob.md),
 [the core four](architecture.md#no_std--alloc-the-core-four)).

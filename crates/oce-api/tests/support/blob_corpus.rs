@@ -62,9 +62,37 @@ pub(crate) fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../oce-cxf/tests/fixtures/g36")
 }
 
+/// The purpose-built clock-boundary case outside the G36 catalog.
+pub(crate) const STAGE_HOLDS: &str = "stage_holds";
+
+/// The native comparison and Wasm replay use exactly these fixtures, in matrix byte order.
+pub(crate) fn determinism_fixtures() -> impl Iterator<Item = &'static str> {
+    FIXTURES.iter().copied().chain([STAGE_HOLDS])
+}
+
+/// The determinism-only case keeps its source and pins outside the catalog's directories.
+pub(crate) fn determinism_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../oce-api/tests/fixtures/determinism")
+}
+
+/// Path of the checked-in blob for a catalog or determinism-only fixture.
+pub(crate) fn blob_path(name: &str) -> PathBuf {
+    let dir = if name == STAGE_HOLDS {
+        determinism_dir()
+    } else {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../oce-api/tests/fixtures/blob")
+    };
+    dir.join(format!("{name}.oceb"))
+}
+
 /// The CXF bytes of one fixture.
 pub(crate) fn fixture_bytes(name: &str) -> Vec<u8> {
-    let path = fixture_dir().join(format!("{name}.jsonld"));
+    let dir = if name == STAGE_HOLDS {
+        determinism_dir()
+    } else {
+        fixture_dir()
+    };
+    let path = dir.join(format!("{name}.jsonld"));
     std::fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }
 
@@ -99,8 +127,6 @@ pub(crate) fn compile(name: &str) -> CompiledBlob {
 
 /// The checked-in golden blob of one fixture.
 pub(crate) fn golden(name: &str) -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/blob")
-        .join(format!("{name}.oceb"));
+    let path = blob_path(name);
     std::fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }

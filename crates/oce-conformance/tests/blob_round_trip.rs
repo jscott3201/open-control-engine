@@ -1,19 +1,19 @@
-//! The blob round trip (issue #403): for every one of the 46 G36 catalog fixtures, load the CXF on
+//! The blob round trip (issue #403): for the 46 G36 fixtures and `stage_holds`, load the CXF on
 //! this target through the facade, encode the compiled-schedule blob, decode it with the `no_std`
 //! execution entry (`oce_graph::blob::Executable`), run the same frames through both, and compare
 //! bit for bit: every boundary output by its raw bits after every frame, the warnings each frame
 //! emitted (source, message, time bits, in order), and the raw state words after load and after
 //! every frame (`Engine::state_words` against `Executable::state_words`, the executable's own
 //! layout; the portable snapshot is not compared here). The encoded blob must equal the checked-in
-//! golden (`crates/oce-api/tests/fixtures/blob/`), and the entry's run must reproduce the pinned run
-//! digest (`crates/oce-graph/tests/fixtures/blob_frame_digests.tsv`).
+//! golden, and the entry's run must reproduce the pinned run digest.
 //!
 //! **Frames.** The suite drives `oce-graph`'s shared schedule (`tests/support/frame_schedule.rs`,
 //! included by path): 160 frames per fixture spanning about 3.3 hours, each input's value a
 //! function of its slot's type and acceptance domain. It is the convention the blob goldens, the
 //! run digests, the facade's dual-path test and the firmware image already use, and it is defined
-//! for all 46 fixtures; the conformance driver's Tier-2 reference schedules cover only the
-//! fixtures with reference traces, so reusing them would leave fixtures out.
+//! for all 46 G36 fixtures; the conformance driver's Tier-2 reference schedules cover only the
+//! fixtures with reference traces, so reusing them would leave fixtures out. `stage_holds` instead
+//! uses nine summed 0.1 s frames to exercise nominal 0.3 s and off-grid 0.35 s holds.
 //!
 //! # Modes
 //!
@@ -68,10 +68,14 @@
 
 #[path = "blob_round_trip/artifact.rs"]
 mod artifact;
+#[path = "../../oce-api/tests/support/blob_corpus.rs"]
+mod blob_corpus;
 #[path = "blob_round_trip/controls.rs"]
 mod controls;
 #[path = "../../oce-graph/tests/support/frame_schedule.rs"]
 mod frame_schedule;
+#[path = "blob_round_trip/schedule.rs"]
+mod schedule;
 #[path = "blob_round_trip/trace.rs"]
 mod trace;
 
@@ -79,7 +83,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use artifact::Recorded;
-use frame_schedule::{DIGEST_TABLE, TICKS, parse_digests};
+use blob_corpus::{STAGE_HOLDS, determinism_dir, fixture_bytes};
+use frame_schedule::{DIGEST_TABLE, parse_digests};
+use schedule::Schedule;
 use trace::{FACADE_VS_ENTRY, GOLDEN_VS_ENCODED, RECORDED_VS_CURRENT};
 
 /// The variable that selects record mode.
@@ -92,42 +98,8 @@ fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn fixture_dir() -> PathBuf {
-    workspace_root().join("crates/oce-cxf/tests/fixtures/g36")
-}
-
-fn golden_dir() -> PathBuf {
-    workspace_root().join("crates/oce-api/tests/fixtures/blob")
-}
-
 fn read(path: &Path) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
-}
-
-/// The CXF bytes of one fixture.
-fn fixture_cxf(name: &str) -> Vec<u8> {
-    read(&fixture_dir().join(format!("{name}.jsonld")))
-}
-
-/// The 46 G36 catalog fixtures, sorted: every `.jsonld` beside them but the resolver-contract
-/// document `member_list_interface`, which is not a catalog fixture.
-fn fixtures() -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(fixture_dir())
-        .unwrap_or_else(|error| panic!("read {}: {error}", fixture_dir().display()))
-        .filter_map(|entry| {
-            let entry = entry.unwrap_or_else(|error| {
-                panic!("read an entry of {}: {error}", fixture_dir().display())
-            });
-            let name = entry
-                .file_name()
-                .into_string()
-                .unwrap_or_else(|name| panic!("fixture directory entry {name:?} is not UTF-8"));
-            name.strip_suffix(".jsonld").map(str::to_owned)
-        })
-        .filter(|name| name != "member_list_interface")
-        .collect();
-    names.sort_unstable();
-    names
 }
 
 /// What a run of the suite does beyond the facade-against-entry comparison.
@@ -184,9 +156,10 @@ fn round_trip(
     recorded: Option<&Recorded>,
     mode: &Mode,
 ) -> Result<Covered, String> {
-    let golden = read(&golden_dir().join(format!("{name}.oceb")));
-    let (facade, blob, definitions) =
-        trace::run_facade(&fixture_cxf(name)).map_err(|error| format!("{name}: {error}"))?;
+    let golden = blob_corpus::golden(name);
+    let schedule = Schedule::for_fixture(name);
+    let (facade, blob, definitions) = trace::run_facade(&fixture_bytes(name), schedule)
+        .map_err(|error| format!("{name}: {error}"))?;
     trace::compare_bytes(name, GOLDEN_VS_ENCODED, &golden, &blob).map_err(|m| m.to_string())?;
     // In expect mode the entry decodes the bytes the recording host encoded, not its own.
     let decoded: &[u8] = match recorded {
@@ -197,12 +170,19 @@ fn round_trip(
         }
         None => &blob,
     };
-    let (entry, run_digest) =
-        trace::run_entry(decoded, &definitions).map_err(|error| format!("{name}: {error}"))?;
+    let (entry, run_digest) = trace::run_entry(decoded, &definitions, schedule)
+        .map_err(|error| format!("{name}: {error}"))?;
     trace::compare(name, FACADE_VS_ENTRY, &facade, &entry).map_err(|m| m.to_string())?;
+    if name == STAGE_HOLDS {
+        let pinned = read(&determinism_dir().join(format!("{name}.trace.tsv")));
+        let golden = artifact::parse(name, "checked-in Stage trace", &pinned, blob.clone())
+            .map_err(|e| e.to_string())?;
+        trace::compare(name, ("golden", "entry"), &golden.trace, &entry)
+            .map_err(|m| m.to_string())?;
+    }
     if run_digest != digest {
         return Err(format!(
-            "{name}: run digest {run_digest}, but {DIGEST_TABLE} pins {digest}"
+            "{name}: run digest {run_digest}, but the golden pins {digest}"
         ));
     }
     if let Some(recorded) = recorded {
@@ -225,13 +205,20 @@ fn round_trip(
 fn every_fixture_round_trips_through_its_blob_bit_for_bit() {
     let mode = mode_from(std::env::var_os(OUT_VAR), std::env::var_os(EXPECT_VAR))
         .unwrap_or_else(|error| panic!("{error}"));
-    let fixtures = fixtures();
-    assert_eq!(fixtures.len(), 46, "the G36 catalog has 46 fixtures");
+    let mut fixtures: Vec<String> = blob_corpus::determinism_fixtures()
+        .map(str::to_owned)
+        .collect();
+    fixtures.sort_unstable();
     let table = String::from_utf8(read(
         &workspace_root().join("crates/oce-graph").join(DIGEST_TABLE),
     ))
     .expect("the digest table is UTF-8");
-    let digests = parse_digests(&table);
+    let mut digests = parse_digests(&table);
+    let stage_digest =
+        std::fs::read_to_string(determinism_dir().join(format!("{STAGE_HOLDS}.digest.tsv")))
+            .unwrap();
+    digests.extend(parse_digests(&stage_digest));
+    digests.sort_unstable();
     let names: Vec<&String> = digests.iter().map(|(name, _)| name).collect();
     assert_eq!(names, fixtures.iter().collect::<Vec<_>>(), "{DIGEST_TABLE}");
 
@@ -248,7 +235,7 @@ fn every_fixture_round_trips_through_its_blob_bit_for_bit() {
         Mode::Local => None,
     };
     println!(
-        "blob round trip: {mode:?}, {} fixtures, {TICKS} frames each",
+        "blob round trip: {mode:?}, {} fixtures (160 frames per G36 fixture, 9 summed-clock Stage frames)",
         fixtures.len()
     );
 
