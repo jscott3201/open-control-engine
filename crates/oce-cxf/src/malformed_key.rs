@@ -166,7 +166,7 @@ pub(super) fn inner_whitespace_refusal(
         (Some(binding), _) => format!(
             "the key is the `@context` term that binds `{}`, which is no modeled property; write \
              the bound property with a prefix or as its full IRI",
-            quoted(binding)
+            oce_diag::quoted_identifier(binding)
         ),
         (None, Some(key)) => format!("write it as `{key}`"),
         (None, None) => "write the modeled key exactly, with no whitespace".to_owned(),
@@ -289,7 +289,7 @@ mod tests {
         let refused = inner_whitespace_refusal(&long, "it is long", None, None, "urn:n");
         assert_eq!(refused.code, DiagCode::MalformedDocument);
         assert_eq!(refused.subject.as_deref(), Some("urn:n"));
-        assert!(refused.message.contains(&format!("`{}…`", &long[..64])));
+        assert!(refused.message.contains(&format!("`{}…`", &long[..61])));
         assert!(!refused.message.contains(&long[..80]));
         let defect = colon_defect(":unit\u{200b}", |_| false).expect("an empty prefix");
         let refused = colon_refusal(":unit\u{200b}", &defect, "urn:n");

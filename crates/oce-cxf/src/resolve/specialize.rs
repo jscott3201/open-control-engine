@@ -14,8 +14,8 @@ use crate::bridge::class_path_of;
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{IriRef, Node};
 use crate::ground::non_canonical_enumeration_message;
+use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
-use oce_diag::DiagnosticList;
 
 use super::composite::is_runtime_composite;
 use super::declaration_scope::{Pass, WithheldFindings, evaluate_declarations};
@@ -54,7 +54,7 @@ impl Specialization {
 pub(super) fn specialize<'a>(
     doc: &'a crate::dto::CxfDocument,
     by_id: &HashMap<&str, &'a Node>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> (Specialization, WithheldFindings<'a>) {
     let mut specialization = Specialization::default();
     let mut withheld = WithheldFindings::default();
@@ -277,19 +277,24 @@ fn complete_scope<'a>(
     }
 }
 
-fn evaluate_guard(node: &Node, scope: &CompleteScope, diags: &mut DiagnosticList) -> Option<bool> {
+fn evaluate_guard(
+    node: &Node,
+    scope: &CompleteScope,
+    diags: &mut ResolverDiagnostics,
+) -> Option<bool> {
+    let subject: Arc<str> = Arc::from(node.id.as_str());
     let Some(expr) = node.cond_expr.as_deref() else {
         diags.push(
             Diagnostic::error(
                 DiagCode::ConditionalGuardUnsupported,
                 "conditional node is missing S231:conditionalExpression",
             )
-            .with_subject(node.id.clone()),
+            .with_subject(subject),
         );
         return None;
     };
     let normalized = normalize_guard_expr(expr);
-    let ast = match oce_expr::parse(&normalized) {
+    let ast = match crate::ground::parse_expression(&normalized) {
         Ok(ast) => ast,
         Err(e) => {
             diags.push(
@@ -297,15 +302,15 @@ fn evaluate_guard(node: &Node, scope: &CompleteScope, diags: &mut DiagnosticList
                     DiagCode::ConditionalGuardUnsupported,
                     format!("conditional guard did not parse: {e}"),
                 )
-                .with_subject(node.id.clone()),
+                .with_subject(subject),
             );
             return None;
         }
     };
-    if !validate_guard_ast(&ast, scope, node, diags) {
+    if !validate_guard_ast(&ast, scope, &subject, diags) {
         return None;
     }
-    match oce_expr::eval_finite(&ast, scope) {
+    match crate::ground::evaluate_parsed_finite(&ast, scope) {
         Ok(EvalResult::Scalar(Value::Boolean(value))) => Some(value),
         Ok(_) => {
             diags.push(
@@ -313,7 +318,7 @@ fn evaluate_guard(node: &Node, scope: &CompleteScope, diags: &mut DiagnosticList
                     DiagCode::ConditionalGuardUnsupported,
                     "conditional guard did not evaluate to Boolean",
                 )
-                .with_subject(node.id.clone()),
+                .with_subject(subject),
             );
             None
         }
@@ -323,7 +328,7 @@ fn evaluate_guard(node: &Node, scope: &CompleteScope, diags: &mut DiagnosticList
                     DiagCode::ConditionalGuardUnsupported,
                     format!("conditional guard failed to evaluate: {e}"),
                 )
-                .with_subject(node.id.clone()),
+                .with_subject(subject),
             );
             None
         }
@@ -351,14 +356,14 @@ fn normalize_guard_expr(expr: &str) -> String {
 fn validate_guard_ast(
     ast: &ExprAst,
     scope: &CompleteScope,
-    node: &Node,
-    diags: &mut DiagnosticList,
+    subject: &Arc<str>,
+    diags: &mut ResolverDiagnostics,
 ) -> bool {
     match ast {
-        ExprAst::Ident(name) => validate_boolean_param(name, scope, node, diags),
+        ExprAst::Ident(name) => validate_boolean_param(name, scope, subject, diags),
         ExprAst::Unary(UnOp::Not, inner) => match inner.as_ref() {
-            ExprAst::Ident(name) => validate_boolean_param(name, scope, node, diags),
-            _ => unsupported(node, "only `!parameter` is allowed in G36 guards", diags),
+            ExprAst::Ident(name) => validate_boolean_param(name, scope, subject, diags),
+            _ => unsupported(subject, "only `!parameter` is allowed in G36 guards", diags),
         },
         ExprAst::Binary(BinOp::And | BinOp::Or, left, right) => {
             // A long `a and b and …` chain is walked iteratively along its left spine; every
@@ -369,17 +374,17 @@ fn validate_guard_ast(
                 rights.push(right);
                 leftmost = left;
             }
-            let mut ok = validate_guard_ast(leftmost, scope, node, diags);
+            let mut ok = validate_guard_ast(leftmost, scope, subject, diags);
             for right in rights.into_iter().rev() {
-                ok &= validate_guard_ast(right, scope, node, diags);
+                ok &= validate_guard_ast(right, scope, subject, diags);
             }
             ok
         }
         ExprAst::Binary(BinOp::Eq | BinOp::Ne, left, right) => {
-            validate_enum_comparison(left, right, scope, node, diags)
+            validate_enum_comparison(left, right, scope, subject, diags)
         }
         _ => unsupported(
-            node,
+            subject,
             "guard uses functions, arithmetic, runtime references, or literals outside the profile",
             diags,
         ),
@@ -389,13 +394,13 @@ fn validate_guard_ast(
 fn validate_boolean_param(
     name: &str,
     scope: &CompleteScope,
-    node: &Node,
-    diags: &mut DiagnosticList,
+    subject: &Arc<str>,
+    diags: &mut ResolverDiagnostics,
 ) -> bool {
     match scope.value(name) {
         Some(Value::Boolean(_)) => true,
-        Some(_) => unsupported(node, "bare guard parameter must be Boolean", diags),
-        None => unknown_param(node, name, diags),
+        Some(_) => unsupported(subject, "bare guard parameter must be Boolean", diags),
+        None => unknown_param(subject, name, diags),
     }
 }
 
@@ -403,28 +408,32 @@ fn validate_enum_comparison(
     left: &ExprAst,
     right: &ExprAst,
     scope: &CompleteScope,
-    node: &Node,
-    diags: &mut DiagnosticList,
+    subject: &Arc<str>,
+    diags: &mut ResolverDiagnostics,
 ) -> bool {
     let ExprAst::Ident(param) = left else {
         return unsupported(
-            node,
+            subject,
             "G36 enum comparisons must be `parameter == Enum.literal`",
             diags,
         );
     };
     let Some(param_value) = scope.value(param) else {
-        return unknown_param(node, param, diags);
+        return unknown_param(subject, param, diags);
     };
     let Value::Enum {
         class: param_class, ..
     } = param_value
     else {
-        return unsupported(node, "G36 enum comparison parameter is not an enum", diags);
+        return unsupported(
+            subject,
+            "G36 enum comparison parameter is not an enum",
+            diags,
+        );
     };
     let ExprAst::EnumRef(reference) = right else {
         return unsupported(
-            node,
+            subject,
             "G36 enum comparison requires a fully-qualified enum literal",
             diags,
         );
@@ -433,9 +442,12 @@ fn validate_enum_comparison(
         diags.raise(|| {
             Diagnostic::error(
                 DiagCode::UnknownEnumLiteral,
-                format!("G36 enum literal `{reference}` is not fully qualified"),
+                format!(
+                    "G36 enum literal `{}` is not fully qualified",
+                    crate::excerpt::quoted(reference)
+                ),
             )
-            .with_subject(node.id.clone())
+            .with_subject(Arc::clone(subject))
         });
         return false;
     };
@@ -453,7 +465,7 @@ fn validate_enum_comparison(
                     DiagCode::UnknownEnumType,
                     non_canonical_enumeration_message(class_path, &expected),
                 )
-                .with_subject(node.id.clone())
+                .with_subject(Arc::clone(subject))
             });
             return false;
         }
@@ -463,8 +475,14 @@ fn validate_enum_comparison(
             DiagCode::ConditionalGuardUnsupported
         };
         diags.raise(|| {
-            Diagnostic::error(code, format!("unsupported guard enum type `{class_path}`"))
-                .with_subject(node.id.clone())
+            Diagnostic::error(
+                code,
+                format!(
+                    "unsupported guard enum type `{}`",
+                    oce_diag::quoted_identifier(class_path)
+                ),
+            )
+            .with_subject(Arc::clone(subject))
         });
         return false;
     };
@@ -472,38 +490,76 @@ fn validate_enum_comparison(
         diags.raise(|| {
             Diagnostic::error(
                 DiagCode::UnknownEnumLiteral,
-                format!("unknown guard enum literal `{reference}`"),
+                format!(
+                    "unknown guard enum literal `{}`",
+                    oce_diag::quoted_identifier(reference)
+                ),
             )
-            .with_subject(node.id.clone())
+            .with_subject(Arc::clone(subject))
         });
         return false;
     }
     if *param_class != reference_class {
-        return unsupported(node, "guard compares different enum classes", diags);
+        return unsupported(subject, "guard compares different enum classes", diags);
     }
     true
 }
 
 /// Raise the refusal of a guard operand naming no parameter of the parent, on the conditional
-/// node. Raised, so once the list has ended an operand costs a count (issue #711): one guard can
-/// hold thousands of operands, each a few bytes, and each refusal names the node's `@id`.
-fn unknown_param(node: &Node, name: &str, diags: &mut DiagnosticList) -> bool {
+/// subject. Raised, so once the list has ended an operand costs a count (issue #711): one guard can
+/// hold thousands of operands, each a few bytes, and each refusal names the subject's `@id`.
+fn unknown_param(subject: &Arc<str>, name: &str, diags: &mut ResolverDiagnostics) -> bool {
     diags.raise(|| {
         Diagnostic::error(
             DiagCode::ConditionalGuardUnknownParameter,
-            format!("conditional guard references unknown parameter `{name}`"),
+            format!(
+                "conditional guard references unknown parameter `{}`",
+                oce_diag::quoted_identifier(name)
+            ),
         )
-        .with_subject(node.id.clone())
+        .with_subject(Arc::clone(subject))
     });
     false
 }
 
-/// Raise the refusal of a guard operand outside the G36 guard profile, on the conditional node;
+#[cfg(test)]
+#[test]
+fn unknown_guard_parameters_close_on_the_first_displayed_finding_that_does_not_fit() {
+    let owner: Arc<str> = Arc::from("x".repeat(256 * 1024));
+    let shown = format!("{}…", "x".repeat(509));
+    let message = "conditional guard references unknown parameter `unknownFlag`";
+    let mut diagnostics = ResolverDiagnostics::new();
+    let room = message.len() + shown.len();
+    diagnostics.push(Diagnostic::error(
+        DiagCode::MalformedDocument,
+        " ".repeat(oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES - room),
+    ));
+    for _ in 0..3 {
+        unknown_param(&owner, "unknownFlag", &mut diagnostics);
+    }
+    assert_eq!(diagnostics.len(), 3);
+    assert_eq!(
+        diagnostics[1],
+        Diagnostic::error(DiagCode::ConditionalGuardUnknownParameter, message)
+            .with_subject(shown.clone())
+    );
+    assert_eq!(
+        diagnostics[2],
+        Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            format!(
+                "2 more diagnostic(s) are not listed, the first of them `conditional-guard-unknown-parameter` on `{shown}`: a diagnostic list holds at most 8388608 bytes of message and subject text"
+            )
+        )
+    );
+}
+
+/// Raise the refusal of a guard operand outside the G36 guard profile, on the conditional subject;
 /// raised for the reason [`unknown_param`] is.
-fn unsupported(node: &Node, message: &str, diags: &mut DiagnosticList) -> bool {
+fn unsupported(subject: &Arc<str>, message: &str, diags: &mut ResolverDiagnostics) -> bool {
     diags.raise(|| {
         Diagnostic::error(DiagCode::ConditionalGuardUnsupported, message)
-            .with_subject(node.id.clone())
+            .with_subject(Arc::clone(subject))
     });
     false
 }

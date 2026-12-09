@@ -41,7 +41,7 @@
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Value, ValueType};
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use crate::dto::Node;
 
@@ -58,23 +58,28 @@ pub(crate) fn hold_in_catalog_type(
     source: &str,
     name: &str,
     value: Value,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Value {
     match in_catalog_type(class_path, name, value) {
         Ok(value) => value,
         Err(integer) => {
             // Raised, not pushed: every element of one array can be refused, and each message
             // names the owner, so nothing is built once the list has ended.
-            diags.raise(|| {
-                Diagnostic::error(
-                    DiagCode::ParameterOutOfRange,
-                    format!(
-                        "parameter `{name}` on `{owner}` binds the Integer {integer} to a Real \
+            diags.raise_borrowed(|| {
+                (
+                    Diagnostic::error(
+                        DiagCode::ParameterOutOfRange,
+                        format!(
+                            "parameter `{name}` on `{owner}` binds the Integer {integer} to a Real \
                          parameter of `{class_path}`; an Integer above 2^53 in magnitude is not \
-                         exact as a Real"
+                         exact as a Real",
+                            owner = oce_diag::quoted_identifier(owner),
+                            class_path = oce_diag::quoted_identifier(class_path),
+                            name = oce_diag::quoted_identifier(name)
+                        ),
                     ),
+                    source,
                 )
-                .with_subject(source.to_owned())
             });
             Value::Integer(integer)
         }
@@ -116,6 +121,7 @@ pub(super) enum DeclaredTypeFault {
 impl DeclaredTypeFault {
     /// The diagnostic refusing the declaration `iri` (local name `name`) for this fault.
     pub(super) fn diagnostic(&self, iri: &str, name: &str, value: &Value) -> Diagnostic {
+        let name = oce_diag::quoted_identifier(name);
         let (code, message) = match self {
             Self::InexactInteger(integer) => (
                 DiagCode::ParameterOutOfRange,

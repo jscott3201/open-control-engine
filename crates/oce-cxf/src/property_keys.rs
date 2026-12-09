@@ -89,11 +89,11 @@ use super::unread_modeled_key::{
 };
 use super::unread_qudt_has_unit::{UnreadHasUnit, unread_has_unit};
 use super::vocabulary_namespace::{FOREIGN_NAMESPACES, foreign_key};
+use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::dto::{CxfDocument, Node};
 use crate::export::S231_CONTEXT_IRI;
 use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
-use oce_diag::DiagnosticList;
-use oce_diag::excerpt;
+use oce_diag::reader_text_excerpt as excerpt;
 
 /// Every property term the [`Node`] DTO models as a typed field, i.e. every `S231:<term>` serde
 /// rename. A unit test pins this list against the DTO in both directions.
@@ -174,14 +174,15 @@ pub(super) fn normalize(
     table: &PrefixTable,
     raw: Option<&[u8]>,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     let authored = authored_graph(raw, table);
     for (index, node) in doc.graph.iter_mut().enumerate() {
+        let start = diags.len();
         let subject = if node.id.is_empty() {
             format!("@graph[{index}]")
         } else {
-            crate::excerpt::quoted(&node.id)
+            oce_diag::quoted_identifier(&node.id)
         };
         let keys = authored.as_ref().map_or(&[][..], |graph| graph.keys(index));
         let scope = KeyScope {
@@ -190,7 +191,9 @@ pub(super) fn normalize(
         };
         let aliases = scope.aliases_of(node, budget, diags);
         if budget.has_ended() {
-            // A key's expansion did not fit and is refused; nothing after it is read.
+            if !node.id.is_empty() {
+                diags.remember_source(start, &node.id);
+            }
             return;
         }
         if !aliases.is_empty() {
@@ -204,6 +207,9 @@ pub(super) fn normalize(
                 &written,
                 diags,
             );
+        }
+        if !node.id.is_empty() {
+            diags.remember_source(start, &node.id);
         }
     }
 }
@@ -395,7 +401,7 @@ impl KeyScope<'_> {
         &self,
         key: &str,
         budget: &mut ExpansionBudget,
-        diags: &mut DiagnosticList,
+        diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
         if let Some(defect) = colon_defect(key, |prefix| self.table.contains_key(prefix)) {
             return KeyMeaning::Colon(defect);
@@ -479,7 +485,7 @@ impl KeyScope<'_> {
         &self,
         key: &str,
         budget: &mut ExpansionBudget,
-        diags: &mut DiagnosticList,
+        diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
         let (iri, written) = match expand_key(key, self.table) {
             KeyExpansion::Own(term) => return KeyMeaning::Own(term),
@@ -551,7 +557,7 @@ impl KeyScope<'_> {
         &self,
         node: &Node,
         budget: &mut ExpansionBudget,
-        diags: &mut DiagnosticList,
+        diags: &mut AuthoredDiagnostics,
     ) -> Vec<Alias> {
         let subject = self.subject;
         let scoped = node.other.contains_key("@context");
@@ -748,7 +754,7 @@ fn rewrite<'w>(
     subject: &str,
     explicit: &mut dyn FnMut(&str) -> bool,
     written: &dyn Fn(&str) -> Option<&'w str>,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     let Some(mut read) = reread(node, aliases, subject, explicit, written, diags) else {
         return;
@@ -769,7 +775,7 @@ fn reread<'w>(
     subject: &str,
     explicit: &mut dyn FnMut(&str) -> bool,
     written: &dyn Fn(&str) -> Option<&'w str>,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) -> Option<Node> {
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
     let mut duplicate = false;

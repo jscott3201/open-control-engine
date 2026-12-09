@@ -47,8 +47,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::excerpt::quoted;
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::authored_diagnostics::AuthoredDiagnostics;
+use oce_diag::quoted_identifier;
+use oce_diag::{DiagCode, Diagnostic};
 
 use super::token_expansion::PrefixTable;
 
@@ -86,9 +87,9 @@ impl ListBindings {
     }
 
     /// Raise the refusal of each rebound term into `diags`, in term order.
-    pub(super) fn refuse(&self, diags: &mut DiagnosticList) {
+    pub(super) fn refuse(&self, diags: &mut AuthoredDiagnostics) {
         for (term, &(first, later)) in &self.rebound {
-            diags.raise(|| rebound_refusal(term, first, later));
+            diags.raise_on(term, || rebound_refusal(term, first, later));
         }
     }
 }
@@ -96,7 +97,7 @@ impl ListBindings {
 /// The refusal of `term`, bound in entry `first` of the `@context` list and to a different IRI in
 /// entry `later`: `non-subset-construct`, subject the term quoted as the message quotes it.
 fn rebound_refusal(term: &str, first: usize, later: usize) -> Diagnostic {
-    let quoted = quoted(term);
+    let quoted = quoted_identifier(term);
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,
         format!(

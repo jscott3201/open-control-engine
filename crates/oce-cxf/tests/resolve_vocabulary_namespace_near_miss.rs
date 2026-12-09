@@ -218,7 +218,7 @@ fn the_root_a_leaf_a_connector_and_a_data_type_are_held_to_it_too() {
     // A leaf's class in a near miss was read by its trailing term and loaded as that class. Its
     // token is longer than 64 bytes, so the message quotes an excerpt of it.
     let leaf = format!("http://data.ashrae.org/s231#{CONSTANT}");
-    let leaf_quoted = format!("{}…", &leaf[..64]);
+    let leaf_quoted = &leaf;
     let connector = "HTTP://data.ashrae.org/S231#RealOutput";
     let data_type = "http://data.ashrae.org:80/S231#Real";
     let root = "http://data.ashrae.org/S231/ExtensionBlock";
@@ -447,13 +447,13 @@ fn each_token_is_one_refusal_and_an_invisible_character_is_reported_alone() {
 }
 
 #[test]
-fn a_megabyte_of_term_separators_or_prefix_is_quoted_in_64_bytes_or_costs_nothing() {
+fn a_megabyte_of_term_separators_or_prefix_is_quoted_as_an_identifier_or_costs_nothing() {
     // A megabyte of term after a near miss, and a megabyte of separators: each message quotes
     // at most 64 bytes of the token, of the namespace and of the term.
     let term = "B".repeat(1 << 20);
     let token = format!("HTTP://data.ashrae.org/S231#{term}");
     let diags = refusal(&with(base(), SUB, "@type", json!(token)));
-    let quoted = format!("HTTP://data.ashrae.org/S231#{}…", "B".repeat(36));
+    let quoted = format!("HTTP://data.ashrae.org/S231#{}…", "B".repeat(481));
     assert_eq!(
         diags,
         [near_miss(
@@ -461,13 +461,13 @@ fn a_megabyte_of_term_separators_or_prefix_is_quoted_in_64_bytes_or_costs_nothin
             "@type",
             &quoted,
             "HTTP://data.ashrae.org/S231#",
-            &format!("{}…", "B".repeat(64))
+            &format!("{}…", "B".repeat(509))
         )]
     );
     let token = format!("HTTP://data.ashrae.org/S231{}Block", "#/".repeat(1 << 19));
     let diags = refusal(&with(base(), SUB, "@type", json!(token)));
     assert_eq!(diags.len(), 1, "{diags:?}");
-    assert!(diags[0].message.len() < 512, "{}", diags[0].message.len());
+    assert!(diags[0].message.len() < 2048, "{}", diags[0].message.len());
     // A megabyte before the first `:` is no case of `S231` and loads; the prefix is read no
     // further than a case variant of `S231:` reaches (counted in the crate's unit tests).
     let long = format!("{}:Block", "s".repeat(1 << 20));

@@ -17,10 +17,14 @@ fn texts() -> Vec<String> {
         "urn:x y".to_owned(),
         "urn:é\u{2028}ü#hasUnit".to_owned(),
         "urn:x\u{202e}z".to_owned(),
-        format!("urn:{}", "k".repeat(EXCERPT_BYTES - 4)),
-        format!("urn:{}", "k".repeat(EXCERPT_BYTES - 3)),
-        format!("urn:{}é", "k".repeat(EXCERPT_BYTES - 5)),
-        format!("urn:{}é{}", "k".repeat(EXCERPT_BYTES - 6), "z".repeat(40)),
+        format!("urn:{}", "k".repeat(IDENTIFIER_BYTES - 4)),
+        format!("urn:{}", "k".repeat(IDENTIFIER_BYTES - 3)),
+        format!("urn:{}é", "k".repeat(IDENTIFIER_BYTES - 5)),
+        format!(
+            "urn:{}é{}",
+            "k".repeat(IDENTIFIER_BYTES - 6),
+            "z".repeat(40)
+        ),
     ]
 }
 
@@ -66,7 +70,7 @@ fn an_iri_in_two_pieces_answers_as_the_joined_string_does_at_every_split() {
             );
             assert_eq!(
                 iri.excerpt(),
-                oce_diag::visible(&oce_diag::excerpt(&text)),
+                oce_diag::quoted_identifier(&text),
                 "{text:?} at {at}"
             );
             for piece in pieces(&text) {
@@ -102,14 +106,14 @@ fn what_is_left_of_a_two_piece_iri_once_its_head_is_stripped_is_its_tail() {
 
 #[test]
 fn an_excerpt_is_cut_at_the_limit_whichever_piece_the_limit_falls_in() {
-    let long = "k".repeat(3 * EXCERPT_BYTES);
-    let cut = format!("{}…", "k".repeat(EXCERPT_BYTES));
+    let long = "k".repeat(3 * IDENTIFIER_BYTES);
+    let cut = format!("{}…", "k".repeat(IDENTIFIER_BYTES - 3));
     for at in [
         0,
         1,
-        EXCERPT_BYTES - 1,
-        EXCERPT_BYTES,
-        EXCERPT_BYTES + 1,
+        IDENTIFIER_BYTES - 1,
+        IDENTIFIER_BYTES,
+        IDENTIFIER_BYTES + 1,
         long.len(),
     ] {
         let iri = Iri {

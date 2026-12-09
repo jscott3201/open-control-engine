@@ -1,12 +1,10 @@
 //! Bounded quotations of document text in diagnostic messages (GitHub issue #602).
 //!
-//! A refusal that names a key or a token the document wrote copies it into its message. A hostile
-//! document can write a key or a token of any length, so a message quotes at most
-//! [`oce_diag::EXCERPT_BYTES`] bytes of one ([`oce_diag::excerpt`]: cut on a character boundary and
-//! marked with an ellipsis; it lives in `oce-diag` beside the diagnostic list whose closing error
-//! uses it, issue #726). The document reader uses the same display rule for an authored subject.
+//! Keys and free text fit [`oce_diag::EXCERPT_BYTES`] before escaping. Subjects and identifiers
+//! use [`oce_diag::quoted_identifier`] instead. Both limits include the truncation marker;
+//! neither quotation changes the identity used for lookup.
 
-use oce_diag::{excerpt, visible};
+use oce_diag::{reader_text_excerpt as excerpt, visible};
 
 use crate::json_members::JsonMembers;
 
@@ -61,11 +59,11 @@ mod tests {
             named_keys(&keys(&["a", "b", "c", "d", "e"])),
             "the keys `a`, `b`, `c`, `d` and 1 more"
         );
-        let lead = format!("\u{202e}{}", "x".repeat(EXCERPT_BYTES - 4));
-        let long = format!("{lead}界{}", "x".repeat((1 << 20) - 66));
+        let lead = format!("\u{202e}{}", "x".repeat(EXCERPT_BYTES - 7));
+        let long = format!("{lead}界{}", "x".repeat((1 << 20) - 63));
         assert_eq!(
             named_keys(&keys(&[&long])),
-            format!("the key `\\u{{202E}}{}…`", "x".repeat(EXCERPT_BYTES - 4))
+            format!("the key `\\u{{202E}}{}…`", "x".repeat(EXCERPT_BYTES - 7))
         );
     }
 }

@@ -51,7 +51,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockId, Dir, ValueType};
 
 use crate::dto::{CxfDocument, Node};
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::composite::is_runtime_composite;
 use super::composite_rules::{
@@ -137,7 +137,7 @@ pub(super) fn orientation_port_members(node: &Node) -> Vec<(String, bool)> {
 pub(super) fn derive_member_value_type(
     node: &Node,
     fallback: ValueType,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> ValueType {
     if node.is_of_data_type.is_none() && first_type(node).is_none() {
         return fallback;
@@ -230,7 +230,7 @@ pub(super) fn derive(
     by_id: &HashMap<&str, &Node>,
     graph_pos: &HashMap<&str, usize>,
     specialization: &Specialization,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> InstanceDerivation {
     let authored_referents = contains_block_referents(authored);
     let authored_carriers: HashSet<&str> = authored
@@ -316,14 +316,19 @@ impl MemberDomainViolation {
     /// list has room for it (GitHub issue #695).
     fn diagnostic(&self, owner: &str, member: &str) -> Diagnostic {
         let detail = match self {
-            Self::NotDirect => format!("member is not a direct member of `{owner}`"),
-            Self::BlockInstance => format!("member `{member}` is itself a block instance"),
+            Self::NotDirect => format!(
+                "member is not a direct member of `{owner}`",
+                owner = oce_diag::quoted_identifier(owner)
+            ),
+            Self::BlockInstance => format!(
+                "member `{member}` is itself a block instance",
+                member = oce_diag::quoted_identifier(member)
+            ),
         };
         Diagnostic::error(
             UNSUPPORTED_INSTANCE_MEMBER.code,
             UNSUPPORTED_INSTANCE_MEMBER.message(detail),
         )
-        .with_subject(member.to_owned())
     }
 }
 
@@ -367,7 +372,7 @@ fn derive_one(
     minted: &mut HashSet<String>,
     synth_keyed: &mut Vec<((usize, usize), SynthesizedConnector)>,
     out: &mut InstanceDerivation,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let owner = node.id.as_str();
     let mut skip = false;
@@ -378,7 +383,7 @@ fn derive_one(
     for member in node.has_instance.iter().map(|r| r.id.as_str()) {
         match member_domain_violation(owner, member, authored_referents, authored_carriers) {
             Some(violation) => {
-                diags.raise(|| violation.diagnostic(owner, member));
+                diags.raise_on(member, || violation.diagnostic(owner, member));
                 skip = true;
             }
             None => members.push(member),
@@ -387,16 +392,16 @@ fn derive_one(
 
     // R19-1, the governing scalar-only scope: no declared port names, no partition.
     let Some(names) = oce_blocks::port_names::port_names(class_path) else {
-        diags.push(
+        diags.raise_on(owner, || {
             Diagnostic::error(
                 VECTOR_PORT_INSTANCE.code,
                 VECTOR_PORT_INSTANCE.message(format!(
                     "instance of class `{class_path}` derives its port count from a parameter; \
-                     this subset derives scalar interfaces only"
+                     this subset derives scalar interfaces only",
+                    class_path = oce_diag::quoted_identifier(class_path)
                 )),
             )
-            .with_subject(owner.to_owned()),
-        );
+        });
         out.skipped.insert(owner.to_owned());
         return;
     };
@@ -422,16 +427,17 @@ fn derive_one(
         } else if param_names.contains(&name) {
             classified_params.push(member);
         } else {
-            diags.push(
+            diags.raise_on(member, || {
                 Diagnostic::error(
                     UNSUPPORTED_INSTANCE_MEMBER.code,
                     UNSUPPORTED_INSTANCE_MEMBER.message(format!(
                         "`{name}` is neither a declared port nor a declared parameter of \
-                         `{class_path}`"
+                         `{class_path}`",
+                        class_path = oce_diag::quoted_identifier(class_path),
+                        name = crate::excerpt::quoted(name)
                     )),
                 )
-                .with_subject((*member).to_owned()),
-            );
+            });
             skip = true;
         }
     }
@@ -445,15 +451,16 @@ fn derive_one(
             && !by_id.contains_key(member)
             && reported_twice.insert(member)
         {
-            diags.push(
+            diags.raise_on(member, || {
                 Diagnostic::error(
                     COLLIDING_MEMBER_IDENTITY.code,
                     COLLIDING_MEMBER_IDENTITY.message(format!(
-                        "connector identity `{member}` is minted twice by `{owner}`"
+                        "connector identity `{member}` is minted twice by `{owner}`",
+                        owner = oce_diag::quoted_identifier(owner),
+                        member = oce_diag::quoted_identifier(member)
                     )),
                 )
-                .with_subject((*member).to_owned()),
-            );
+            });
             skip = true;
         }
     }
@@ -469,26 +476,29 @@ fn derive_one(
     for member in &classified_params {
         let name = local_name(member);
         if !seen_param_members.insert(member) {
-            diags.push(
+            diags.raise_on(member, || {
                 Diagnostic::error(
                     COLLIDING_MEMBER_IDENTITY.code,
-                    COLLIDING_MEMBER_IDENTITY
-                        .message(format!("parameter `{name}` is declared twice by `{owner}`")),
+                    COLLIDING_MEMBER_IDENTITY.message(format!(
+                        "parameter `{name}` is declared twice by `{owner}`",
+                        owner = oce_diag::quoted_identifier(owner),
+                        name = oce_diag::quoted_identifier(name)
+                    )),
                 )
-                .with_subject((*member).to_owned()),
-            );
+            });
             skip = true;
         } else if authored_param_names.contains(name) {
-            diags.push(
+            diags.raise_on(member, || {
                 Diagnostic::error(
                     COLLIDING_MEMBER_IDENTITY.code,
                     COLLIDING_MEMBER_IDENTITY.message(format!(
                         "parameter `{name}` is declared by both `hasParameter` and \
-                         `hasInstance` on `{owner}`"
+                         `hasInstance` on `{owner}`",
+                        owner = oce_diag::quoted_identifier(owner),
+                        name = oce_diag::quoted_identifier(name)
                     )),
                 )
-                .with_subject((*member).to_owned()),
-            );
+            });
             skip = true;
         }
     }
@@ -499,16 +509,16 @@ fn derive_one(
         if output_slot[j].is_none() {
             let identity = format!("{owner}.{name}");
             if by_id.contains_key(identity.as_str()) {
-                diags.push(
+                diags.raise_on(&identity, || {
                     Diagnostic::error(
                         COLLIDING_MEMBER_IDENTITY.code,
                         COLLIDING_MEMBER_IDENTITY.message(format!(
                             "synthesized connector identity `{identity}` is already an \
-                             `@graph` node"
+                             `@graph` node",
+                            identity = oce_diag::quoted_identifier(&identity)
                         )),
                     )
-                    .with_subject(identity.clone()),
-                );
+                });
                 skip = true;
             // UNREACHABLE, and declared so deliberately rather than left to read as covered.
             // A padded identity is `{owner}.{output_name}`; `minted` at this point holds only
@@ -520,15 +530,16 @@ fn derive_one(
             // member site above, which emits a byte-identical message. Keep the arm: it is the
             // cheap guard that keeps R19-8's invariant true if a future class ever collides.
             } else if minted.contains(identity.as_str()) {
-                diags.push(
+                diags.raise_on(&identity, || {
                     Diagnostic::error(
                         COLLIDING_MEMBER_IDENTITY.code,
                         COLLIDING_MEMBER_IDENTITY.message(format!(
-                            "connector identity `{identity}` is minted twice by `{owner}`"
+                            "connector identity `{identity}` is minted twice by `{owner}`",
+                            owner = oce_diag::quoted_identifier(owner),
+                            identity = oce_diag::quoted_identifier(&identity)
                         )),
                     )
-                    .with_subject(identity.clone()),
-                );
+                });
                 skip = true;
             } else {
                 padded.push((j, identity));
@@ -547,13 +558,12 @@ fn derive_one(
     // members. Activity does not filter parameters.
     for member in &classified_params {
         if !by_id.contains_key(member) {
-            diags.push(
+            diags.raise_on(member, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     "parameter has no value (Ground mode)",
                 )
-                .with_subject((*member).to_owned()),
-            );
+            });
         }
     }
 
@@ -662,7 +672,7 @@ fn compare_declared_interfaces(
     node: &Node,
     class_path: &str,
     by_id: &HashMap<&str, &Node>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let Some(entry) = catalog_entry(class_path) else {
         return;

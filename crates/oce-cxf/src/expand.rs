@@ -119,13 +119,13 @@ use std::collections::BTreeSet;
 
 use oce_diag::{DiagCode, Diagnostic};
 
+use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany, TermAttr};
 use crate::excerpt::quoted;
 use crate::format_controls::{describe, first_format_or_control};
 use crate::json_text::JsonText;
 use crate::resolve::term_shape;
 use crate::unit_iri::unit_of_iri;
-use oce_diag::DiagnosticList;
 
 #[path = "context_list_rebinding.rs"]
 mod context_list_rebinding;
@@ -160,7 +160,7 @@ use token_expansion::{Expansion, Iri, PrefixTable, expand_curie, expand_token, i
 pub(crate) fn expand_document(
     doc: &CxfDocument,
     raw: Option<&[u8]>,
-) -> Result<CxfDocument, DiagnosticList> {
+) -> Result<CxfDocument, AuthoredDiagnostics> {
     expand_owned(doc.clone(), raw)
 }
 
@@ -182,8 +182,8 @@ pub(crate) fn expand_document(
 pub(crate) fn expand_owned(
     doc: CxfDocument,
     raw: Option<&[u8]>,
-) -> Result<CxfDocument, DiagnosticList> {
-    let mut context_diags = DiagnosticList::new();
+) -> Result<CxfDocument, AuthoredDiagnostics> {
+    let mut context_diags = AuthoredDiagnostics::new();
     let table = prefix_table(&doc.context, &mut context_diags);
     let mut expanded = doc;
     // A well-formed `@context` must spell the S231 vocabulary in the one namespace this engine
@@ -213,7 +213,7 @@ pub(crate) fn expand_owned(
         // true, because a document declaring one was already refused here.
         return Err(context_diags);
     }
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     for node in &mut expanded.graph {
         expand_node(node, &table, &mut budget, &mut diags);
         if budget.has_ended() {
@@ -234,7 +234,7 @@ pub(crate) fn expand_owned(
 /// values, a term spelled as an IRI that does not bind its own expansion, and a term a later map
 /// of a list binds to a different IRI (issue #902) are refused — see the module docs for why each
 /// is a refusal rather than a skip.
-fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
+fn prefix_table(context: &Context, diags: &mut AuthoredDiagnostics) -> PrefixTable {
     let mut table = PrefixTable::new();
     let mut list = ListBindings::default();
     match context {
@@ -245,7 +245,7 @@ fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
                     let at = Some((position, &mut list));
                     merge_context_entries(map.iter(), &mut table, at, diags);
                 } else if let Some(reference) = entry.as_string() {
-                    diags.raise(|| remote_context_refusal(&reference));
+                    diags.raise_on(&reference, || remote_context_refusal(&reference));
                 } else {
                     diags.raise(|| {
                         Diagnostic::error(
@@ -259,7 +259,7 @@ fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
                 }
             }
         }
-        Context::Iri(reference) => diags.raise(|| remote_context_refusal(reference)),
+        Context::Iri(reference) => diags.raise_on(reference, || remote_context_refusal(reference)),
     }
     list.refuse(diags);
     rebound_term_refusals(&table, diags);
@@ -268,7 +268,7 @@ fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
 
 /// The refusal for a remote `@context` reference (a string IRI in either context shape).
 fn remote_context_refusal(reference: &str) -> Diagnostic {
-    let reference = quoted(reference);
+    let reference = oce_diag::quoted_identifier(reference);
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,
         format!(
@@ -290,7 +290,7 @@ fn merge_context_entries<'a>(
     entries: impl Iterator<Item = (&'a str, &'a JsonText)>,
     table: &mut PrefixTable,
     mut list: Option<(usize, &mut ListBindings)>,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     let entries: Vec<_> = entries.collect();
     let local_terms: BTreeSet<&str> = entries.iter().map(|(term, _)| *term).collect();
@@ -327,7 +327,7 @@ fn merge_context_entries<'a>(
             continue;
         }
         if let Some(found) = first_format_or_control(term) {
-            diags.raise(|| invisible_in_context(term, "its name", found));
+            diags.raise_on(term, || invisible_in_context(term, "its name", found));
             continue;
         }
         // A string is read out of its text; any other value is quoted as written.
@@ -338,13 +338,18 @@ fn merge_context_entries<'a>(
                 // keeps that refusal alone.
                 let invisible = first_format_or_control(iri).filter(|_| is_absolute_iri(iri));
                 if let Some(found) = invisible {
-                    diags.raise(|| {
-                        let part = format!("the IRI it binds, `{}`", quoted(iri));
+                    diags.raise_on(term, || {
+                        let part =
+                            format!("the IRI it binds, `{}`", oce_diag::quoted_identifier(iri));
                         invisible_in_context(term, &part, found)
                     });
                 } else if let Some(prefix) = nested_compact_prefix(iri, &local_terms, table) {
-                    diags.raise(|| {
-                        let (term, iri, prefix) = (quoted(term), quoted(iri), quoted(prefix));
+                    diags.raise_on(term, || {
+                        let (term, iri, prefix) = (
+                            oce_diag::quoted_identifier(term),
+                            oce_diag::quoted_identifier(iri),
+                            oce_diag::quoted_identifier(prefix),
+                        );
                         Diagnostic::error(
                             DiagCode::NonSubsetConstruct,
                             format!(
@@ -360,7 +365,7 @@ fn merge_context_entries<'a>(
                         // A context may define any number of such terms through one long
                         // prefix, so the refusal, which quotes the term's expansion in place,
                         // is built only while the list has room for it (GitHub issue #709).
-                        diags.raise(|| iri_shaped_term_refusal(term, iri, table));
+                        diags.raise_on(term, || iri_shaped_term_refusal(term, iri, table));
                     } else if let Some((position, bindings)) = list.as_mut() {
                         bindings.bind(table, term, iri, *position);
                     } else {
@@ -371,8 +376,11 @@ fn merge_context_entries<'a>(
                     // it into a RELATIVE identity that the per-token guard cannot see (the joined
                     // token contains a `:` from the CURIE spelling), defeating the canonical-key
                     // contract. Refuse the binding itself, up front.
-                    diags.raise(|| {
-                        let (term, iri) = (quoted(term), quoted(iri));
+                    diags.raise_on(term, || {
+                        let (term, iri) = (
+                            oce_diag::quoted_identifier(term),
+                            oce_diag::quoted_identifier(iri),
+                        );
                         Diagnostic::error(
                             DiagCode::NonSubsetConstruct,
                             format!(
@@ -385,8 +393,8 @@ fn merge_context_entries<'a>(
                     });
                 }
             }
-            None => diags.raise(|| {
-                let (term, value) = (quoted(term), quoted(value.as_str()));
+            None => diags.raise_on(term, || {
+                let (term, value) = (oce_diag::quoted_identifier(term), quoted(value.as_str()));
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
                     format!(
@@ -405,11 +413,11 @@ fn merge_context_entries<'a>(
 ///
 /// Every key, typing token and `@id` read through the term would carry a character no reader can
 /// see, and none of them writes it: refused once, where the context is read. Authored text is
-/// quoted as an excerpt of at most 64 bytes with the character escaped, and the term is the
+/// quoted as an identifier with the character escaped, and the term is the
 /// subject in the same form (issue #830): a document sets neither the size of the diagnostic nor
 /// the characters in it.
 fn invisible_in_context(term: &str, part: &str, found: char) -> Diagnostic {
-    let quoted = quoted(term);
+    let quoted = oce_diag::quoted_identifier(term);
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -443,7 +451,7 @@ fn empty_term_refusal() -> Diagnostic {
 /// excerpt.
 fn blank_node_term_refusal(value: &JsonText) -> Diagnostic {
     let binding = match value.as_string() {
-        Some(iri) => format!("binds `{}`", quoted(&iri)),
+        Some(iri) => format!("binds `{}`", oce_diag::quoted_identifier(&iri)),
         None => "is defined".to_owned(),
     };
     Diagnostic::error(
@@ -495,7 +503,10 @@ fn iri_shaped_term_refusal(term: &str, iri: &str, table: &PrefixTable) -> Diagno
         Some(own) => format!("its own expansion is `{}`", own.excerpt()),
         None => "it has no expansion of its own".to_owned(),
     };
-    let (term, iri) = (quoted(term), quoted(iri));
+    let (term, iri) = (
+        oce_diag::quoted_identifier(term),
+        oce_diag::quoted_identifier(iri),
+    );
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -528,17 +539,20 @@ fn binds_own_expansion(term: &str, iri: &str, table: &PrefixTable) -> bool {
 /// such a context; this engine refuses it as `NonSubsetConstruct`, as it refuses a nested compact
 /// IRI, because a whole-token term match must never change what a token means. Only a list context
 /// can trip this, since one map binds each term once and merges a prefix before its terms.
-fn rebound_term_refusals(table: &PrefixTable, diags: &mut DiagnosticList) {
+fn rebound_term_refusals(table: &PrefixTable, diags: &mut AuthoredDiagnostics) {
     for (term, iri) in table {
         if binds_own_expansion(term, iri, table) {
             continue;
         }
-        diags.raise(|| {
+        diags.raise_on(term, || {
             let now = own_expansion(term, table).map_or_else(
                 || "nothing".to_owned(),
                 |now| format!("`{}`", now.excerpt()),
             );
-            let (term, iri) = (quoted(term), quoted(iri));
+            let (term, iri) = (
+                oce_diag::quoted_identifier(term),
+                oce_diag::quoted_identifier(iri),
+            );
             Diagnostic::error(
                 DiagCode::NonSubsetConstruct,
                 format!(
@@ -590,7 +604,7 @@ fn expand_identity(
     owner: Option<&str>,
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     if token.is_empty() || budget.has_ended() {
         // An empty `@id` has its own pinned diagnostic (`MissingConnectorId`) downstream.
@@ -611,7 +625,7 @@ fn expand_identity(
         // One node may carry any number of relative references, each refused about the same
         // `@id`, so the refusal is built only while the list has room for it (GitHub issue #695).
         Expansion::Relative => diags.raise(|| {
-            let token = quoted(token);
+            let token = oce_diag::quoted_identifier(token);
             let (message, subject) = match owner {
                 None => (
                     format!(
@@ -648,11 +662,12 @@ fn expand_node(
     node: &mut Node,
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
+    let first = diags.len();
     expand_identity(&mut node.id, "@id", None, table, budget, diags);
     // This spelling goes only to diagnostics. Expansion and all identity lookups use the DTO.
-    let owner = quoted(&node.id);
+    let owner = oce_diag::quoted_identifier(&node.id);
     let mut expand_refs = |slot: &str, refs: &mut OneOrMany<IriRef>| {
         each_mut(refs, |reference: &mut IriRef| {
             expand_identity(&mut reference.id, slot, Some(&owner), table, budget, diags);
@@ -666,7 +681,11 @@ fn expand_node(
     expand_refs("S231:hasInstance", &mut node.has_instance);
     expand_refs("S231:isConnectedTo", &mut node.is_connected_to);
     let mut expand_type = |slot: &str, value: &mut String| {
+        let start = diags.len();
         typing_tokens::read_typing(value, slot, &owner, table, budget, diags);
+        if owner.is_empty() && !budget.has_ended() {
+            diags.remember_source(start, value);
+        }
     };
     if let Some(types) = &mut node.r#type {
         each_mut(types, |value: &mut String| expand_type("@type", value));
@@ -677,6 +696,9 @@ fn expand_node(
     read_unit_iris(node, &owner, table, budget, diags);
     if !budget.has_ended() {
         typing_tokens::read_literal_datatypes(node, &owner, diags);
+    }
+    if !node.id.is_empty() {
+        diags.remember_source(first, &node.id);
     }
 }
 
@@ -712,7 +734,7 @@ fn read_unit_iris(
     owner: &str,
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     let slots = [
         ("S231:unit", &mut node.unit),

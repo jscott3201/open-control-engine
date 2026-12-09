@@ -24,21 +24,31 @@ fn a_receipt_copies_no_more_text_than_the_list_it_is_taken_from_holds() {
 
     let diagnostics = error.diagnostics();
     assert_eq!(diagnostics.len(), 1_024);
-    let shown = excerpt(&id);
+    let shown = displayed_id(&id);
     assert!(diagnostics.iter().all(|d| {
         d.code == DiagCode::NonSubsetConstruct && d.subject.as_deref() == Some(&shown)
     }));
     assert!(text(diagnostics) <= BUDGET);
-    assert_eq!(failure.diagnostics().records().len(), diagnostics.len());
-    // Copying the original 64 KiB ID into each record would exceed both bounds.
+    let records = failure.diagnostics().records();
+    assert_eq!(records.len(), diagnostics.len());
+    let copied: usize = records
+        .iter()
+        .map(|record| {
+            let oce_api::DiagnosticSubject::Opaque(subject) = record.key().subject() else {
+                panic!("expected an import subject");
+            };
+            assert_eq!(subject, &shown);
+            subject.len() + record.message().len()
+        })
+        .sum();
+    assert_eq!(copied, text(diagnostics));
+    // In addition to the failure itself, the returned receipt owns the displayed text,
+    // record storage and a copy of the machine code per record.
+    let overhead =
+        records.len() * (size_of::<oce_api::DiagnosticRecord>() + "non-subset-construct".len());
     assert!(
-        plain_info.bytes_max <= 48 * bytes(document.len()),
-        "{} bytes held without a receipt",
-        plain_info.bytes_max
-    );
-    assert!(
-        receipt_info.bytes_max <= bytes(BUDGET) + 48 * bytes(document.len()),
-        "{} bytes held with a receipt",
-        receipt_info.bytes_max
+        receipt_info.bytes_current - plain_info.bytes_current <= (copied + overhead + 4096) as i64,
+        "{} extra bytes held for {copied} bytes of text and {overhead} bytes of records/codes",
+        receipt_info.bytes_current - plain_info.bytes_current
     );
 }

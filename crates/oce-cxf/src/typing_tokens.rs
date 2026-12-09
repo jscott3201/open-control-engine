@@ -56,12 +56,13 @@
 //! grounded as an XML Schema double; an absolute datatype is now read only as an exact XML Schema
 //! IRI, where the value is grounded (`crate::ground`).
 //!
-//! Each refusal quotes the token as an excerpt of at most 64 bytes ([`oce_diag::excerpt`]), and
+//! Each refusal bounds the token as an identifier before escaping ([`oce_diag::identifier_excerpt`]), and
 //! is raised through the document's bounded diagnostic list, built only while the list has room
 //! for it (GitHub issue #695): a node may carry any number of typing tokens. The subject is the
 //! displayed excerpt of the node's expanded `@id`, or the quoted token where the node has none.
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, visible};
+use crate::authored_diagnostics::AuthoredDiagnostics;
+use oce_diag::{DiagCode, Diagnostic};
 
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::token_expansion::{Expansion, PrefixTable, expand_token, is_absolute_iri};
@@ -83,7 +84,7 @@ pub(super) fn read_typing(
     owner: &str,
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     if budget.has_ended() {
         return;
@@ -137,8 +138,7 @@ pub(super) fn read_typing(
 /// expansion is no absolute IRI. A token that holds whitespace is quoted with its whitespace
 /// shown, and the message says that no IRI holds any.
 fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
-    let quoted = excerpt(token);
-    let visible_token = visible(&quoted);
+    let visible_token = oce_diag::quoted_identifier(token);
     let subject: &str = if owner.is_empty() {
         &visible_token
     } else {
@@ -146,12 +146,12 @@ fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
     };
     let (shown, why) = if token.trim().len() != token.len() {
         (
-            format!("{quoted:?}"),
+            format!("{:?}", oce_diag::identifier_excerpt(token)),
             "carries surrounding whitespace, which no IRI holds, so it is",
         )
     } else if token.contains(char::is_whitespace) {
         (
-            format!("{quoted:?}"),
+            format!("{:?}", oce_diag::identifier_excerpt(token)),
             "holds whitespace, which no IRI holds, so it is",
         )
     } else {
@@ -179,7 +179,7 @@ fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
 /// Cost: one absolute-form check, linear in the datatype, for each typed literal; nothing is
 /// allocated but a refusal, built only while the list has room for it. An array value is read
 /// element by element, no deeper than the JSON reader admits.
-pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut DiagnosticList) {
+pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut AuthoredDiagnostics) {
     for (slot, value) in [
         ("S231:value", &node.value),
         ("S231:min", &node.min),
@@ -199,16 +199,16 @@ pub(super) fn read_literal_datatypes(node: &Node, owner: &str, diags: &mut Diagn
             && let TermAttr::Typed { datatype, .. } = term
             && !is_absolute_iri(datatype)
         {
-            diags.raise(|| relative_datatype(datatype, slot, owner));
+            refuse_datatype(datatype, slot, owner, diags);
         }
     }
 }
 
 /// [`read_literal_datatypes`] of one value, an array value's elements included.
-fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut DiagnosticList) {
+fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut AuthoredDiagnostics) {
     match value {
         CxfValue::Typed(typed) if !is_absolute_iri(&typed.datatype) => {
-            diags.raise(|| relative_datatype(&typed.datatype, slot, owner));
+            refuse_datatype(&typed.datatype, slot, owner, diags);
         }
         CxfValue::List(values) => {
             for value in values {
@@ -219,15 +219,24 @@ fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut Diagno
     }
 }
 
+fn refuse_datatype(datatype: &str, slot: &str, owner: &str, diags: &mut AuthoredDiagnostics) {
+    let build = || relative_datatype(datatype, slot, owner);
+    if owner.is_empty() {
+        diags.raise_on(datatype, build);
+    } else {
+        // expand_node registers the full node identity once for all its findings.
+        diags.raise(build);
+    }
+}
+
 /// The `relative-iri` refusal of a typed literal in `slot` on the node `owner` whose datatype,
 /// `datatype`, is no absolute IRI. The datatype is quoted as an excerpt, its whitespace shown. The
 /// subject is `owner`, or, on a node with no `@id`, the datatype's visible excerpt, bare, as
 /// [`relative_typing`]'s is.
 fn relative_datatype(datatype: &str, slot: &str, owner: &str) -> Diagnostic {
-    let quoted = excerpt(datatype);
-    let visible_datatype = visible(&quoted);
+    let visible_datatype = oce_diag::quoted_identifier(datatype);
     let shown = if datatype.contains(char::is_whitespace) || datatype.is_empty() {
-        format!("{quoted:?}")
+        format!("{:?}", oce_diag::identifier_excerpt(datatype))
     } else {
         format!("`{visible_datatype}`")
     };

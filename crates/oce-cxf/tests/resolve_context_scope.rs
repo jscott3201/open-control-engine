@@ -299,7 +299,7 @@ fn repeated_diagnostics_share_the_owner_subject() {
     // The excerpt is counted for each finding. All 128 now fit.
     assert_eq!(diags.len(), 128);
     let first_subject = diags[0].subject.as_ref().expect("owner subject");
-    assert_eq!(first_subject.as_ref(), format!("urn:{}…", "x".repeat(60)));
+    assert_eq!(first_subject.as_ref(), format!("urn:{}…", "x".repeat(505)));
     assert!(diags.iter().all(|diag| {
         let subject = diag.subject.as_ref().expect("owner subject");
         diag.code == DiagCode::NonSubsetConstruct && std::sync::Arc::ptr_eq(first_subject, subject)

@@ -7,20 +7,20 @@ use oce_model::{Attrs, IntAttrs, RealAttrs, Value, ValueType};
 
 use crate::dto::{CxfValue, Node};
 use crate::ground::ground_value;
+use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ParamScope;
-use oce_diag::DiagnosticList;
 
-/// Where the findings of a connector's attributes go: the import's [`DiagnosticList`], or a
+/// Where the findings of a connector's attributes go: the import's [`ResolverDiagnostics`], or a
 /// `Vec` that records every finding of one read so a caller that reads the same node again can
 /// replay them in order without reading it again (issue #750).
 pub(super) trait Findings {
     /// Raise the finding `build` makes; a sink that would not keep it need not build it.
-    fn raise(&mut self, build: impl FnOnce() -> Diagnostic);
+    fn raise(&mut self, subject: &str, build: impl FnOnce() -> Diagnostic);
 }
 
-impl Findings for DiagnosticList {
-    fn raise(&mut self, build: impl FnOnce() -> Diagnostic) {
-        DiagnosticList::raise(self, build);
+impl Findings for ResolverDiagnostics {
+    fn raise(&mut self, subject: &str, build: impl FnOnce() -> Diagnostic) {
+        self.raise_on(subject, build);
     }
 }
 
@@ -30,13 +30,14 @@ impl Findings for DiagnosticList {
 pub(super) struct FindingCount(pub(super) usize);
 
 impl Findings for FindingCount {
-    fn raise(&mut self, _build: impl FnOnce() -> Diagnostic) {
+    fn raise(&mut self, _subject: &str, _build: impl FnOnce() -> Diagnostic) {
         self.0 += 1;
     }
 }
 
 impl Findings for Vec<Diagnostic> {
-    fn raise(&mut self, build: impl FnOnce() -> Diagnostic) {
+    fn raise(&mut self, _subject: &str, build: impl FnOnce() -> Diagnostic) {
+        // All findings in one recorded output reading use the pair's shared output IRI.
         self.push(build());
     }
 }
@@ -75,7 +76,7 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
             // model, refused whatever its shape, as on a Boolean connector (owner ruling of
             // 2026-11-12, GitHub #602); before, a well-shaped one was dropped without a word.
             if declares_term(node) {
-                diags.raise(|| term_on_integer(subject));
+                diags.raise(subject, term_on_integer);
             }
             refuse_nominal(node, "an Integer", subject, diags);
             Attrs::Integer(IntAttrs {
@@ -87,7 +88,7 @@ pub(super) fn connector_attrs(node: &Node, vt: ValueType, diags: &mut impl Findi
         // attribute on such a connector is a malformed model — surface it, never silently drop it.
         other => {
             if declares_term(node) || node.min.is_some() || node.max.is_some() {
-                diags.raise(|| attribute_on_typeless(other, subject));
+                diags.raise(subject, || attribute_on_typeless(other));
             }
             refuse_nominal(node, &format!("a {other:?}"), subject, diags);
             Attrs::default_for(other)
@@ -101,18 +102,17 @@ fn declares_term(node: &Node) -> bool {
 }
 
 /// The refusal of a term on the Integer connector `subject`.
-fn term_on_integer(subject: &str) -> Diagnostic {
+fn term_on_integer() -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         "§7.4.1 term (unit/quantity/displayUnit) declared on an Integer connector, which permits \
          only min and max",
     )
-    .with_subject(subject.to_owned())
 }
 
 /// The refusal of a §7.4.1 attribute on the connector `subject` of the type `other`, which
 /// permits none (Boolean, String, an enumeration).
-fn attribute_on_typeless(other: ValueType, subject: &str) -> Diagnostic {
+fn attribute_on_typeless(other: ValueType) -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -120,7 +120,6 @@ fn attribute_on_typeless(other: ValueType, subject: &str) -> Diagnostic {
              connector, which permits none"
         ),
     )
-    .with_subject(subject.to_owned())
 }
 
 /// What a refusal of a connector number calls a Real connector.
@@ -161,12 +160,11 @@ pub(super) fn untyped_terms(
 /// (§7.4.1), so it is a `malformed-document` error rather than an attribute silently dropped.
 fn refuse_nominal(node: &Node, kind: &str, subject: &str, diags: &mut impl Findings) {
     if node.nominal.is_some() {
-        diags.raise(|| {
+        diags.raise(subject, || {
             Diagnostic::error(
                 DiagCode::MalformedDocument,
                 format!("§7.4.1 attribute nominal declared on {kind} connector; only Real has one"),
             )
-            .with_subject(subject.to_owned())
         });
     }
 }
@@ -200,12 +198,11 @@ fn unit_attr(
         return None;
     }
     if let Some(found) = super::term_shape::unmapped_unit(term) {
-        diags.raise(|| {
+        diags.raise(subject, || {
             Diagnostic::error(
                 DiagCode::NonSubsetConstruct,
                 format!("S231:{which} is {found}"),
             )
-            .with_subject(subject.to_owned())
         });
         return None;
     }
@@ -222,12 +219,11 @@ fn refuse_term(
     let Some(found) = super::term_shape::problem(term) else {
         return false;
     };
-    diags.raise(|| {
+    diags.raise(subject, || {
         Diagnostic::error(
             DiagCode::MalformedDocument,
             format!("S231:{which} is {found} — malformed term"),
         )
-        .with_subject(subject.to_owned())
     });
     true
 }
@@ -253,22 +249,20 @@ fn connector_number(
         Ok(Value::Real(r)) => Some(r),
         Ok(Value::Integer(i)) => Some(i as f64),
         Ok(_) => {
-            diags.raise(|| {
+            diags.raise(subject, || {
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
                     format!("S231:{which} on {kind} did not ground to a number"),
                 )
-                .with_subject(subject.to_owned())
             });
             None
         }
         Err(e) => {
-            diags.raise(|| {
+            diags.raise(subject, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector {role} failed to ground: {e}"),
                 )
-                .with_subject(subject.to_owned())
             });
             None
         }
@@ -285,22 +279,20 @@ fn int_connector_bound(
     match ground_value(v, &ParamScope::empty()) {
         Ok(Value::Integer(i)) => Some(i),
         Ok(_) => {
-            diags.raise(|| {
+            diags.raise(subject, || {
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
                     format!("S231:{which} on an Integer connector did not ground to an integer"),
                 )
-                .with_subject(subject.to_owned())
             });
             None
         }
         Err(e) => {
-            diags.raise(|| {
+            diags.raise(subject, || {
                 Diagnostic::error(
                     DiagCode::GroundingFailed,
                     format!("S231:{which} connector bound failed to ground: {e}"),
                 )
-                .with_subject(subject.to_owned())
             });
             None
         }

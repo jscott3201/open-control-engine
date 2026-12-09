@@ -24,8 +24,8 @@
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::token_expansion::Iri;
-use crate::excerpt::quoted;
-use oce_diag::DiagnosticList;
+use crate::authored_diagnostics::AuthoredDiagnostics;
+use oce_diag::quoted_identifier;
 
 /// The most bytes `@context` expansion adds to one document, over every token it expands: 8 MiB,
 /// the size of the largest document the facade admits. An expansion adds its length less the
@@ -81,7 +81,7 @@ impl ExpansionBudget {
         iri: Iri<'_>,
         token: &str,
         site: Site<'_>,
-        diags: &mut DiagnosticList,
+        diags: &mut AuthoredDiagnostics,
     ) -> Option<String> {
         if self.ended {
             return None;
@@ -93,8 +93,9 @@ impl ExpansionBudget {
         }
         self.ended = true;
         let (expanded, added) = (iri.len(), self.added);
+        let start = diags.len();
         diags.push({
-            let quoted = quoted(token);
+            let quoted = quoted_identifier(token);
             let subject = match site.node {
                 None | Some("") => quoted.clone(),
                 Some(node) => node.to_owned(),
@@ -111,6 +112,9 @@ impl ExpansionBudget {
             )
             .with_subject(subject)
         });
+        if site.node.is_none_or(str::is_empty) {
+            diags.remember_source(start, token);
+        }
         None
     }
 }

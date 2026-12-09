@@ -52,7 +52,7 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::term_shape::{self, BLANK_STRING, BLANK_VALUE, blank};
 use crate::dto::{CxfValue, Node};
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 /// The parameter nodes already checked in one resolve, keyed by their expanded `@id`, so a node
 /// read more than once is reported once. Lookup-only: never iterated, so it orders nothing.
@@ -66,7 +66,7 @@ impl CheckedParameters {
         &mut self,
         node: &Node,
         subject: &str,
-        diags: &mut DiagnosticList,
+        diags: &mut ResolverDiagnostics,
     ) {
         // Looked up before it is copied, so a node listed again costs no copy of its `@id`.
         if self.0.contains(subject) {

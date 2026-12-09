@@ -76,9 +76,13 @@ and a gate that accepted any text would restore exactly the false assurance desc
   preserves the pass-through. Both refusals name the conflicting port as `malformed-document`
   (GitHub #947, issue #912).
 - Reader and resolver diagnostics escape authored text. Subjects and identifiers (node and
-  connector IRIs, enum type IRIs, class paths, instance and parameter names) retain up to 512
-  source bytes; literals, labels, enum member literals, units and other free text retain 64.
-  An ellipsis marks truncation. Lookup still uses the complete identity (GitHub #950, issue #915).
+  connector IRIs, enum type IRIs, qualified enum references, class paths, instance and parameter
+  names) fit 512 bytes before escaping; literals, labels, unqualified member text, literal units and
+  other free text fit 64. Both limits include the ellipsis when text is cut. Lookup still uses
+  the complete identity. A warning-only document previously refused solely because its diagnostic
+  text exceeded 8 MiB now loads when all its bounded warnings fit. The budget charges the
+  displayed (escaped) message and subject; escape growth on hostile text can close the
+  list and refuse the load with `resource-limit-exceeded` (GitHub #950, issue #915).
 
 ### Execution core
 

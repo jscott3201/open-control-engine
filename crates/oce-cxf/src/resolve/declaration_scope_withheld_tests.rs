@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::declaration_scope::{TaggedFinding, WithheldFindings};
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 /// The finding that `iri` re-binds `k`, first declared at `first`.
 fn rebinding<'a>(iri: &'a str, first: &'a str) -> TaggedFinding<'a> {
@@ -32,7 +32,7 @@ fn rebinding_diagnostic(iri: &str, first: &str) -> Diagnostic {
 /// What `withheld` releases into an empty list when lowering evaluated the chains `evaluated`.
 fn released(withheld: WithheldFindings<'_>, evaluated: &[&str]) -> Vec<Diagnostic> {
     let evaluated: HashSet<String> = evaluated.iter().map(|chain| (*chain).to_owned()).collect();
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     withheld.emit_unvisited(&evaluated, &mut diags);
     diags.into_iter().collect()
 }
@@ -115,7 +115,7 @@ fn a_withheld_chain_of_long_findings_takes_nothing_from_a_chain_released_after_i
 
 #[test]
 fn a_released_finding_is_built_only_while_the_list_has_room_and_is_counted_past_it() {
-    // Seven megabyte findings fit an empty list; the eighth ends it, and the rest are counted.
+    // Leave exactly enough room for seven displayed findings before releasing the chain.
     let long = format!("urn:long:{}.k", "x".repeat(1 << 20));
     let again: Vec<String> = (0..40).map(|i| format!("urn:d{i}.k")).collect();
     let mut withheld = WithheldFindings::default();
@@ -123,11 +123,24 @@ fn a_released_finding_is_built_only_while_the_list_has_room_and_is_counted_past_
         "urn:root",
         again.iter().map(|iri| rebinding(iri, &long)).collect(),
     );
-    let released = released(withheld, &[]);
+    let displayed = format!("{}…", &long[..509]);
+    let first_seven: Vec<_> = again[..7]
+        .iter()
+        .map(|iri| rebinding_diagnostic(iri, &displayed))
+        .collect();
+    let room: usize = first_seven
+        .iter()
+        .map(|d| d.message.len() + d.subject.as_deref().unwrap().len())
+        .sum();
+    let mut list = ResolverDiagnostics::new();
+    list.push(Diagnostic::error(
+        DiagCode::MalformedDocument,
+        "x".repeat(oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES - room),
+    ));
+    withheld.emit_unvisited(&HashSet::new(), &mut list);
+    let released: Vec<_> = list.into_iter().skip(1).collect();
     assert_eq!(released.len(), 8);
-    for (finding, iri) in released[..7].iter().zip(&again) {
-        assert_eq!(finding, &rebinding_diagnostic(iri, &long));
-    }
+    assert_eq!(released[..7], first_seven);
     assert_eq!(released[7].code, DiagCode::ResourceLimitExceeded);
     assert!(
         released[7].message.starts_with(

@@ -22,8 +22,9 @@ use oce_model::{
 };
 
 use crate::dto::{CxfValue, Node};
+use crate::excerpt::quoted;
 use crate::ground::non_canonical_enumeration_message;
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 const CDL_TYPES_PREFIX: &str = "Buildings.Controls.OBC.CDL.Types.";
 
@@ -39,27 +40,32 @@ pub(super) fn validate_enumeration_parameter_value(
     node: &Node,
     value: &CxfValue,
     scope: &dyn Scope,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let Some(type_iri) = node.is_of_data_type.as_ref().map(|iri| iri.id.as_str()) else {
         return;
     };
     if let Some(class) = g36_enum_class_id(type_iri) {
         if let Some((code, refusal)) = g36_enum_value_refusal(type_iri, class, value, scope) {
-            diags.raise(|| Diagnostic::error(code, refusal.text()).with_subject(node.id.clone()));
+            diags.raise_borrowed(|| (Diagnostic::error(code, refusal.text()), node.id.as_str()));
         }
     } else if enum_class_id(type_iri).is_some() || is_g36_integer_constant_package(type_iri) {
         // A canonical CDL enumeration (judged once grounded, `hold_in_declared_type`) or a
         // canonical G36 constant package (an Integer).
     } else if let Some(refusal) = non_canonical_enumeration_type(type_iri) {
-        diags.raise(|| refusal.diagnostic().with_subject(node.id.clone()));
+        diags.raise_borrowed(|| (refusal.diagnostic(), node.id.as_str()));
     } else if is_g36_type_path(type_iri) {
-        diags.raise(|| {
-            Diagnostic::error(
-                DiagCode::UnknownEnumType,
-                format!("unknown G36 enum type `{type_iri}`"),
+        diags.raise_borrowed(|| {
+            (
+                Diagnostic::error(
+                    DiagCode::UnknownEnumType,
+                    format!(
+                        "unknown G36 enum type `{}`",
+                        oce_diag::quoted_identifier(type_iri)
+                    ),
+                ),
+                node.id.as_str(),
             )
-            .with_subject(node.id.clone())
         });
     }
 }
@@ -88,7 +94,7 @@ impl NonCanonicalType<'_> {
             } => non_canonical_enumeration_message(fragment, canonical),
             NonCanonicalType::UnknownCdl { fragment } => format!(
                 "unknown CDL enumeration type `{}`; the CDL enumerations are {}",
-                oce_diag::visible(&oce_diag::excerpt(fragment)),
+                oce_diag::quoted_identifier(fragment),
                 oce_model::enumeration_classes()
                     .iter()
                     .filter(|row| row.qualified_path.starts_with(CDL_TYPES_PREFIX))
@@ -160,19 +166,47 @@ impl G36Refusal<'_> {
                 "G36 integer constants cannot stand in for enum literals".to_owned()
             }
             G36Refusal::ReferenceMismatch { text, type_iri } => format!(
-                "G36 enum parameter reference `{text}` does not match declared type `{type_iri}`"
+                "G36 enum parameter reference `{}` does not match declared type `{}`",
+                oce_diag::quoted_identifier(text),
+                oce_diag::quoted_identifier(type_iri)
             ),
             G36Refusal::NotQualified { text } => {
-                format!("G36 enum literal `{text}` is not fully qualified")
+                format!("G36 enum literal `{}` is not fully qualified", quoted(text))
             }
             G36Refusal::NotALiteralOf { text, type_iri } => {
-                format!("`{text}` is not a literal of `{type_iri}`")
+                format!(
+                    "`{}` is not a literal of `{}`",
+                    shown_enum_expression(text),
+                    oce_diag::quoted_identifier(type_iri)
+                )
             }
             G36Refusal::LiteralMismatch { text, type_iri } => {
-                format!("G36 enum literal `{text}` does not match declared type `{type_iri}`")
+                format!(
+                    "G36 enum literal `{}` does not match declared type `{}`",
+                    shown_enum_expression(text),
+                    oce_diag::quoted_identifier(type_iri)
+                )
             }
-            G36Refusal::UnknownLiteral { text } => format!("unknown G36 enum literal `{text}`"),
+            G36Refusal::UnknownLiteral { text } => {
+                format!("unknown G36 enum literal `{}`", shown_enum_expression(text))
+            }
         }
+    }
+}
+
+/// Only a qualified name is an identifier here. Other expressions (including a
+/// quoted string containing a period) are displayed as literal text.
+fn shown_enum_expression(text: &str) -> String {
+    if text.split('.').all(|part| {
+        let mut bytes = part.bytes();
+        bytes
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    }) {
+        oce_diag::quoted_identifier(text)
+    } else {
+        quoted(text)
     }
 }
 

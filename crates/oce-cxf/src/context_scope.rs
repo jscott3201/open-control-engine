@@ -4,13 +4,14 @@ use std::{collections::HashMap, sync::Arc};
 
 use oce_diag::{DiagCode, Diagnostic};
 
+use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::dto::{CxfDocument, CxfValue, TermAttr};
-use crate::excerpt::quoted;
-use oce_diag::DiagnosticList;
+use oce_diag::quoted_identifier;
 
-pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
+pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut AuthoredDiagnostics) {
     let mut subjects = HashMap::<&str, Arc<str>>::new();
     for (index, node) in doc.graph.iter().enumerate() {
+        let start = diags.len();
         let mut subject = None;
         let mut refuse = |location: String| {
             let subject = Arc::clone(subject.get_or_insert_with(|| {
@@ -20,7 +21,7 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
                     Arc::clone(
                         subjects
                             .entry(node.id.as_str())
-                            .or_insert_with(|| Arc::from(quoted(&node.id))),
+                            .or_insert_with(|| Arc::from(quoted_identifier(&node.id))),
                     )
                 }
             }));
@@ -39,7 +40,7 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
             let owner = if node.id.is_empty() {
                 format!("node at `@graph[{index}]`")
             } else {
-                format!("node `{}`", quoted(&node.id))
+                format!("node `{}`", quoted_identifier(&node.id))
             };
             refuse(owner);
         }
@@ -54,7 +55,10 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
         ] {
             for reference in references {
                 if reference.other.contains_key("@context") {
-                    refuse(format!("{slot} reference `{}`", quoted(&reference.id)));
+                    refuse(format!(
+                        "{slot} reference `{}`",
+                        quoted_identifier(&reference.id)
+                    ));
                 }
             }
         }
@@ -63,7 +67,7 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
         {
             refuse(format!(
                 "S231:isOfDataType reference `{}`",
-                quoted(&reference.id)
+                quoted_identifier(&reference.id)
             ));
         }
         for (slot, value) in [
@@ -84,6 +88,9 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
             if term.is_some_and(term_declares_context) {
                 refuse(format!("{slot} term"));
             }
+        }
+        if !node.id.is_empty() {
+            diags.remember_source(start, &node.id);
         }
     }
 }

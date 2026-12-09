@@ -18,10 +18,10 @@ fn table(entries: &[(&str, &str)]) -> PrefixTable {
 fn both_iri_mapping_refusals_quote_the_term_binding_and_joined_expansion() {
     // The byte reader rejects an invisible context term first. Exercise these two diagnostic
     // constructors directly as well, so their own rendering does not depend on that precedence.
-    let lead = format!("p:{}", "x".repeat(61));
+    let lead = format!("p:{}", "x".repeat(506));
     for (term, shown) in [
         (
-            format!("{lead}界{}", "x".repeat((1 << 20) - 66)),
+            format!("{lead}界{}", "x".repeat((1 << 20) - 511)),
             format!("{lead}…"),
         ),
         ("p:x\u{202e}z".to_owned(), "p:x\\u{202E}z".to_owned()),
@@ -29,7 +29,7 @@ fn both_iri_mapping_refusals_quote_the_term_binding_and_joined_expansion() {
         let binding = term.replacen("p:", "b:", 1);
         let table = table(&[("p", "n:"), (&term, &binding)]);
         let immediate = iri_shaped_term_refusal(&term, &binding, &table);
-        let mut later = DiagnosticList::new();
+        let mut later = AuthoredDiagnostics::new();
         rebound_term_refusals(&table, &mut later);
         assert_eq!(later.len(), 1);
         for (d, code) in [
@@ -38,7 +38,7 @@ fn both_iri_mapping_refusals_quote_the_term_binding_and_joined_expansion() {
         ] {
             assert_eq!(d.code, code);
             assert_eq!(d.subject.as_deref(), Some(shown.as_str()));
-            assert!(d.message.len() < 1024 && !d.message.contains('\u{202e}'));
+            assert!(d.message.len() < 2048 && !d.message.contains('\u{202e}'));
             for spelling in [
                 &shown,
                 &shown.replacen("p:", "b:", 1),
@@ -52,10 +52,10 @@ fn both_iri_mapping_refusals_quote_the_term_binding_and_joined_expansion() {
 
 #[test]
 fn an_alias_without_its_source_bytes_names_only_the_displayed_node() {
-    let lead = format!("urn:{}", "x".repeat(59));
+    let lead = format!("urn:{}", "x".repeat(504));
     for (owner, shown) in [
         (
-            format!("{lead}界{}", "z".repeat((1 << 20) - 66)),
+            format!("{lead}界{}", "z".repeat((1 << 20) - 511)),
             format!("{lead}…"),
         ),
         ("urn:x\u{202e}z".to_owned(), "urn:x\\u{202E}z".to_owned()),
@@ -78,7 +78,7 @@ fn an_alias_without_its_source_bytes_names_only_the_displayed_node() {
 
 fn identity(token: &str, table: &PrefixTable) -> Result<String, Vec<Diagnostic>> {
     let mut token = token.to_owned();
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     expand_identity(
         &mut token,
         "@id",
@@ -98,7 +98,7 @@ fn identity(token: &str, table: &PrefixTable) -> Result<String, Vec<Diagnostic>>
 /// expansion, and what was raised.
 fn typing(token: &str, table: &PrefixTable) -> (String, Vec<Diagnostic>) {
     let mut token = token.to_owned();
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     typing_tokens::read_typing(
         &mut token,
         "@type",
@@ -211,7 +211,7 @@ fn a_spelling_refused_as_a_binding_is_refused_as_an_identity_when_its_prefix_is_
     // undeclared-prefix spelling is simultaneously an illegal `@context` binding value
     // and a legal durable identity.
     for spelling in ["1st:x", "2024:x", ":x"] {
-        let mut binding_diags = DiagnosticList::new();
+        let mut binding_diags = AuthoredDiagnostics::new();
         let context = Context::Map(crate::JsonMembers::of_distinct([(
             "ex".to_owned(),
             text(serde_json::json!(spelling)),
@@ -341,7 +341,7 @@ fn a_binding_value_with_an_empty_or_whitespace_remainder_is_refused() {
     // by policy — a bare-scheme binding would concatenate every CURIE under it into
     // keys no canonical absolute spelling can reach.
     for value in ["urn:", "ab:c d", "ab:c\nd"] {
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         let context = Context::Map(crate::JsonMembers::of_distinct([(
             "ex".to_owned(),
             text(serde_json::json!(value)),
@@ -376,7 +376,7 @@ fn binding_acceptance_and_identity_acceptance_agree_when_no_prefix_is_declared()
         "urn:x",
         "mailto:a@b.example",
     ] {
-        let mut binding_diags = DiagnosticList::new();
+        let mut binding_diags = AuthoredDiagnostics::new();
         let context = Context::Map(crate::JsonMembers::of_distinct([(
             "ex".to_owned(),
             text(serde_json::json!(token)),
@@ -401,7 +401,7 @@ fn double_slash_suffix_is_never_treated_as_a_curie() {
 
 #[test]
 fn at_keyword_context_entries_are_skipped_not_refused() {
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let context = Context::Map(crate::JsonMembers::of_distinct([
         ("@version".to_owned(), text(serde_json::json!(1.1))),
         ("@protected".to_owned(), text(serde_json::json!(true))),
@@ -418,7 +418,7 @@ fn at_keyword_context_entries_are_skipped_not_refused() {
 
 #[test]
 fn non_string_context_term_is_refused_as_malformed_document() {
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let context = Context::Map(crate::JsonMembers::of_distinct([(
         "ex".to_owned(),
         text(serde_json::json!({ "@id": "http://example.org#" })),
@@ -438,7 +438,7 @@ fn a_list_of_maps_merges_in_order_and_refuses_a_term_rebound_to_another_iri() {
         text(serde_json::json!({ "ex": "http://second.example#", "S231": "http://s231#" })),
         text(serde_json::json!({ "other": "http://other.example#" })),
     ]);
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let table = prefix_table(&context, &mut diags);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
@@ -457,7 +457,7 @@ fn remote_context_references_are_refused_in_both_shapes() {
             text(serde_json::json!("http://example.org/context.jsonld")),
         ]),
     ] {
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         prefix_table(&context, &mut diags);
         assert_eq!(diags.len(), 1, "{diags:?}");
         assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
@@ -472,7 +472,7 @@ fn remote_context_references_are_refused_in_both_shapes() {
 #[test]
 fn identity_changing_context_keywords_are_refused_naming_the_keyword() {
     for keyword in ["@base", "@import", "@vocab"] {
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         let context = Context::Map(crate::JsonMembers::of_distinct([
             (
                 keyword.to_owned(),
@@ -497,7 +497,7 @@ fn non_absolute_prefix_bindings_are_refused_naming_the_term() {
     // cannot see (the joined token carries the CURIE's own `:`): empty, scheme-less,
     // relative-path, and digit-led-scheme spellings all refuse.
     for value in ["", "example.org/", "../up#", "1st:x"] {
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         let context = Context::Map(crate::JsonMembers::of_distinct([(
             "ex".to_owned(),
             text(serde_json::json!(value)),
@@ -519,7 +519,7 @@ fn absolute_prefix_bindings_pass_the_scheme_predicate() {
     // Controls, including the pre-ruled edge: `S231:x` passes because `S231` is an RFC
     // 3986-valid scheme and is not an active prefix in this context.
     for value in ["http://example.org#", "urn:oce:names#", "S231:x"] {
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         let context = Context::Map(crate::JsonMembers::of_distinct([(
             "ex".to_owned(),
             text(serde_json::json!(value)),
@@ -588,7 +588,7 @@ fn a_relative_token_is_refused_in_an_identity_slot_and_in_a_typing_slot() {
 fn relative_reference_names_its_slot_owner_and_token() {
     let table = table(&[]);
     let mut token = "gain.u".to_owned();
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     expand_identity(
         &mut token,
         "S231:isConnectedTo",

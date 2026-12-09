@@ -323,7 +323,11 @@ fn every_route_costs_a_multiple_of_the_document_and_never_tokens_times_the_bindi
                     assert!(refused.iter().all(|d| d.code == code), "{name}");
                     // No diagnostic holds the binding: each quotes the token as written.
                     let text: usize = refused.iter().map(|d| d.message.len()).sum();
-                    assert!(text <= 512 * tokens, "{name}: {text} bytes of messages");
+                    // A term and its suggested spelling may each quote a 512-byte identifier.
+                    assert!(
+                        text <= (512 + 2 * 512) * tokens,
+                        "{name}: {text} bytes of messages"
+                    );
                     (0, 0)
                 }
                 Outcome::Loads => {

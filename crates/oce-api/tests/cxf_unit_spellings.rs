@@ -20,8 +20,6 @@ use oce_api::{Engine, OcError, PointInfo};
 use serde_json::{Value as Json, json};
 
 const ROOT: &str = "http://example.org#Buildings.Controls.OBC.Examples.SeriesGain";
-// Both gai1.y and gai2.u have this reader subject; only their canonical IDs distinguish them.
-const GAIN_SUBJECT: &str = "http://example.org#Buildings.Controls.OBC.Examples.SeriesGain.ga…";
 const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";
 
 fn id(local: &str) -> String {
@@ -233,7 +231,7 @@ fn case_1_under_no_qudt_binding_is_refused_for_the_unbound_key() {
         refusal(&doc),
         vec![(
             "malformed-document".to_owned(),
-            Some(GAIN_SUBJECT.to_owned()),
+            Some(id("gai2.u")),
             "property `qudt:hasUnit` reads as `qudt:hasUnit` under a `qudt` prefix the \
              document's `@context` does not bind, so it names no property and the unit it \
              carries would be left unread; bind `qudt` to `http://qudt.org/schema/qudt#` or \
@@ -265,7 +263,7 @@ fn case_1_under_a_near_miss_of_a_qudt_namespace_is_refused_naming_the_namespace(
             refusal(&doc),
             vec![(
                 "vocabulary-namespace-mismatch".to_owned(),
-                Some(GAIN_SUBJECT.to_owned()),
+                Some(id("gai2.u")),
                 format!(
                     "property `qudt:hasUnit` names `hasUnit` in `{binding}`; the QUDT schema \
                      property `hasUnit` is read only in `http://qudt.org/schema/qudt#` and \
@@ -560,11 +558,11 @@ fn two_spellings_on_one_node_refuse_the_load_with_one_typed_diagnostic() {
         refusal(&doc),
         vec![(
             "malformed-document".to_owned(),
-            Some(GAIN_SUBJECT.to_owned()),
+            Some(id("gai1.y")),
             format!(
                 "node `{}` writes `S231:unit` twice, as `S231:unit` and as `qudt:hasUnit`; a \
                  property must have exactly one spelling",
-                GAIN_SUBJECT
+                id("gai1.y")
             )
         )]
     );

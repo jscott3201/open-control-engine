@@ -21,7 +21,7 @@ fn shared(pairs: &[(String, String)]) -> Vec<(SharedIri, SharedIri)> {
         .collect()
 }
 use crate::dto::CxfDocument;
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 /// A top input wired to a long String-typed top output, so the output's type is derived only
 /// when the pass-through edge is seen.
@@ -42,7 +42,7 @@ fn document(output: &str) -> CxfDocument {
 fn derived(doc: &CxfDocument, output: &str, edges: &[(&str, Vec<Arc<str>>)]) -> String {
     let boundary_in = HashSet::from(["urn:top:u"]);
     let boundary_out = HashSet::from([output]);
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     let types = derive_boundary_types(
         doc,
         edges
@@ -125,7 +125,7 @@ fn an_output_read_under_two_types_gives_each_pair_the_attributes_of_its_own_type
         .map(|input| (input.to_owned(), "urn:top:y".to_owned()))
         .to_vec();
     let (mut blocks, mut connectors, mut external) = (Vec::new(), Vec::new(), Vec::new());
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     materialize(
         shared(&pairs),
         &types,
@@ -156,7 +156,7 @@ fn an_output_read_under_two_types_gives_each_pair_the_attributes_of_its_own_type
 /// `materialize` must list what a read per pair straight into the import's list lists, in the
 /// same order, count what it counts, and give each pair the attributes that read gives (issue
 /// #750). Returns how many findings were listed and how many raised.
-fn reference_case(id_bytes: usize) -> (usize, u64) {
+fn reference_case(id_bytes: usize, wanted: usize) -> (usize, u64) {
     use std::collections::HashMap;
 
     use oce_model::ValueType;
@@ -194,7 +194,28 @@ fn reference_case(id_bytes: usize) -> (usize, u64) {
         .collect();
 
     let (mut blocks, mut connectors, mut external) = (Vec::new(), Vec::new(), Vec::new());
-    let mut diags = DiagnosticList::new();
+    let mut complete = ResolverDiagnostics::new();
+    for (input, output) in &pairs {
+        connector_attrs(
+            by_id[output.as_str()],
+            types[input.as_str()].expect("typed"),
+            &mut complete,
+        );
+    }
+    let room: usize = complete
+        .iter()
+        .take(wanted)
+        .map(|d| d.message.len() + d.subject.as_deref().map_or(0, str::len))
+        .sum();
+    let prepared = || {
+        let mut list = ResolverDiagnostics::new();
+        list.push(oce_diag::Diagnostic::error(
+            oce_diag::DiagCode::MalformedDocument,
+            "x".repeat(oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES - room),
+        ));
+        list
+    };
+    let mut diags = prepared();
     materialize(
         shared(&pairs),
         &types,
@@ -205,7 +226,7 @@ fn reference_case(id_bytes: usize) -> (usize, u64) {
         &mut diags,
     );
 
-    let mut reference = DiagnosticList::new();
+    let mut reference = prepared();
     let attrs: Vec<_> = pairs
         .iter()
         .map(|(input, output)| {
@@ -227,18 +248,16 @@ fn reference_case(id_bytes: usize) -> (usize, u64) {
         .map(|c| c.attrs.clone())
         .collect();
     assert_eq!(minted, attrs);
-    let listed = diags.len() - usize::from(diags.has_ended());
-    (listed, diags.raised())
+    let listed = diags.len() - 1 - usize::from(diags.has_ended());
+    (listed, diags.raised() - 1)
 }
 
 #[test]
 fn every_pair_raises_what_a_read_of_its_own_raises_wherever_the_list_ends() {
-    // At ids of 8 bytes every finding is listed; at longer ids the list ends after fewer and
-    // fewer, and the shared readings must still list, count and order them as reads per pair.
-    // Of the 43 findings, 43, 27, 11, 5 and 2 are listed.
+    // Select the remaining room by displayed bytes rather than the size of the hidden IDs.
     let mut listed = Vec::new();
-    for id_bytes in [8, 300_000, 700_000, 1_400_000, 3_000_000] {
-        let (count, raised) = reference_case(id_bytes);
+    for (id_bytes, wanted) in [(8, 43), (513, 27), (514, 11), (515, 5), (516, 2)] {
+        let (count, raised) = reference_case(id_bytes, wanted);
         assert_eq!(raised, 43);
         listed.push(count);
     }

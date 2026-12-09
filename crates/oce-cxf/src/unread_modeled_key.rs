@@ -72,9 +72,8 @@
 //! under `data.ashrae.org` that ends in a modeled name in some letter case, or one that ends in
 //! `hasUnit` in another case, is read whole, through the document's expansion budget.
 //!
-//! Every message quotes authored text as an excerpt of at most 64 bytes with each format or
-//! control character escaped ([`quoted`]); the node is the subject and is not
-//! repeated in the message.
+//! Messages quote a key in 64 bytes and a namespace or binding IRI in 512 bytes, before
+//! escaping format and control characters. The node is the subject.
 
 use crate::excerpt::quoted;
 use oce_diag::{DiagCode, Diagnostic};
@@ -303,7 +302,7 @@ pub(super) fn cased_has_unit_near_qudt(iri: &str) -> Option<String> {
                 && differs_in_case_only(miss.local.chars(), QUDT_HAS_UNIT)
         })
         .filter(|miss| !left_to_the_case_rule(miss, iri))
-        .map(|miss| quoted(miss.written))
+        .map(|miss| oce_diag::quoted_identifier(miss.written))
 }
 
 /// Whether the near miss `miss` of the expanded key `iri` is the case rule's and not a namespace
@@ -337,7 +336,7 @@ pub(super) fn bare_modeled_name(key: &str) -> Option<&'static str> {
 
 /// The refusal of the key `key` on the node `subject`, which has no prefix and is the modeled
 /// name `name` in some letter case. `binding` is what the `@context` term of that name binds,
-/// where one does: the refusal then quotes it, in at most 64 bytes, and does not tell the author
+/// where one does: the refusal then quotes the binding as an identifier, and does not tell the author
 /// only to write the modeled term they may not have meant (issue #830).
 pub(super) fn bare_refusal(
     key: &str,
@@ -346,7 +345,7 @@ pub(super) fn bare_refusal(
     subject: &str,
 ) -> Diagnostic {
     let key = quoted(key);
-    let message = match binding.map(quoted) {
+    let message = match binding.map(oce_diag::quoted_identifier) {
         None => format!(
             "property key `{key}` has no prefix, and no `@context` term of that name binds a \
              modeled property, so what it carries would be left unread; it is the modeled term \
@@ -366,7 +365,7 @@ pub(super) fn bare_refusal(
 /// What a key with no prefix that is the modeled name `name` is, for the message of a key that
 /// is one only once its surrounding whitespace is trimmed; `binding` as for [`bare_refusal`].
 pub(super) fn bare_described(name: &str, binding: Option<&str>) -> String {
-    match binding.map(quoted) {
+    match binding.map(oce_diag::quoted_identifier) {
         None => format!("it is the modeled term `{name}` without its namespace"),
         Some(binding) => format!(
             "it is the `@context` term that binds `{binding}`, and the modeled term `{name}` in \
@@ -444,7 +443,7 @@ pub(super) fn s231_namespace_near_miss(iri: &str) -> Option<NamespaceMiss> {
     Some(NamespaceMiss {
         name,
         cased: miss.local != name,
-        written: quoted(miss.written),
+        written: oce_diag::quoted_identifier(miss.written),
     })
 }
 

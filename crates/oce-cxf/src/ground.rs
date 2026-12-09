@@ -31,6 +31,56 @@ use oce_model::{Value, g36_integer_constant};
 
 use crate::dto::CxfValue;
 
+/// Parse an expression with the reader's field limits before a parse error renders a token.
+pub(crate) fn parse_expression(text: &str) -> Result<oce_expr::ExprAst, oce_expr::ExprError> {
+    oce_expr::parse_with_excerpts(
+        text,
+        oce_diag::identifier_excerpt,
+        oce_diag::reader_text_excerpt,
+    )
+    .map_err(display_expression_error)
+}
+
+fn display_expression_error(error: oce_expr::ExprError) -> oce_expr::ExprError {
+    use oce_expr::ExprError;
+    match error {
+        ExprError::UnknownIdent(name) => {
+            ExprError::UnknownIdent(oce_diag::quoted_identifier(&name))
+        }
+        ExprError::UnsupportedFunction(name) => {
+            ExprError::UnsupportedFunction(oce_diag::quoted_identifier(&name))
+        }
+        ExprError::NonCanonicalEnumeration {
+            written,
+            canonical,
+            member,
+        } => ExprError::NonCanonicalEnumeration {
+            written: oce_diag::quoted_identifier(&written),
+            canonical,
+            member: oce_expr::expected_member(canonical, &member).to_owned(),
+        },
+        other => other,
+    }
+}
+
+pub(crate) fn evaluate_finite(
+    text: &str,
+    scope: &dyn Scope,
+) -> Result<EvalResult, oce_expr::ExprError> {
+    evaluate_parsed_finite(&parse_expression(text)?, scope)
+}
+
+pub(crate) fn evaluate_parsed_finite(
+    ast: &oce_expr::ExprAst,
+    scope: &dyn Scope,
+) -> Result<EvalResult, oce_expr::ExprError> {
+    oce_expr::eval_finite(ast, scope).map_err(display_expression_error)
+}
+
+fn evaluate(text: &str, scope: &dyn Scope) -> Result<EvalResult, oce_expr::ExprError> {
+    oce_expr::eval(&parse_expression(text)?, scope).map_err(display_expression_error)
+}
+
 /// A typed grounding failure (mapped by the resolver to `GroundingFailed`). Never panics.
 #[derive(Debug)]
 pub(crate) enum GroundErr {
@@ -44,8 +94,7 @@ pub(crate) enum GroundErr {
         want: &'static str,
     },
     /// The `@type` datatype was not an XML Schema datatype this engine reads, written in full
-    /// (issue #612). Holds the datatype as an excerpt of at most 64 bytes ([`oce_diag::excerpt`]),
-    /// never whole.
+    /// (issue #612). Holds the displayed datatype identifier.
     UnknownDatatype(String),
     /// An `Expr` binding failed to evaluate to a ground value (unbound symbol, type error, …).
     Expr(oce_expr::ExprError),
@@ -98,19 +147,16 @@ impl fmt::Display for GroundErr {
                 "typed literal datatype `{}` is not an XML Schema datatype the engine reads; write \
                  it in full as `{XSD}` followed by `double`, `float`, `decimal`, `integer`, `int`, \
                  `long` or `boolean`",
-                oce_diag::visible(dt)
+                dt
             ),
             GroundErr::Expr(oce_expr::ExprError::NonCanonicalEnumeration {
                 written,
                 canonical,
                 member,
-            }) => f.write_str(&non_canonical_enumeration_message(
-                written,
-                &format!(
-                    "{canonical}.{}",
-                    oce_expr::expected_member(canonical, member)
-                ),
-            )),
+            }) => write!(
+                f,
+                "enumeration `{written}` is not written under its canonical class path; write `{canonical}.{member}`"
+            ),
             GroundErr::Expr(e) => write!(f, "expression binding did not ground: {e}"),
             GroundErr::NonScalar => f.write_str("binding did not ground to a scalar value"),
             GroundErr::ArrayShape(message) => f.write_str(message),
@@ -130,14 +176,14 @@ impl fmt::Display for GroundErr {
 }
 
 /// The refusal of an enumeration written under a path other than its canonical class path
-/// (issue #762): the written path quoted through [`oce_diag::excerpt`] and [`oce_diag::visible`],
+/// (issue #762): the written path quoted through [`oce_diag::quoted_identifier`],
 /// and the spelling expected, `expected` (engine text: the canonical path, with `.<member>` for a
 /// value). Shared by every site that refuses one: a grounded value, a conditional guard's literal
 /// and a typing IRI.
 pub(crate) fn non_canonical_enumeration_message(written: &str, expected: &str) -> String {
     format!(
         "enumeration `{}` is not written under its canonical class path; write `{expected}`",
-        oce_diag::visible(&oce_diag::excerpt(written))
+        oce_diag::quoted_identifier(written)
     )
 }
 
@@ -159,7 +205,7 @@ fn xsd_name(datatype: &str) -> Option<&str> {
 /// # Errors
 /// Returns a [`GroundErr`] on any parse / evaluation failure — never panics.
 pub(crate) fn ground_value(value: &CxfValue, scope: &dyn Scope) -> Result<Value, GroundErr> {
-    ground_with(value, scope, oce_expr::eval_str)
+    ground_with(value, scope, evaluate)
 }
 
 /// Ground a **parameter** binding under the engine-wide finiteness rule (issue #362).
@@ -174,7 +220,7 @@ pub(crate) fn ground_value(value: &CxfValue, scope: &dyn Scope) -> Result<Value,
 /// # Errors
 /// Every [`ground_value`] error, plus [`GroundErr::NonFinite`]. Never panics.
 pub(crate) fn ground_param_value(value: &CxfValue, scope: &dyn Scope) -> Result<Value, GroundErr> {
-    match ground_with(value, scope, oce_expr::eval_str_finite) {
+    match ground_with(value, scope, evaluate_finite) {
         Ok(Value::Real(v)) if !v.is_finite() => Err(GroundErr::NonFinite {
             value: non_finite_name(v),
             intermediate: false,
@@ -189,18 +235,34 @@ pub(crate) fn ground_param_value(value: &CxfValue, scope: &dyn Scope) -> Result<
 /// A non-finite value or intermediate (issue #362) reports `non-finite-parameter` with the
 /// **declaring instance** (`owner`) as subject and the parameter named in the message; every other
 /// failure keeps `grounding-failed` on the parameter node, as before.
+#[cfg(test)]
 pub(crate) fn ground_failure(error: &GroundErr, parameter_iri: &str, owner: &str) -> Diagnostic {
+    let (finding, subject) = grounding_finding(error, parameter_iri, owner);
+    finding.with_subject(subject)
+}
+
+/// Leave the subject borrowed so an array can share it across its elements' findings.
+pub(crate) fn grounding_finding<'a>(
+    error: &GroundErr,
+    parameter_iri: &'a str,
+    owner: &'a str,
+) -> (Diagnostic, &'a str) {
     match error {
-        GroundErr::NonFinite { .. } => Diagnostic::error(
-            error.diag_code(),
-            format!(
-                "parameter `{}` on `{owner}` {error}",
-                crate::resolve::local_name(parameter_iri)
+        GroundErr::NonFinite { .. } => (
+            Diagnostic::error(
+                error.diag_code(),
+                format!(
+                    "parameter `{}` on `{}` {error}",
+                    oce_diag::quoted_identifier(crate::resolve::local_name(parameter_iri)),
+                    oce_diag::quoted_identifier(owner)
+                ),
             ),
-        )
-        .with_subject(owner.to_owned()),
-        _ => Diagnostic::error(error.diag_code(), error.to_string())
-            .with_subject(parameter_iri.to_owned()),
+            owner,
+        ),
+        _ => (
+            Diagnostic::error(error.diag_code(), error.to_string()),
+            parameter_iri,
+        ),
     }
 }
 
@@ -259,7 +321,7 @@ fn ground_with(value: &CxfValue, scope: &dyn Scope, eval: ExprEval) -> Result<Va
 fn ground_typed(lexical: &str, datatype: &str) -> Result<Value, GroundErr> {
     let bad = |want: &'static str| GroundErr::BadLiteral {
         datatype: datatype.to_owned(),
-        lexical: lexical.to_owned(),
+        lexical: oce_diag::reader_text_excerpt(lexical).into_owned(),
         want,
     };
     match xsd_name(datatype) {
@@ -281,9 +343,9 @@ fn ground_typed(lexical: &str, datatype: &str) -> Result<Value, GroundErr> {
             .parse::<bool>()
             .map(Value::Boolean)
             .map_err(|_| bad("Boolean")),
-        _ => Err(GroundErr::UnknownDatatype(
-            oce_diag::excerpt(datatype).into_owned(),
-        )),
+        _ => Err(GroundErr::UnknownDatatype(oce_diag::quoted_identifier(
+            datatype,
+        ))),
     }
 }
 
@@ -603,7 +665,7 @@ mod tests {
     fn an_unknown_datatype_is_held_and_quoted_as_a_visible_excerpt() {
         let long = format!("http://example.org/{}#double", "x".repeat(1 << 20));
         let error = ground_typed("1", &long).expect_err("refused");
-        let held = format!("{}…", &long[..64]);
+        let held = format!("{}…", &long[..509]);
         assert!(
             matches!(&error, GroundErr::UnknownDatatype(h) if *h == held),
             "{error:?}"

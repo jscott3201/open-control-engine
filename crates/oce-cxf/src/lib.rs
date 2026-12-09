@@ -22,6 +22,7 @@
 use oce_model::ModelGraph;
 
 mod arrays;
+mod authored_diagnostics;
 mod authored_nodes;
 mod bridge;
 mod document_budget;
@@ -95,9 +96,9 @@ pub enum CxfError {
     /// [`oce_diag`] vocabulary, so a host sees one diagnostic shape across resolve + validate).
     ///
     /// The document reader displays authored fields in messages and subjects as visible excerpts:
-    /// at most 64 source bytes on a UTF-8 boundary, followed by `…` when truncated, with format
-    /// and control characters escaped. Subjects can coincide. Resolver findings about canonical
-    /// model identities can still carry the full identity.
+    /// at most 512 source bytes for subjects and identifiers, or 64 for literal and other free
+    /// text. Each is cut on a UTF-8 boundary and followed by `…` only if truncated, then format
+    /// and control characters are escaped. Different subjects can display alike.
     ///
     /// An import's list holds at most 8 MiB (8,388,608 bytes) of message and subject text, a
     /// subject counted for every diagnostic that carries it (GitHub issue #695). The first
@@ -145,7 +146,7 @@ pub enum CxfError {
 ///   `@graph[i]` when it wrote none);
 ///   the term for a term bound twice in a map of the `@context` and for a repeat inside a term's
 ///   definition in the `@context` map; and none for a repeat inside an entry of a `@context` list
-///   or at the document's top level. Authored subjects are display text: at most 64 source bytes
+///   or at the document's top level. Authored subjects are display text: at most 512 source bytes
 ///   on a UTF-8 boundary, with `…` on truncation and invisible characters escaped. Different
 ///   identities can have the same excerpt. A parse that cannot read back what it recorded is refused the
 ///   same way, with one `MalformedDocument` error that says so, never returned as a document with

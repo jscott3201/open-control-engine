@@ -353,8 +353,8 @@ fn tokens_that_name_no_s231_term_once_trimmed_are_left_to_the_later_checks() {
     ] {
         let doc = with(base(), id, "@type", json!(token));
         // A token longer than 64 bytes is quoted as an excerpt.
-        let shown = if token.len() > 64 {
-            format!("{}…", &token[..64])
+        let shown = if token.len() > 512 {
+            format!("{}…", &token[..509])
         } else {
             token.to_owned()
         };
@@ -418,8 +418,8 @@ fn a_long_token_and_its_term_are_quoted_as_excerpts() {
     let term = format!("{}é{}", "B".repeat(63), "k".repeat(1 << 20));
     let token = format!("S231:{term} ");
     let doc = with(base(), ROOT, "@type", json!(token));
-    let quoted = format!("{}…", &token[..64]);
-    let named = format!("{}…", "B".repeat(63));
+    let quoted = format!("{}…", &token[..509]);
+    let named = format!("{}…", &term[..509]);
     assert_eq!(
         refusal(&doc),
         vec![

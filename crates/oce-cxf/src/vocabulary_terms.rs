@@ -45,9 +45,9 @@ use std::sync::OnceLock;
 
 use oce_diag::{DiagCode, Diagnostic};
 
-use crate::excerpt::quoted;
+use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::export::S231_CONTEXT_IRI;
-use oce_diag::DiagnosticList;
+use oce_diag::quoted_identifier;
 
 /// Where a term of [`TERMS`] stands in the vendored `CXF-Core.jsonld`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,7 +159,12 @@ fn vocabulary() -> &'static HashSet<String> {
 
 /// Refuse a typing token in the S231 namespace whose term the vocabulary does not hold, after
 /// expansion; returns whether it refused. `owner` is the displayed node ID.
-pub(super) fn check_term(token: &str, slot: &str, owner: &str, diags: &mut DiagnosticList) -> bool {
+pub(super) fn check_term(
+    token: &str,
+    slot: &str,
+    owner: &str,
+    diags: &mut AuthoredDiagnostics,
+) -> bool {
     let Some(term) = token
         .strip_prefix(S231_CONTEXT_IRI)
         .or_else(|| token.strip_prefix("S231:"))
@@ -172,7 +177,7 @@ pub(super) fn check_term(token: &str, slot: &str, owner: &str, diags: &mut Diagn
     // One node may carry any number of typing tokens, each refused about the same `@id`, so the
     // refusal is built only while the list has room for it (GitHub issue #695).
     diags.raise(|| {
-        let (shown, named) = (quoted(token), quoted(term));
+        let (shown, named) = (quoted_identifier(token), quoted_identifier(term));
         let subject = if owner.is_empty() { &shown } else { owner };
         // A CDL block class the registry does not implement is refused as a leaf reader refuses
         // it in any other spelling, so the S231 and the `ex:` spellings of one class read the
@@ -184,7 +189,10 @@ pub(super) fn check_term(token: &str, slot: &str, owner: &str, diags: &mut Diagn
         {
             return Diagnostic::error(
                 DiagCode::ClassNotFound,
-                format!("no registered block class for `{}`", quoted(class_path)),
+                format!(
+                    "no registered block class for `{}`",
+                    oce_diag::quoted_identifier(class_path)
+                ),
             )
             .with_subject(subject.to_owned());
         }

@@ -4,7 +4,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{ValueType, enum_class_id, is_g36_integer_constant_package};
 
 use crate::dto::Node;
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 /// First `@type` term of a node, if any.
 pub(super) fn first_type(node: &Node) -> Option<&str> {
@@ -44,12 +44,15 @@ pub(super) fn declared_parameter_type(node: &Node) -> Option<ValueType> {
 }
 
 /// Derive a connector type, using `Real` only as dense-storage recovery after a diagnostic.
-pub(super) fn derive_value_type(node: &Node, diags: &mut DiagnosticList) -> ValueType {
+pub(super) fn derive_value_type(node: &Node, diags: &mut ResolverDiagnostics) -> ValueType {
     try_derive_value_type(node, diags).unwrap_or(ValueType::Real)
 }
 
 /// Derive a connector type without introducing a placeholder-based follow-on mismatch.
-pub(super) fn try_derive_value_type(node: &Node, diags: &mut DiagnosticList) -> Option<ValueType> {
+pub(super) fn try_derive_value_type(
+    node: &Node,
+    diags: &mut ResolverDiagnostics,
+) -> Option<ValueType> {
     if let Some(datatype) = &node.is_of_data_type {
         return value_type_of_datatype(&datatype.id).or_else(|| {
             // An enumeration named by another path than its canonical one (issue #762) keeps

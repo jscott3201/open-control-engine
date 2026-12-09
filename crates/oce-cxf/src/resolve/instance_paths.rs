@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 use oce_model::{ConnectorId, ModelGraph};
 
 use crate::dto::{CxfDocument, Node};
@@ -32,7 +32,7 @@ pub(super) fn charge_padded_outputs(
     doc: &CxfDocument,
     specialization: &Specialization,
     budget: &mut InstancePathBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> bool {
     let referents = contains_block_referents(doc);
     for node in &doc.graph {
@@ -88,7 +88,7 @@ fn padded_bytes(node: &Node) -> Option<Option<usize>> {
 pub(super) fn charge_boundary_inputs(
     graph: &ModelGraph,
     budget: &mut InstancePathBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     if graph.external_inputs.is_empty() {
         return;

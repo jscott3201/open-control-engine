@@ -88,12 +88,12 @@ use oce_diag::{DiagCode, Diagnostic};
 use super::expansion_budget::{ExpansionBudget, Site};
 use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
 use super::unread_modeled_key::{differs_in_case_only, under_s231_host};
+use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::export::S231_CONTEXT_IRI;
 use crate::format_controls::{describe, first_format_or_control};
 use crate::namespace_near_miss::namespace_near_miss;
 use crate::resolve::extension_blocks::EXTENSION_BLOCK_TERM;
-use oce_diag::DiagnosticList;
-use oce_diag::excerpt;
+
 use oce_diag::visible;
 
 /// The namespace IRI this engine bound through release 0.4.0. Kept only to refuse it.
@@ -114,7 +114,7 @@ pub(super) const FOREIGN_NAMESPACES: [&str; 3] =
 
 /// Refuse every `@context` binding that spells the S231 vocabulary in another namespace, in term
 /// order (the table is sorted, so the refusal list is deterministic).
-pub(super) fn check_bindings(table: &PrefixTable, diags: &mut DiagnosticList) {
+pub(super) fn check_bindings(table: &PrefixTable, diags: &mut AuthoredDiagnostics) {
     for (term, iri) in table {
         let refused = if term == "S231" {
             iri != S231_CONTEXT_IRI
@@ -122,8 +122,11 @@ pub(super) fn check_bindings(table: &PrefixTable, diags: &mut DiagnosticList) {
             iri == RETIRED_NAMESPACE
         };
         if refused {
-            diags.raise(|| {
-                let (term, iri) = (crate::excerpt::quoted(term), crate::excerpt::quoted(iri));
+            diags.raise_on(term, || {
+                let (term, iri) = (
+                    oce_diag::quoted_identifier(term),
+                    oce_diag::quoted_identifier(iri),
+                );
                 Diagnostic::error(
                     DiagCode::VocabularyNamespaceMismatch,
                     format!(
@@ -156,7 +159,7 @@ pub(super) fn check_typing(
     token: &str,
     slot: &str,
     owner: &str,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) -> bool {
     // The namespace the token is in, as written, and for all but the retired one the term it
     // names there.
@@ -178,11 +181,9 @@ pub(super) fn check_typing(
     // One node may carry any number of typing tokens, each refused about the same `@id`, so the
     // refusal is built only while the list has room for it (GitHub issue #695).
     diags.raise(|| {
-        let quoted = excerpt(token);
-        let quoted = visible(&quoted);
+        let quoted = oce_diag::quoted_identifier(token);
         let subject: &str = if owner.is_empty() { &quoted } else { owner };
-        let namespace = excerpt(namespace);
-        let namespace = visible(&namespace);
+        let namespace = oce_diag::quoted_identifier(namespace);
         let message = match term {
             None => format!(
                 "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary is \
@@ -206,8 +207,7 @@ pub(super) fn check_typing(
                  read only in `{S231_CONTEXT_IRI}`; write the S231 term with no whitespace"
             ),
             Some(term) => {
-                let named = excerpt(term);
-                let named = visible(&named);
+                let named = oce_diag::quoted_identifier(term);
                 format!(
                     "{slot} `{quoted}` on node `{owner}` is in `{namespace}`; the S231 vocabulary \
                      is read only in `{S231_CONTEXT_IRI}`; write it as `S231:{named}`"
@@ -265,11 +265,10 @@ fn prefix_case_refusal(
     slot: &str,
     owner: &str,
 ) -> Diagnostic {
-    let quoted = excerpt(token);
-    let quoted = visible(&quoted);
+    let quoted = oce_diag::quoted_identifier(token);
     let subject: &str = if owner.is_empty() { &quoted } else { owner };
-    let named = excerpt(term);
-    let (prefix, named) = (visible(prefix), visible(&named));
+    let named = oce_diag::quoted_identifier(term);
+    let prefix = visible(prefix);
     let message = if term.is_empty() {
         format!(
             "{slot} `{quoted}` on node `{owner}` is `{prefix}:`, which is `S231:` in another \
@@ -313,36 +312,35 @@ fn whitespace_look_alike_refusal(
     slot: &str,
     owner: &str,
 ) -> Diagnostic {
-    let quoted = excerpt(token);
-    let visible_token = visible(&quoted);
+    let visible_token = oce_diag::quoted_identifier(token);
     let subject: &str = if owner.is_empty() {
         &visible_token
     } else {
         owner
     };
-    let named = excerpt(term);
-    let named = visible(&named);
+    let named = oce_diag::quoted_identifier(term);
     let place = match found {
-        LookAlike::Namespace(written) => format!("in `{}`", visible(&excerpt(written))),
+        LookAlike::Namespace(written) => format!("in `{}`", oce_diag::quoted_identifier(written)),
         LookAlike::Prefix(prefix) => format!(
             "after `{}:`, which is `S231:` in another letter case",
             visible(prefix)
         ),
     };
+    let debug_token = oce_diag::identifier_excerpt(token);
     let message = if term.is_empty() {
         format!(
-            "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace; without it, it \
+            "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace; without it, it \
              names no term {place}; write the type as `S231:` followed by the term it means"
         )
     } else if term.contains(char::is_whitespace) {
         format!(
-            "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace, and whitespace \
+            "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace, and whitespace \
              inside it too, so as written it names no term {place}; write the S231 term with no \
              whitespace"
         )
     } else {
         format!(
-            "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace; without it, it \
+            "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace; without it, it \
              names `{named}` {place}; write it as `S231:{named}`"
         )
     };
@@ -364,13 +362,13 @@ pub(super) fn check_typing_controls(
     token: &str,
     slot: &str,
     owner: &str,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) -> bool {
     let Some(invisible) = first_format_or_control(token.trim()) else {
         return false;
     };
     diags.raise(|| {
-        let quoted = visible(&excerpt(token)).into_owned();
+        let quoted = oce_diag::quoted_identifier(token);
         let subject = if owner.is_empty() { &quoted } else { owner };
         Diagnostic::error(
             DiagCode::MalformedDocument,
@@ -411,7 +409,7 @@ pub(super) fn check_typing_whitespace(
     owner: &str,
     table: &PrefixTable,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) -> bool {
     let trimmed = token.trim();
     if trimmed == token {
@@ -440,8 +438,8 @@ pub(super) fn check_typing_whitespace(
         return look_alike_once_trimmed(token, trimmed, expanded, slot, owner, budget, diags);
     };
     diags.raise(|| {
-        let (quoted, named) = (excerpt(token), term.excerpt());
-        let visible_token = visible(&quoted);
+        let (visible_token, named) = (oce_diag::quoted_identifier(token), term.excerpt());
+        let debug_token = oce_diag::identifier_excerpt(token);
         let subject = if owner.is_empty() {
             &visible_token
         } else {
@@ -451,13 +449,13 @@ pub(super) fn check_typing_whitespace(
             // No spelling of it without the surrounding whitespace names a term, so none is
             // offered.
             format!(
-                "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace, and \
+                "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace, and \
                  whitespace inside it too, so it names no term in `{namespace}` as written; write \
                  the S231 term with no whitespace"
             )
         } else {
             format!(
-                "{slot} {quoted:?} on node `{owner}` carries surrounding whitespace; without it, \
+                "{slot} {debug_token:?} on node `{owner}` carries surrounding whitespace; without it, \
                  it names `{named}` in `{namespace}`; write it as `S231:{named}`"
             )
         };
@@ -477,7 +475,7 @@ fn look_alike_once_trimmed(
     slot: &str,
     owner: &str,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) -> bool {
     let joined;
     let read = match expanded {
@@ -535,7 +533,7 @@ mod tests {
     }
 
     fn refusals(bindings: &[(&str, &str)]) -> Vec<(String, String)> {
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         check_bindings(&table(bindings), &mut diags);
         diags
             .into_iter()
@@ -583,10 +581,10 @@ mod tests {
 
     #[test]
     fn a_namespace_mismatch_quotes_the_authored_binding_or_term() {
-        let lead = format!("urn:{}", "x".repeat(59));
+        let lead = format!("urn:{}", "x".repeat(504));
         for (field, shown) in [
             (
-                format!("{lead}界{}", "z".repeat((1 << 20) - 66)),
+                format!("{lead}界{}", "z".repeat((1 << 20) - 511)),
                 format!("{lead}…"),
             ),
             ("urn:x\u{202e}z".to_owned(), "urn:x\\u{202E}z".to_owned()),
@@ -598,7 +596,7 @@ mod tests {
                 let refused = refusals(&[(term, iri)]);
                 assert_eq!(refused.len(), 1);
                 assert_eq!(refused[0].0, subject);
-                assert!(refused[0].1.len() < 256 && refused[0].1.contains(&format!("`{shown}`")));
+                assert!(refused[0].1.len() < 768 && refused[0].1.contains(&format!("`{shown}`")));
             }
         }
     }
@@ -719,7 +717,7 @@ mod tests {
             ("http://data.ashrae.org/s231#Block", true),
             ("s231:Block", true),
         ] {
-            let mut diags = DiagnosticList::new();
+            let mut diags = AuthoredDiagnostics::new();
             let (checks, found) = checks_made_by(|| check_typing(token, "@type", "n", &mut diags));
             assert_eq!((checks, found), (1, refused), "{:?}", token.get(..40));
             assert_eq!(diags.len(), usize::from(refused));
@@ -729,7 +727,7 @@ mod tests {
             "http://data.ashrae.org/S231P#Real",
             "https://data.ashrae.org/S231P#Real",
         ] {
-            let mut diags = DiagnosticList::new();
+            let mut diags = AuthoredDiagnostics::new();
             let (checks, found) = checks_made_by(|| check_typing(token, "@type", "n", &mut diags));
             assert_eq!((checks, found), (0, true), "{token}");
         }

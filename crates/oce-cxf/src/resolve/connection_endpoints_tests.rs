@@ -6,8 +6,8 @@ use std::sync::Arc;
 use oce_model::{ConnectorId, Dir, ValueType};
 
 use super::{EndpointId, EndpointLookups, EndpointTable};
+use crate::resolve::ResolverDiagnostics;
 use crate::resolve::specialize::Specialization;
-use oce_diag::DiagnosticList;
 
 struct Fixture<'a> {
     specialization: Specialization,
@@ -174,7 +174,7 @@ fn collect_rendered(fixture: &Fixture<'_>, edges: &[(&str, &str)]) -> String {
         ValueType::Real,
         0,
     )];
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     let collected = crate::resolve::connections::collect(
         edges.iter().copied(),
         lookups,

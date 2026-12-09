@@ -163,7 +163,15 @@ fn many_outputs(outputs: usize, id_bytes: usize, malformed: bool) -> Vec<u8> {
     } else {
         ""
     };
-    let id = |j: usize| format!("urn:o{j:03}:{}", "x".repeat(id_bytes - 10));
+    // The displayed prefix contains DELs: even bounded subjects put real pressure
+    // on the displayed-text budget. The hidden suffix still costs 16 KiB to copy.
+    let id = |j: usize| {
+        format!(
+            "urn:o{j:03}:{}{}",
+            "\u{7f}".repeat(500),
+            "x".repeat(id_bytes - 509)
+        )
+    };
     let mut inputs = Vec::new();
     let mut nodes = String::new();
     for j in 0..outputs {
@@ -221,10 +229,8 @@ fn read_total(bytes: &[u8]) -> (u64, bool) {
 #[test]
 fn readings_made_once_the_list_has_ended_hold_no_findings() {
     // 192 outputs with 16 KiB `@id`s, each read by its two pairs: a reading made once the list
-    // has ended builds no finding and keeps only their count, so what the malformed attributes
-    // add to the bytes the read requests is about the list, never every output's findings. (The read's peak is its 12 MB document's, which
-    // the findings never reach.) [measured: 6,584,230 bytes more than the same document with
-    // well-formed attributes; 39,321,550 when every reading built and held its findings]
+    // has ended builds no finding and keeps only their count. Compare with the same
+    // inputs, including the escaped subjects, without the six malformed attributes.
     let (malformed, ended) = read_total(&many_outputs(192, 16 * 1024, true));
     assert!(ended, "the list ends");
     let (clean, _) = read_total(&many_outputs(192, 16 * 1024, false));

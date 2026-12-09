@@ -51,8 +51,8 @@
 //! `hasUnit` can be refused, so any other is ruled out by that one comparison: it costs no
 //! near-miss check and no allocation.
 //!
-//! Every message quotes authored text (the key, the namespace as written) as an excerpt of at
-//! most 64 bytes with each format or control character escaped ([`quoted`]), and
+//! Every message quotes the key at 64 bytes and the namespace IRI at 512 bytes, before
+//! escaping format and control characters, and
 //! holds no other text of the document's, so a document sets neither the size of a message nor
 //! the characters in it. The node is the subject, and is not repeated in the message.
 
@@ -96,7 +96,7 @@ pub(super) enum UnreadHasUnit {
 /// check and no allocation. For one that does it is three more comparisons and at most four
 /// near-miss checks, each linear in `iri`, and for a path in another case one comparison no
 /// longer than a namespace and a name; the one allocation, made only for a refused key, is the
-/// excerpt of the namespace, at most 64 bytes of the document's text.
+/// excerpt of the namespace, at most 512 bytes before escaping.
 pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
     if !iri.ends_with(QUDT_HAS_UNIT) {
         return None;
@@ -116,7 +116,9 @@ pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
         .filter_map(|namespace| namespace_near_miss(iri, namespace))
         .find(|miss| miss.local == QUDT_HAS_UNIT)
         .filter(|miss| !left_to_the_case_rule(miss, iri))?;
-    Some(UnreadHasUnit::Namespace(quoted(miss.written)))
+    Some(UnreadHasUnit::Namespace(oce_diag::quoted_identifier(
+        miss.written,
+    )))
 }
 
 impl UnreadHasUnit {
@@ -427,18 +429,17 @@ mod tests {
     }
 
     #[test]
-    fn a_megabyte_of_namespace_and_of_key_is_quoted_in_at_most_64_bytes_each() {
-        // A megabyte of separators: the namespace is cut to 64 bytes and marked.
+    fn a_megabyte_namespace_and_key_use_their_respective_field_limits() {
         let iri = format!("http://qudt.org/schema/qudt{}hasUnit", "/#".repeat(1 << 19));
         let Some(UnreadHasUnit::Namespace(written)) = unread_has_unit(&iri) else {
             panic!("a near miss");
         };
-        // 27 bytes of scheme, host and path, then 37 of separators: 18 pairs and a `/`.
+        // 27 bytes of scheme, host and path, then 482 bytes of separators.
         assert_eq!(
             written,
-            format!("http://qudt.org/schema/qudt{}/…", "/#".repeat(18))
+            format!("http://qudt.org/schema/qudt{}…", "/#".repeat(241))
         );
-        assert_eq!(written.len(), 64 + "…".len());
+        assert_eq!(written.len(), 512);
         // The megabyte key is quoted in 64 bytes by both refusals.
         for refusal in [
             UnreadHasUnit::UnboundPrefix.refusal(&iri, "n"),
@@ -446,7 +447,9 @@ mod tests {
             UnreadHasUnit::Namespace(written.clone()).refusal(&iri, "n"),
             UnreadHasUnit::Namespace(written.clone()).whitespace_refusal(&iri, "n"),
         ] {
-            assert!(refusal.message.len() < 512, "{}", refusal.message.len());
+            let key = format!("`{}…`", &iri[..61]);
+            assert!(refusal.message.contains(&key));
+            assert!(refusal.message.len() < 1024, "{}", refusal.message.len());
         }
     }
 

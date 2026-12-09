@@ -383,7 +383,7 @@ fn a_megabyte_of_key_is_quoted_in_at_most_64_bytes() {
     let megabyte = 1 << 20;
     // Whitespace around the unbound key.
     let key = format!("qudt:hasUnit{}", " ".repeat(megabyte));
-    let quoted = format!("qudt:hasUnit{}…", " ".repeat(64 - "qudt:hasUnit".len()));
+    let quoted = format!("qudt:hasUnit{}…", " ".repeat(61 - "qudt:hasUnit".len()));
     assert_eq!(
         refusal(&with(document(unbound_context()), PORT, &key, json!("K"))),
         vec![padded(PORT, &quoted, UNBOUND_WITHOUT)]
@@ -398,16 +398,19 @@ fn a_megabyte_of_key_is_quoted_in_at_most_64_bytes() {
         refusal(&with(document(context), PORT, &key, json!("K"))),
         vec![wrong_namespace(
             PORT,
-            &format!("{}…", "q".repeat(64)),
+            &format!("{}…", "q".repeat(61)),
             "https://qudt.org/schema/qudt#"
         )]
     );
     // A megabyte of separators: both the key and the namespace as written are cut.
     let key = format!("http://qudt.org/schema/qudt{}hasUnit", "/".repeat(megabyte));
-    let cut = format!("http://qudt.org/schema/qudt{}…", "/".repeat(64 - 27));
+    let shown_key = format!("{}…", &key[..61]);
+    let shown_namespace = format!("{}…", &key[..509]);
     let diags = refusal(&with(upstream(), PORT, &key, json!("K")));
-    assert_eq!(diags, vec![wrong_namespace(PORT, &cut, &cut)]);
-    assert!(diags[0].message.len() < 512, "{}", diags[0].message.len());
+    assert_eq!(
+        diags,
+        vec![wrong_namespace(PORT, &shown_key, &shown_namespace)]
+    );
 }
 
 #[test]
@@ -415,7 +418,7 @@ fn a_megabyte_node_id_is_excerpted_in_the_subject_and_absent_from_the_message() 
     // The message holds the key and the namespace and no other authored text, so a long `@id`
     // does not set its size: the same bytes as for a short one.
     let long = format!("http://example.org#U.{}", "n".repeat(1 << 20));
-    let shown = format!("{}…", &long[..64]);
+    let shown = format!("{}…", &long[..509]);
     for (context, key, expected) in [
         (
             unbound_context(),

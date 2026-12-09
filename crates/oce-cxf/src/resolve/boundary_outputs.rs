@@ -7,7 +7,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Attrs, BoundaryOutput, ConnectorId, NoAttrs, ValueType};
 
 use crate::dto::{CxfDocument, Node};
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::attrs::connector_attrs;
 use super::connections::OutputDriver;
@@ -20,7 +20,7 @@ pub(super) fn materialize(
     doc: &CxfDocument,
     sources: &HashMap<String, ConnectorId>,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Vec<BoundaryOutput> {
     doc.graph
         .iter()
@@ -45,7 +45,7 @@ pub(super) fn materialize(
 fn declared_attrs(
     node: &Node,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Attrs {
     match boundary_types.get(node.id.as_str()).copied().flatten() {
         Some(vt) => connector_attrs(node, vt, diags),
@@ -76,7 +76,7 @@ pub(super) struct DeclaredOutputs<'s, 'a> {
 pub(super) fn check_declared_interface(
     top: &Node,
     outputs: &DeclaredOutputs<'_, '_>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let mut refused = refuse_shadowed(
         top,
@@ -108,7 +108,7 @@ fn refuse_only_dropped<'doc>(
     top: &'doc Node,
     outputs: &DeclaredOutputs<'_, '_>,
     refused: &mut HashSet<&'doc str>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     for iri in top.has_output.iter().map(|r| r.id.as_str()) {
         if outputs.only_dropped.contains(iri)
@@ -141,7 +141,7 @@ fn refuse_shadowed<'doc>(
     boundary_in: &HashSet<&str>,
     boundary_out: &HashSet<&str>,
     conn_of_iri: &HashMap<&str, ConnectorId>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> HashSet<&'doc str> {
     let mut shadowed: HashSet<&str> = HashSet::new();
     for iri in top
@@ -171,7 +171,7 @@ fn refuse_shadowed<'doc>(
 /// post-specialization multiplicity means two surviving values claim one declared name.
 fn refuse_multiply_driven(
     drivers: &HashMap<String, HashSet<OutputDriver>>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     // Emit in output-IRI order rather than hash order. `finalize_diags` re-sorts the resolver's
     // diagnostics before they leave the crate; sorting here keeps the push order canonical too.
@@ -206,7 +206,7 @@ fn warn_undriven(
     by_id: &HashMap<&str, &Node>,
     drivers: &HashMap<String, HashSet<OutputDriver>>,
     refused: &HashSet<&str>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let mut seen: HashSet<&str> = HashSet::new();
     for iri in top.has_output.iter().map(|r| r.id.as_str()) {

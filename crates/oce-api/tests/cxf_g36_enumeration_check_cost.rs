@@ -3,8 +3,8 @@
 //! `TESTING.md`: cost is asserted with deterministic measures).
 //!
 //! A parameter typed by a G36 enumeration has its value judged before grounding, once for each
-//! instance that lists it, and a refusal quotes the value's whole text (`G36 enum literal `<text>`
-//! is not fully qualified`). The check built that message for every listing, so a node with a
+//! instance that lists it, and a refusal quotes the value as a visible excerpt. The check used
+//! to quote the whole value for every listing, so a node with a
 //! 64 KiB value listed by `N` instances built `N × 64 KiB` of messages, even once the read's
 //! diagnostic list had ended at its 8 MiB and kept none of them. A refusal is now built only while
 //! the list has room for it, so what the messages cost a read is held to the list's budget
@@ -72,37 +72,23 @@ fn refusal(text: &str) -> Diagnostic {
 
 #[test]
 fn a_long_value_many_instances_list_costs_its_refusals_at_most_the_list_budget() {
-    // 256, 512 and 1,024 leaves list one node whose value is 64 KiB. The refusals fill the list's
-    // 8 MiB, and the rest are counted without being built: from 1x to 4x the leaves, what the
-    // read requests grows by each leaf's own share of the document, never by a copy of the value.
-    // [measured: totals of 42,656,686 / 49,200,742 / 62,289,774, 25,563 bytes a further leaf,
-    // peaks of 12.3 / 15.7 / 22.7 MB; before, totals of 67,844,910 / 124,765,414 / 238,607,342,
-    // 222,346 bytes a further leaf]
+    // The opening quote is part of the literal. Even the largest fan-out keeps every enum
+    // refusal; grounding has its own, independent budget for the strings in parameter tables.
     let text = string_literal(64 * 1024);
+    let expected = refusal(&format!("\"{}…", "x".repeat(60)));
+    assert_eq!(expected.message.len() + "urn:g.e".len(), 113);
     let mut totals = Vec::new();
     for leaves in [256_u64, 512, 1_024] {
         let (diagnostics, info) = refused(&listed_by(leaves as usize, &text));
-        let (closing, listed) = diagnostics.split_last().expect("a list");
-        assert_eq!(closing.code, DiagCode::ResourceLimitExceeded, "{leaves}");
-        // Each leaf raises the refusal and the list holds 127 of them; the closing error counts
-        // the rest with whatever else the read raised after the list ended.
-        let unlisted: u64 = closing
-            .message
-            .split(' ')
-            .next()
-            .and_then(|n| n.parse().ok())
-            .expect("a count");
-        assert!(unlisted >= leaves - 127, "{leaves}: {}", closing.message);
-        assert!(
-            closing.message.contains(
-                " more diagnostic(s) are not listed, the first of them `unknown-enum-literal` \
-                 on `urn:g.e`"
-            ),
-            "{leaves}: {}",
-            closing.message
-        );
-        assert_eq!(listed.len(), 127, "{leaves}");
-        assert!(listed.iter().all(|d| *d == refusal(&text)), "{leaves}");
+        let mut count = 0;
+        for finding in diagnostics
+            .iter()
+            .filter(|d| d.code == DiagCode::UnknownEnumLiteral)
+        {
+            assert_eq!(finding, &expected);
+            count += 1;
+        }
+        assert_eq!(count, leaves);
         assert!(info.bytes_max <= 32 * 1024 * 1024, "{leaves}: {info:?}");
         totals.push(info.bytes_total);
     }
@@ -140,10 +126,10 @@ fn every_listing_raises_the_same_refusal_while_the_list_has_room() {
     );
 }
 
-/// The minimal loop with `leaves` more leaves, each listing the node `urn:g.e` of
-/// [`listed_by`] with the value `text`, then the node `urn:g.t` whose value is `1.0`, typed by
-/// `type_iri` when one is given.
-fn listed_with_typed(leaves: usize, text: &str, type_iri: Option<&str>) -> Vec<u8> {
+/// One leaf lists a typed probe before the filler and `further` times after it. The filler
+/// grounds successfully, but each listing raises a 113-byte enum finding.
+fn listed_with_typed(further: usize, type_iri: Option<&str>) -> Vec<u8> {
+    let text = string_literal(65);
     let long = format!(
         "{{ \"@id\": \"urn:g.e\", \"S231:isOfDataType\": {{ \"@id\": \
          \"http://example.org#{VENTILATION}\" }}, \"S231:value\": \"{}\" }}",
@@ -157,38 +143,50 @@ fn listed_with_typed(leaves: usize, text: &str, type_iri: Option<&str>) -> Vec<u
         None => "{ \"@id\": \"urn:g.t\", \"S231:value\": 1.0 }".to_owned(),
     };
     named_leaves(
-        leaves,
+        1,
         |i| format!("urn:c{i}"),
-        |_| vec!["urn:g.e".to_owned(), "urn:g.t".to_owned()],
+        |_| {
+            let mut refs = vec!["urn:g.t".to_owned()];
+            refs.extend(std::iter::repeat_n(
+                "urn:g.e".to_owned(),
+                (8 << 20) / 113 + 1,
+            ));
+            refs.extend(std::iter::repeat_n("urn:g.t".to_owned(), further));
+            refs
+        },
         &[long, typed],
     )
 }
 
 #[test]
 fn a_typing_iri_refusal_is_built_only_while_the_list_has_room() {
-    // 256 and 512 leaves each list the long-valued node, whose refusals end the list after about
-    // 127 leaves, and a node typed by an unknown CDL enumeration, whose refusal (283 bytes) names
-    // every CDL enumeration. Against the same node untyped, a further leaf adds less than one
-    // refusal: the typed node's refusal is built only while the list has room. [measured: the typed
-    // node adds 127,747 bytes at 256 leaves and at 512, none a further leaf]
-    let text = string_literal(64 * 1024);
+    // Compare identical lists with and without the unknown enumeration on the probe. Its first
+    // finding is visible; the probes after the closing error must cost less than one message each.
     let unknown = "http://example.org#Buildings.Controls.OBC.CDL.Types.ZeroTim";
     let mut added = Vec::new();
     let mut message_bytes = 0;
-    for leaves in [256, 512] {
-        let (diagnostics, typed) = refused(&listed_with_typed(leaves, &text, Some(unknown)));
+    for further in [256, 512] {
+        let (diagnostics, typed) = refused(&listed_with_typed(further, Some(unknown)));
         message_bytes = diagnostics
             .iter()
             .find(|d| d.subject.as_deref() == Some("urn:g.t"))
             .expect("the typed node is refused")
             .message
             .len() as u64;
-        let (_, untyped) = refused(&listed_with_typed(leaves, &text, None));
-        added.push(typed.bytes_total - untyped.bytes_total);
+        let (control, untyped) = refused(&listed_with_typed(further, None));
+        for findings in [&diagnostics, &control] {
+            let last = findings.last().expect("a closing error");
+            assert_eq!(last.code, DiagCode::ResourceLimitExceeded);
+            assert!(
+                last.message
+                    .contains("the first of them `unknown-enum-literal` on `urn:g.e`")
+            );
+        }
+        added.push(i128::from(typed.bytes_total) - i128::from(untyped.bytes_total));
     }
-    let per_leaf = (added[1] - added[0]) / 256;
+    let per_leaf = (added[1] - added[0]).unsigned_abs() / 256;
     assert!(
-        per_leaf < message_bytes,
-        "{per_leaf} bytes a further leaf: {added:?}"
+        per_leaf < u128::from(message_bytes),
+        "{per_leaf} bytes a further listing: {added:?}"
     );
 }

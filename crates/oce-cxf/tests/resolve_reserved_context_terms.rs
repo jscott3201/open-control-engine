@@ -125,7 +125,7 @@ fn the_term_underscore_is_refused_and_a_blank_node_token_stays_relative() {
     // A long binding is quoted in 64 bytes.
     let long = format!("http://example.org/{}#", "x".repeat(200));
     let context = json!({ "S231": S231_NS, "_": long });
-    let quoted = format!("binds `{}…`", &long[..64]);
+    let quoted = format!("binds `{long}`");
     assert_eq!(
         refusal(&document(context, "http://example.org#R.con", CONSTANT)),
         [blank_node_term(&quoted)]

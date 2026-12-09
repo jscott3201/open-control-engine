@@ -1,9 +1,9 @@
 //! What a refusal list costs a load, in requested bytes and allocations and never in elapsed time
 //! (GitHub issue #695; `TESTING.md`: cost is asserted with deterministic measures).
 //!
-//! A diagnostic may copy a canonical node ID into both subject and message. Reader diagnostics
-//! excerpt authored IDs (issue #915); resolver diagnostics can retain full identities. In either
-//! case the list holds at most
+//! A diagnostic may display a canonical node ID in both subject and message. Reader and
+//! resolver diagnostics bound that display while lookup and sorting use full identities.
+//! The list holds at most
 //! 8 MiB of message and subject text, a subject counted for every diagnostic that carries it; the
 //! first diagnostic that does not fit ends the list, and one `resource-limit-exceeded` error
 //! counts that diagnostic and every later one and names the first of them.
@@ -544,9 +544,9 @@ fn text(diagnostics: &[Diagnostic]) -> usize {
         .sum()
 }
 
-/// `text` as a message quotes authored text of more than 64 bytes: its first 64 and an ellipsis.
-fn excerpt(text: &str) -> String {
-    format!("{}…", &text[..64])
+/// The fixture's long ASCII identifier as displayed: its first 509 bytes and an ellipsis.
+fn displayed_id(text: &str) -> String {
+    format!("{}…", &text[..509])
 }
 
 fn bytes(count: usize) -> u64 {
@@ -590,63 +590,30 @@ pub(crate) fn assert_routes_hold(
             let (info, diagnostics) = refused(&document);
             let name = format!("{}, {items} items", route.name);
 
-            if excerpted {
-                let shown = excerpt(&id);
-                assert_eq!(diagnostics.len(), (route.raised)(items), "{name}");
+            let shown = displayed_id(&id);
+            let own: Vec<_> = diagnostics
+                .iter()
+                .filter(|d| {
+                    d.code == route.code
+                        && (d.subject.as_deref() == Some(shown.as_str())
+                            || d.message.contains(&shown)
+                            || d.message.contains(&format!("{}…", &id[..61])))
+                })
+                .collect();
+            assert_eq!(
+                own.len(),
+                (route.raised)(items),
+                "{name}: wrong number of bounded findings"
+            );
+            if excerpted || route.code == DiagCode::ConditionalGuardUnknownParameter {
+                assert_eq!(diagnostics.len(), own.len(), "{name}");
                 assert!(
-                    diagnostics.iter().all(|d| d.code == route.code
-                        && d.subject.as_deref() == Some(shown.as_str())
-                        && d.message.len() < 1024),
+                    own.iter()
+                        .all(|d| d.subject.as_deref() == Some(shown.as_str())),
                     "{name}"
                 );
-            } else {
-                // The list ends with the closing error, and the route's diagnostics before it name
-                // the long `@id`. Listed and counted, every finding is accounted for.
-                let (last, listed) = diagnostics.split_last().expect("diagnostics");
-                let own: Vec<&Diagnostic> = listed
-                    .iter()
-                    .filter(|diagnostic| {
-                        diagnostic.code == route.code
-                            && (diagnostic.message.contains(&id)
-                                || diagnostic
-                                    .subject
-                                    .as_deref()
-                                    .is_some_and(|s| s.contains(&id)))
-                    })
-                    .collect();
-                assert!(
-                    !own.is_empty(),
-                    "{name}: {:?}",
-                    listed.first().map(|d| d.code)
-                );
-                let raised = (route.raised)(items);
-                let unlisted = raised.checked_sub(own.len()).expect("no more than raised");
-                assert!(unlisted > 0, "{name}: the list did not end");
-                assert_eq!(last.code, DiagCode::ResourceLimitExceeded, "{name}");
-                let counted: usize = last
-                    .message
-                    .split(' ')
-                    .next()
-                    .and_then(|count| count.parse().ok())
-                    .expect("the closing error starts with its count");
-                assert!(
-                    counted >= unlisted && counted - unlisted <= 8,
-                    "{name}: {counted} counted, {unlisted} of the route's own left out"
-                );
-                // It names the first finding left out: one of the route's own.
-                let leading = format!(
-                    "{counted} more diagnostic(s) are not listed, the first of them `{}` on `",
-                    route.code
-                );
-                assert!(
-                    last.message.starts_with(&leading),
-                    "{name}: {}",
-                    last.message
-                );
-                assert!(last.message.len() <= 256, "{name}: {}", last.message);
-                assert_eq!(last.subject, None, "{name}");
-                assert!(text(listed) <= BUDGET, "{name}");
             }
+            assert!(text(&diagnostics) <= BUDGET, "{name}");
 
             // The peak is the budget and what reading the document holds. [measured: 6.1 to
             // 11.7 MB across the cases, for documents of 0.27 to 0.57 MB; 106 to 316 MB with no
@@ -657,14 +624,20 @@ pub(crate) fn assert_routes_hold(
                 info.bytes_max,
                 document.len()
             );
-            costs.push((info, document.len()));
+            costs.push((info, text(&diagnostics)));
         }
         // Each further item costs a fixed number of bytes and allocations, whether its finding
         // fits as an excerpt or is counted after the list ends. Never copy the full `@id` again.
         let (small, large) = (&costs[0], &costs[1]);
         let further = bytes(ITEMS[1] - ITEMS[0]);
         assert!(
-            large.0.bytes_total - small.0.bytes_total <= further_bytes * further,
+            large.0.bytes_total - small.0.bytes_total
+                <= further_bytes * further
+                    + if route.code == DiagCode::ConditionalGuardUnknownParameter {
+                        0
+                    } else {
+                        2 * bytes(large.1.saturating_sub(small.1))
+                    },
             "{}: {} more bytes requested for {further} more items",
             route.name,
             large.0.bytes_total - small.0.bytes_total
@@ -686,59 +659,33 @@ fn embedded_references(id: &str, key: &str, count: usize) -> Vec<u8> {
 
 #[test]
 fn a_list_that_fills_the_budget_exactly_is_whole_and_one_byte_more_ends_it() {
-    // An embedded reference's diagnostic names its node twice, in the message and as a subject
-    // of its own. What else its message holds is measured on a short `@id`.
-    let short = long_id(64);
-    let (_, probe) = refused(&embedded_references(&short, "r", 1));
-    assert_eq!(probe.len(), 1, "{probe:?}");
-    assert_eq!(probe[0].code, DiagCode::NonSubsetConstruct);
-    let fixed = text(&probe) - 2 * short.len();
-
-    // Sixteen diagnostics of exactly a sixteenth of the budget each. The token is in the message
-    // once, so a second character makes an odd remainder even.
-    let each = BUDGET / 16;
-    let token = if (each - fixed).is_multiple_of(2) {
-        "r"
-    } else {
-        "rr"
-    };
-    let id = long_id((each - fixed - (token.len() - 1)) / 2);
-
-    let (_, whole) = refused(&embedded_references(&id, token, 16));
-    assert_eq!(whole.len(), 16);
+    // Each DEL displays as eight bytes. The 252-byte source ID displays as 1,946 bytes
+    // in each field, and 204 bytes of other message text bring each finding to 4 KiB.
+    let id = format!("urn:{}xxxxxx", "\u{7f}".repeat(242));
+    let displayed = format!("urn:{}xxxxxx", "\\u{007F}".repeat(242));
+    let each = 4096;
+    let fit = BUDGET / each;
+    let (_, whole) = refused(&embedded_references(&id, "r", fit));
+    assert_eq!(whole.len(), fit);
     assert_eq!(text(&whole), BUDGET);
-    assert!(
-        whole
-            .iter()
-            .all(|diagnostic| diagnostic.code == DiagCode::NonSubsetConstruct
-                && diagnostic.subject.as_deref() == Some(id.as_str())),
-        "every finding is listed, and nothing else"
-    );
-
-    // One more finding of the same size: the same sixteen are listed, and it is counted.
-    let (_, one_more) = refused(&embedded_references(&id, token, 17));
-    assert_eq!(one_more.len(), 17);
-    assert_eq!(&one_more[..16], &whole[..]);
-    let first = format!("`non-subset-construct` on `{}`", excerpt(&id));
-    assert_eq!(one_more[16], closing(1, &first));
-
-    // The same sixteen findings, each one byte longer in its message: fifteen fit.
-    let longer = format!("{token}r");
-    let (_, one_byte_more) = refused(&embedded_references(&id, &longer, 16));
-    assert_eq!(one_byte_more.len(), 16);
-    assert_eq!(text(&one_byte_more[..15]), 15 * (each + 1));
-    assert_eq!(one_byte_more[15], closing(1, &first));
+    assert!(whole.iter().all(|d| d.code == DiagCode::NonSubsetConstruct
+        && d.subject.as_deref() == Some(displayed.as_str())
+        && d.message.len() == each - displayed.len()));
+    let first = format!("`non-subset-construct` on `{displayed}`");
+    let (_, more) = refused(&embedded_references(&id, "r", fit + 1));
+    assert_eq!(&more[..fit], &whole);
+    assert_eq!(&more[fit..], &[closing(1, &first)]);
+    let (_, longer) = refused(&embedded_references(&id, "rr", fit));
+    assert_eq!(text(&longer[..fit - 1]), (fit - 1) * (each + 1));
+    assert_eq!(&longer[fit - 1..], &[closing(1, &first)]);
 }
 
 mod receipt_cost;
 
 #[test]
 fn a_refusal_list_holds_its_text_and_a_fixed_amount_for_each_diagnostic() {
-    // Two full lists: fifteen diagnostics of half a megabyte, and tens of thousands of about a
-    // hundred bytes. What the returned error holds, once the load has returned, is the text and
-    // a record for each diagnostic.
-    // Each surplus key also counts against the 65,536 unmodeled-value limit.
-    for (id_bytes, items) in [(ID_BYTES, 400_usize), (64, 60_000)] {
+    // The long owner now yields hundreds of bounded findings; short owners still fill the list.
+    for (id_bytes, items, each) in [(ID_BYTES, 400_usize, 1228), (64, 60_000, 332)] {
         let id = long_id(id_bytes);
         let document = embedded_references(&id, "r", items);
         Engine::new()
@@ -750,15 +697,15 @@ fn a_refusal_list_holds_its_text_and_a_fixed_amount_for_each_diagnostic() {
         let error = result.expect("ran").expect_err("refused");
         let diagnostics = error.diagnostics();
         let held = text(diagnostics);
-        assert_eq!(
-            diagnostics.last().unwrap().code,
-            DiagCode::ResourceLimitExceeded
-        );
-        assert!(
-            held > BUDGET - 2 * ID_BYTES,
-            "{items} references, {held} bytes held, last: {}",
-            diagnostics.last().unwrap().message
-        );
+        let listed = items.min(BUDGET / each);
+        assert_eq!(diagnostics.len(), listed + usize::from(listed < items));
+        assert_eq!(text(&diagnostics[..listed]), listed * each);
+        if listed < items {
+            assert_eq!(
+                diagnostics[listed],
+                closing(items - listed, &format!("`non-subset-construct` on `{id}`"))
+            );
+        }
         assert!(
             info.bytes_current
                 <= i64::try_from(held + 112 * diagnostics.len() + 4_096).expect("fits"),
@@ -808,16 +755,26 @@ fn fan_in(id: &str, pairs: usize, malformed: bool) -> Vec<u8> {
 
 #[test]
 fn the_attributes_of_an_output_read_once_a_pass_through_pair_are_built_only_while_listed() {
-    // 512 pairs onto a 12 KiB output `@id`, six findings a pair: past the budget a finding is
-    // counted, not built, so what the findings add to the load is about the budget whatever the
-    // number of pairs. [measured: 17,037,412 bytes more than the same document with well-formed
-    // attributes; 75 MB or more when each of the 3,072 findings was built and dropped]
+    // All six findings per pair fit with the bounded subject. Replaying one output's
+    // attributes must still share its identity across all 512 pairs.
     let id = long_id(12 * 1024);
     let malformed = fan_in(&id, 512, true);
     let (info, diagnostics) = refused(&malformed);
+    assert_eq!(diagnostics.len(), 6 * 512 + 1);
+    let assignment: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.code == DiagCode::SingleAssignment)
+        .collect();
+    assert_eq!(assignment.len(), 1);
     assert_eq!(
-        diagnostics.last().map(|d| d.code),
-        Some(DiagCode::ResourceLimitExceeded)
+        assignment[0].message,
+        "boundary output is multiply driven (distinct drivers 512)"
+    );
+    let shown = displayed_id(&id);
+    assert!(
+        diagnostics
+            .iter()
+            .all(|d| d.subject.as_deref() == Some(shown.as_str()))
     );
     let well_formed = fan_in(&id, 512, false);
     Engine::new()

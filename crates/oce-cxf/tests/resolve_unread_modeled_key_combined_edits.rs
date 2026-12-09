@@ -344,7 +344,7 @@ fn a_bare_name_a_term_binds_elsewhere_is_refused_naming_the_binding() {
     ));
     let quoted = format!(
         "http://example.org/{}…",
-        "p".repeat(64 - "http://example.org/".len())
+        "p".repeat(61 - "http://example.org/".len())
     );
     assert_eq!(diags, [bare_bound(PORT, "unit", "unit", &quoted)]);
     assert!(diags[0].message.len() < 512, "{}", diags[0].message.len());

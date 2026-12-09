@@ -2,7 +2,8 @@
 //! said when every refusal was built before it was raised (issue #799): one case for each way a
 //! G36 enumeration's value is refused and each way a typing IRI is.
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::resolve::ResolverDiagnostics;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_expr::{EvalResult, Scope};
 use oce_model::{EnumClassId, Value};
 
@@ -32,9 +33,9 @@ fn raised(type_iri: &str, value: CxfValue) -> Vec<Diagnostic> {
         "S231:isOfDataType": { "@id": type_iri },
     }))
     .expect("a node");
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     validate_enumeration_parameter_value(&node, &value, &OneName, &mut diags);
-    let (listed, closing) = diags.into_parts();
+    let (listed, closing) = diags.into_list().0.into_parts();
     assert!(closing.is_none());
     listed
 }
@@ -47,6 +48,22 @@ fn on_the_node(code: DiagCode, message: &str) -> Vec<Diagnostic> {
 /// A G36 value written as the expression `text`.
 fn expr(text: &str) -> CxfValue {
     CxfValue::Expr(text.to_owned())
+}
+
+#[test]
+fn a_qualified_enum_reference_keeps_the_member_after_byte_sixty_four() {
+    let reference = format!("{VENTILATION}.notAMember");
+    assert_eq!(reference.len(), 70);
+    assert_eq!(
+        raised(
+            &format!("http://example.org#{VENTILATION}"),
+            expr(&reference)
+        ),
+        on_the_node(
+            DiagCode::UnknownEnumLiteral,
+            &format!("unknown G36 enum literal `{reference}`"),
+        )
+    );
 }
 
 #[test]

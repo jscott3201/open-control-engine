@@ -42,6 +42,12 @@ Every rejection is a diagnostic with three parts:
 - an optional **subject** (the `@id` of the offending node, where one exists),
 - a **message**.
 
+Before escaping, the reader limits subjects and identifiers (including class paths, qualified
+enum references and instance or parameter names) to 512 bytes, and literals, labels, literal units and
+unqualified member text to 64. It includes `…` within that limit only when it truncates, then
+escapes format and control characters. Use the displayed subject to locate candidates in the
+source; different complete identities can have the same displayed subject.
+
 The *rejecting* rules below — except Rule 6, whose rejections are generic diagnostics with no
 tag — are contract rules: their messages begin with a
 stable machine-readable tag of the form `composite/<rule-id>: ` (note the single trailing space

@@ -276,7 +276,7 @@ fn a_rewrite_reads_the_aliases_alone_and_gives_the_node_a_whole_reread_gave() {
         assert_eq!(aliases.len(), spelled.len(), "{spelled:?}");
         let kept = node.other.len() - aliases.len();
         let whole = reread_whole(&node, &aliases).expect("re-reads");
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         let as_written = |key: &str| graph.value(0, key);
         rewrite(
             &mut node,
@@ -402,7 +402,7 @@ fn a_refused_rewrite_leaves_the_node_as_it_was_read() {
         let (mut node, aliases, graph) = node_with_aliases(more, &spelled);
         let before = (written(&node), format!("{node:?}"));
         let whole = reread_whole(&node, &aliases);
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         rewrite(
             &mut node,
             &aliases,
@@ -411,7 +411,7 @@ fn a_refused_rewrite_leaves_the_node_as_it_was_read() {
             &|key| graph.value(0, key),
             &mut diags,
         );
-        let (listed, _) = diags.into_parts();
+        let (listed, _) = diags.into_list().0.into_parts();
         let raised: Vec<&str> = listed.iter().map(|d| d.message.as_str()).collect();
         let messages = if messages.is_empty() {
             let keys: Vec<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
@@ -553,7 +553,7 @@ fn every_modeled_term_a_node_already_writes_refuses_an_alias_of_it() {
                 key: by_iri(term),
                 term,
             }];
-            let mut diags = DiagnosticList::new();
+            let mut diags = AuthoredDiagnostics::new();
             // The alias's value is never asked for: the second spelling is refused first.
             rewrite(
                 &mut node,
@@ -563,7 +563,7 @@ fn every_modeled_term_a_node_already_writes_refuses_an_alias_of_it() {
                 &|_| None,
                 &mut diags,
             );
-            let (listed, _) = diags.into_parts();
+            let (listed, _) = diags.into_list().0.into_parts();
             let raised: Vec<&str> = listed.iter().map(|d| d.message.as_str()).collect();
             let expected = format!(
                 "node `urn:n` writes `S231:{term}` twice, as `S231:{term}` and as `{}`; a \

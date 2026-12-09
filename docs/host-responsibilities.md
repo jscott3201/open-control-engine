@@ -554,7 +554,7 @@ is matched after the same expansion, on every node that carries one:
     `http://qudt.org/vocab/unit/HasUnit`; issue #830), and in a near miss of a schema namespace
     (`https://qudt.org/schema/qudt#HasUnit`).
 
-  The message names the key and the namespace as written, each in at most 64 bytes with format
+  The message names the key (up to 64 bytes) and the namespace IRI (up to 512 bytes), with format
   and control characters escaped, and the two namespaces the property is read in. Bind `qudt` to
   one of them, as every modelica-json translation does, or write `S231:unit`. Under a prefix
   bound to a namespace that is no QUDT one and no near miss of one, `hasUnit` is that
@@ -588,7 +588,8 @@ through a closed table:
   writes for a unit its table lacks (`http://data.ashrae.org/S231#s/K` is `s/K`). The text is not
   empty and holds no whitespace and no format or control character;
 - **any other IRI is refused** as `non-subset-construct`, subject the node, with the IRI quoted in
-  at most 64 bytes: a relative reference (`{"@id": "degC"}`), an `@id` that holds whitespace, a
+  at most 512 bytes before escaping: a relative reference (`{"@id": "degC"}`), an `@id` that
+  holds whitespace, a
   `unit:` prefix the document binds to another vocabulary or not at all, a name the table lacks,
   and the two entries left out of it. Those two
   are `unit:M3-PER-MIN`, which modelica-json writes for `cfm` and which is cubic metres a minute,
@@ -743,7 +744,7 @@ and the message names the IRI found and the IRI expected:
   its trailing term, and a composite's not at all, so a nested composite typed that way loaded
   and ran its children as a composite's, and a connector typed
   `http://data.ashrae.org/s231#RealOutput` loaded. The message names the namespace or the prefix
-  as written and the term to write, each quoted in at most 64 bytes, and offers no spelling for
+  as written and the term to write, using the reader's identifier limit, and offers no spelling for
   a term that holds whitespace. A prefix in another case that the document binds and that
   expands the token is read through its binding. With surrounding whitespace such a token is the
   whitespace near miss below, one `malformed-document` whose spelling is the trimmed token's
@@ -773,7 +774,7 @@ and the message names the IRI found and the IRI expected:
     and that no binding expands is relative, and is refused as such (below).
 
 - A typed literal whose datatype is no absolute IRI as written (issue #612, owner ruling of
-  2026-12-01): `relative-iri`, subject the node, the datatype quoted in at most 64 bytes, in a
+  2026-12-01): `relative-iri`, subject the node, the datatype quoted as an identifier, in a
   value or bound (`S231:value`, `S231:min`, `S231:max`, `S231:nominal`, each element of an array
   value among them) and in a term (`S231:unit`, `S231:quantity`, `S231:displayUnit`). A value's
   datatype was read by its last `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}`
@@ -785,7 +786,7 @@ and the message names the IRI found and the IRI expected:
   2026-12-01): `http://www.w3.org/2001/XMLSchema#` followed by `double`, `float` or `decimal` (a
   Real), `integer`, `int` or `long` (an Integer), or `boolean`, written in full, the names the
   authoring importer reads. Any other is `grounding-failed` where the value is grounded, subject the
-  parameter, the datatype quoted in at most 64 bytes with each `Cf` or `Cc` character written
+  parameter, the datatype quoted as an identifier with each `Cf` or `Cc` character written
   `\u{…}`: `http://example.org#double`, `urn:x/double` and `http://evil.example/integer` were read
   by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. A term's typed
   literal (`unit`, `quantity`, `displayUnit`) is read for its lexical form alone; its datatype is
@@ -889,15 +890,15 @@ nothing is normalised (one key keeps one spelling):
 A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
 context is read (`malformed-document`, subject the term), once and whether or not anything is
 written through it: every key, typing token and `@id` read through it would carry the character.
-The term is quoted in at most 64 bytes with the character written `\u{…}`, in the message and,
-since issue #830, as the subject.
+The message and subject both display the term under the 512-byte identifier limit, with
+control and format characters written as `\u{…}`.
 
 A key whose expansion is read whole to be judged (one under `data.ashrae.org` that ends in a
 modeled name, or one that ends in `hasUnit`) and does not fit the document's 8 MiB expansion
 budget is refused as `resource-limit-exceeded` and nothing else: since issue #830 it is not also
 refused as a modeled name with no prefix.
 
-Each message quotes the key and the namespace as written in at most 64 bytes, with format and
+Each message quotes the key in at most 64 bytes and the namespace IRI in at most 512, with format and
 control characters escaped; the node is the subject and is not repeated. A key that is one of
 the last four classes only once its surrounding whitespace is trimmed is one
 `malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
@@ -1031,15 +1032,23 @@ when the document changes. An index alone cannot identify the same authored conn
 
 ### Matching a CXF reader diagnostic to authored text
 
-For a repeated member, a context or scoped-context error, a modeled property-key error,
-and an identity, typing or expansion-budget error, the reader displays at most **64 UTF-8
-bytes per authored field**. It takes the longest prefix that ends on a character boundary,
-adds `…` if it cut anything, then escapes Unicode format and control characters, for example
-U+202E as `\u{202E}`. The same rule applies to an authored **subject** (issue #915).
-Short, visible names still compare exactly. Two different IDs can share a displayed subject;
-use the diagnostic code for branching and the subject for display or to narrow a search in
-the source document. Do not use the excerpt as a unique key. Expansion, reference lookup
-and the loaded model continue to use the complete strings.
+Before escaping, a CXF subject or identifier fits **512 bytes**: an `@id`, IRI, class path,
+qualified enum reference, instance name or parameter name. Literals, labels, literal units and
+unqualified member text fit **64 bytes**. A field within its limit stays whole. Otherwise
+the reader keeps the longest UTF-8 prefix of at most 509 or 61 bytes respectively and appends `…`.
+It then escapes Unicode format and control characters (for example, U+202E as `\u{202E}`).
+Short, visible IDs compare exactly. Two different IDs can share a displayed subject;
+use the diagnostic code for branching and the subject to narrow a search in the source.
+Expansion, reference lookup and reader ordering still use the complete identities.
+
+A warning-only document previously refused solely because its diagnostic text overflowed
+may now load: the reader charges the bounded, displayed warnings. If they all fit, the host
+receives every warning. If they still exceed 8 MiB, a subjectless `resource-limit-exceeded`
+error closes the list and the load is refused. The charge is the displayed message plus
+the displayed subject after escaping. For example, 14,900 unused-input warnings with 512-byte
+ASCII subjects fit. Replacing three ASCII bytes in each subject with one U+202E leaves the
+source length unchanged, but its eight-byte `\u{202E}` spelling adds five displayed bytes
+per warning. The reader lists 14,847 warnings and the closing error counts the remaining 53.
 
 The following distinctions matter to a host:
 
@@ -1050,13 +1059,8 @@ The following distinctions matter to a host:
   detail for a re-read property quotes the decoder's already-escaped string, keeping its
   expected type. Neither is a source span. A `CxfError::Json` is the decoder's error, outside
   the typed diagnostic list.
-- After expansion, structural resolution, lowering, expression evaluation and model validation
-  have their own diagnostics. They may identify a canonical node, path, expression or literal
-  in full (for example, the subject of `unused-boundary-input`). A resolver message listing
-  surplus keys on a reference or term shows up to four visible excerpts and counts the rest.
-  Those diagnostics remain
-  subject to the [aggregate list limit](#a-refusal-list-is-a-bounded-answer), not a universal
-  64-byte limit on their fields.
+- A resolver message listing surplus keys on a reference or term shows up to four visible
+  excerpts and counts the rest. Validator and export diagnostics have their own contracts.
 
 ### A member written twice
 
@@ -1078,10 +1082,10 @@ writes it more than once, naming the key (64 bytes of it at most, invisible char
 a node's own key included since issue #901), how many times it is written, and where, sorted as
 every refusal list is and held to the list's budget ([A refusal list is a bounded
 answer](#a-refusal-list-is-a-bounded-answer)). The subject is the node for a repeat on a node or in
-one of its values (the displayed excerpt of its `@id`, or `@graph[<i>]` when it wrote none); the term for a term bound twice
-in a `@context` map, and for a repeat inside a term's definition in the `@context` map; none for a
-repeat inside an entry of a `@context` list or at the document's top level. A node's own key written
-twice keeps the wording and code it had when the resolver refused it ("node `<id>` writes the
+one of its values (the displayed excerpt of its `@id`, or `@graph[<i>]` when it wrote none);
+the term for a term bound twice in a `@context` map or for a repeat inside its definition;
+none for a repeat inside an entry of a `@context` list or at the document's top level. A node's
+own key written twice keeps the wording and code it had when the resolver refused it ("node `<id>` writes the
 key `<key>` 3 times; a key may appear once per node, and a repeat would silently keep only one of
 the values"), with the key quoted as every other key is: until issue #901 it was quoted whole and
 raw, so a node writing a 1 MiB key twice was refused with a message over 1 MiB, and a key holding
@@ -1102,7 +1106,7 @@ it. JSON-LD 1.1 merges the maps in order and lets the later binding win, and so 
 "http://example.org/foreign#"}, {"S231": "http://data.ashrae.org/S231#"}]` loaded as if `S231`
 were bound once. Since issue #902 (owner ruling of 2026-12-04) the import refuses a term a later
 map binds to a different IRI, in either order, as `non-subset-construct`: one diagnostic per term,
-subject the term, naming it (64 bytes at most, invisible characters escaped) and the positions of
+subject the term, naming it (512 bytes before escaping, marker included) and the positions of
 the map that first bound it and of the first map that bound it otherwise, and quoting no IRI. It is
 the same silent override as a term bound twice in one map, and the engine refuses other legal
 JSON-LD outside its subset (`@base`, `@vocab`, remote and scoped contexts) too. The refusal comes
@@ -1134,7 +1138,7 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Side of a disabled node at a nested composite's boundary (the walk through pruned containers, which the nesting bound does not cover) | 65 parent hops a connection, one more than the nesting depth (issue #855) | `crates/oce-cxf/src/resolve/composite_orientation/inactive.rs` | `MalformedDocument` diagnostic (`composite/nesting-too-deep`) naming the nested port (active or disabled, input or output, issues #866 and #907), for a disabled node connected to it or listing it as an output whose side the walk cannot reach, past depth 64 or round a cycle among pruned composites; every walk stops at the bound, however deep the chain |
 | Composite boundary path | 64 non-top `isConnectedTo` hops | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Composite boundary work | 65,536 target examinations and 8 MiB of aggregate target-IRI bytes per document | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
-| Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |
+| Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of displayed messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |
 | Diagnostic text of one validator pass (unification, validation, a block's parameters) | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-validate/src/lib.rs` | the same: the pass ends with the closing error after its sorted diagnostics |
 | Diagnostic text of one CXF export, its deferral warnings included | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-cxf/src/export.rs` | the same: the list ends with the closing error, and the export is refused (`CxfError::Validation`) even when everything left out was a warning |
 | Absent elements of a parameter-declared shape (a `TimeTable`'s cells, an `ExtractSignal`'s defaulted selectors) | one finding a shape, naming the count and the first four | `crates/oce-validate/src/rules/params_absent.rs` | `parameter-out-of-range`, found from the elements bound, never by walking the shape |
@@ -1378,10 +1382,10 @@ its node costs (7.3 KB).
 
 ### A refusal list is a bounded answer
 
-A diagnostic can copy document text: its subject may be an
-[excerpt](#matching-a-cxf-reader-diagnostic-to-authored-text) or a full canonical `@id`, and
-its message can name the same node. The CXF reader holds the diagnostics of one read, a refusal list or the warnings
-of a load, to 8 MiB of text (issue #695). What you can rely on:
+A diagnostic can name the same node in its
+[displayed subject and message](#matching-a-cxf-reader-diagnostic-to-authored-text).
+The CXF reader holds the refusal list or warnings of one load to 8 MiB of displayed text
+(issue #695). What you can rely on:
 
 - **The bound.** The messages and subjects of the listed diagnostics are at most 8,388,608
   bytes together. A subject is counted for every diagnostic that carries it, whether or not the
@@ -1389,18 +1393,16 @@ of a load, to 8 MiB of text (issue #695). What you can rely on:
   log or bind each diagnostic with its subject. `load_cxf_with_receipt`, which copies every
   record's subject, holds no more than the bound again for the import stage.
 - **What that is in memory.** A returned list holds its text and one record for each
-  diagnostic, with no spare capacity in a message. Measured: 1,073 bytes beside 7.9 MB of text
-  for sixteen large diagnostics, and 64 bytes a diagnostic, 1.26 times the text, for 33,421 of
-  about 250 bytes. Where diagnostics share a subject the list holds less than its text. While
-  a load runs, the reader holds that list beside the document it parsed: peaks of 6.1 to
-  11.7 MB for the refused documents of 0.27 to 0.57 MB that the cost tests measure.
+  diagnostic, with no spare capacity in a message. Record and allocation overhead do not
+  count against the text budget. Where diagnostics share a subject, the list holds fewer
+  text bytes than it charges.
 - **Past the bound.** Diagnostics are listed in the order the reader raises them. The first one
   that does not fit ends the list: it and every later one are counted, never listed, even where
   a later one would have fit. The list then ends with one `resource-limit-exceeded` error with
   no subject. Its message starts with the count and names the first diagnostic left out, by its
-  code and at most 64 bytes of its subject with format and control characters escaped:
-  `385 more diagnostic(s) are not listed, the first of them `malformed-document` on
-  `urn:long:xxx…`: a diagnostic list holds at most 8388608 bytes of message and subject text`.
+  code and displayed subject (already bounded and escaped):
+  ``385 more diagnostic(s) are not listed, the first of them `malformed-document` on
+  `urn:long:xxx…`: a diagnostic list holds at most 8388608 bytes of message and subject text``.
   One diagnostic larger than the whole bound therefore leaves that error alone, and it still
   says what was refused and where. The diagnostics before it are in the reader's usual order.
 - **Where the closing error is.** Last in `CxfError::Validation` and in
@@ -1410,17 +1412,12 @@ of a load, to 8 MiB of text (issue #695). What you can rely on:
 - **It is always a refusal, for warnings too.** The closing error is an error whatever was
   left out, so a document that raises nothing but warnings is refused once they pass the
   bound: the bound is the one reason a document with no error of its own does not load. A load
-  never succeeds with warnings missing. Measured at the edge on the reader
-  (`oce_cxf::import_cxf`, which has no admission limit): 127 unused boundary inputs with 64 KiB
-  `@id`s written out, a document of 16.7 MB, load with 127 warnings, and 128 are refused.
-  Through the facade that document is over the admission limit, and the same inputs written
-  through a prefix are refused first for what expansion adds
-  ([below](#expansion-adds-a-bounded-amount-to-a-document)): 8 MiB of warnings about distinct
-  nodes takes 16 MiB of `@id`s, each written on its node and in a reference.
-- **A list within the bound is whole.** Every diagnostic the reader raises is listed, with its
-  message and subject as they are: nothing is shortened, cut, merged or dropped. Every tracked
-  document and every document of `open-control-library` is far inside the bound (the largest
-  list among them is 196 diagnostics and 29,460 bytes, from a document of 201,721 bytes).
+  never succeeds with warnings missing. For example, a 512-byte ID and a 48-byte warning
+  cost 560 bytes per unused input: 14,979 warnings fit, and the next one refuses the load.
+- **A list within the bound is whole.** Every diagnostic the reader raises is listed. Authored
+  fields are shortened only under the display rules above; the list drops or merges no finding.
+  Every tracked document and every document of `open-control-library` is far inside the bound:
+  the largest list among them is 196 diagnostics and 29,460 bytes, from a document of 201,721 bytes.
 - **Work.** Where one node can raise a diagnostic per item of a list the document sets (its
   keys, its `@type` tokens, its references, its `hasInstance` members, its repeated children, a
   composite's repeated declarations, the elements of a broadcast array, a parameter it lists
@@ -1485,7 +1482,7 @@ unless the reader counts it: 1,024 such tokens, a document of 78,157 bytes, load
   refused with one `resource-limit-exceeded` error. Its subject is the displayed node ID, or the
   displayed token for a node's own `@id`. For a key, the reader displays the node ID as written,
   or `@graph[i]` where it has none: keys are read before any `@id` is expanded.
-  Its message quotes at most 64 bytes of the token, escaped, and states the
+  Its message quotes the token under the 512-byte identifier limit, escapes it, and states the
   sizes: ``@type `p:T` expands to 65547 bytes through the document's @context, 65544 more than
   it is written in; expansion had added 8324709 bytes, and may add at most 8388608 to one
   document``. Nothing after that token is read, so the list holds that error and whatever was

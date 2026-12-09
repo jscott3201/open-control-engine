@@ -38,7 +38,7 @@
 //!   IRI of its own, which the reader never makes (every connector it makes is named by a node,
 //!   a listed member or a padded identity). Only a hand-built graph has one.
 
-use oce_diag::{DiagCode, Diagnostic, excerpt};
+use oce_diag::{DiagCode, Diagnostic};
 
 /// Maximum number of bytes the identities one document holds under its blocks' instance IRIs
 /// may take together: 8 MiB (issue #807; owner ruling of 2026-11-23). Each is counted as the
@@ -162,7 +162,7 @@ impl InstancePathRefusal {
                 "{what} of {size} byte(s) under `{}` does not fit: the identities the document \
                  holds under instance IRIs already take {used} of the \
                  {MAX_DOCUMENT_INSTANCE_PATH_BYTES} bytes a document may hold",
-                excerpt(owner)
+                oce_diag::quoted_identifier(owner)
             ),
         )
         .with_subject(subject.to_owned())
