@@ -639,12 +639,12 @@ pub fn parse(text: &str) -> Result<ExprAst, ExprError> {
     parse_with_excerpts(text, |s| s.into(), |s| s.into())
 }
 
-/// Parse as [`parse`], letting a diagnostic consumer excerpt names and literals before
+/// Parse as [`parse()`], letting a diagnostic consumer excerpt names and literals before
 /// they are formatted inside parse-error details. Neither callback changes a parsed token
 /// or a name used for lookup. Debug quotations escape the returned text once.
 ///
 /// # Errors
-/// Returns the same typed errors as [`parse`].
+/// Returns the same typed errors as [`parse()`].
 pub fn parse_with_excerpts(
     text: &str,
     name: fn(&str) -> alloc::borrow::Cow<'_, str>,
