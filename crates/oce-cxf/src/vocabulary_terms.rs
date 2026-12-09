@@ -45,9 +45,9 @@ use std::sync::OnceLock;
 
 use oce_diag::{DiagCode, Diagnostic};
 
+use crate::excerpt::quoted;
 use crate::export::S231_CONTEXT_IRI;
 use oce_diag::DiagnosticList;
-use oce_diag::excerpt;
 
 /// Where a term of [`TERMS`] stands in the vendored `CXF-Core.jsonld`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,7 +158,7 @@ fn vocabulary() -> &'static HashSet<String> {
 }
 
 /// Refuse a typing token in the S231 namespace whose term the vocabulary does not hold, after
-/// expansion; returns whether it refused. `owner` is the node's expanded `@id`.
+/// expansion; returns whether it refused. `owner` is the displayed node ID.
 pub(super) fn check_term(token: &str, slot: &str, owner: &str, diags: &mut DiagnosticList) -> bool {
     let Some(term) = token
         .strip_prefix(S231_CONTEXT_IRI)
@@ -172,8 +172,8 @@ pub(super) fn check_term(token: &str, slot: &str, owner: &str, diags: &mut Diagn
     // One node may carry any number of typing tokens, each refused about the same `@id`, so the
     // refusal is built only while the list has room for it (GitHub issue #695).
     diags.raise(|| {
-        let (quoted, named) = (excerpt(token), excerpt(term));
-        let subject = if owner.is_empty() { &quoted } else { owner };
+        let (shown, named) = (quoted(token), quoted(term));
+        let subject = if owner.is_empty() { &shown } else { owner };
         // A CDL block class the registry does not implement is refused as a leaf reader refuses
         // it in any other spelling, so the S231 and the `ex:` spellings of one class read the
         // same.
@@ -184,14 +184,14 @@ pub(super) fn check_term(token: &str, slot: &str, owner: &str, diags: &mut Diagn
         {
             return Diagnostic::error(
                 DiagCode::ClassNotFound,
-                format!("no registered block class for `{}`", excerpt(class_path)),
+                format!("no registered block class for `{}`", quoted(class_path)),
             )
             .with_subject(subject.to_owned());
         }
         Diagnostic::error(
             DiagCode::MalformedDocument,
             format!(
-                "{slot} `{quoted}` on node `{owner}` names `{named}`, which is no term of the S231 \
+                "{slot} `{shown}` on node `{owner}` names `{named}`, which is no term of the S231 \
                  vocabulary the engine reads (a CXF-Core class or data type, a term the engine \
                  writes, a registered CDL block class, or a CDL or G36 enumeration type by its full \
                  path)"

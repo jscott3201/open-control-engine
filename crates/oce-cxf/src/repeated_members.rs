@@ -60,7 +60,8 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES, excerpt, visible};
+use crate::excerpt::quoted;
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 use serde::de;
 
 /// Where an object that writes a key twice sits.
@@ -235,12 +236,6 @@ pub(crate) fn ended_under(container: Container<'_>, holder: Holder<'_>) {
     });
 }
 
-/// `text` as a message quotes authored text: at most 64 bytes of it, every format or control
-/// character escaped.
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
-}
-
 /// One repeat found, waiting for the subject and holder its diagnostic names.
 struct Found {
     /// The key, as [`quoted`].
@@ -358,7 +353,7 @@ impl Recorder {
             if id.is_empty() {
                 Arc::from(format!("@graph[{index}]"))
             } else {
-                Arc::from(id)
+                Arc::from(quoted(id))
             }
         });
         for repeat in &found {

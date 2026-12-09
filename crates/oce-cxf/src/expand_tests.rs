@@ -14,6 +14,68 @@ fn table(entries: &[(&str, &str)]) -> PrefixTable {
         .collect()
 }
 
+#[test]
+fn both_iri_mapping_refusals_quote_the_term_binding_and_joined_expansion() {
+    // The byte reader rejects an invisible context term first. Exercise these two diagnostic
+    // constructors directly as well, so their own rendering does not depend on that precedence.
+    let lead = format!("p:{}", "x".repeat(61));
+    for (term, shown) in [
+        (
+            format!("{lead}界{}", "x".repeat((1 << 20) - 66)),
+            format!("{lead}…"),
+        ),
+        ("p:x\u{202e}z".to_owned(), "p:x\\u{202E}z".to_owned()),
+    ] {
+        let binding = term.replacen("p:", "b:", 1);
+        let table = table(&[("p", "n:"), (&term, &binding)]);
+        let immediate = iri_shaped_term_refusal(&term, &binding, &table);
+        let mut later = DiagnosticList::new();
+        rebound_term_refusals(&table, &mut later);
+        assert_eq!(later.len(), 1);
+        for (d, code) in [
+            (&immediate, DiagCode::MalformedDocument),
+            (&later[0], DiagCode::NonSubsetConstruct),
+        ] {
+            assert_eq!(d.code, code);
+            assert_eq!(d.subject.as_deref(), Some(shown.as_str()));
+            assert!(d.message.len() < 1024 && !d.message.contains('\u{202e}'));
+            for spelling in [
+                &shown,
+                &shown.replacen("p:", "b:", 1),
+                &shown.replacen("p:", "n:", 1),
+            ] {
+                assert!(d.message.contains(&format!("`{spelling}`")));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_alias_without_its_source_bytes_names_only_the_displayed_node() {
+    let lead = format!("urn:{}", "x".repeat(59));
+    for (owner, shown) in [
+        (
+            format!("{lead}界{}", "z".repeat((1 << 20) - 66)),
+            format!("{lead}…"),
+        ),
+        ("urn:x\u{202e}z".to_owned(), "urn:x\\u{202E}z".to_owned()),
+    ] {
+        let bytes = format!(
+            r#"{{"@context":{{"limit":"http://data.ashrae.org/S231#min"}},"@graph":[{{"@id":"{owner}","limit":0}}]}}"#
+        );
+        let doc = crate::parse_document(bytes.as_bytes()).expect("a valid alias");
+        let refused = expand_owned(doc, None).expect_err("no authored bytes for the alias");
+        assert_eq!(refused.len(), 1);
+        let d = &refused[0];
+        assert_eq!(d.code, DiagCode::MalformedDocument);
+        assert_eq!(d.subject.as_deref(), Some(shown.as_str()));
+        assert!(
+            d.message
+                == format!("node `{shown}` could not be re-read to normalize its property keys")
+        );
+    }
+}
+
 fn identity(token: &str, table: &PrefixTable) -> Result<String, Vec<Diagnostic>> {
     let mut token = token.to_owned();
     let mut diags = DiagnosticList::new();
@@ -197,7 +259,10 @@ fn a_declared_prefix_never_rescues_a_whitespace_bearing_suffix() {
         let diags = identity(token, &table).unwrap_err();
         assert_eq!(diags.len(), 1, "{token:?}: {diags:?}");
         assert_eq!(diags[0].code, DiagCode::RelativeIri);
-        assert_eq!(diags[0].subject.as_deref(), Some(token));
+        assert_eq!(
+            diags[0].subject.as_deref(),
+            Some(token.replace('\n', "\\u{000A}").as_str())
+        );
     }
     // Control: a clean suffix expands exactly as before the check.
     assert_eq!(
@@ -259,7 +324,10 @@ fn a_valid_scheme_with_an_empty_or_whitespace_remainder_is_refused_as_relative_i
         let diags = identity(token, &table).unwrap_err();
         assert_eq!(diags.len(), 1, "{token:?}: {diags:?}");
         assert_eq!(diags[0].code, DiagCode::RelativeIri);
-        assert_eq!(diags[0].subject.as_deref(), Some(token));
+        assert_eq!(
+            diags[0].subject.as_deref(),
+            Some(token.replace('\n', "\\u{000A}").as_str())
+        );
     }
     for token in ["urn:x", "http://x"] {
         assert_eq!(identity(token, &table).unwrap(), token);

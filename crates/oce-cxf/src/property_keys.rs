@@ -181,7 +181,7 @@ pub(super) fn normalize(
         let subject = if node.id.is_empty() {
             format!("@graph[{index}]")
         } else {
-            node.id.clone()
+            crate::excerpt::quoted(&node.id)
         };
         let keys = authored.as_ref().map_or(&[][..], |graph| graph.keys(index));
         let scope = KeyScope {
@@ -786,9 +786,11 @@ fn reread<'w>(
                 malformed(
                     subject,
                     format!(
-                        "node `{subject}` writes `S231:{}` twice, as `{first}` and as `{}`; \
+                        "node `{subject}` writes `S231:{}` twice, as `{}` and as `{}`; \
                          a property must have exactly one spelling",
-                        alias.term, alias.key
+                        alias.term,
+                        crate::excerpt::quoted(first),
+                        crate::excerpt::quoted(&alias.key)
                     ),
                 )
             });
@@ -831,7 +833,10 @@ fn reread<'w>(
     match serde_json::from_str::<Node>(&object) {
         Ok(read) => Some(read),
         Err(error) => {
-            let keys: Vec<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
+            let keys: Vec<_> = aliases
+                .iter()
+                .map(|alias| crate::excerpt::quoted(&alias.key))
+                .collect();
             diags.push(malformed(
                 subject,
                 format!(
@@ -850,14 +855,22 @@ fn reread<'w>(
 /// read from text: those are positions in the node [`reread`] reads, not in the document.
 fn reader_message(error: &serde_json::Error) -> String {
     let message = error.to_string();
-    if error.line() == 0 {
-        return message;
-    }
     let position = format!(" at line {} column {}", error.line(), error.column());
-    match message.strip_suffix(&position) {
-        Some(bare) => bare.to_owned(),
-        None => message,
+    let detail = message.strip_suffix(&position).unwrap_or(&message);
+    // The decoder supplies a Debug-rendered string here, not its source span. Bound that
+    // opaque detail; leave fixed shape errors and already-quoted repeated keys intact.
+    for prefix in ["invalid type: string \"", "invalid value: string \""] {
+        if let Some((written, expected)) = detail
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.rsplit_once("\", expected "))
+        {
+            return format!(
+                "{prefix}{}\", expected {expected}",
+                crate::excerpt::quoted(written)
+            );
+        }
     }
+    detail.to_owned()
 }
 
 /// A `malformed-document` refusal about `subject`.

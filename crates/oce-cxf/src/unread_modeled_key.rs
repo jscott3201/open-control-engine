@@ -73,10 +73,11 @@
 //! `hasUnit` in another case, is read whole, through the document's expansion budget.
 //!
 //! Every message quotes authored text as an excerpt of at most 64 bytes with each format or
-//! control character escaped ([`visible`] of [`excerpt`]); the node is the subject and is not
+//! control character escaped ([`quoted`]); the node is the subject and is not
 //! repeated in the message.
 
-use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
+use crate::excerpt::quoted;
+use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::{MODELED_TERMS, QUDT_HAS_UNIT, S231_SPELLINGS};
 use super::token_expansion::Iri;
@@ -102,11 +103,6 @@ fn s231_names() -> impl Iterator<Item = &'static str> {
     MODELED_TERMS
         .into_iter()
         .chain(S231_SPELLINGS.into_iter().map(|(written, _)| written))
-}
-
-/// Authored text as a message quotes it.
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
 }
 
 /// The first format or control character of the key `key`, if it carries one.

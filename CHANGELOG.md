@@ -64,7 +64,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
   One recording contains 47 blobs and 47 traces (GitHub #944, issue #903).
 
-### CXF import
+### CXF import and export
 
 - Refuse conflicting active declarations on an inactive port at a nested boundary, including
   when the root and a nested composite list the same port in the same direction. Report one
@@ -75,6 +75,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
   output changes the decision for a same-composite input. A live outside driver of the input
   preserves the pass-through. Both refusals name the conflicting port as `malformed-document`
   (GitHub #947, issue #912).
+- Reader and resolver diagnostics escape authored text. Subjects and identifiers (node and
+  connector IRIs, enum type IRIs, class paths, instance and parameter names) retain up to 512
+  source bytes; literals, labels, enum member literals, units and other free text retain 64.
+  An ellipsis marks truncation. Lookup still uses the complete identity (GitHub #950, issue #915).
 
 ### Execution core
 

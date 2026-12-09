@@ -117,9 +117,10 @@
 
 use std::collections::BTreeSet;
 
-use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
+use oce_diag::{DiagCode, Diagnostic};
 
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany, TermAttr};
+use crate::excerpt::quoted;
 use crate::format_controls::{describe, first_format_or_control};
 use crate::json_text::JsonText;
 use crate::resolve::term_shape;
@@ -244,16 +245,21 @@ fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
                     let at = Some((position, &mut list));
                     merge_context_entries(map.iter(), &mut table, at, diags);
                 } else if let Some(reference) = entry.as_string() {
-                    diags.push(remote_context_refusal(&reference));
+                    diags.raise(|| remote_context_refusal(&reference));
                 } else {
-                    diags.push(Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        format!("@context list entry must be an inline map, got `{entry}`"),
-                    ));
+                    diags.raise(|| {
+                        Diagnostic::error(
+                            DiagCode::MalformedDocument,
+                            format!(
+                                "@context list entry must be an inline map, got `{}`",
+                                quoted(entry.as_str())
+                            ),
+                        )
+                    });
                 }
             }
         }
-        Context::Iri(reference) => diags.push(remote_context_refusal(reference)),
+        Context::Iri(reference) => diags.raise(|| remote_context_refusal(reference)),
     }
     list.refuse(diags);
     rebound_term_refusals(&table, diags);
@@ -262,6 +268,7 @@ fn prefix_table(context: &Context, diags: &mut DiagnosticList) -> PrefixTable {
 
 /// The refusal for a remote `@context` reference (a string IRI in either context shape).
 fn remote_context_refusal(reference: &str) -> Diagnostic {
+    let reference = quoted(reference);
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,
         format!(
@@ -270,7 +277,7 @@ fn remote_context_refusal(reference: &str) -> Diagnostic {
              prefix map"
         ),
     )
-    .with_subject(reference.to_owned())
+    .with_subject(reference)
 }
 
 /// Merge one inline context map's entries into `table`. A map binds a term once (the parse
@@ -332,11 +339,12 @@ fn merge_context_entries<'a>(
                 let invisible = first_format_or_control(iri).filter(|_| is_absolute_iri(iri));
                 if let Some(found) = invisible {
                     diags.raise(|| {
-                        let part = format!("the IRI it binds, `{}`", visible(&excerpt(iri)));
+                        let part = format!("the IRI it binds, `{}`", quoted(iri));
                         invisible_in_context(term, &part, found)
                     });
                 } else if let Some(prefix) = nested_compact_prefix(iri, &local_terms, table) {
-                    diags.push(
+                    diags.raise(|| {
+                        let (term, iri, prefix) = (quoted(term), quoted(iri), quoted(prefix));
                         Diagnostic::error(
                             DiagCode::NonSubsetConstruct,
                             format!(
@@ -345,12 +353,12 @@ fn merge_context_entries<'a>(
                                  are not supported — bind the expanded absolute IRI instead"
                             ),
                         )
-                        .with_subject(term.to_owned()),
-                    );
+                        .with_subject(term)
+                    });
                 } else if is_absolute_iri(iri) {
                     if !binds_own_expansion(term, iri, table) {
                         // A context may define any number of such terms through one long
-                        // prefix, so the refusal, which names the term's own expansion whole,
+                        // prefix, so the refusal, which quotes the term's expansion in place,
                         // is built only while the list has room for it (GitHub issue #709).
                         diags.raise(|| iri_shaped_term_refusal(term, iri, table));
                     } else if let Some((position, bindings)) = list.as_mut() {
@@ -363,7 +371,8 @@ fn merge_context_entries<'a>(
                     // it into a RELATIVE identity that the per-token guard cannot see (the joined
                     // token contains a `:` from the CURIE spelling), defeating the canonical-key
                     // contract. Refuse the binding itself, up front.
-                    diags.push(
+                    diags.raise(|| {
+                        let (term, iri) = (quoted(term), quoted(iri));
                         Diagnostic::error(
                             DiagCode::NonSubsetConstruct,
                             format!(
@@ -372,11 +381,12 @@ fn merge_context_entries<'a>(
                                  nonempty remainder with no whitespace)"
                             ),
                         )
-                        .with_subject(term.to_owned()),
-                    );
+                        .with_subject(term)
+                    });
                 }
             }
-            None => diags.push(
+            None => diags.raise(|| {
+                let (term, value) = (quoted(term), quoted(value.as_str()));
                 Diagnostic::error(
                     DiagCode::MalformedDocument,
                     format!(
@@ -384,8 +394,8 @@ fn merge_context_entries<'a>(
                          got `{value}`"
                     ),
                 )
-                .with_subject(term.to_owned()),
-            ),
+                .with_subject(term)
+            }),
         }
     }
 }
@@ -399,7 +409,7 @@ fn merge_context_entries<'a>(
 /// subject in the same form (issue #830): a document sets neither the size of the diagnostic nor
 /// the characters in it.
 fn invisible_in_context(term: &str, part: &str, found: char) -> Diagnostic {
-    let quoted = visible(&excerpt(term)).into_owned();
+    let quoted = quoted(term);
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -433,7 +443,7 @@ fn empty_term_refusal() -> Diagnostic {
 /// excerpt.
 fn blank_node_term_refusal(value: &JsonText) -> Diagnostic {
     let binding = match value.as_string() {
-        Some(iri) => format!("binds `{}`", visible(&excerpt(&iri))),
+        Some(iri) => format!("binds `{}`", quoted(&iri)),
         None => "is defined".to_owned(),
     };
     Diagnostic::error(
@@ -482,9 +492,10 @@ fn is_iri_shaped_term(term: &str) -> bool {
 /// against the whole context.
 fn iri_shaped_term_refusal(term: &str, iri: &str, table: &PrefixTable) -> Diagnostic {
     let reading = match own_expansion(term, table) {
-        Some(own) => format!("its own expansion is `{own}`"),
+        Some(own) => format!("its own expansion is `{}`", own.excerpt()),
         None => "it has no expansion of its own".to_owned(),
     };
+    let (term, iri) = (quoted(term), quoted(iri));
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
@@ -494,7 +505,7 @@ fn iri_shaped_term_refusal(term: &str, iri: &str, table: &PrefixTable) -> Diagno
              appears"
         ),
     )
-    .with_subject(term.to_owned())
+    .with_subject(term)
 }
 
 /// Whether `term` may bind `iri`: it is not spelled as an IRI ([`is_iri_shaped_term`]), or `iri`
@@ -523,8 +534,11 @@ fn rebound_term_refusals(table: &PrefixTable, diags: &mut DiagnosticList) {
             continue;
         }
         diags.raise(|| {
-            let now = own_expansion(term, table)
-                .map_or_else(|| "nothing".to_owned(), |now| format!("`{now}`"));
+            let now = own_expansion(term, table).map_or_else(
+                || "nothing".to_owned(),
+                |now| format!("`{}`", now.excerpt()),
+            );
+            let (term, iri) = (quoted(term), quoted(iri));
             Diagnostic::error(
                 DiagCode::NonSubsetConstruct,
                 format!(
@@ -535,7 +549,7 @@ fn rebound_term_refusals(table: &PrefixTable, diags: &mut DiagnosticList) {
                      that spelling wherever it appears"
                 ),
             )
-            .with_subject(term.clone())
+            .with_subject(term)
         });
     }
 }
@@ -567,7 +581,7 @@ fn nested_compact_prefix<'a>(
 /// Expand an identity token in place; a relative token is refused with `RelativeIri`.
 ///
 /// `owner` is `None` when the token is the node's own `@id` (the diagnostic then carries the
-/// token itself as subject) and `Some(node_id)` for a structural reference on that node. The
+/// displayed token as subject) and the displayed node ID for a structural reference. The
 /// expansion is joined through `budget`: one that does not fit leaves the token as written and
 /// is refused there, and once the budget has ended the token is not read at all.
 fn expand_identity(
@@ -597,13 +611,14 @@ fn expand_identity(
         // One node may carry any number of relative references, each refused about the same
         // `@id`, so the refusal is built only while the list has room for it (GitHub issue #695).
         Expansion::Relative => diags.raise(|| {
+            let token = quoted(token);
             let (message, subject) = match owner {
                 None => (
                     format!(
                         "@id `{token}` is a relative IRI reference and the document declares \
                          no @base to resolve it against"
                     ),
-                    token.clone(),
+                    token,
                 ),
                 Some(owner) => (
                     format!(
@@ -636,7 +651,8 @@ fn expand_node(
     diags: &mut DiagnosticList,
 ) {
     expand_identity(&mut node.id, "@id", None, table, budget, diags);
-    let owner = node.id.clone();
+    // This spelling goes only to diagnostics. Expansion and all identity lookups use the DTO.
+    let owner = quoted(&node.id);
     let mut expand_refs = |slot: &str, refs: &mut OneOrMany<IriRef>| {
         each_mut(refs, |reference: &mut IriRef| {
             expand_identity(&mut reference.id, slot, Some(&owner), table, budget, diags);
@@ -690,7 +706,7 @@ fn expand_node(
 ///
 /// Work is one expansion and one table lookup per term; nothing is dereferenced, and the one
 /// refusal raised here is an expansion that does not fit `budget`, named by its property and
-/// `owner`, the node's expanded `@id`. Nothing is read once the budget has ended.
+/// `owner`, the display excerpt of the expanded node ID. Nothing is read once the budget has ended.
 fn read_unit_iris(
     node: &mut Node,
     owner: &str,

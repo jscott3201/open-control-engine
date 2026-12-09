@@ -411,25 +411,26 @@ fn a_megabyte_of_key_is_quoted_in_at_most_64_bytes() {
 }
 
 #[test]
-fn a_megabyte_node_id_is_the_subject_and_is_not_copied_into_the_message() {
+fn a_megabyte_node_id_is_excerpted_in_the_subject_and_absent_from_the_message() {
     // The message holds the key and the namespace and no other authored text, so a long `@id`
     // does not set its size: the same bytes as for a short one.
     let long = format!("http://example.org#U.{}", "n".repeat(1 << 20));
+    let shown = format!("{}…", &long[..64]);
     for (context, key, expected) in [
         (
             unbound_context(),
             "qudt:hasUnit",
-            unbound(&long, "qudt:hasUnit"),
+            unbound(&shown, "qudt:hasUnit"),
         ),
         (
             unbound_context(),
             " qudt:hasUnit",
-            padded(&long, " qudt:hasUnit", UNBOUND_WITHOUT),
+            padded(&shown, " qudt:hasUnit", UNBOUND_WITHOUT),
         ),
         (
             context_binding("https://qudt.org/schema/qudt#"),
             "qudt:hasUnit",
-            wrong_namespace(&long, "qudt:hasUnit", "https://qudt.org/schema/qudt#"),
+            wrong_namespace(&shown, "qudt:hasUnit", "https://qudt.org/schema/qudt#"),
         ),
     ] {
         let mut doc = document(context);

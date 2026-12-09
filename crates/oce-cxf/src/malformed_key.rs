@@ -47,16 +47,12 @@
 //! it whole.
 //!
 //! Every message quotes the key as an excerpt of at most 64 bytes with each format or control
-//! character escaped ([`visible`] of [`excerpt`]); the node is the subject and is not repeated.
+//! character escaped ([`quoted`]); the node is the subject and is not repeated.
 
-use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
+use crate::excerpt::quoted;
+use oce_diag::{DiagCode, Diagnostic};
 
 use super::unread_modeled_key::bare_modeled_name;
-
-/// Authored text as a message quotes it.
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
-}
 
 /// A colon that leaves a key no vocabulary to be read in.
 #[derive(Debug, PartialEq, Eq)]

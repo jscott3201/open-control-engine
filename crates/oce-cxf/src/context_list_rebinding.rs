@@ -47,7 +47,8 @@
 
 use std::collections::BTreeMap;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, visible};
+use crate::excerpt::quoted;
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 
 use super::token_expansion::PrefixTable;
 
@@ -95,7 +96,7 @@ impl ListBindings {
 /// The refusal of `term`, bound in entry `first` of the `@context` list and to a different IRI in
 /// entry `later`: `non-subset-construct`, subject the term quoted as the message quotes it.
 fn rebound_refusal(term: &str, first: usize, later: usize) -> Diagnostic {
-    let quoted = visible(&excerpt(term)).into_owned();
+    let quoted = quoted(term);
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,
         format!(

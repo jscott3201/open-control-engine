@@ -59,7 +59,7 @@
 //! Each refusal quotes the token as an excerpt of at most 64 bytes ([`oce_diag::excerpt`]), and
 //! is raised through the document's bounded diagnostic list, built only while the list has room
 //! for it (GitHub issue #695): a node may carry any number of typing tokens. The subject is the
-//! node's expanded `@id`, or the quoted token where the node has none.
+//! displayed excerpt of the node's expanded `@id`, or the quoted token where the node has none.
 
 use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, visible};
 
@@ -70,7 +70,7 @@ use crate::dto::{CxfValue, Node, TermAttr};
 
 /// Expand the typing token `value` in place and judge it, raising at most one refusal into
 /// `diags`, in the order the module documentation gives. `slot` names it (`@type`,
-/// `S231:isOfDataType`) and `owner` is its node's expanded `@id`. Nothing is read once `budget`
+/// `S231:isOfDataType`) and `owner` is the displayed node ID. Nothing is read once `budget`
 /// has ended, and an expansion that does not fit `budget` leaves the token as written and ends
 /// the budget there.
 ///
@@ -174,7 +174,7 @@ fn relative_typing(token: &str, slot: &str, owner: &str) -> Diagnostic {
 /// `S231:quantity` or `S231:displayUnit`. A value's datatype was read by its last `#` or `/`
 /// segment, so `"double"` grounded as `xsd:double` with no IRI at all; like a typing token, it is
 /// never expanded against the `@context`, and is held to the same absolute form
-/// ([`is_absolute_iri`]). `owner` is the node's expanded `@id`.
+/// ([`is_absolute_iri`]). `owner` is the display excerpt of the node's expanded `@id`.
 ///
 /// Cost: one absolute-form check, linear in the datatype, for each typed literal; nothing is
 /// allocated but a refusal, built only while the list has room for it. An array value is read

@@ -24,9 +24,8 @@
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::token_expansion::Iri;
+use crate::excerpt::quoted;
 use oce_diag::DiagnosticList;
-use oce_diag::excerpt;
-use oce_diag::visible;
 
 /// The most bytes `@context` expansion adds to one document, over every token it expands: 8 MiB,
 /// the size of the largest document the facade admits. An expansion adds its length less the
@@ -42,7 +41,7 @@ pub(super) struct Site<'a> {
     /// Whether the token is a structural reference in that slot (`S231:hasInput reference`), as
     /// the relative-reference refusal names one.
     pub(super) reference: bool,
-    /// The `@id` of the node the token is written on, or how the node is named when it has none;
+    /// The displayed `@id` of the node, or how the node is named when it has none;
     /// `None` when the token is the node's own `@id`.
     pub(super) node: Option<&'a str>,
 }
@@ -95,10 +94,9 @@ impl ExpansionBudget {
         self.ended = true;
         let (expanded, added) = (iri.len(), self.added);
         diags.push({
-            let quoted = visible(&excerpt(token)).into_owned();
+            let quoted = quoted(token);
             let subject = match site.node {
-                None => token.to_owned(),
-                Some("") => quoted.clone(),
+                None | Some("") => quoted.clone(),
                 Some(node) => node.to_owned(),
             };
             Diagnostic::error(

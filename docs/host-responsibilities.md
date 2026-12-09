@@ -1029,6 +1029,35 @@ identity: key by authored name, never by position.
 If your host stores point histories under positional `conn#<N>` keys, discard those histories
 when the document changes. An index alone cannot identify the same authored connector across loads.
 
+### Matching a CXF reader diagnostic to authored text
+
+For a repeated member, a context or scoped-context error, a modeled property-key error,
+and an identity, typing or expansion-budget error, the reader displays at most **64 UTF-8
+bytes per authored field**. It takes the longest prefix that ends on a character boundary,
+adds `…` if it cut anything, then escapes Unicode format and control characters, for example
+U+202E as `\u{202E}`. The same rule applies to an authored **subject** (issue #915).
+Short, visible names still compare exactly. Two different IDs can share a displayed subject;
+use the diagnostic code for branching and the subject for display or to narrow a search in
+the source document. Do not use the excerpt as a unique key. Expansion, reference lookup
+and the loaded model continue to use the complete strings.
+
+The following distinctions matter to a host:
+
+- Missing IDs can be reported by graph position; a document-wide error can have no subject.
+  Fixed slot names, supported vocabulary terms, positions and counts are not authored fields.
+- Whitespace diagnostics use quoted debug spelling to show tabs and line breaks. A malformed
+  context object or list entry can quote an excerpt of its canonical JSON text; the wrong-shape
+  detail for a re-read property quotes the decoder's already-escaped string, keeping its
+  expected type. Neither is a source span. A `CxfError::Json` is the decoder's error, outside
+  the typed diagnostic list.
+- After expansion, structural resolution, lowering, expression evaluation and model validation
+  have their own diagnostics. They may identify a canonical node, path, expression or literal
+  in full (for example, the subject of `unused-boundary-input`). A resolver message listing
+  surplus keys on a reference or term shows up to four visible excerpts and counts the rest.
+  Those diagnostics remain
+  subject to the [aggregate list limit](#a-refusal-list-is-a-bounded-answer), not a universal
+  64-byte limit on their fields.
+
 ### A member written twice
 
 A document that writes one key twice in one JSON object, at any depth, is refused at load
@@ -1049,10 +1078,10 @@ writes it more than once, naming the key (64 bytes of it at most, invisible char
 a node's own key included since issue #901), how many times it is written, and where, sorted as
 every refusal list is and held to the list's budget ([A refusal list is a bounded
 answer](#a-refusal-list-is-a-bounded-answer)). The subject is the node for a repeat on a node or in
-one of its values (its `@id`, or `@graph[<i>]` when it wrote none); the term for a term bound twice
+one of its values (the displayed excerpt of its `@id`, or `@graph[<i>]` when it wrote none); the term for a term bound twice
 in a `@context` map, and for a repeat inside a term's definition in the `@context` map; none for a
 repeat inside an entry of a `@context` list or at the document's top level. A node's own key written
-twice keeps the words, code and subject it had when the resolver refused it ("node `<id>` writes the
+twice keeps the wording and code it had when the resolver refused it ("node `<id>` writes the
 key `<key>` 3 times; a key may appear once per node, and a repeat would silently keep only one of
 the values"), with the key quoted as every other key is: until issue #901 it was quoted whole and
 raw, so a node writing a 1 MiB key twice was refused with a message over 1 MiB, and a key holding
@@ -1349,8 +1378,9 @@ its node costs (7.3 KB).
 
 ### A refusal list is a bounded answer
 
-A diagnostic copies document text: its subject is a node's `@id`, and most messages name that
-`@id` again. So the CXF reader holds the diagnostics of one read, a refusal list or the warnings
+A diagnostic can copy document text: its subject may be an
+[excerpt](#matching-a-cxf-reader-diagnostic-to-authored-text) or a full canonical `@id`, and
+its message can name the same node. The CXF reader holds the diagnostics of one read, a refusal list or the warnings
 of a load, to 8 MiB of text (issue #695). What you can rely on:
 
 - **The bound.** The messages and subjects of the listed diagnostics are at most 8,388,608
@@ -1452,10 +1482,10 @@ unless the reader counts it: 1,024 such tokens, a document of 78,157 bytes, load
   binding of any length, never the binding again. The one reading that takes a whole expansion
   is the check of a `hasUnit` key above, which is why that key is counted.
 - **Past the bound.** The first expansion that does not fit is not made. The document is
-  refused with one `resource-limit-exceeded` error whose subject is the node the token is
-  written on (the token as written, for a node's own `@id`; for a key, the node's `@id` as
-  written, or `@graph[i]` where it has none, as every refusal of a key names it: keys are read
-  before any `@id` is expanded), and whose message quotes at most 64 bytes of the token, escaped, and states the
+  refused with one `resource-limit-exceeded` error. Its subject is the displayed node ID, or the
+  displayed token for a node's own `@id`. For a key, the reader displays the node ID as written,
+  or `@graph[i]` where it has none: keys are read before any `@id` is expanded.
+  Its message quotes at most 64 bytes of the token, escaped, and states the
   sizes: ``@type `p:T` expands to 65547 bytes through the document's @context, 65544 more than
   it is written in; expansion had added 8324709 bytes, and may add at most 8388608 to one
   document``. Nothing after that token is read, so the list holds that error and whatever was

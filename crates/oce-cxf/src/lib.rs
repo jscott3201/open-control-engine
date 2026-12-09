@@ -94,6 +94,11 @@ pub enum CxfError {
     /// Validation produced one or more diagnostics, at least one of them an error (the shared
     /// [`oce_diag`] vocabulary, so a host sees one diagnostic shape across resolve + validate).
     ///
+    /// The document reader displays authored fields in messages and subjects as visible excerpts:
+    /// at most 64 source bytes on a UTF-8 boundary, followed by `…` when truncated, with format
+    /// and control characters escaped. Subjects can coincide. Resolver findings about canonical
+    /// model identities can still carry the full identity.
+    ///
     /// An import's list holds at most 8 MiB (8,388,608 bytes) of message and subject text, a
     /// subject counted for every diagnostic that carries it (GitHub issue #695). The first
     /// diagnostic that does not fit ends the list, and its last entry is then one
@@ -136,10 +141,13 @@ pub enum CxfError {
 ///   more than once, naming the key (at most 64 bytes of it, invisible characters escaped, a
 ///   node's own key included: issue #901), how many times it is written and where, sorted as
 ///   every refusal list is, within the budget of [`CxfError::Validation`]. Its subject is the node
-///   for a repeat on a node or in one of its values (its `@id`, or `@graph[i]` when it wrote none);
+///   for a repeat on a node or in one of its values (a visible excerpt of its `@id`, or
+///   `@graph[i]` when it wrote none);
 ///   the term for a term bound twice in a map of the `@context` and for a repeat inside a term's
 ///   definition in the `@context` map; and none for a repeat inside an entry of a `@context` list
-///   or at the document's top level. A parse that cannot read back what it recorded is refused the
+///   or at the document's top level. Authored subjects are display text: at most 64 source bytes
+///   on a UTF-8 boundary, with `…` on truncation and invisible characters escaped. Different
+///   identities can have the same excerpt. A parse that cannot read back what it recorded is refused the
 ///   same way, with one `MalformedDocument` error that says so, never returned as a document with
 ///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {

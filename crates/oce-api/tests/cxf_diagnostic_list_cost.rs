@@ -1,15 +1,14 @@
 //! What a refusal list costs a load, in requested bytes and allocations and never in elapsed time
 //! (GitHub issue #695; `TESTING.md`: cost is asserted with deterministic measures).
 //!
-//! A diagnostic copies document text: its subject is a node's `@id`, and most messages name that
-//! `@id` again. One long `@id` and many findings about it, each costing the document a few bytes,
-//! make a list of `findings × id bytes` unless the list is bounded: 400 padded keys on a node with
-//! a 1 MiB `@id`, a document of 2.1 MB, are 1.2 GB of diagnostics. The reader's list holds at most
+//! A diagnostic may copy a canonical node ID into both subject and message. Reader diagnostics
+//! excerpt authored IDs (issue #915); resolver diagnostics can retain full identities. In either
+//! case the list holds at most
 //! 8 MiB of message and subject text, a subject counted for every diagnostic that carries it; the
 //! first diagnostic that does not fit ends the list, and one `resource-limit-exceeded` error
 //! counts that diagnostic and every later one and names the first of them.
 //!
-//! Each case of [`ROUTES`] is one place the reader raises a diagnostic per item of a list the
+//! Each case of [`ROUTES`] or [`EXCERPT_ROUTES`] raises a diagnostic per item of a list the
 //! document sets (the keys of a node, its `@type` tokens, its references), about one string the
 //! document also sets. Every case is loaded through `Engine::load_cxf` at 400 and at 1,600 items
 //! on a 256 KiB `@id` and held to:
@@ -187,7 +186,7 @@ fn listings_the_instance_path_budget_admits(items: usize) -> usize {
     items.min(30)
 }
 
-const ROUTES: &[Route] = &[
+const EXCERPT_ROUTES: &[Route] = &[
     Route {
         name: "a key written twice",
         code: DiagCode::MalformedDocument,
@@ -294,6 +293,9 @@ const ROUTES: &[Route] = &[
         },
         raised: every_item,
     },
+];
+
+const ROUTES: &[Route] = &[
     Route {
         name: "a reference carrying a key beside its @id",
         code: DiagCode::NonSubsetConstruct,
@@ -556,20 +558,30 @@ fn every_route_holds_a_bounded_list_and_builds_nothing_once_it_has_ended() {
     // [measured: 0 to 1,966 bytes and 0 to 15.2 allocations a further item; a diagnostic
     // built and dropped requests 262,144 bytes or more, and the routes of issue #711 requested
     // 524,904 to 1,311,378 a further item before they were raised]
-    assert_routes_hold(ROUTES, 4_096, 24);
+    assert_routes_hold(ROUTES, 4_096, 24, false);
+}
+
+#[test]
+fn reader_refusals_with_excerpted_subjects_fit_without_copying_the_owner_per_item() {
+    assert_routes_hold(EXCERPT_ROUTES, 4_096, 32, true);
 }
 
 #[test]
 fn every_route_whose_items_are_nodes_holds_a_bounded_list_and_builds_nothing_once_it_has_ended() {
     // [measured: 7,544 bytes and 25.1 allocations a further item, a sibling node read and its
     // collision counted; 531,985 bytes when each collision was built and dropped]
-    assert_routes_hold(NODE_ROUTES, 12_288, 64);
+    assert_routes_hold(NODE_ROUTES, 12_288, 64, false);
 }
 
 /// Load every case of `routes` at each of [`ITEMS`] on a long `@id`, and hold it to the bounds
 /// the module documentation states, a further item costing at most `further_bytes` requested
 /// bytes and `further_allocations` allocations.
-pub(crate) fn assert_routes_hold(routes: &[Route], further_bytes: u64, further_allocations: u64) {
+pub(crate) fn assert_routes_hold(
+    routes: &[Route],
+    further_bytes: u64,
+    further_allocations: u64,
+    excerpted: bool,
+) {
     let id = long_id(ID_BYTES);
     for route in routes {
         let mut costs = Vec::new();
@@ -578,52 +590,63 @@ pub(crate) fn assert_routes_hold(routes: &[Route], further_bytes: u64, further_a
             let (info, diagnostics) = refused(&document);
             let name = format!("{}, {items} items", route.name);
 
-            // The list ends with the closing error, and the route's diagnostics before it name
-            // the long `@id`. Listed and counted, every finding is accounted for.
-            let (last, listed) = diagnostics.split_last().expect("diagnostics");
-            let own: Vec<&Diagnostic> = listed
-                .iter()
-                .filter(|diagnostic| {
-                    diagnostic.code == route.code
-                        && (diagnostic.message.contains(&id)
-                            || diagnostic
-                                .subject
-                                .as_deref()
-                                .is_some_and(|s| s.contains(&id)))
-                })
-                .collect();
-            assert!(
-                !own.is_empty(),
-                "{name}: {:?}",
-                listed.first().map(|d| d.code)
-            );
-            let raised = (route.raised)(items);
-            let unlisted = raised.checked_sub(own.len()).expect("no more than raised");
-            assert!(unlisted > 0, "{name}: the list did not end");
-            assert_eq!(last.code, DiagCode::ResourceLimitExceeded, "{name}");
-            let counted: usize = last
-                .message
-                .split(' ')
-                .next()
-                .and_then(|count| count.parse().ok())
-                .expect("the closing error starts with its count");
-            assert!(
-                counted >= unlisted && counted - unlisted <= 8,
-                "{name}: {counted} counted, {unlisted} of the route's own left out"
-            );
-            // It names the first finding left out: one of the route's own.
-            let leading = format!(
-                "{counted} more diagnostic(s) are not listed, the first of them `{}` on `",
-                route.code
-            );
-            assert!(
-                last.message.starts_with(&leading),
-                "{name}: {}",
-                last.message
-            );
-            assert!(last.message.len() <= 256, "{name}: {}", last.message);
-            assert_eq!(last.subject, None, "{name}");
-            assert!(text(listed) <= BUDGET, "{name}");
+            if excerpted {
+                let shown = excerpt(&id);
+                assert_eq!(diagnostics.len(), (route.raised)(items), "{name}");
+                assert!(
+                    diagnostics.iter().all(|d| d.code == route.code
+                        && d.subject.as_deref() == Some(shown.as_str())
+                        && d.message.len() < 1024),
+                    "{name}"
+                );
+            } else {
+                // The list ends with the closing error, and the route's diagnostics before it name
+                // the long `@id`. Listed and counted, every finding is accounted for.
+                let (last, listed) = diagnostics.split_last().expect("diagnostics");
+                let own: Vec<&Diagnostic> = listed
+                    .iter()
+                    .filter(|diagnostic| {
+                        diagnostic.code == route.code
+                            && (diagnostic.message.contains(&id)
+                                || diagnostic
+                                    .subject
+                                    .as_deref()
+                                    .is_some_and(|s| s.contains(&id)))
+                    })
+                    .collect();
+                assert!(
+                    !own.is_empty(),
+                    "{name}: {:?}",
+                    listed.first().map(|d| d.code)
+                );
+                let raised = (route.raised)(items);
+                let unlisted = raised.checked_sub(own.len()).expect("no more than raised");
+                assert!(unlisted > 0, "{name}: the list did not end");
+                assert_eq!(last.code, DiagCode::ResourceLimitExceeded, "{name}");
+                let counted: usize = last
+                    .message
+                    .split(' ')
+                    .next()
+                    .and_then(|count| count.parse().ok())
+                    .expect("the closing error starts with its count");
+                assert!(
+                    counted >= unlisted && counted - unlisted <= 8,
+                    "{name}: {counted} counted, {unlisted} of the route's own left out"
+                );
+                // It names the first finding left out: one of the route's own.
+                let leading = format!(
+                    "{counted} more diagnostic(s) are not listed, the first of them `{}` on `",
+                    route.code
+                );
+                assert!(
+                    last.message.starts_with(&leading),
+                    "{name}: {}",
+                    last.message
+                );
+                assert!(last.message.len() <= 256, "{name}: {}", last.message);
+                assert_eq!(last.subject, None, "{name}");
+                assert!(text(listed) <= BUDGET, "{name}");
+            }
 
             // The peak is the budget and what reading the document holds. [measured: 6.1 to
             // 11.7 MB across the cases, for documents of 0.27 to 0.57 MB; 106 to 316 MB with no
@@ -636,8 +659,8 @@ pub(crate) fn assert_routes_hold(routes: &[Route], further_bytes: u64, further_a
             );
             costs.push((info, document.len()));
         }
-        // Between the two sizes every further item is one the list has no room for. It costs
-        // what reading it costs: a fixed number of bytes and allocations, never the `@id` again.
+        // Each further item costs a fixed number of bytes and allocations, whether its finding
+        // fits as an excerpt or is counted after the list ends. Never copy the full `@id` again.
         let (small, large) = (&costs[0], &costs[1]);
         let further = bytes(ITEMS[1] - ITEMS[0]);
         assert!(
@@ -655,21 +678,20 @@ pub(crate) fn assert_routes_hold(routes: &[Route], further_bytes: u64, further_a
     }
 }
 
-/// [`MODEL`] with one more node, `@id` `id`, whose `S231:hasInput` holds `count` references to
-/// `token`, which names nothing: every one is a relative reference.
-fn relative_references(id: &str, token: &str, count: usize) -> Vec<u8> {
-    let references = list(count, |_| format!("{{ \"@id\": \"{token}\" }}"));
+/// References with a surplus key, refused by the resolver on the full canonical owner.
+fn embedded_references(id: &str, key: &str, count: usize) -> Vec<u8> {
+    let references = list(count, |_| format!("{{ \"@id\": \"urn:r\", \"{key}\": 0 }}"));
     with_long_node("", id, &format!("\"S231:hasInput\": [ {references} ]"))
 }
 
 #[test]
 fn a_list_that_fills_the_budget_exactly_is_whole_and_one_byte_more_ends_it() {
-    // A relative reference's diagnostic names its node twice, in the message and as a subject
+    // An embedded reference's diagnostic names its node twice, in the message and as a subject
     // of its own. What else its message holds is measured on a short `@id`.
     let short = long_id(64);
-    let (_, probe) = refused(&relative_references(&short, "r", 1));
+    let (_, probe) = refused(&embedded_references(&short, "r", 1));
     assert_eq!(probe.len(), 1, "{probe:?}");
-    assert_eq!(probe[0].code, DiagCode::RelativeIri);
+    assert_eq!(probe[0].code, DiagCode::NonSubsetConstruct);
     let fixed = text(&probe) - 2 * short.len();
 
     // Sixteen diagnostics of exactly a sixteenth of the budget each. The token is in the message
@@ -682,94 +704,43 @@ fn a_list_that_fills_the_budget_exactly_is_whole_and_one_byte_more_ends_it() {
     };
     let id = long_id((each - fixed - (token.len() - 1)) / 2);
 
-    let (_, whole) = refused(&relative_references(&id, token, 16));
+    let (_, whole) = refused(&embedded_references(&id, token, 16));
     assert_eq!(whole.len(), 16);
     assert_eq!(text(&whole), BUDGET);
     assert!(
         whole
             .iter()
-            .all(|diagnostic| diagnostic.code == DiagCode::RelativeIri
+            .all(|diagnostic| diagnostic.code == DiagCode::NonSubsetConstruct
                 && diagnostic.subject.as_deref() == Some(id.as_str())),
         "every finding is listed, and nothing else"
     );
 
     // One more finding of the same size: the same sixteen are listed, and it is counted.
-    let (_, one_more) = refused(&relative_references(&id, token, 17));
+    let (_, one_more) = refused(&embedded_references(&id, token, 17));
     assert_eq!(one_more.len(), 17);
     assert_eq!(&one_more[..16], &whole[..]);
-    let first = format!("`relative-iri` on `{}`", excerpt(&id));
+    let first = format!("`non-subset-construct` on `{}`", excerpt(&id));
     assert_eq!(one_more[16], closing(1, &first));
 
     // The same sixteen findings, each one byte longer in its message: fifteen fit.
     let longer = format!("{token}r");
-    let (_, one_byte_more) = refused(&relative_references(&id, &longer, 16));
+    let (_, one_byte_more) = refused(&embedded_references(&id, &longer, 16));
     assert_eq!(one_byte_more.len(), 16);
     assert_eq!(text(&one_byte_more[..15]), 15 * (each + 1));
     assert_eq!(one_byte_more[15], closing(1, &first));
 }
 
-/// [`MODEL`] with one more node of a 64 KiB `@id` whose `S231:hasInput` holds `count`
-/// references, each with a `@context` of its own: `count` refusals that share the node's `@id`
-/// as one subject allocation.
-fn scoped_references(count: usize) -> Vec<u8> {
-    let references = list(count, |i| {
-        format!(
-            "{{ \"@id\": \"local:r{i}\", \"@context\": {{ \"local\": \"http://scoped.example#\" }} }}"
-        )
-    });
-    with_long_node(
-        "",
-        &long_id(64 * 1024),
-        &format!("\"S231:hasInput\": [ {references} ]"),
-    )
-}
-
-#[test]
-fn a_receipt_copies_no_more_text_than_the_list_it_is_taken_from_holds() {
-    // 1,024 refusals on one 64 KiB subject, shared as one allocation: 127 fit the budget, which
-    // counts the subject for each. A receipt copies every record's subject, so what it holds is
-    // the budget again and no more.
-    let document = scoped_references(1_024);
-    Engine::new()
-        .load_cxf(MODEL.as_bytes())
-        .expect("the model loads");
-    let mut plain = Engine::new();
-    let mut receipted = Engine::new();
-    let (mut without, mut with) = (None, None);
-    let plain_info = measure(|| without = Some(plain.load_cxf(&document)));
-    let receipt_info = measure(|| with = Some(receipted.load_cxf_with_receipt(&document)));
-    let error = without.expect("ran").expect_err("refused");
-    let failure = with.expect("ran").expect_err("refused");
-
-    let diagnostics = error.diagnostics();
-    assert_eq!(diagnostics.len(), 128);
-    assert_eq!(diagnostics[127].code, DiagCode::ResourceLimitExceeded);
-    assert!(text(&diagnostics[..127]) <= BUDGET);
-    let records = failure.diagnostics().records();
-    assert_eq!(records.len(), 128);
-    // [measured: a peak of 3.1 MB without a receipt and 8.5 MB with one, for a document of
-    // 148,711 bytes; with every one of the 1,024 listed and each subject copied, 67.9 MB]
-    assert!(
-        plain_info.bytes_max <= 48 * bytes(document.len()),
-        "{} bytes held without a receipt",
-        plain_info.bytes_max
-    );
-    assert!(
-        receipt_info.bytes_max <= bytes(BUDGET) + 48 * bytes(document.len()),
-        "{} bytes held with a receipt",
-        receipt_info.bytes_max
-    );
-}
+mod receipt_cost;
 
 #[test]
 fn a_refusal_list_holds_its_text_and_a_fixed_amount_for_each_diagnostic() {
     // Two full lists: fifteen diagnostics of half a megabyte, and tens of thousands of about a
     // hundred bytes. What the returned error holds, once the load has returned, is the text and
     // a record for each diagnostic.
-    for (id_bytes, items) in [(ID_BYTES, 400_usize), (64, 100_000)] {
+    // Each surplus key also counts against the 65,536 unmodeled-value limit.
+    for (id_bytes, items) in [(ID_BYTES, 400_usize), (64, 60_000)] {
         let id = long_id(id_bytes);
-        let references = list(items, |_| "{ \"@id\": \"r\" }".to_owned());
-        let document = with_long_node("", &id, &format!("\"S231:hasInput\": [ {references} ]"));
+        let document = embedded_references(&id, "r", items);
         Engine::new()
             .load_cxf(MODEL.as_bytes())
             .expect("the model loads");
@@ -779,8 +750,15 @@ fn a_refusal_list_holds_its_text_and_a_fixed_amount_for_each_diagnostic() {
         let error = result.expect("ran").expect_err("refused");
         let diagnostics = error.diagnostics();
         let held = text(diagnostics);
-        // [measured: 1,073 bytes beside 7,866,384 of text in 16 diagnostics, and 2,138,988
-        // beside 8,388,638 in 33,421: 64 bytes a diagnostic, 1.26 times the text]
+        assert_eq!(
+            diagnostics.last().unwrap().code,
+            DiagCode::ResourceLimitExceeded
+        );
+        assert!(
+            held > BUDGET - 2 * ID_BYTES,
+            "{items} references, {held} bytes held, last: {}",
+            diagnostics.last().unwrap().message
+        );
         assert!(
             info.bytes_current
                 <= i64::try_from(held + 112 * diagnostics.len() + 4_096).expect("fits"),

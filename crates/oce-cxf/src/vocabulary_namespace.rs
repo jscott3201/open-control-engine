@@ -122,7 +122,8 @@ pub(super) fn check_bindings(table: &PrefixTable, diags: &mut DiagnosticList) {
             iri == RETIRED_NAMESPACE
         };
         if refused {
-            diags.push(
+            diags.raise(|| {
+                let (term, iri) = (crate::excerpt::quoted(term), crate::excerpt::quoted(iri));
                 Diagnostic::error(
                     DiagCode::VocabularyNamespaceMismatch,
                     format!(
@@ -130,8 +131,8 @@ pub(super) fn check_bindings(table: &PrefixTable, diags: &mut DiagnosticList) {
                          in `{S231_CONTEXT_IRI}`"
                     ),
                 )
-                .with_subject(term.clone()),
-            );
+                .with_subject(term)
+            });
         }
     }
 }
@@ -143,8 +144,8 @@ pub(super) fn check_bindings(table: &PrefixTable, diags: &mut DiagnosticList) {
 /// type is recognised by its trailing term in any namespace, so without this a full IRI in one of
 /// them would be read through it as if it were the S231 vocabulary's, and on a composite not at
 /// all (GitHub #527, #582; every `https:` term since GitHub #620; every near miss and case variant
-/// since issue #636). The class `ExtensionBlock` keeps its own message. `owner` is the node's
-/// expanded `@id`.
+/// since issue #636). The class `ExtensionBlock` keeps its own message. `owner` is the displayed
+/// excerpt of the expanded node ID.
 ///
 /// Work is a prefix comparison with each constant namespace, one near-miss check, linear in the
 /// token, and a look for a `:` in the token's first bytes, no further than a case variant of
@@ -313,7 +314,12 @@ fn whitespace_look_alike_refusal(
     owner: &str,
 ) -> Diagnostic {
     let quoted = excerpt(token);
-    let subject: &str = if owner.is_empty() { &quoted } else { owner };
+    let visible_token = visible(&quoted);
+    let subject: &str = if owner.is_empty() {
+        &visible_token
+    } else {
+        owner
+    };
     let named = excerpt(term);
     let named = visible(&named);
     let place = match found {
@@ -385,7 +391,7 @@ pub(super) fn check_typing_controls(
 /// refuses only once it is trimmed: a near miss of [`S231_CONTEXT_IRI`] or a token beginning with
 /// `S231:` in another letter case (issue #636), read in the trimmed token's expansion where a
 /// binding expands it and in the trimmed token otherwise. Returns whether it refused, in which
-/// case the caller skips [`check_typing`] for the token. `owner` is the node's expanded `@id`.
+/// case the caller skips [`check_typing`] for the token. `owner` is the displayed node ID.
 /// One refusal for one token, `malformed-document`, the spelling it offers built from the trimmed
 /// token.
 ///
@@ -435,7 +441,12 @@ pub(super) fn check_typing_whitespace(
     };
     diags.raise(|| {
         let (quoted, named) = (excerpt(token), term.excerpt());
-        let subject = if owner.is_empty() { &quoted } else { owner };
+        let visible_token = visible(&quoted);
+        let subject = if owner.is_empty() {
+            &visible_token
+        } else {
+            owner
+        };
         let message = if !bound && term.contains_whitespace() {
             // No spelling of it without the surrounding whitespace names a term, so none is
             // offered.
@@ -500,6 +511,7 @@ fn look_alike_once_trimmed(
 
 /// The refusal for a modeled term keyed by its full IRI in a foreign namespace.
 pub(super) fn foreign_key(key: &str, subject: &str, term: &str, namespace: &str) -> Diagnostic {
+    let key = crate::excerpt::quoted(key);
     Diagnostic::error(
         DiagCode::VocabularyNamespaceMismatch,
         format!(
@@ -566,6 +578,28 @@ mod tests {
                 )],
                 "{found}"
             );
+        }
+    }
+
+    #[test]
+    fn a_namespace_mismatch_quotes_the_authored_binding_or_term() {
+        let lead = format!("urn:{}", "x".repeat(59));
+        for (field, shown) in [
+            (
+                format!("{lead}界{}", "z".repeat((1 << 20) - 66)),
+                format!("{lead}…"),
+            ),
+            ("urn:x\u{202e}z".to_owned(), "urn:x\\u{202E}z".to_owned()),
+        ] {
+            for (term, iri, subject) in [
+                ("S231", field.as_str(), "S231"),
+                (field.as_str(), RETIRED_NAMESPACE, shown.as_str()),
+            ] {
+                let refused = refusals(&[(term, iri)]);
+                assert_eq!(refused.len(), 1);
+                assert_eq!(refused[0].0, subject);
+                assert!(refused[0].1.len() < 256 && refused[0].1.contains(&format!("`{shown}`")));
+            }
         }
     }
 

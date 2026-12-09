@@ -87,9 +87,6 @@ enum Outcome {
     /// It reads each token in place and refuses each, with a diagnostic that quotes the token as
     /// written.
     RefusedOnceAToken(DiagCode),
-    /// It refuses each term with a diagnostic that names the term's expansion whole, so the
-    /// diagnostic list ends.
-    RefusedUntilTheListEnds(DiagCode),
     /// It reads each token in place and the document loads.
     Loads,
 }
@@ -248,7 +245,7 @@ const ROUTES: &[Route] = &[
                 "{ \"@id\": \"urn:n\" }",
             )
         },
-        outcome: Outcome::RefusedUntilTheListEnds(DiagCode::MalformedDocument),
+        outcome: Outcome::RefusedOnceAToken(DiagCode::MalformedDocument),
     },
 ];
 
@@ -328,18 +325,6 @@ fn every_route_costs_a_multiple_of_the_document_and_never_tokens_times_the_bindi
                     let text: usize = refused.iter().map(|d| d.message.len()).sum();
                     assert!(text <= 512 * tokens, "{name}: {text} bytes of messages");
                     (0, 0)
-                }
-                Outcome::RefusedUntilTheListEnds(code) => {
-                    let refused = outcome.expect_err(&name);
-                    let (last, listed) = refused.split_last().expect("diagnostics");
-                    assert_eq!(last.code, DiagCode::ResourceLimitExceeded, "{name}");
-                    assert!(listed.iter().all(|d| d.code == code), "{name}");
-                    assert!(!listed.is_empty() && listed.len() < tokens, "{name}");
-                    // Each listed refusal names the term's expansion whole, and building one
-                    // requests several times its text; past the list's end none is built.
-                    // [measured: 59.3 to 59.7 MB requested at every size, 7.1 times the budget;
-                    // 160 to 614 MB when every refusal was built]
-                    (1, 8)
                 }
                 Outcome::Loads => {
                     let warnings = outcome.unwrap_or_else(|refused| panic!("{name}: {refused:?}"));

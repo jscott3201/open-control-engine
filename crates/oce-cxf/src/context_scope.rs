@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 use oce_diag::{DiagCode, Diagnostic};
 
 use crate::dto::{CxfDocument, CxfValue, TermAttr};
+use crate::excerpt::quoted;
 use oce_diag::DiagnosticList;
 
 pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
@@ -19,7 +20,7 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
                     Arc::clone(
                         subjects
                             .entry(node.id.as_str())
-                            .or_insert_with(|| Arc::from(node.id.as_str())),
+                            .or_insert_with(|| Arc::from(quoted(&node.id))),
                     )
                 }
             }));
@@ -38,7 +39,7 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
             let owner = if node.id.is_empty() {
                 format!("node at `@graph[{index}]`")
             } else {
-                format!("node `{}`", node.id)
+                format!("node `{}`", quoted(&node.id))
             };
             refuse(owner);
         }
@@ -53,14 +54,17 @@ pub(super) fn collect_refusals(doc: &CxfDocument, diags: &mut DiagnosticList) {
         ] {
             for reference in references {
                 if reference.other.contains_key("@context") {
-                    refuse(format!("{slot} reference `{}`", reference.id));
+                    refuse(format!("{slot} reference `{}`", quoted(&reference.id)));
                 }
             }
         }
         if let Some(reference) = &node.is_of_data_type
             && reference.other.contains_key("@context")
         {
-            refuse(format!("S231:isOfDataType reference `{}`", reference.id));
+            refuse(format!(
+                "S231:isOfDataType reference `{}`",
+                quoted(&reference.id)
+            ));
         }
         for (slot, value) in [
             ("S231:value", node.value.as_deref()),

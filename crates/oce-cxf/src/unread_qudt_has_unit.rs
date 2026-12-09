@@ -52,7 +52,7 @@
 //! near-miss check and no allocation.
 //!
 //! Every message quotes authored text (the key, the namespace as written) as an excerpt of at
-//! most 64 bytes with each format or control character escaped ([`visible`] of [`excerpt`]), and
+//! most 64 bytes with each format or control character escaped ([`quoted`]), and
 //! holds no other text of the document's, so a document sets neither the size of a message nor
 //! the characters in it. The node is the subject, and is not repeated in the message.
 
@@ -60,10 +60,9 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::QUDT_HAS_UNIT;
 use super::unread_modeled_key::left_to_the_case_rule;
+use crate::excerpt::quoted;
 use crate::namespace_near_miss::namespace_near_miss;
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
-use oce_diag::excerpt;
-use oce_diag::visible;
 
 /// The compact key modelica-json and CXF-Core write for a unit, as it stands after expansion in a
 /// document that binds no `qudt` prefix.
@@ -118,12 +117,6 @@ pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
         .find(|miss| miss.local == QUDT_HAS_UNIT)
         .filter(|miss| !left_to_the_case_rule(miss, iri))?;
     Some(UnreadHasUnit::Namespace(quoted(miss.written)))
-}
-
-/// Authored text as a message quotes it: an excerpt of at most 64 bytes ([`excerpt`]) with each
-/// format or control character written as an escape ([`visible`]).
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
 }
 
 impl UnreadHasUnit {

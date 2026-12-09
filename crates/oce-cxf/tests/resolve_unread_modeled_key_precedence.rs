@@ -290,9 +290,10 @@ fn a_megabyte_of_key_or_of_node_id_does_not_size_a_message() {
         refusal(&with(upstream(), PORT, &separators, json!("K"))),
         [namespace(PORT, &quoted_key, "unit", &quoted_key)]
     );
-    // A megabyte `@id` is the subject and is not copied into the message.
+    // A megabyte `@id` is excerpted in the subject and is not copied into the message.
     let mut doc = upstream();
     let id = format!("http://example.org#{}", "n".repeat(1 << 20));
+    let shown = format!("{}…", &id[..64]);
     node_mut(&mut doc, ORPHAN).insert("@id".to_owned(), json!(id));
     for key in [
         "S231:Unit",
@@ -308,7 +309,7 @@ fn a_megabyte_of_key_or_of_node_id_does_not_size_a_message() {
             .expect("the node")[key] = json!("K");
         let diags = refusal(&doc);
         assert_eq!(diags.len(), 1, "{key:?}");
-        assert_eq!(diags[0].subject.as_deref(), Some(id.as_str()));
+        assert_eq!(diags[0].subject.as_deref(), Some(shown.as_str()));
         assert!(diags[0].message.len() < 512, "{}", diags[0].message.len());
     }
 }

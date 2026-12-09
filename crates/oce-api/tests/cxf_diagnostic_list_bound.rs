@@ -203,29 +203,26 @@ fn one_diagnostic_larger_than_the_budget_is_refused_with_a_closing_error_that_na
 }
 
 #[test]
-fn an_oversized_refusal_of_the_expansion_pass_is_a_refusal_and_never_an_empty_list() {
-    // A relative `@id` is refused where identities are expanded, in a message that quotes it
-    // and on a subject that is it: twice 4.3 MiB, more than a list holds. The pass has raised
-    // nothing else, and what it returns is a refusal all the same.
+fn a_long_relative_id_fits_in_one_refusal() {
     let id = "r".repeat(4_300_000);
     let document = with_nodes(MODEL, "", &format!(",\n    {{ \"@id\": \"{id}\" }}"));
     let error = Engine::new()
         .load_cxf(&document)
         .expect_err("a relative @id is refused");
-    assert_eq!(
-        error.diagnostics(),
-        [closing(
-            1,
-            &format!("`relative-iri` on `{}…`", "r".repeat(64))
-        )]
-    );
+    let shown = format!("{}…", "r".repeat(64));
+    let [d] = error.diagnostics() else {
+        panic!("expected one refusal")
+    };
+    assert_eq!(d.code, DiagCode::RelativeIri);
+    assert_eq!(d.subject.as_deref(), Some(shown.as_str()));
+    assert!(d.message.contains(&shown) && d.message.len() < 256);
 }
 
 #[test]
 fn the_closing_error_is_last_in_the_errors_list_and_the_first_import_record_of_a_receipt() {
-    // 200 relative references on one node of 64 KiB: 63 fit the budget.
+    // The resolver names the canonical owner of an embedded reference whole: 63 fit.
     let id = format!("urn:long:{}", "x".repeat(64 * 1024));
-    let references: Vec<&str> = vec!["{ \"@id\": \"r\" }"; 200];
+    let references: Vec<&str> = vec!["{ \"@id\": \"urn:r\", \"x\": 0 }"; 200];
     let node = format!(
         ",\n    {{ \"@id\": \"{id}\", \"S231:hasInput\": [ {} ] }}",
         references.join(", ")
@@ -234,7 +231,7 @@ fn the_closing_error_is_last_in_the_errors_list_and_the_first_import_record_of_a
 
     let failure = Engine::new()
         .load_cxf_with_receipt(&document)
-        .expect_err("relative references are refused");
+        .expect_err("embedded references are refused");
     let records = failure.diagnostics().records();
     let diagnostics = failure.error().diagnostics();
     let listed = diagnostics.len() - 1;
@@ -246,7 +243,7 @@ fn the_closing_error_is_last_in_the_errors_list_and_the_first_import_record_of_a
     assert!(
         diagnostics[..listed]
             .iter()
-            .all(|diagnostic| diagnostic.code == DiagCode::RelativeIri)
+            .all(|diagnostic| diagnostic.code == DiagCode::NonSubsetConstruct)
     );
 
     // A receipt sorts its records by stage, subject, code and severity, and a record with no
@@ -259,7 +256,7 @@ fn the_closing_error_is_last_in_the_errors_list_and_the_first_import_record_of_a
     assert_eq!(first.severity(), DiagnosticSeverity::Error);
     assert_eq!(records[0].message(), last.message);
     assert!(records[1..].iter().all(|record| {
-        record.key().code() == "relative-iri"
+        record.key().code() == "non-subset-construct"
             && record.key().subject() == &DiagnosticSubject::Opaque(id.clone())
     }));
 }

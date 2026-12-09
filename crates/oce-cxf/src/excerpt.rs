@@ -4,15 +4,20 @@
 //! document can write a key or a token of any length, so a message quotes at most
 //! [`oce_diag::EXCERPT_BYTES`] bytes of one ([`oce_diag::excerpt`]: cut on a character boundary and
 //! marked with an ellipsis; it lives in `oce-diag` beside the diagnostic list whose closing error
-//! uses it, issue #726). A canonical `@id` is not cut: it is the identity the message is about.
-//! This module names a node's keys in one message.
+//! uses it, issue #726). The document reader uses the same display rule for an authored subject.
 
-use oce_diag::excerpt;
+use oce_diag::{excerpt, visible};
 
 use crate::json_members::JsonMembers;
 
 /// The most keys one message names; the rest are counted.
 const NAMED_KEYS: usize = 4;
+
+/// Render an authored field for a reader diagnostic, cutting before escaping so both the work
+/// and the amount of source text shown are bounded. Never use this spelling for lookup.
+pub(crate) fn quoted(text: &str) -> String {
+    visible(&excerpt(text)).into_owned()
+}
 
 /// The keys of `keys`, in key order and each an [`excerpt`]: `` the key `k` `` for one,
 /// `` the keys `a`, `b` `` for several, at most four of them, then how many more.
@@ -20,7 +25,7 @@ pub(crate) fn named_keys(keys: &JsonMembers) -> String {
     let named: Vec<String> = keys
         .keys()
         .take(NAMED_KEYS)
-        .map(|key| format!("`{}`", excerpt(key)))
+        .map(|key| format!("`{}`", quoted(key)))
         .collect();
     let noun = if keys.len() == 1 {
         "the key"
@@ -56,10 +61,11 @@ mod tests {
             named_keys(&keys(&["a", "b", "c", "d", "e"])),
             "the keys `a`, `b`, `c`, `d` and 1 more"
         );
-        let long = "x".repeat(1 << 20);
+        let lead = format!("\u{202e}{}", "x".repeat(EXCERPT_BYTES - 4));
+        let long = format!("{lead}界{}", "x".repeat((1 << 20) - 66));
         assert_eq!(
             named_keys(&keys(&[&long])),
-            format!("the key `{}…`", "x".repeat(EXCERPT_BYTES))
+            format!("the key `\\u{{202E}}{}…`", "x".repeat(EXCERPT_BYTES - 4))
         );
     }
 }
