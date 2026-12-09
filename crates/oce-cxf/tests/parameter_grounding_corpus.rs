@@ -75,8 +75,20 @@ fn outcome_line(rel: &str, bytes: &[u8]) -> String {
 
 #[test]
 fn every_tracked_fixture_imports_byte_identically() {
-    let corpus = corpus();
-    // The workspace tracks 231 `.jsonld` files; a walk that silently shrinks fails here. One of
+    // The nested-boundary controls have their own ledger. Keep the pre-change corpus and its
+    // golden intact; every tracked document is still imported and compared exactly once.
+    let (controls, corpus): (Vec<_>, Vec<_>) = corpus().into_iter().partition(|(rel, _)| {
+        matches!(
+            rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/"),
+            Some(
+                "accepted/disabled_nested_output_with_outside_driver.jsonld"
+                    | "accepted/nested_input_distinct_output_owners.jsonld"
+                    | "rejected/disabled_nested_output_without_outside_driver.jsonld"
+                    | "rejected/nested_input_one_active_owner_dropped.jsonld"
+            )
+        )
+    });
+    // The original corpus tracks 231 `.jsonld` files; a walk that silently shrinks fails here. One of
     // them, the vendored `cxf-core/CXF-Core.jsonld` (issue #499), is the upstream class library
     // rather than a sequence; its import outcome is pinned like every other file's. Two are the
     // extension-block refusal fixtures under `invalid/` (issue #537). One is the vendored
@@ -84,6 +96,15 @@ fn every_tracked_fixture_imports_byte_identically() {
     // snapshot model of `oce-api`'s settled-value tests (issue #800). Four are the
     // `Utilities.OptimalStart` specializations under `fixtures/utilities/` (GitHub #832).
     assert_eq!(corpus.len(), 231, "fixture corpus size changed");
+    assert_eq!(controls.len(), 4, "nested-boundary control count changed");
+    compare_corpus(&corpus, &golden_path());
+    compare_corpus(
+        &controls,
+        &golden_path().with_file_name("nested_boundary_import.txt"),
+    );
+}
+
+fn compare_corpus(corpus: &[(String, PathBuf)], golden: &Path) {
     let actual: String = corpus
         .iter()
         .map(|(rel, path)| {
@@ -92,10 +113,10 @@ fn every_tracked_fixture_imports_byte_identically() {
         })
         .collect();
     if bless::enabled() {
-        std::fs::write(golden_path(), &actual).expect("write golden");
+        std::fs::write(golden, &actual).expect("write golden");
         return;
     }
-    let expected = std::fs::read_to_string(golden_path())
+    let expected = std::fs::read_to_string(golden)
         .expect("golden missing — regenerate deliberately with OCE_BLESS=1");
     for (want, got) in expected.lines().zip(actual.lines()) {
         assert_eq!(got, want, "fixture import outcome changed");

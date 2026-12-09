@@ -15,7 +15,6 @@
 //! Each test asserts every diagnostic and, for a document that loads, the surviving edges and
 //! boundary IO.
 
-use super::scope_controls::y_undriven_only;
 use super::*;
 
 pub(crate) const SHARED_PORT: &str = "composite/shared-inactive-port: the side of an inactive \
@@ -354,57 +353,132 @@ fn shared_port_that_meets_no_nested_boundary_port_keeps_its_outcome() {
 
 /// The port `p`, a node of its own, listed in `hasOutput` by `active` active constants and
 /// `pruned` disabled ones at the root, and connected to `target`, a port of `sub`.
-fn port_of_active_and_pruned_claimants(active: usize, pruned: usize, target: &str) -> Value {
+fn port_of_active_and_pruned_claimants(
+    active: usize,
+    pruned: usize,
+    target: &str,
+    reversed: bool,
+) -> Value {
     let names: Vec<String> = (0..active)
         .map(|index| format!("a{index}"))
         .chain((0..pruned).map(|index| format!("d{index}")))
         .collect();
     let mut children: Vec<&str> = names.iter().map(String::as_str).collect();
-    children.push("sub");
-    let mut graph = root(&children, &[], &["y"]);
-    let mut nested = composite("sub", &["sub.idle"], &["sub.u", "sub.ud"], &["sub.y"]);
-    nested.push(real_in("sub.u", &["sub.y"], false));
-    nested.push(real_in("sub.ud", &[], true));
-    nested.push(real_out("sub.y", &["y"], false));
-    graph.extend(nested);
-    graph.extend(constant("sub.idle", &[], false));
+    let mut graph = if target == "y" {
+        root(&children, &[], &["y"])
+    } else {
+        children.push("sub");
+        let mut graph = root(&children, &[], &["y"]);
+        graph.extend(composite(
+            "sub",
+            &["sub.idle"],
+            &["sub.u", "sub.ud"],
+            &["sub.y"],
+        ));
+        graph.push(real_in("sub.u", &["sub.y"], false));
+        graph.push(real_in("sub.ud", &[], true));
+        graph.push(real_out("sub.y", &["y"], false));
+        graph.extend(constant("sub.idle", &[], false));
+        graph
+    };
+    graph.push(real_out("y", &[], false));
     for (index, name) in names.iter().enumerate() {
         let mut claimant = constant(name, &[], index >= active);
         let own = format!("{name}.y");
         claimant[0]["S231:hasOutput"] = references(&[own.as_str(), "p"]);
         graph.extend(claimant);
     }
-    graph.push(real_out("p", &[target], false));
-    graph.push(real_out("y", &[], false));
+    if reversed {
+        let target_id = id(target);
+        let peer = graph
+            .iter_mut()
+            .find(|node| node["@id"] == target_id)
+            .unwrap();
+        if let Some(to) = peer["S231:isConnectedTo"].as_array_mut() {
+            to.push(reference("p"));
+        } else {
+            peer["S231:isConnectedTo"] = references(&["p"]);
+        }
+        graph.push(real_out("p", &[], false));
+    } else {
+        graph.push(real_out("p", &[target], false));
+    }
     document(graph)
 }
 
-/// Pinned for issue #912 (Refs #912): a port active nodes also claim is not a shared port under
-/// this rule, whose ruling covers ports no active node claims. Two active and two pruned
-/// claimants of `p`, connected to `sub.u` or to the disabled `sub.ud`, and two active and one
-/// pruned claimant connected to `sub.u`, load today with only warnings. Issue #912 will refuse
-/// them; this pin is expected to flip there.
+/// An inactive port with conflicting active owners is refused from either end, even where
+/// Step 5b cannot see the connector. One active owner keeps its original refusal.
 #[test]
-fn port_active_and_pruned_nodes_claim_loads_until_issue_912() {
-    for (active, pruned, target) in [(2, 2, "sub.u"), (2, 2, "sub.ud"), (2, 1, "sub.u")] {
+fn port_with_two_active_claimants_at_a_nested_boundary_is_malformed() {
+    for reversed in [false, true] {
+        for (active, pruned, target) in [
+            (2, 2, "sub.u"),
+            (2, 2, "sub.ud"),
+            (2, 1, "sub.u"),
+            (2, 1, "sub.ud"),
+        ] {
+            assert_eq!(
+                import(&port_of_active_and_pruned_claimants(
+                    active, pruned, target, reversed
+                )),
+                Outcome::Refused(vec![
+                    error(
+                        DiagCode::MalformedDocument,
+                        "connector referenced by multiple instance ports",
+                        "p"
+                    ),
+                    warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+                ]),
+                "{active} active, {pruned} pruned, to {target}"
+            );
+        }
+        // The control: with ONE active claimant `p` has an owner, and `sub.u`, driven only by it, is
+        // refused as issue #855 refuses it.
         assert_eq!(
-            import(&port_of_active_and_pruned_claimants(active, pruned, target)),
-            y_undriven_only(),
-            "{active} active, {pruned} pruned, to {target}"
+            import(&port_of_active_and_pruned_claimants(
+                1, 1, "sub.u", reversed
+            )),
+            Outcome::Refused(vec![
+                error(
+                    DiagCode::InactiveConditionalNode,
+                    NESTED_INPUT_ONLY_DROPPED,
+                    "sub.u"
+                ),
+                warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+            ]),
+            "one active claimant"
         );
     }
-    // The control: with ONE active claimant `p` has an owner, and `sub.u`, driven only by it, is
-    // refused as issue #855 refuses it.
+}
+
+/// The flat root output still owns the dropped-driver finding. Its inactive peer has no
+/// nested-boundary relation that needs an owner.
+#[test]
+fn shared_inactive_connector_driving_only_a_root_output_keeps_the_flat_refusal() {
+    let flat = port_of_active_and_pruned_claimants(2, 1, "y", false);
     assert_eq!(
-        import(&port_of_active_and_pruned_claimants(1, 1, "sub.u")),
-        Outcome::Refused(vec![
-            error(
-                DiagCode::InactiveConditionalNode,
-                NESTED_INPUT_ONLY_DROPPED,
-                "sub.u"
-            ),
-            warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
-        ]),
-        "one active claimant"
+        import(&flat),
+        Outcome::Refused(vec![error(
+            DiagCode::InactiveConditionalNode,
+            ONLY_DROPPED,
+            "y"
+        )])
+    );
+}
+
+/// With no pruned claimant the flat connector is present for the ordinary ownership check.
+#[test]
+fn shared_active_connector_at_root_is_refused_by_instance_wiring() {
+    let flat = port_of_active_and_pruned_claimants(2, 0, "y", false);
+    let Outcome::Refused(diagnostics) = import(&flat) else {
+        panic!("two active owners of one connector must not load");
+    };
+    assert!(
+        diagnostics.contains(&error(
+            DiagCode::MalformedDocument,
+            "connector referenced by multiple instance ports",
+            "p"
+        )),
+        "{diagnostics:?}"
     );
 }

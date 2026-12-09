@@ -176,9 +176,14 @@ port. Before, the port was skipped, and a document every reading refuses (`d1.y`
 warnings its missing wiring left. Where the claims also disagree on the port's direction and the
 relation's other end is active, the port itself is refused as `direction-mismatch` (issue #849)
 and nothing is added for the nested port. A shared port that meets no nested port keeps its
-outcome. A port that active nodes claim as well as pruned ones is outside this rule, and so is the
-direction of a port its one pruned owner declares both an input and an output where its side is
-derived: both load today and are left to issue #912. The three tags are written into the message, as
+outcome. If distinct active nodes claim an inactive port connected to a nested boundary port,
+the importer refuses the claimed port as `malformed-document`, "connector referenced by multiple
+instance ports", as for an active connector. With just one active claimant the dropped-driver
+rule still applies. If a disabled output is related to an active input of its own composite, an
+interior port that its pruned owner declares both ways cannot be counted as a driver or a reader.
+The importer refuses that interior port as `malformed-document`, "inactive conditional port is
+declared both an input and an output, so a connection to it has no direction" (issue #912).
+Both messages are untagged. The three containment tags are written into the message, as
 the containment walk's own `composite/nesting-too-deep` is, and none is a rule of the catalog below.
 
 These refusals reach a **disabled** boundary port of a nested composite too, input or output:

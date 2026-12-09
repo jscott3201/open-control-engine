@@ -43,6 +43,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
   fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
   One recording contains 47 blobs and 47 traces (GitHub #944, issue #903).
 
+### CXF import
+
+- Refuse conflicting active owners at a nested boundary, and an interior port declared both
+  ways when a disabled nested output's drivers determine how to read a connection. Both report
+  `malformed-document` on the conflicting port (issue #912).
+
 ### Execution core
 
 - The evaluator can detect the first live non-finite Real in algebraic arithmetic,

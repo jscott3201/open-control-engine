@@ -4,8 +4,7 @@
 //! The rule for disabled nested ports reads only the side of an inactive end, never its
 //! direction, so such an end is walked from its owner as any other is: where that walk fails, the
 //! disabled port is refused as it is for an end declared one way. Where the walk succeeds, the
-//! direction the relation lacks is a separate gap, left for issue #912 (Refs #912): pinned here
-//! as it loads today.
+//! missing direction matters when the output is related to an active input of the same composite.
 
 use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
 use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
@@ -134,31 +133,42 @@ fn end_declared_both_ways_past_the_walks_bound_refuses_the_disabled_nested_port(
 /// Probe 6a, pinned for issue #912: `d1`, disabled inside `sub`, lists `d1.y` both ways, and
 /// `d1.y` drives the disabled `sub.yd`, related to `sub.u`. Its side is told (inside `sub`), so
 /// the rule for sides adds nothing; its direction is not, so the relation is not read and the
-/// document loads with `y` warned, from either end. Declared one way (the control) it is a
-/// dropped inside driver and the relation is refused at `sub.u`. Issue #912 decides the
-/// both-ways case; this pin is expected to flip there.
+/// port is malformed, from either end. Declared one way (the control) it is a dropped inside
+/// driver and the relation is refused at `sub.u`.
 #[test]
-fn end_declared_both_ways_inside_its_composite_loads_until_issue_912() {
+fn undirected_interior_end_of_a_disabled_output_related_to_an_input_is_malformed() {
     for both_ways in [false, true] {
-        for on_port in [false, true] {
-            let (yd_to, d1_to) = written(on_port, Port::Output, "d1.y");
+        for (on_port, on_output) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (mut yd_to, d1_to) = written(on_port, Port::Output, "d1.y");
+            let mut u_to = vec!["sub.y"];
+            if on_output {
+                yd_to.push("sub.u");
+            } else {
+                u_to.push("sub.yd");
+            }
             let mut graph = root(&["sub"], &[], &["y"]);
-            let mut nested = composite("sub", &["d1"], &["sub.u"], &["sub.y", "sub.yd"]);
-            nested.push(real_in("sub.u", &["sub.y", "sub.yd"], false));
-            nested.push(real_out("sub.yd", &yd_to, true));
-            nested.push(real_out("sub.y", &["y"], false));
-            graph.extend(nested);
+            graph.extend(composite("sub", &["d1"], &["sub.u"], &["sub.y", "sub.yd"]));
+            graph.push(real_in("sub.u", &u_to, false));
+            graph.push(real_out("sub.yd", &yd_to, true));
+            graph.push(real_out("sub.y", &["y"], false));
             graph.extend(source("d1", &d1_to, true, both_ways));
             graph.push(real_out("y", &[], false));
             let expected = if both_ways {
-                y_undriven_only()
+                Outcome::Refused(vec![
+                    error(
+                        DiagCode::MalformedDocument,
+                        "inactive conditional port is declared both an input and an output, so a connection to it has no direction",
+                        "d1.y",
+                    ),
+                    warning(DiagCode::UndrivenBoundaryOutput, UNDRIVEN_OUTPUT, "y"),
+                ])
             } else {
                 refused_at_u_and_y_undriven()
             };
             assert_eq!(
                 import(&document(graph)),
                 expected,
-                "both ways: {both_ways}, written on the port: {on_port}"
+                "both ways: {both_ways}, driver on output: {on_port}, input relation on output: {on_output}"
             );
         }
     }

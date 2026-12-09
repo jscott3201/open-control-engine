@@ -324,7 +324,25 @@ type CompositeWarning = (
     &'static [(DiagCode, Option<&'static str>, &'static str)],
 );
 
-const COMPOSITE_REJECTIONS: [CompositeRejection; 22] = [
+const COMPOSITE_REJECTIONS: [CompositeRejection; 24] = [
+    (
+        "disabled_nested_output_without_outside_driver.jsonld",
+        None,
+        &[(
+            DiagCode::DirectionMismatch,
+            Some("http://example.org#p.sub.u"),
+            "connection between an input and an output of one nested composite cannot be read: it is a pass-through inside the composite or feedback outside it, and the composite's other connections do not decide which",
+        )],
+    ),
+    (
+        "nested_input_one_active_owner_dropped.jsonld",
+        None,
+        &[(
+            DiagCode::InactiveConditionalNode,
+            Some("http://example.org#p.sub.u"),
+            "nested composite input is driven only by inactive conditional nodes",
+        )],
+    ),
     (
         "multi_root.jsonld",
         Some("root-count"),

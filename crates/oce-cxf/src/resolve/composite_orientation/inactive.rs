@@ -43,6 +43,9 @@ use super::super::inactive_edges::listed_port_members;
 use super::endpoints::{Endpoint, LoweringEndpoints};
 use super::*;
 
+pub(super) const UNDIRECTED_PORT: &str = "inactive conditional port is declared both an input and \
+    an output, so a connection to it has no direction";
+
 impl CompositeOrientation {
     /// Index each pruned node's port claims (its `hasInput` and `hasOutput`, and a pruned
     /// derivation-shaped instance's listed class ports) and the composite listing each pruned
@@ -459,12 +462,8 @@ pub(in crate::resolve) fn refuse_undirected_inactive_ends(
         let port = endpoints.get(inactive);
         if declared.get(port.iri) == Some(&None) {
             diags.raise(|| {
-                Diagnostic::error(
-                    DiagCode::DirectionMismatch,
-                    "inactive conditional port is declared both an input and an output, so a \
-                     connection to it has no direction",
-                )
-                .with_subject(port.iri.to_owned())
+                Diagnostic::error(DiagCode::DirectionMismatch, UNDIRECTED_PORT)
+                    .with_subject(port.iri.to_owned())
             });
         }
     }

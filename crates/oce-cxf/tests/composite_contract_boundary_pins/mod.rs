@@ -6,6 +6,40 @@
 
 use oce_diag::{DiagCode, Diagnostic};
 
+/// Removing a nested port's live driver leaves its root output undriven as well.
+pub(crate) fn nested_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
+    [
+        (
+            "rejected/disabled_nested_output_without_outside_driver.jsonld",
+            DiagCode::DirectionMismatch,
+            "connection between an input and an output of one nested composite cannot be read: it \
+          is a pass-through inside the composite or feedback outside it, and the composite's \
+          other connections do not decide which",
+        ),
+        (
+            "rejected/nested_input_one_active_owner_dropped.jsonld",
+            DiagCode::InactiveConditionalNode,
+            "nested composite input is driven only by inactive conditional nodes",
+        ),
+    ]
+    .into_iter()
+    .map(|(fixture, code, message)| {
+        (
+            fixture,
+            vec![
+                Diagnostic::error(code, message)
+                    .with_subject("http://example.org#p.sub.u".to_owned()),
+                Diagnostic::warning(
+                    DiagCode::UndrivenBoundaryOutput,
+                    "declared boundary output has no internal driver",
+                )
+                .with_subject("http://example.org#p.y".to_owned()),
+            ],
+        )
+    })
+    .collect()
+}
+
 /// The warned boundary-interface fixtures with their exact, complete warning vectors: an
 /// undriven declared output and an unread declared input, each its declaration's only
 /// representation.

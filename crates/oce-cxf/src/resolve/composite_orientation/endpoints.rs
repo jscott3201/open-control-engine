@@ -20,7 +20,7 @@ use crate::dto::Node;
 
 use super::super::specialize::Specialization;
 use super::inactive::PrunedClaim;
-use super::{CompositeOrientation, NodeIx, Role};
+use super::{ActiveClaim, CompositeOrientation, NodeIx, Role};
 
 /// Dense identity of one distinct endpoint IRI within one document's lowering.
 ///
@@ -41,6 +41,8 @@ pub(in crate::resolve) struct Endpoint<'a> {
     pub(in crate::resolve) elided: bool,
     /// The port role, `Some(None)` for a conflicted ownership claim, `None` for no claim.
     pub(super) role: Option<Option<Role>>,
+    /// At least two distinct active nodes claim this connector, irrespective of direction.
+    pub(super) shared_active: bool,
     /// The node the endpoint sits in (see `CompositeOrientation::location`).
     pub(super) location: Option<NodeIx>,
     /// For a port pruned nodes list, what their claims tell: its owner where one pruned node
@@ -76,12 +78,15 @@ impl<'a> LoweringEndpoints<'a> {
         }
         // A `usize` index cannot overflow: every id is a distinct entry already held in memory.
         let id = EndpointIx(self.endpoints.len());
+        let role = orientation.roles.get(iri).copied();
         self.endpoints.push(Endpoint {
             iri,
             inactive: specialization.is_inactive(iri),
             boundary: orientation.is_boundary(iri),
             elided: orientation.is_elided_boundary_source(iri),
-            role: orientation.roles.get(iri).copied(),
+            role,
+            shared_active: matches!(role, Some(None))
+                && matches!(orientation.owners.get(iri), Some(ActiveClaim::Shared)),
             location: orientation.location(iri),
             pruned: orientation.pruned_claims.get(iri).copied(),
             node: by_id.contains_key(iri),
