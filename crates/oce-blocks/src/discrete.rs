@@ -17,16 +17,16 @@ use crate::discrete_sampled::{initial_sample_time_with_probe, sample_due, valid_
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
-const TRIGGERED_SAMPLER_HELD_WORD: usize = 0;
+pub(crate) const TRIGGERED_SAMPLER_HELD_WORD: usize = 0;
 const TRIGGERED_SAMPLER_PREV_TRIGGER_WORD: usize = 1;
-const TRIGGERED_MAX_HELD_WORD: usize = 0;
+pub(crate) const TRIGGERED_MAX_HELD_WORD: usize = 0;
 const TRIGGERED_MAX_PREV_TRIGGER_WORD: usize = 1;
-const TRIGGERED_MAX_HAS_HISTORY_WORD: usize = 2;
-const TRIGGERED_MOVING_MEAN_HELD_WORD: usize = 0;
+pub(crate) const TRIGGERED_MAX_HAS_HISTORY_WORD: usize = 2;
+pub(crate) const TRIGGERED_MOVING_MEAN_HELD_WORD: usize = 0;
 const TRIGGERED_MOVING_MEAN_PREV_TRIGGER_WORD: usize = 1;
-const TRIGGERED_MOVING_MEAN_COUNTER_WORD: usize = 2;
+pub(crate) const TRIGGERED_MOVING_MEAN_COUNTER_WORD: usize = 2;
 const TRIGGERED_MOVING_MEAN_NEXT_INDEX_WORD: usize = 3;
-const TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START: usize = 4;
+pub(crate) const TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START: usize = 4;
 
 fn bool_word(value: bool) -> u64 {
     u64::from(value)
@@ -44,11 +44,11 @@ fn word_i64(word: u64) -> i64 {
     word as i64
 }
 
-const UNIT_DELAY_HELD_WORD: usize = 0;
-const UNIT_DELAY_STAGED_WORD: usize = 1;
-const UNIT_DELAY_T0_WORD: usize = 2;
+pub(crate) const UNIT_DELAY_HELD_WORD: usize = 0;
+pub(crate) const UNIT_DELAY_STAGED_WORD: usize = 1;
+pub(crate) const UNIT_DELAY_T0_WORD: usize = 2;
 const UNIT_DELAY_LAST_INDEX_WORD: usize = 3;
-const UNIT_DELAY_INITIALIZED_WORD: usize = 4;
+pub(crate) const UNIT_DELAY_INITIALIZED_WORD: usize = 4;
 const UNIT_DELAY_STATE_WORDS: usize = 5;
 
 /// `CDL.Discrete.UnitDelay` — `y = pre(u_internal)` on the `samplePeriod` clock, a one-sample

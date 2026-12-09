@@ -14,11 +14,11 @@ use crate::numeric::Probe;
 use crate::pulse_lattice::pulse_high_with_probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time};
 
-const SAMPLED_U_WORD: usize = 0;
-const T0_WORD: usize = 1;
+pub(crate) const SAMPLED_U_WORD: usize = 0;
+pub(crate) const T0_WORD: usize = 1;
 const HELD_WORD: usize = 2;
-const TIMER_WORD: usize = 3;
-const PREV_T_WORD: usize = 4;
+pub(crate) const TIMER_WORD: usize = 3;
+pub(crate) const PREV_T_WORD: usize = 4;
 
 /// Minimum valid `minTruFalHol` parameter from `CDL.Constants.small`.
 pub(crate) const MIN_VARIABLE_PULSE_TIME: f64 = 1e-37;

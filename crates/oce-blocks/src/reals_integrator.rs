@@ -17,8 +17,8 @@ use crate::{
     Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real, read_real,
 };
 
-const X_WORD: usize = 0;
-const PREV_T_WORD: usize = 1;
+pub(crate) const X_WORD: usize = 0;
+pub(crate) const PREV_T_WORD: usize = 1;
 const PREV_TRIGGER_WORD: usize = 2;
 const STATE_WORDS: usize = 3;
 const U_PORT: usize = 0;

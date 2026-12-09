@@ -14,9 +14,9 @@ use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_boo
 const CDL_EPS: f64 = 1e-15;
 const CDL_SMALL: f64 = 1e-37;
 
-const Y_INTERNAL_WORD: usize = 0;
-const PREV_ACTIVE_WORD: usize = 1;
-const PREV_T_WORD: usize = 2;
+pub(crate) const Y_INTERNAL_WORD: usize = 0;
+pub(crate) const PREV_ACTIVE_WORD: usize = 1;
+pub(crate) const PREV_T_WORD: usize = 2;
 const STATE_LEN: usize = 3;
 
 fn bool_word(value: bool) -> u64 {

@@ -5,8 +5,8 @@ use NonFinite::{NegativeInfinity, PositiveInfinity};
 use Value::{Boolean, Integer, Real};
 use oce_blocks::numeric::Expression;
 
-/// Faults may only occur on the last frame. Check all clean frames against a separate reference
-/// run, and return the final reference ports so a masked fault can pin its ordinary result.
+/// A stopped emission may not have stored its outputs. Use the reference ports to
+/// pin the masked result in that case; an update fault returns the recorded ports.
 fn trace(
     class: &str,
     params: &[(&str, Value)],
@@ -16,15 +16,27 @@ fn trace(
     trace_in_pass(class, params, frames, Pass::Emit, last_fault)
 }
 
-fn trace_in_pass(
+pub(super) fn trace_in_pass(
     class: &str,
     params: &[(&str, Value)],
     frames: &[(f64, &[Value])],
     pass: Pass,
     last_fault: Option<(Site, NonFinite)>,
 ) -> Vec<Value> {
+    trace_with_probe(class, params, frames, pass, last_fault, None)
+}
+
+pub(super) fn trace_with_probe(
+    class: &str,
+    params: &[(&str, Value)],
+    frames: &[(f64, &[Value])],
+    pass: Pass,
+    last_fault: Option<(Site, NonFinite)>,
+    inject: Option<Site>,
+) -> Vec<Value> {
     let mut b = ModelBuilder::default();
     let (id, inputs, outputs) = b.block_real(make(class, params));
+    b.model.blocks[id.0 as usize].params = param_table(params);
     let schedule = compile(&b.model, &b.blocks).unwrap();
     let mut state = allocate_state(&b.model, &b.blocks).unwrap();
     let mut reference = state.clone();
@@ -34,8 +46,15 @@ fn trace_in_pass(
             state.values[port.0 as usize] = value.clone();
             reference.values[port.0 as usize] = value.clone();
         }
-        let result = observed_tick(&b, &schedule, &mut state, time);
         let fault = last_fault.filter(|_| index + 1 == frames.len());
+        let cell = Cell::new(None);
+        let mut probe = Probe::recording(&cell);
+        // Some state writes copy a value already checked during emit. At those
+        // sites the fault fixture changes only the classification at the write.
+        if let Some(site) = inject.filter(|_| index + 1 == frames.len()) {
+            probe = probe.with_nan_at_site(site);
+        }
+        let result = tick_with_recorder(&b, &schedule, &mut state, time, probe);
         assert_eq!(
             result.err(),
             fault.map(|(site, kind)| expected(id, pass, site, kind)),
@@ -44,6 +63,8 @@ fn trace_in_pass(
         tick_once(&b.model, &schedule, &b.blocks, &mut reference, time);
         if fault.is_none() {
             assert_eq!(state.words, reference.words, "{class} frame {index} state");
+        }
+        if fault.is_none() || pass == Pass::Update {
             for port in &outputs {
                 assert!(
                     state.values[port.0 as usize].bit_eq(&reference.values[port.0 as usize]),
@@ -52,9 +73,14 @@ fn trace_in_pass(
             }
         }
     }
+    let emitted = if pass == Pass::Update {
+        &state
+    } else {
+        &reference
+    };
     outputs
         .iter()
-        .map(|port| reference.values[port.0 as usize].clone())
+        .map(|port| emitted.values[port.0 as usize].clone())
         .collect()
 }
 

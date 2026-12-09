@@ -9,10 +9,10 @@ use crate::math;
 use crate::numeric::Probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time, emit_real, read_bool};
 
-const SUN_NEXT_RISE_WORD: usize = 0;
-const SUN_NEXT_SET_WORD: usize = 1;
-const SUN_START_TIME_WORD: usize = 2;
-const SUN_INITIALIZED_WORD: usize = 3;
+pub(crate) const SUN_NEXT_RISE_WORD: usize = 0;
+pub(crate) const SUN_NEXT_SET_WORD: usize = 1;
+pub(crate) const SUN_START_TIME_WORD: usize = 2;
+pub(crate) const SUN_INITIALIZED_WORD: usize = 3;
 const SUN_WARNED_WORD: usize = 4;
 const SUN_STATE_WORDS: usize = 5;
 

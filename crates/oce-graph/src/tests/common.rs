@@ -220,14 +220,17 @@ impl ModelBuilder {
 
 /// Construct a real block via the `oce-blocks` registry from a class path + named parameters.
 pub(super) fn make(class: &str, params: &[(&str, Value)]) -> Box<dyn Block> {
-    let table = ParamTable {
+    let entry = lookup(class).unwrap_or_else(|| panic!("no registry entry for {class}"));
+    (entry.make)(&param_table(params))
+}
+
+pub(super) fn param_table(params: &[(&str, Value)]) -> ParamTable {
+    ParamTable {
         values: params
             .iter()
             .map(|(n, v)| (Arc::from(*n), v.clone()))
             .collect(),
-    };
-    let entry = lookup(class).unwrap_or_else(|| panic!("no registry entry for {class}"));
-    (entry.make)(&table)
+    }
 }
 
 /// Evaluate one tick (scopes the [`EvalContext`] so `state` is readable afterwards).

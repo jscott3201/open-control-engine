@@ -10,6 +10,7 @@ use oce_model::{ParamTable, Value, determinism::det_max};
 
 use crate::dwell::dwell_reached_with_probe;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick, tick_dt};
+use crate::logical_timing::{TD_HELD_WORD, TD_PREV_T_WORD, TD_PREV_U_WORD, TD_TIMER_WORD};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_bool};
 
 fn bool_word(b: bool) -> u64 {
@@ -29,23 +30,18 @@ const TIMER_LEN: usize = 3;
 const EDGE_LEN: usize = 1;
 const LATCH_LEN: usize = 2;
 
-const TD_TIMER_WORD: usize = 0;
-const TD_PREV_T_WORD: usize = 1;
-const TD_PREV_U_WORD: usize = 2;
-const TD_HELD_WORD: usize = 3;
-
-const TIMER_ENTRY_WORD: usize = 0;
-const TIMER_PREV_T_WORD: usize = 1;
-const TIMER_PREV_U_WORD: usize = 2;
+pub(crate) const TIMER_ENTRY_WORD: usize = 0;
+pub(crate) const TIMER_PREV_T_WORD: usize = 1;
+pub(crate) const TIMER_PREV_U_WORD: usize = 2;
 
 const LATCH_HELD_WORD: usize = 0;
 const LATCH_PREV_SET_WORD: usize = 1;
 
-const VAL_TRU: usize = 0;
-const TRU_DEL: usize = VAL_TRU + TRUE_DELAY_LEN;
-const DEL_CHE_TRU: usize = TRU_DEL + TRUE_DELAY_LEN;
-const DEL_CHE_FAL: usize = DEL_CHE_TRU + TRUE_DELAY_LEN;
-const PAS_DEB: usize = DEL_CHE_FAL + TRUE_DELAY_LEN;
+pub(crate) const VAL_TRU: usize = 0;
+pub(crate) const TRU_DEL: usize = VAL_TRU + TRUE_DELAY_LEN;
+pub(crate) const DEL_CHE_TRU: usize = TRU_DEL + TRUE_DELAY_LEN;
+pub(crate) const DEL_CHE_FAL: usize = DEL_CHE_TRU + TRUE_DELAY_LEN;
+pub(crate) const PAS_DEB: usize = DEL_CHE_FAL + TRUE_DELAY_LEN;
 const SAM_INP_EDG: usize = PAS_DEB + TIMER_LEN;
 const LOC_FAL: usize = SAM_INP_EDG + EDGE_LEN;
 const LOC_TRU: usize = LOC_FAL + LATCH_LEN;

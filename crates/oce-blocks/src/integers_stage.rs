@@ -14,13 +14,13 @@ use crate::dynamics::{PREV_T_UNSET, is_first_tick};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind};
 
 const Y_WORD: usize = 0;
-const T_NEXT_WORD: usize = 1;
-const UPPER_THRESHOLD_WORD: usize = 2;
-const LOWER_THRESHOLD_WORD: usize = 3;
+pub(crate) const T_NEXT_WORD: usize = 1;
+pub(crate) const UPPER_THRESHOLD_WORD: usize = 2;
+pub(crate) const LOWER_THRESHOLD_WORD: usize = 3;
 const PREV_CHECK_UPPER_WORD: usize = 4;
 const PREV_CHECK_LOWER_WORD: usize = 5;
 const PREV_WHEN_CONDITION_WORD: usize = 6;
-const PREV_T_WORD: usize = 7;
+pub(crate) const PREV_T_WORD: usize = 7;
 const STATE_LEN: usize = 8;
 
 fn bool_word(value: bool) -> u64 {

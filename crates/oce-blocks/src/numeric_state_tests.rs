@@ -26,6 +26,32 @@ fn assert_fields(class: &str, params: &ParamTable, words: &[u64], offsets: &[usi
         );
         changed[i] = words[i];
     }
+    let block = (crate::lookup(class).unwrap().make)(params);
+    for i in (0..words.len()).filter(|i| !offsets.contains(i)) {
+        // Try actual NaN and signed -1 bits wherever the proposed image remains
+        // structurally admissible. Invalid ring counts cannot be passed to the scan.
+        for bits in [f64::NAN.to_bits(), u64::MAX] {
+            changed[i] = bits;
+            if block.validate_state(&changed, 0.0, 0.0).is_ok() {
+                assert_eq!(
+                    observation(class, params, &changed),
+                    None,
+                    "{class} word {i}"
+                );
+            }
+        }
+        changed[i] = words[i];
+        // Also cover the complement in the original layout, including protected
+        // tags, sentinel clocks and both ring indices, without altering its geometry.
+        let cell = Cell::new(None);
+        observe_live_state(
+            class,
+            params,
+            words,
+            Probe::recording(&cell).with_nan_at_site(Site::State(i)),
+        );
+        assert_eq!(cell.get(), None, "{class} non-live word {i}");
+    }
 }
 
 #[test]

@@ -60,36 +60,41 @@ pub(crate) struct RingGeometry {
     pub(crate) resolution: f64,
 }
 
+fn checkpoint_indices(region: &[u64], logical: usize, capacity: usize) -> (usize, usize) {
+    let slot = (region[HEAD_WORD] as usize + logical) % capacity;
+    (META_WORDS + slot, META_WORDS + capacity + slot)
+}
+
+pub(crate) fn visit_history(region: &[u64], real: impl Fn(usize)) {
+    real(MU_WORD);
+    if !is_first_tick(region[PREV_T_WORD]) {
+        real(T_START_WORD);
+        real(PREV_T_WORD);
+    }
+    let capacity = (region.len() - META_WORDS) / 2;
+    for logical in 0..len(region) {
+        let (time, integral) = checkpoint_indices(region, logical, capacity);
+        real(time);
+        real(integral);
+    }
+}
+
 impl RingGeometry {
     /// Word count of the whole state region.
     pub(crate) fn state_words(self) -> usize {
         META_WORDS + 2 * self.capacity
     }
 
-    fn time_idx(self, slot: usize) -> usize {
-        META_WORDS + slot
-    }
-
-    fn mu_idx(self, slot: usize) -> usize {
-        META_WORDS + self.capacity + slot
-    }
-
-    fn physical(self, region: &[u64], logical: usize) -> usize {
-        (region[HEAD_WORD] as usize + logical) % self.capacity
-    }
-
     fn point(self, region: &[u64], logical: usize) -> (f64, f64) {
-        let slot = self.physical(region, logical);
+        let (time, integral) = checkpoint_indices(region, logical, self.capacity);
         (
-            f64::from_bits(region[self.time_idx(slot)]),
-            f64::from_bits(region[self.mu_idx(slot)]),
+            f64::from_bits(region[time]),
+            f64::from_bits(region[integral]),
         )
     }
 
     fn write(self, probe: Probe<'_>, region: &mut [u64], logical: usize, t: f64, mu: f64) {
-        let slot = self.physical(region, logical);
-        let time = self.time_idx(slot);
-        let integral = self.mu_idx(slot);
+        let (time, integral) = checkpoint_indices(region, logical, self.capacity);
         region[time] = probe.state_bits(time, t);
         region[integral] = probe.state_bits(integral, mu);
     }
@@ -108,7 +113,7 @@ impl RingGeometry {
     /// touches logical slot 0, so the window start stays covered.
     fn store(self, region: &mut [u64], t: f64, mu: f64, ctx: &Ctx<'_>) {
         let count = len(region);
-        if count > 0 && region[self.time_idx(self.physical(region, count - 1))] == t.to_bits() {
+        if count > 0 && self.point(region, count - 1).0.to_bits() == t.to_bits() {
             self.write(ctx.numeric, region, count - 1, t, mu);
             return;
         }

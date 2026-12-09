@@ -3,6 +3,11 @@
 
 use crate::dynamics::is_first_tick;
 use crate::state_contract_registry::{Validator, validator};
+use crate::{discrete, discrete_sampled, integers_stage, logical_proof, logical_timing as timing};
+use crate::{
+    logical_variable_pulse, reals_filters, reals_integrator, reals_moving_average, reals_ramp,
+    utilities,
+};
 use oce_model::ParamTable;
 
 use super::{Probe, Site};
@@ -37,10 +42,13 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         }
     };
     let delay = |base: usize| {
-        if !is_first_tick(words[base + 1]) && words[base + 2] != 0 && words[base + 3] == 0 {
-            real(base);
+        if !is_first_tick(words[base + timing::TD_PREV_T_WORD])
+            && words[base + timing::TD_PREV_U_WORD] != 0
+            && words[base + timing::TD_HELD_WORD] == 0
+        {
+            real(base + timing::TD_TIMER_WORD);
         }
-        clock(base + 1);
+        clock(base + timing::TD_PREV_T_WORD);
     };
     match contract {
         Validator::IntegerChange
@@ -51,115 +59,136 @@ pub fn observe_live_state(class: &str, params: &ParamTable, words: &[u64], probe
         | Validator::Comparator => {}
         Validator::Sampled => match class {
             "CDL.Discrete.UnitDelay" => {
-                real(0);
-                real(1);
-                if words[4] != 0 {
-                    real(2);
+                real(discrete::UNIT_DELAY_HELD_WORD);
+                real(discrete::UNIT_DELAY_STAGED_WORD);
+                if words[discrete::UNIT_DELAY_INITIALIZED_WORD] != 0 {
+                    real(discrete::UNIT_DELAY_T0_WORD);
                 }
             }
             "CDL.Discrete.FirstOrderHold" => {
-                if words[0] != 0 {
-                    for i in [1, 3, 4, 5, 6] {
+                use discrete_sampled::{
+                    FIRST_ORDER_HOLD_INITIALIZED_WORD, FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD,
+                    FIRST_ORDER_HOLD_SLOPE_WORD, FIRST_ORDER_HOLD_T_SAMPLE_WORD,
+                    FIRST_ORDER_HOLD_T0_WORD, FIRST_ORDER_HOLD_U_SAMPLE_WORD,
+                };
+                if words[FIRST_ORDER_HOLD_INITIALIZED_WORD] != 0 {
+                    for i in [
+                        FIRST_ORDER_HOLD_T0_WORD,
+                        FIRST_ORDER_HOLD_T_SAMPLE_WORD,
+                        FIRST_ORDER_HOLD_U_SAMPLE_WORD,
+                        FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD,
+                        FIRST_ORDER_HOLD_SLOPE_WORD,
+                    ] {
                         real(i);
                     }
                 }
             }
             // Sampler and ZeroOrderHold share their update and layout.
             _ => {
-                if words[3] != 0 {
-                    real(0);
-                    real(1);
+                if words[discrete_sampled::SAMPLED_INITIALIZED_WORD] != 0 {
+                    real(discrete_sampled::SAMPLED_HELD_WORD);
+                    real(discrete_sampled::SAMPLED_T0_WORD);
                 }
             }
         },
-        Validator::TriggeredSampler => real(0),
+        Validator::TriggeredSampler => real(discrete::TRIGGERED_SAMPLER_HELD_WORD),
         Validator::TriggeredMax => {
-            if words[2] != 0 {
-                real(0);
+            if words[discrete::TRIGGERED_MAX_HAS_HISTORY_WORD] != 0 {
+                real(discrete::TRIGGERED_MAX_HELD_WORD);
             }
         }
         Validator::TriggeredMovingMean => {
-            if words[2] != 0 {
-                real(0);
-                for i in 0..words[2] as usize {
-                    real(4 + i);
+            let count = words[discrete::TRIGGERED_MOVING_MEAN_COUNTER_WORD] as usize;
+            if count != 0 {
+                real(discrete::TRIGGERED_MOVING_MEAN_HELD_WORD);
+                for i in 0..count {
+                    real(discrete::TRIGGERED_MOVING_MEAN_SAMPLE_WORDS_START + i);
                 }
             }
         }
         Validator::IntegerStage => {
-            if !is_first_tick(words[7]) {
-                for i in [1, 2, 3, 7] {
+            use integers_stage::{
+                LOWER_THRESHOLD_WORD, PREV_T_WORD, T_NEXT_WORD, UPPER_THRESHOLD_WORD,
+            };
+            if !is_first_tick(words[PREV_T_WORD]) {
+                for i in [
+                    T_NEXT_WORD,
+                    UPPER_THRESHOLD_WORD,
+                    LOWER_THRESHOLD_WORD,
+                    PREV_T_WORD,
+                ] {
                     real(i);
                 }
             }
         }
         Validator::Proof => {
-            for base in [0, 4, 8, 12] {
+            use logical_proof::{DEL_CHE_FAL, DEL_CHE_TRU, PAS_DEB, TRU_DEL, VAL_TRU};
+            for base in [VAL_TRU, TRU_DEL, DEL_CHE_TRU, DEL_CHE_FAL] {
                 delay(base);
             }
-            if words[18] != 0 && !is_first_tick(words[17]) {
-                real(16);
+            if words[PAS_DEB + logical_proof::TIMER_PREV_U_WORD] != 0
+                && !is_first_tick(words[PAS_DEB + logical_proof::TIMER_PREV_T_WORD])
+            {
+                real(PAS_DEB + logical_proof::TIMER_ENTRY_WORD);
             }
-            clock(17);
+            clock(PAS_DEB + logical_proof::TIMER_PREV_T_WORD);
         }
         Validator::Timer => {
-            if words[2] != 0 && !is_first_tick(words[1]) {
-                real(0);
+            if words[timing::PREV_U_WORD] != 0 && !is_first_tick(words[timing::PREV_T_WORD]) {
+                real(timing::ACC_WORD);
             }
-            clock(1);
+            clock(timing::PREV_T_WORD);
         }
         Validator::TrueDelay => delay(0),
-        Validator::Integrator | Validator::TimerAccumulating => {
-            real(0);
-            clock(1);
+        Validator::TimerAccumulating => {
+            real(timing::ACC_WORD);
+            clock(timing::PREV_T_WORD);
+        }
+        Validator::Integrator => {
+            real(reals_integrator::X_WORD);
+            clock(reals_integrator::PREV_T_WORD);
         }
         Validator::Derivative | Validator::LimitSlewRate => {
-            if !is_first_tick(words[1]) {
+            if !is_first_tick(words[reals_filters::PREV_T_WORD]) {
                 if matches!(contract, Validator::Derivative)
                     || crate::registry::bool_param(params, "enable", true)
                 {
-                    real(0);
+                    real(reals_filters::X_WORD);
                 }
-                real(1);
+                real(reals_filters::PREV_T_WORD);
             }
         }
         Validator::TrueHold => {
-            if !is_first_tick(words[2]) && (class == "CDL.Logical.TrueFalseHold" || words[0] != 0) {
-                real(1);
+            if !is_first_tick(words[timing::HOLD_PREV_T_WORD])
+                && (class == "CDL.Logical.TrueFalseHold" || words[timing::HOLD_HELD_WORD] != 0)
+            {
+                real(timing::HOLD_TIMER_WORD);
             }
-            clock(2);
+            clock(timing::HOLD_PREV_T_WORD);
         }
         Validator::VariablePulse => {
-            real(0);
-            if !is_first_tick(words[4]) {
-                for i in [1, 3, 4] {
+            use logical_variable_pulse::{PREV_T_WORD, SAMPLED_U_WORD, T0_WORD, TIMER_WORD};
+            real(SAMPLED_U_WORD);
+            if !is_first_tick(words[PREV_T_WORD]) {
+                for i in [T0_WORD, TIMER_WORD, PREV_T_WORD] {
                     real(i);
                 }
             }
         }
-        Validator::MovingAverage => {
-            real(0);
-            if !is_first_tick(words[2]) {
-                real(1);
-                real(2);
-            }
-            let capacity = (words.len() - 6) / 2;
-            for logical in 0..words[4] as usize {
-                let slot = (words[3] as usize + logical) % capacity;
-                real(6 + slot);
-                real(6 + capacity + slot);
-            }
-        }
+        Validator::MovingAverage => reals_moving_average::visit_history(words, real),
         Validator::Pid => crate::pid::observe_history(params, words, probe),
         Validator::Ramp => {
-            if words[1] != 0 {
-                real(0);
+            if words[reals_ramp::PREV_ACTIVE_WORD] != 0 {
+                real(reals_ramp::Y_INTERNAL_WORD);
             }
-            clock(2);
+            clock(reals_ramp::PREV_T_WORD);
         }
         Validator::SunRiseSet => {
-            if words[3] != 0 {
-                for i in 0..3 {
+            use utilities::{
+                SUN_INITIALIZED_WORD, SUN_NEXT_RISE_WORD, SUN_NEXT_SET_WORD, SUN_START_TIME_WORD,
+            };
+            if words[SUN_INITIALIZED_WORD] != 0 {
+                for i in [SUN_NEXT_RISE_WORD, SUN_NEXT_SET_WORD, SUN_START_TIME_WORD] {
                     real(i);
                 }
             }

@@ -18,8 +18,8 @@ use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_rea
 const EPS: f64 = 1e-15;
 const MIN_PARAM: f64 = 100.0 * EPS;
 
-const X_WORD: usize = 0;
-const PREV_T_WORD: usize = 1;
+pub(crate) const X_WORD: usize = 0;
+pub(crate) const PREV_T_WORD: usize = 1;
 const TWO_WORD_STATE: usize = 2;
 
 fn positive(x: f64) -> f64 {

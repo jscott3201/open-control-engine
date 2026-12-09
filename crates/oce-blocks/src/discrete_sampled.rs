@@ -7,18 +7,18 @@ use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 use crate::math;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, Time, emit_real, read_real};
 
-const SAMPLED_HELD_WORD: usize = 0;
-const SAMPLED_T0_WORD: usize = 1;
+pub(crate) const SAMPLED_HELD_WORD: usize = 0;
+pub(crate) const SAMPLED_T0_WORD: usize = 1;
 const SAMPLED_LAST_INDEX_WORD: usize = 2;
-const SAMPLED_INITIALIZED_WORD: usize = 3;
+pub(crate) const SAMPLED_INITIALIZED_WORD: usize = 3;
 const SAMPLED_STATE_WORDS: usize = 4;
-const FIRST_ORDER_HOLD_INITIALIZED_WORD: usize = 0;
-const FIRST_ORDER_HOLD_T0_WORD: usize = 1;
+pub(crate) const FIRST_ORDER_HOLD_INITIALIZED_WORD: usize = 0;
+pub(crate) const FIRST_ORDER_HOLD_T0_WORD: usize = 1;
 const FIRST_ORDER_HOLD_LAST_INDEX_WORD: usize = 2;
-const FIRST_ORDER_HOLD_T_SAMPLE_WORD: usize = 3;
-const FIRST_ORDER_HOLD_U_SAMPLE_WORD: usize = 4;
-const FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD: usize = 5;
-const FIRST_ORDER_HOLD_SLOPE_WORD: usize = 6;
+pub(crate) const FIRST_ORDER_HOLD_T_SAMPLE_WORD: usize = 3;
+pub(crate) const FIRST_ORDER_HOLD_U_SAMPLE_WORD: usize = 4;
+pub(crate) const FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD: usize = 5;
+pub(crate) const FIRST_ORDER_HOLD_SLOPE_WORD: usize = 6;
 const FIRST_ORDER_HOLD_STATE_WORDS: usize = 7;
 pub(crate) const MIN_SAMPLE_PERIOD: f64 = 1e-3;
 

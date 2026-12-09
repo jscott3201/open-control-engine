@@ -10,6 +10,7 @@ use crate::tick::{EvaluationFault, Pass, eval_with_probe, seed_state};
 
 mod continuation;
 mod equations;
+mod state_writes;
 
 fn observed_tick(
     b: &ModelBuilder,
@@ -18,6 +19,16 @@ fn observed_tick(
     t: f64,
 ) -> Result<(), EvaluationFault> {
     let cell = Cell::new(None);
+    tick_with_recorder(b, schedule, state, t, Probe::recording(&cell))
+}
+
+fn tick_with_recorder(
+    b: &ModelBuilder,
+    schedule: &Schedule,
+    state: &mut RunState,
+    t: f64,
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
     eval_with_probe(
         &mut EvalContext {
             model: &b.model,
@@ -28,7 +39,7 @@ fn observed_tick(
             initial: false,
         },
         t,
-        Probe::recording(&cell),
+        probe,
     )
 }
 
