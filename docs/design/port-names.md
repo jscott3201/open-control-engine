@@ -1,6 +1,6 @@
 # Names of vector and matrix port elements
 
-**Status: proposed, 2026-12-09.** [Issue #528](https://github.com/jscott3201/open-control-engine/issues/528), pre-publish [API pass](https://github.com/jscott3201/open-control-engine/issues/935). On 2026-11-09 the owner leaned toward the specification's spelling and asked for this note before ruling.
+**Status: ruled, 2026-12-09.** [Issue #528](https://github.com/jscott3201/open-control-engine/issues/528), pre-publish [API pass](https://github.com/jscott3201/open-control-engine/issues/935).
 
 ## Which name should an author write?
 
@@ -51,10 +51,12 @@ Implementation proof:
 - Compare an independently hand-wired graph's indices, boundary values and content ID before/after. Before re-blessing, compare all 47 corpus IDs and isolate the three spelling-only FNV changes from version re-stamping. Check the four ModelGraph goldens, five rendered-import hashes and three stored G36 export lines against the intended connector edits.
 - Run the 32 affected per-block suites against their unchanged oracle labels, the `gate_multiand` mutant and subject checks, and its CLI `same-id` import check. On the version-bump PR also run the three standalone blob regression cases with the re-stamped fixtures.
 
-Update the [CDL port contract](../cdl-coverage.md#port-names-are-an-engine-contract), [CXF binding contract](../cxf-composite-subset.md), facade rustdoc and author/vocabulary examples with the implementation. Land after the M3 baseline in #935 wave 3 if ruled. [M7 #369](https://github.com/jscott3201/open-control-engine/issues/369) should consume the same rank-aware naming and collision rule; do not pull its composite flattening into this change.
+Update the [CDL port contract](../cdl-coverage.md#port-names-are-an-engine-contract), [CXF binding contract](../cxf-composite-subset.md), facade rustdoc and author/vocabulary examples with the implementation. Land after the M3 baseline in #935 wave 3. [M7 #369](https://github.com/jscott3201/open-control-engine/issues/369) should consume the same rank-aware naming and collision rule; do not pull its composite flattening into this change.
 
-## Decisions for the owner
+## Rulings
 
-1. Use §8.6 everywhere, translate only at CXF, or retain the departure? **Recommend §8.6 everywhere.**
-2. Accept legacy element names or require canonical named ports? **Recommend canonical names only; preserve genuine positional exports and refuse collisions.**
-3. Gate L3 on this rename or proceed independently? **Recommend proceeding with L3; implement the rename before M7 flattening.**
+1. **[Use OBC §8.6 everywhere.][ruling]** Derive `u_1` and `B_1_2` from declared rank across all named surfaces, including `oce diff`; preserve literal `add.u1`, signature order, 1-based indices and row-major layout.
+2. **[Accept canonical names only.][ruling]** Refuse old or mixed width-driven names, duplicates, bad indices, partial matches and collisions with a typed error before emission or binding; keep genuine `in{k}` and `out{k}` positions only on their correct side, with no alias or old-format reader.
+3. **[Proceed with library L3 independently.][ruling]** Land the rename in API pass wave 3 (#935), before M7 flattening.
+
+[ruling]: https://github.com/jscott3201/open-control-engine/pull/939#issuecomment-7545301369
