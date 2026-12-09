@@ -73,24 +73,22 @@ pub const MAX_FRAME_TIME_MAGNITUDE: f64 = f64::MAX / 4.0;
 /// configuration, not model or blob content: the facade keeps it across loads, reloads, parameter
 /// resumes and state restores, and no snapshot, checkpoint, replay record or blob carries it.
 ///
-/// The default is [`Self::Admit`], which preserves the existing contract that the bound
-/// strict-bit conformance evidence was captured under. **Production hosts are recommended to
-/// select [`Self::Refuse`]**, on the facade and on a target alike. The default is planned to
-/// become `Refuse` at the next native-evidence refresh (GitHub issue #363). Non-exhaustive so
-/// further policies can be added.
+/// The facade and target executable both default to [`Self::Refuse`]. The host chooses a
+/// finite replacement or holds the frame. Select [`Self::Admit`] to exercise block behaviour
+/// with non-finite inputs, as the conformance driver does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum NonFiniteInputPolicy {
     /// Accept non-finite Real values on unbounded inputs and pass them to blocks unchanged; a
     /// declared comparison bound still refuses NaN and the infinity beyond it with
-    /// [`FrameRefusal::InputDomain`] (the facade's `OcError::InputDomain`). This is the default.
-    #[default]
+    /// [`FrameRefusal::InputDomain`] (the facade's `OcError::InputDomain`).
     Admit,
     /// Refuse every non-finite Real input value, bounded or not, with
     /// [`FrameRefusal::InputNonFinite`] (the facade's `OcError::InputNonFinite`, naming the
     /// canonical input). It is checked after the input's type and before its domain, at
     /// preparation and again at execution, so a facade plan prepared under `Admit` cannot carry a
     /// non-finite value past a later switch to `Refuse`.
+    #[default]
     Refuse,
 }
 

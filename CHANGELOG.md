@@ -43,6 +43,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
   input in a host-built graph. Previously the wire silently displaced the frame's value
   (GitHub #936, issue #476).
 
+### Facade
+
+- Frame admission now refuses NaN and infinite Real inputs by default on the facade and on
+  blob targets. The host chooses a finite replacement or holds the frame. Select `Admit`
+  explicitly to pass non-finite values to unbounded inputs (GitHub #943, issue #363).
+
 ## 0.8.0
 
 Prepared 2026-12-08 on `development`; the release date is the date the `v0.8.0` tag is cut from
