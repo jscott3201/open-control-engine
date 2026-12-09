@@ -23,9 +23,9 @@ pub struct InputDefinition {
     pub path: String,
     /// Exact native type, including enum class; no projection-carrier coercion.
     pub value_type: ValueType,
-    /// Inclusive lower bound in computation units, or absent. Real absence admits negative infinity.
+    /// Inclusive lower bound in computation units, or absent. The non-finite policy applies separately.
     pub min: Option<Value>,
-    /// Inclusive upper bound in computation units, or absent. Real absence admits positive infinity.
+    /// Inclusive upper bound in computation units, or absent. The non-finite policy applies separately.
     pub max: Option<Value>,
 }
 

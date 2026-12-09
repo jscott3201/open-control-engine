@@ -86,7 +86,7 @@ impl Engine {
     pub fn new() -> Self {
         Self {
             cxf_byte_limit: crate::MAX_CXF_BYTES,
-            non_finite_input_policy: crate::NonFiniteInputPolicy::Admit,
+            non_finite_input_policy: crate::NonFiniteInputPolicy::default(),
             model: Arc::new(ModelGraph::new()),
             schedule: Schedule::default(),
             blocks: Vec::new(),

@@ -287,9 +287,9 @@ impl Engine {
     /// `time` is finite nondecreasing model seconds; equal time is allowed. Keys use the same
     /// canonical identity resolver as the input definitions; only executable boundary inputs are
     /// accepted here. All values are required exactly once, with exact types and declared domains.
-    /// Under the default [`crate::NonFiniteInputPolicy::Admit`], unbounded Real signals admit
+    /// Under [`crate::NonFiniteInputPolicy::Admit`], unbounded Real signals admit
     /// nonfinite values; a declared bound requires its comparison to hold (thus rejects NaN).
-    /// Under [`crate::NonFiniteInputPolicy::Refuse`] (recommended for production hosts) every
+    /// Under the default [`crate::NonFiniteInputPolicy::Refuse`], every
     /// non-finite Real value, bounded or not, is refused with `InputNonFinite`.
     /// Values are never coerced through projection carriers.
     /// `|time|` must not exceed [`crate::MAX_FRAME_TIME_MAGNITUDE`] (`TimeOutOfRange`; see its bounds on
