@@ -37,7 +37,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
-Nothing yet.
+### Execution core
+
+- `oce-validate` now reports `single-assignment` when a connection drives a declared external
+  input in a host-built graph. Previously the wire silently displaced the frame's value
+  (GitHub #936, issue #476).
 
 ## 0.8.0
 
