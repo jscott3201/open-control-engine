@@ -10,10 +10,9 @@ warn you if you skip them.
 See the [product contract](product-contract.md) for numbered host obligations and the bounded
 requirement-to-evidence map; engine boundary tests are not host-compliance evidence.
 
-> **Production hosts: select the strict non-finite input policy.** Call
-> `engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse)` (on a target,
-> `executable.set_non_finite_input_policy(…)`) before your first frame. The default is still `Admit`, which passes a NaN or infinite sensor value to the blocks; it becomes
-> `Refuse` at the next native-evidence refresh (GitHub issue #363). See
+> **A NaN or infinite Real input refuses the frame by default.** `InputNonFinite` names the
+> input. The host supplies a finite replacement or holds the frame; the engine never chooses
+> a fallback. See
 > [Refuse non-finite Real inputs](#refuse-non-finite-real-inputs).
 
 ## Native complete frames and the host delivery boundary
@@ -92,14 +91,12 @@ payload) or infinite value on a Real boundary input:
 
 | Policy | Unbounded Real input | Bounded Real input | Default |
 | --- | --- | --- | --- |
-| `NonFiniteInputPolicy::Admit` | Accepted and passed to blocks unchanged | `InputDomain` (no value compares with NaN; finite bounds exclude the infinity beyond them) | **Yes, for now** |
-| `NonFiniteInputPolicy::Refuse` | `InputNonFinite(path)` | `InputNonFinite(path)` | From the next native-evidence refresh |
+| `NonFiniteInputPolicy::Refuse` | `InputNonFinite(path)` | `InputNonFinite(path)` | **Yes** |
+| `NonFiniteInputPolicy::Admit` | Accepted and passed to blocks unchanged | `InputDomain` if a bound fails (any bound excludes NaN; a finite bound excludes the infinity beyond it) | No |
 
-**Production hosts are recommended to select `Refuse`.** `Admit` is the default only because the
-bound strict-bit conformance evidence feeds NaN and ±∞ through the facade to pin CDL's non-finite
-propagation. At the next native-evidence refresh the default becomes `Refuse`, the conformance
-driver opts out explicitly, and the evidence is re-captured (GitHub issue #363). A host that
-already selects `Refuse` sees no change then; a host relying on `Admit` must select it explicitly.
+The conformance driver explicitly selects `Admit` to feed NaN and ±∞ through blocks and compare
+their outputs with the reference corpus. A host that needs the same behaviour must call
+`engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit)`.
 
 Under `Refuse`, `InputNonFinite` names the canonical input. Per input it is checked after
 `InputType` and before `InputDomain`, so a NaN on a bounded input reports `InputNonFinite`. Nothing
@@ -131,9 +128,8 @@ the sensor never reported is the masking this refusal exists to prevent.
 
 A target that runs a [compiled-schedule blob](compiled-schedule-blob.md#executing-a-blob) through
 `oce_graph::blob::Executable` gets the same frame driver and the same policy, with the same
-default, `Admit`; select `Refuse` with `Executable::set_non_finite_input_policy` before the first
-frame. `FrameRefusal::InputNonFinite` names the input slot rather than the path. Three duties that
-the facade's names carry fall to the host there:
+default, `Refuse`. `FrameRefusal::InputNonFinite` names the input slot rather than the path.
+Three duties that the facade's names carry fall to the host there:
 
 - **Map names to slots once.** Resolve each point's path with `input_slot` / `output_slot` at
   startup and keep the slot; a slot is only meaningful for the blob it came from.

@@ -37,7 +37,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
-Nothing yet.
+### Facade
+
+- Frame admission now refuses NaN and infinite Real inputs by default on the facade and on
+  blob targets. The host chooses a finite replacement or holds the frame. Select `Admit`
+  explicitly to pass non-finite values to unbounded inputs (issue #363).
 
 ## 0.8.0
 

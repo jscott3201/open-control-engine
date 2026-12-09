@@ -10,7 +10,7 @@ use crate::{Engine, NonFiniteInputPolicy};
 impl Engine {
     /// Effective policy for non-finite Real boundary input values.
     ///
-    /// Defaults to [`NonFiniteInputPolicy::Admit`]; persists across successful and failed loads,
+    /// Defaults to [`NonFiniteInputPolicy::Refuse`]; persists across successful and failed loads,
     /// parameter resumes and state restores. Never panics.
     #[must_use]
     pub fn non_finite_input_policy(&self) -> NonFiniteInputPolicy {
@@ -24,8 +24,7 @@ impl Engine {
     /// [`NonFiniteInputPolicy::Refuse`] execution refuses such a plan if it carries a non-finite
     /// Real input. Changing the policy does not touch the loaded executable, run state, model
     /// time, accepted-frame sequence, restore readiness or snapshot bytes, and does not
-    /// stale an outstanding plan. Infallible and never panics; production hosts are recommended
-    /// to select `Refuse`.
+    /// stale an outstanding plan. Infallible and never panics.
     pub fn set_non_finite_input_policy(&mut self, policy: NonFiniteInputPolicy) {
         self.non_finite_input_policy = policy;
     }

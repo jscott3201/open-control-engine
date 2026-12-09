@@ -21,7 +21,6 @@ let blob = engine.compile_blob()?;          // CompiledBlob { bytes, content_id 
 
 // Target (no_std + alloc, same engine version): decode into a runnable executable.
 let mut executable = oce_graph::blob::Executable::from_blob(&blob.bytes)?;
-executable.set_non_finite_input_policy(oce_graph::frame::NonFiniteInputPolicy::Refuse);
 let t_ret = executable.input_slot(T_RET_PATH).unwrap();     // resolve paths once, at boot
 let t_cut = executable.output_slot(T_CUT_PATH).unwrap();
 let mut inputs = vec![Value::Real(0.0); executable.inputs().len()]; // one value per input slot
@@ -94,9 +93,8 @@ frame are one implementation on both sides, and an equal timestamp advances stat
 - **Refusals** are `oce_graph::frame::FrameRefusal`, slot-indexed, in the facade's order: time,
   input count, then per slot type, non-finite policy and domain, then sequence. Each precedes any
   mutation.
-- **Non-finite inputs.** The policy starts at `NonFiniteInputPolicy::Admit`, the facade's default;
-  production hosts are recommended to select `Refuse` before the first frame. The blob does not
-  carry the policy.
+- **Non-finite inputs.** As on the facade, the default `NonFiniteInputPolicy::Refuse` rejects
+  NaN and infinite Real inputs. The host can select `Admit`; the blob does not carry the policy.
 - **Outputs** are borrowed from the run state (`output(slot)`, `output_values()`), never copied.
 - **Placement.** `target_bound()` reports a target-bound class, as `CompletedFrame` does.
 

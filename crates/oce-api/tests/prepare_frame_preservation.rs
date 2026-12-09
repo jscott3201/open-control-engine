@@ -17,6 +17,8 @@ fn complete() -> Vec<(&'static str, Value)> {
 fn every_refusal_preserves_fresh_and_advanced_stateful_images() {
     for advanced in [false, true] {
         let mut engine = Engine::new();
+        // Isolate declared bounds: NaN must fail on bounded A but pass on unbounded B.
+        engine.set_non_finite_input_policy(oce_api::NonFiniteInputPolicy::Admit);
         let (report, _) = engine.load_cxf(MODEL).unwrap();
         assert_eq!(report.stateful_blocks, 1);
         assert!(report.warnings.is_empty());

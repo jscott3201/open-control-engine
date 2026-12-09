@@ -39,9 +39,8 @@ stateful transition independent of its prior state or imply unrestricted cross-b
   `Int`, and omits strings. It cannot by itself establish the required executable input set.
 - Type seeds, previously staged values, held stored samples, absent quality metadata and host
   substitutions MUST NOT become implicit defaults. Engine-level optionality is executable schema
-  semantics, not permission for OCE to invent sensor quality, freshness or fallback policy. This
-  contract adds no blanket finite-Real or plausibility rule for signal values; finite **time** is
-  a separate requirement.
+  semantics, not permission for OCE to invent sensor quality, freshness or fallback policy.
+  Real frame inputs must be finite by default; finite **time** is required under either policy.
 - Native preparation and transition MUST use only the supplied values and engine execution
   context, with no storage reads, writes or host callbacks that add hidden input determinants.
   A host or convenience adapter can obtain observations before submission; it owns their coherence
@@ -93,7 +92,7 @@ are specified below; execution retains this prevalidation boundary.
 | Duplicate boundary input | Refuse even if both values are bit-identical; do not use first-wins or last-wins. Fan-out is not a duplicate. |
 | Missing required input | Refuse; no hold-last, zero/false seed or stored-sample fill-in. Apply only explicit executable omission semantics. |
 | Wrong type or declared domain | Refuse the complete candidate, including any otherwise valid prefix. |
-| NaN or either infinite Real input value, bounded or not, while the host selects `NonFiniteInputPolicy::Refuse` | Refuse with `InputNonFinite(path)`; the host substitutes a finite value. Under the default `Admit`, unbounded inputs accept it and bounded inputs refuse it as a domain violation. The default becomes `Refuse` at the next native-evidence refresh (GitHub issue #363). |
+| NaN or either infinite Real input value, bounded or not | By default, refuse with `InputNonFinite(path)`; the host substitutes a finite value or holds the frame. Under explicit `Admit`, unbounded inputs accept it and declared bounds must still hold. |
 | NaN or either infinite model time | Refuse. |
 | Finite model time whose magnitude exceeds `MAX_FRAME_TIME_MAGNITUDE` (`f64::MAX / 4`) | Refuse, whatever blocks the model contains. |
 | Finite time below the preceding accepted model time | Refuse. |
@@ -241,10 +240,9 @@ First-cause refusal precedence is:
    `NonFiniteInputPolicy::Refuse`), then `InputDomain` for that input.
 
 This precedence is independent of entry order. Refusals do not accumulate a report. Under the
-default `NonFiniteInputPolicy::Admit`, unbounded Real values retain NaN payloads/infinities; a
+opt-in `NonFiniteInputPolicy::Admit`, unbounded Real values retain NaN payloads/infinities; a
 declared comparison bound has to hold, so any bound rejects NaN and finite bounds reject the
-respective infinity. Under the host-selected `NonFiniteInputPolicy::Refuse` — recommended for
-production hosts, and the default from the next native-evidence refresh (GitHub issue #363) — every
+respective infinity. Under the default `NonFiniteInputPolicy::Refuse`, every
 non-finite Real value, bounded or not, is refused with `InputNonFinite`, so none reaches a block
 through a frame input. The policy covers frame inputs only; non-finite Real parameters are
 refused separately, whatever the policy: at load (`non-finite-parameter`) and by `set_param`
