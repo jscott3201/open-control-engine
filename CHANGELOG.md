@@ -45,6 +45,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Execution core
 
+- Internal non-finite detection now covers seeded state, persisted connectors and occupied
+  history at continuation entry and restore, and live state writes in the update pass. Ordinary
+  PID reset retains its derivative history (GitHub #951, issue #653).
 - The evaluator can detect the first live non-finite Real in algebraic arithmetic,
   source seeding and scheduled outputs. Detection is internal; frame execution still
   uses the reference equations (GitHub #946, issue #653).

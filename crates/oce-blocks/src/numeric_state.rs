@@ -12,6 +12,8 @@ use super::{Probe, Site};
 mod tests;
 
 /// Observe the live numeric fields of an initialized region or a proposed continuation.
+/// Entry accepts a continuation before the next input is known: a field remains live if
+/// some next frame can read it, even if a reset on a particular frame would replace it.
 /// The state contract owns the integer tags, sentinels and occupancies; they are never
 /// interpreted as floating point. The probe retains the first fault in declaration order.
 ///

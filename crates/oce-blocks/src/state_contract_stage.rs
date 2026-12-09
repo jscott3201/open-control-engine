@@ -203,7 +203,14 @@ pub(crate) fn validate_integer_stage(
     // the settled evaluation's: docs/design/stage-settled-state.md), so word 6 is a function of
     // words 1, 4, 5 and 7.
     let hold = stage.hold_duration;
-    let condition = when_condition(prev_t, t_next, region[4] == 1, region[5] == 1, hold);
+    let condition = when_condition(
+        prev_t,
+        t_next,
+        region[4] == 1,
+        region[5] == 1,
+        hold,
+        crate::numeric::Probe::default(),
+    );
     if (region[6] == 1) != condition {
         return Err("when-condition word differs from the condition of its time, next-event and check words".into());
     }

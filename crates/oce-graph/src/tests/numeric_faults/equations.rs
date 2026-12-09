@@ -1,4 +1,4 @@
-//! Pair a finite control with an extreme at the same pass-one equation.
+//! Pair a finite control with an extreme at the same emission or state-update equation.
 
 use super::*;
 use NonFinite::{NegativeInfinity, PositiveInfinity};
@@ -394,21 +394,53 @@ fn pulse_lattice_tolerance_is_checked_for_fractional_duty_at_a_large_epoch() {
 }
 
 #[test]
-fn sampled_emit_names_the_index_before_integer_conversion() {
+fn sample_index_is_checked_in_the_pass_that_uses_the_lattice() {
     // Exercise the evaluator directly: the host also has an independent sample-clock preflight.
-    for class in [
-        "CDL.Discrete.Sampler",
-        "CDL.Discrete.UnitDelay",
-        "CDL.Discrete.FirstOrderHold",
+    for (class, pass) in [
+        ("CDL.Discrete.Sampler", Pass::Emit),
+        ("CDL.Discrete.UnitDelay", Pass::Emit),
+        ("CDL.Discrete.FirstOrderHold", Pass::Emit),
+        ("CDL.Discrete.ZeroOrderHold", Pass::Update),
     ] {
         for (time, extreme) in [(0.125, false), (f64::MAX / 4.0, true)] {
-            trace(
+            trace_in_pass(
                 class,
                 &[("samplePeriod", Real(0.125))],
                 &[(0.0, &[Real(1.0)]), (time, &[Real(2.0)])],
+                pass,
                 extreme.then_some((Site::Expression(Expression::SampleIndex), PositiveInfinity)),
             );
         }
+    }
+}
+
+#[test]
+fn finite_sample_difference_can_overflow_the_saved_slope() {
+    for (sample, extreme) in [(1.0, false), (f64::MAX, true)] {
+        trace_in_pass(
+            "CDL.Discrete.FirstOrderHold",
+            &[("samplePeriod", Real(0.5))],
+            &[(0.0, &[Real(0.0)]), (0.5, &[Real(sample)])],
+            Pass::Update,
+            extreme.then_some((Site::Expression(Expression::Slope), PositiveInfinity)),
+        );
+    }
+}
+
+#[test]
+fn sample_origin_is_checked_before_rounding_and_integer_conversion() {
+    for (t, period, fault) in [
+        (1.0, 0.125, None),
+        (f64::MAX / 4.0, 0.125, Some(Expression::SampleIndex)),
+        (f64::MAX / 4.0, 1.0, Some(Expression::ScaledPhase)),
+    ] {
+        trace_in_pass(
+            "CDL.Discrete.UnitDelay",
+            &[("samplePeriod", Real(period))],
+            &[(t, &[Real(1.0)])],
+            Pass::Update,
+            fault.map(|site| (Site::Expression(site), PositiveInfinity)),
+        );
     }
 }
 

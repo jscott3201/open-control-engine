@@ -238,19 +238,19 @@ pub enum Expression {
     /// `window integral`.
     WindowIntegral = 115,
     /// `integral slope`.
-    IntegralSlope,
+    IntegralSlope = 116,
     /// `anti-windup numerator`.
-    AntiWindupNumerator,
+    AntiWindupNumerator = 117,
     /// `anti-windup denominator`.
-    AntiWindupDenominator,
+    AntiWindupDenominator = 118,
     /// `anti-windup correction`.
-    AntiWindupCorrection,
+    AntiWindupCorrection = 119,
     /// `corrected integral error`.
-    CorrectedIntegralError,
+    CorrectedIntegralError = 120,
     /// `integral gain`.
-    IntegralGain,
+    IntegralGain = 121,
     /// `sample difference`.
-    SampleDifference,
+    SampleDifference = 122,
     /// `first sample cutoff`.
-    FirstSampleCutoff,
+    FirstSampleCutoff = 123,
 }

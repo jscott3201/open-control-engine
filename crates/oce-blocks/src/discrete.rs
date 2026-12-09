@@ -13,7 +13,7 @@ use oce_model::{
     determinism::{canonicalize_real, det_max},
 };
 
-use crate::discrete_sampled::{initial_sample_time, sample_due, valid_sample_period};
+use crate::discrete_sampled::{initial_sample_time_with_probe, sample_due, valid_sample_period};
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
@@ -150,7 +150,7 @@ impl Block for UnitDelay {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let period = valid_sample_period(self.sample_period);
         if !word_bool(region[UNIT_DELAY_INITIALIZED_WORD]) {
-            let t0 = initial_sample_time(ctx.t(), period);
+            let t0 = initial_sample_time_with_probe(ctx.numeric, ctx.t(), period);
             let position = crate::sample_lattice::locate_with_probe(
                 ctx.numeric,
                 ctx.t(),

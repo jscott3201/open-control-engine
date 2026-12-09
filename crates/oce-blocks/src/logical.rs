@@ -633,7 +633,7 @@ impl Block for SampleTrigger {
         emit(0, Value::Boolean(fires));
     }
     fn update_state(&self, ctx: &Ctx<'_>, _inputs: &[Value], region: &mut [u64]) {
-        let k = self.position(ctx, false).index as i64;
+        let k = self.position(&ctx.already_emitted(), false).index as i64;
         let flags = region[SAMPLE_TRIGGER_FLAGS_WORD];
         if flags & SAMPLE_TRIGGER_STARTED == 0 {
             // The first frame anchors the index, of any sign, and never warns.

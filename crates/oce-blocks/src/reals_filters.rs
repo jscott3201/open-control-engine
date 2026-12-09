@@ -280,9 +280,12 @@ impl Block for LimitSlewRate {
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let u = read_real(inputs, 0);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        region[X_WORD] = ctx
-            .numeric
-            .state_bits(X_WORD, self.next_y(Probe::default(), u, region, dt));
+        let next = self.next_y(Probe::default(), u, region, dt);
+        region[X_WORD] = if self.enable {
+            ctx.numeric.state_bits(X_WORD, next)
+        } else {
+            next.to_bits()
+        };
         region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }

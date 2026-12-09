@@ -256,7 +256,7 @@ fn source_pulse_high_at(ctx: &Ctx<'_>, width: f64, period: f64, shift: f64) -> b
         return true;
     }
     let phase = modelica_mod(ctx, finite_shift(shift), period);
-    let anchor = buildings_round_six(ctx, phase);
+    let anchor = crate::discrete_sampled::buildings_round_six(ctx.numeric, phase);
     pulse_high_with_probe(t, anchor, period, width, ctx.numeric)
 }
 
@@ -285,14 +285,4 @@ fn modelica_mod(ctx: &Ctx<'_>, x: f64, y: f64) -> f64 {
         .numeric
         .real(Expression::WholePeriods, math::floor(quotient) * y);
     ctx.numeric.real(Expression::FoldedPhase, x - multiple)
-}
-
-fn buildings_round_six(ctx: &Ctx<'_>, x: f64) -> f64 {
-    const FACTOR: f64 = 1_000_000.0;
-    let scaled = ctx.numeric.real(Expression::ScaledPhase, x * FACTOR);
-    if x > 0.0 {
-        math::floor(scaled + 0.5) / FACTOR
-    } else {
-        math::ceil(scaled - 0.5) / FACTOR
-    }
 }
