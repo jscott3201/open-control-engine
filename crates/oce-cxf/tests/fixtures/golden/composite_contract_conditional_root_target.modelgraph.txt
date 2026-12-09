@@ -1,0 +1,13 @@
+blocks: 2
+  B0 decl=0 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#Choice.first")
+    inputs=[] outputs=[0]
+    param k=Real(0x3ff0000000000000)
+  B1 decl=1 class=CDL.Reals.Sources.Constant instance_iri=Some("http://example.org#Choice.second")
+    inputs=[] outputs=[1]
+    param k=Real(0x4000000000000000)
+connectors: 2
+  C0 block=B0 dir=Out type=Real decl=0 iri=Some("http://example.org#Choice.first.y")
+  C1 block=B1 dir=Out type=Real decl=1 iri=Some("http://example.org#Choice.second.y")
+connections: 0
+external_inputs: []
+boundary_outputs: 0
