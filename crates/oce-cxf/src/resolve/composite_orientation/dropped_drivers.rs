@@ -68,8 +68,9 @@
 //!
 //! The tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
 //! none is a rule of the published composite-rule catalog.
-//! If distinct active nodes claim an inactive connector at a nested boundary, the connector
-//! itself gets the ordinary untagged multiple-instance-port refusal (issue #912).
+//! Conflicting active claims on an inactive connector at a nested boundary get the ordinary
+//! untagged multiple-instance-port refusal (issues #912 and #953), unless the root declares
+//! the port both ways and it has an active peer; its direction refusal then suffices.
 //!
 //! **A disabled nested port**, input or output, is held to the same rule (issues #866 and #907;
 //! owner rulings of 2026-12-03 and 2026-12-04, one rule with no exception): a disabled boundary
@@ -118,8 +119,8 @@ enum Finding {
     ListedTwice,
     /// An inactive port related to it is claimed by two or more distinct pruned nodes.
     SharedPort,
-    /// The inactive port itself has conflicting active owners (issue #912).
-    ActiveOwners,
+    /// The inactive port itself has conflicting active port claims.
+    ActiveClaims,
 }
 
 impl Finding {
@@ -166,7 +167,7 @@ impl Finding {
                  connected to this nested composite port cannot be derived: more than one \
                  inactive node lists it in hasInput or hasOutput",
             ),
-            Self::ActiveOwners => crate::resolve::diags::shared_instance_port(),
+            Self::ActiveClaims => crate::resolve::diags::shared_instance_port(),
         }
     }
 }
@@ -199,19 +200,9 @@ impl CompositeOrientation {
         let mut classified: HashSet<(EndpointIx, EndpointIx)> = HashSet::new();
         for &(source, target) in canonical.authored() {
             let (source_port, target_port) = (endpoints.get(source), endpoints.get(target));
-            // A relation with no nested boundary port is no concern here: flat documents build no
-            // per-relation set.
             let roles = [source_port, target_port].map(|port| self.nested_role(port.role));
             if roles == [None, None] || !classified.insert((source, target)) {
                 continue;
-            }
-            // Step 5b does not see an inactive connector. Its active ownership was classified
-            // once at interning; report the connector once however many nested ports it meets.
-            for (other, peer_role) in [(source, roles[1]), (target, roles[0])] {
-                let end = endpoints.get(other);
-                if peer_role.is_some() && end.inactive && end.shared_active {
-                    sideless.insert((other, Finding::ActiveOwners));
-                }
             }
             match (source_port.inactive, target_port.inactive) {
                 (false, false) => {
@@ -290,6 +281,12 @@ impl CompositeOrientation {
         }
         // Collected from hash containers, then put in `@graph` order: no hash order leaks.
         let mut refused: Vec<(usize, &str, Finding)> = Vec::new();
+        refused.extend(
+            endpoints
+                .iter()
+                .filter(|end| end.malformed_port_claim())
+                .map(|end| (end.position, end.iri, Finding::ActiveClaims)),
+        );
         refused.extend(
             dropped
                 .iter()

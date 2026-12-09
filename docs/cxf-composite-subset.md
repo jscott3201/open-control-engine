@@ -175,11 +175,19 @@ port. Before, the port was skipped, and a document every reading refuses (`d1.y`
 `sub.d1`, also listed by a disabled `d2` at the root, driving `sub.yd`) loaded with only the
 warnings its missing wiring left. Where the claims also disagree on the port's direction and the
 relation's other end is active, the port itself is refused as `direction-mismatch` (issue #849)
-and nothing is added for the nested port. A shared port that meets no nested port keeps its
-outcome. If distinct active nodes claim an inactive port connected to a nested boundary port,
-the importer refuses the claimed port as `malformed-document`, "connector referenced by multiple
-instance ports", as for an active connector. With just one active claimant the dropped-driver
-rule still applies. If a disabled output is related to an active input of its own composite, an
+and nothing is added for the nested port. A port shared by pruned nodes that meets no nested port
+keeps its outcome. If distinct active nodes claim an inactive port connected to a nested boundary
+port, the importer refuses the claimed port as `malformed-document`, "connector referenced by multiple
+instance ports", as for an active connector. The same refusal applies when one active non-root
+node lists the port as both input and output. If the inactive port is itself a nested boundary
+port, a connection to a leaf also exposes either conflict, even when the root lists that same
+port in the same direction. A root that lists an inactive port as both input and output gets
+one `direction-mismatch` on the port if **any** peer is active, even if another node claims it
+or another peer is disabled. If its only peer is a disabled nested port, the dual declaration
+instead gets the `malformed-document` above. The importer reports a claim conflict once per
+port, regardless of the number of claimants or connections. With one active claimant declaring
+one direction the dropped-driver rule still applies.
+If a disabled output is related to an active input of its own composite, an
 interior port that its pruned owner declares both ways cannot be counted as a driver or a reader.
 If counting it as a dropped driver would change the decision for that input, the importer
 refuses the interior port as `malformed-document`, "inactive conditional port is

@@ -5,6 +5,23 @@ use super::*;
 const ONLY_DROPPED: &str = "declared boundary output is driven only by inactive conditional nodes";
 const UNREAD: &str = "declared boundary input is read by no connection";
 
+#[test]
+fn a_dual_declared_root_port_keeps_just_its_direction_refusal_at_a_nested_input() {
+    let mut graph = root(&["sub"], &["port"], &["port"]);
+    graph.push(real_out("port", &["sub.u"], true));
+    graph.extend(composite("sub", &["sub.c"], &["sub.u"], &[]));
+    graph.push(real_in("sub.u", &[], false));
+    graph.extend(constant("sub.c", &[], false));
+    assert_eq!(
+        import(&document(graph)),
+        Outcome::Refused(vec![error(
+            DiagCode::DirectionMismatch,
+            "inactive conditional port is declared both an input and an output, so a connection to it has no direction",
+            "port"
+        )])
+    );
+}
+
 /// Probe c1: `u → sub.u → sub.gain.u` with `sub.u` disabled leaves the inner input undriven,
 /// and `u`, read only through the dropped edge, warns.
 #[test]

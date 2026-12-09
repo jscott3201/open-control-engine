@@ -437,7 +437,8 @@ pub(super) enum Sideless {
 ///
 /// `declared` is [`declared_dirs`](super::super::inactive_edges::declared_dirs) of the document
 /// for its root: `Some(None)` is a port whose declarations disagree. Refused as
-/// `direction-mismatch` with the port as subject, once per port, in authored order. Each
+/// `direction-mismatch` with the port as subject, once per port, in authored order, unless a
+/// conflicting active declaration already accounts for it (see [`Endpoint::malformed_port_claim`]). Each
 /// distinct inactive end is looked up once, so a long `@id` authored on many edges is hashed
 /// once, not once an edge.
 pub(in crate::resolve) fn refuse_undirected_inactive_ends(
@@ -460,7 +461,7 @@ pub(in crate::resolve) fn refuse_undirected_inactive_ends(
             continue;
         }
         let port = endpoints.get(inactive);
-        if declared.get(port.iri) == Some(&None) {
+        if !port.malformed_port_claim() && declared.get(port.iri) == Some(&None) {
             diags.raise(|| {
                 Diagnostic::error(DiagCode::DirectionMismatch, UNDIRECTED_PORT)
                     .with_subject(port.iri.to_owned())

@@ -1,0 +1,60 @@
+{
+  "@context": { "S231": "http://data.ashrae.org/S231#" },
+  "@graph": [
+    {
+      "@id": "http://example.org#p", "@type": "S231:Block",
+      "S231:hasParameter": { "@id": "http://example.org#p.have" },
+      "S231:containsBlock": [
+        { "@id": "http://example.org#p.a" },
+        { "@id": "http://example.org#p.d" },
+        { "@id": "http://example.org#p.sub" }
+      ]
+    },
+    {
+      "@id": "http://example.org#p.have", "@type": "S231:Parameter",
+      "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:value": false
+    },
+    {
+      "@id": "http://example.org#p.a",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasParameter": { "@id": "http://example.org#p.a.k" },
+      "S231:hasInput": { "@id": "http://example.org#p.p" },
+      "S231:hasOutput": [{ "@id": "http://example.org#p.a.y" }, { "@id": "http://example.org#p.p" }]
+    },
+    { "@id": "http://example.org#p.a.k", "@type": "S231:Parameter", "S231:value": 1 },
+    { "@id": "http://example.org#p.a.y", "@type": "S231:RealOutput" },
+    {
+      "@id": "http://example.org#p.d",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasOutput": { "@id": "http://example.org#p.p" },
+      "S231:isConditionalComponent": true, "S231:conditionalExpression": "have"
+    },
+    {
+      "@id": "http://example.org#p.p", "@type": "S231:RealOutput",
+      "S231:isConnectedTo": [{ "@id": "http://example.org#p.sub.u" }, { "@id": "http://example.org#p.sub.ud" }]
+    },
+    {
+      "@id": "http://example.org#p.sub", "@type": "S231:Block",
+      "S231:hasParameter": { "@id": "http://example.org#p.sub.have" },
+      "S231:containsBlock": { "@id": "http://example.org#p.sub.c" },
+      "S231:hasInput": [{ "@id": "http://example.org#p.sub.u" }, { "@id": "http://example.org#p.sub.ud" }]
+    },
+    {
+      "@id": "http://example.org#p.sub.have", "@type": "S231:Parameter",
+      "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:value": false
+    },
+    {
+      "@id": "http://example.org#p.sub.c",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasParameter": { "@id": "http://example.org#p.sub.c.k" },
+      "S231:hasOutput": { "@id": "http://example.org#p.sub.c.y" }
+    },
+    { "@id": "http://example.org#p.sub.c.k", "@type": "S231:Parameter", "S231:value": 1 },
+    { "@id": "http://example.org#p.sub.c.y", "@type": "S231:RealOutput" },
+    { "@id": "http://example.org#p.sub.u", "@type": "S231:RealInput" },
+    {
+      "@id": "http://example.org#p.sub.ud", "@type": "S231:RealInput",
+      "S231:isConditionalComponent": true, "S231:conditionalExpression": "have"
+    }
+  ]
+}

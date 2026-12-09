@@ -66,6 +66,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### CXF import
 
+- Refuse conflicting active declarations on an inactive port at a nested boundary, including
+  when the root and a nested composite list the same port in the same direction. Report one
+  `malformed-document` on the port, except when the root declares it both ways and it has an
+  active peer: that port keeps its single `direction-mismatch` (GitHub #957, issue #953).
 - Refuse conflicting active owners of an inactive port connected to a nested boundary. Refuse
   a pruned interior port declared both ways only if counting it as a dropped driver of a disabled
   output changes the decision for a same-composite input. A live outside driver of the input

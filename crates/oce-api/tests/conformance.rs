@@ -11,6 +11,7 @@
 
 mod conformance_conditional_pins;
 mod conformance_member_pins;
+mod conformance_port_claim_pins;
 
 use oce_api::{Engine, LoadReport, OcError, PointDirection};
 use oce_diag::DiagCode;
@@ -599,13 +600,13 @@ const COMPOSITE_REJECTIONS: [CompositeRejection; 26] = [
     ),
 ];
 
-/// Every rejected corpus fixture — the base rows plus the `hasInstance` member-interface slice
-/// rows — the one assembled table the rejection drivers consume.
+/// Every rejected corpus fixture, including the member-interface, conditional and port-claim rows.
 fn composite_rejections() -> Vec<CompositeRejection> {
     COMPOSITE_REJECTIONS
         .iter()
         .chain(conformance_member_pins::MEMBER_REJECTIONS.iter())
         .chain(conformance_conditional_pins::REJECTIONS)
+        .chain(conformance_port_claim_pins::REJECTIONS)
         .copied()
         .collect()
 }
@@ -647,6 +648,16 @@ fn composite_contract_rejections_carry_their_pinned_tagged_triples_end_to_end() 
         let err = load_composite_fixture(&format!("rejected/{file}"))
             .expect_err("every rejected corpus fixture must fail to load");
         let signature = error_signature(&err);
+        if conformance_port_claim_pins::REJECTIONS
+            .iter()
+            .any(|(claim_fixture, ..)| *claim_fixture == file)
+        {
+            assert_eq!(
+                err.all_diagnostics().count(),
+                signature.len(),
+                "rejected/{file}: the port-claim error is the entire diagnostic vector: {err:?}"
+            );
+        }
         let expected: Vec<(DiagCode, Option<String>, String)> = expected
             .iter()
             .map(|(code, subject, message)| {
