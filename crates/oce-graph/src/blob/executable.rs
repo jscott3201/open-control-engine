@@ -130,6 +130,53 @@ pub struct Executable<'a> {
     policy: NonFiniteInputPolicy,
 }
 
+/// Internal checked decode: the reservation belongs to this executable for its lifetime.
+#[allow(dead_code, reason = "public checked mode is a later #653 change")]
+pub(crate) mod checked {
+    use super::*;
+    use crate::frame::candidate::{Candidate, CandidateUnavailable, CheckedRefusal};
+
+    #[derive(Debug)]
+    pub(crate) enum LoadRefusal {
+        Decode(BlobError),
+        Reservation(CandidateUnavailable),
+    }
+
+    pub(crate) struct CheckedExecutable<'a> {
+        pub(crate) live: Executable<'a>,
+        candidate: Candidate,
+    }
+
+    impl<'a> CheckedExecutable<'a> {
+        pub(crate) fn from_blob(bytes: &'a [u8]) -> Result<Self, LoadRefusal> {
+            let live = Executable::from_blob(bytes).map_err(LoadRefusal::Decode)?;
+            let candidate =
+                Candidate::reserve(&live.decoded.state).map_err(LoadRefusal::Reservation)?;
+            Ok(Self { live, candidate })
+        }
+
+        pub(crate) fn execute_frame(
+            &mut self,
+            time: f64,
+            inputs: &[Value],
+            diagnostics: &dyn Diagnostics,
+        ) -> Result<u64, CheckedRefusal> {
+            let policy = self.live.policy;
+            let (mut driver, table) = self.live.frame_driver();
+            self.candidate.execute(
+                &mut driver,
+                time,
+                &SlotValues {
+                    table,
+                    values: inputs,
+                },
+                policy,
+                diagnostics,
+            )
+        }
+    }
+}
+
 /// Why [`Executable::restore_state_words`] refused a word slice. Nothing was written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateWordsRefusal {
@@ -295,6 +342,20 @@ impl<'a> Executable<'a> {
         inputs: &[Value],
         diagnostics: &dyn Diagnostics,
     ) -> Result<u64, FrameRefusal> {
+        let policy = self.policy;
+        let (mut driver, table) = self.frame_driver();
+        driver.execute(
+            time,
+            &SlotValues {
+                table,
+                values: inputs,
+            },
+            policy,
+            diagnostics,
+        )
+    }
+
+    fn frame_driver(&mut self) -> (FrameDriver<'_>, &[BlobInput<'a>]) {
         let Decoded {
             model,
             schedule,
@@ -303,23 +364,17 @@ impl<'a> Executable<'a> {
             inputs: table,
             ..
         } = &mut self.decoded;
-        FrameDriver {
-            model,
-            schedule,
-            blocks,
-            state,
-            prev_t: &mut self.prev_t,
-            sequence: &mut self.sequence,
-            tainted: &mut self.frame_tainted,
-        }
-        .execute(
-            time,
-            &SlotValues {
-                table,
-                values: inputs,
+        (
+            FrameDriver {
+                model,
+                schedule,
+                blocks,
+                state,
+                prev_t: &mut self.prev_t,
+                sequence: &mut self.sequence,
+                tainted: &mut self.frame_tainted,
             },
-            self.policy,
-            diagnostics,
+            table,
         )
     }
 

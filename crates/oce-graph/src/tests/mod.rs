@@ -1,6 +1,7 @@
 //! BUILD and TICK tests for `oce-graph`.
 
 mod build_schedule;
+mod checked_frames;
 mod common;
 mod constructed_budget;
 mod edge_counter_feedthrough;

@@ -151,6 +151,7 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
     for (name, _) in fixtures {
         let bytes = std::fs::read(root.join(format!("{name}.oceb"))).unwrap();
         let mut reference = Executable::from_blob(&bytes).unwrap();
+        let mut checked = crate::blob::CheckedExecutable::from_blob(&bytes).unwrap();
         let mut recorded = decode(&bytes).unwrap();
         let cell = Cell::new(None);
         // Decode has already seeded the reference values; run recording from type-zero slots.
@@ -199,9 +200,28 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
                 }
                 inputs.push(value);
             }
-            reference
-                .execute_frame(time, &inputs, &NoopDiagnostics)
-                .unwrap();
+            let warnings = super::CapturingDiagnostics::default();
+            let checked_warnings = super::CapturingDiagnostics::default();
+            let seq = reference.execute_frame(time, &inputs, &warnings).unwrap();
+            assert_eq!(
+                checked.execute_frame(time, &inputs, &checked_warnings),
+                Ok(seq),
+                "{name} frame {frame}"
+            );
+            assert_eq!(
+                *checked_warnings.events.borrow(),
+                *warnings.events.borrow(),
+                "{name} frame {frame}"
+            );
+            assert_eq!(
+                checked.live.state_words(),
+                reference.state_words(),
+                "{name} frame {frame}"
+            );
+            assert_eq!(
+                checked.live.time().map(f64::to_bits),
+                reference.time().map(f64::to_bits)
+            );
             eval_with_probe(
                 &mut EvalContext {
                     model: &recorded.model,
@@ -231,6 +251,10 @@ fn every_g36_frame_is_clean_and_matches_the_reference_bits() {
             );
             // Includes every internal block output, even if no boundary path exposes it.
             for (slot, expected) in reference.decoded().state.values.iter().enumerate() {
+                assert!(
+                    checked.live.decoded().state.values[slot].bit_eq(expected),
+                    "{name} frame {frame} checked connector {slot}"
+                );
                 assert!(
                     recorded.state.values[slot].bit_eq(expected),
                     "{name} frame {frame} connector {slot}"

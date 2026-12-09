@@ -57,8 +57,59 @@ fn assert_emit_only(class: &str, params: &[(&str, Value)], frames: &[(f64, &[Val
     assert_eq!(cell.get(), None, "{class} repeated {site:?} during update");
 }
 
+type Cases<'a> =
+    dyn FnMut(&'static str, &[(&str, Value)], &[(f64, &[Value])], &[usize], Option<Site>) + 'a;
+
 #[test]
-fn triggered_writes_name_the_held_value_and_new_physical_sample() {
+fn scheduled_write_cases_cover_every_registered_class_with_real_state() {
+    use std::collections::BTreeSet;
+    let mut covered = BTreeSet::new();
+    let mut check = |class: &'static str,
+                     params: &[(&str, Value)],
+                     frames: &[(f64, &[Value])],
+                     offsets: &[usize],
+                     site| {
+        assert!(!offsets.is_empty(), "{class}");
+        writes(class, params, frames, offsets, site);
+        covered.insert(class);
+    };
+    triggered_writes(&mut check);
+    periodic_writes(&mut check);
+    logical_timer_writes(&mut check);
+    filter_accumulator_and_solar_writes(&mut check);
+    controller_writes(&mut check);
+    assert_eq!(covered.len(), 23);
+    #[cfg(feature = "std")]
+    {
+        let real_state: BTreeSet<_> = oce_blocks::catalog()
+            .iter()
+            .filter(|entry| {
+                entry.stateful
+                    && !matches!(
+                        entry.class_path,
+                        "CDL.Integers.Change"
+                            | "CDL.Integers.OnCounter"
+                            | "CDL.Logical.Change"
+                            | "CDL.Logical.Edge"
+                            | "CDL.Logical.FallingEdge"
+                            | "CDL.Logical.Latch"
+                            | "CDL.Logical.Pre"
+                            | "CDL.Logical.Sources.SampleTrigger"
+                            | "CDL.Logical.Toggle"
+                            | "CDL.Reals.Greater"
+                            | "CDL.Reals.GreaterThreshold"
+                            | "CDL.Reals.Hysteresis"
+                            | "CDL.Reals.Less"
+                            | "CDL.Reals.LessThreshold"
+                    )
+            })
+            .map(|entry| entry.class_path)
+            .collect();
+        assert_eq!(covered, real_state);
+    }
+}
+
+fn triggered_writes(writes: &mut Cases<'_>) {
     let frames: &[(f64, &[Value])] = &[
         (0.0, &[Real(1.0), Boolean(false)]),
         (1.0, &[Real(2.0), Boolean(true)]),
@@ -84,8 +135,7 @@ fn triggered_writes_name_the_held_value_and_new_physical_sample() {
     }
 }
 
-#[test]
-fn periodic_writes_distinguish_initialization_from_a_due_sample() {
+fn periodic_writes(writes: &mut Cases<'_>) {
     let frames: &[(f64, &[Value])] = &[(0.0, &[Real(1.0)]), (1.0, &[Real(2.0)])];
     for (class, seed, sample, emit_due) in [
         ("CDL.Discrete.Sampler", &[0, 1][..], &[0][..], true),
@@ -110,8 +160,7 @@ fn periodic_writes_distinguish_initialization_from_a_due_sample() {
     }
 }
 
-#[test]
-fn logical_timers_write_live_durations_and_clocks_after_emitting() {
+fn logical_timer_writes(writes: &mut Cases<'_>) {
     let on: &[Value] = &[Boolean(true)];
     let off: &[Value] = &[Boolean(false)];
     let enabled: &[Value] = &[Boolean(true), Boolean(false)];
@@ -175,8 +224,7 @@ fn logical_timers_write_live_durations_and_clocks_after_emitting() {
     );
 }
 
-#[test]
-fn filters_accumulators_and_solar_events_write_their_resolved_regions() {
+fn filter_accumulator_and_solar_writes(writes: &mut Cases<'_>) {
     let real: &[Value] = &[Real(2.0)];
     let enabled: &[Value] = &[Real(2.0), Boolean(true)];
     let frames: &[(f64, &[Value])] = &[(0.0, real), (1.0, real)];
@@ -235,8 +283,7 @@ fn controller(ordinal: u32) -> Value {
     }
 }
 
-#[test]
-fn controllers_write_integral_time_and_derivative_history() {
+fn controller_writes(writes: &mut Cases<'_>) {
     for (class, inputs) in [
         ("CDL.Reals.PID", &[Real(2.0), Real(0.0)][..]),
         (

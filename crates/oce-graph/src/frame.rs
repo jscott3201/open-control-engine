@@ -46,6 +46,10 @@ use oce_model::{ConnectorId, Model, Value, enum_descriptor};
 
 use crate::{EvalContext, RunState, Schedule, eval_tick};
 
+// The public mode selector follows in the next slice of #653.
+#[allow(dead_code, reason = "the checked driver has no public caller yet")]
+pub(crate) mod candidate;
+
 /// The largest accepted frame-time magnitude in model seconds: `f64::MAX / 4` (exactly
 /// `2^1022 · (1 − 2^−53)`), about 4.49e307.
 ///
@@ -433,26 +437,9 @@ impl FrameDriver<'_> {
         policy: NonFiniteInputPolicy,
         diagnostics: &dyn Diagnostics,
     ) -> Result<u64, FrameRefusal> {
-        if *self.tainted {
-            return Err(FrameRefusal::FrameTainted);
-        }
-        check_time(self.blocks, self.state, *self.prev_t, time)?;
-        check_inputs(self.model, inputs, policy)?;
-        let next = self
-            .sequence
-            .checked_add(1)
-            .ok_or(FrameRefusal::SequenceExhausted)?;
-
-        // Set before staging and clear explicitly, never on Drop: an unwind can leave partial
-        // writes. A future checked evaluator (#653) may also clear this on numeric refusal,
-        // but only after discarding its isolated candidate and buffered warnings.
+        let next = self.admit(time, inputs, policy)?;
         *self.tainted = true;
-        for slot in 0..inputs.slot_count() {
-            let value = inputs.value(slot);
-            for target in inputs.slot(slot).targets {
-                self.state.values[target.0 as usize] = value.clone();
-            }
-        }
+        stage(&mut self.state.values, inputs);
         let mut ctx = EvalContext {
             model: self.model,
             schedule: self.schedule,
@@ -466,5 +453,30 @@ impl FrameDriver<'_> {
         *self.sequence = next;
         *self.tainted = false;
         Ok(next)
+    }
+
+    fn admit<I: FrameInputs + ?Sized>(
+        &self,
+        time: f64,
+        inputs: &I,
+        policy: NonFiniteInputPolicy,
+    ) -> Result<u64, FrameRefusal> {
+        if *self.tainted {
+            return Err(FrameRefusal::FrameTainted);
+        }
+        check_time(self.blocks, self.state, *self.prev_t, time)?;
+        check_inputs(self.model, inputs, policy)?;
+        self.sequence
+            .checked_add(1)
+            .ok_or(FrameRefusal::SequenceExhausted)
+    }
+}
+
+fn stage<I: FrameInputs + ?Sized>(values: &mut [Value], inputs: &I) {
+    for slot in 0..inputs.slot_count() {
+        let value = inputs.value(slot);
+        for target in inputs.slot(slot).targets {
+            values[target.0 as usize] = value.clone();
+        }
     }
 }

@@ -1,0 +1,229 @@
+//! Retry and publication at the internal checked blob boundary.
+
+use super::*;
+use crate::blob::{BlobInput, BlobSource, CheckedExecutable, Executable, encode};
+use crate::frame::{FrameRefusal, candidate::CheckedRefusal};
+use crate::tick::Pass;
+use oce_blocks::numeric::{Expression, Site};
+
+#[test]
+fn a_full_word_arena_admits_the_candidate_on_top_of_the_live_state() {
+    let window = i64::try_from(crate::MAX_STATE_WORDS).unwrap() - 4;
+    let bytes = blob(&[(
+        "CDL.Discrete.TriggeredMovingMean",
+        &[("n", Value::Integer(window))],
+    )]);
+    let mut reference = None;
+    let reference_heap = allocation_counter::measure(|| {
+        reference = Some(Executable::from_blob(&bytes).unwrap());
+    });
+    let state = &reference.as_ref().unwrap().decoded().state;
+    assert_eq!(
+        (state.values.len(), state.words.len()),
+        (3, crate::MAX_STATE_WORDS)
+    );
+    let arrays = size_of_val(state.values.as_slice()) + size_of_val(state.words.as_slice());
+    let mut checked = None;
+    let checked_heap = allocation_counter::measure(|| {
+        checked = Some(CheckedExecutable::from_blob(&bytes).unwrap());
+    });
+    let retained = u64::try_from(reference_heap.bytes_current).unwrap() + arrays as u64;
+    assert_eq!(
+        checked_heap.bytes_max,
+        retained.max(reference_heap.bytes_max)
+    );
+    assert_eq!(checked_heap.bytes_current, retained as i64);
+    println!(
+        "full word arena: live {} bytes; candidate {arrays}; checked peak {} bytes",
+        reference_heap.bytes_current, checked_heap.bytes_max
+    );
+    // The full 32-MiB copy and swap also fit their build-time reservation.
+    let frame = allocation_counter::measure(|| {
+        checked
+            .as_mut()
+            .unwrap()
+            .execute_frame(
+                0.0,
+                &[Value::Real(2.0), Value::Boolean(true)],
+                &NoopDiagnostics,
+            )
+            .unwrap();
+    });
+    assert_eq!(frame.count_total, 0);
+}
+
+/// Give every input its own boundary slot, in declaration order.
+fn blob(classes: &[(&str, &[(&str, Value)])]) -> Vec<u8> {
+    let mut builder = ModelBuilder::default();
+    for &(class, params) in classes {
+        let (id, _, _) = builder.block_real(make(class, params));
+        builder.model.blocks[id.0 as usize].params = param_table(params);
+    }
+    let schedule = compile(&builder.model, &builder.blocks).unwrap();
+    let ports: Vec<_> = builder
+        .model
+        .blocks
+        .iter()
+        .flat_map(|b| &b.inputs)
+        .collect();
+    let paths: Vec<_> = (0..ports.len())
+        .map(|i| format!("urn:test:input:{i:02}"))
+        .collect();
+    let inputs: Vec<_> = ports
+        .into_iter()
+        .zip(&paths)
+        .map(|(&id, path)| BlobInput {
+            path,
+            value_type: builder.model.connectors[id.0 as usize].value_type,
+            min: None,
+            max: None,
+            semantic_point: &[],
+            targets: vec![id],
+        })
+        .collect();
+    encode(&BlobSource {
+        model: &builder.model,
+        blocks: &builder.blocks,
+        schedule: &schedule,
+        content_id: None,
+        inputs: &inputs,
+        outputs: &[],
+    })
+    .unwrap()
+}
+
+fn same_frame(actual: &Executable<'_>, expected: &Executable<'_>) {
+    assert_eq!(actual.sequence(), expected.sequence());
+    assert_eq!(
+        actual.time().map(f64::to_bits),
+        expected.time().map(f64::to_bits)
+    );
+    let (actual, expected) = (&actual.decoded().state, &expected.decoded().state);
+    assert_eq!(actual.t.to_bits(), expected.t.to_bits());
+    assert_eq!(actual.words, expected.words);
+    assert_eq!(actual.values.len(), expected.values.len());
+    assert!(
+        actual
+            .values
+            .iter()
+            .zip(&expected.values)
+            .all(|(a, b)| a.bit_eq(b))
+    );
+}
+
+#[test]
+fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
+    use Value::{Boolean, Real, String};
+    let bytes = blob(&[
+        (
+            "CDL.Utilities.Assert",
+            &[("message", String("first".into()))],
+        ),
+        (
+            "CDL.Utilities.Assert",
+            &[("message", String("second".into()))],
+        ),
+        ("CDL.Reals.Divide", &[]),
+        ("CDL.Reals.IntegratorWithReset", &[]),
+        ("CDL.Reals.IntegratorWithReset", &[]),
+    ]);
+    let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+    let mut reference = Executable::from_blob(&bytes).unwrap();
+    let diagnostics = CapturingDiagnostics::default();
+    let oracle = CapturingDiagnostics::default();
+    let good = [
+        Boolean(false),
+        Boolean(false),
+        Real(-0.0),
+        Real(1.0),
+        Real(2.0),
+        Real(0.0),
+        Boolean(false),
+        Real(1.0),
+        Real(0.0),
+        Boolean(false),
+    ];
+    for (slot, extreme, pass) in [
+        (3, Real(0.0), Pass::Emit),
+        (7, Real(f64::MAX), Pass::Update),
+    ] {
+        // Before the first acceptance too, a refused emission must preserve the seed.
+        if pass == Pass::Update {
+            assert_eq!(checked.execute_frame(0.0, &good, &diagnostics), Ok(1));
+            reference.execute_frame(0.0, &good, &oracle).unwrap();
+        }
+        let mut bad = good.clone();
+        bad[slot] = extreme;
+        assert!(matches!(checked.execute_frame(2.0, &bad, &diagnostics),
+            Err(CheckedRefusal::Numeric(fault)) if fault.pass == pass));
+        same_frame(&checked.live, &reference);
+        assert_eq!(
+            diagnostics.events.borrow().as_slice(),
+            oracle.events.borrow().as_slice()
+        );
+    }
+    assert_eq!(checked.execute_frame(2.0, &good, &diagnostics), Ok(2));
+    reference.execute_frame(2.0, &good, &oracle).unwrap();
+    same_frame(&checked.live, &reference);
+    let events = diagnostics.events.borrow();
+    assert_eq!(*events, *oracle.events.borrow());
+    let messages: Vec<_> = events
+        .iter()
+        .map(|(_, message, time)| (message.as_str(), *time))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            ("first", 0.0),
+            ("second", 0.0),
+            ("first", 2.0),
+            ("second", 2.0)
+        ]
+    );
+}
+
+#[test]
+fn unwinding_during_publication_never_replays_a_warning() {
+    struct Interrupt;
+    impl Diagnostics for Interrupt {
+        fn warn(&self, _: &str, _: &str, _: f64) {
+            panic!("host callback interrupted");
+        }
+    }
+    let bytes = blob(&[("CDL.Utilities.Assert", &[])]);
+    let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+    let inputs = [Value::Boolean(false)];
+    let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        checked.execute_frame(1.0, &inputs, &Interrupt)
+    }));
+    assert!(unwind.is_err());
+    assert_eq!(checked.live.sequence(), 1); // committed before publication
+    assert_eq!(
+        checked.execute_frame(f64::NAN, &inputs, &Interrupt),
+        Err(CheckedRefusal::Admission(FrameRefusal::FrameTainted))
+    );
+}
+
+#[test]
+fn restored_checkpoint_span_overflow_is_reported_in_the_same_emission() {
+    let time = f64::MAX / 4.0;
+    let bytes = blob(&[("CDL.Reals.MovingAverage", &[("delta", Value::Real(time))])]);
+    let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+    let inputs = [Value::Real(0.0)];
+    checked
+        .execute_frame(time, &inputs, &NoopDiagnostics)
+        .unwrap();
+    let mut words = checked.live.state_words().to_vec();
+    words[1] = (-f64::MAX).to_bits(); // finite t_start
+    words[4] = 2;
+    words[6] = words[1];
+    words[7] = time.to_bits();
+    // target = time - delta = 0: numerator finite, denominator infinite.
+    checked.live.restore_state_words(&words).unwrap();
+    assert!(
+        matches!(checked.execute_frame(time, &inputs, &NoopDiagnostics),
+        Err(CheckedRefusal::Numeric(fault)) if fault.pass == Pass::Emit && fault.fault.site == Site::Expression(Expression::ElapsedWindows))
+    );
+    assert_eq!(checked.live.state_words(), words);
+    assert_eq!(checked.live.sequence(), 1);
+}

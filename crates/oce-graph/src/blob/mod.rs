@@ -148,6 +148,8 @@ pub use error::{
     BlobError, ConnectionFault, ConnectorFault, EncodeFault, InputFault, InstanceField,
     MalformedFault, OutputFault, ScheduleFault,
 };
+#[cfg(test)]
+pub(crate) use executable::checked::CheckedExecutable;
 pub use executable::{Executable, StateWordsRefusal};
 
 /// The structural and numeric checks both precede installation of a proposed continuation.
