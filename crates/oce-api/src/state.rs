@@ -80,6 +80,10 @@ fn model_id_prefix(model_id: &str) -> &str {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EngineStateError {
+    /// A frame unwound during evaluation. Frames and state capture refuse until a successful
+    /// reload or compatible full restore.
+    #[error("a previous frame unwound during evaluation; reload or restore known-good state")]
+    FrameTainted,
     /// Capture or restore was requested before a model loaded successfully.
     #[error("no model is loaded")]
     NoLoadedModel,
@@ -381,11 +385,12 @@ impl Engine {
     /// Capture an opaque process-local image that may later rewind a compatible engine.
     ///
     /// # Errors
-    /// Returns [`OcError::State`] when no model is loaded, parameter edits are pending, the loaded
-    /// state contract is incomplete, the current state is invalid, or the bounded image is too
+    /// Returns [`EngineStateError::FrameTainted`] inside [`OcError::State`] after a frame unwind;
+    /// a partial transition is not a recovery point. Also refuses when no model is loaded,
+    /// parameter edits are pending, the state contract is incomplete, the state is invalid, or the image is too
     /// large. The operation does not call the store or mutate the engine.
     pub fn checkpoint(&self) -> Result<EngineCheckpoint, OcError> {
-        self.capture_preconditions()?;
+        self.frame_preconditions()?;
         let built = crate::state_manifest::build_manifest(self, false)?;
         let image = self.capture_image(built)?;
         crate::state_codec::encoded_snapshot_len(&image, true)?;
@@ -410,8 +415,10 @@ impl Engine {
     /// Persistence, build qualification, authentication, freshness, generation fencing and actuator
     /// ownership remain host-owned; this method performs no store call or evaluation. Every success
     /// is accepted by the bounded canonical decoder; capture never returns an unparseable artifact.
+    /// After a frame unwind, capture refuses with [`EngineStateError::FrameTainted`] so a partial
+    /// transition cannot become a durable continuation.
     pub fn state_snapshot(&self) -> Result<EngineStateSnapshot, OcError> {
-        self.capture_preconditions()?;
+        self.frame_preconditions()?;
         let built = crate::state_manifest::build_manifest(self, true)?;
         let image = self.capture_image(built)?;
         let bytes = crate::state_codec::encode_snapshot(&image, false)?;
@@ -576,6 +583,7 @@ impl Engine {
         self.state.t = prepared.state_t;
         self.prev_t = prepared.prev_t;
         self.durable_restore_ready = false;
+        self.frame_tainted = false;
     }
 }
 

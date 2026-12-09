@@ -174,6 +174,7 @@ impl Paths<'_> {
             state: &mut core.state,
             prev_t: &mut core.prev_t,
             sequence: &mut core.accepted_frame_sequence,
+            tainted: &mut core.frame_tainted,
         }
         .execute(
             time,
@@ -228,6 +229,7 @@ impl Paths<'_> {
 /// A refusal as `(kind, slot or time bits)`, comparable across the facade and the core.
 fn refusal_key(refusal: &FrameRefusal) -> String {
     match refusal {
+        FrameRefusal::FrameTainted => "FrameTainted".into(),
         FrameRefusal::NonFiniteTime { now } => format!("NonFiniteTime {:x}", now.to_bits()),
         FrameRefusal::TimeOutOfRange { now, .. } => format!("TimeOutOfRange {:x}", now.to_bits()),
         FrameRefusal::TimeRegression { now, prev } => {

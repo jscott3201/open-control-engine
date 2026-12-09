@@ -46,6 +46,8 @@ pub struct Engine {
     pub(crate) state: RunState,
     /// Previous tick's absolute model time — enforces the monotonic-`t_now` contract (CDL §7.16).
     pub(crate) prev_t: Option<f64>,
+    /// Runtime-only: an interrupted frame cannot be executed further or captured.
+    pub(crate) frame_tainted: bool,
     /// Stable durable identity of the loaded model projection.
     pub(crate) model_id: DomainKey,
     /// Should-level semantic diagnostics from the load-time resolver.
@@ -92,6 +94,7 @@ impl Engine {
             blocks: Vec::new(),
             state: RunState::default(),
             prev_t: None,
+            frame_tainted: false,
             model_id: DomainKey::default(),
             semantic_warnings: Vec::new(),
             params: ParamTable::default(),
@@ -235,6 +238,7 @@ impl Engine {
             self.loaded = true;
             self.frame_generation = Arc::new(());
             self.durable_restore_ready = true;
+            self.frame_tainted = false;
             Ok(loaded)
         })();
         match result {

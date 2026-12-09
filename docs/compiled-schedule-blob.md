@@ -91,7 +91,8 @@ frame are one implementation on both sides, and an equal timestamp advances stat
   (`input_slot`, `output_slot`, a binary search) and passes one value per input slot each frame;
   a slice of another length is `FrameRefusal::InputCount`. There is no hold-last value and no
   substitution, as on the facade.
-- **Refusals** are `oce_graph::frame::FrameRefusal`, slot-indexed, in the facade's order: time,
+- **Refusals** are `oce_graph::frame::FrameRefusal`, slot-indexed, in the facade's order: taint
+  from an interrupted frame, time,
   input count, then per slot type, non-finite policy and domain, then sequence. Each precedes any
   mutation.
 - **Non-finite inputs.** As on the facade, the default `NonFiniteInputPolicy::Refuse` rejects
@@ -110,6 +111,8 @@ own state contract rejects at the executable's current model time (the check the
 applies), so words that would index outside a block's buffers are refused, not executed. Model
 time, sequence, policy and connector values are untouched; the next frame recomputes the outputs
 from the words and its inputs. Keep words with the executable and model time they came from.
+After a frame unwind, the words and connectors can both contain partial writes: execution and
+word restore refuse with `FrameTainted`. Decode the original blob again to recover.
 
 On the host, `Engine::state_words` borrows the facade's words in the same layout, so a verifier can
 compare the two paths word for word after the same frames (the [round trip](#the-blob-round-trip)

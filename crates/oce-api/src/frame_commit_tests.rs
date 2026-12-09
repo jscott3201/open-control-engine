@@ -280,6 +280,151 @@ fn loaded_empty_executable_commits_without_allocations_or_outputs() {
     assert!(!engine.durable_restore_ready);
 }
 
+/// Only installed for one call. Write an unmistakable partial state word in pass two, after
+/// staging and output emission, and unwind instead of returning to the driver's commit.
+struct InterruptedUpdate(&'static oce_blocks::BlockSignature);
+
+impl oce_blocks::Block for InterruptedUpdate {
+    fn signature(&self) -> &'static oce_blocks::BlockSignature {
+        self.0
+    }
+    fn kind(&self) -> oce_blocks::BlockKind {
+        oce_blocks::BlockKind::Stateful
+    }
+    fn feeds_through(&self, _: usize, _: usize) -> bool {
+        false
+    }
+    fn update_state(&self, _: &oce_blocks::Ctx<'_>, _: &[Value], words: &mut [u64]) {
+        words[0] = u64::MAX;
+        panic!("interrupted update");
+    }
+}
+
+fn interrupt(engine: &mut Engine, slots: &crate::FrameSlots, use_slots: bool) {
+    let frame = plan(engine, 1.0);
+    let slot = engine.state.slots[0];
+    let block = &mut engine.blocks[slot.block.0 as usize];
+    let fault = InterruptedUpdate(block.signature());
+    let original = std::mem::replace(block, Box::new(fault));
+    // Engine is not UnwindSafe. AssertUnwindSafe is confined to this injected failure: the test
+    // deliberately retains the damaged engine and verifies refusal before attempting recovery.
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if use_slots {
+            engine
+                .execute_slots(slots, 1.0, &[Value::Real(-0.0), Value::Real(2.0)])
+                .unwrap();
+        } else {
+            engine.execute_frame(frame).unwrap();
+        }
+    }))
+    .unwrap_err();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"interrupted update"));
+    engine.blocks[slot.block.0 as usize] = original;
+    assert_eq!(engine.state.words[slot.offset], u64::MAX);
+}
+
+fn assert_tainted<T>(result: Result<T, OcError>) {
+    assert!(matches!(
+        result,
+        Err(OcError::State(EngineStateError::FrameTainted))
+    ));
+}
+
+#[test]
+fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
+    let mut control = loaded();
+    let healthy_frame = plan(&control, 2.0);
+    let expected = control.execute_frame(healthy_frame).unwrap();
+    let expected_bytes = control.state_snapshot().unwrap().into_bytes();
+    for recovery in ["checkpoint", "durable", "reload"] {
+        let mut engine = loaded();
+        let checkpoint = engine.checkpoint().unwrap();
+        let snapshot = engine.state_snapshot().unwrap();
+        let slots = engine.frame_slots().unwrap();
+        let retained = plan(&engine, 2.0);
+        interrupt(&mut engine, &slots, recovery == "durable");
+        assert_eq!(engine.prev_t, None);
+        assert_eq!(engine.accepted_frame_sequence, 0);
+        assert_tainted(engine.prepare_frame(f64::NAN, &[]));
+        assert_tainted(engine.execute_frame(retained));
+        assert_tainted(engine.execute_slots(&slots, f64::NAN, &[]));
+        assert_tainted(engine.checkpoint());
+        assert_tainted(engine.state_snapshot());
+
+        assert!(engine.load_cxf(b"invalid").is_err());
+        let mut other = Engine::new();
+        other
+            .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
+            .unwrap();
+        assert!(
+            engine
+                .restore_checkpoint(&other.checkpoint().unwrap())
+                .is_err()
+        );
+        engine.halt().unwrap();
+        engine.resume().unwrap();
+        assert_tainted(engine.prepare_frame(2.0, &[]));
+        match recovery {
+            "checkpoint" => engine.restore_checkpoint(&checkpoint).unwrap(),
+            "durable" => engine.restore_state(&snapshot).unwrap(),
+            "reload" => {
+                engine.load_cxf(DELAY).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let frame = plan(&engine, 2.0);
+        let actual = engine.execute_frame(frame).unwrap();
+        assert_eq!(actual.sequence(), expected.sequence());
+        assert_eq!(actual.time().to_bits(), expected.time().to_bits());
+        assert_eq!(
+            bits(actual.outputs().iter().map(|(_, v)| v.clone())),
+            bits(expected.outputs().iter().map(|(_, v)| v.clone()))
+        );
+        assert_eq!(
+            engine.state_snapshot().unwrap().into_bytes(),
+            expected_bytes
+        );
+    }
+}
+
+#[test]
+fn blob_warning_unwind_requires_a_fresh_executable() {
+    use oce_graph::blob::{Executable, StateWordsRefusal};
+    struct InterruptedWarning;
+    impl oce_blocks::Diagnostics for InterruptedWarning {
+        fn warn(&self, _: &str, _: &str, _: f64) {
+            panic!("interrupted warning");
+        }
+    }
+    let mut engine = Engine::new();
+    engine
+        .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
+        .unwrap();
+    let blob = engine.compile_blob().unwrap();
+    let mut exec = Executable::from_blob(&blob.bytes).unwrap();
+    let input = [Value::Boolean(false)];
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        exec.execute_frame(1.0, &input, &InterruptedWarning)
+    }))
+    .unwrap_err();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"interrupted warning"));
+    assert_eq!(exec.sequence(), 0);
+    assert_eq!(exec.time(), None);
+    assert_eq!(
+        exec.restore_state_words(&[]),
+        Err(StateWordsRefusal::FrameTainted)
+    );
+    assert_eq!(
+        exec.execute_frame(1.0, &input, &oce_blocks::NoopDiagnostics),
+        Err(FrameRefusal::FrameTainted)
+    );
+    let mut fresh = Executable::from_blob(&blob.bytes).unwrap();
+    assert_eq!(
+        fresh.execute_frame(1.0, &input, &oce_blocks::NoopDiagnostics),
+        Ok(1)
+    );
+}
+
 #[test]
 fn retained_context_is_private_and_survives_replacement_without_rebinding() {
     let mut engine = loaded();

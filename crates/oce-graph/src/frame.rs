@@ -14,6 +14,8 @@
 //! [`FrameDriver::execute`] refuses with the first failure in this order, and every refusal
 //! precedes any mutation of the run state, the previous time or the sequence:
 //!
+//! An earlier interrupted commit refuses first ([`FrameRefusal::FrameTainted`]). Otherwise:
+//!
 //! 1. time ([`check_time`]): finite ([`FrameRefusal::NonFiniteTime`]); magnitude at most
 //!    [`MAX_FRAME_TIME_MAGNITUDE`] ([`FrameRefusal::TimeOutOfRange`]); not before the previous
 //!    accepted time ([`FrameRefusal::TimeRegression`]); a finite step from it
@@ -100,6 +102,8 @@ pub enum NonFiniteInputPolicy {
 /// purpose: a new refusal changes the HostTick v1 profile, so callers match it exhaustively.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FrameRefusal {
+    /// A previous frame unwound during commit. Its partially written run state cannot advance.
+    FrameTainted,
     /// The frame time is NaN or infinite (CDL §7.16 time is a finite real).
     NonFiniteTime {
         /// The supplied time.
@@ -165,6 +169,7 @@ pub enum FrameRefusal {
 impl core::fmt::Display for FrameRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::FrameTainted => f.write_str("a previous frame unwound during evaluation"),
             Self::NonFiniteTime { now } => write!(f, "non-finite frame time: t_now={now}"),
             Self::TimeOutOfRange { now, limit } => {
                 write!(
@@ -405,6 +410,9 @@ pub struct FrameDriver<'a> {
     pub prev_t: &'a mut Option<f64>,
     /// The number of frames accepted so far; the next accepted frame is `sequence + 1`.
     pub sequence: &'a mut u64,
+    /// Set from the first staging write through commit. An unwind leaves it set; only replacing
+    /// the complete run state permits the caller to clear it.
+    pub tainted: &'a mut bool,
 }
 
 impl FrameDriver<'_> {
@@ -425,6 +433,9 @@ impl FrameDriver<'_> {
         policy: NonFiniteInputPolicy,
         diagnostics: &dyn Diagnostics,
     ) -> Result<u64, FrameRefusal> {
+        if *self.tainted {
+            return Err(FrameRefusal::FrameTainted);
+        }
         check_time(self.blocks, self.state, *self.prev_t, time)?;
         check_inputs(self.model, inputs, policy)?;
         let next = self
@@ -432,8 +443,10 @@ impl FrameDriver<'_> {
             .checked_add(1)
             .ok_or(FrameRefusal::SequenceExhausted)?;
 
-        // COMMIT: only infallible operations remain. Every target was bounds-checked by
-        // `accepts_type`.
+        // Set before staging and clear explicitly, never on Drop: an unwind can leave partial
+        // writes. A future checked evaluator (#653) may also clear this on numeric refusal,
+        // but only after discarding its isolated candidate and buffered warnings.
+        *self.tainted = true;
         for slot in 0..inputs.slot_count() {
             let value = inputs.value(slot);
             for target in inputs.slot(slot).targets {
@@ -451,6 +464,7 @@ impl FrameDriver<'_> {
         eval_tick(&mut ctx, time);
         *self.prev_t = Some(time);
         *self.sequence = next;
+        *self.tainted = false;
         Ok(next)
     }
 }

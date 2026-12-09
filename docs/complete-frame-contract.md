@@ -114,6 +114,11 @@ outside current guarantees. It is not persistence, storage rollback, delivery ac
 actuator guarantee. The engine calls no storage port, so it cannot undo earlier host/adapter
 operations either. No scheduler, deadline guarantee or universal panic freedom is introduced.
 
+If staging or evaluation unwinds and the host retains the engine, subsequent frames and state
+capture refuse with `State(FrameTainted)` until successful reload or compatible restore.
+The interrupted transition is not rolled back. See [host responsibilities](host-responsibilities.md#native-complete-frames-and-the-host-delivery-boundary)
+for recovery, including on a blob target.
+
 ## Accepted transition and immutable outcome
 
 One successful complete frame MUST perform exactly one HostTick v1 transition: stage the validated
@@ -229,7 +234,7 @@ changes watches/outputs/time, or closes durable-restore readiness. There is no n
 
 First-cause refusal precedence is:
 
-1. `State(NoLoadedModel)`, then `State(PendingParameterEdits)`.
+1. `State(FrameTainted)`, then `State(NoLoadedModel)`, then `State(PendingParameterEdits)`.
 2. `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, then
    `ModelTimeUnrepresentable`, in that order.
 3. The lexically first invalid submitted key: `FrameUnknownInput` or `FrameNotInput` (outputs and
@@ -297,7 +302,7 @@ the corresponding assertions. No external Modelica oracle exists for this OCE-sp
 
 `Engine::execute_frame(PreparedInputFrame) -> Result<CompletedFrame, OcError>` consumes one plan
 by value, even on refusal. The plan cannot be cloned, serialized or submitted twice. Preflight
-precedence is unloaded, pending edits, stale incarnation, nonfinite time, time out of range,
+precedence is tainted, unloaded, pending edits, stale incarnation, nonfinite time, time out of range,
 regression, nonfinite time step, block-time representability, then `InputNonFinite` for the first
 canonical non-finite Real input when the policy in force is `Refuse` (so a plan prepared under
 `Admit` cannot execute a non-finite value after a switch), then `FrameSequenceExhausted`.
@@ -406,7 +411,7 @@ the loads being compared.
 
 **Refusal order.** First cause, every one before any mutation:
 
-1. `State(NoLoadedModel)`, then `State(PendingParameterEdits)`, then `StalePreparedFrame`.
+1. `State(FrameTainted)`, then `State(NoLoadedModel)`, `State(PendingParameterEdits)`, then `StalePreparedFrame`.
 2. `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, then
    `ModelTimeUnrepresentable`.
 3. The value count. A shorter vector is `FrameMissingInput` naming the first absent slot's

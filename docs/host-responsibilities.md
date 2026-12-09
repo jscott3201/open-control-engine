@@ -44,6 +44,15 @@ any subsequent persistence or actuation attempt. Do not repeat execution merely 
 even equal model time advances state again. `get_output` and `watch` inspect latest state, not a
 retained receipt; load, restore and resume can replace that state without executing a frame.
 
+If a host catches an unwind during staging or evaluation, the interrupted frame has no receipt.
+Inputs, outputs and block state may already have changed. Do not deliver those values or save
+the raw words. `prepare_frame`, `execute_frame`, `execute_slots`, `checkpoint` and `state_snapshot`
+return `OcError::State(EngineStateError::FrameTainted)`. Reload successfully or restore a trusted,
+compatible checkpoint. A trusted durable snapshot also works while the usual startup restore
+window is open. Failed recovery and halt/resume do not clear taint. The flag is process-local:
+refusing capture keeps partial state out of both recovery formats. On a blob target, decode a
+fresh `Executable`; restoring only state words cannot repair connector values and model time.
+
 Library, Studio and Edge retain their roles; Runtime is only an additive future M05-PR03
 consumer/host qualification candidate. BOPTEST is Runtime host evidence, not OCE equivalence.
 No host services or second evaluator/snapshot/replay stack move into OCE.

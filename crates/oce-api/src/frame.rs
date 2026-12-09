@@ -196,7 +196,9 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// First cause: `State(NoLoadedModel)`, `State(PendingParameterEdits)`, `StalePreparedFrame`,
+    /// An unwind during frame staging or evaluation leaves the engine tainted until a successful
+    /// reload or compatible restore. First cause: `State(FrameTainted)`, `State(NoLoadedModel)`,
+    /// `State(PendingParameterEdits)`, `StalePreparedFrame`,
     /// `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`,
     /// `ModelTimeUnrepresentable`, `InputNonFinite` (only under
     /// [`crate::NonFiniteInputPolicy::Refuse`], for the first such input in canonical order),
@@ -225,6 +227,7 @@ impl Engine {
             state: &mut self.state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
+            tainted: &mut self.frame_tainted,
         }
         .execute(
             frame.time,
@@ -278,7 +281,7 @@ impl Engine {
     /// Returns `State(NoLoadedModel)` before a successful load, or `State(PendingParameterEdits)`
     /// while edits await resume. Does not panic on caller input.
     pub fn input_definitions(&self) -> Result<Vec<crate::InputDefinition>, OcError> {
-        self.frame_preconditions()?;
+        self.capture_preconditions()?;
         Ok(self.io.frame_definitions.clone())
     }
 
@@ -313,7 +316,7 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// Deterministic precedence: unloaded, pending edits, nonfinite/out-of-range/regressing time,
+    /// Deterministic precedence: `State(FrameTainted)`, unloaded, pending edits, nonfinite/out-of-range/regressing time,
     /// nonfinite time step, unrepresentable time; then unknown/non-boundary keys in lexical UTF-8
     /// order; duplicate canonical input; missing canonical input; finally type/non-finite/domain
     /// in canonical input order (type, then `InputNonFinite` under the `Refuse` policy, then
@@ -397,14 +400,11 @@ impl Engine {
         Ok(frame)
     }
 
-    pub(crate) fn frame_preconditions(&self) -> Result<(), OcError> {
-        if !self.loaded {
-            return Err(EngineStateError::NoLoadedModel.into());
+    pub(crate) fn frame_preconditions(&self) -> Result<(), EngineStateError> {
+        if self.frame_tainted {
+            return Err(EngineStateError::FrameTainted);
         }
-        if self.params_dirty {
-            return Err(EngineStateError::PendingParameterEdits.into());
-        }
-        Ok(())
+        self.capture_preconditions()
     }
 
     /// Readiness and incarnation preflight: no name rebinding, time check or mutation.
@@ -433,6 +433,7 @@ impl Engine {
                 .map_or_else(String::new, |definition| definition.path.clone())
         };
         match refusal {
+            FrameRefusal::FrameTainted => EngineStateError::FrameTainted.into(),
             FrameRefusal::NonFiniteTime { now } => OcError::NonFiniteTime { now },
             FrameRefusal::TimeOutOfRange { now, limit } => OcError::TimeOutOfRange { now, limit },
             FrameRefusal::TimeRegression { now, prev } => OcError::TimeRegression { now, prev },

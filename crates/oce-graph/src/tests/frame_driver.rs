@@ -24,6 +24,7 @@ struct Rig {
     state: RunState,
     prev_t: Option<f64>,
     sequence: u64,
+    tainted: bool,
     slots: Vec<(Vec<ConnectorId>, Option<Value>, Option<Value>)>,
     delay_out: ConnectorId,
     sum_out: ConnectorId,
@@ -48,6 +49,7 @@ fn rig() -> Rig {
         state,
         prev_t: None,
         sequence: 0,
+        tainted: false,
         slots: vec![
             (
                 vec![delay_in[0], add_in[0]],
@@ -101,6 +103,7 @@ impl Rig {
             state: &mut self.state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.sequence,
+            tainted: &mut self.tainted,
         }
         .execute(
             time,
@@ -504,6 +507,7 @@ fn typed_rig(value_type: ValueType) -> (Rig, ConnectorId) {
         state,
         prev_t: None,
         sequence: 0,
+        tainted: false,
         slots: vec![(vec![input], None, None)],
         // No delay and no adder here: both name the constant's output, which no test reads.
         delay_out: out[0],

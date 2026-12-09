@@ -126,12 +126,16 @@ pub struct Executable<'a> {
     decoded: Decoded<'a>,
     prev_t: Option<f64>,
     sequence: u64,
+    frame_tainted: bool,
     policy: NonFiniteInputPolicy,
 }
 
 /// Why [`Executable::restore_state_words`] refused a word slice. Nothing was written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateWordsRefusal {
+    /// A frame unwound during evaluation. Replacing words alone cannot repair the connectors
+    /// or clock; decode a fresh executable.
+    FrameTainted,
     /// The slice length differs from the decoded state layout's word count.
     LengthMismatch {
         /// The decoded layout's word count.
@@ -160,6 +164,9 @@ pub enum StateWordsRefusal {
 impl core::fmt::Display for StateWordsRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::FrameTainted => {
+                f.write_str("a previous frame unwound; decode a fresh executable")
+            }
             Self::LengthMismatch { expected, found } => {
                 write!(f, "{found} state words supplied for a layout of {expected}")
             }
@@ -223,6 +230,7 @@ impl<'a> Executable<'a> {
             decoded,
             prev_t: None,
             sequence: 0,
+            frame_tainted: false,
             policy: NonFiniteInputPolicy::default(),
         }
     }
@@ -272,7 +280,8 @@ impl<'a> Executable<'a> {
     /// Run one HostTick v1 frame at `time` model seconds with one value per input slot, and return
     /// its accepted sequence number (one for the first accepted frame).
     ///
-    /// The checks and their order are the frame driver's ([`crate::frame`]): time, then one value
+    /// A previous frame unwind refuses with [`FrameRefusal::FrameTainted`]; recover by decoding a
+    /// fresh executable. Otherwise the check order is the frame driver's ([`crate::frame`]): time, then one value
     /// per slot, then per slot its exact type, the non-finite policy and its domain, then the
     /// sequence. Every refusal precedes any mutation. On acceptance the values are staged into
     /// their targets, the schedule is evaluated once with `diagnostics` as the warning sink, and
@@ -301,6 +310,7 @@ impl<'a> Executable<'a> {
             state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.sequence,
+            tainted: &mut self.frame_tainted,
         }
         .execute(
             time,
@@ -366,6 +376,7 @@ impl<'a> Executable<'a> {
     }
 
     /// The stateful blocks' state words in the decoded layout (`RunState::words`), raw.
+    /// After a frame unwind these may contain partial writes and are not a recovery image.
     #[must_use]
     pub fn state_words(&self) -> &[u64] {
         &self.decoded.state.words
@@ -387,6 +398,9 @@ impl<'a> Executable<'a> {
     /// # Errors
     /// A [`StateWordsRefusal`]; nothing was written.
     pub fn restore_state_words(&mut self, words: &[u64]) -> Result<(), StateWordsRefusal> {
+        if self.frame_tainted {
+            return Err(StateWordsRefusal::FrameTainted);
+        }
         let state = &self.decoded.state;
         if words.len() != state.words.len() {
             return Err(StateWordsRefusal::LengthMismatch {
