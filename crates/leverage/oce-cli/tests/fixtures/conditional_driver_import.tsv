@@ -1,0 +1,12 @@
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/accepted/conditional_alternatives.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/accepted/conditional_fan_out.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/accepted/conditional_leaf_target.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/accepted/conditional_root_slots.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/accepted/conditional_root_target.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/conditional_edge_direction.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/conditional_edge_type.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/conditional_edge_unresolved.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/conditional_input_lost_driver.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/conditional_leaf_target.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/conditional_output_lost_driver.jsonld
+refused	conditional-component	-	-	crates/oce-cxf/tests/fixtures/composite_contract/rejected/conditional_root_target.jsonld

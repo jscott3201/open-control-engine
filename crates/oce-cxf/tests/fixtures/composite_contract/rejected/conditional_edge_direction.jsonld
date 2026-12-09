@@ -1,0 +1,53 @@
+{
+  "@context": {"S231": "http://data.ashrae.org/S231#"},
+  "@graph": [
+    {
+      "@id": "http://example.org#Choice",
+      "@type": "S231:Block",
+      "S231:hasParameter": {"@id": "http://example.org#Choice.have"},
+      "S231:containsBlock": [{"@id": "http://example.org#Choice.src"}, {"@id": "http://example.org#Choice.sink"}]
+    },
+    {
+      "@id": "http://example.org#Choice.have",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {"@id": "S231:Boolean"},
+      "S231:value": false
+    },
+    {
+      "@id": "http://example.org#Choice.src",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasParameter": {"@id": "http://example.org#Choice.src.k"},
+      "S231:hasOutput": {"@id": "http://example.org#Choice.src.y"}
+    },
+    {
+      "@id": "http://example.org#Choice.src.k",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {"@id": "S231:Real"},
+      "S231:value": 1.0
+    },
+    {
+      "@id": "http://example.org#Choice.src.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {"@id": "S231:Real"},
+      "S231:isConnectedTo": [{"@id": "http://example.org#Choice.sink.y"}]
+    },
+    {
+      "@id": "http://example.org#Choice.sink",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+      "S231:hasInput": {"@id": "http://example.org#Choice.sink.u"},
+      "S231:hasOutput": {"@id": "http://example.org#Choice.sink.y"},
+      "S231:isConditionalComponent": true,
+      "S231:conditionalExpression": "have"
+    },
+    {
+      "@id": "http://example.org#Choice.sink.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {"@id": "S231:Real"}
+    },
+    {
+      "@id": "http://example.org#Choice.sink.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {"@id": "S231:Real"}
+    }
+  ]
+}

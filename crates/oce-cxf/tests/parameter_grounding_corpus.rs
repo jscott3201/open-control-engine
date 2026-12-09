@@ -75,8 +75,8 @@ fn outcome_line(rel: &str, bytes: &[u8]) -> String {
 
 #[test]
 fn every_tracked_fixture_imports_byte_identically() {
-    // The nested-boundary controls have their own ledger. Keep the pre-change corpus and its
-    // golden intact; every tracked document is still imported and compared exactly once.
+    // The nested-boundary and conditional-driver controls have separate ledgers. Partition
+    // the tracked documents so each is compared exactly once and the original golden stays intact.
     let (controls, corpus): (Vec<_>, Vec<_>) = corpus().into_iter().partition(|(rel, _)| {
         matches!(
             rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/"),
@@ -88,6 +88,25 @@ fn every_tracked_fixture_imports_byte_identically() {
                     | "rejected/nested_input_one_active_owner_dropped.jsonld"
                     | "rejected/nested_input_shared_active_output.jsonld"
                     | "rejected/disabled_nested_output_undirected_driver.jsonld"
+            )
+        )
+    });
+    let (conditional, corpus): (Vec<_>, Vec<_>) = corpus.into_iter().partition(|(rel, _)| {
+        matches!(
+            rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/"),
+            Some(
+                "accepted/conditional_alternatives.jsonld"
+                    | "accepted/conditional_fan_out.jsonld"
+                    | "accepted/conditional_leaf_target.jsonld"
+                    | "accepted/conditional_root_slots.jsonld"
+                    | "accepted/conditional_root_target.jsonld"
+                    | "rejected/conditional_edge_direction.jsonld"
+                    | "rejected/conditional_edge_type.jsonld"
+                    | "rejected/conditional_edge_unresolved.jsonld"
+                    | "rejected/conditional_input_lost_driver.jsonld"
+                    | "rejected/conditional_leaf_target.jsonld"
+                    | "rejected/conditional_output_lost_driver.jsonld"
+                    | "rejected/conditional_root_target.jsonld"
             )
         )
     });
@@ -104,6 +123,15 @@ fn every_tracked_fixture_imports_byte_identically() {
     compare_corpus(
         &controls,
         &golden_path().with_file_name("nested_boundary_import.txt"),
+    );
+    assert_eq!(
+        conditional.len(),
+        12,
+        "conditional fixture corpus size changed"
+    );
+    compare_corpus(
+        &conditional,
+        &golden_path().with_file_name("conditional_driver_import.txt"),
     );
 }
 

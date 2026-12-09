@@ -202,6 +202,18 @@ composite decide how a relation with an input of the same composite reads
 neither inside nor outside. Before, it was not counted, and the document loaded with only the
 warnings its missing wiring left; a disabled input was not held to the rule until issue #907.
 
+The [conditional wiring fixtures](../crates/oce-cxf/tests/fixtures/composite_contract/README.md)
+exercise these rules with flat declarations. `conditional_leaf_target` and `conditional_root_target`
+each have two unconditional drivers: the `accepted/` binding removes their target; changing only
+the guard parameter to true (`rejected/`) produces `single-assignment` at that target.
+`conditional_fan_out` retains one consumer; `conditional_alternatives` selects one of two drivers.
+`conditional_input_lost_driver` refuses the active input; `conditional_output_lost_driver` refuses
+the active root output with `inactive-conditional-node`. Removing the latter's authored edge
+instead gives `undriven-boundary-output`. `conditional_root_slots` exposes only the surviving
+ports; keeping the guarded root input active while its reader is removed gives `unused-boundary-input`.
+`conditional_edge_direction`, `conditional_edge_type` and `conditional_edge_unresolved` pin the
+checks that still apply to a dropped edge.
+
 ## Rule 1 — Composite discriminator (non-rejecting)
 
 > A node is a runtime composite if and only if its `S231:containsBlock` list is non-empty AND its
