@@ -554,7 +554,7 @@ is matched after the same expansion, on every node that carries one:
     `http://qudt.org/vocab/unit/HasUnit`; issue #830), and in a near miss of a schema namespace
     (`https://qudt.org/schema/qudt#HasUnit`).
 
-  The message names the key (up to 64 bytes) and the namespace IRI (up to 512 bytes), with format
+  The message names the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI (up to 512 bytes), with format
   and control characters escaped, and the two namespaces the property is read in. Bind `qudt` to
   one of them, as every modelica-json translation does, or write `S231:unit`. Under a prefix
   bound to a namespace that is no QUDT one and no near miss of one, `hasUnit` is that
@@ -808,7 +808,7 @@ and the message names the IRI found and the IRI expected:
   whitespace that no S231 rule reads trimmed is relative whichever side the whitespace is on:
   `" s231:Block"` and `"s231:Block "` with `s231` bound to another namespace are refused alike,
   and `"s231:Block"`, read through that binding, loads. A `@context` term of exactly the token's
-  spelling still expands it, whitespace and all. The message quotes the token in at most 64
+  spelling still expands it, whitespace and all. The message quotes the token in at most 512
   bytes, with its whitespace shown. Fifteen tracked fixtures typed blocks with bare class paths;
   they were re-stamped to `http://example.org#Buildings.Controls.OBC.<class path>` first, with
   their content ids, import outcomes and receipts unchanged.
@@ -898,7 +898,7 @@ modeled name, or one that ends in `hasUnit`) and does not fit the document's 8 M
 budget is refused as `resource-limit-exceeded` and nothing else: since issue #830 it is not also
 refused as a modeled name with no prefix.
 
-Each message quotes the key in at most 64 bytes and the namespace IRI in at most 512, with format and
+Each message quotes the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI in at most 512 bytes, with format and
 control characters escaped; the node is the subject and is not repeated. A key that is one of
 the last four classes only once its surrounding whitespace is trimmed is one
 `malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
@@ -1033,8 +1033,11 @@ when the document changes. An index alone cannot identify the same authored conn
 ### Matching a CXF reader diagnostic to authored text
 
 Before escaping, a CXF subject or identifier fits **512 bytes**: an `@id`, IRI, class path,
-qualified enum reference, instance name or parameter name. Literals, labels, literal units and
-unqualified member text fit **64 bytes**. A field within its limit stays whole. Otherwise
+full IRI property key, context term, typing token, qualified enum reference, instance name or
+parameter name. Literals, labels, literal units and free expression text fit **64 bytes**.
+In a list of unrecognised or repeated JSON keys with no prefix lookup, a `scheme:name` spelling
+is shown as authored key text because it cannot be distinguished from a declared compact name;
+`scheme://…` is unambiguous and uses the IRI limit. A field within its limit stays whole. Otherwise
 the reader keeps the longest UTF-8 prefix of at most 509 or 61 bytes respectively and appends `…`.
 It then escapes Unicode format and control characters (for example, U+202E as `\u{202E}`).
 Short, visible IDs compare exactly. Two different IDs can share a displayed subject;
@@ -1078,7 +1081,7 @@ refused too.
 
 The refusal is `oce_cxf::parse_document`'s, so `import_cxf` and both facade load entry points give
 it, and nothing is loaded: `malformed-document`, one diagnostic for each key of each object that
-writes it more than once, naming the key (64 bytes of it at most, invisible characters escaped,
+writes it more than once, naming the key (512 bytes for a `scheme://` IRI or context term, 64 otherwise; invisible characters escaped,
 a node's own key included since issue #901), how many times it is written, and where, sorted as
 every refusal list is and held to the list's budget ([A refusal list is a bounded
 answer](#a-refusal-list-is-a-bounded-answer)). The subject is the node for a repeat on a node or in

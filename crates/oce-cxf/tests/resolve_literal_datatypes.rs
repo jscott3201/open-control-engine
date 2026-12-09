@@ -147,7 +147,7 @@ fn any_other_absolute_datatype_is_refused_quoted_as_a_visible_excerpt() {
         refusal(&document(typed("1.0", bidi))),
         [unknown("http://www.w3.org/2001/XML\\u{202E}Schema#double")]
     );
-    // A 1 MiB datatype is quoted in 64 bytes, never whole.
+    // A 1 MiB datatype is quoted at the identifier limit.
     let long = format!("http://example.org/{}#double", "x".repeat(1 << 20));
     assert_eq!(
         refusal(&document(typed("1.0", &long))),

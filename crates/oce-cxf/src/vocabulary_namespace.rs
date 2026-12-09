@@ -214,8 +214,7 @@ pub(super) fn check_typing(
                 )
             }
         };
-        Diagnostic::error(DiagCode::VocabularyNamespaceMismatch, message)
-            .with_subject(subject.to_owned())
+        Diagnostic::error(DiagCode::VocabularyNamespaceMismatch, message).with_subject(subject)
     });
     true
 }
@@ -509,16 +508,27 @@ fn look_alike_once_trimmed(
 
 /// The refusal for a modeled term keyed by its full IRI in a foreign namespace.
 pub(super) fn foreign_key(key: &str, subject: &str, term: &str, namespace: &str) -> Diagnostic {
-    let key = crate::excerpt::quoted(key);
+    let key = crate::excerpt::quoted_key(key);
     Diagnostic::error(
         DiagCode::VocabularyNamespaceMismatch,
-        format!(
-            "property `{key}` on node `{subject}` names the modeled term `{term}` in \
-             `{namespace}`; the S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; write it \
-             as `S231:{term}`"
-        ),
+        [
+            "property `",
+            &key,
+            "` on node `",
+            subject,
+            "` names the modeled term `",
+            term,
+            "` in `",
+            namespace,
+            "`; the S231 vocabulary is read only in `",
+            S231_CONTEXT_IRI,
+            "`; write it as `S231:",
+            term,
+            "`",
+        ]
+        .concat(),
     )
-    .with_subject(subject.to_owned())
+    .with_subject(subject)
 }
 
 #[cfg(test)]

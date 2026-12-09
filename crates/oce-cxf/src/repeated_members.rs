@@ -47,8 +47,8 @@
 //! count of the rest. A repeat inside a node waits for the node's end, where its `@id` is known;
 //! what waits is its key, quoted, its count and the key of the node it is under, and once what
 //! waits could not all be listed, a further repeat is only counted. Every key or term a message
-//! quotes is at most 64 bytes of it with its invisible characters escaped
-//! ([`oce_diag::excerpt`], [`oce_diag::visible`]), a node's own key included (issue #901): it
+//! quotes fits 512 bytes for a context term or unambiguous `scheme://` IRI, 64 otherwise,
+//! before escaping ([`quoted_key`], [`oce_diag::quoted_identifier`]). This includes a node's own key (issue #901): it
 //! kept the resolver's message word for word, so a node writing a 1 MiB key twice was refused with
 //! a message over 1 MiB, and a key holding U+202E reached the message unescaped.
 //!
@@ -61,7 +61,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use crate::authored_diagnostics::AuthoredDiagnostics;
-use crate::excerpt::quoted;
+use crate::excerpt::quoted_key;
 use oce_diag::{DiagCode, Diagnostic, MAX_DIAGNOSTIC_TEXT_BYTES};
 use serde::de;
 
@@ -212,7 +212,7 @@ pub(crate) fn found<E: de::Error>(place: Place, key: &str, count: usize) -> Resu
         Some(()) => Ok(()),
         None => Err(E::custom(format!(
             "an object writes the key `{}` {count} times{ONCE}",
-            quoted(key)
+            quoted_key(key)
         ))),
     }
 }
@@ -242,7 +242,7 @@ pub(crate) fn ended_under(container: Container<'_>, holder: Holder<'_>) {
 
 /// One repeat found, waiting for the subject and holder its diagnostic names.
 struct Found {
-    /// The key, as [`quoted`].
+    /// The displayed property key or context term.
     key: Box<str>,
     /// The complete term, when the term is also this finding's subject.
     term: Option<Arc<str>>,
@@ -256,7 +256,7 @@ struct Found {
 
 /// A holder as a message names it.
 enum HolderText {
-    /// A key or term, as [`quoted`].
+    /// A property key rendered by [`quoted_key`].
     Key(Box<str>),
     /// A context term, whose complete identity orders every finding in its value.
     Term { display: Arc<str>, source: Arc<str> },
@@ -309,7 +309,7 @@ impl Recorder {
         let key: Box<str> = if term.is_some() {
             oce_diag::quoted_identifier(key)
         } else {
-            quoted(key)
+            quoted_key(key)
         }
         .into();
         self.floor = self
@@ -333,7 +333,7 @@ impl Recorder {
                 display: Arc::from(oce_diag::quoted_identifier(key)),
                 source: Arc::from(key),
             },
-            Holder::Key(key) => HolderText::Key(quoted(key).into()),
+            Holder::Key(key) => HolderText::Key(quoted_key(key).into()),
             Holder::Entry(position) => HolderText::Entry(position),
         };
         let length = match &text {

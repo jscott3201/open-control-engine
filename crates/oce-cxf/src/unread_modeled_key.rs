@@ -72,10 +72,10 @@
 //! under `data.ashrae.org` that ends in a modeled name in some letter case, or one that ends in
 //! `hasUnit` in another case, is read whole, through the document's expansion budget.
 //!
-//! Messages quote a key in 64 bytes and a namespace or binding IRI in 512 bytes, before
+//! Messages quote a compact or bare key in 64 bytes and a full IRI key, namespace or binding IRI in 512 bytes, before
 //! escaping format and control characters. The node is the subject.
 
-use crate::excerpt::quoted;
+use crate::excerpt::quoted_key;
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::{MODELED_TERMS, QUDT_HAS_UNIT, S231_SPELLINGS};
@@ -109,14 +109,13 @@ pub(super) fn invisible(key: &str) -> Option<char> {
     first_format_or_control(key)
 }
 
-/// The refusal of the key `key` on the node `subject` for carrying `found`.
-pub(super) fn invisible_refusal(key: &str, found: char, subject: &str) -> Diagnostic {
+/// The refusal of an already displayed key on the node `subject` for carrying `found`.
+pub(super) fn invisible_refusal(shown: &str, found: char, subject: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
-            "property key `{}` carries {}, which no reader can see; write the key without format \
+            "property key `{shown}` carries {}, which no reader can see; write the key without format \
              or control characters",
-            quoted(key),
             describe(found)
         ),
     )
@@ -279,7 +278,7 @@ pub(super) fn expansion_case_refusal(key: &str, modeled: &str, subject: &str) ->
             "property key `{}` is, once expanded, the IRI of `{modeled}`, the key of a modeled \
              property, in another letter case; an IRI is read in its exact case, so what the key \
              carries would be left unread; write it as `{modeled}`",
-            quoted(key)
+            quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())
@@ -344,7 +343,7 @@ pub(super) fn bare_refusal(
     binding: Option<&str>,
     subject: &str,
 ) -> Diagnostic {
-    let key = quoted(key);
+    let key = quoted_key(key);
     let message = match binding.map(oce_diag::quoted_identifier) {
         None => format!(
             "property key `{key}` has no prefix, and no `@context` term of that name binds a \
@@ -383,7 +382,7 @@ pub(super) fn case_refusal(key: &str, modeled: &str, subject: &str) -> Diagnosti
             "property key `{}` differs only in letter case from `{modeled}`, the key of a modeled \
              property; a key is read in its exact case, so what it carries would be left unread; \
              write it as `{modeled}`",
-            quoted(key)
+            quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())
@@ -470,7 +469,7 @@ impl NamespaceMiss {
             format!(
                 "property `{}` {}; the S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; \
                  write it as `S231:{}`",
-                quoted(key),
+                quoted_key(key),
                 self.described(),
                 self.name
             ),
@@ -488,7 +487,7 @@ pub(super) fn whitespace_refusal(key: &str, without: &str, subject: &str) -> Dia
         format!(
             "property key `{}` carries surrounding whitespace; without it, {without}, which is \
              not read either; write the modeled key exactly",
-            quoted(key)
+            quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())

@@ -39,8 +39,8 @@
 //! rebound, and that rule alone refuses the term.
 //!
 //! **Bounded.** One ordered-map lookup per accepted binding, and one copy of each term's name while
-//! the context is read; the IRIs are compared in place. A diagnostic quotes the term in at most 64
-//! bytes with its invisible characters escaped, names the two entries by position, and quotes no
+//! the context is read; the IRIs are compared in place. A diagnostic quotes the term in at most 512
+//! bytes before escaping invisible characters, names the two entries by position, and quotes no
 //! IRI. They are raised in term order once the whole list is read, each only while the refusal list
 //! has room, so no hash order reaches the output and a document sets neither the size of a
 //! diagnostic nor the work of building one the list has no room for.

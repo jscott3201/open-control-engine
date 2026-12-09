@@ -64,7 +64,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
   One recording contains 47 blobs and 47 traces (GitHub #944, issue #903).
 
-### CXF import and export
+### CXF import
 
 - Refuse conflicting active declarations on an inactive port at a nested boundary, including
   when the root and a nested composite list the same port in the same direction. Report one
@@ -82,7 +82,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
   the complete identity. A warning-only document previously refused solely because its diagnostic
   text exceeded 8 MiB now loads when all its bounded warnings fit. The budget charges the
   displayed (escaped) message and subject; escape growth on hostile text can close the
-  list and refuse the load with `resource-limit-exceeded` (GitHub #950, issue #915).
+  list and refuse the load with `resource-limit-exceeded`. Full IRI property keys use the
+  identifier limit. The public helpers are `oce_diag::{IDENTIFIER_BYTES, identifier_excerpt,
+  reader_text_excerpt, quoted_identifier}`, `oce_diag::DiagnosticList::with_displayed_subjects`
+  and `oce_expr::parse_with_excerpts` (GitHub #950, issue #915).
 
 ### Execution core
 

@@ -216,7 +216,7 @@ fn a_nested_composite_typed_in_a_near_miss_of_the_s231_namespace_is_refused() {
 #[test]
 fn the_root_a_leaf_a_connector_and_a_data_type_are_held_to_it_too() {
     // A leaf's class in a near miss was read by its trailing term and loaded as that class. Its
-    // token is longer than 64 bytes, so the message quotes an excerpt of it.
+    // token exceeds the free-text limit but fits the identifier limit.
     let leaf = format!("http://data.ashrae.org/s231#{CONSTANT}");
     let leaf_quoted = &leaf;
     let connector = "HTTP://data.ashrae.org/S231#RealOutput";
@@ -449,7 +449,7 @@ fn each_token_is_one_refusal_and_an_invisible_character_is_reported_alone() {
 #[test]
 fn a_megabyte_of_term_separators_or_prefix_is_quoted_as_an_identifier_or_costs_nothing() {
     // A megabyte of term after a near miss, and a megabyte of separators: each message quotes
-    // at most 64 bytes of the token, of the namespace and of the term.
+    // the token, namespace and term separately at the 512-byte identifier limit.
     let term = "B".repeat(1 << 20);
     let token = format!("HTTP://data.ashrae.org/S231#{term}");
     let diags = refusal(&with(base(), SUB, "@type", json!(token)));

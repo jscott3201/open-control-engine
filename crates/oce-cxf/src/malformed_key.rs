@@ -46,8 +46,10 @@
 //! place, and joined only through the document's expansion budget where a near-miss check needs
 //! it whole.
 //!
-//! Every message quotes the key as an excerpt of at most 64 bytes with each format or control
-//! character escaped ([`quoted`]); the node is the subject and is not repeated.
+//! A malformed colon spelling is quoted as unrecognised key text ([`quoted`], 64 bytes).
+//! A whitespace defect in a `scheme://` spelling uses the IRI limit
+//! ([`crate::excerpt::quoted_key`], 512 bytes). Both escape controls and format characters;
+//! the node is the subject and is not repeated.
 
 use crate::excerpt::quoted;
 use oce_diag::{DiagCode, Diagnostic};
@@ -177,7 +179,7 @@ pub(super) fn inner_whitespace_refusal(
             "property key `{}` holds whitespace inside it, so it is read as no modeled property \
              and what it carries would be left unread; without that whitespace, {without}; \
              {advice}",
-            quoted(key)
+            crate::excerpt::quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())

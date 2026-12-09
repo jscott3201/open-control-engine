@@ -219,13 +219,15 @@ impl<'a, 'd> Containment<'a, 'd> {
             (
                 Diagnostic::error(
                     DiagCode::SharedInstance,
-                    format!(
-                        "containsBlock child {child} is reached a second time (listed again by \
-                     {parent}); a CDL component instance has exactly one parent, so the second \
-                     reach is refused rather than expanded again",
-                        parent = oce_diag::quoted_identifier(parent),
-                        child = oce_diag::quoted_identifier(child)
-                    ),
+                    [
+                        "containsBlock child ",
+                        &oce_diag::quoted_identifier(child),
+                        " is reached a second time (listed again by ",
+                        &oce_diag::quoted_identifier(parent),
+                        "); a CDL component instance has exactly one parent, so the second \
+                         reach is refused rather than expanded again",
+                    ]
+                    .concat(),
                 ),
                 child,
             )

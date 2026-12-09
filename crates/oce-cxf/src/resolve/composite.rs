@@ -367,7 +367,7 @@ fn reject_unsupported_constructs(
                         BANNED_MODELICA_KEY.code,
                         BANNED_MODELICA_KEY.message(format!(
                             "unsupported Modelica construct `{}` survived CXF lowering",
-                            crate::excerpt::quoted(key)
+                            crate::excerpt::quoted_key(key)
                         )),
                     )
                     .with_subject(Arc::clone(

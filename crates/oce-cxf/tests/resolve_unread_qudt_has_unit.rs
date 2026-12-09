@@ -379,7 +379,7 @@ fn a_key_that_is_an_unread_has_unit_only_once_trimmed_is_refused() {
 }
 
 #[test]
-fn a_megabyte_of_key_is_quoted_in_at_most_64_bytes() {
+fn compact_keys_use_the_text_limit_and_full_iri_keys_use_the_identifier_limit() {
     let megabyte = 1 << 20;
     // Whitespace around the unbound key.
     let key = format!("qudt:hasUnit{}", " ".repeat(megabyte));
@@ -404,7 +404,7 @@ fn a_megabyte_of_key_is_quoted_in_at_most_64_bytes() {
     );
     // A megabyte of separators: both the key and the namespace as written are cut.
     let key = format!("http://qudt.org/schema/qudt{}hasUnit", "/".repeat(megabyte));
-    let shown_key = format!("{}…", &key[..61]);
+    let shown_key = format!("{}…", &key[..509]);
     let shown_namespace = format!("{}…", &key[..509]);
     let diags = refusal(&with(upstream(), PORT, &key, json!("K")));
     assert_eq!(

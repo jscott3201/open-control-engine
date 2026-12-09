@@ -9,11 +9,12 @@
 use oce_diag::DiagCode;
 
 use crate::cxf_diagnostic_list_cost::{
-    Route, assert_routes_hold, every_item, list, with_long_node,
+    Prefix, Route, assert_routes_hold, every_item, list, with_long_node,
 };
 
 const ROUTES: &[Route] = &[Route {
     name: "a typed literal with a relative datatype",
+    prefix: Prefix::Slot,
     code: DiagCode::RelativeIri,
     document: |id, items| {
         let values = list(items, |_| {

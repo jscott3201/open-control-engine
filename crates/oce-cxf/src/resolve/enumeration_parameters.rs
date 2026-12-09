@@ -197,13 +197,15 @@ impl G36Refusal<'_> {
 /// Only a qualified name is an identifier here. Other expressions (including a
 /// quoted string containing a period) are displayed as literal text.
 fn shown_enum_expression(text: &str) -> String {
-    if text.split('.').all(|part| {
-        let mut bytes = part.bytes();
-        bytes
-            .next()
-            .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
-            && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    }) {
+    if text.contains('.')
+        && text.split('.').all(|part| {
+            let mut bytes = part.bytes();
+            bytes
+                .next()
+                .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+                && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+    {
         oce_diag::quoted_identifier(text)
     } else {
         quoted(text)

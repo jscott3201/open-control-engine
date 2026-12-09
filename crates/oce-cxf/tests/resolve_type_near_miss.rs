@@ -352,7 +352,7 @@ fn tokens_that_name_no_s231_term_once_trimmed_are_left_to_the_later_checks() {
         (CON, leaf.as_str()),
     ] {
         let doc = with(base(), id, "@type", json!(token));
-        // A token longer than 64 bytes is quoted as an excerpt.
+        // A typing token fits the identifier limit before Debug quoting.
         let shown = if token.len() > 512 {
             format!("{}…", &token[..509])
         } else {
@@ -412,9 +412,8 @@ fn a_near_miss_with_whitespace_inside_too_is_refused_without_a_suggestion() {
 
 #[test]
 fn a_long_token_and_its_term_are_quoted_as_excerpts() {
-    // A message quotes at most 64 bytes of the token and of the term, cut on a character boundary
-    // and marked `…` (GitHub #602), however long the document writes them.
-    // The `é` straddles byte 64 of the term, so it is left out whole.
+    // A message bounds the token and term separately. The `é` would straddle
+    // byte 64 of the term; it fits both 509-byte prefixes whole.
     let term = format!("{}é{}", "B".repeat(63), "k".repeat(1 << 20));
     let token = format!("S231:{term} ");
     let doc = with(base(), ROOT, "@type", json!(token));

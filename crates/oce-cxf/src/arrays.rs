@@ -74,6 +74,8 @@ fn parse_size_dims(
         let n: i64 = if let Ok(lit) = term.parse::<i64>() {
             lit
         } else {
+            // The whole term is expression text (64 bytes); evaluation separately quotes
+            // any unknown identifier in its detail using the 512-byte identifier limit.
             match crate::ground::evaluate_finite(term, scope) {
                 Ok(EvalResult::Scalar(Value::Integer(v))) => v,
                 Ok(_) => {
@@ -516,8 +518,8 @@ fn collides_with_sibling(
         Diagnostic::error(
             DiagCode::ArrayFlattenCollision,
             format!(
-                "array element \"{}\" collides with an existing sibling parameter of the same name",
-                oce_diag::quoted_identifier(ename)
+                "array element {:?} collides with an existing sibling parameter of the same name",
+                oce_diag::identifier_excerpt(ename)
             ),
         )
         .with_subject(subject())

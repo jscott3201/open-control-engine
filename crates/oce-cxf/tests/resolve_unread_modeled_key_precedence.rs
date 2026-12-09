@@ -273,11 +273,22 @@ fn every_refused_key_is_reported_and_in_one_order_whatever_the_node_order() {
 #[test]
 fn a_megabyte_of_key_or_of_node_id_does_not_size_a_message() {
     // A megabyte key with an invisible character at its end, and a megabyte of separators
-    // between the namespace and the term: 64 bytes for a key, 512 for a namespace IRI.
+    // between the namespace and the term: the same spelling can be an absolute IRI
+    // (undeclared scheme) or compact text (declared prefix).
     let long = format!("ex:{}\u{200B}", "k".repeat(1 << 20));
     let diags = refusal(&with(upstream(), PORT, &long, json!("K")));
     assert_eq!(
         diags,
+        [invisible(
+            PORT,
+            &format!("ex:{}…", "k".repeat(506)),
+            "U+200B, a format character (Cf)"
+        )]
+    );
+    let mut context = upstream_context();
+    context["ex"] = json!("http://example.org/v#");
+    assert_eq!(
+        refusal(&with(document(context), PORT, &long, json!("K"))),
         [invisible(
             PORT,
             &format!("ex:{}…", "k".repeat(58)),
@@ -285,7 +296,7 @@ fn a_megabyte_of_key_or_of_node_id_does_not_size_a_message() {
         )]
     );
     let separators = format!("http://data.ashrae.org/S231{}unit", "/#".repeat(1 << 19));
-    let quoted_key = format!("{}…", &separators[..61]);
+    let quoted_key = format!("{}…", &separators[..509]);
     let quoted_namespace = format!("{}…", &separators[..509]);
     assert_eq!(
         refusal(&with(upstream(), PORT, &separators, json!("K"))),

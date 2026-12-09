@@ -434,7 +434,7 @@ fn derive_one(
                         "`{name}` is neither a declared port nor a declared parameter of \
                          `{class_path}`",
                         class_path = oce_diag::quoted_identifier(class_path),
-                        name = crate::excerpt::quoted(name)
+                        name = oce_diag::quoted_identifier(name)
                     )),
                 )
             });

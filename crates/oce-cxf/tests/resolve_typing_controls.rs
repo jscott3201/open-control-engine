@@ -246,7 +246,7 @@ fn a_long_token_is_quoted_as_an_escaped_excerpt() {
     let token = format!("\u{200B}S231:{}", "B".repeat(1 << 20));
     let diags = refusal(&with(base(), ROOT, "@type", json!(token)));
     assert_eq!(diags.len(), 1, "{diags:?}");
-    // The excerpt keeps 64 bytes of the token (the 3-byte U+200B, `S231:`, then letters), with the
+    // The excerpt keeps 509 source bytes (the 3-byte U+200B, `S231:`, then letters), with the
     // invisible character escaped.
     let expected = format!("`\\u{{200B}}S231:{}…`", "B".repeat(509 - 3 - 5));
     assert!(diags[0].message.contains(&expected), "{}", diags[0].message);

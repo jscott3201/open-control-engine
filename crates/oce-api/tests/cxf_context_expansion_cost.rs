@@ -276,6 +276,41 @@ fn bytes(count: usize) -> u64 {
     u64::try_from(count).expect("fits")
 }
 
+#[test]
+fn a_context_binding_list_counts_the_terms_that_do_not_fit() {
+    // Unlike the scaling cases, enough bounded findings from this route alone
+    // fill the real list. Fixed-width sorted names identify the first omission.
+    let tokens = 12_000;
+    let iri = long_iri(64 * 1024);
+    let terms: String = (0..tokens)
+        .map(|i| format!(r#", "p:t{i:05}": "urn:other""#))
+        .collect();
+    let document = with_nodes(&format!(r#", "p": "{iri}"{terms}"#), r#"{"@id":"urn:n"}"#);
+    let (_, outcome) = load(&document);
+    let findings = outcome.expect_err("the bindings conflict");
+    let (last, listed) = findings.split_last().expect("binding findings");
+    let unlisted = tokens - listed.len();
+    assert!(unlisted > 0 && !listed.is_empty());
+    assert!(listed.iter().enumerate().all(|(i, d)| {
+        d.code == DiagCode::MalformedDocument && d.subject.as_deref() == Some(&format!("p:t{i:05}"))
+    }));
+    let size = listed[0].message.len() + "p:t00000".len();
+    assert_eq!(listed.len(), BUDGET / size);
+    assert_eq!(
+        last,
+        &Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            format!(
+                "{unlisted} more diagnostic(s) are not listed, the first of them \
+                 `malformed-document` on `p:t{:05}`: a diagnostic list holds at most \
+                 8388608 bytes of message and subject text",
+                listed.len()
+            )
+        )
+    );
+    assert!(last.message.len() <= 256);
+}
+
 /// The `resource-limit-exceeded` refusal of the `@type` token `token` on `urn:n`, expanding to
 /// `expanded` bytes after `added` were added, stated by hand.
 fn refused_type(token: &str, expanded: usize, added: usize) -> Diagnostic {

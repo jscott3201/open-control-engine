@@ -51,7 +51,7 @@
 //! `hasUnit` can be refused, so any other is ruled out by that one comparison: it costs no
 //! near-miss check and no allocation.
 //!
-//! Every message quotes the key at 64 bytes and the namespace IRI at 512 bytes, before
+//! Every message quotes a compact or bare key at 64 bytes, a full IRI key or namespace at 512, before
 //! escaping format and control characters, and
 //! holds no other text of the document's, so a document sets neither the size of a message nor
 //! the characters in it. The node is the subject, and is not repeated in the message.
@@ -60,7 +60,7 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::QUDT_HAS_UNIT;
 use super::unread_modeled_key::left_to_the_case_rule;
-use crate::excerpt::quoted;
+use crate::excerpt::quoted_key;
 use crate::namespace_near_miss::namespace_near_miss;
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
 
@@ -125,7 +125,7 @@ impl UnreadHasUnit {
     /// The refusal of the key `key`, as written, on the node `subject`: `malformed-document` for
     /// an unbound prefix, `vocabulary-namespace-mismatch` for a namespace.
     pub(super) fn refusal(&self, key: &str, subject: &str) -> Diagnostic {
-        let key = quoted(key);
+        let key = quoted_key(key);
         let [hash, slash] = QUDT_SCHEMA_NAMESPACES;
         match self {
             Self::UnboundPrefix => Diagnostic::error(
@@ -168,7 +168,7 @@ impl UnreadHasUnit {
     /// only once its surrounding whitespace is trimmed: `malformed-document`, as every whitespace
     /// near miss of a key is.
     pub(super) fn whitespace_refusal(&self, key: &str, subject: &str) -> Diagnostic {
-        let key = quoted(key);
+        let key = quoted_key(key);
         let [hash, slash] = QUDT_SCHEMA_NAMESPACES;
         let without = self.described();
         Diagnostic::error(
@@ -440,16 +440,20 @@ mod tests {
             format!("http://qudt.org/schema/qudt{}…", "/#".repeat(241))
         );
         assert_eq!(written.len(), 512);
-        // The megabyte key is quoted in 64 bytes by both refusals.
+        // The key is itself a full IRI, including when the refusal also names the namespace.
         for refusal in [
             UnreadHasUnit::UnboundPrefix.refusal(&iri, "n"),
             UnreadHasUnit::UnboundPrefix.whitespace_refusal(&iri, "n"),
             UnreadHasUnit::Namespace(written.clone()).refusal(&iri, "n"),
             UnreadHasUnit::Namespace(written.clone()).whitespace_refusal(&iri, "n"),
         ] {
-            let key = format!("`{}…`", &iri[..61]);
+            let key = format!("`{}…`", &iri[..509]);
             assert!(refusal.message.contains(&key));
-            assert!(refusal.message.len() < 1024, "{}", refusal.message.len());
+            assert!(
+                refusal.message.len() < 2 * 512 + 256,
+                "{}",
+                refusal.message.len()
+            );
         }
     }
 

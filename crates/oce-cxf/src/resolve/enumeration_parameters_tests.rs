@@ -97,6 +97,14 @@ fn every_g36_value_refusal_names_the_node_and_says_exactly_what_it_said() {
             "G36 enum literal `nothing` is not fully qualified".into(),
         ),
         (
+            expr(&"a".repeat(90)),
+            DiagCode::UnknownEnumLiteral,
+            format!(
+                "G36 enum literal `{}…` is not fully qualified",
+                "a".repeat(61)
+            ),
+        ),
+        (
             expr("Foo.Bar.baz"),
             DiagCode::TypeMismatch,
             format!("`Foo.Bar.baz` is not a literal of `{t}`"),

@@ -20,6 +20,10 @@
 //! - **allocations** that grow by a fixed number an item;
 //! - **the count**: every finding is listed or counted in the closing error.
 //!
+//! A second document lists findings from earlier graph nodes before the route runs.
+//! Both sizes then close on the route's own short subject. The long-owner cases
+//! separately measure display sharing.
+//!
 //! The budget itself is pinned at its edge by a case of known size: the findings that fit are
 //! listed whole with no closing error, and one more finding adds only the closing error.
 //!
@@ -164,6 +168,8 @@ fn listed_again(model: &str, id: &str, value: &str, items: usize) -> Vec<u8> {
 
 /// One place the reader raises a diagnostic per item, about one long string.
 pub(crate) struct Route {
+    /// Which pass must have a nearly full list before reading this route.
+    pub(crate) prefix: Prefix,
     /// What repeats.
     pub(crate) name: &'static str,
     /// The code of the route's own diagnostics.
@@ -188,6 +194,7 @@ fn listings_the_instance_path_budget_admits(items: usize) -> usize {
 
 const EXCERPT_ROUTES: &[Route] = &[
     Route {
+        prefix: Prefix::Repeated,
         name: "a key written twice",
         code: DiagCode::MalformedDocument,
         document: |id, items| {
@@ -198,18 +205,21 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "a modeled key in surrounding whitespace",
+        prefix: Prefix::Property,
         code: DiagCode::MalformedDocument,
         document: |id, items| with_long_node("", id, &padded("S231:min", items)),
         raised: every_item,
     },
     Route {
         name: "an unread hasUnit key in surrounding whitespace",
+        prefix: Prefix::Property,
         code: DiagCode::MalformedDocument,
         document: |id, items| with_long_node("", id, &padded("qudt:hasUnit", items)),
         raised: every_item,
     },
     Route {
         name: "a modeled term keyed in a foreign namespace",
+        prefix: Prefix::Property,
         code: DiagCode::VocabularyNamespaceMismatch,
         document: |id, items| {
             let terms = prefixes("x", "https://data.ashrae.org/S231#", items);
@@ -219,6 +229,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "hasUnit keyed in a near miss of a QUDT namespace",
+        prefix: Prefix::Property,
         code: DiagCode::VocabularyNamespaceMismatch,
         document: |id, items| {
             let terms = prefixes("q", "https://qudt.org/schema/qudt#", items);
@@ -228,6 +239,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "a second spelling of one property",
+        prefix: Prefix::Property,
         code: DiagCode::MalformedDocument,
         document: |id, items| {
             let terms = prefixes("s", "http://data.ashrae.org/S231#", items + 1);
@@ -238,6 +250,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "a relative reference",
+        prefix: Prefix::Slot,
         code: DiagCode::RelativeIri,
         document: |id, items| {
             let references = list(items, |_| "{ \"@id\": \"r\" }".to_owned());
@@ -247,6 +260,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "a type carrying a control character",
+        prefix: Prefix::Slot,
         code: DiagCode::MalformedDocument,
         document: |id, items| {
             let types = list(items, |_| "\"\\u200bT\"".to_owned());
@@ -256,6 +270,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "an S231 type in surrounding whitespace",
+        prefix: Prefix::Slot,
         code: DiagCode::MalformedDocument,
         document: |id, items| {
             let types = list(items, |_| "\" S231:Real\"".to_owned());
@@ -265,6 +280,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "a type in a foreign namespace",
+        prefix: Prefix::Slot,
         code: DiagCode::VocabularyNamespaceMismatch,
         document: |id, items| {
             let types = list(items, |_| {
@@ -277,6 +293,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     Route {
         // A typing token whose expansion is no absolute IRI (issue #636).
         name: "a relative type",
+        prefix: Prefix::Slot,
         code: DiagCode::RelativeIri,
         document: |id, items| {
             let types = list(items, |_| "\"CDL.Reals.Add\"".to_owned());
@@ -286,6 +303,7 @@ const EXCERPT_ROUTES: &[Route] = &[
     },
     Route {
         name: "a type that is no S231 term",
+        prefix: Prefix::Slot,
         code: DiagCode::MalformedDocument,
         document: |id, items| {
             let types = list(items, |_| "\"S231:NoSuchTerm\"".to_owned());
@@ -298,6 +316,7 @@ const EXCERPT_ROUTES: &[Route] = &[
 const ROUTES: &[Route] = &[
     Route {
         name: "a reference carrying a key beside its @id",
+        prefix: Prefix::Reference,
         code: DiagCode::NonSubsetConstruct,
         document: |id, items| {
             let references = list(items, |_| "{ \"@id\": \"urn:r\", \"x\": 0 }".to_owned());
@@ -307,6 +326,7 @@ const ROUTES: &[Route] = &[
     },
     Route {
         name: "a Modelica construct that survived lowering",
+        prefix: Prefix::Guard,
         code: DiagCode::NonSubsetConstruct,
         document: |id, items| {
             with_long_node("", id, &list(items, |i| format!("\"a{i}:extends\": 0")))
@@ -315,6 +335,7 @@ const ROUTES: &[Route] = &[
     },
     Route {
         name: "a declaration that re-binds a name first declared under a long @id",
+        prefix: Prefix::Guard,
         code: DiagCode::MalformedDocument,
         document: |id, items| redeclarations(MODEL, id, items),
         raised: every_item,
@@ -323,6 +344,7 @@ const ROUTES: &[Route] = &[
         // A conditional child makes the specialization pass read the root's declarations too,
         // and withhold what it finds until lowering has read them.
         name: "the same on a composite with a conditional child",
+        prefix: Prefix::Guard,
         code: DiagCode::MalformedDocument,
         document: |id, items| {
             let child = "\"S231:label\": \"con\",";
@@ -343,6 +365,7 @@ const ROUTES: &[Route] = &[
         // A composite pruned by its guard is never read by lowering, so what the specialization
         // pass withheld for it is released: each finding is built at its release.
         name: "the same in a composite its guard prunes",
+        prefix: Prefix::Guard,
         code: DiagCode::MalformedDocument,
         document: |id, items| {
             let root = "\"S231:label\": \"MinLoop\",";
@@ -375,6 +398,7 @@ const ROUTES: &[Route] = &[
     },
     Route {
         name: "a child listed again by a composite with a long @id",
+        prefix: Prefix::Guard,
         code: DiagCode::SharedInstance,
         document: |id, items| {
             let root = "\"@id\": \"http://example.org#MinLoop\",";
@@ -391,6 +415,7 @@ const ROUTES: &[Route] = &[
     },
     Route {
         name: "a member outside its owner",
+        prefix: Prefix::Guard,
         code: DiagCode::NonSubsetConstruct,
         document: |id, items| {
             // The gain block, declaring no port list of its own, lists its members instead.
@@ -410,6 +435,7 @@ const ROUTES: &[Route] = &[
         // The one value of a broadcast is grounded once (issue #736); its failure, which quotes
         // the long lexical form, is raised once an element.
         name: "an element of a broadcast array whose one value does not ground",
+        prefix: Prefix::Guard,
         code: DiagCode::GroundingFailed,
         document: |id, items| {
             let array = array_parameter("urn:p.q", items, &format!("[ {} ]", double(id)));
@@ -419,12 +445,14 @@ const ROUTES: &[Route] = &[
     },
     Route {
         name: "a parameter listed again whose value does not ground",
+        prefix: Prefix::Guard,
         code: DiagCode::GroundingFailed,
         document: |id, items| listed_again(MODEL, "urn:p.q", &double(id), items),
         raised: every_item,
     },
     Route {
         name: "a non-finite parameter listed again on an instance with a long @id",
+        prefix: Prefix::Guard,
         code: DiagCode::NonFiniteParameter,
         document: |id, items| {
             let model = MODEL.replace("http://example.org#MinLoop.con", id);
@@ -441,6 +469,7 @@ const ROUTES: &[Route] = &[
     },
     Route {
         name: "an operand of a conditional guard naming no parameter",
+        prefix: Prefix::Guard,
         code: DiagCode::ConditionalGuardUnknownParameter,
         document: |id, items| {
             let child = "\"S231:label\": \"con\",";
@@ -464,6 +493,7 @@ const ROUTES: &[Route] = &[
         // Each back-reference to `A` closes the cycle `A -> <id> -> C -> A`, whose message names
         // every `@id` on the spine.
         name: "a back-reference that closes a containsBlock cycle",
+        prefix: Prefix::Guard,
         code: DiagCode::MalformedDocument,
         document: |id, items| {
             let back = list(items, |_| {
@@ -491,6 +521,7 @@ const ROUTES: &[Route] = &[
 /// same list, and a further item to what reading its node costs, still never the `@id` again.
 const NODE_ROUTES: &[Route] = &[Route {
     name: "a minted element name that a sibling parameter has",
+    prefix: Prefix::Guard,
     code: DiagCode::ArrayFlattenCollision,
     document: |id, items| {
         // The array's `@id` is long and written twice; the element paths are the constant's.
@@ -584,6 +615,11 @@ pub(crate) fn assert_routes_hold(
 ) {
     let id = long_id(ID_BYTES);
     for route in routes {
+        closure::assert_closed_route(
+            route,
+            further_bytes,
+            if excerpted { 24 } else { further_allocations },
+        );
         let mut costs = Vec::new();
         for items in ITEMS {
             let document = (route.document)(&id, items);
@@ -624,29 +660,23 @@ pub(crate) fn assert_routes_hold(
                 info.bytes_max,
                 document.len()
             );
-            costs.push((info, text(&diagnostics)));
+            costs.push(info);
         }
         // Each further item costs a fixed number of bytes and allocations, whether its finding
         // fits as an excerpt or is counted after the list ends. Never copy the full `@id` again.
         let (small, large) = (&costs[0], &costs[1]);
         let further = bytes(ITEMS[1] - ITEMS[0]);
         assert!(
-            large.0.bytes_total - small.0.bytes_total
-                <= further_bytes * further
-                    + if route.code == DiagCode::ConditionalGuardUnknownParameter {
-                        0
-                    } else {
-                        2 * bytes(large.1.saturating_sub(small.1))
-                    },
+            large.bytes_total - small.bytes_total <= further_bytes * further,
             "{}: {} more bytes requested for {further} more items",
             route.name,
-            large.0.bytes_total - small.0.bytes_total
+            large.bytes_total - small.bytes_total
         );
         assert!(
-            large.0.count_total - small.0.count_total <= further_allocations * further,
+            large.count_total - small.count_total <= further_allocations * further,
             "{}: {} more allocations for {further} more items",
             route.name,
-            large.0.count_total - small.0.count_total
+            large.count_total - small.count_total
         );
     }
 }
@@ -680,6 +710,8 @@ fn a_list_that_fills_the_budget_exactly_is_whole_and_one_byte_more_ends_it() {
     assert_eq!(&longer[fit - 1..], &[closing(1, &first)]);
 }
 
+mod closure;
+pub(crate) use closure::Prefix;
 mod receipt_cost;
 
 #[test]
@@ -755,6 +787,7 @@ fn fan_in(id: &str, pairs: usize, malformed: bool) -> Vec<u8> {
 
 #[test]
 fn the_attributes_of_an_output_read_once_a_pass_through_pair_are_built_only_while_listed() {
+    closure::assert_closed_pass_through();
     // All six findings per pair fit with the bounded subject. Replaying one output's
     // attributes must still share its identity across all 512 pairs.
     let id = long_id(12 * 1024);

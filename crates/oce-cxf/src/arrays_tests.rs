@@ -63,6 +63,26 @@ fn dimension_errors_quote_the_size_term_and_expression_name_separately() {
     }
 }
 
+#[test]
+fn a_minted_sibling_name_escapes_embedded_quotes_and_backslashes() {
+    let name = r#"w"\_1"#;
+    let iris = [name];
+    let siblings = crate::parameter_reads::SiblingNames::of(&iris);
+    let mut diags = crate::resolve::ResolverDiagnostics::new();
+    assert!(super::collides_with_sibling(
+        &siblings,
+        name,
+        &|| "urn:p".into(),
+        &mut diags
+    ));
+    assert_eq!(
+        &diags[..],
+        &[oce_diag::Diagnostic::error(oce_diag::DiagCode::ArrayFlattenCollision,
+            r#"array element "w\"\\_1" collides with an existing sibling parameter of the same name"#)
+            .with_subject("urn:p")]
+    );
+}
+
 /// The first `count` names of `base` over `dims`, read one at a time.
 fn names(base: &str, dims: &[usize], count: usize) -> Vec<String> {
     let mut names = ElementNames::new(base, dims);
