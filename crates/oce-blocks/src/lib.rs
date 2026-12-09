@@ -70,6 +70,8 @@ mod logical_timing;
 mod logical_variable_pulse;
 mod lowering;
 mod math;
+#[doc(hidden)]
+pub mod numeric;
 mod param_kinds;
 mod param_templates;
 mod pid;
@@ -334,6 +336,7 @@ pub struct Ctx<'a> {
     t: Time,
     diag: &'a dyn Diagnostics,
     initial: bool,
+    numeric: numeric::Probe<'a>,
 }
 
 impl<'a> Ctx<'a> {
@@ -345,7 +348,21 @@ impl<'a> Ctx<'a> {
             t,
             diag,
             initial: false,
+            numeric: numeric::Probe::default(),
         }
+    }
+
+    /// Attach the scheduler's per-evaluation numeric instrument.
+    #[doc(hidden)]
+    pub fn with_numeric(mut self, probe: numeric::Probe<'a>) -> Self {
+        self.numeric = probe;
+        self
+    }
+
+    /// Read a Real input used by the active equation, before a floor, cast or comparison.
+    fn real_input(&self, inputs: &[Value], port: usize) -> f64 {
+        self.numeric
+            .observe(numeric::Site::Input(port), read_real(inputs, port))
     }
 
     /// The same context, marked as the initial frame when `initial` is true: the first frame after

@@ -5,12 +5,10 @@
 //! per-tick slew clamp. The `active` Boolean input selects limited output vs same-tick pass-through
 //! and reinitializes the internal limited state on a rising edge.
 
-use oce_model::{
-    ParamTable, Value,
-    determinism::{canonicalize_real, det_max, det_min},
-};
+use oce_model::{ParamTable, Value, determinism::canonicalize_real};
 
-use crate::dynamics::{PREV_T_UNSET, first_order_filter_implicit, is_first_tick, tick_dt};
+use crate::dynamics::{PREV_T_UNSET, is_first_tick, slew_limited_step, tick_dt};
+use crate::numeric::Probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_bool, read_real};
 
 const CDL_EPS: f64 = 1e-15;
@@ -78,7 +76,7 @@ impl Ramp {
         if self.td >= CDL_EPS { self.td } else { CDL_EPS }
     }
 
-    fn next_internal(self, u: f64, active: bool, region: &[u64], dt: f64) -> f64 {
+    fn next_internal(self, probe: Probe<'_>, u: f64, active: bool, region: &[u64], dt: f64) -> f64 {
         debug_assert!(dt >= 0.0, "model time must be monotonic");
         let first = is_first_tick(region[PREV_T_WORD]);
         let active_rising = active && (first || !word_bool(region[PREV_ACTIVE_WORD]));
@@ -91,17 +89,20 @@ impl Ramp {
             return y_internal;
         }
 
-        let filtered = first_order_filter_implicit(y_internal, u, self.td_eff(), dt);
-        let dy = det_min(
-            det_max(filtered - y_internal, self.falling() * dt),
-            self.rising() * dt,
-        );
-        y_internal + dy
+        slew_limited_step(
+            probe,
+            y_internal,
+            u,
+            self.td_eff(),
+            dt,
+            self.falling(),
+            self.rising(),
+        )
     }
 
-    fn output(self, u: f64, active: bool, region: &[u64], dt: f64) -> f64 {
+    fn output(self, probe: Probe<'_>, u: f64, active: bool, region: &[u64], dt: f64) -> f64 {
         if active {
-            self.next_internal(u, active, region, dt)
+            self.next_internal(probe, u, active, region, dt)
         } else {
             u
         }
@@ -144,10 +145,10 @@ impl Block for Ramp {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        let u = read_real(inputs, 0);
+        let u = ctx.real_input(inputs, 0);
         let active = read_bool(inputs, 1);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        emit_real(0, self.output(u, active, region, dt), emit);
+        emit_real(0, self.output(ctx.numeric, u, active, region, dt), emit);
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
@@ -155,7 +156,7 @@ impl Block for Ramp {
         let active = read_bool(inputs, 1);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
         region[Y_INTERNAL_WORD] =
-            canonicalize_real(self.next_internal(u, active, region, dt)).to_bits();
+            canonicalize_real(self.next_internal(ctx.numeric, u, active, region, dt)).to_bits();
         region[PREV_ACTIVE_WORD] = bool_word(active);
         region[PREV_T_WORD] = ctx.t().to_bits();
     }

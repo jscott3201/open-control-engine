@@ -50,13 +50,24 @@ const CAP: f64 = 0.25;
 /// negative clock the scale shrinks toward zero, so that does not hold across a power of two
 /// (design note, section 2.4). Never panics.
 pub(crate) fn dwell_reached(value: f64, target: f64, duration: f64, t: f64) -> bool {
+    dwell_reached_with_probe(crate::numeric::Probe::default(), value, target, duration, t)
+}
+
+/// Observe the gap only when the expiry decision uses the tolerance.
+pub(crate) fn dwell_reached_with_probe(
+    probe: crate::numeric::Probe<'_>,
+    value: f64,
+    target: f64,
+    duration: f64,
+    t: f64,
+) -> bool {
     if value >= target {
         return true;
     }
     if duration.is_nan() || duration <= 0.0 || duration == f64::INFINITY {
         return false;
     }
-    let gap = target - value;
+    let gap = probe.real("dwell gap", target - value);
     let scale = if t.abs() > target.abs() {
         t.abs()
     } else {

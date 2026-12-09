@@ -146,7 +146,7 @@ impl Block for IntegratorWithReset {
         let next_x = if reset_event(ctx, inputs, region) {
             read_real(inputs, Y_RESET_IN_PORT)
         } else {
-            forward_euler_accumulate(x, self.k * u, dt)
+            forward_euler_accumulate(ctx.numeric, x, self.k * u, dt)
         };
         region[X_WORD] = next_x.to_bits();
         region[PREV_T_WORD] = ctx.t().to_bits();

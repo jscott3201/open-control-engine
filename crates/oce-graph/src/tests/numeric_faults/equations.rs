@@ -1,0 +1,397 @@
+//! Pair a finite control with an extreme at the same pass-one equation.
+
+use super::*;
+use NonFinite::{NegativeInfinity, PositiveInfinity};
+use Value::{Boolean, Integer, Real};
+
+/// Faults may only occur on the last frame. Check all clean frames against a separate reference
+/// run, and return the final reference ports so a masked fault can pin its ordinary result.
+fn trace(
+    class: &str,
+    params: &[(&str, Value)],
+    frames: &[(f64, &[Value])],
+    last_fault: Option<(Site, NonFinite)>,
+) -> Vec<Value> {
+    let mut b = ModelBuilder::default();
+    let (id, inputs, outputs) = b.block_real(make(class, params));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    let mut reference = state.clone();
+    for (index, &(time, values)) in frames.iter().enumerate() {
+        assert_eq!(values.len(), inputs.len(), "{class}");
+        for (port, value) in inputs.iter().zip(values) {
+            state.values[port.0 as usize] = value.clone();
+            reference.values[port.0 as usize] = value.clone();
+        }
+        let result = observed_tick(&b, &schedule, &mut state, time);
+        let fault = last_fault.filter(|_| index + 1 == frames.len());
+        assert_eq!(
+            result.err(),
+            fault.map(|(site, kind)| expected(id, Pass::Emit, site, kind)),
+            "{class} frame {index}"
+        );
+        tick_once(&b.model, &schedule, &b.blocks, &mut reference, time);
+        if fault.is_none() {
+            for port in &outputs {
+                assert!(
+                    state.values[port.0 as usize].bit_eq(&reference.values[port.0 as usize]),
+                    "{class} frame {index}"
+                );
+            }
+        }
+    }
+    outputs
+        .iter()
+        .map(|port| reference.values[port.0 as usize].clone())
+        .collect()
+}
+
+#[test]
+fn arithmetic_intermediates_are_named_before_rounding_reduction_and_clipping() {
+    for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
+        for (class, params, values, expression) in [
+            (
+                "CDL.Reals.Round",
+                vec![("n", Integer(1))],
+                vec![Real(x)],
+                "scaled input",
+            ),
+            (
+                "CDL.Reals.Modulo",
+                vec![],
+                vec![Real(x), Real(0.5)],
+                "quotient",
+            ),
+            (
+                "CDL.Reals.Line",
+                vec![],
+                vec![Real(0.0), Real(-x), Real(2.0), Real(x), Real(1.0)],
+                "rise",
+            ),
+            (
+                "CDL.Reals.Line",
+                vec![],
+                vec![Real(-x), Real(0.0), Real(x), Real(1.0), Real(1.0)],
+                "run",
+            ),
+            (
+                "CDL.Reals.Line",
+                vec![],
+                vec![Real(0.0), Real(0.0), Real(0.5), Real(x), Real(0.25)],
+                "slope",
+            ),
+            (
+                "CDL.Reals.Derivative",
+                vec![("y_start", Real(x))],
+                vec![Real(1.0), Real(2.0), Real(0.0)],
+                "derivative seed product",
+            ),
+            (
+                "CDL.Reals.Derivative",
+                vec![("y_start", Real(x))],
+                vec![Real(0.5), Real(1.0), Real(0.0)],
+                "derivative seed offset",
+            ),
+            (
+                "CDL.Reals.PID",
+                vec![],
+                vec![Real(x), Real(-x)],
+                "setpoint minus measurement",
+            ),
+            (
+                "CDL.Reals.PID",
+                vec![("r", Real(0.5))],
+                vec![Real(x), Real(0.0)],
+                "normalized error",
+            ),
+            (
+                "CDL.Reals.PID",
+                vec![("xi_start", Real(x))],
+                vec![Real(x), Real(0.0)],
+                "unlimited output",
+            ),
+            (
+                "CDL.Psychrometrics.DewPoint_TDryBulPhi",
+                vec![],
+                vec![Real(300.0), Real(x)],
+                "vapor pressure",
+            ),
+            (
+                "CDL.Psychrometrics.WetBulb_TDryBulPhi",
+                vec![],
+                vec![Real(300.0), Real(x)],
+                "percent humidity",
+            ),
+        ] {
+            trace(
+                class,
+                &params,
+                &[(0.0, &values)],
+                extreme.then_some((Site::Expression(expression), PositiveInfinity)),
+            );
+        }
+    }
+}
+
+#[test]
+fn source_clocks_name_the_operation_before_a_guard_or_conversion() {
+    for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
+        for (class, params, t, expression) in [
+            (
+                "CDL.Reals.Sources.Ramp",
+                vec![("height", Real(x)), ("duration", Real(3.0))],
+                2.0,
+                "ramp product",
+            ),
+            (
+                "CDL.Reals.Sources.Sin",
+                vec![("freqHz", Real(x))],
+                1.0,
+                "angular frequency",
+            ),
+            (
+                "CDL.Reals.Sources.Sin",
+                vec![("freqHz", Real(2.0))],
+                x / 4.0,
+                "phase advance",
+            ),
+            (
+                "CDL.Reals.Sources.CalendarTime",
+                vec![("offset", Real(x))],
+                x / 4.0,
+                "offset time",
+            ),
+        ] {
+            trace(
+                class,
+                &params,
+                &[(t, &[])],
+                extreme.then_some((Site::Expression(expression), PositiveInfinity)),
+            );
+        }
+        for class in [
+            "CDL.Integers.Sources.TimeTable",
+            "CDL.Logical.Sources.TimeTable",
+        ] {
+            trace(
+                class,
+                &[
+                    ("table_1_1", Real(0.0)),
+                    ("table_1_2", Real(1.0)),
+                    ("table_2_1", Real(x)),
+                    ("table_2_2", Real(0.0)),
+                    ("timeScale", Real(2.0)),
+                ],
+                &[(0.0, &[])],
+                extreme.then_some((Site::Expression("scaled table time"), PositiveInfinity)),
+            );
+        }
+        for class in [
+            "CDL.Reals.Sources.Pulse",
+            "CDL.Logical.Sources.Pulse",
+            "CDL.Integers.Sources.Pulse",
+        ] {
+            trace(
+                class,
+                &[("period", Real(0.25)), ("shift", Real(x))],
+                &[(0.0, &[])],
+                extreme.then_some((Site::Expression("shift in periods"), PositiveInfinity)),
+            );
+            trace(
+                class,
+                &[("period", Real(x)), ("shift", Real(x / 2.0))],
+                &[(0.0, &[])],
+                extreme.then_some((Site::Expression("scaled phase"), PositiveInfinity)),
+            );
+        }
+    }
+}
+
+#[test]
+fn variable_pulse_observes_the_guarded_period_index_and_width_change() {
+    let class = "CDL.Logical.VariablePulse";
+    for (x, extreme) in [(1.0, false), (f64::MAX, true)] {
+        let period = trace(
+            class,
+            &[("minTruFalHol", Real(x))],
+            &[(0.0, &[Real(1.0)])],
+            extreme.then_some((Site::Expression("minimum cycle period"), PositiveInfinity)),
+        );
+        assert!(period[0].bit_eq(&Boolean(!extreme)));
+        let index = trace(
+            class,
+            &[("period", Real(0.01)), ("minTruFalHol", Real(0.001))],
+            &[(0.0, &[Real(1.0)]), (x / 4.0, &[Real(1.0)])],
+            extreme.then_some((Site::Expression("cycle index"), PositiveInfinity)),
+        );
+        assert!(index[0].bit_eq(&Boolean(!extreme)));
+        let width = trace(
+            class,
+            &[],
+            &[(0.0, &[Real(-x)]), (2.0, &[Real(x)])],
+            extreme.then_some((Site::Expression("duty change"), NegativeInfinity)),
+        );
+        assert!(width[0].bit_eq(&Boolean(true)));
+    }
+}
+
+#[test]
+fn elapsed_time_and_sample_arithmetic_follow_the_active_path() {
+    for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
+        trace(
+            "CDL.Logical.Proof",
+            &[("debounce", Real(x)), ("feedbackDelay", Real(x))],
+            &[
+                (0.0, &[Boolean(false), Boolean(false)]),
+                (1.0, &[Boolean(true), Boolean(false)]),
+            ],
+            extreme.then_some((Site::Expression("delay threshold"), PositiveInfinity)),
+        );
+        trace(
+            "CDL.Discrete.FirstOrderHold",
+            &[("samplePeriod", Real(1.0))],
+            &[(0.0, &[Real(-x)]), (1.0, &[Real(x)]), (1.5, &[Real(0.0)])],
+            extreme.then_some((Site::Expression("hold increment"), PositiveInfinity)),
+        );
+        for (class, active) in [("CDL.Reals.LimitSlewRate", false), ("CDL.Reals.Ramp", true)] {
+            let mut inputs = vec![Real(1.0)];
+            if active {
+                inputs.push(Boolean(true));
+            }
+            trace(
+                class,
+                &[
+                    ("raisingSlewRate", Real(x)),
+                    ("fallingSlewRate", Real(-1.0)),
+                    ("Td", Real(1.0)),
+                ],
+                &[(0.0, &inputs), (2.0, &inputs)],
+                extreme.then_some((Site::Expression("rising step"), PositiveInfinity)),
+            );
+        }
+        trace(
+            "CDL.Reals.MovingAverage",
+            &[("delta", Real(1.0))],
+            &[(0.0, &[Real(0.0)]), (1.0, &[Real(x)]), (2.0, &[Real(x)])],
+            extreme.then_some((Site::Expression("integral sum"), PositiveInfinity)),
+        );
+    }
+}
+
+#[test]
+fn pulse_lattice_tolerance_is_checked_for_fractional_duty_at_a_large_epoch() {
+    for (t, extreme) in [(1.0, false), (f64::MAX / 4.0, true)] {
+        trace(
+            "CDL.Logical.VariablePulse",
+            &[("period", Real(1e-30)), ("minTruFalHol", Real(1e-37))],
+            &[(t, &[Real(0.5)])],
+            extreme.then_some((Site::Expression("clock tolerance"), PositiveInfinity)),
+        );
+    }
+}
+
+#[test]
+fn sampled_emit_names_the_index_before_integer_conversion() {
+    // Exercise the evaluator directly: the host also has an independent sample-clock preflight.
+    for class in [
+        "CDL.Discrete.Sampler",
+        "CDL.Discrete.UnitDelay",
+        "CDL.Discrete.FirstOrderHold",
+    ] {
+        for (time, extreme) in [(0.125, false), (f64::MAX / 4.0, true)] {
+            trace(
+                class,
+                &[("samplePeriod", Real(0.125))],
+                &[(0.0, &[Real(1.0)]), (time, &[Real(2.0)])],
+                extreme.then_some((Site::Expression("sample index"), PositiveInfinity)),
+            );
+        }
+    }
+}
+
+#[test]
+fn delayed_window_time_is_checked_before_selecting_the_first_checkpoint() {
+    for (x, extreme) in [(2.0, false), (f64::MAX, true)] {
+        trace(
+            "CDL.Reals.MovingAverage",
+            &[("delta", Real(x))],
+            &[(-x / 4.0, &[Real(0.0)]), (-x / 8.0, &[Real(0.0)])],
+            extreme.then_some((Site::Expression("delayed time"), NegativeInfinity)),
+        );
+    }
+}
+
+#[test]
+fn active_stateful_input_ports_are_named_before_any_masking() {
+    for (x, fault) in [
+        (f64::from_bits(1), None),
+        (
+            f64::from_bits(0xfff8_0000_0000_0000),
+            Some((Site::Input(0), NonFinite::Nan)),
+        ),
+        (
+            f64::from_bits(0x7ff0_0000_0000_0001),
+            Some((Site::Input(0), NonFinite::Nan)),
+        ),
+        (
+            f64::from_bits(0x7ff8_0000_0000_1234),
+            Some((Site::Input(0), NonFinite::Nan)),
+        ),
+    ] {
+        for (class, ports) in [
+            ("CDL.Reals.Ramp", vec![Real(x), Boolean(true)]),
+            ("CDL.Reals.LimitSlewRate", vec![Real(x)]),
+            ("CDL.Reals.MovingAverage", vec![Real(x)]),
+            ("CDL.Logical.VariablePulse", vec![Real(x)]),
+            ("CDL.Reals.Hysteresis", vec![Real(x)]),
+        ] {
+            trace(class, &[], &[(0.0, &ports)], fault);
+        }
+    }
+}
+
+#[test]
+fn comparator_latches_and_pid_reset_and_derivative_name_the_active_terms() {
+    for (x, extreme) in [(1.0, false), (f64::MAX, true)] {
+        for (class, threshold, site, kind) in [
+            (
+                "CDL.Reals.Greater",
+                -x,
+                "lower hysteresis threshold",
+                NegativeInfinity,
+            ),
+            (
+                "CDL.Reals.Less",
+                x,
+                "upper hysteresis threshold",
+                PositiveInfinity,
+            ),
+        ] {
+            trace(
+                class,
+                &[("h", Real(x)), ("pre_y_start", Boolean(true))],
+                &[(0.0, &[Real(0.0), Real(threshold)])],
+                extreme.then_some((Site::Expression(site), kind)),
+            );
+        }
+        trace(
+            "CDL.Reals.PIDWithReset",
+            &[("y_reset", Real(x))],
+            &[
+                (0.0, &[Real(0.0), Real(0.0), Boolean(false)]),
+                (1.0, &[Real(-x), Real(0.0), Boolean(true)]),
+            ],
+            extreme.then_some((Site::Expression("reset integral term"), PositiveInfinity)),
+        );
+        let pd = Value::Enum {
+            class: oce_model::EnumClassId::SIMPLE_CONTROLLER,
+            ordinal: 3,
+        };
+        trace(
+            "CDL.Reals.PID",
+            &[("controllerType", pd), ("Td", Real(1.0)), ("Nd", Real(2.0))],
+            &[(0.0, &[Real(0.0), Real(0.0)]), (1.0, &[Real(x), Real(0.0)])],
+            extreme.then_some((Site::Expression("derivative term"), PositiveInfinity)),
+        );
+    }
+}

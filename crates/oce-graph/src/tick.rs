@@ -19,6 +19,7 @@
 //! two-tick delay instead of one for the canonical `Pre`/`UnitDelay` feedback loop.)
 
 use alloc::{boxed::Box, vec, vec::Vec};
+use oce_blocks::numeric::{Fault, Probe, Site};
 use oce_blocks::{Block, BlockKind, Ctx, NoopDiagnostics};
 use oce_model::{BlockId, BlockInstance, Model, Value};
 
@@ -102,7 +103,13 @@ pub fn allocate_state(model: &Model, blocks: &[Box<dyn Block>]) -> Result<RunSta
         }
     }
 
-    let values = init_values(model, blocks);
+    let mut values = model
+        .connectors
+        .iter()
+        .map(|c| c.value_type.zero_value())
+        .collect::<Vec<_>>();
+    // The public build path does not install a fault recorder.
+    let _ = seed_sources(model, blocks, &mut values, Probe::default());
     let scratch = vec![Value::Real(0.0); max_arity];
     // The settled-value shadow buffers (issue #800), only for a model that can need them.
     let (shadow_w, shadow_s, shadow_i, shadow_scratch) = if crate::needs_plan(blocks) {
@@ -154,32 +161,66 @@ fn state_words_needed(model: &Model, blocks: &[Box<dyn Block>]) -> Result<usize,
     Ok(total)
 }
 
-/// Seed the connector value array (`01` §7 req 3): every connector starts at its type-appropriate
-/// zero, then no-input `[A]` sources (e.g. `Constant`) are fired once so their outputs hold their
-/// value before tick 0 — a downstream block reading them through the alias map sees the right value
-/// pre-tick.
-fn init_values(model: &Model, blocks: &[Box<dyn Block>]) -> Vec<Value> {
-    let mut values: Vec<Value> = model
-        .connectors
-        .iter()
-        .map(|c| c.value_type.zero_value())
-        .collect();
-
+/// Fire no-input algebraic sources once into the pre-zeroed connector array (`01` §7 req 3),
+/// so downstream blocks see source values through the alias map before tick zero.
+pub(crate) fn seed_sources(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+    values: &mut [Value],
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
     let noop = NoopDiagnostics;
-    let cx = Ctx::new(0.0, &noop);
+    let cx = Ctx::new(0.0, &noop).with_numeric(probe);
     for blk in &model.blocks {
         let blk_impl = blocks[blk.id.0 as usize].as_ref();
         if blk_impl.kind() == BlockKind::Algebraic && blk.inputs.is_empty() {
-            blk_impl.step_algebraic(&cx, &[], &mut |o, v| {
-                debug_assert!(
-                    o < blk.outputs.len(),
-                    "source emitted out-of-range output {o}"
-                );
-                values[blk.outputs[o].0 as usize] = v;
-            });
+            blk_impl.step_algebraic(&cx, &[], &mut |o, v| store_output(blk, values, probe, o, v));
+            finish_firing(probe, blk.id, Pass::Seed)?;
         }
     }
-    values
+    Ok(())
+}
+
+/// A fault belongs to an instance (not a class), even for two identical blocks.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct EvaluationFault {
+    pub(crate) block: BlockId,
+    pub(crate) pass: Pass,
+    pub(crate) fault: Fault,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pass {
+    Seed,
+    Emit,
+}
+
+fn finish_firing(probe: Probe<'_>, block: BlockId, pass: Pass) -> Result<(), EvaluationFault> {
+    if probe.is_faulted()
+        && let Some(fault) = probe.fault()
+    {
+        return Err(EvaluationFault { block, pass, fault });
+    }
+    Ok(())
+}
+
+fn store_output(
+    blk: &BlockInstance,
+    values: &mut [Value],
+    probe: Probe<'_>,
+    port: usize,
+    value: Value,
+) {
+    debug_assert!(port < blk.outputs.len(), "out-of-range output {port}");
+    if probe.enabled() {
+        if let Value::Real(real) = value {
+            probe.observe(Site::Output(port), real);
+        }
+        if probe.is_faulted() {
+            return;
+        }
+    }
+    values[blk.outputs[port].0 as usize] = value;
 }
 
 /// The shadow arrays of the settled-value rule: `w`, `s`, and `i` at the initial frame only.
@@ -313,6 +354,16 @@ fn shadow_step(
 /// (emit-then-separately-update) ordering and why it is required. This function does not panic when
 /// BUILD's validated model, schedule, block, and state-layout invariants hold.
 pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
+    // Reference execution: without a recorder no firing can return a numeric fault.
+    let _ = eval_with_probe(ctx, t_now, Probe::default());
+}
+
+/// In-place instrumented evaluator. Refusal here is *not* an atomic frame operation.
+pub(crate) fn eval_with_probe(
+    ctx: &mut EvalContext,
+    t_now: f64,
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
     let model = ctx.model;
     let schedule = ctx.schedule;
     let blocks = ctx.blocks;
@@ -331,7 +382,9 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
         t,
     } = &mut *ctx.state;
     *t = t_now;
-    let cx = Ctx::new(t_now, diag).with_initial(initial);
+    let cx = Ctx::new(t_now, diag)
+        .with_initial(initial)
+        .with_numeric(probe);
     // The schedule must be tick-ready: `compile` fills `driver_of` (a bare `topo_sort` result does
     // not). Caught in debug so a direct `topo_sort` → `eval_tick` misuse fails loudly, not via an
     // out-of-range gather.
@@ -359,28 +412,28 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
             scratch,
         );
         let inputs = &scratch[..n];
+        let mut emit = |o, v| store_output(blk, values, probe, o, v);
         match blk_impl.kind() {
             BlockKind::Algebraic => {
-                blk_impl.step_algebraic(&cx, inputs, &mut |o, v| {
-                    debug_assert!(
-                        o < blk.outputs.len(),
-                        "block emitted out-of-range output {o}"
-                    );
-                    values[blk.outputs[o].0 as usize] = v;
-                });
+                // Observe gathered Real wires before a comparison, reduction or cast.
+                // Stateful blocks can have feedback cuts: gathering is not a read by the equation.
+                if probe.enabled() {
+                    for (port, value) in inputs.iter().enumerate() {
+                        if let Value::Real(real) = value {
+                            probe.observe(Site::Input(port), *real);
+                            finish_firing(probe, bid, Pass::Emit)?;
+                        }
+                    }
+                }
+                blk_impl.step_algebraic(&cx, inputs, &mut emit);
             }
             BlockKind::Stateful => {
                 let slot = slots[slot_of[bid.0 as usize]];
                 let region = &words[slot.offset..slot.offset + slot.len];
-                blk_impl.emit_from_state(&cx, inputs, region, &mut |o, v| {
-                    debug_assert!(
-                        o < blk.outputs.len(),
-                        "block emitted out-of-range output {o}"
-                    );
-                    values[blk.outputs[o].0 as usize] = v;
-                });
+                blk_impl.emit_from_state(&cx, inputs, region, &mut emit);
             }
         }
+        finish_firing(probe, bid, Pass::Emit)?;
         // The event plan's shadow pass: a marked logic block's `w` and `s`, right after it emits
         // (its inputs' producers come earlier in the order).
         if let Some(sources) = schedule.events.step(bid.0 as usize) {
@@ -395,6 +448,8 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
     }
 
     // PASS 2 — update [S] state, after every emit, so updates read current-tick inputs.
+    // Only emission is instrumented here; state writes need their own typed sites.
+    let cx = Ctx::new(t_now, diag).with_initial(initial);
     for &bid in &schedule.order {
         let blk_impl = blocks[bid.0 as usize].as_ref();
         if blk_impl.kind() != BlockKind::Stateful {
@@ -419,6 +474,7 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
         let region = &mut words[slot.offset..slot.offset + slot.len];
         blk_impl.update_state(&cx, inputs, region);
     }
+    Ok(())
 }
 
 /// Public alias for [`eval_tick`] used by `06`/`08` (`01` §6.2: the same function).

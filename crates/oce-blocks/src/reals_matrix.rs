@@ -127,12 +127,13 @@ impl Block for MatrixGain {
         in_idx < self.inputs.len() && out_idx < self.outputs.len()
     }
 
-    fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
+    fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         for row in 0..self.outputs.len() {
             let base = row * self.nin;
-            let y = (0..self.nin).fold(0.0_f64, |acc, col| {
-                acc + self.gains[base + col] * read_real(inputs, col)
-            });
+            let gains = &self.gains[base..base + self.nin];
+            let Some(y) = crate::reals_vector_reductions::weighted_sum(ctx, gains, inputs) else {
+                return;
+            };
             emit_real(row, y, emit);
         }
     }

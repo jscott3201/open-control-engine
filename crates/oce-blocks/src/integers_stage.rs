@@ -8,7 +8,7 @@ use alloc::string::String;
 
 use oce_model::{ParamTable, Value};
 
-use crate::dwell::dwell_reached;
+use crate::dwell::{dwell_reached, dwell_reached_with_probe};
 use crate::dynamics::{PREV_T_UNSET, is_first_tick};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_real};
 
@@ -417,7 +417,23 @@ impl Block for IntegerStage {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit(0, Value::Integer(self.next_state(ctx, inputs, region).y));
+        // Only a possible rising `when` can change this output. Initial and settled
+        // checks that solely determine the continuation belong to the update pass.
+        let pre = self.stored_or_initial(ctx, region);
+        let mut y = pre.y;
+        if !is_first_tick(region[PREV_T_WORD]) && !pre.prev_when_condition {
+            let deadline = ctx.numeric.real("stage deadline", pre.t_next);
+            if dwell_reached_with_probe(ctx.numeric, ctx.t(), deadline, self.hold_duration, ctx.t())
+            {
+                let u = ctx.real_input(inputs, 0);
+                if stage_check(pre.prev_check_upper, u, pre.upper_threshold, self.h)
+                    || !stage_check(pre.prev_check_lower, u, pre.lower_threshold, self.h)
+                {
+                    y = self.stage_for_u(u);
+                }
+            }
+        }
+        emit(0, Value::Integer(y));
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {

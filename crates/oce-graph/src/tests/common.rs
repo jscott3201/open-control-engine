@@ -178,7 +178,7 @@ impl ModelBuilder {
         &mut self,
         blk: Box<dyn Block>,
     ) -> (BlockId, Vec<ConnectorId>, Vec<ConnectorId>) {
-        let sig = blk.signature(); // &'static — does not borrow blk
+        let sig = blk.resolved_signature();
         let id = BlockId(self.model.blocks.len() as u32);
         let push = |this: &mut Self, kind: PortKind, dir: Dir| {
             let cid = ConnectorId(this.next_conn);
@@ -208,6 +208,7 @@ impl ModelBuilder {
             decl_order: id.0,
             instance_iri: None,
         });
+        drop(sig);
         self.blocks.push(blk);
         (id, inputs, outputs)
     }
