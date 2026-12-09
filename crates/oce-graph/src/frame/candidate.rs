@@ -7,7 +7,6 @@ use core::{
 };
 
 use oce_blocks::{Diagnostics, numeric::Probe};
-use oce_model::Value;
 
 use super::{FrameDriver, FrameInputs, FrameRefusal, NonFiniteInputPolicy, stage};
 use crate::{
@@ -188,14 +187,12 @@ impl Candidate {
             Some((&live.slots, &live.slot_of)),
         );
         let warnings = &mut self.warnings;
-        let result = result.map_err(CheckedRefusal::Numeric).and_then(|()| {
-            if warnings.unavailable {
-                Err(CheckedRefusal::WarningStorage)
-            } else {
-                Ok(())
-            }
-        });
-        if let Err(reason) = result {
+        let refusal = match result {
+            Err(fault) => Some(CheckedRefusal::Numeric(fault)),
+            Ok(()) if warnings.unavailable => Some(CheckedRefusal::WarningStorage),
+            Ok(()) => None,
+        };
+        if let Some(reason) = refusal {
             self.state.values.clear();
             self.state.words.clear();
             warnings.clear();
@@ -220,6 +217,7 @@ impl Candidate {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oce_model::Value;
 
     #[test]
     fn candidate_budget_includes_connectors_as_well_as_words() {
