@@ -209,7 +209,7 @@ pub enum OcError {
         /// The number of values supplied.
         found: usize,
     },
-    /// A Real boundary input value was NaN (either sign, any payload) or infinite while the
+    /// A Real boundary input value was NaN (either sign, any payload) or infinite while
     /// [`crate::NonFiniteInputPolicy::Refuse`] (the default) was in force. Names the canonical input path;
     /// nothing is staged and model time does not advance. The host substitutes a finite value
     /// (for example a sensor-fault fallback) or does not execute the frame. Never returned under

@@ -432,10 +432,12 @@ binding's node, for parameters and connector bounds alike;
 `integer(-9223372036854775808.0)` is still exactly `i64::MIN`. The runtime
 `CDL.Conversions.RealToInteger` block deliberately keeps its saturating conversion (NaN → 0, ±inf →
 `i64::MAX`/`i64::MIN`): a running control loop must emit an output every tick, whereas a load can
-refuse. A host that cannot tolerate saturation at run time keeps the block's Real input in range. Finite extremes, signed
-zero and subnormals are accepted unless a class rule bounds them. The gate covers parameters only:
-a non-finite input *signal* is still the host's to keep out, and it propagates through the blocks
-under their documented IEEE behavior.
+refuse. A host that cannot tolerate saturation at run time keeps the block's Real input in range.
+Finite extremes, signed zero and subnormals are accepted unless a class rule bounds them.
+
+This gate covers parameters only. [Frame admission](#refuse-non-finite-real-inputs) refuses
+non-finite Real input signals by default. They can reach blocks only when the host selects `Admit`,
+and declared input bounds still apply.
 
 Executable ingest uses CXF. Hosts translate Modelica or semantic models to supported CXF
 outside the engine. Likewise, hosts decode CSV/table input outside the
