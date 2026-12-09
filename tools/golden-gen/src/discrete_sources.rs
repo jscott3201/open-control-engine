@@ -610,7 +610,7 @@ fn buildings_round_six(x: f64) -> f64 {
 }
 
 fn sample_index(t_now: f64, t0: f64, period: f64) -> i64 {
-    ((t_now - t0) / period + 1e-9).floor() as i64
+    crate::sample_clock::sample_position(t_now, t0, period, true).0
 }
 
 fn sample_due(t_now: f64, t0: f64, period: f64, last_index: i64) -> (bool, i64) {
@@ -686,33 +686,28 @@ fn sample_trigger_from_start_golden(
 /// A tick is true when it is the first tick and an instant, or when at least one instant lies
 /// after the previous tick and at or before it. Instants are counted, not indexed from zero, so
 /// nothing here depends on the sign of time. [`sample_trigger_y`] is the reference of the runs
-/// that start at `t = 0` and is kept as it is.
+/// that start at `t = 0`.
 fn sample_trigger_from_start_y(t: &[f64], period: f64, shift: f64) -> Vec<Sample> {
     assert!(period > 0.0);
     let start = t[0];
     let phase = shift - (shift / period).floor() * period;
     let t0 = (((start / period).floor() * period + phase) * 1e6).round() / 1e6;
-    // How many instants `t0 + i*period`, `i >= 0`, lie at or before `now` (within 1e-9 periods).
-    let instants_by = |now: f64| -> i64 {
-        let passed = ((now - t0) / period + 1e-9).floor() as i64 + 1;
-        passed.max(0)
-    };
-    // Whether `now` is itself an instant, within the same tolerance on either side.
-    let is_instant = |now: f64| -> bool {
-        let position = (now - t0) / period;
-        position > -1e-9 && (position - position.round()).abs() < 1e-9
-    };
-    let mut seen = instants_by(start);
+    // Use distance to the nearest source instant, not the engine's fractional
+    // quotient. No instant precedes t0, even on a frame before the first one.
+    let mut last = -1;
     let mut y = Vec::with_capacity(t.len());
     for (tick, &now) in t.iter().enumerate() {
+        let nearest = ((now - t0) / period).round().max(0.);
+        let boundary = t0 + nearest * period;
+        let offset = (now - boundary) / period;
+        let window = crate::sample_clock::tolerance(boundary, phase, period);
+        let reached = nearest as i64 - i64::from(offset < -window);
         let fired = if tick == 0 {
-            is_instant(now)
+            (-window..window).contains(&offset)
         } else {
-            let by_now = instants_by(now);
-            let passed = by_now > seen;
-            seen = seen.max(by_now);
-            passed
+            reached > last
         };
+        last = reached;
         y.push(b(fired));
     }
     y
@@ -721,15 +716,12 @@ fn sample_trigger_from_start_y(t: &[f64], period: f64, shift: f64) -> Vec<Sample
 fn sample_trigger_y(t: &[f64], period: f64, shift: f64) -> Vec<Sample> {
     assert!(period > 0.0);
     let phase = shift - (shift / period).floor() * period;
-    let eps = 1e-9 * period;
-    let mut last_k: i64 = -1;
+    let mut last_k = None;
     let mut y = Vec::with_capacity(t.len());
     for &now in t {
-        let k = ((now - phase) / period + eps / period).floor() as i64;
-        let fired = k > last_k;
-        if fired {
-            last_k = k;
-        }
+        let (k, on_grid) = crate::sample_clock::sample_position(now, phase, period, false);
+        let fired = last_k.map_or(on_grid, |last| k > last);
+        last_k = Some(k);
         y.push(b(fired));
     }
     y

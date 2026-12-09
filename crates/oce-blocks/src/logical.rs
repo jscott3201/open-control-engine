@@ -9,7 +9,6 @@ use alloc::{string::String, vec::Vec};
 use oce_model::{ParamTable, Value};
 
 use crate::constructed::buffer_words;
-use crate::math;
 use crate::state_contract_sample_clock::{
     self as sample_clock, SAMPLE_TRIGGER_FLAGS_WORD, SAMPLE_TRIGGER_INDEX_WORD,
     SAMPLE_TRIGGER_STARTED, SAMPLE_TRIGGER_WARNED,
@@ -489,24 +488,6 @@ impl Block for Edge {
     }
 }
 
-/// Relative epsilon for [`SampleTrigger`]'s boundary test (`01` §11.1 req 3 — a *fixed, documented*
-/// epsilon that is part of the discrete-block conformance contract). It is added to the
-/// **period-normalized** sample position, so it is inherently relative to `period`: a tick that lands
-/// a hair below an exact sample instant `phase + k·period` (floating-point rounding) still counts as
-/// having reached boundary `k`, so the trigger never silently skips a sample.
-///
-/// The rounding is **symmetric**: because the epsilon is folded into the period-normalized quotient
-/// (a deliberate departure from §11.1's *illustrative* pseudocode, which uses an absolute
-/// `t + EPS < start` pre-gate plus a bare floor — both satisfy req 3), a tick up to `1e-9 · period`
-/// seconds *before* an exact instant also rounds up to boundary `k`. So the trigger can fire at most
-/// `1e-9 · period` s **early**, never late (≈1 ns at `period = 1 s`; ≈3.6 µs at `period = 1 h`). This
-/// is bounded, well inside the conformance event-timing band (`07` §8 `atolx`), and never exercised
-/// on the `EventAligned` grid, which lands a tick exactly on every instant (`01` §11.1 req 2).
-///
-/// The pulse lattice of `Sources.Pulse` and `VariablePulse`'s cycle window (`crate::pulse_lattice`,
-/// issue #910) uses the same constant as the relative term of its tolerance.
-pub(crate) const SAMPLE_INDEX_EPS: f64 = 1e-9;
-
 /// The warning a `SampleTrigger` emits, once, the first time one frame spans more than one of its
 /// sample instants (issue #800, decision 2): the frame fires once for all of them.
 const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than one sample instant; \
@@ -536,22 +517,27 @@ const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than on
 /// **The first frame** is the call that finds `STARTED` clear, whatever [`Ctx::is_initial`] says
 /// (the frame driver marks that frame initial too, so the two agree there; a direct call on a
 /// freshly seeded region is the first frame as well). It emits `true` only when its time is
-/// itself a sample instant, within the same `1e-9 · period` as the index, on either side of it;
+/// itself a sample instant, within the index's boundary tolerance, on either side of it;
 /// an off-grid start emits `false` and records the instant it passed, so the next frame fires on
 /// the next instant (issue #800, decision 3: Modelica's `sample` fires at the start only when the
 /// start is an instant). It never warns. One consequence is accepted and pinned (owner ruling of
-/// 2026-12-01 on issue #835): a run that starts up to `1e-9 · period` *after* an instant fires on
-/// its first frame (up to 8.64e-5 s at a daily period), where the pinned source, which anchors at
+/// 2026-12-01 on issue #835): a run that starts just *after* an instant can fire on
+/// its first frame, where the pinned source, which anchors at
 /// or after the start's own period, does not.
+///
+/// The host resolves boundary `b` while `1e-9 + 4*ulp(max(|b|, |phase|))/period + E < 1/4`
+/// in cells; `E` is the comparison error bound in `docs/design/periodic-sample-index.md`.
+/// The leading edge has a deterministic band of width `2E`; the trailing first-frame
+/// endpoint is open. Beyond this domain only monotonic indexing and safe continuation
+/// are guaranteed for admitted times.
 ///
 /// **What an event input sees** (issue #800, design note `docs/design/pulse-event-inputs.md`).
 /// The output is a *sample* to an event input's cone: in Modelica `sample()` stays true through
 /// every event iteration of its instant and falls in continuous time, where no `when` sees it.
 /// An event input fed by it (directly or through stateless logic) fires on every frame it is
-/// true, `Not` of it never fires, and at a `period` at or below the frame step every frame fires.
-/// A frame that spans several instants still fires once: the first time that happens the block
-/// warns, once (a host cadence above `period`; the `WARNED` flag lives in the state, so a
-/// snapshot carries it).
+/// true, and `Not` of it never fires. A frame that advances several indices still fires once:
+/// the first time that happens the block warns. The `WARNED` flag lives in the state, so a
+/// snapshot carries it.
 #[derive(Clone, Copy, Debug)]
 pub struct SampleTrigger {
     pub(crate) period: f64,
@@ -570,38 +556,17 @@ impl Default for SampleTrigger {
 }
 
 impl SampleTrigger {
-    /// Current sample index `k = floor((t − phase)/period + ε)`, of any sign, where
-    /// `phase = mod(shift, period)` is the floored Modelica modulo in `[0, period)` for a positive
-    /// period. A pure function of `t_now` and the block's
-    /// parameters (`01` §11.1 req 1) — it never panics, including on a non-positive or NaN `period`:
-    /// `period` is **input-derived**, so the degraded path stays panic-free in *all* builds (no
-    /// `debug_assert`), and the `f64 → i64` cast saturates rather than wrapping at extreme horizons.
-    fn sample_index(&self, t_now: Time) -> i64 {
-        // The `> 0.0` test (not a negated `<=`) is deliberate: the else-branch also catches a NaN
-        // `period`, since `NaN > 0.0` is false. `f64 → i64` saturates (no UB) at extreme horizons.
+    fn position(&self, t_now: Time) -> crate::sample_lattice::SamplePosition {
         if self.period > 0.0 {
-            math::floor(self.position(t_now)) as i64
+            let phase = crate::sample_lattice::folded_phase(self.shift, self.period);
+            crate::sample_lattice::locate(t_now, phase, self.period, false)
         } else {
-            // Keep direct block construction panic-free even though loaded models reject this case.
-            if t_now >= self.shift { 0 } else { -1 }
-        }
-    }
-
-    /// The period-normalized sample position `(t - phase) / period + ε` (positive `period`).
-    fn position(&self, t_now: Time) -> f64 {
-        let phase = self.shift - math::floor(self.shift / self.period) * self.period;
-        (t_now - phase) / self.period + SAMPLE_INDEX_EPS
-    }
-
-    /// Whether `t_now` is itself a sample instant `phase + k·period`, for any integer `k`, within
-    /// `ε · period` on either side: the position lies in `[k, k + 2ε)` for its floor `k`. The
-    /// degenerate non-positive `period` of a direct construction counts `t_now >= shift`.
-    fn on_grid(&self, t_now: Time) -> bool {
-        if self.period > 0.0 {
-            let x = self.position(t_now);
-            x - math::floor(x) < 2.0 * SAMPLE_INDEX_EPS
-        } else {
-            t_now >= self.shift
+            // Invalid direct constructions keep their single instant at shift.
+            let on_grid = t_now >= self.shift;
+            crate::sample_lattice::SamplePosition {
+                index: if on_grid { 0.0 } else { -1.0 },
+                on_grid,
+            }
         }
     }
 }
@@ -650,16 +615,17 @@ impl Block for SampleTrigger {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
+        let position = self.position(ctx.t());
         let fires = if region[SAMPLE_TRIGGER_FLAGS_WORD] & SAMPLE_TRIGGER_STARTED == 0 {
-            self.on_grid(ctx.t()) // the first frame: true iff the start is an instant
+            position.on_grid
         } else {
             // True iff a new instant was reached, on either side of `t = 0`.
-            self.sample_index(ctx.t()) > region[SAMPLE_TRIGGER_INDEX_WORD].cast_signed()
+            position.index as i64 > region[SAMPLE_TRIGGER_INDEX_WORD].cast_signed()
         };
         emit(0, Value::Boolean(fires));
     }
     fn update_state(&self, ctx: &Ctx<'_>, _inputs: &[Value], region: &mut [u64]) {
-        let k = self.sample_index(ctx.t());
+        let k = self.position(ctx.t()).index as i64;
         let flags = region[SAMPLE_TRIGGER_FLAGS_WORD];
         if flags & SAMPLE_TRIGGER_STARTED == 0 {
             // The first frame anchors the index, of any sign, and never warns.

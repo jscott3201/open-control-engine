@@ -29,7 +29,7 @@
 /// IEEE 754 functions `core` lacks, from the pinned `libm`. Names match `libm` (C `math.h`):
 /// `pow` is `f64::powf`, `log` is `f64::ln`.
 pub(crate) use libm::{
-    acos, asin, atan, atan2, ceil, cos, exp, floor, log, log10, pow, round, sin, sqrt, tan,
+    acos, asin, atan, atan2, ceil, cos, exp, floor, log, log10, pow, sin, sqrt, tan,
 };
 
 /// `f64::rem_euclid` without `std`: the expression the 1.97 standard library evaluates

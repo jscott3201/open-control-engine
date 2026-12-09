@@ -213,6 +213,16 @@ plus four units in the last place before an edge counts as on it. The first two 
 hold for them too. A clock made by adding the period drifts past that tolerance even from time
 zero (at 0.1 s frames, after about 1535 s), and the pulse then opens or closes a frame late.
 
+**Periodic samples need a resolvable clock.** For `SampleTrigger` and the sampled `Discrete`
+classes, keep `1e-9 + 4U/P + E < 1/4` in cells at each compared boundary `b = a+kP`.
+`U = ulp(max(|b|,|a|))`; `a` is the folded trigger phase or the six-decimal start origin.
+For rounded difference `d = t-a`, quotient `q = d/P` and separately rounded boundary
+`B = a + (k*P)`, `E = ulp(|d|)/P + ulp(|q|) + 2*ulp(1) + 4*|ulp(max(|B|,|a|))-U|/P`.
+See the [derivation and edge contract](design/periodic-sample-index.md). A frame within
+the `2E` band around the early edge may count on either side, deterministically. Outside
+the domain, admitted clocks still have monotone indices and bit-identical restore
+continuations, but the host cannot rely on which frame samples.
+
 ## One call is one HostTick transition
 
 The engine uses the fixed [HostTick v1 execution profile](execution-profile.md). Every successful

@@ -523,7 +523,8 @@ mandated; both answer "which frame is this instant", for two different construct
 instant. `Sources.Pulse` and `VariablePulse`'s cycle window ask the lattice's question too, and
 since issue #910 answer it with the index tolerance and the clock-unit term together
 ([section 4.2.1](#421-the-pulse-lattice-issue-910)); the periodic family's own limit at large
-time is issue #919.
+time is addressed separately by the [periodic sample boundary rule](periodic-sample-index.md)
+(issue #919). It evaluates the clock unit at a fixed boundary and anchor, not at the frame.
 
 ### 4.4 NaN, site by site
 

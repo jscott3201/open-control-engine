@@ -19,7 +19,6 @@ const FIRST_ORDER_HOLD_U_SAMPLE_WORD: usize = 4;
 const FIRST_ORDER_HOLD_PRE_U_SAMPLE_WORD: usize = 5;
 const FIRST_ORDER_HOLD_SLOPE_WORD: usize = 6;
 const FIRST_ORDER_HOLD_STATE_WORDS: usize = 7;
-const SAMPLE_INDEX_EPS: f64 = 1e-9;
 pub(crate) const MIN_SAMPLE_PERIOD: f64 = 1e-3;
 
 fn bool_word(value: bool) -> u64 {
@@ -61,21 +60,12 @@ pub(crate) fn initial_sample_time(t_start: Time, sample_period: f64) -> f64 {
 }
 
 fn sample_index(t_now: Time, t0: f64, sample_period: f64) -> i64 {
-    math::floor((t_now - t0) / valid_sample_period(sample_period) + SAMPLE_INDEX_EPS) as i64
+    crate::sample_lattice::locate(t_now, t0, sample_period, true).index as i64
 }
 
 pub(crate) fn sample_due(t_now: Time, t0: f64, sample_period: f64, last_index: i64) -> (bool, i64) {
     let index = sample_index(t_now, t0, sample_period);
     (index > last_index, index)
-}
-
-/// True when `t_now` lands exactly on the sample instant `t0 + index * period`, under the same
-/// ratio-epsilon convention as [`sample_index`] (`|ratio - index| <= SAMPLE_INDEX_EPS`). Blocks
-/// whose upstream clause is `when sampleTrigger` with NO `initial()` (`UnitDelay`) use this to
-/// avoid injecting an initial-tick sample when the simulation starts between instants.
-pub(crate) fn at_sample_instant(t_now: Time, t0: f64, sample_period: f64, index: i64) -> bool {
-    let ratio = (t_now - t0) / valid_sample_period(sample_period);
-    (ratio - index as f64).abs() <= SAMPLE_INDEX_EPS
 }
 
 /// `CDL.Discrete.Sampler` — sample `u` on `initial()` and periodic sample instants.
@@ -87,6 +77,11 @@ pub(crate) fn at_sample_instant(t_now: Time, t0: f64, sample_period: f64, index:
 /// an initialization bit. It feeds through from `u` because the initial tick and sample instants emit
 /// the current input. Invalid direct-construction periods degrade to `1.0`; validated models must
 /// supply a finite period at least `1E-3`.
+///
+/// The host resolves a boundary `b` while `1e-9 + 4*ulp(max(|b|, |t0|))/period + E < 1/4`
+/// (cells; `E` is the evaluation bound in `docs/design/periodic-sample-index.md`). Inside
+/// the edge band either deterministic decision is valid. Beyond this domain the index stays
+/// monotone and captures resume identically; the firing frame is not guaranteed.
 #[derive(Clone, Copy, Debug)]
 pub struct Sampler {
     pub(crate) sample_period: f64,
@@ -220,6 +215,7 @@ impl Block for Sampler {
 /// follows source equation `y = pre(ySample)`: a sample instant emits the previously held value and
 /// stores current `u` for later ticks. The static feedthrough oracle is conservative because the
 /// initial tick depends on current `u`; subsequent ticks act as a loop cut.
+/// The host resolution condition and bounded edge of [`Sampler`] apply unchanged.
 #[derive(Clone, Copy, Debug)]
 pub struct ZeroOrderHold {
     pub(crate) sample_period: f64,
@@ -317,6 +313,7 @@ impl Block for ZeroOrderHold {
 /// previous sample plus the stored slope times `time - tSample`. The static feedthrough oracle is
 /// conservative because the initial tick depends on current `u`; after initialization, current `u`
 /// only affects future output.
+/// The host resolution condition and bounded edge of [`Sampler`] apply unchanged.
 #[derive(Clone, Copy, Debug)]
 pub struct FirstOrderHold {
     pub(crate) sample_period: f64,

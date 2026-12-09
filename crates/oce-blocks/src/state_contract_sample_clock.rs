@@ -8,12 +8,9 @@
 
 use alloc::{format, string::String, string::ToString};
 
-use crate::math;
+use crate::discrete_sampled::initial_sample_time;
+use crate::sample_lattice::{folded_phase, locate};
 use crate::state_contract::{exact_word, expect_len, finite};
-
-/// The tolerance every sample index is taken with, relative to the period (see
-/// `SAMPLE_INDEX_EPS` in `logical.rs` and `discrete_sampled.rs`).
-const INDEX_EPS: f64 = 1e-9;
 
 /// Word 0 of a `SampleTrigger` region: the last reached lattice index `k`, an `i64` in two's
 /// complement, of any sign. Meaningful only while [`SAMPLE_TRIGGER_STARTED`] is set.
@@ -45,18 +42,8 @@ pub(crate) fn validate_sampled(
     };
     exact_word(region, initialized, 1, "initialized")?;
     let t0_value = finite(region, t0, "sample origin")?;
-    if !rounded_grid_origin(t0_value, period) {
+    if !rounded_grid_origin(t0_value, period, state_t) {
         return Err("sample origin is not on the rounded period grid".into());
-    }
-    if t0_value > state_t {
-        let quotient = math::floor(state_t / period);
-        let product = quotient * period;
-        if !quotient.is_finite()
-            || !product.is_finite()
-            || round_six(product).to_bits() != region[t0]
-        {
-            return Err("sample origin is later than its rounded grid origin".into());
-        }
     }
     let expected = sampled_index(state_t, t0_value, period)
         .ok_or_else(|| "sample index is not representable".to_string())?;
@@ -123,13 +110,7 @@ pub(crate) fn sampled_time_representable(
         return false;
     }
     let t0 = if initialized == 0 {
-        let q = math::floor(t_now / period);
-        let r = q * period;
-        let rounded = round_six(r);
-        if !q.is_finite() || !r.is_finite() || !rounded.is_finite() {
-            return false;
-        }
-        rounded
+        initial_sample_time(t_now, period)
     } else {
         let Some(&bits) = region.get(t0_word) else {
             return false;
@@ -147,14 +128,8 @@ pub(crate) fn sampled_horizon_representable(first: f64, last: f64, period: f64) 
     if !period.is_finite() || period <= 0.0 {
         return false;
     }
-    let quotient = math::floor(first / period);
-    let product = quotient * period;
-    let t0 = round_six(product);
-    quotient.is_finite()
-        && product.is_finite()
-        && t0.is_finite()
-        && sampled_index(first, t0, period).is_some()
-        && sampled_index(last, t0, period).is_some()
+    let t0 = initial_sample_time(first, period);
+    sampled_index(first, t0, period).is_some() && sampled_index(last, t0, period).is_some()
 }
 
 pub(crate) fn sample_trigger_time_representable(t_now: f64, period: f64, shift: f64) -> bool {
@@ -175,44 +150,56 @@ fn sampled_index(t_now: f64, t0: f64, period: f64) -> Option<i64> {
     if !period.is_finite() || period <= 0.0 || !t0.is_finite() {
         return None;
     }
-    checked_index(math::floor((t_now - t0) / period + INDEX_EPS))
+    checked_index(locate(t_now, t0, period, true).index)
 }
 
-fn rounded_grid_origin(t0: f64, period: f64) -> bool {
-    if !period.is_finite() || period <= 0.0 || !t0.is_finite() {
+fn rounded_grid_origin(t0: f64, period: f64, state_t: f64) -> bool {
+    if !period.is_finite() || period <= 0.0 || !state_t.is_finite() {
         return false;
     }
-    let quotient = math::round(t0 / period);
-    let product = quotient * period;
-    quotient.is_finite() && product.is_finite() && round_six(product).to_bits() == t0.to_bits()
+    let origin = |t| initial_sample_time(t, period);
+    if origin(state_t).to_bits() == t0.to_bits()
+        || (t0 <= state_t && origin(t0).to_bits() == t0.to_bits())
+    {
+        return true;
+    }
+    // The start time was not saved. Look for a start <= state_t that really
+    // produces t0. The initializer is monotone, including through signed zero;
+    // at most 64 bisections of the ordered floating-point bit patterns suffice.
+    const SIGN: u64 = 1 << 63;
+    let key = |v: f64| {
+        if v.is_sign_negative() {
+            !v.to_bits()
+        } else {
+            v.to_bits() ^ SIGN
+        }
+    };
+    let time = |k: u64| f64::from_bits(if k & SIGN == 0 { !k } else { k ^ SIGN });
+    let mut lo = key(-f64::MAX);
+    let mut hi = key(state_t);
+    while lo < hi {
+        let mid = lo.midpoint(hi);
+        if origin(time(mid)).total_cmp(&t0).is_lt() {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    origin(time(lo)).to_bits() == t0.to_bits()
 }
 
 fn sample_trigger_index(t_now: f64, period: f64, shift: f64) -> Option<i64> {
     if !period.is_finite() || period <= 0.0 || !shift.is_finite() {
         return None;
     }
-    let quotient = math::floor(shift / period);
-    let product = quotient * period;
-    let phase = shift - product;
-    if !quotient.is_finite() || !product.is_finite() || !phase.is_finite() {
-        return None;
-    }
-    checked_index(math::floor((t_now - phase) / period + INDEX_EPS))
+    let phase = folded_phase(shift, period);
+    checked_index(locate(t_now, phase, period, false).index)
 }
 
 fn checked_index(value: f64) -> Option<i64> {
     const I64_MIN_F64: f64 = -9_223_372_036_854_775_808.0;
     const I64_END_F64: f64 = 9_223_372_036_854_775_808.0;
     (value.is_finite() && (I64_MIN_F64..I64_END_F64).contains(&value)).then_some(value as i64)
-}
-
-fn round_six(value: f64) -> f64 {
-    const FACTOR: f64 = 1_000_000.0;
-    if value > 0.0 {
-        math::floor(value * FACTOR + 0.5) / FACTOR
-    } else {
-        math::ceil(value * FACTOR - 0.5) / FACTOR
-    }
 }
 
 #[cfg(test)]

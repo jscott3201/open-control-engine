@@ -64,6 +64,15 @@ and a gate that accepted any text would restore exactly the false assurance desc
   more can still switch a frame late. History interpolation, the checkpoint ring and saved state
   are unchanged; no golden moves.
 
+- **Periodic samples at large model times** (GitHub #PR, issue #919). `SampleTrigger`,
+  `Sampler`, `ZeroOrderHold`, `FirstOrderHold` and `UnitDelay` use a boundary tolerance
+  of `1e-9` cells plus four clock units, capped at a quarter cell. Both first-frame gates
+  and snapshot validation use the same decision. The [host clock contract](docs/host-responsibilities.md)
+  gives the resolvable domain and the bounded arithmetic uncertainty at the edge. The
+  four `Discrete` classes retain their six-decimal origin; restore now accepts the origin
+  they actually wrote at `start = -2^50`, `samplePeriod = 0.3`, fixing a pre-existing
+  self-refusal. State layouts and existing golden rows are unchanged.
+
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
   (GitHub #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,
   section 4.2.1). Both are a pulse train on a lattice of cells `anchor + k * period`, true for
