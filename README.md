@@ -167,9 +167,9 @@ host layer has to answer for:
   before any state changes; there is no sparse staging, implicit zero or hold-last execution.
 - **Typed values are not sensor-quality evidence.** Frame preparation checks types and declared
   ranges, not freshness, plausibility or permission to command. Stored samples are not consulted.
-- **Non-finite Real inputs are admitted by default.** A NaN or infinity reaches the blocks unless
-  the host selects `NonFiniteInputPolicy::Refuse`, as production hosts should; one NaN can latch a
-  `PID` until reload ([details](docs/host-responsibilities.md#refuse-non-finite-real-inputs)).
+- **Non-finite Real inputs are refused by default.** `InputNonFinite` names the input; the host
+  substitutes a finite observation or holds the frame
+  ([details](docs/host-responsibilities.md#refuse-non-finite-real-inputs)).
 
 Staleness limits, fault reactions and safe-state fallback belong in the host above the engine.
 **[Host responsibilities](docs/host-responsibilities.md)** is the checklist; read it before wiring

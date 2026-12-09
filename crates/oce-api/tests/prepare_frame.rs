@@ -142,6 +142,8 @@ fn refusal_precedence_and_canonical_identity_repeat_under_entry_reordering() {
 #[test]
 fn unbounded_real_bits_are_accepted_but_time_is_finite_and_nondecreasing() {
     let mut engine = Engine::new();
+    // Exercise the full Real input domain independently of the finite-time requirement.
+    engine.set_non_finite_input_policy(oce_api::NonFiniteInputPolicy::Admit);
     engine.load_cxf(MODEL).unwrap();
     for real in [
         f64::from_bits(0x7ff8_0000_0000_0042),

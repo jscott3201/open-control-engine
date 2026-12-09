@@ -240,6 +240,8 @@ fn fanout_tail_and_native_passthrough_bits_reach_only_the_boundary() {
             "../../oce-cxf/tests/fixtures/pass_through_miniature.jsonld"
         ))
         .unwrap();
+    // The pass-through must preserve signed zero, NaN payloads and both infinities.
+    engine.set_non_finite_input_policy(oce_api::NonFiniteInputPolicy::Admit);
     for real in [
         -0.0,
         0.0,

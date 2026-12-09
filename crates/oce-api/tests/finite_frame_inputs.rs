@@ -1,6 +1,6 @@
-//! Under the host-selected `NonFiniteInputPolicy::Refuse`, the facade admits no non-finite Real
+//! Under the default `NonFiniteInputPolicy::Refuse`, the facade admits no non-finite Real
 //! input: NaN of either sign (with any payload) and both infinities are refused by
-//! `prepare_frame` with `InputNonFinite`, naming the canonical input. The default `Admit` policy,
+//! `prepare_frame` with `InputNonFinite`, naming the canonical input. The opt-in `Admit` policy,
 //! and switching between the two, are pinned in `non_finite_input_policy.rs`.
 //!
 //! Expectations are hand-derived from the authored fixture (an `IntegratorWithReset`, a `Timer`,
@@ -28,15 +28,8 @@ const NON_FINITE: [u64; 6] = [
     0xfff0_0000_0000_0000,
 ];
 
-/// A fresh engine with the strict policy selected before load, as a production host would.
-fn strict() -> Engine {
-    let mut engine = Engine::new();
-    engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
-    engine
-}
-
 fn loaded() -> Engine {
-    let mut engine = strict();
+    let mut engine = Engine::new();
     engine.load_cxf(MODEL).expect("fixture loads");
     assert_eq!(
         engine.non_finite_input_policy(),
@@ -351,7 +344,7 @@ fn every_real_input_of_every_g36_fixture_refuses_every_non_finite_value() {
     paths.sort();
     let (mut models, mut real_inputs) = (0, 0);
     for path in paths {
-        let mut engine = strict();
+        let mut engine = Engine::new();
         engine
             .load_cxf(&std::fs::read(&path).unwrap())
             .unwrap_or_else(|error| panic!("{}: {error}", path.display()));

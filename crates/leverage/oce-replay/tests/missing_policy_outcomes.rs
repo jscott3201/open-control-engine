@@ -334,7 +334,10 @@ fn nan_blank_and_cleared_validity_are_missing_and_infinity_is_a_value_under_both
         for infinity in [f64::INFINITY, f64::NEG_INFINITY] {
             let mut frames = frames();
             frames[1].1[1] = Value::Real(infinity);
-            let engine = load(FIXTURE);
+            let mut engine = load(FIXTURE);
+            // Start with the opposite host choice: replay must apply its recorded option,
+            // including Refuse when the supplied engine would admit this infinity.
+            engine.set_non_finite_input_policy(if non_finite == Refuse { Admit } else { Refuse });
             let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
             let source = columnar_with_missing(&map, &frames, &[]);
             let mut options = ReplayOptions::new(TimeBase::Recorded);
