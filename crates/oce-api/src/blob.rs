@@ -5,9 +5,9 @@
 //! fan-out targets, and the executable boundary output identities — and checks its own output by
 //! decoding it before returning. See `docs/compiled-schedule-blob.md`.
 
-use oce_graph::blob::{self, BlobInput, BlobOutput, BlobSource, content_id_field};
+use oce_graph::blob::{self, BlobInput, BlobOutput, BlobSource};
 
-use crate::{ContentId, ContentIdError, Engine, OcError};
+use crate::{ContentId, Engine, OcError};
 
 /// A compiled-schedule blob for the loaded executable, and the content id it records.
 ///
@@ -21,11 +21,9 @@ pub struct CompiledBlob {
     /// The canonical blob bytes, header to CRC-32C trailer.
     pub bytes: Vec<u8>,
     /// The canonical content id the blob records, exactly as [`Engine::content_id`] mints it: its
-    /// 32 SHA-256 digest bytes fill the header's content-id field. Present for every loaded
-    /// model, partial export or not, since a load refuses a model with no id (issue #817). `None`,
-    /// recorded as 32 zero bytes, only for a model with an unnamed block, which no load admits;
-    /// any other failure to mint the id refuses the blob.
-    pub content_id: Option<ContentId>,
+    /// 32 SHA-256 digest bytes fill the header's content-id field, including for a model whose
+    /// CXF export is partial.
+    pub content_id: ContentId,
 }
 
 impl Engine {
@@ -42,21 +40,11 @@ impl Engine {
     ///
     /// # Errors
     /// [`OcError::State`] when no model is loaded or parameter edits are pending;
-    /// [`OcError::ContentId`] when the canonical content id cannot be minted for any reason other
-    /// than an unnamed block (which records "no content id", and which no load admits since issue
-    /// #817): a blob of a loaded model always carries its id;
+    /// [`OcError::ContentId`] when the canonical content id cannot be minted;
     /// [`OcError::Blob`] when the executable cannot be encoded (for example two boundary outputs
     /// with one path, or a non-finite parameter) or its encoding does not decode.
     pub fn compile_blob(&self) -> Result<CompiledBlob, OcError> {
-        self.capture_preconditions()?;
-        // A model with an unnamed block has no id; no load admits one (issue #817). Any other
-        // minting failure is an encoder defect and refuses the blob, so a blob of a loaded model
-        // never ships without its id (the registry fetches by it).
-        let content_id = match self.content_id() {
-            Ok(id) => Some(id),
-            Err(OcError::ContentId(ContentIdError::UnnamedBlock { .. })) => None,
-            Err(error) => return Err(error),
-        };
+        let content_id = self.content_id()?;
 
         let inputs: Vec<BlobInput<'_>> = self
             .io
@@ -89,9 +77,7 @@ impl Engine {
             model: &self.model,
             blocks: &self.blocks,
             schedule: &self.schedule,
-            content_id: content_id
-                .as_ref()
-                .map(|id| content_id_field(Some(*id.digest()))),
+            content_id: Some(*content_id.digest()),
             inputs: &inputs,
             outputs: &outputs,
         })?;

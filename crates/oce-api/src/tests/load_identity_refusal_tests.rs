@@ -193,6 +193,16 @@ fn refuse(model: ModelGraph) -> Refusal {
 }
 
 #[test]
+fn instantiation_itself_reports_the_unregistered_class() {
+    let mut model = build_accumulator_model().0;
+    model.blocks[0].class_iri = Arc::from("CDL.Not.A.Class");
+    assert!(matches!(
+        crate::engine::instantiate_blocks(&model),
+        Err(OcError::Load { detail }) if detail == "unknown block class: CDL.Not.A.Class"
+    ));
+}
+
+#[test]
 fn a_model_with_no_content_id_is_refused_with_the_content_id_error_before_any_block_is_built() {
     let unnamed_block = {
         let mut model = build_accumulator_model().0;

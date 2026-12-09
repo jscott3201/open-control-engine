@@ -648,8 +648,8 @@ hand-built model's "no id", and `compile_blob` refuses on any other. `ContentId`
 *Amended 2026-12-01 (issue #817, owner ruling of 2026-11-28).* A load fails closed on a model with
 no id: the load's canonical-encoding check, which builds the same records `content_id` hashes,
 refuses every minting failure but `TooLarge` (the budget's own refusal) with `OcError::ContentId`,
-before any block is constructed. So every loaded model has an id, `compile_blob`'s "no id" branch
-and the blob's 32 zero bytes are reached by no loaded model, and `content_id` refuses a loaded
+before any block is constructed. So every freshly loaded model has an id,
+the blob's 32 zero bytes are written for no loaded model, and `content_id` refuses a loaded
 model only with `TooLarge`, after a resume that lengthens a `String` parameter past `u32`.
 
 **Blob.**
@@ -657,8 +657,9 @@ model only with `TooLarge`, after a resume that lengthens a `String` parameter p
 - The 32-byte content-id field holds the SHA-256 digest bytes in output order, with no padding,
   and 32 zero bytes only when there is no id (a hand-built model). It is present for all 46
   fixtures, including the 13 with partial exports.
-- `CompiledBlob::content_id` becomes **`Option<ContentId>`**, typed rather than a string; `None`
-  only for a hand-built model.
+- `CompiledBlob::content_id` is **`ContentId`** (issue #845): a load admits only a model with an
+  id, and an encoding failure yields no blob. Inspection of arbitrary bytes still returns
+  `Option<ContentId>` because another writer may have used the zero field.
 - `oce_graph::blob::content_id_field(Option<u128>)` takes the 32 digest bytes instead.
 - `FORMAT_VERSION` stays at 1 until 1.0.0. The engine version in the header distinguishes layouts.
 - Both blob dumps regenerate: the worked example in the user-facing

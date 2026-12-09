@@ -508,6 +508,27 @@ fn output_model() -> Engine {
 }
 
 #[test]
+fn output_slots_preserve_string_and_exact_enum_class_from_the_driver() {
+    let mut engine = output_model();
+    // Bypass the registry's port types without running these mismatched blocks. The slot map
+    // reads the drivers in boundary-path order, including both aliases of driver 1.
+    let model = Arc::make_mut(&mut engine.model);
+    let enumeration = ValueType::Enum(EnumClassId::SIMPLE_CONTROLLER);
+    model.connectors[0].value_type = ValueType::String;
+    model.connectors[1].value_type = enumeration;
+    let slots = engine.frame_slots().unwrap();
+    assert_eq!(
+        slots.output_types(),
+        [
+            enumeration,
+            enumeration,
+            ValueType::Boolean,
+            ValueType::String
+        ]
+    );
+}
+
+#[test]
 fn output_slots_are_lexical_and_typed_by_their_driver_whatever_the_declaration_order() {
     let mut engine = output_model();
     let slots = engine.frame_slots().unwrap();

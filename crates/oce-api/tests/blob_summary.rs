@@ -139,7 +139,7 @@ fn the_summary_content_id_and_inputs_are_the_loaded_engines() {
         let facts = summarise(&compiled.bytes).unwrap();
         let id = engine.content_id().unwrap();
         assert_eq!(facts.content_id, Some(*id.digest()), "{name}");
-        assert_eq!(compiled.content_id.as_ref(), Some(&id), "{name}");
+        assert_eq!(compiled.content_id, id, "{name}");
         // The summary carries the id as the engine's own type, equal to the one it minted and
         // to the one the pin records for the document.
         let summary = oce_api::inspect_blob(&compiled.bytes).unwrap();
