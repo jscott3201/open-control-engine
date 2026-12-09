@@ -10,8 +10,9 @@ design notes and crate READMEs linked below hold the detail.
 
 Work is planned as GitHub milestones and cut into issues. Each milestone has a tracking issue that
 lists the order, the hard dependencies and the gate that closes it. A release is a `v0.x` git tag
-cut from `main` at the end of a milestone. Each tag has a GitHub Release whose notes are its
-`CHANGELOG.md` section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
+cut from `main` at the end of a milestone. From v0.8.0 each tag gets a GitHub Release with its
+`CHANGELOG.md` section as the notes; v0.3.0 to v0.7.0 were backfilled with a summary and a link
+to the section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
 
 Nothing is published to crates.io. The facade package is `oce-api`, which a host depends on
 through git, pinned to a commit. `open-control-engine` is a name reserved for a future umbrella
