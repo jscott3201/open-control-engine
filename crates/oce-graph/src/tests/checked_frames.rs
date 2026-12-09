@@ -7,6 +7,10 @@ use crate::tick::Pass;
 use oce_blocks::numeric::{Expression, Site};
 
 #[test]
+#[allow(
+    clippy::print_stdout,
+    reason = "report the measured host peak alongside the bound"
+)]
 fn a_full_word_arena_admits_the_candidate_on_top_of_the_live_state() {
     let window = i64::try_from(crate::MAX_STATE_WORDS).unwrap() - 4;
     let bytes = blob(&[(

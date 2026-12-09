@@ -197,6 +197,9 @@ pub(crate) const CONSTRUCTED_PEAK_BYTES: u64 =
 /// The decoder's documented peak for a blob of `length` bytes (`oce_graph::blob`, "Peak memory
 /// against blob length"): the linear term, the constructed budget with one construction, and
 /// the state budget.
+/// This facade census exercises the public reference decoder. The internal checked decode
+/// census in `oce-graph/src/tests/checked_frames.rs` pins its separate peak to the greater
+/// of this decoder's measured peak and the retained executable plus both candidate arrays.
 pub(crate) fn documented_peak_bound(length: usize) -> u64 {
     LINEAR_PEAK_RATIO * length as u64
         + CONSTRUCTED_PEAK_BYTES

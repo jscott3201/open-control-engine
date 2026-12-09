@@ -78,6 +78,10 @@
 //!
 //! So a blob of `n` bytes peaks within `64 n` bytes and 96 MiB, and nothing else in the blob
 //! can raise it.
+//! The internal checked executable additionally reserves `8 * state_words` bytes and
+//! `size_of::<Value>() * connectors` bytes after decode. Its construction peak is the larger
+//! of the reference decoder peak and the retained executable plus those arrays. Both paths
+//! admit the same model sizes; failure to reserve the extra storage is a typed load refusal.
 //!
 //! **The linear term** is everything sized from the bytes themselves. The framing and
 //! structural passes size every allocation from bytes already in hand, and the building pass
