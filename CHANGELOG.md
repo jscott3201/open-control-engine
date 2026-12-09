@@ -86,6 +86,19 @@ and a gate that accepted any text would restore exactly the false assurance desc
   engine's by a shared case table (`tools/golden-gen/pulse_lattice_cases.txt`); the execution
   profile has a new section, "Pulse lattice", and `docs/host-responsibilities.md` a paragraph.
 
+### Verification
+
+- **The engine and `tools/golden-gen` now require `serde_json` 1.0.157 or later** (GitHub #925,
+  issue #922). Both lockfiles move from 1.0.150 to 1.0.157 for RUSTSEC-2026-0649, -0650 and
+  -0659. No in-repo build reached the affected paths. A downstream host that enabled `raw_value`
+  through another dependency could abort when reading back or writing an unmodeled CXF value
+  (`JsonText::to_value`, its `Serialize` and its `Debug` re-parse the held text); the manifest floor
+  protects hosts that resolve their own dependencies. New tests hold RUSTSEC-2026-0650's own
+  400-layer reproducer (1.7 MB; it aborts serde_json 1.0.150 built with `raw_value`, and 1.0.157
+  refuses it) as inert node data that reads back, writes to a fixpoint and leaves the model
+  export unchanged, and check that a private token map round-trips byte for byte and leaves the
+  facade's content ID unchanged.
+
 ## 0.7.0
 
 Prepared 2026-12-04 on `development`; the release date is the date the `v0.7.0` tag is cut from
