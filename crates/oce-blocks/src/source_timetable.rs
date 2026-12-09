@@ -11,6 +11,7 @@ use oce_model::{EnumClassId, ParamTable, Value};
 
 use crate::constructed::buffer_words;
 use crate::math;
+use crate::numeric::Probe;
 use crate::{
     Block, BlockKind, BlockSignature, Ctx, MAX_RESOLVED_PORT_WIDTH, PortKind, PortShape,
     ResolvedBlockSignature, Time, emit_real,
@@ -207,91 +208,109 @@ impl TableData {
         self.values[row * self.nout + out]
     }
 
-    fn time_range(&self) -> f64 {
-        self.times[self.rows() - 1] - self.times[0]
+    fn time(&self, row: usize, probe: Probe<'_>) -> Time {
+        // timeScale is applied at construction. A scaled time is live when consulted.
+        probe.real("scaled table time", self.times[row])
     }
 
     fn sample(
         &self,
-        t: Time,
+        ctx: &Ctx<'_>,
         smoothness: TimeTableSmoothness,
         extrapolation: TimeTableExtrapolation,
     ) -> Sample {
+        let t = ctx.t();
+        let probe = ctx.numeric;
         if self.rows() == 1 || !t.is_finite() {
             return Sample::Row(0);
         }
         let t = match extrapolation {
-            TimeTableExtrapolation::Periodic => self.periodic_time(t),
+            TimeTableExtrapolation::Periodic => self.periodic_time(t, probe),
             TimeTableExtrapolation::HoldLastPoint | TimeTableExtrapolation::LastTwoPoints => t,
         };
-        let first = self.times[0];
-        let last = self.times[self.rows() - 1];
-        if t < first {
+        if t < self.time(0, probe) {
             return match extrapolation {
-                TimeTableExtrapolation::LastTwoPoints => self.boundary_linear(true, t),
+                TimeTableExtrapolation::LastTwoPoints => self.boundary_linear(true, t, probe),
                 _ => Sample::Row(0),
             };
         }
-        if t > last {
+        if t > self.time(self.rows() - 1, probe) {
             return match extrapolation {
-                TimeTableExtrapolation::LastTwoPoints => self.boundary_linear(false, t),
+                TimeTableExtrapolation::LastTwoPoints => self.boundary_linear(false, t, probe),
                 _ => Sample::Row(self.rows() - 1),
             };
         }
-        if let Some(row) = self.last_row_at_time(t) {
+        if let Some(row) = self
+            .times
+            .iter()
+            .rposition(|&time| probe.real("scaled table time", time) == t)
+        {
             return Sample::Row(row);
         }
-        let hi = self.times.partition_point(|time| *time <= t);
+        let hi = self
+            .times
+            .partition_point(|&time| probe.real("scaled table time", time) <= t);
         let lo = hi.saturating_sub(1);
         if smoothness == TimeTableSmoothness::ConstantSegments {
             return Sample::Row(lo);
         }
-        self.linear_between(lo, hi, t)
+        self.linear_between(lo, hi, t, probe)
     }
 
-    fn periodic_time(&self, t: Time) -> Time {
-        let range = self.time_range();
+    fn periodic_time(&self, t: Time, probe: Probe<'_>) -> Time {
+        let range = probe.real(
+            "periodic range",
+            self.time(self.rows() - 1, probe) - self.time(0, probe),
+        );
         if !range.is_finite() || range <= 0.0 {
             return self.times[0];
         }
-        self.times[0] + math::rem_euclid(t - self.times[0], range)
+        let elapsed = probe.real("table elapsed time", t - self.times[0]);
+        probe.real(
+            "periodic table time",
+            self.times[0] + math::rem_euclid(elapsed, range),
+        )
     }
 
-    fn last_row_at_time(&self, t: Time) -> Option<usize> {
-        self.times.iter().rposition(|time| *time == t)
-    }
-
-    fn boundary_linear(&self, before: bool, t: Time) -> Sample {
-        let Some((lo, hi)) = self.boundary_rows(before) else {
+    fn boundary_linear(&self, before: bool, t: Time, probe: Probe<'_>) -> Sample {
+        let Some((lo, hi)) = self.boundary_rows(before, probe) else {
             return Sample::Row(if before { 0 } else { self.rows() - 1 });
         };
-        self.linear_between(lo, hi, t)
+        self.linear_between(lo, hi, t, probe)
     }
 
-    fn boundary_rows(&self, before: bool) -> Option<(usize, usize)> {
+    fn boundary_rows(&self, before: bool, probe: Probe<'_>) -> Option<(usize, usize)> {
         if before {
-            let hi = self.times.iter().position(|time| *time > self.times[0])?;
+            let first = self.time(0, probe);
+            let hi = self
+                .times
+                .iter()
+                .position(|&time| probe.real("scaled table time", time) > first)?;
             Some((0, hi))
         } else {
+            let last = self.time(self.rows() - 1, probe);
             let lo = self
                 .times
                 .iter()
-                .rposition(|time| *time < self.times[self.rows() - 1])?;
+                .rposition(|&time| probe.real("scaled table time", time) < last)?;
             Some((lo, self.rows() - 1))
         }
     }
 
-    fn linear_between(&self, lo: usize, hi: usize, t: Time) -> Sample {
-        let t_lo = self.times[lo];
-        let t_hi = self.times[hi];
-        let span = t_hi - t_lo;
+    fn linear_between(&self, lo: usize, hi: usize, t: Time, probe: Probe<'_>) -> Sample {
+        let t_lo = self.time(lo, probe);
+        let t_hi = self.time(hi, probe);
+        let span = probe.real("segment duration", t_hi - t_lo);
         if span == 0.0 || !span.is_finite() {
             return Sample::Row(lo);
         }
         Sample::Linear {
             lo,
             hi,
-            alpha: (t - t_lo) / span,
+            alpha: probe.real(
+                "interpolation fraction",
+                probe.real("segment elapsed time", t - t_lo) / span,
+            ),
         }
     }
 }
@@ -379,15 +398,20 @@ impl Block for RealTimeTable {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        let sample = self
-            .table
-            .sample(ctx.t(), self.smoothness, self.extrapolation);
+        let sample = self.table.sample(ctx, self.smoothness, self.extrapolation);
         for out in 0..self.table.nout {
+            if ctx.numeric.fault().is_some() {
+                return;
+            }
             let value = match sample {
                 Sample::Row(row) => self.table.value(row, out),
                 Sample::Linear { lo, hi, alpha } => {
                     let y0 = self.table.value(lo, out);
-                    y0 + alpha * (self.table.value(hi, out) - y0)
+                    let delta = ctx
+                        .numeric
+                        .real("table difference", self.table.value(hi, out) - y0);
+                    let increment = ctx.numeric.real("table increment", alpha * delta);
+                    ctx.numeric.real("interpolated value", y0 + increment)
                 }
             };
             emit_real(out, value + self.offsets[out], emit);
@@ -429,7 +453,8 @@ impl IntegerTimeTable {
         }
     }
 
-    fn row_at(&self, t: Time) -> usize {
+    fn row_at(&self, ctx: &Ctx<'_>) -> usize {
+        let t = ctx.t();
         if self.table.rows() == 1 || !t.is_finite() {
             return 0;
         }
@@ -437,8 +462,17 @@ impl IntegerTimeTable {
         self.table
             .times
             .iter()
-            .rposition(|time| t_shifted >= *time - MIN_TIMETABLE_PERIOD)
+            .rposition(|time| {
+                t_shifted >= ctx.numeric.real("scaled table time", *time) - MIN_TIMETABLE_PERIOD
+            })
             .unwrap_or(0)
+    }
+
+    fn value(&self, ctx: &Ctx<'_>, row: usize, out: usize) -> i64 {
+        integer_table_value(
+            ctx.numeric
+                .real("integer table entry", self.table.value(row, out)),
+        )
     }
 }
 
@@ -480,12 +514,9 @@ impl Block for IntegerTimeTable {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        let row = self.row_at(ctx.t());
+        let row = self.row_at(ctx);
         for out in 0..self.table.nout {
-            emit(
-                out,
-                Value::Integer(integer_table_value(self.table.value(row, out))),
-            );
+            emit(out, Value::Integer(self.value(ctx, row, out)));
         }
     }
 }
@@ -548,12 +579,9 @@ impl Block for LogicalTimeTable {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        let row = self.inner.row_at(ctx.t());
+        let row = self.inner.row_at(ctx);
         for out in 0..self.inner.table.nout {
-            emit(
-                out,
-                Value::Boolean(integer_table_value(self.inner.table.value(row, out)) > 0),
-            );
+            emit(out, Value::Boolean(self.inner.value(ctx, row, out) > 0));
         }
     }
 }

@@ -39,6 +39,24 @@ fn write_bool(region: &mut [u64], value: bool) {
 fn emit_bool(value: bool, emit: &mut dyn FnMut(usize, Value)) {
     emit(0, Value::Boolean(value));
 }
+
+fn above(ctx: &Ctx<'_>, u: f64, threshold: f64, h: f64, prev: bool) -> bool {
+    u > if prev {
+        ctx.numeric
+            .real("lower hysteresis threshold", threshold - h)
+    } else {
+        threshold
+    }
+}
+
+fn below(ctx: &Ctx<'_>, u: f64, threshold: f64, h: f64, prev: bool) -> bool {
+    u < if prev {
+        ctx.numeric
+            .real("upper hysteresis threshold", threshold + h)
+    } else {
+        threshold
+    }
+}
 /// `CDL.Reals.Greater` — `y = u1 > u2` with optional hysteresis `h` (`03` §4.1).
 /// Param-dependent `[A]`/`[S]`: `h == 0` is combinational, `h > 0` stores `pre(y)` in one word.
 /// Full feedthrough in both modes: even stateful hysteresis is **not** a loop cut (R-REALS-1).
@@ -53,10 +71,14 @@ impl Greater {
         read_real(inputs, 0) > read_real(inputs, 1)
     }
 
-    fn y_h(&self, inputs: &[Value], prev: bool) -> bool {
-        let u1 = read_real(inputs, 0);
-        let u2 = read_real(inputs, 1);
-        (!prev && u1 > u2) || (prev && u1 > u2 - self.h)
+    fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
+        above(
+            ctx,
+            read_real(inputs, 0),
+            read_real(inputs, 1),
+            self.h,
+            prev,
+        )
     }
 }
 
@@ -87,15 +109,15 @@ impl Block for Greater {
     }
     fn emit_from_state(
         &self,
-        _ctx: &Ctx<'_>,
+        ctx: &Ctx<'_>,
         inputs: &[Value],
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_bool(self.y_h(inputs, prev_bool(region)), emit);
+        emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
-    fn update_state(&self, _ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(inputs, prev_bool(region));
+    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let y = self.y_h(ctx, inputs, prev_bool(region));
         write_bool(region, y);
     }
 }
@@ -115,9 +137,8 @@ impl GreaterThreshold {
         read_real(inputs, 0) > self.t
     }
 
-    fn y_h(&self, inputs: &[Value], prev: bool) -> bool {
-        let u = read_real(inputs, 0);
-        (!prev && u > self.t) || (prev && u > self.t - self.h)
+    fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
+        above(ctx, read_real(inputs, 0), self.t, self.h, prev)
     }
 }
 
@@ -148,15 +169,15 @@ impl Block for GreaterThreshold {
     }
     fn emit_from_state(
         &self,
-        _ctx: &Ctx<'_>,
+        ctx: &Ctx<'_>,
         inputs: &[Value],
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_bool(self.y_h(inputs, prev_bool(region)), emit);
+        emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
-    fn update_state(&self, _ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(inputs, prev_bool(region));
+    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let y = self.y_h(ctx, inputs, prev_bool(region));
         write_bool(region, y);
     }
 }
@@ -175,10 +196,14 @@ impl Less {
         read_real(inputs, 0) < read_real(inputs, 1)
     }
 
-    fn y_h(&self, inputs: &[Value], prev: bool) -> bool {
-        let u1 = read_real(inputs, 0);
-        let u2 = read_real(inputs, 1);
-        (!prev && u1 < u2) || (prev && u1 < u2 + self.h)
+    fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
+        below(
+            ctx,
+            read_real(inputs, 0),
+            read_real(inputs, 1),
+            self.h,
+            prev,
+        )
     }
 }
 
@@ -209,15 +234,15 @@ impl Block for Less {
     }
     fn emit_from_state(
         &self,
-        _ctx: &Ctx<'_>,
+        ctx: &Ctx<'_>,
         inputs: &[Value],
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_bool(self.y_h(inputs, prev_bool(region)), emit);
+        emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
-    fn update_state(&self, _ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(inputs, prev_bool(region));
+    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let y = self.y_h(ctx, inputs, prev_bool(region));
         write_bool(region, y);
     }
 }
@@ -237,9 +262,8 @@ impl LessThreshold {
         read_real(inputs, 0) < self.t
     }
 
-    fn y_h(&self, inputs: &[Value], prev: bool) -> bool {
-        let u = read_real(inputs, 0);
-        (!prev && u < self.t) || (prev && u < self.t + self.h)
+    fn y_h(&self, ctx: &Ctx<'_>, inputs: &[Value], prev: bool) -> bool {
+        below(ctx, read_real(inputs, 0), self.t, self.h, prev)
     }
 }
 
@@ -270,15 +294,15 @@ impl Block for LessThreshold {
     }
     fn emit_from_state(
         &self,
-        _ctx: &Ctx<'_>,
+        ctx: &Ctx<'_>,
         inputs: &[Value],
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        emit_bool(self.y_h(inputs, prev_bool(region)), emit);
+        emit_bool(self.y_h(ctx, inputs, prev_bool(region)), emit);
     }
-    fn update_state(&self, _ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let y = self.y_h(inputs, prev_bool(region));
+    fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
+        let y = self.y_h(ctx, inputs, prev_bool(region));
         write_bool(region, y);
     }
 }

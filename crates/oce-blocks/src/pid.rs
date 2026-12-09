@@ -148,9 +148,14 @@ impl ControllerConfig {
         Self::guarded_positive(self.nd)
     }
 
-    fn error(self, inputs: &[Value]) -> f64 {
+    fn error(self, ctx: &Ctx<'_>, inputs: &[Value]) -> f64 {
         let rev_act = if self.reverse_acting { 1.0 } else { -1.0 };
-        rev_act * (read_real(inputs, 0) - read_real(inputs, 1)) / self.r_eff()
+        let difference = ctx.numeric.real(
+            "setpoint minus measurement",
+            read_real(inputs, 0) - read_real(inputs, 1),
+        );
+        ctx.numeric
+            .real("normalized error", rev_act * difference / self.r_eff())
     }
 
     fn limit(self, y_u: f64) -> f64 {
@@ -258,7 +263,13 @@ fn derivative_x_for_start(e: f64, config: ControllerConfig) -> f64 {
     }
 }
 
-fn derivative_output(e: f64, config: ControllerConfig, region: &[u64], state: StateLayout) -> f64 {
+fn derivative_output(
+    ctx: &Ctx<'_>,
+    e: f64,
+    config: ControllerConfig,
+    region: &[u64],
+    state: StateLayout,
+) -> f64 {
     let Some(d) = state.d else {
         return 0.0;
     };
@@ -266,7 +277,15 @@ fn derivative_output(e: f64, config: ControllerConfig, region: &[u64], state: St
         config.yd_start
     } else {
         let x = f64::from_bits(region[d]);
-        (config.derivative_gain() / config.derivative_time()) * (e - x)
+        let gain = ctx
+            .numeric
+            .real("derivative gain", config.derivative_gain());
+        let time = ctx
+            .numeric
+            .real("derivative time", config.derivative_time());
+        let scale = ctx.numeric.real("derivative scale", gain / time);
+        let difference = ctx.numeric.real("derivative difference", e - x);
+        ctx.numeric.real("derivative term", scale * difference)
     }
 }
 
@@ -277,22 +296,23 @@ fn current_terms(
     region: Option<&[u64]>,
     state: StateLayout,
 ) -> (f64, f64, f64, f64) {
-    let e = config.error(inputs);
-    let y_p = config.k_eff() * e;
+    let e = config.error(ctx, inputs);
+    let y_p = ctx.numeric.real("proportional term", config.k_eff() * e);
     let y_d = region
         .filter(|_| config.with_d())
-        .map_or(0.0, |r| derivative_output(e, config, r, state));
-    let y_pd = y_p + y_d;
+        .map_or(0.0, |r| derivative_output(ctx, e, config, r, state));
+    let y_pd = ctx.numeric.real("proportional plus derivative", y_p + y_d);
     let y_i = match (state.i, region) {
         // The reset frame back-solves the integrator from this frame's `P + D` and emits through
         // the normal path, `P + D + (y_reset - (P + D))` (`addPID` in `PIDWithReset.mo`).
-        (Some(_), Some(r)) if reset_event(ctx, inputs, r, state) => {
-            canonicalize_real(config.y_reset - y_pd)
-        }
+        (Some(_), Some(r)) if reset_event(ctx, inputs, r, state) => canonicalize_real(
+            ctx.numeric
+                .real("reset integral term", config.y_reset - y_pd),
+        ),
         (Some(i), Some(r)) => f64::from_bits(r[i]),
         _ => 0.0,
     };
-    let y_u = y_pd + y_i;
+    let y_u = ctx.numeric.real("unlimited output", y_pd + y_i);
     let y = config.limit(y_u);
     (e, y_i, y_u, y)
 }
@@ -329,7 +349,12 @@ fn update_pid_state(
         } else {
             let ant_win_gai = (y_u - y) / (config.k_eff() * config.ni_eff());
             let err_i2 = e - ant_win_gai;
-            forward_euler_accumulate(y_i, (config.k_eff() / config.ti_eff()) * err_i2, step_dt)
+            forward_euler_accumulate(
+                ctx.numeric,
+                y_i,
+                (config.k_eff() / config.ti_eff()) * err_i2,
+                step_dt,
+            )
         };
         region[i] = canonicalize_real(next_i).to_bits();
     }
@@ -340,7 +365,8 @@ fn update_pid_state(
         } else {
             f64::from_bits(region[d])
         };
-        let next_d = first_order_filter_implicit(x, e, config.derivative_time(), step_dt);
+        let next_d =
+            first_order_filter_implicit(ctx.numeric, x, e, config.derivative_time(), step_dt);
         region[d] = canonicalize_real(next_d).to_bits();
     }
 

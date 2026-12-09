@@ -1,0 +1,514 @@
+//! First live Real faults, compared with the same scheduled blocks in reference execution.
+
+use core::cell::Cell;
+
+use oce_blocks::numeric::{Fault, NonFinite, Probe, Site};
+
+use super::*;
+use crate::tick::{EvaluationFault, Pass, eval_with_probe, seed_sources};
+
+fn observed_tick(
+    b: &ModelBuilder,
+    schedule: &Schedule,
+    state: &mut RunState,
+    t: f64,
+) -> Result<(), EvaluationFault> {
+    let cell = Cell::new(None);
+    eval_with_probe(
+        &mut EvalContext {
+            model: &b.model,
+            schedule,
+            blocks: &b.blocks,
+            diagnostics: &NoopDiagnostics,
+            state,
+            initial: false,
+        },
+        t,
+        Probe::recording(&cell),
+    )
+}
+
+fn expected(block: BlockId, pass: Pass, site: Site, kind: NonFinite) -> EvaluationFault {
+    EvaluationFault {
+        block,
+        pass,
+        fault: Fault { site, kind },
+    }
+}
+
+#[test]
+fn divide_fault_names_the_producer_before_line_cast_or_unselected_switch_arm() {
+    let mut b = ModelBuilder::default();
+    let (_, healthy, _) = b.block_real(make("CDL.Reals.Divide", &[]));
+    let (producer, operands, quotient) = b.block_real(make("CDL.Reals.Divide", &[]));
+    let (_, line, line_out) = b.block_real(make("CDL.Reals.Line", &[]));
+    let (_, cast, integer) = b.block_real(make("CDL.Conversions.RealToInteger", &[]));
+    let (_, stage, stage_out) = b.block_real(make("CDL.Integers.Stage", &[]));
+    let (_, switch, selected) = b.block_real(make("CDL.Reals.Switch", &[]));
+    for consumer in [line[4], cast[0], stage[0], switch[0]] {
+        b.connect(quotient[0], consumer);
+    }
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    for (numerator, denominator, kind, raw, limited, converted) in [
+        (0.0, 0.0, NonFinite::Nan, f64::NAN, 18.0, 0),
+        (
+            1.0,
+            0.0,
+            NonFinite::PositiveInfinity,
+            f64::INFINITY,
+            12.0,
+            i64::MAX,
+        ),
+        (
+            1.0,
+            -0.0,
+            NonFinite::NegativeInfinity,
+            f64::NEG_INFINITY,
+            18.0,
+            i64::MIN,
+        ),
+    ] {
+        let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+        for (port, x) in [
+            (healthy[1], 1.0),
+            (operands[0], numerator),
+            (operands[1], denominator),
+            (line[0], 10.0),
+            (line[1], 18.0),
+            (line[2], 20.0),
+            (line[3], 12.0),
+            (switch[2], 17.0),
+        ] {
+            state.values[port.0 as usize] = Value::Real(x);
+        }
+        assert_eq!(
+            observed_tick(&b, &schedule, &mut state, 0.0),
+            Err(expected(producer, Pass::Emit, Site::Output(0), kind))
+        );
+        assert!(state.values[quotient[0].0 as usize].bit_eq(&Value::Real(0.0)));
+        assert!(state.values[selected[0].0 as usize].bit_eq(&Value::Real(0.0)));
+
+        tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
+        if kind == NonFinite::Nan {
+            assert!(state.values[stage_out[0].0 as usize].bit_eq(&Value::Integer(0)));
+        }
+        for (port, want) in [
+            (quotient[0], Value::Real(raw)),
+            (line_out[0], Value::Real(limited)),
+            (integer[0], Value::Integer(converted)),
+            (selected[0], Value::Real(17.0)),
+        ] {
+            assert!(
+                state.values[port.0 as usize].bit_eq(&want),
+                "port {port:?} expected {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn log_zero_faults_each_time_and_reference_keeps_its_domain_warning() {
+    let mut b = ModelBuilder::default();
+    let (id, inputs, out) = b.block_real(make("CDL.Reals.Log", &[]));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    let diag = CapturingDiagnostics::default();
+    for t in [0.0, 1.0] {
+        assert_eq!(
+            observed_tick(&b, &schedule, &mut state, t),
+            Err(expected(
+                id,
+                Pass::Emit,
+                Site::Output(0),
+                NonFinite::NegativeInfinity
+            ))
+        );
+        tick_with_diag(&b.model, &schedule, &b.blocks, &mut state, t, &diag);
+        assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::NEG_INFINITY)));
+    }
+    let events = diag.events.borrow();
+    assert_eq!(events.len(), 2);
+    for (i, (source, message, t)) in events.iter().enumerate() {
+        assert_eq!(source, "CDL.Reals.Log");
+        assert!(message.contains("greater than zero"));
+        assert_eq!(*t, i as f64);
+    }
+    state.values[inputs[0].0 as usize] = Value::Real(1.0);
+    observed_tick(&b, &schedule, &mut state, 2.0).unwrap();
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(0.0)));
+}
+
+#[test]
+fn an_emission_used_only_on_the_unselected_switch_arm_is_live() {
+    let mut b = ModelBuilder::default();
+    let (id, _, quotient) = b.block_real(make("CDL.Reals.Divide", &[]));
+    let (_, switch, out) = b.block_real(make("CDL.Reals.Switch", &[]));
+    b.connect(quotient[0], switch[0]);
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    state.values[switch[2].0 as usize] = Value::Real(9.0);
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, 0.0),
+        Err(expected(id, Pass::Emit, Site::Output(0), NonFinite::Nan))
+    );
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(9.0)));
+}
+
+#[test]
+fn a_real_operand_is_checked_before_min_can_drop_its_nan() {
+    let mut b = ModelBuilder::default();
+    let (id, input, out) = b.block_real(make("CDL.Reals.Min", &[]));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    state.values[input[0].0 as usize] = Value::Real(8.0);
+    state.values[input[1].0 as usize] = Value::Real(f64::NAN);
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, 0.0),
+        Err(expected(id, Pass::Emit, Site::Input(1), NonFinite::Nan))
+    );
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(8.0)));
+    state.values[input[1].0 as usize] = Value::Real(-0.0);
+    observed_tick(&b, &schedule, &mut state, 1.0).unwrap();
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(-0.0)));
+}
+
+#[test]
+fn average_reports_overflow_in_the_sum_before_halving() {
+    let mut b = ModelBuilder::default();
+    let (id, inputs, out) = b.block_real(make("CDL.Reals.Average", &[]));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    for port in inputs {
+        state.values[port.0 as usize] = Value::Real(f64::MAX);
+    }
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, 0.0),
+        Err(expected(
+            id,
+            Pass::Emit,
+            Site::Expression("sum"),
+            NonFinite::PositiveInfinity
+        ))
+    );
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::INFINITY)));
+}
+
+#[test]
+fn comparator_checks_a_shifted_threshold_only_when_the_latch_uses_it() {
+    for (class, threshold, site, kind) in [
+        (
+            "CDL.Reals.GreaterThreshold",
+            -f64::MAX,
+            "lower hysteresis threshold",
+            NonFinite::NegativeInfinity,
+        ),
+        (
+            "CDL.Reals.LessThreshold",
+            f64::MAX,
+            "upper hysteresis threshold",
+            NonFinite::PositiveInfinity,
+        ),
+    ] {
+        let mut b = ModelBuilder::default();
+        let (id, _, out) = b.block_real(make(
+            class,
+            &[
+                ("t", Value::Real(threshold)),
+                ("h", Value::Real(f64::MAX)),
+                ("pre_y_start", Value::Boolean(false)),
+            ],
+        ));
+        let schedule = compile(&b.model, &b.blocks).unwrap();
+        let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+        observed_tick(&b, &schedule, &mut state, 0.0).unwrap();
+        assert!(state.values[out[0].0 as usize].bit_eq(&Value::Boolean(true)));
+        assert_eq!(
+            observed_tick(&b, &schedule, &mut state, 1.0),
+            Err(expected(id, Pass::Emit, Site::Expression(site), kind))
+        );
+        tick_once(&b.model, &schedule, &b.blocks, &mut state, 1.0);
+        assert!(state.values[out[0].0 as usize].bit_eq(&Value::Boolean(true)));
+    }
+}
+
+#[test]
+fn pulse_overflow_is_live_only_in_its_high_interval_including_source_seeding() {
+    for (shift, high_at_zero) in [(0.0, true), (0.5, false)] {
+        let mut b = ModelBuilder::default();
+        let (id, _, out) = b.block_real(make(
+            "CDL.Reals.Sources.Pulse",
+            &[
+                ("offset", Value::Real(f64::MAX)),
+                ("amplitude", Value::Real(f64::MAX)),
+                ("period", Value::Real(1.0)),
+                ("shift", Value::Real(shift)),
+            ],
+        ));
+        let schedule = compile(&b.model, &b.blocks).unwrap();
+        let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+        let reference = if high_at_zero {
+            f64::INFINITY
+        } else {
+            f64::MAX
+        };
+        assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(reference)));
+        state.values[out[0].0 as usize] = Value::Real(0.0);
+        let cell = Cell::new(None);
+        let result = seed_sources(
+            &b.model,
+            &b.blocks,
+            &mut state.values,
+            Probe::recording(&cell),
+        );
+        if high_at_zero {
+            assert_eq!(
+                result,
+                Err(expected(
+                    id,
+                    Pass::Seed,
+                    Site::Output(0),
+                    NonFinite::PositiveInfinity
+                ))
+            );
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(0.0)));
+        } else {
+            result.unwrap();
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::MAX)));
+            assert_eq!(
+                observed_tick(&b, &schedule, &mut state, 0.5),
+                Err(expected(
+                    id,
+                    Pass::Emit,
+                    Site::Output(0),
+                    NonFinite::PositiveInfinity
+                ))
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_extrema_seed_their_reference_identities_but_nonempty_extrema_are_finite() {
+    for (class, kind, identity) in [
+        (
+            "CDL.Reals.MultiMin",
+            NonFinite::PositiveInfinity,
+            f64::INFINITY,
+        ),
+        (
+            "CDL.Reals.MultiMax",
+            NonFinite::NegativeInfinity,
+            f64::NEG_INFINITY,
+        ),
+    ] {
+        for width in [0, 1] {
+            let mut b = ModelBuilder::default();
+            let (id, inputs, out) = b.block_real(make(class, &[("nin", Value::Integer(width))]));
+            let schedule = compile(&b.model, &b.blocks).unwrap();
+            let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+            let cell = Cell::new(None);
+            let seeded = seed_sources(
+                &b.model,
+                &b.blocks,
+                &mut state.values,
+                Probe::recording(&cell),
+            );
+            if width == 0 {
+                assert_eq!(seeded, Err(expected(id, Pass::Seed, Site::Output(0), kind)));
+                assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(identity)));
+                assert_eq!(
+                    observed_tick(&b, &schedule, &mut state, 0.0),
+                    Err(expected(id, Pass::Emit, Site::Output(0), kind))
+                );
+            } else {
+                seeded.unwrap();
+                state.values[inputs[0].0 as usize] = Value::Real(-7.0);
+                observed_tick(&b, &schedule, &mut state, 0.0).unwrap();
+                assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(-7.0)));
+            }
+        }
+    }
+}
+
+#[test]
+fn sample_trigger_checks_the_clock_boundary_used_for_its_boolean_decision() {
+    let period = f64::MAX;
+    let shift = period / 8.0;
+    let mut b = ModelBuilder::default();
+    let (id, _, out) = b.block_real(make(
+        "CDL.Logical.Sources.SampleTrigger",
+        &[
+            ("period", Value::Real(period)),
+            ("shift", Value::Real(shift)),
+        ],
+    ));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    // Exactly on the grid, no neighboring boundary is consulted.
+    observed_tick(&b, &schedule, &mut state, shift).unwrap();
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Boolean(true)));
+    let later = period / 4.0;
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, later),
+        Err(expected(
+            id,
+            Pass::Emit,
+            Site::Expression("sample boundary"),
+            NonFinite::PositiveInfinity
+        ))
+    );
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, later);
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Boolean(false)));
+}
+
+#[test]
+fn moving_average_detects_the_integral_increment_before_delay_interpolation() {
+    let mut b = ModelBuilder::default();
+    let (id, inputs, out) = b.block_real(make(
+        "CDL.Reals.MovingAverage",
+        &[("delta", Value::Real(1.0))],
+    ));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    for value in [4.0, f64::MAX] {
+        let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+        observed_tick(&b, &schedule, &mut state, 0.0).unwrap();
+        state.values[inputs[0].0 as usize] = Value::Real(value);
+        let result = observed_tick(&b, &schedule, &mut state, 2.0);
+        if value == f64::MAX {
+            assert_eq!(
+                result,
+                Err(expected(
+                    id,
+                    Pass::Emit,
+                    Site::Expression("integral increment"),
+                    NonFinite::PositiveInfinity
+                ))
+            );
+            tick_once(&b.model, &schedule, &b.blocks, &mut state, 2.0);
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(f64::NAN)));
+        } else {
+            result.unwrap();
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(value)));
+        }
+    }
+}
+
+#[test]
+fn a_stateful_emission_is_checked_before_storing_the_held_value() {
+    let mut b = ModelBuilder::default();
+    let (id, input, out) = b.block_real(make(
+        "CDL.Discrete.UnitDelay",
+        &[("samplePeriod", Value::Real(1.0))],
+    ));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    state.values[input[0].0 as usize] = Value::Real(f64::NEG_INFINITY);
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
+    state.values[input[0].0 as usize] = Value::Real(1.0);
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, 1.0),
+        Err(expected(
+            id,
+            Pass::Emit,
+            Site::Output(0),
+            NonFinite::NegativeInfinity
+        ))
+    );
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(0.0)));
+}
+
+#[test]
+fn finite_proportional_clipping_is_clean_but_an_overflow_clipped_to_the_same_limit_faults() {
+    let mut b = ModelBuilder::default();
+    let (id, inputs, out) = b.block_real(make(
+        "CDL.Reals.PID",
+        &[
+            (
+                "controllerType",
+                Value::Enum {
+                    class: oce_model::EnumClassId::SIMPLE_CONTROLLER,
+                    ordinal: 1,
+                },
+            ),
+            ("k", Value::Real(2.0)),
+        ],
+    ));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    for (setpoint, result) in [
+        (3.0, Ok(())),
+        (
+            f64::MAX,
+            Err(expected(
+                id,
+                Pass::Emit,
+                Site::Expression("proportional term"),
+                NonFinite::PositiveInfinity,
+            )),
+        ),
+    ] {
+        state.values[inputs[0].0 as usize] = Value::Real(setpoint);
+        assert_eq!(observed_tick(&b, &schedule, &mut state, 0.0), result);
+        tick_once(&b.model, &schedule, &b.blocks, &mut state, 0.0);
+        assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(1.0)));
+    }
+}
+
+#[test]
+fn a_nan_derivative_time_constant_faults_but_a_finite_floor_is_clean() {
+    let mut b = ModelBuilder::default();
+    let (id, inputs, out) = b.block_real(make("CDL.Reals.Derivative", &[]));
+    let schedule = compile(&b.model, &b.blocks).unwrap();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    state.values[inputs[1].0 as usize] = Value::Real(-1.0);
+    observed_tick(&b, &schedule, &mut state, 0.0).unwrap();
+    state.values[inputs[1].0 as usize] = Value::Real(f64::NAN);
+    assert_eq!(
+        observed_tick(&b, &schedule, &mut state, 1.0),
+        Err(expected(id, Pass::Emit, Site::Input(1), NonFinite::Nan))
+    );
+    tick_once(&b.model, &schedule, &b.blocks, &mut state, 1.0);
+    assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(0.0)));
+}
+
+#[test]
+fn a_slew_limit_accepts_a_finite_increment_but_cannot_mask_filter_overflow() {
+    for class in ["CDL.Reals.LimitSlewRate", "CDL.Reals.Ramp"] {
+        let mut b = ModelBuilder::default();
+        let (id, inputs, out) = b.block_real(make(
+            class,
+            &[
+                ("Td", Value::Real(1.0)),
+                ("raisingSlewRate", Value::Real(1.0)),
+            ],
+        ));
+        let schedule = compile(&b.model, &b.blocks).unwrap();
+        for value in [8.0, f64::MAX] {
+            let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+            if let Some(active) = inputs.get(1) {
+                state.values[active.0 as usize] = Value::Boolean(true);
+            }
+            observed_tick(&b, &schedule, &mut state, 0.0).unwrap();
+            state.values[inputs[0].0 as usize] = Value::Real(value);
+            let result = observed_tick(&b, &schedule, &mut state, 2.0);
+            if value == f64::MAX {
+                assert_eq!(
+                    result,
+                    Err(expected(
+                        id,
+                        Pass::Emit,
+                        Site::Expression("weighted filter input"),
+                        NonFinite::PositiveInfinity
+                    ))
+                );
+                tick_once(&b.model, &schedule, &b.blocks, &mut state, 2.0);
+            } else {
+                result.unwrap();
+            }
+            assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(2.0)));
+        }
+    }
+}

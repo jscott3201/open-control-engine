@@ -192,7 +192,7 @@ fn sample_trigger_index(t_now: f64, period: f64, shift: f64) -> Option<i64> {
     if !period.is_finite() || period <= 0.0 || !shift.is_finite() {
         return None;
     }
-    let phase = folded_phase(shift, period);
+    let phase = folded_phase(crate::numeric::Probe::default(), shift, period);
     checked_index(locate(t_now, phase, period, false).index)
 }
 

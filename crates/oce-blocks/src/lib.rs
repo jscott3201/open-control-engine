@@ -70,6 +70,8 @@ mod logical_timing;
 mod logical_variable_pulse;
 mod lowering;
 mod math;
+#[doc(hidden)]
+pub mod numeric;
 mod param_kinds;
 mod param_templates;
 mod pid;
@@ -334,6 +336,7 @@ pub struct Ctx<'a> {
     t: Time,
     diag: &'a dyn Diagnostics,
     initial: bool,
+    numeric: numeric::Probe<'a>,
 }
 
 impl<'a> Ctx<'a> {
@@ -345,7 +348,15 @@ impl<'a> Ctx<'a> {
             t,
             diag,
             initial: false,
+            numeric: numeric::Probe::default(),
         }
+    }
+
+    /// Attach the scheduler's per-evaluation numeric instrument.
+    #[doc(hidden)]
+    pub fn with_numeric(mut self, probe: numeric::Probe<'a>) -> Self {
+        self.numeric = probe;
+        self
     }
 
     /// The same context, marked as the initial frame when `initial` is true: the first frame after
@@ -373,7 +384,9 @@ impl<'a> Ctx<'a> {
 
     /// Emit a warning at this context's model time.
     pub fn warn(&self, source: &str, message: &str) {
-        self.diag.warn(source, message, self.t);
+        if self.numeric.fault().is_none() {
+            self.diag.warn(source, message, self.t);
+        }
     }
 }
 

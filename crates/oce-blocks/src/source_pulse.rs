@@ -8,8 +8,8 @@
 use oce_model::Value;
 
 use crate::math;
-use crate::pulse_lattice::pulse_high;
-use crate::{Block, BlockKind, BlockSignature, Ctx, ParamRule, PortKind, Time, emit_real};
+use crate::pulse_lattice::pulse_high_with_probe;
+use crate::{Block, BlockKind, BlockSignature, Ctx, ParamRule, PortKind, emit_real};
 
 /// Minimum valid `period` and `width` bound for source pulses, from `CDL.Constants.small`.
 pub(crate) const MIN_SOURCE_PULSE_BOUND: f64 = 1e-37;
@@ -74,8 +74,8 @@ impl Default for LogicalPulse {
 }
 
 impl LogicalPulse {
-    fn high_at(self, t: Time) -> bool {
-        source_pulse_high_at(t, self.width, self.period, self.shift)
+    fn high_at(self, ctx: &Ctx<'_>) -> bool {
+        source_pulse_high_at(ctx, self.width, self.period, self.shift)
     }
 }
 
@@ -99,7 +99,7 @@ impl Block for LogicalPulse {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        emit(0, Value::Boolean(self.high_at(ctx.t())));
+        emit(0, Value::Boolean(self.high_at(ctx)));
     }
 }
 
@@ -135,8 +135,8 @@ impl Default for RealPulse {
 }
 
 impl RealPulse {
-    fn output(self, t: Time) -> f64 {
-        if source_pulse_high_at(t, self.width, self.period, self.shift) {
+    fn output(self, ctx: &Ctx<'_>) -> f64 {
+        if source_pulse_high_at(ctx, self.width, self.period, self.shift) {
             self.offset + self.amplitude
         } else {
             self.offset
@@ -164,7 +164,7 @@ impl Block for RealPulse {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        emit_real(0, self.output(ctx.t()), emit);
+        emit_real(0, self.output(ctx), emit);
     }
 }
 
@@ -201,8 +201,8 @@ impl Default for IntegerPulse {
 }
 
 impl IntegerPulse {
-    fn output(self, t: Time) -> i64 {
-        if source_pulse_high_at(t, self.width, self.period, self.shift) {
+    fn output(self, ctx: &Ctx<'_>) -> i64 {
+        if source_pulse_high_at(ctx, self.width, self.period, self.shift) {
             self.offset.wrapping_add(self.amplitude)
         } else {
             self.offset
@@ -230,7 +230,7 @@ impl Block for IntegerPulse {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        emit(0, Value::Integer(self.output(ctx.t())));
+        emit(0, Value::Integer(self.output(ctx)));
     }
 }
 
@@ -244,7 +244,8 @@ impl Block for IntegerPulse {
 /// one: a fold that overflows (a `shift` beyond about `period * 1.8e308`), and a folded phase above
 /// about 1.8e302 s, whose rounding to six decimals overflows at `phase * 1e6` (a `period` of
 /// 1e305 s with a `shift` of 5e304 s).
-fn source_pulse_high_at(t: Time, width: f64, period: f64, shift: f64) -> bool {
+fn source_pulse_high_at(ctx: &Ctx<'_>, width: f64, period: f64, shift: f64) -> bool {
+    let t = ctx.t();
     if !t.is_finite() {
         return false;
     }
@@ -253,8 +254,9 @@ fn source_pulse_high_at(t: Time, width: f64, period: f64, shift: f64) -> bool {
     if width >= 1.0 {
         return true;
     }
-    let anchor = buildings_round_six(modelica_mod(finite_shift(shift), period));
-    pulse_high(t, anchor, period, width)
+    let phase = modelica_mod(ctx, finite_shift(shift), period);
+    let anchor = buildings_round_six(ctx, phase);
+    pulse_high_with_probe(t, anchor, period, width, ctx.numeric)
 }
 
 fn valid_pulse_period(period: f64) -> f64 {
@@ -276,15 +278,18 @@ fn finite_shift(shift: f64) -> f64 {
     if shift.is_finite() { shift } else { 0.0 }
 }
 
-fn modelica_mod(x: f64, y: f64) -> f64 {
-    x - math::floor(x / y) * y
+fn modelica_mod(ctx: &Ctx<'_>, x: f64, y: f64) -> f64 {
+    let quotient = ctx.numeric.real("shift in periods", x / y);
+    let multiple = ctx.numeric.real("whole periods", math::floor(quotient) * y);
+    ctx.numeric.real("folded phase", x - multiple)
 }
 
-fn buildings_round_six(x: f64) -> f64 {
+fn buildings_round_six(ctx: &Ctx<'_>, x: f64) -> f64 {
     const FACTOR: f64 = 1_000_000.0;
+    let scaled = ctx.numeric.real("scaled phase", x * FACTOR);
     if x > 0.0 {
-        math::floor(x * FACTOR + 0.5) / FACTOR
+        math::floor(scaled + 0.5) / FACTOR
     } else {
-        math::ceil(x * FACTOR - 0.5) / FACTOR
+        math::ceil(scaled - 0.5) / FACTOR
     }
 }
