@@ -10,7 +10,9 @@
 
 use crate::render;
 
-use oce_cxf::{ResolveOptions, export, export_with_report, import_cxf};
+use oce_cxf::{
+    ResolveOptions, export, export_with_report, import_cxf, parse_document, write_document,
+};
 use oce_diag::{DiagCode, Diagnostic, Severity, has_errors};
 use oce_model::{Attrs, ConnectorId, ModelGraph, RealAttrs, Value, ValueType};
 use render::render;
@@ -44,6 +46,35 @@ fn import_ok(bytes: &[u8]) -> ModelGraph {
 
 fn export_ok(g: &ModelGraph) -> Vec<u8> {
     export(g).expect("graph is inside the minimal export subset")
+}
+
+#[test]
+fn a_private_token_map_in_a_node_annotation_round_trips_as_data() {
+    // Start in the DTO writer's compact spelling so the comparison covers every document byte.
+    let fixture = parse_document(FIXTURE.as_bytes()).expect("minimal loop parses");
+    let compact = String::from_utf8(write_document(&fixture).unwrap()).unwrap();
+    let token_map = r#"{"$serde_json::private::RawValue":"[1,2]"}"#;
+    let annotated = compact.replacen(
+        r#""cdlLineNumStart":1"#,
+        &format!(r#""annotation":{token_map}"#),
+        1,
+    );
+    let doc = parse_document(annotated.as_bytes()).expect("annotated document parses");
+    let annotation = doc.graph[0]
+        .other
+        .get("annotation")
+        .expect("root annotation");
+    assert_eq!(annotation.as_str(), token_map);
+    assert_eq!(
+        write_document(&doc).expect("DTO exports"),
+        annotated.as_bytes()
+    );
+
+    // Model export writes the executable graph; unmodeled annotations do not change it.
+    assert_eq!(
+        export_ok(&import_ok(annotated.as_bytes())),
+        export_ok(&import_ok(FIXTURE.as_bytes()))
+    );
 }
 
 #[test]

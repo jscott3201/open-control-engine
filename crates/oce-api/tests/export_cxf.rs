@@ -60,6 +60,21 @@ fn deterministic_export_reaches_fixpoint_for_regular_and_pass_through_models() {
 }
 
 #[test]
+fn a_private_token_map_in_an_annotation_preserves_model_identity_across_export() {
+    let annotated = MINIMAL.replacen(
+        r#""cdlLineNumStart": 1"#,
+        r#""annotation": {"$serde_json::private::RawValue":"[1,2]"}"#,
+        1,
+    );
+    assert_ne!(annotated, MINIMAL);
+    assert!(annotated.len() <= oce_api::MAX_CXF_BYTES);
+    assert_eq!(
+        assert_fixpoint(annotated.as_bytes()).as_str(),
+        MINIMAL_LOOP_CONTENT_ID
+    );
+}
+
+#[test]
 fn export_bytes_are_unchanged_by_the_canonical_id() {
     // The export tag is gone; the emitted bytes it used to hash are pinned unchanged.
     let mut engine = Engine::new();
