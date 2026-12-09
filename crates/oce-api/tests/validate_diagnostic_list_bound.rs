@@ -35,9 +35,9 @@ fn document(rows: usize) -> (String, Vec<u8>) {
             r#"{{"@id":"{ROOT}","@type":"S231:Block","S231:containsBlock":[{{"@id":"{id}"}}]}}"#
         ),
         format!(
-            r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.TimeTable","S231:hasParameter":[{references}],"S231:hasOutput":{{"@id":"urn:y.y"}}}}"#
+            r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.TimeTable","S231:hasParameter":[{references}],"S231:hasOutput":{{"@id":"urn:y.y_1"}}}}"#
         ),
-        r#"{"@id":"urn:y.y","@type":"S231:RealOutput","S231:isOfDataType":{"@id":"S231:Real"}}"#
+        r#"{"@id":"urn:y.y_1","@type":"S231:RealOutput","S231:isOfDataType":{"@id":"S231:Real"}}"#
             .to_owned(),
     ];
     nodes.extend(cells.iter().map(|cell| {

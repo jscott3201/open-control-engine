@@ -394,7 +394,7 @@ fn a_port_of_a_vector_connector_carries_the_connectors_meaning_at_any_width() {
         .expect("the table resolves");
         for (index, (input, port)) in inputs.iter().zip(&ports.inputs).enumerate() {
             assert_eq!(input["name"], port.name);
-            assert_eq!(input["name"], format!("u{}", index + 1));
+            assert_eq!(input["name"], format!("u_{}", index + 1));
             assert_eq!(input["description"], inputs[0]["description"]);
             assert_ne!(input["description"], "");
         }

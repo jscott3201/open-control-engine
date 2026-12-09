@@ -66,9 +66,9 @@ One entry per authorable catalog class, in catalog order:
 (shown compact; the file writes one key per line.)
 
 - **`connectors`** are declared CDL connectors, not resolved ports: a vector connector `u[nin]` is
-  one entry with `dims` 1, and the engine's ports `u1` … `un` are its elements
+  one entry with `dims` 1, and the engine's ports `u_1` … `u_n` are its elements
   (`ClassVocab::connector_of_port`, `port_element`). `dims` 2 is a matrix connector, whose ports
-  are `y1_1` … `yr_c`. Inputs come first, each side in declaration order.
+  are `y_1_1` … `y_r_c`. Inputs come first, each side in declaration order.
 - **`parameters`** are in the catalog's order. An array parameter the catalog spells as a template
   (`k_<i>`, `K_<row>_<col>`) is listed once under its CDL name (`k`, `K`; `parameter_base_name`).
 - **`unit`** and **`quantity`** are what the CDL source declares, in Modelica spelling (`s`, `K`,

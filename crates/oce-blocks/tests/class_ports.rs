@@ -430,7 +430,7 @@ fn width_driven_classes_resolve_the_expected_count_and_names_at_every_width() {
 }
 
 #[test]
-fn vector_and_matrix_names_follow_the_corpus_spelling() {
+fn vector_and_matrix_names_follow_declared_rank() {
     let names = |class: &str, params: &[(&str, Value)], side: PortSide| -> Vec<String> {
         let ports = resolved_ports(class, &table(params)).expect("ok");
         let side = match side {
@@ -439,10 +439,10 @@ fn vector_and_matrix_names_follow_the_corpus_spelling() {
         };
         side.into_iter().map(|port| port.name).collect()
     };
-    // Vectors: base, then the 1-based index with no separator (the corpus's `mulSum.u1`).
+    // Vectors: base, then the 1-based index after an underscore (the corpus's `mulSum.u_1`).
     assert_eq!(
         names("CDL.Reals.MultiSum", &[int("nin", 3)], PortSide::Input),
-        ["u1", "u2", "u3"]
+        ["u_1", "u_2", "u_3"]
     );
     assert_eq!(
         names(
@@ -450,7 +450,7 @@ fn vector_and_matrix_names_follow_the_corpus_spelling() {
             &[int("nout", 4)],
             PortSide::Output
         ),
-        ["y1", "y2", "y3", "y4"]
+        ["y_1", "y_2", "y_3", "y_4"]
     );
     // The scalar `index` leads, as upstream declares it before `u[nin]`.
     assert_eq!(
@@ -459,12 +459,12 @@ fn vector_and_matrix_names_follow_the_corpus_spelling() {
             &[int("nin", 2)],
             PortSide::Input
         ),
-        ["index", "u1", "u2"]
+        ["index", "u_1", "u_2"]
     );
     // Sort: both output vectors share the input width, `y` before `yIdx`.
     assert_eq!(
         names("CDL.Reals.Sort", &[int("nin", 2)], PortSide::Output),
-        ["y1", "y2", "yIdx1", "yIdx2"]
+        ["y_1", "y_2", "yIdx_1", "yIdx_2"]
     );
     // Matrices: row-major, last index fastest.
     assert_eq!(
@@ -473,7 +473,7 @@ fn vector_and_matrix_names_follow_the_corpus_spelling() {
             &[int("nin", 2), int("nout", 3)],
             PortSide::Output
         ),
-        ["y1_1", "y1_2", "y2_1", "y2_2", "y3_1", "y3_2"]
+        ["y_1_1", "y_1_2", "y_2_1", "y_2_2", "y_3_1", "y_3_2"]
     );
     let matrix_max = |by_row: bool| {
         let params = [
@@ -486,19 +486,19 @@ fn vector_and_matrix_names_follow_the_corpus_spelling() {
             names("CDL.Reals.MatrixMax", &params, PortSide::Output),
         )
     };
-    let cells = ["u1_1", "u1_2", "u1_3", "u2_1", "u2_2", "u2_3"];
+    let cells = ["u_1_1", "u_1_2", "u_1_3", "u_2_1", "u_2_2", "u_2_3"];
     assert_eq!(
         matrix_max(true),
         (
             cells.map(String::from).to_vec(),
-            vec!["y1".into(), "y2".into()]
+            vec!["y_1".into(), "y_2".into()]
         )
     );
     assert_eq!(
         matrix_max(false),
         (
             cells.map(String::from).to_vec(),
-            vec!["y1".into(), "y2".into(), "y3".into()]
+            vec!["y_1".into(), "y_2".into(), "y_3".into()]
         )
     );
     // The reduction flag defaults to the catalog's literal (rows) when unbound or mistyped.
@@ -507,7 +507,7 @@ fn vector_and_matrix_names_follow_the_corpus_spelling() {
         params.extend(flag.map(|value| ("rowMin", value)));
         assert_eq!(
             names("CDL.Reals.MatrixMin", &params, PortSide::Output),
-            ["y1", "y2"]
+            ["y_1", "y_2"]
         );
     }
 }
@@ -524,10 +524,10 @@ fn time_table_output_arity_follows_the_table_shape() {
         let ports = resolved_ports(class, &params).expect("ok");
         assert!(ports.inputs.is_empty(), "{class}");
         let names: Vec<String> = ports.outputs.iter().map(|port| port.name.clone()).collect();
-        let expected: Vec<String> = (1..=outputs).map(|i| format!("y{i}")).collect();
+        let expected: Vec<String> = (1..=outputs).map(|i| format!("y_{i}")).collect();
         assert_eq!(names, expected, "{class}");
     }
-    // No table at all: the constructor's one-output fallback, named `y1`.
+    // No table at all: the constructor's one-output fallback, named `y_1`.
     for class in [
         "CDL.Reals.Sources.TimeTable",
         "CDL.Integers.Sources.TimeTable",
@@ -535,7 +535,7 @@ fn time_table_output_arity_follows_the_table_shape() {
     ] {
         let ports = resolved_ports(class, &ParamTable::default()).expect("ok");
         assert_eq!(ports.outputs.len(), 1);
-        assert_eq!(ports.outputs[0].name, "y1");
+        assert_eq!(ports.outputs[0].name, "y_1");
     }
 }
 
@@ -641,10 +641,11 @@ fn errors_render_their_cause() {
     );
 }
 
-/// The 1-based indices a contract name carries after its base: `u2_3` is `[2, 3]`, `y4` is `[4]`.
+/// The 1-based indices a contract name carries after its base: `u_2_3` is `[2, 3]`, `y_4` is `[4]`.
 fn indices(name: &str, base: &str) -> Vec<usize> {
     name.strip_prefix(base)
-        .unwrap_or_else(|| panic!("{name} does not start with {base}"))
+        .and_then(|suffix| suffix.strip_prefix('_'))
+        .unwrap_or_else(|| panic!("{name} does not start with {base}_"))
         .split('_')
         .map(|part| part.parse().unwrap_or_else(|_| panic!("{name}: bad index")))
         .collect()

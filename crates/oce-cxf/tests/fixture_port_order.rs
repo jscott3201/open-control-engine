@@ -194,8 +194,8 @@ fn cross_check_against_registry(table: &BTreeMap<String, ClassPorts>) {
     assert_eq!(
         named_compared, 104,
         "port-name cross-check coverage changed. All 104 registry-comparable classes carry \
-         declared names; a class dropping out of `oce_blocks::port_names` stops being checked on \
-         names AND silently reverts to positional binding in the resolver."
+         declared names; dropping a class from `oce_blocks::port_names` loses its upstream \
+         name-and-order cross-check."
     );
     assert!(
         unnamed_in_registry.is_empty(),

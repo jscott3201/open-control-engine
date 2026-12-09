@@ -11,7 +11,7 @@
 
 // Shared helpers, declared once for this binary in its root `facade.rs`.
 use crate::blob_image;
-use crate::parameter_documents::{Param, Shape, document, load, loaded, param};
+use crate::parameter_documents::{Param, Shape, TIME_TABLE, document, load, loaded, param};
 
 use oce_api::{BlobError, Value};
 
@@ -20,7 +20,7 @@ const SIMPLE_CONTROLLER: &str = "Buildings.Controls.OBC.CDL.Types.SimpleControll
 
 const PID: Shape<'static> = Shape {
     class: "CDL.Reals.PID",
-    output: "Real",
+    output: ("y", "Real"),
     inputs: &[("u_s", "Real"), ("u_m", "Real")],
 };
 
@@ -253,12 +253,6 @@ fn a_blob_names_an_enumeration_by_its_durable_class_path_only() {
         );
     }
 }
-
-const TIME_TABLE: Shape<'static> = Shape {
-    class: "CDL.Reals.Sources.TimeTable",
-    output: "Real",
-    inputs: &[],
-};
 
 /// The relative paths modelica-json (pinned 85721b82) copies from a source as written: CXF-Core's
 /// `TimeTable` defaults (`third_party/modelica-buildings-cdl/cxf-core/CXF-Core.jsonld` line 8979,

@@ -468,7 +468,7 @@ fn a_long_block_with_many_unwired_ports_is_refused_for_its_snapshot() {
     // that drive nothing: the canonical encoding names the block once, and the snapshot names it
     // in every key of every port, about 430 MB. The keys of the connectors' values pass the cap
     // on their own, which the count measures rather than stopping at.
-    let outputs: Vec<String> = (1..=1_100).map(|i| format!("urn:r.y{i}")).collect();
+    let outputs: Vec<String> = (1..=1_100).map(|i| format!("urn:r.y_{i}")).collect();
     let listed: Vec<String> = outputs
         .iter()
         .map(|output| format!("{{ \"@id\": \"{output}\" }}"))

@@ -28,28 +28,30 @@ fn iri(local: &str) -> String {
 }
 
 /// A reduction block with local name `red` (each class uses its own, so the two receipts differ),
-/// two inputs `u1`, `u2` and two outputs `y1`, `y2`, plus a gain `gai` fed by `red.y<from>`. With
-/// `to = Some(n)`, `gai → red.u<n>` closes the feedback and the boundary input drives the other
+/// two matrix cells and two outputs `y_1`, `y_2`, plus a gain `gai` fed by `red.y_<from>`. With
+/// `to = Some(n)`, the gain drives the nth cell and the boundary input drives the other
 /// reduction input; with `None` the gain drives nothing and the boundary input drives both. The
 /// reduction's other output drives the boundary output.
 fn reduction_feedback(
     class: &str,
     red: &str,
     params: &[(&str, Value)],
+    cells: [&str; 2],
     from: u8,
     to: Option<u8>,
 ) -> Vec<u8> {
     let real = || json!({ "@id": "S231:Real" });
+    let cell = |i: u8| iri(&format!("{red}.{}", cells[usize::from(i - 1)]));
     let boundary_targets: Vec<Value> = [1, 2]
         .into_iter()
         .filter(|port| Some(*port) != to)
-        .map(|port| json!({ "@id": iri(&format!("{red}.u{port}")) }))
+        .map(|port| json!({ "@id": cell(port) }))
         .collect();
     let mut gain_output = json!({
         "@id": iri("gai.y"), "@type": "S231:RealOutput", "S231:isOfDataType": real(),
     });
     if let Some(to) = to {
-        gain_output["S231:isConnectedTo"] = json!({ "@id": iri(&format!("{red}.u{to}")) });
+        gain_output["S231:isConnectedTo"] = json!({ "@id": cell(to) });
     }
     let mut graph = vec![
         json!({
@@ -72,12 +74,12 @@ fn reduction_feedback(
                 .map(|(name, _)| json!({ "@id": iri(&format!("{red}.{name}")) }))
                 .collect::<Vec<_>>(),
             "S231:hasInput": [
-                { "@id": iri(&format!("{red}.u1")) },
-                { "@id": iri(&format!("{red}.u2")) },
+                { "@id": cell(1) },
+                { "@id": cell(2) },
             ],
             "S231:hasOutput": [
-                { "@id": iri(&format!("{red}.y1")) },
-                { "@id": iri(&format!("{red}.y2")) },
+                { "@id": iri(&format!("{red}.y_1")) },
+                { "@id": iri(&format!("{red}.y_2")) },
             ],
         }),
         json!({
@@ -105,7 +107,7 @@ fn reduction_feedback(
             "S231:isOfDataType": { "@id": data_type }, "S231:value": value,
         }));
     }
-    for port in ["u1", "u2"] {
+    for port in cells {
         graph.push(json!({
             "@id": iri(&format!("{red}.{port}")), "@type": "S231:RealInput",
             "S231:isOfDataType": real(),
@@ -114,7 +116,7 @@ fn reduction_feedback(
     for port in [1, 2] {
         let target = if port == from { iri("gai.u") } else { iri("y") };
         graph.push(json!({
-            "@id": iri(&format!("{red}.y{port}")), "@type": "S231:RealOutput",
+            "@id": iri(&format!("{red}.y_{port}")), "@type": "S231:RealOutput",
             "S231:isOfDataType": real(), "S231:isConnectedTo": { "@id": target },
         }));
     }
@@ -134,6 +136,7 @@ fn matrix_min_rows(from: u8, to: Option<u8>) -> Vec<u8> {
             ("nCol", json!(1)),
             ("rowMin", json!(true)),
         ],
+        ["u_1_1", "u_2_1"],
         from,
         to,
     )
@@ -148,6 +151,7 @@ fn matrix_max_columns(from: u8, to: Option<u8>) -> Vec<u8> {
             ("nCol", json!(2)),
             ("rowMax", json!(false)),
         ],
+        ["u_1_1", "u_1_2"],
         from,
         to,
     )

@@ -170,10 +170,11 @@ pub(crate) fn document(g: &Graph) -> (String, Vec<String>) {
                 format!("{n}.y")
             }
             Net::Logic(op, ins) => {
-                let ports: &[&'static str] = match op.arity() {
-                    1 => &["u"],
-                    2 => &["u1", "u2"],
-                    _ => &["u1", "u2", "u3"],
+                let ports: &[&'static str] = match op {
+                    Op::Switch => &["u1", "u2", "u3"],
+                    Op::MultiAnd | Op::MultiOr => &["u_1", "u_2", "u_3"],
+                    Op::Not => &["u"],
+                    Op::And | Op::Or | Op::Xor | Op::Nor | Op::Nand => &["u1", "u2"],
                 };
                 let params = match op {
                     Op::MultiAnd | Op::MultiOr => vec![("nin", value("integer", "3"))],

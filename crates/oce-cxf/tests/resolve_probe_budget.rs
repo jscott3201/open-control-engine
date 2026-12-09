@@ -37,10 +37,10 @@ fn table(name: &str, cell: &str) -> Leaf {
         nodes: vec![
             json!({ "@id": id(name), "@type": TABLE,
                     "S231:hasParameter": { "@id": id(&format!("{name}.{cell}")) },
-                    "S231:hasOutput": { "@id": id(&format!("{name}.y")) } }),
+                    "S231:hasOutput": { "@id": id(&format!("{name}.y_1")) } }),
             json!({ "@id": id(&format!("{name}.{cell}")), "@type": "S231:Parameter",
                     "S231:isOfDataType": { "@id": "S231:Real" }, "S231:value": 0.0 }),
-            json!({ "@id": id(&format!("{name}.y")), "@type": "S231:RealOutput",
+            json!({ "@id": id(&format!("{name}.y_1")), "@type": "S231:RealOutput",
                     "S231:isOfDataType": { "@id": "S231:Real" } }),
         ],
     }

@@ -333,7 +333,7 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 | `@graph` node array | Order-bearing | Authored instance connector nodes receive `ConnectorId` and connector `decl_order` in surviving node order. Boundary definitions follow boundary node order; synthesized connector groups use owner node position. Moving only a leaf's node does not replace `containsBlock` as the source of block order. Root-count candidates also follow node order. |
 | `containsBlock` | Order-bearing | Active leaves lower depth-first in child array order, assigning `BlockId` and block `decl_order`. Permuting siblings can change schedule tie-breaks, export, state compatibility and replay content. Authored connector node positions do not move merely because containment order changes, but their block owners can receive different IDs. |
 | Named leaf `hasInput` / `hasOutput` | Normalized | When all ports on a side name the class's declared ports, they bind in **class-signature order**, regardless of member-array order. Dense connector IDs still follow `@graph`. Partial name matches refuse rather than guessing. |
-| Positional/unnamed leaf ports | Order-bearing | When no declared names match, ports bind positionally; classes without declared names also bind positionally. A same-kind swap can change meaning without changing arity or types. |
+| Exporter positional markers | Index-bearing | `in0`, `in1`, … and `out0`, `out1`, … are valid only on their own side at that zero-based index. A side can mix markers with declared names if every index binds exactly once. An unknown, duplicate, wrong-side or misplaced name is refused, even if no other names match. Named vector and matrix elements use the [§8.6 spelling](cdl-coverage.md#port-names-are-an-engine-contract). |
 | Composite own `hasParameter` + `hasConstant` | Normalized for accepted scopes | One mutual dependency-ordered scope, including forward references across the two lists. Permutations preserve the accepted graph and guard decisions. Rejected cycles/duplicates retain rule IDs and participant sets, not necessarily subjects or message order; see Rule 5. |
 | Leaf values and dimensions | Order-bearing where Rule 5 specifies | Leaf declaration chains are not composite mutual scopes. Values use enclosing-first lookup, earlier sibling fallback and no forward sibling grounding; dimensions use nearest-wins lookup. Do not generalize composite declaration-order independence to leaf chains. |
 | `isConnectedTo` | Order-bearing, with orientation normalization | Authored connection sources follow `@graph`; targets follow each source's array. Re-anchored relations follow the orientation rules in Rule 6; node-less derived sources follow authored sources in derived connector order. Direct target permutations can alter export content while leaving executable compatibility unchanged because the state manifest canonicalizes the edge set. |
@@ -348,8 +348,8 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 
 Emit deterministic `@graph`, `containsBlock`, positional ports, leaf declaration chains and
 connection arrays; preserve those orders across exports of the same source. Do not run a generic
-RDF/set sort over them and assume it is executable-neutral. Prefer declared port names over
-positional binding. Compare both authored-name inventories and the order-sensitive executable
+RDF/set sort over them and assume it is executable-neutral. Use declared port names for authored
+leaves; the zero-match positional fallback has been removed. Compare both authored-name inventories and the order-sensitive executable
 contract; identical names alone do not qualify a state restore or replay. Boundary fanout and
 named-port normalization are specific rules, not permission to reorder every array.
 
@@ -822,7 +822,7 @@ the same files and drivers.
   diagnostic vectors. These are OCE profile expectations, not an external numerical oracle.
 - Public identity: [`composition_identity.rs`](../crates/oce-api/tests/composition_identity.rs)
   checks the canonical content id and public state-restore compatibility. Normalized permutations,
-  containment, `@graph` and positional-port transpositions and direct fanout permutations keep the
+  containment and `@graph` transpositions and direct fanout permutations keep the
   content id; the transpositions still move dense ids and so refuse a snapshot, while the fanout
   permutation preserves executable compatibility. It neither exposes
   private fingerprints nor changes format revisions.

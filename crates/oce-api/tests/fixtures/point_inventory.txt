@@ -1417,23 +1417,23 @@ point_list: 96
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VAdjPopBreZon_flow_1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VAdjPopBreZon_flow_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VAdjPopBreZon_flow_3 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo.y2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo.y_2 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VAdjAreBreZon_flow_1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VAdjAreBreZon_flow_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VAdjAreBreZon_flow_3 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo1.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo1.y2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo1.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo1.y_2 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VZonPri_flow_1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VZonPri_flow_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.VZonPri_flow_3 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo2.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo2.y2 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.u2 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.y2 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.y3 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo2.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo2.y_2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.u_2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.y_2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.groFlo3.y_3 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.booToRea_1.u In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.booToRea_1.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.booToRea_2.u In Bool DigitalInput
@@ -1464,18 +1464,18 @@ point_list: 96
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mul2_2.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mul2_2.u2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mul2_2.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum.u2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum.u_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum1.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum1.u2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum1.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum1.u_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum1.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum2.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum2.u2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum2.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum2.u_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulSum2.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulMax.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulMax.u2 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulMax.u3 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulMax.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulMax.u_2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulMax.u_3 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.mulMax.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.div1_1.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_sumzone.div1_1.u2 In Real AnalogInput
@@ -1554,13 +1554,13 @@ point_list: 44
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.VZonAbsMin_flow_1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.VZonAbsMin_flow_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.VZonAbsMin_flow_3 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo.y2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo.y_2 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.VZonDesMin_flow_1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.VZonDesMin_flow_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.VZonDesMin_flow_3 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo1.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo1.y2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo1.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.groFlo1.y_2 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.booToRea_1.u In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.booToRea_1.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.booToRea_2.u In Bool DigitalInput
@@ -1577,11 +1577,11 @@ point_list: 44
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mul1_2.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mul1_2.u2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mul1_2.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum.u2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum.u_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum1.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum1.u2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum1.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum1.u_2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.mulSum1.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.occMod_1.y Out Int AnalogOutput
   http://example.org#g36.source.multizone_vav_outdoor_airflow_title24_sumzone.occMod_2.y Out Int AnalogOutput
@@ -1742,12 +1742,12 @@ point_list: 46
 fixture: multizone_vav_relief_fan_group
 io_summary: ai=175 ao=125 di=164 do=131 network=0 total=595
 point_list: 595
-  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.u2 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y2 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y3 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y4 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.u_2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y_2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y_3 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.enaRel.y_4 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.u1SupFan_1 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booToRea_1.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.u1SupFan_2 In Bool DigitalInput
@@ -1788,10 +1788,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.tim.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.tim.passed Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.u In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y1 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y2 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y3 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y4 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y_1 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y_2 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y_3 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep.y_4 Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.greThr1_1.u In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.greThr1_1.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.greThr1_2.u In Real AnalogInput
@@ -1851,16 +1851,16 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.pro1_4.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.pro1_4.u2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.pro1_4.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u2 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u3 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u4 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u_2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u_3 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.u_4 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.u In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y2 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y3 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y4 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y_2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y_3 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep.y_4 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.sub1_1.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.sub1_1.u2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.sub1_1.y Out Real AnalogOutput
@@ -1983,10 +1983,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi1_4.u2 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi1_4.u3 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi1_4.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u1 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u2 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u3 In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u4 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u_1 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u_2 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u_3 In Real AnalogInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.u_4 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.mulMin1.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.sub3_1.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.sub3_1.u2 In Real AnalogInput
@@ -2017,10 +2017,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.lesThr5_4.u In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.lesThr5_4.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.u In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y2 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y3 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y4 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y_2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y_3 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep1.y_4 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.xor_1.u1 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.xor_1.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.xor_2.u1 In Bool DigitalInput
@@ -2061,10 +2061,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu_4.u1 In Int AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu_4.u2 In Int AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu_4.y Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u1 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u2 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u3 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u4 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u_1 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u_2 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u_3 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.u_4 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu1_1.u1 In Int AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu1_1.u2 In Int AnalogInput
@@ -2078,10 +2078,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu1_4.u1 In Int AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu1_4.u2 In Int AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.intEqu1_4.y Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u1 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u2 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u3 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u4 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u_1 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u_2 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u_3 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.u_4 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd2.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.lat1.u In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.lat1.clr In Bool DigitalInput
@@ -2103,10 +2103,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi_4.u3 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi_4.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.u In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y1 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y2 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y3 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y4 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y_1 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y_2 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y_3 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep1.y_4 Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi1_1.u1 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi1_1.u2 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi1_1.y Out Bool DigitalOutput
@@ -2120,10 +2120,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi1_4.u2 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi1_4.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.u In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y1 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y2 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y3 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y4 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y_1 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y_2 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y_3 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep2.y_4 Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booToRea3_1.u In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booToRea3_1.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booToRea3_2.u In Bool DigitalInput
@@ -2135,10 +2135,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.lim.u In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.lim.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.u In Real AnalogInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y1 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y2 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y3 Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y4 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y_1 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y_2 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y_3 Out Real AnalogOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.reaRep2.y_4 Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.pro3_1.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.pro3_1.u2 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.pro3_1.y Out Real AnalogOutput
@@ -2174,10 +2174,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi2.u2 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi2.u3 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi2.y Out Real AnalogOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u1 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u2 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u3 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u4 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u_1 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u_2 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u_3 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.u_4 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booToRea4_1.u In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booToRea4_1.y Out Real AnalogOutput
@@ -2257,10 +2257,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.greThr3_3.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.greThr3_4.u In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.greThr3_4.y Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u1 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u2 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u3 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u4 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u_1 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u_2 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u_3 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.u_4 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.mulAnd1.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi3_1.u1 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi3_1.u2 In Bool DigitalInput
@@ -2279,10 +2279,10 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi3_4.u3 In Real AnalogInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.swi3_4.y Out Real AnalogOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.u In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y1 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y2 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y3 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y4 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y_1 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y_2 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y_3 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep4.y_4 Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi3_1.u2 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi3_1.u3 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.logSwi3_1.y Out Bool DigitalOutput
@@ -2303,16 +2303,16 @@ point_list: 595
   http://example.org#g36.source.multizone_vav_relief_fan_group.truDel_3.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.truDel_4.u In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.truDel_4.y Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u1 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u2 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u3 In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u4 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u_1 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u_2 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u_3 In Bool DigitalInput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.u_4 In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.mulOr1.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.u In Bool DigitalInput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y1 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y2 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y3 Out Bool DigitalOutput
-  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y4 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y_1 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y_2 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y_3 Out Bool DigitalOutput
+  http://example.org#g36.source.multizone_vav_relief_fan_group.booRep5.y_4 Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.not5_1.u In Bool DigitalInput
   http://example.org#g36.source.multizone_vav_relief_fan_group.not5_1.y Out Bool DigitalOutput
   http://example.org#g36.source.multizone_vav_relief_fan_group.not5_2.u In Bool DigitalInput

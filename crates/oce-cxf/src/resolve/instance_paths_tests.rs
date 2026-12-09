@@ -311,7 +311,7 @@ fn twelve_driven(sum: &str) -> Vec<u8> {
     let boundary: Vec<String> = (0..12)
         .map(|k| {
             format!(
-                r#"{{"@id":"urn:M.u{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}},"S231:isConnectedTo":{{"@id":"{sum}.u{}"}}}}"#,
+                r#"{{"@id":"urn:M.u{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}},"S231:isConnectedTo":{{"@id":"{sum}.u_{}"}}}}"#,
                 k + 1
             )
         })
@@ -323,12 +323,12 @@ fn twelve_driven(sum: &str) -> Vec<u8> {
     let ports: Vec<String> = (1..=12)
         .map(|k| {
             format!(
-                r#"{{"@id":"{sum}.u{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}}}}"#
+                r#"{{"@id":"{sum}.u_{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}}}}"#
             )
         })
         .collect();
     let inputs = (1..=12)
-        .map(|k| format!(r#"{{"@id":"{sum}.u{k}"}}"#))
+        .map(|k| format!(r#"{{"@id":"{sum}.u_{k}"}}"#))
         .collect::<Vec<_>>()
         .join(",");
     format!(

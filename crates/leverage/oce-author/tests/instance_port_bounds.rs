@@ -141,17 +141,17 @@ fn port_override_errors_point_to_the_named_instance_port() {
 
 #[test]
 fn overrides_use_the_configured_interface_even_on_an_inactive_block() {
-    let text = "sequence S\nderived_from none\nparam active : Boolean = false\nblock sum = CDL.Reals.MultiSum(nin = 2, k = [1, 1]) @if \"active\"\nport sum.u2 @min 0\n";
+    let text = "sequence S\nderived_from none\nparam active : Boolean = false\nblock sum = CDL.Reals.MultiSum(nin = 2, k = [1, 1]) @if \"active\"\nport sum.u_2 @min 0\n";
     let model = parse_text(text).unwrap();
     assert!(validate_author_side(&model).is_empty());
-    let model = parse_text(&text.replace("sum.u2", "sum.u3")).unwrap();
+    let model = parse_text(&text.replace("sum.u_2", "sum.u_3")).unwrap();
     assert_eq!(
         codes(&validate_author_side(&model)),
-        [("unknown-port", "sum.u3".into())]
+        [("unknown-port", "sum.u_3".into())]
     );
-    for invalid in ["sum", "sum.u2.y", "sum .u2", "sum. u2"] {
+    for invalid in ["sum", "sum.u_2.y", "sum .u2", "sum. u2"] {
         assert!(
-            parse_text(&text.replace("sum.u2", invalid)).is_err(),
+            parse_text(&text.replace("sum.u_2", invalid)).is_err(),
             "{invalid}"
         );
     }

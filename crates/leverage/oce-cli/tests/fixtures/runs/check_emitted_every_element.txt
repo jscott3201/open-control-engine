@@ -64,7 +64,7 @@ exit: 0
     },
     {
       "display_unit": null,
-      "driver_path": "urn:oce:author:every_element.gain.y1",
+      "driver_path": "urn:oce:author:every_element.gain.y_1",
       "enumeration": null,
       "path": "urn:oce:author:every_element.yGain1",
       "quantity": null,
@@ -73,7 +73,7 @@ exit: 0
     },
     {
       "display_unit": null,
-      "driver_path": "urn:oce:author:every_element.gain.y2",
+      "driver_path": "urn:oce:author:every_element.gain.y_2",
       "enumeration": null,
       "path": "urn:oce:author:every_element.yGain2",
       "quantity": null,
@@ -109,7 +109,7 @@ exit: 0
     },
     {
       "display_unit": null,
-      "driver_path": "urn:oce:author:every_element.tab.y1",
+      "driver_path": "urn:oce:author:every_element.tab.y_1",
       "enumeration": null,
       "path": "urn:oce:author:every_element.yTab",
       "quantity": null,

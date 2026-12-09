@@ -6,8 +6,6 @@
 // Shared helper, declared once for this binary in its root `facade.rs`.
 use crate::content_id_corpus as corpus;
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use corpus::*;
 use serde_json::Value;
 
@@ -70,86 +68,84 @@ fn every_order_spelling_and_namespace_rewrite_keeps_the_id_of_every_document() {
     assert_eq!(checked, 47 * ALWAYS_SAME.len());
 }
 
-/// A block's resolved binding as `Topology` reports it, keyed by instance path: class, input and
-/// output connector paths in port-index order, and parameters sorted by name (bits for Reals).
-type Binding = BTreeMap<String, (String, Vec<String>, Vec<String>, Vec<String>)>;
-
-fn binding(engine: &oce_api::Engine) -> (Binding, BTreeSet<(String, String)>) {
-    let topology = engine.topology();
-    let blocks = topology
-        .blocks
-        .iter()
-        .map(|block| {
-            let mut params: Vec<String> = block
-                .params
-                .iter()
-                .map(|(name, value)| match value {
-                    oce_api::Value::Real(x) => format!("{name}={:016x}", x.to_bits()),
-                    other => format!("{name}={other:?}"),
-                })
-                .collect();
-            params.sort();
-            (
-                block.instance_path.to_string(),
-                (
-                    block.class_iri.to_string(),
-                    block.inputs.iter().map(ToString::to_string).collect(),
-                    block.outputs.iter().map(ToString::to_string).collect(),
-                    params,
-                ),
-            )
-        })
-        .collect();
-    let edges = topology
+/// Compare the complete topology, including boundary fan-out and output drivers. Only
+/// collection order without wiring meaning is normalized; each block's port order is retained.
+fn wiring(engine: &oce_api::Engine) -> oce_api::Topology {
+    let mut topology = engine.topology();
+    for block in &mut topology.blocks {
+        block.params.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    topology
         .connections
-        .iter()
-        .map(|edge| (edge.from.to_string(), edge.to.to_string()))
-        .collect();
-    (blocks, edges)
+        .sort_by(|a, b| (&a.from, &a.to).cmp(&(&b.from, &b.to)));
+    topology.external_inputs.sort();
+    topology
 }
 
 #[test]
-fn leaf_port_and_parameter_list_reversals_keep_the_id_exactly_when_the_binding_is_unchanged() {
-    // Reversing a leaf's `hasInput`/`hasOutput` keeps the id when its ports bind by name, and is
-    // a rewire (a same-kind port swap on a positional block), which moves it, when they bind by
-    // position. `hasParameter` order never reaches a ground value in this corpus.
-    let (mut kept, mut rewired) = (0, Vec::new());
-    for name in corpus() {
-        let document = fixture_json(&name);
-        let original = load(&fixture_bytes(&name));
-        let (original_blocks, original_edges) = binding(&original);
-        let original_id = original.content_id().unwrap();
+fn leaf_list_reversals_preserve_the_full_binding_and_pinned_id() {
+    let mut checked = 0;
+    for row in include_str!("fixtures/content_id/pin.tsv")
+        .lines()
+        .filter(|s| !s.starts_with('#'))
+    {
+        let (pin, path) = row.split_once('\t').unwrap();
+        let name = path
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .strip_suffix(".jsonld")
+            .unwrap();
+        let document = fixture_json(name);
+        let original = load(&fixture_bytes(name));
+        assert_eq!(original.content_id().unwrap().as_str(), pin, "{name}");
+        let expected = wiring(&original);
         for key in ["S231:hasInput", "S231:hasOutput", "S231:hasParameter"] {
-            let bytes = to_bytes(&reverse_relation(&document, key, |node| {
-                !is_composite(node)
-            }));
-            let variant = try_load(&bytes)
-                .unwrap_or_else(|| panic!("{name}: leaf `{key}` reversed must still load"));
-            let (blocks, edges) = binding(&variant);
-            let same_binding = blocks == original_blocks && edges == original_edges;
-            let same_id = variant.content_id().unwrap() == original_id;
-            assert_eq!(same_id, same_binding, "{name}: leaf `{key}` reversed");
-            if same_binding {
-                kept += 1;
-            } else {
-                assert_ne!(key, "S231:hasParameter", "{name}");
-                rewired.push(format!("{name} {key}"));
-            }
+            let reversed = reverse_relation(&document, key, |node| !is_composite(node));
+            let variant = load(&to_bytes(&reversed));
+            assert_eq!(wiring(&variant), expected, "{name}: leaf `{key}` reversed");
+            assert_eq!(variant.content_id().unwrap().as_str(), pin, "{name}: {key}");
+            checked += 1;
         }
     }
-    assert_eq!(kept + rewired.len(), 47 * 3);
-    // Both arms are exercised: the positional fixtures rebind ports.
-    assert_eq!(
-        rewired,
-        [
-            "multizone_vav_outdoor_airflow_sumzone S231:hasInput",
-            "multizone_vav_outdoor_airflow_sumzone S231:hasOutput",
-            "multizone_vav_outdoor_airflow_title24_sumzone S231:hasInput",
-            "multizone_vav_outdoor_airflow_title24_sumzone S231:hasOutput",
-            "multizone_vav_relief_fan_group S231:hasInput",
-            "multizone_vav_relief_fan_group S231:hasOutput",
-        ]
-    );
+    assert_eq!(checked, 47 * 3);
+}
+
+#[test]
+fn exchanging_two_same_kind_vector_targets_changes_the_wiring_and_id() {
+    for (name, driver, receiver) in [
+        ("multizone_vav_outdoor_airflow_sumzone", "mul", "mulSum"),
+        (
+            "multizone_vav_outdoor_airflow_title24_sumzone",
+            "mul",
+            "mulSum",
+        ),
+        ("multizone_vav_relief_fan_group", "intEqu", "mulAnd"),
+    ] {
+        let mut document = fixture_json(name);
+        let original = load(&to_bytes(&document));
+        let root = root(&document);
+        let targets = [1, 2].map(|i| format!("{root}.{receiver}.u_{i}"));
+        let kind = |target: &str| node(&document, target).unwrap()["@type"].as_str().unwrap();
+        assert_eq!(kind(&targets[0]), kind(&targets[1]));
+        for (index, target) in targets.iter().enumerate() {
+            let source = format!("{root}.{driver}_{}.y", index + 1);
+            let wire = &mut node_mut(&mut document, &source)["S231:isConnectedTo"]["@id"];
+            assert_eq!(wire.as_str(), Some(target.as_str()));
+            *wire = Value::String(targets[1 - index].clone());
+        }
+        let swapped = load(&to_bytes(&document));
+        assert_ne!(
+            wiring(&original).connections,
+            wiring(&swapped).connections,
+            "{name}"
+        );
+        assert_ne!(
+            original.content_id().unwrap(),
+            swapped.content_id().unwrap(),
+            "{name}"
+        );
+    }
 }
 
 #[test]

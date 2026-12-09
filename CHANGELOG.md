@@ -66,6 +66,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### CXF import
 
+- **Breaking:** Hosts that name vector or matrix elements by path must use OBC §8.6 spelling:
+  `sum.u_1` for the first vector input and `rep.y_1_2` for matrix row 1, column 2.
+  A scalar declared as `add.u1` keeps that name. The zero-match positional fallback is removed
+  on every class: only declared names and `in{k}`/`out{k}` markers on their own side at their
+  own index bind (GitHub #958, issue #528).
 - Refuse conflicting active declarations on an inactive port at a nested boundary, including
   when the root and a nested composite list the same port in the same direction. Report one
   `malformed-document` on the port, except when the root declares it both ways and it has an

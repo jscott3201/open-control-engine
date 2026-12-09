@@ -177,7 +177,7 @@ fn only_the_instance_at_a_zero_hold_warns() {
 fn one_stage(hold: &str, root: &[Param]) -> Vec<u8> {
     let shape = Shape {
         class: "CDL.Integers.Stage",
-        output: "Integer",
+        output: ("y", "Integer"),
         inputs: &[("u", "Real")],
     };
     one_block(
@@ -424,7 +424,7 @@ const MESSAGE_BYTES: usize = 315;
 fn dense_stages(count: usize) -> Vec<u8> {
     let base = format!("urn:{}", "x".repeat(DENSE_IRI_BYTES - 4 - 6));
     let block = |k: usize| format!("b:{k:06}");
-    let port = |k: usize, name: &str| format!("urn:{name}{k:06}");
+    let port = |k: usize, name: &str| format!("urn:{k:05}.{name}");
     let mut graph = vec![
         json!({
             "@id": "urn:m",

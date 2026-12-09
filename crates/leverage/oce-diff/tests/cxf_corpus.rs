@@ -54,6 +54,10 @@ fn assert_empty(diff: &Diff, blocks: usize, context: &str) {
     );
     assert!(diff.notes.is_empty(), "{context}: {:?}", diff.notes);
     assert!(
+        diff.graph.is_empty() && diff.interface.is_empty(),
+        "{context}"
+    );
+    assert!(
         diff.parameters.is_empty() && diff.metadata.is_empty(),
         "{context}"
     );
@@ -259,22 +263,18 @@ fn a_name_holding_a_delimiter_is_refused_in_every_corpus_document() {
 }
 
 #[test]
-fn reversing_every_port_list_moves_the_id_exactly_when_the_diff_sees_a_change() {
-    // Named ports bind in class-signature order whatever the list order; unnamed (vector) ports
-    // bind by position, so reversing them rewires. The diff and the id agree on which is which.
-    let (mut kept, mut moved) = (Vec::new(), Vec::new());
-    for (path, original) in loaded_corpus() {
+fn reversing_both_port_lists_preserves_every_pinned_id_and_diffs_empty() {
+    let originals = loaded_corpus();
+    assert_eq!(originals.len(), 47);
+    for (path, original) in originals {
         let copy = load(&ports_reversed(&corpus_bytes(&path)));
-        let diff = compare_loaded(&original, &copy);
-        assert_eq!(diff.summary.equal, copy.id == original.id, "{path}");
-        if diff.summary.equal {
-            kept.push(path);
-        } else {
-            assert!(!diff.graph.is_empty(), "{path}");
-            moved.push(path);
-        }
+        assert_eq!(copy.id, original.id, "{path}");
+        assert_empty(
+            &compare_loaded(&original, &copy),
+            original.topology.blocks.len(),
+            &path,
+        );
     }
-    assert_eq!((kept.len(), moved.len()), (44, 3), "{moved:?}");
 }
 
 #[test]

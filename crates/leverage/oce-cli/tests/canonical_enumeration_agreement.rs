@@ -126,7 +126,7 @@ const CALENDAR: Doc<'static> = Doc {
 const TIME_TABLE: Doc<'static> = Doc {
     class: "CDL.Reals.Sources.TimeTable",
     inputs: &[],
-    outputs: &[("y1", "Real")],
+    outputs: &[("y_1", "Real")],
     extra: &[(
         "table",
         r#""S231:isArray": true, "S231:numberDimensions": 2, "S231:sizeOfDimensions": "(2, 2)", "S231:value": [0.0, 0.0, 2.0, 2.0]"#,
@@ -294,8 +294,8 @@ fn gain(rows: usize, cols: usize, extra: &[(&str, &str)]) -> Vec<u8> {
         ),
     )];
     members.extend(extra.iter().map(|(n, m)| (*n, (*m).to_owned())));
-    let inputs: Vec<(String, &str)> = (1..=cols).map(|i| (format!("u{i}"), "Real")).collect();
-    let outputs: Vec<(String, &str)> = (1..=rows).map(|i| (format!("y{i}"), "Real")).collect();
+    let inputs: Vec<(String, &str)> = (1..=cols).map(|i| (format!("u_{i}"), "Real")).collect();
+    let outputs: Vec<(String, &str)> = (1..=rows).map(|i| (format!("y_{i}"), "Real")).collect();
     let inputs: Vec<(&str, &str)> = inputs.iter().map(|(n, t)| (n.as_str(), *t)).collect();
     let outputs: Vec<(&str, &str)> = outputs.iter().map(|(n, t)| (n.as_str(), *t)).collect();
     let doc = Doc {

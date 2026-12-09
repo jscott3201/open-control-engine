@@ -18,7 +18,8 @@ use oce_api::{ClassPortsError, DiagCode, Engine, Value, class_ports};
 use oce_graph::blob::{BlobError, decode};
 use oce_graph::{EvalContext, eval_tick};
 use parameter_documents::{
-    Param, Shape, document, loaded, outputs, outputs_driven, param, source, table, value, vector,
+    Param, Shape, TIME_TABLE, document, loaded, outputs, outputs_driven, param, source, table,
+    value, vector,
 };
 
 const BLOCK: &str = "http://example.org#S.blk";
@@ -122,7 +123,7 @@ fn a_real_parameter_in_the_wrong_case_is_refused_and_spelt_right_runs_as_written
 fn a_boolean_parameter_misspelt_is_refused_and_spelt_right_runs_as_written() {
     let hysteresis = Shape {
         class: "CDL.Reals.Hysteresis",
-        output: "Boolean",
+        output: ("y", "Boolean"),
         inputs: &[("u", "Real")],
     };
     let with = |name: &str| {
@@ -155,7 +156,7 @@ fn a_boolean_parameter_misspelt_is_refused_and_spelt_right_runs_as_written() {
 fn an_enumeration_parameter_misspelt_is_refused_and_spelt_right_is_held() {
     let pid = Shape {
         class: "CDL.Reals.PID",
-        output: "Real",
+        output: ("y", "Real"),
         inputs: &[("u_s", "Real"), ("u_m", "Real")],
     };
     let member = r#""Buildings.Controls.OBC.CDL.Types.SimpleController.P""#;
@@ -184,8 +185,8 @@ fn an_enumeration_parameter_misspelt_is_refused_and_spelt_right_is_held() {
 fn an_array_parameter_misspelt_is_refused_at_each_element_and_spelt_right_sums_as_written() {
     let sum = Shape {
         class: "CDL.Reals.MultiSum",
-        output: "Real",
-        inputs: &[("u1", "Real"), ("u2", "Real")],
+        output: ("y", "Real"),
+        inputs: &[("u_1", "Real"), ("u_2", "Real")],
     };
     let nin = value("nin", "2");
     assert_eq!(
@@ -206,7 +207,7 @@ fn an_array_parameter_misspelt_is_refused_at_each_element_and_spelt_right_sums_a
         ]
     );
     let mut engine = loaded(&document(&sum, &[nin, vector("k", 2, "[2.0, 3.0]")], &[]));
-    let driven = [("u1", Value::Real(1.0)), ("u2", Value::Real(10.0))];
+    let driven = [("u_1", Value::Real(1.0)), ("u_2", Value::Real(10.0))];
     assert_eq!(
         outputs_driven(&mut engine, &[0.0], &driven),
         [Value::Real(32.0)]
@@ -227,9 +228,8 @@ fn an_array_parameter_misspelt_is_refused_at_each_element_and_spelt_right_sums_a
 
 #[test]
 fn a_table_parameter_misspelt_is_refused_and_spelt_right_interpolates_as_written() {
-    let time_table = source("CDL.Reals.Sources.TimeTable", "Real");
     let refused = unknown_names(&document(
-        &time_table,
+        &TIME_TABLE,
         &[table("tabel", "[0.0, 2.0, 1.0, 4.0]")],
         &[],
     ));
@@ -243,7 +243,7 @@ fn a_table_parameter_misspelt_is_refused_and_spelt_right_interpolates_as_written
         )
     );
     let mut engine = loaded(&document(
-        &time_table,
+        &TIME_TABLE,
         &[table("table", "[0.0, 2.0, 1.0, 4.0]")],
         &[],
     ));
@@ -257,7 +257,7 @@ fn a_table_parameter_misspelt_is_refused_and_spelt_right_interpolates_as_written
 fn a_name_another_class_declares_is_refused_on_a_class_that_does_not() {
     let not = Shape {
         class: "CDL.Logical.Not",
-        output: "Boolean",
+        output: ("y", "Boolean"),
         inputs: &[("u", "Boolean")],
     };
     assert_eq!(
@@ -289,8 +289,8 @@ fn a_composite_parameter_of_any_name_loads_and_a_block_reads_it_by_reference() {
 fn element_spellings_other_rules_own_are_refused_by_them_alone() {
     let sum = Shape {
         class: "CDL.Reals.MultiSum",
-        output: "Real",
-        inputs: &[("u1", "Real"), ("u2", "Real")],
+        output: ("y", "Real"),
+        inputs: &[("u_1", "Real"), ("u_2", "Real")],
     };
     for (name, expected) in [
         ("k_01", "non-canonical-element-name"),
@@ -317,7 +317,7 @@ fn conditional(guard: &str, extra: &[Param]) -> String {
         name: p.name.clone(),
         members: p.members.clone(),
     }));
-    let doc = document(&source("CDL.Reals.Sources.TimeTable", "Real"), &params, &[]);
+    let doc = document(&TIME_TABLE, &params, &[]);
     let block = format!(r#""@id": "{BLOCK}","#);
     let with_input = doc.replacen(
         &format!("{block}\n      \"@type\""),

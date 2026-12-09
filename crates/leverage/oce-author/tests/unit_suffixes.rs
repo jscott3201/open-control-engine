@@ -123,7 +123,7 @@ fn the_wire_form_and_the_emitter_see_only_the_base_value() {
 #[test]
 fn a_suffix_the_parameter_cannot_take_is_refused_at_its_assignment() {
     let text = format!(
-        "{HEAD}param p : Real = 1 h\nin u : Boolean\nin x : Real\nout y : Boolean\nout z : Real\nblock del = CDL.Logical.TrueDelay(delayTime = 5 K)\nblock hol = CDL.Logical.TrueFalseHold(trueHoldDuration = 1 Hz, falseHoldDuration = 2 H)\nblock hys = CDL.Reals.Hysteresis(uLow = 1 h, uHigh = 2 K)\nblock sum = CDL.Reals.MultiSum(nin = 2, k = [1 min, 2])\nu -> del.u\ndel.y -> hol.u\nhol.y -> y\nx -> hys.u\nx -> sum.u1\nx -> sum.u2\nsum.y -> z\n"
+        "{HEAD}param p : Real = 1 h\nin u : Boolean\nin x : Real\nout y : Boolean\nout z : Real\nblock del = CDL.Logical.TrueDelay(delayTime = 5 K)\nblock hol = CDL.Logical.TrueFalseHold(trueHoldDuration = 1 Hz, falseHoldDuration = 2 H)\nblock hys = CDL.Reals.Hysteresis(uLow = 1 h, uHigh = 2 K)\nblock sum = CDL.Reals.MultiSum(nin = 2, k = [1 min, 2])\nu -> del.u\ndel.y -> hol.u\nhol.y -> y\nx -> hys.u\nx -> sum.u_1\nx -> sum.u_2\nsum.y -> z\n"
     );
     let findings = validate_text_author_side(&text).expect("parses");
     let mismatches: Vec<(&str, Option<Location>)> = findings

@@ -81,6 +81,27 @@ fn the_text_forms_diff_is_oce_diffs_golden_once_the_envelope_is_removed() {
 }
 
 #[test]
+fn a_loaded_vector_input_rewire_names_the_canonical_element() {
+    let dir = scratch("diff_vector_input");
+    let base = "sequence test\nderived_from none\nin a : Real\nin b : Real\nout total : Real\n\
+                block sum = CDL.Reals.MultiSum(nin = 2)\na -> sum.u_1\nb -> sum.u_2\nsum.y -> total\n";
+    let head = base
+        .replace("a -> sum.u_1", "b -> sum.u_1")
+        .replace("b -> sum.u_2", "a -> sum.u_2");
+    write(&dir, "base.jsonld", &emitted(base));
+    write(&dir, "head.jsonld", &emitted(&head));
+    let run = oce_in(&dir, &["diff", "base.jsonld", "head.jsonld"], b"");
+    assert_eq!(run.code, 1, "{}", run.transcript());
+    assert_eq!(
+        run.report()["diff"]["graph"],
+        serde_json::json!([
+            {"kind": "rewired", "subject": "sum.u_1", "old": "a", "new": "b"},
+            {"kind": "rewired", "subject": "sum.u_2", "old": "b", "new": "a"}
+        ])
+    );
+}
+
+#[test]
 fn the_cxf_forms_diff_is_oce_diffs_cxf_golden_once_the_envelope_is_removed() {
     let dir = example_forms("diff_files_cxf");
     for name in EXAMPLES {

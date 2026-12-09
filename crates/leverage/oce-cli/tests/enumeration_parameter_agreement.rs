@@ -122,7 +122,7 @@ const CALENDAR: Doc<'static> = Doc {
 const TIME_TABLE: Doc<'static> = Doc {
     class: "CDL.Reals.Sources.TimeTable",
     inputs: &[],
-    outputs: &[("y1", "Real")],
+    outputs: &[("y_1", "Real")],
     extra: &[(
         "table",
         r#""S231:isArray": true, "S231:numberDimensions": 2, "S231:sizeOfDimensions": "(2, 2)", "S231:value": [0.0, 0.0, 2.0, 2.0]"#,

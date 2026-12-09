@@ -462,7 +462,7 @@ fn vector_port_element_collapses_to_its_declared_stem() {
     let flat = canon_test_flat();
     let id = |p: &str| p.to_owned();
     assert_eq!(
-        structural_oracle::compare::canon_endpoint(&flat, &id, "booRep.y3"),
+        structural_oracle::compare::canon_endpoint(&flat, &id, "booRep.y_3"),
         "booRep.y"
     );
     // root-level array ports use the underscore spelling

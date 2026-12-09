@@ -27,7 +27,7 @@ block sum3 = CDL.Reals.MultiSum(k = [ # inside the list, before its first item
     2.0])
 # above a connection
 TOut -> hys.u # end-of-line on a connection
-hys.y -> sum3.u1
+hys.y -> sum3.u_1
 
 # Trailing comment one.
 

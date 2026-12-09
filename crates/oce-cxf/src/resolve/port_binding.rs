@@ -25,16 +25,8 @@
 //! When a document names its ports the way the class does, the ports are permuted into signature
 //! order and the model is wired correctly. Rejecting instead would refuse valid input.
 //!
-//! # When binding does not apply
-//!
-//! [`match_names`] answers [`Binding::Positional`] whenever no port IRI names a declared port, and
-//! that is the common, correct case rather than a failure:
-//!
-//! - this engine's own exporter mints `…​.in0` / `…​.out0`, which name positions, not ports;
-//! - 28 registered classes declare no names at all (`oce_blocks::port_names`) — width-driven ones,
-//!   because a flattened `u[nin]` has no 1:1 correspondence to record, plus the three
-//!   `Sources.TimeTable` classes;
-//! - hand-built models never went through a document.
+//! Both fixed ports and parameter-shaped ports bind by their resolved name. The only positional
+//! spellings are the exporter's own markers, on their declared side and at their own index.
 //!
 //! The `hasInstance` dialect never binds positionally: its derived port vectors are already
 //! signature-ordered and every identity — a member IRI or a padded `<owner>.<name>` — carries
@@ -48,14 +40,16 @@
 //! rather than a guess.
 
 use crate::resolve::ResolverDiagnostics;
-use oce_diag::{DiagCode, Diagnostic};
+use oce_blocks::{PortSide, ResolvedBlockSignature};
+use oce_diag::{DiagCode, Diagnostic, quoted_identifier};
 use oce_model::{BlockInstance, ConnectorId};
+use std::collections::HashMap;
 
 use super::local_name;
 
 /// How a document's port array corresponds to its class's declared ports.
 pub(super) enum Binding {
-    /// No port IRI names a declared port. Bind by array position, as before.
+    /// Nothing to permute (empty, or arity disagreement diagnosed by the caller).
     Positional,
     /// `order[i]` is the document-array index of the port belonging at signature position `i`.
     /// Identity when the document already listed ports in declaration order.
@@ -72,52 +66,40 @@ pub(super) enum Binding {
 /// Match one side's port IRIs against the class's declared port names for that side.
 ///
 /// Identity comes from the IRI's local name — the segment after the last `.`, the same rule
-/// `docs/cxf-composite-subset.md` already uses for parameter binding references. A document whose
-/// IRIs carry no such segment simply matches nothing and binds positionally, which is why an
-/// unfamiliar IRI shape degrades to today's behavior instead of erroring.
+/// `docs/cxf-composite-subset.md` already uses for parameter binding references.
 ///
 /// Returns [`Binding::Positional`] when the two sides disagree on count: arity is
 /// [`check_and_bind`]'s diagnostic to emit, and a second one for the same defect would be noise.
-pub(super) fn match_names(port_iris: &[&str], names: &[&str]) -> Binding {
-    if port_iris.len() != names.len() {
+pub(super) fn match_names(side: PortSide, port_iris: &[&str], names: &[&str]) -> Binding {
+    if port_iris.len() != names.len() || names.is_empty() {
         return Binding::Positional;
     }
-    let leaves: Vec<&str> = port_iris.iter().map(|iri| local_name(iri)).collect();
-    let mut order = Vec::with_capacity(names.len());
-    let mut taken = vec![false; leaves.len()];
+    let positions: HashMap<_, _> = names
+        .iter()
+        .copied()
+        .enumerate()
+        .map(|(i, name)| (name, i))
+        .collect();
+    let prefix = match side {
+        PortSide::Input => "in",
+        PortSide::Output => "out",
+    };
+    let mut order = vec![usize::MAX; names.len()];
     let mut matched = 0usize;
-    for (position, name) in names.iter().enumerate() {
-        // Duplicate leaves are consumed one apiece rather than both resolving to the first, so a
-        // document with two ports of the same local name can never bind two signature positions to
-        // one connector; the leftover falls through as unmatched and the side reports Partial.
-        let found = leaves
-            .iter()
-            .enumerate()
-            .find(|(k, leaf)| *leaf == name && !taken[*k])
-            .map(|(k, _)| k);
-        match found.or_else(|| {
-            let input_marker = format!("in{position}");
-            let output_marker = format!("out{position}");
-            leaves
-                .iter()
-                .enumerate()
-                .find(|(k, leaf)| {
-                    !taken[*k]
-                        && *k == position
-                        && (**leaf == input_marker || **leaf == output_marker)
-                })
-                .map(|(k, _)| k)
-        }) {
-            Some(k) => {
-                taken[k] = true;
-                order.push(k);
-                matched += 1;
-            }
-            None => order.push(usize::MAX),
+    for (k, iri) in port_iris.iter().enumerate() {
+        let leaf = local_name(iri);
+        let position = positions
+            .get(leaf)
+            .copied()
+            .or_else(|| (leaf.strip_prefix(prefix)? == k.to_string()).then_some(k));
+        if let Some(i) = position
+            && order[i] == usize::MAX
+        {
+            order[i] = k;
+            matched += 1;
         }
     }
     match matched {
-        0 => Binding::Positional,
         n if n == names.len() => Binding::Permuted(order),
         n => Binding::Partial {
             matched: n,
@@ -147,50 +129,99 @@ pub(super) fn apply(order: &[usize], ports: &mut [ConnectorId]) {
 /// to `oce-validate`.
 pub(super) fn check_and_bind(
     block: &mut BlockInstance,
-    class_path: &str,
+    signature: &ResolvedBlockSignature<'_>,
     subject: &str,
-    want: (usize, usize),
     port_iris: (&[&str], &[&str]),
     diags: &mut ResolverDiagnostics,
 ) {
+    let class_path = signature.class_path;
+    let want = (signature.inputs.len(), signature.outputs.len());
     let got = (block.inputs.len(), block.outputs.len());
     if got != want {
         let ((got_in, got_out), (want_in, want_out)) = (got, want);
-        diags.push(
+        diags.raise_on(subject, || {
             Diagnostic::error(
                 DiagCode::MalformedDocument,
                 format!(
                     "block interface mismatch for `{class_path}`: declared {got_in} \
                      input(s)/{got_out} output(s), class requires {want_in}/{want_out}",
-                    class_path = oce_diag::quoted_identifier(class_path)
+                    class_path = quoted_identifier(class_path)
                 ),
             )
-            .with_subject(subject.to_owned()),
-        );
+        });
         return;
     }
-    let Some(named) = oce_blocks::port_names::port_names(class_path) else {
-        return;
+    let resolved;
+    let (input_names, output_names);
+    let mut refuse = |error: oce_blocks::ResolvedPortsError| {
+        diags.raise_on(subject, || match error {
+            oce_blocks::ResolvedPortsError::NameCollision { owner, name } => Diagnostic::error(
+                DiagCode::DuplicateId,
+                format!(
+                    "`{}`: colliding local name `{}`",
+                    quoted_identifier(owner),
+                    quoted_identifier(&name)
+                ),
+            ),
+            other => Diagnostic::error(DiagCode::PortNameMismatch, other.to_string()),
+        });
     };
-    for (iris, names, ports, side) in [
-        (port_iris.0, named.inputs, &mut block.inputs, "input"),
-        (port_iris.1, named.outputs, &mut block.outputs, "output"),
+    let (inputs, outputs) = if let Some(named) = oce_blocks::port_names::port_names(class_path) {
+        if let Err(error) = named.check_namespace(&block.params) {
+            refuse(error);
+            return;
+        }
+        (named.inputs, named.outputs)
+    } else {
+        resolved = match oce_blocks::ports_for_signature(signature, &block.params) {
+            Ok(ports) => ports,
+            Err(error) => {
+                refuse(error);
+                return;
+            }
+        };
+        input_names = resolved
+            .inputs
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>();
+        output_names = resolved
+            .outputs
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>();
+        (input_names.as_slice(), output_names.as_slice())
+    };
+    for (iris, names, ports, side, direction) in [
+        (
+            port_iris.0,
+            inputs,
+            &mut block.inputs,
+            "input",
+            PortSide::Input,
+        ),
+        (
+            port_iris.1,
+            outputs,
+            &mut block.outputs,
+            "output",
+            PortSide::Output,
+        ),
     ] {
-        match match_names(iris, names) {
+        match match_names(direction, iris, names) {
             Binding::Positional => {}
             Binding::Permuted(order) => apply(&order, ports),
-            Binding::Partial { matched, total } => diags.push(
+            Binding::Partial { matched, total } => diags.raise_on(subject, || {
                 Diagnostic::error(
                     DiagCode::PortNameMismatch,
                     format!(
                         "block `{class_path}`: {matched} of {total} {side} port(s) name a declared \
                          port of the class and the rest do not, so the port list can be read \
                          neither by name nor by position",
-                        class_path = oce_diag::quoted_identifier(class_path)
+                        class_path = quoted_identifier(class_path)
                     ),
                 )
-                .with_subject(subject.to_owned()),
-            ),
+            }),
         }
     }
 }

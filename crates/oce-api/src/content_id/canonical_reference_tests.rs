@@ -94,7 +94,7 @@ fn generated(n: usize) -> Vec<u8> {
     let abs: Vec<String> = (0..n)
         .map(|i| format!("{}seq.abs{}", namespaces[i % 3], i / 2))
         .collect();
-    let sum_inputs: Vec<String> = (1..=n).map(|i| format!("urn:s:sum.u{i}")).collect();
+    let sum_inputs: Vec<String> = (1..=n).map(|i| format!("urn:s:sum.u_{i}")).collect();
     for (block, sum_input) in abs.iter().zip(&sum_inputs) {
         nodes.push(format!(
             "{{ \"@id\": \"{block}\", \"@type\": \"{T}Reals.Abs\", \"S231:hasInput\": \

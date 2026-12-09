@@ -11,12 +11,10 @@ use crate::port_names::{all_port_names, port_names};
 use crate::{ParamRule, PortKind, lookup};
 use oce_model::ParamTable;
 
-/// Classes that bind positionally, and the reason each one does. Pinned by name rather than by
-/// count alone: a class silently joining this set loses its nominal guard, which is exactly the
-/// direction that fails open.
+/// Classes with a table-shaped interface and no structural width rule. Their output names come
+/// from the resolved layout rather than the fixed-name table.
 const EXPECTED_UNNAMED: &[&str] = &[
-    // Upstream declares an array output `y[nout]`; the registry carries a single output, so no
-    // scalar name is truthful here.
+    // Upstream declares `y[nout]`; even a table with one value column has a vector element `y_1`.
     "CDL.Integers.Sources.TimeTable",
     "CDL.Logical.Sources.TimeTable",
     "CDL.Reals.Sources.TimeTable",
@@ -107,10 +105,7 @@ fn no_class_is_named_twice() {
     );
 }
 
-/// The classes that bind positionally are exactly the ones documented as doing so.
-///
-/// A class dropping out of the table is invisible at runtime — it simply stops being checked — so
-/// the omission set is pinned by name, not merely counted.
+/// Every registry class outside the fixed-name table has a width rule or a TimeTable layout.
 #[test]
 fn unnamed_classes_are_exactly_the_documented_exemptions() {
     let mut unnamed: Vec<&str> = Vec::new();
@@ -144,11 +139,11 @@ fn unnamed_classes_are_exactly_the_documented_exemptions() {
     expected.sort_unstable();
     assert_eq!(
         unnamed, expected,
-        "the set of fixed-arity classes that bind positionally changed"
+        "the set of table-shaped classes outside the fixed-name table changed"
     );
     assert_eq!(
         width_driven, 25,
-        "width-driven class count changed; those classes carry no port names by construction"
+        "the number of classes with width-driven port names changed"
     );
 }
 

@@ -408,7 +408,7 @@ fn a_document_whose_parameter_rows_would_spell_one_path_does_not_load() {
     // The engine refuses the document, so no report lists two rows of one path; the sort that
     // would keep them in entry order is pinned by the crate's unit tests.
     let text = "sequence dup\nderived_from none\nin a : Real\nin b : Real\nout y : Real\n\
-                block g = CDL.Reals.MultiSum(nin = 2, k = [1.0, 2.0])\na -> g.u1\nb -> g.u2\ng.y -> y\n";
+                block g = CDL.Reals.MultiSum(nin = 2, k = [1.0, 2.0])\na -> g.u_1\nb -> g.u_2\ng.y -> y\n";
     let sequence = oce_author::parse_text(text).expect("the text parses");
     let cxf = oce_author::emit(&sequence, &oce_author::EmitOptions::new()).expect("emits");
     let mut document: Value = serde_json::from_slice(&cxf).expect("JSON");

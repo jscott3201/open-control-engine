@@ -54,6 +54,23 @@ fn borrowed(params: &[(String, Value)]) -> Vec<(&str, Value)> {
 }
 
 #[test]
+fn collision_messages_bound_and_escape_identifiers_without_changing_the_fields() {
+    let name = format!("u\t{}", "x".repeat(600));
+    let error = ClassPortsError::NameCollision {
+        class_path: "CDL.Bad\u{200b}Name",
+        name: name.clone(),
+    };
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "`CDL.Bad\\u{{200B}}Name`: colliding local name `u\\u{{0009}}{}…`",
+            "x".repeat(507)
+        )
+    );
+    assert!(matches!(error, ClassPortsError::NameCollision { name: raw, .. } if raw == name));
+}
+
+#[test]
 fn port_names_equal_the_connectors_the_import_bound_across_the_corpus() {
     let documents = corpus();
     assert!(documents.len() >= 47, "{} documents", documents.len());
@@ -279,7 +296,7 @@ fn a_width_at_the_maximum_resolves_and_one_past_it_is_refused() {
     assert_eq!(max, 1 << 20);
     let ports = class_ports("CDL.Logical.MultiAnd", &[("nin", Value::Integer(max))]).expect("ok");
     assert_eq!(ports.inputs.len(), max as usize);
-    assert_eq!(ports.inputs.last().unwrap().name, format!("u{max}"));
+    assert_eq!(ports.inputs.last().unwrap().name, format!("u_{max}"));
     for nin in [max + 1, -1, i64::MAX, i64::MIN] {
         let error =
             class_ports("CDL.Logical.MultiAnd", &[("nin", Value::Integer(nin))]).unwrap_err();
