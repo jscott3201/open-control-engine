@@ -46,7 +46,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   period, as in `VariablePulse.mo`; `-inf` and NaN read false. The minimum hold still applies.
   This matters for non-finite values produced inside the graph or admitted at the boundary with
   `NonFiniteInputPolicy::Admit`. The default `Refuse` policy planned in #363 rejects non-finite
-  external inputs before the block runs (issue #921).
+  external inputs before the block runs (GitHub #937, issue #921).
 
 ### Facade
 
