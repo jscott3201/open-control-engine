@@ -78,6 +78,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Execution core
 
+- Hosts can opt into checked execution with `Engine::with_execution_mode` or the blob
+  `CheckedExecutable`. A numeric refusal identifies the first live non-finite value and
+  preserves the last accepted frame for capture or retry. Checked loads and rebuilds reserve
+  candidate state and per-model warning storage before installation. Replay traces record
+  the loaded mode; reference remains the default (GitHub #958, issue #653).
+
 - Numeric refusal in the internal checked driver leaves the accepted frame intact and drops
   its buffered warnings, so the frame can be corrected and retried. The extra connector and
   word arrays are reserved by the internal checked loader; no public mode; execution unchanged

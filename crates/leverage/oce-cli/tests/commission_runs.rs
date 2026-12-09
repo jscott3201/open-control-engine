@@ -400,7 +400,7 @@ fn vocab_lists_every_code_and_cause_the_commissioning_transcripts_print() {
     assert_eq!(codes("unit_codes"), oce_verify::UNIT_ERROR_CODES);
     assert_eq!(
         codes("frame_refusal_codes"),
-        oce_verify::ENGINE_REFUSAL_CLASSES
+        oce_verify::REFERENCE_ENGINE_REFUSAL_CLASSES
     );
     assert_eq!(codes("verify_codes"), oce_verify::VERIFY_ERROR_CODES);
     let tool = codes("error_codes");

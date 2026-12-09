@@ -84,16 +84,19 @@ tail -n 2 "$out/host.txt"
 
 results=()
 failed=0
-for job in "${jobs[@]}"; do
+run_image() {
+  local job=$1 mode=$2
+  local features=()
+  if [ "$mode" != reference ]; then features=(--features "$mode"); fi
   IFS='|' read -r triple qemu machine <<<"$job"
   echo
-  echo "==> $image on $qemu $machine ($triple)"
-  if ! cargo build -q -p "$package" --locked --target "$triple" --profile firmware; then
+  echo "==> $image on $qemu $machine ($triple, $mode)"
+  if ! cargo build -q -p "$package" --locked --target "$triple" --profile firmware ${features[@]+"${features[@]}"}; then
     results+=("$(printf '%-30s %s' "$triple" 'FAIL: the image did not build')")
     failed=1
-    continue
+    return
   fi
-  log="$out/$triple.txt"
+  log="$out/$triple-$mode.txt"
   # No display, monitor or serial port: the image talks only through semihosting.
   # shellcheck disable=SC2086 # the machine arguments are words
   bounded "$qemu" $machine -nodefaults -display none -monitor none -serial none \
@@ -110,14 +113,26 @@ for job in "${jobs[@]}"; do
       *) result="FAIL: exit status $status" ;;
     esac
     failed=1
-  elif ! diff -u "$out/host.txt" <(grep -v '^heap ' "$log") >"$out/$triple.diff"; then
-    result="FAIL: exit 0, but its lines differ from the host reference ($out/$triple.diff)"
-    head -n 20 "$out/$triple.diff"
+  elif [ "$mode" = tight-arena ]; then
+    if grep -Fxq 'PASS reference decode; checked reservation refused at 32768 octets' "$log"; then
+      result="pass: expected typed reservation refusal"
+    else
+      result="FAIL: missing tight-arena verdict"
+      failed=1
+    fi
+  elif ! diff -u "$out/host.txt" <(grep -v '^heap ' "$log") >"$out/$triple-$mode.diff"; then
+    result="FAIL: exit 0, but its lines differ from the host reference ($out/$triple-$mode.diff)"
+    head -n 20 "$out/$triple-$mode.diff"
     failed=1
   else
     result="pass: $(grep -c '^frame ' "$log") frames, every line equal to the host reference"
   fi
-  results+=("$(printf '%-30s %s' "$triple" "$result")")
+  results+=("$(printf '%-45s %s' "$triple $mode" "$result")")
+}
+for job in "${jobs[@]}"; do
+  for mode in reference checked-frames tight-arena; do
+    run_image "$job" "$mode"
+  done
 done
 
 echo

@@ -38,7 +38,7 @@
 //! refusal or a replay error is an error, as for the subject. Against a subject that did not
 //! pass, the section is `not_run` and no mutant runs.
 
-use oce_api::{Engine, InputDefinition, ValueType};
+use oce_api::{Engine, ExecutionMode, InputDefinition, ValueType};
 
 use crate::bind;
 use crate::compare::{self, Caps};
@@ -153,7 +153,7 @@ fn try_edits(
     edits: &[(&str, ReceiptValue)],
 ) -> Result<(), VerifyError> {
     let place = format!("mutants[{index}]");
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     engine
         .load_cxf(mutant.bytes)
         .map_err(|error| bind::setup_failed(&place, "a fresh load of the mutant", &error))?;
@@ -167,7 +167,7 @@ fn validate_one<'a>(
     subject: &SubjectBoundary<'_>,
 ) -> Result<BoundMutant<'a>, VerifyError> {
     let place = format!("mutants[{index}]");
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     if let Err(error) = engine.load_cxf(bytes) {
         return Err(VerifyError::new(
             Kind::MutantLoadFailed,

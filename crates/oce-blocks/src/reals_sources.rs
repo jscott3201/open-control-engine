@@ -237,7 +237,7 @@ impl Block for CalendarTime {
         if fields.is_none() {
             ctx.warn(
                 self.signature().class_path,
-                "CalendarTime: invalid reference time or timestamp outside 2010-01-01..2051-01-01",
+                crate::warning_budget::CALENDAR_WARNING,
             );
         }
         let fields = fields.unwrap_or(CalendarFields {

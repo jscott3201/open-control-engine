@@ -34,6 +34,9 @@ pub mod schedule;
 use alloc::vec::Vec;
 
 use oce_blocks::NoopDiagnostics;
+#[cfg(feature = "checked-frames")]
+use oce_graph::blob::CheckedExecutable as Executable;
+#[cfg(not(feature = "checked-frames"))]
 use oce_graph::blob::Executable;
 
 pub use schedule::TICKS;

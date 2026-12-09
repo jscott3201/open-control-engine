@@ -8,7 +8,7 @@
 //! (`oce_verify::VECTOR_ERROR_CODES`, `oce_verify::VERIFY_ERROR_CODES`), the commissioning
 //! readers' codes `verify --commission` passes through (`oce_verify::SPEC_ERROR_CODES`, and as
 //! causes `oce_verify::SOURCE_ERROR_CODES`, `oce_verify::UNIT_ERROR_CODES` and
-//! `oce_verify::ENGINE_REFUSAL_CLASSES`) and the diff's
+//! `oce_verify::REFERENCE_ENGINE_REFUSAL_CLASSES`) and the diff's
 //! codes `diff` passes through (`oce_diff::DiffError::CODES`), each with one line of meaning; and
 //! the exit statuses.
 //!

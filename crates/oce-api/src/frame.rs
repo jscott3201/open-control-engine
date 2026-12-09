@@ -163,7 +163,7 @@ impl fmt::Debug for PreparedInputFrame {
 }
 
 impl Engine {
-    /// Consume a prepared submission and commit exactly one HostTick v1 transition in place.
+    /// Consume a prepared submission and commit exactly one HostTick v1 transition.
     ///
     /// Rechecks readiness, incarnation and time, then the [`crate::NonFiniteInputPolicy`] in force
     /// against the plan's Real values, then sequence capacity, before any mutation.
@@ -175,7 +175,9 @@ impl Engine {
     /// orchestration are host responsibilities, not alternative execution profiles.
     ///
     /// Allocation/copy costs beyond normal evaluation scale with boundary inputs/outputs and emitted
-    /// warnings; staging scales with prepared fan-out. There is no run-state clone or rollback.
+    /// warnings; staging scales with prepared fan-out. Reference mode evaluates in place.
+    /// Checked mode also copies the accepted arenas and evaluator workspace into its reserved
+    /// candidate. Only a clean evaluation commits and delivers its buffered warnings.
     /// Placement capture scans block classes using the state portability policy.
     ///
     /// ```
@@ -203,9 +205,9 @@ impl Engine {
     /// `ModelTimeUnrepresentable`, `InputNonFinite` (only under
     /// [`crate::NonFiniteInputPolicy::Refuse`], for the first such input in canonical order),
     /// `FrameSequenceExhausted`.
-    /// Every returned error precedes mutation: the entire execution image, restore readiness,
-    /// sequence and retained results remain unchanged. The moved plan is consumed even on refusal.
-    /// No ordinary recoverable operation remains after preflight under validated BUILD invariants.
+    /// After admission, checked execution can return [`OcError::Numeric`] naming the first live
+    /// non-finite observation. Every refusal preserves the accepted image, restore readiness,
+    /// sequence and retained results. The moved plan is consumed even on refusal.
     /// Panic, process death, allocation failure, cancellation and concurrency outside the existing
     /// exclusive-borrow guarantee are excluded. No persistence/actuator atomicity is promised.
     pub fn execute_frame(&mut self, frame: PreparedInputFrame) -> Result<CompletedFrame, OcError> {
@@ -220,7 +222,7 @@ impl Engine {
             definitions: &self.io.frame_definitions,
             inputs: &frame.inputs,
         };
-        let accepted = FrameDriver {
+        let driver = FrameDriver {
             model: &self.model,
             schedule: &self.schedule,
             blocks: &self.blocks,
@@ -228,14 +230,16 @@ impl Engine {
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
             tainted: &mut self.frame_tainted,
-        }
-        .execute(
+        };
+        let accepted = crate::execution_mode::execute(
+            self.candidate.as_mut(),
+            driver,
             frame.time,
             &planned,
             self.non_finite_input_policy,
             &collector,
         );
-        let sequence = accepted.map_err(|refusal| self.frame_refusal(refusal))?;
+        let sequence = accepted.map_err(|refusal| self.execution_refusal(refusal))?;
         // An accepted frame is the first mutation boundary: it closes startup restore.
         self.durable_restore_ready = false;
         #[cfg(test)]

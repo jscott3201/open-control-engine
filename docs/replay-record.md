@@ -107,7 +107,11 @@ preparation retains its executable-specific input-domain checks, including CDL I
 The host's `NonFiniteInputPolicy` is not recorded. A record captured under `Admit` can
 carry a non-finite Real input; it decodes, but replaying it under the default `Refuse` is
 refused at preparation with `InputNonFinite`, so replay such a record on an `Admit` engine. The
-policy only decides which frames are accepted, so an accepted replay is bit-identical under either.
+policy only decides which frames are admitted. The facade replay record does not carry
+`ExecutionMode` either: use a reference engine to reproduce a reference frame with a live
+non-finite result. Separately, an `oce-replay` trace records the loaded engine's mode in
+`TraceMeta.execution_mode`; its canonical bytes encode it immediately after the input policy
+(0 reference, 1 checked).
 
 ### Public descriptor grammar
 

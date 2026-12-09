@@ -490,7 +490,7 @@ impl Block for Edge {
 
 /// The warning a `SampleTrigger` emits, once, the first time one frame spans more than one of its
 /// sample instants (issue #800, decision 2): the frame fires once for all of them.
-const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than one sample instant; \
+pub(crate) const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than one sample instant; \
      the frame fires once for all of them (host frame step above the sample period)";
 
 /// `CDL.Logical.Sources.SampleTrigger` — a parameter-clocked Boolean pulse that is `true` on exactly

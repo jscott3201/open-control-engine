@@ -44,7 +44,8 @@
 use std::collections::BTreeMap;
 
 use oce_api::{
-    ENGINE_VERSION, Engine, EngineVersion, InputDefinition, LoadReport, OcError, Value, ValueType,
+    ENGINE_VERSION, Engine, EngineVersion, ExecutionMode, InputDefinition, LoadReport, OcError,
+    Value, ValueType,
 };
 use oce_replay::PathIndex;
 
@@ -130,7 +131,7 @@ pub(crate) fn load(subject: &[u8]) -> Result<(Engine, LoadReport), VerifyError> 
 /// # Errors
 /// `subject-load-failed`, as [`load`] gives it.
 pub(crate) fn load_at(subject: &[u8], place: &str) -> Result<(Engine, LoadReport), VerifyError> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     match engine.load_cxf(subject) {
         Ok((report, _)) => Ok((engine, report)),
         Err(error) => Err(VerifyError::new(

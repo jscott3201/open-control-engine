@@ -57,6 +57,7 @@ mod boundary_output_attrs;
 mod boundary_output_enumeration;
 mod canonical_enumerations;
 mod catalog_contract;
+mod checked_execution;
 mod class_ports;
 mod class_ports_import;
 mod compatibility;

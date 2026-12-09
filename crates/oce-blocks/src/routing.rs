@@ -16,7 +16,7 @@ use crate::{
     ResolvedBlockSignature, emit_real, read_int, read_real,
 };
 
-const EXTRACTOR_WARNING: &str = "The extract index is out of the range.";
+use crate::warning_budget::EXTRACTOR_WARNING;
 
 fn real_kinds(width: usize) -> Vec<PortKind> {
     PortShape::new(PortKind::Real, width).to_kinds()

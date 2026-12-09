@@ -33,6 +33,25 @@ impl std::error::Error for LoadErrorContext {
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum OcError {
+    /// Checked initialization failed before installation of the new model.
+    #[error("checked load at {subject:?}: {reason:?}")]
+    CheckedLoad {
+        /// Authored instance IRI when the refusal names a block.
+        subject: Option<std::sync::Arc<str>>,
+        /// Specific checked construction refusal.
+        reason: crate::CheckedLoadError,
+    },
+    /// Checked evaluation refused the frame. The clock and last accepted image are unchanged.
+    #[error("numeric fault at {subject:?}: {fault:?}")]
+    Numeric {
+        /// Canonical boundary path or authored block IRI when available.
+        subject: Option<std::sync::Arc<str>>,
+        /// Numeric classification and first observation.
+        fault: crate::NumericFault,
+    },
+    /// The attempted frame exceeded its warning reservation without publishing anything.
+    #[error("checked frame exceeded its warning reservation")]
+    WarningStorage,
     /// Serialized CXF exceeded the engine's byte limit, before parsing or engine mutation.
     /// Carries counts only, never input content; has no source or structured diagnostics.
     #[error("serialized CXF size {actual_bytes} bytes exceeds limit {limit_bytes} bytes")]

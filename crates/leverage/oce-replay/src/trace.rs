@@ -197,6 +197,10 @@ pub enum EngineRefusal {
     /// Later frames would be refused the same way, so it **stops the run** whatever
     /// [`crate::OnRefusal`] says.
     Run,
+    /// A checked frame encountered a non-finite boundary value, equation or state.
+    Numeric,
+    /// A checked frame exceeded its reserved warning storage.
+    WarningStorage,
 }
 
 impl EngineRefusal {
@@ -212,13 +216,15 @@ impl EngineRefusal {
             OcError::TimeRegression { .. } => Self::TimeRegression,
             OcError::NonFiniteTimeStep { .. } => Self::NonFiniteTimeStep,
             OcError::ModelTimeUnrepresentable { .. } => Self::ModelTimeUnrepresentable,
+            OcError::Numeric { .. } => Self::Numeric,
+            OcError::WarningStorage => Self::WarningStorage,
             _ => Self::Run,
         }
     }
 
     /// The canonical tag: the variants in declaration order from 0.
     #[must_use]
-    pub fn tag(self) -> u8 {
+    pub const fn tag(self) -> u8 {
         self as u8
     }
 }
@@ -295,6 +301,8 @@ pub struct TraceMeta {
     pub on_refusal: OnRefusal,
     /// The non-finite input policy the replay set on its engine (decision 12).
     pub non_finite: NonFiniteInputPolicy,
+    /// Execution mode of the loaded engine that produced these rows.
+    pub execution_mode: oce_api::ExecutionMode,
     /// Whether input columns are retained.
     pub retains_inputs: bool,
     /// Snapshot cadence, every N rows.

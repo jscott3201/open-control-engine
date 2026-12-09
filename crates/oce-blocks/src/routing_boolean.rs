@@ -15,7 +15,7 @@ use crate::{
     PortShape, ResolvedBlockSignature, read_bool, read_int,
 };
 
-const EXTRACTOR_WARNING: &str = "The extract index is out of the range.";
+use crate::warning_budget::EXTRACTOR_WARNING;
 
 fn bool_kinds(width: usize) -> Vec<PortKind> {
     PortShape::new(PortKind::Boolean, width).to_kinds()

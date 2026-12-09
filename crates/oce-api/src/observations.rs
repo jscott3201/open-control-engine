@@ -35,6 +35,10 @@ pub(crate) struct AssertCollector {
 
 impl Diagnostics for AssertCollector {
     fn warn(&self, source: &str, message: &str, t: f64) {
+        #[cfg(test)]
+        if INTERRUPT_DELIVERY.replace(false) {
+            panic!("interrupted facade warning delivery");
+        }
         self.events.borrow_mut().push(AssertEvent {
             block: source.to_string(),
             message: message.to_string(),
@@ -42,6 +46,12 @@ impl Diagnostics for AssertCollector {
             level: AssertLevel::Warning,
         });
     }
+}
+
+// Exercise an unwind inside the actual prepared-frame sink, after the checked swap.
+#[cfg(test)]
+std::thread_local! {
+    pub(crate) static INTERRUPT_DELIVERY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl Engine {

@@ -33,16 +33,19 @@ mod image {
     use semihosting::process::exit;
     use static_cell::ConstStaticCell;
 
-    use oce_firmware_link::{PANIC_EXIT_CODE, Sink, line::Line, run};
+    use oce_firmware_link::{PANIC_EXIT_CODE, line::Line};
+    #[cfg(not(feature = "tight-arena"))]
+    use oce_firmware_link::{Sink, run};
 
-    /// Octets in the allocator's arena, a static in `.bss`. Measured on both targets under QEMU
-    /// (the `firmware` profile, 2026-11-08, by rebuilding with smaller arenas): the run needs an
-    /// arena of more than 30,336 and at most 30,464 octets (30,336 fails allocation inside
-    /// `Executable::from_blob`; 30,464 passes), which is its peak including the first-fit
-    /// allocator's fragmentation, and it still holds 29,344 after the last frame (the `heap`
-    /// line). 64 KiB is about 2.15 times that peak, roughly 34 KiB of margin for a larger fixture;
-    /// re-measure the same way when the fixture or the decoder changes.
-    const ARENA: usize = 64 * 1024;
+    /// Octets in the allocator's arena, a static in `.bss`. Both modes must finish in 64 KiB.
+    /// The 32 KiB image must load the reference executable and return a typed reservation
+    /// error when it tries the checked executable. `heap` reports retained bytes after
+    /// the last frame, not peak allocator usage.
+    const ARENA: usize = if cfg!(feature = "tight-arena") {
+        32 * 1024
+    } else {
+        64 * 1024
+    };
 
     /// The global allocator: empty until the entry hands it the arena.
     #[global_allocator]
@@ -63,11 +66,13 @@ mod image {
     }
 
     /// The image's output: semihosting stdout, and the arena's use after the last frame.
+    #[cfg(not(feature = "tight-arena"))]
     struct Semihosting {
         /// Octets of the arena in use after the last frame, while the executable is alive.
         heap_used: usize,
     }
 
+    #[cfg(not(feature = "tight-arena"))]
     impl Sink for Semihosting {
         fn line(&mut self, bytes: &[u8]) {
             write(bytes);
@@ -83,6 +88,31 @@ mod image {
         // `take` returns the arena's `&'static mut` once (a second call panics).
         let arena = MEMORY.take();
         HEAP.lock().init_from_slice(arena);
+        run_image()
+    }
+
+    #[cfg(feature = "tight-arena")]
+    fn run_image() -> ! {
+        use oce_firmware_link::BLOB;
+        use oce_graph::{
+            blob::{CheckedBlobError, CheckedExecutable, Executable},
+            frame::CheckedLoadError,
+        };
+        if Executable::from_blob(BLOB).is_ok()
+            && matches!(
+                CheckedExecutable::from_blob(BLOB),
+                Err(CheckedBlobError::Checked(CheckedLoadError::Reservation))
+            )
+        {
+            write(b"PASS reference decode; checked reservation refused at 32768 octets\n");
+            exit(0)
+        }
+        write(b"FAULT wrong construction outcome at 32768 octets\n");
+        exit(3)
+    }
+
+    #[cfg(not(feature = "tight-arena"))]
+    fn run_image() -> ! {
         let mut sink = Semihosting { heap_used: 0 };
         let verdict = run(&mut sink);
         write(

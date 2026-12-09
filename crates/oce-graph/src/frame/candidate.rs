@@ -1,29 +1,26 @@
 //! Private checked frame transaction. The reference driver owns none of these buffers.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 use core::{
     cell::{Cell, RefCell},
     mem,
 };
 
-use oce_blocks::{Diagnostics, numeric::Probe};
+use oce_blocks::{Block, Diagnostics, numeric::Probe};
+use oce_model::{Model, Value};
 
-use super::{FrameDriver, FrameInputs, FrameRefusal, NonFiniteInputPolicy, stage};
+use super::{
+    CheckedFrameError, CheckedLoadError, FrameDriver, FrameInputs, NonFiniteInputPolicy,
+    NumericFault, NumericKind, NumericOrigin, stage,
+};
 use crate::{
     EvalContext, RunState,
-    tick::{EvaluationFault, eval_frame},
+    tick::{check_continuation, eval_frame, seed_state},
 };
 
 /// Allocation/size refusal at checked build or decode, before any frame can run.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct CandidateUnavailable;
-
-#[derive(Debug, PartialEq)]
-pub(crate) enum CheckedRefusal {
-    Admission(FrameRefusal),
-    Numeric(EvaluationFault),
-    WarningStorage,
-}
 
 #[derive(Default)]
 struct Warnings {
@@ -31,8 +28,8 @@ struct Warnings {
     text: String,
     records: Vec<(usize, usize, f64)>,
     unavailable: bool,
-    #[cfg(test)]
-    record_limit: Option<usize>,
+    record_limit: usize,
+    text_limit: usize,
 }
 
 struct WarningBuffer<'a>(RefCell<&'a mut Warnings>);
@@ -43,16 +40,12 @@ impl Diagnostics for WarningBuffer<'_> {
         if warnings.unavailable {
             return;
         }
-        let size = source.len().checked_add(message.len());
-        // Exercise a real try_reserve error on the selected record without exhausting the host.
-        #[cfg(test)]
-        let size = if warnings.record_limit == Some(warnings.records.len()) {
-            Some(usize::MAX)
-        } else {
-            size
-        };
-        if size.is_none_or(|size| warnings.text.try_reserve(size).is_err())
-            || warnings.records.try_reserve(1).is_err()
+        let remaining = warnings.text_limit - warnings.text.len();
+        if warnings.records.len() >= warnings.record_limit
+            || source
+                .len()
+                .checked_add(message.len())
+                .is_none_or(|size| size > remaining)
         {
             warnings.unavailable = true;
             return;
@@ -66,6 +59,19 @@ impl Diagnostics for WarningBuffer<'_> {
 }
 
 impl Warnings {
+    fn reserve(records: usize, bytes: usize) -> Result<Self, CandidateUnavailable> {
+        let mut text = String::new();
+        text.try_reserve_exact(bytes)
+            .map_err(|_| CandidateUnavailable)?;
+        Ok(Self {
+            text,
+            records: reserved(records)?,
+            record_limit: records,
+            text_limit: bytes,
+            unavailable: false,
+        })
+    }
+
     fn deliver(&self, sink: &dyn Diagnostics) {
         let mut start = 0;
         for &(split, end, time) in &self.records {
@@ -96,7 +102,7 @@ fn workspace<T: Clone>(live: &[T]) -> Result<Vec<T>, CandidateUnavailable> {
 }
 
 /// Reserved on top of the admitted state, never by a reference build.
-pub(crate) struct Candidate {
+pub struct Candidate {
     state: RunState,
     warnings: Warnings,
     #[cfg(test)]
@@ -105,12 +111,87 @@ pub(crate) struct Candidate {
 
 impl Candidate {
     #[cfg(test)]
-    pub(crate) fn limit_warning_records(&mut self, limit: usize) {
-        self.warnings.record_limit = Some(limit);
+    pub(crate) fn for_test_emitter(live: &RunState, records: usize, bytes: usize) -> Self {
+        let mut candidate = Self::reserve_with_limit(live, usize::MAX).unwrap();
+        candidate.warnings = Warnings::reserve(records, bytes).unwrap();
+        candidate
     }
 
-    pub(crate) fn reserve(live: &RunState) -> Result<Self, CandidateUnavailable> {
-        Self::reserve_with_limit(live, usize::MAX)
+    #[cfg(test)]
+    pub(crate) fn limit_warning_records(&mut self, limit: usize) {
+        self.warnings.record_limit = limit.min(self.warnings.records.capacity());
+    }
+
+    /// Check a fresh validated model's initialization and reserve its transaction workspace.
+    /// Call before installing the model, and again on a parameter rebuild.
+    ///
+    /// # Errors
+    /// Refuses empty extrema, non-finite seeds, or a size or allocation failure.
+    pub fn build(
+        model: &Model,
+        blocks: &[Box<dyn Block>],
+        live: &mut RunState,
+    ) -> Result<Self, CheckedLoadError> {
+        let mut records = 0usize;
+        let mut bytes = 0usize;
+        for (instance, block) in model.blocks.iter().zip(blocks) {
+            let class = block.signature().class_path;
+            if instance.inputs.is_empty()
+                && matches!(class, "CDL.Reals.MultiMin" | "CDL.Reals.MultiMax")
+            {
+                return Err(CheckedLoadError::EmptyExtremum {
+                    index: instance.id.0,
+                    class,
+                });
+            }
+            if let Some(length) = oce_blocks::warning_message_bytes(class, &instance.params) {
+                records = records
+                    .checked_add(1)
+                    .ok_or(CheckedLoadError::Reservation)?;
+                bytes = bytes
+                    .checked_add(class.len())
+                    .and_then(|n| n.checked_add(length))
+                    .ok_or(CheckedLoadError::Reservation)?;
+            }
+        }
+        let cell = Cell::new(None);
+        seed_state(
+            model,
+            blocks,
+            &live.slots,
+            &mut live.words,
+            &mut live.values,
+            Probe::recording(&cell),
+        )
+        .map_err(|fault| CheckedLoadError::Numeric(NumericFault::block(blocks, fault)))?;
+        let mut candidate = Self::reserve_with_limit(live, usize::MAX)
+            .map_err(|_| CheckedLoadError::Reservation)?;
+        candidate.warnings =
+            Warnings::reserve(records, bytes).map_err(|_| CheckedLoadError::Reservation)?;
+        Ok(candidate)
+    }
+
+    /// Check structurally validated connector values and occupied state before restoring them.
+    ///
+    /// # Errors
+    /// Returns the first non-finite live value. Does not mutate the executable.
+    pub fn check_restore(
+        model: &Model,
+        blocks: &[Box<dyn Block>],
+        live: &RunState,
+        words: &[u64],
+        values: &[Value],
+    ) -> Result<(), NumericFault> {
+        let cell = Cell::new(None);
+        check_continuation(
+            model,
+            blocks,
+            &live.slots,
+            words,
+            values,
+            Probe::recording(&cell),
+        )
+        .map_err(|fault| NumericFault::block(blocks, fault))
     }
 
     fn reserve_with_limit(
@@ -150,18 +231,41 @@ impl Candidate {
         })
     }
 
-    /// `driver` owns the state for which these arrays were reserved.
-    pub(crate) fn execute<I: FrameInputs + ?Sized>(
+    /// Execute one transaction for the model for which these arrays were reserved.
+    /// Deliver warnings in order only after commit. An unwind leaves the driver tainted.
+    ///
+    /// # Errors
+    /// Admission, numeric and warning-storage refusals preserve the live image and clock.
+    pub fn execute<I: FrameInputs + ?Sized>(
         &mut self,
         driver: &mut FrameDriver<'_>,
         time: f64,
         inputs: &I,
         policy: NonFiniteInputPolicy,
         diagnostics: &dyn Diagnostics,
-    ) -> Result<u64, CheckedRefusal> {
+    ) -> Result<u64, CheckedFrameError> {
         let next = driver
             .admit(time, inputs, policy)
-            .map_err(CheckedRefusal::Admission)?;
+            .map_err(CheckedFrameError::Admission)?;
+        if policy == NonFiniteInputPolicy::Admit {
+            for slot in 0..inputs.slot_count() {
+                if let Value::Real(value) = inputs.value(slot)
+                    && !value.is_finite()
+                {
+                    let kind = if value.is_nan() {
+                        NumericKind::Nan
+                    } else if value.is_sign_negative() {
+                        NumericKind::NegativeInfinity
+                    } else {
+                        NumericKind::PositiveInfinity
+                    };
+                    return Err(CheckedFrameError::Numeric(NumericFault {
+                        origin: NumericOrigin::BoundaryInput { slot },
+                        kind,
+                    }));
+                }
+            }
+        }
         // A trusted restore can clear taint after evaluation or delivery unwound.
         // Its next admitted attempt starts with no warnings from that run.
         self.warnings.clear();
@@ -195,8 +299,11 @@ impl Candidate {
         );
         let warnings = &mut self.warnings;
         let refusal = match result {
-            Err(fault) => Some(CheckedRefusal::Numeric(fault)),
-            Ok(()) if warnings.unavailable => Some(CheckedRefusal::WarningStorage),
+            Err(fault) => Some(CheckedFrameError::Numeric(NumericFault::block(
+                driver.blocks,
+                fault,
+            ))),
+            Ok(()) if warnings.unavailable => Some(CheckedFrameError::WarningStorage),
             Ok(()) => None,
         };
         if let Some(reason) = refusal {

@@ -56,11 +56,12 @@ fresh `Executable`; restoring only state words cannot repair connector values an
 `Engine::state_words` and the blob's `output`, `output_values`, `decoded` and `state_words` remain
 available for inspection only. Never pass words from a tainted executable to `restore_state_words`.
 
-The internal checked driver evaluates on a copy of every connector and state word. A numeric
+`Engine::with_execution_mode(ExecutionMode::Checked)` and the blob's `CheckedExecutable`
+evaluate on a copy of every connector and state word. A numeric
 refusal discards that copy and its warnings: the last accepted time and sequence still identify
 the same frame, and a corrected attempt can retry. Successful evaluation installs both arrays
 before delivering warnings in order. An unwind, including one in the warning sink, leaves the
-driver tainted. There is no public selector; facade and blob callers still use reference execution.
+driver tainted. `Engine::new()` and the blob's `Executable` use reference execution.
 
 Library, Studio and Edge retain their roles; Runtime is only an additive future M05-PR03
 consumer/host qualification candidate. BOPTEST is Runtime host evidence, not OCE equivalence.
@@ -114,7 +115,21 @@ payload) or infinite value on a Real boundary input:
 
 The conformance driver explicitly selects `Admit` to feed NaN and ±∞ through blocks and compare
 their outputs with the reference corpus. A host that needs the same behaviour must call
-`engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit)`.
+`engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit)` in reference execution mode.
+
+`Engine::new()` and `Engine::default()` use reference execution. To refuse non-finite
+results within the model as well, construct `Engine::with_execution_mode(ExecutionMode::Checked)`
+before loading. Ordinary admission still runs first. A checked frame then inspects **every**
+submitted Real (even an unselected input under `Admit`) and checks active block equations and
+state writes. `OcError::Numeric` names the boundary path or authored instance and its site.
+A returned fault preserves the previous frame, including its time, sequence and capturable
+state. A corrected frame may retry at the same time. An unwind during warning delivery taints
+the engine, because delivery starts after commit.
+
+The mode is fixed for the engine's lifetime. To change modes, restore a checkpoint or snapshot
+into an engine constructed for the target mode. Checked restore validates occupied numeric
+state before installing it; a reference continuation containing a live non-finite value refuses.
+The blob counterparts are `Executable` (reference) and `CheckedExecutable` (checked).
 
 Under `Refuse`, `InputNonFinite` names the canonical input. Per input it is checked after
 `InputType` and before `InputDomain`, so a NaN on a bounded input reports `InputNonFinite`. Nothing
@@ -1122,10 +1137,10 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | String parameter values of one document | 8 MiB (8,388,608 bytes) over every parameter table, each entry counted whether or not entries share one allocation | `crates/oce-cxf/src/parameter_reads.rs` | `resource-limit-exceeded` diagnostic on the parameter whose value does not fit, before the value enters the table; an array mints none of its later elements |
 | Constructed blocks, model-wide | 4,194,304 words (32 MiB) held by the blocks outside their state: tables, gain matrices, resolved port kinds; charged by every pass that constructs blocks, each to a budget of its own | `crates/oce-blocks/src/constructed.rs` | on a CXF load, the resolver's signature probes first: a `resource-limit-exceeded` diagnostic on the block that crosses, at the `Import` stage (`OcError::Cxf`), and no later block is constructed; on a graph that passes them, the validator's probes the same way at the `Validation` stage (`OcError::Validate`); then `OcError::Build(BuildError::ConstructedTooLarge { block, requested, limit })` at instantiation, recorded as `resource-limit-exceeded`; `BlobError::ConstructedTooLarge` from the blob decoder |
 | Run state, model-wide | 4,194,304 words (32 MiB) | `crates/oce-graph/src/lib.rs` | `OcError::Build(BuildError::StateTooLarge { block, requested, limit })`, recorded as `resource-limit-exceeded`; `BlobError::StateTooLarge` from the blob decoder |
-| Internal checked-frame candidate | In addition to the same model budget: a second word arena, one `Value` per connector, and private gather and event-shadow buffers. Up to 64 MiB of words **together**; a `Value` costs 24 bytes on the measured 64-bit host and 16 on both firmware targets. Buffered warning text and records grow separately as needed. Reference execution reserves none of these. | `crates/oce-graph/src/frame/candidate.rs` | Typed reservation refusal before staging if the allocator cannot supply the candidate; a frame unable to buffer a warning is also refused before commit |
+| Checked execution (`Engine::with_execution_mode`, `CheckedExecutable`) | In addition to the model budget: a second word arena (up to 64 MiB of words **together**), one `Value` per connector (24 B on the measured host, 16 B on firmware), private gather and event-shadow buffers, and warning storage. At load and rebuild, sum one record per warning-capable instance plus UTF-8 source and message bytes, including the actual `Assert.message`. The G36 maxima are 4 records and 368 text bytes; the supply-fan blob needs 3 records and 368 bytes (440 B host / 416 B firmware). Reference execution reserves none of these. | `crates/oce-graph/src/frame/candidate.rs`, `crates/oce-blocks/src/warning_budget.rs` | Typed reservation refusal before installation. Neither transaction buffer grows during a frame. Only a custom non-registry emitter can exceed the bound; `WarningStorage` then refuses without commit, with numeric faults taking precedence. |
 | What `@context` expansion adds to one document | 8 MiB (8,388,608 bytes) over every expanded token, an expansion counted as its length less the token's | `crates/oce-cxf/src/expansion_budget.rs` | `resource-limit-exceeded` on the node the first token that does not fit is written on; nothing after it is read |
 
-The internal checked loader copies the live arrays into the reserved buffers, touching their
+The checked loader copies the live arrays into the reserved buffers, touching their
 pages at load. The typed refusal reports an **allocator** failure. On an overcommitting host,
 allocator success does not guarantee resident memory or prevent the OS from killing the process.
 

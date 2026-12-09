@@ -352,11 +352,13 @@ the decoder's peak is bounded:
 + 8 x MAX_STATE_WORDS                       32 MiB   the state budget
 ```
 
-This is the public reference decoder's bound. The internal checked executable then reserves
+This is the reference decoder's bound. `CheckedExecutable` also reserves
 `8 × state_words + size_of::<Value>() × connectors` and a private copy of the input-gather
-and event-shadow workspace **in addition** to the retained decode.
+and event-shadow workspace **in addition** to the retained decode. Its warning transaction
+reserves one record per possible warning and enough bytes for every source and message,
+including configured `Assert` text. See the [host budgets](host-responsibilities.md).
 Both have the same admission limits. Peak checked construction is the higher of the decoder
-peak and the retained executable plus these buffers; frame warning storage is separate.
+peak and the retained executable plus all these buffers.
 With a full 32 MiB word arena and three connectors, the 64-bit host retained 33,555,644 bytes
 after reference decode. The candidate added 33,554,504 bytes for the two arrays and 96 bytes
 for gather scratch, giving a measured checked construction peak of **67,110,244 bytes**.

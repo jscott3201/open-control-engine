@@ -1,10 +1,11 @@
-//! Retry and publication at the internal checked blob boundary.
+//! Retry and publication at the checked blob boundary.
 
 use super::*;
 use crate::blob::{BlobInput, BlobSource, CheckedExecutable, Executable, encode};
-use crate::frame::{FrameRefusal, candidate::CheckedRefusal};
-use crate::tick::Pass;
-use oce_blocks::numeric::{Expression, Site};
+use crate::frame::{
+    CheckedFrameError, FrameRefusal, NumericFault, NumericOrigin, NumericPass, NumericSite,
+};
+use oce_blocks::numeric::Expression;
 
 #[test]
 #[allow(
@@ -160,18 +161,18 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
         Boolean(false),
     ];
     for (slot, extreme, pass) in [
-        (3, Real(0.0), Pass::Emit),
-        (7, Real(f64::MAX), Pass::Update),
+        (3, Real(0.0), NumericPass::Emit),
+        (7, Real(f64::MAX), NumericPass::Update),
     ] {
         // Before the first acceptance too, a refused emission must preserve the seed.
-        if pass == Pass::Update {
+        if pass == NumericPass::Update {
             assert_eq!(checked.execute_frame(0.0, &good, &diagnostics), Ok(1));
             reference.execute_frame(0.0, &good, &oracle).unwrap();
         }
         let mut bad = good.clone();
         bad[slot] = extreme;
         assert!(matches!(checked.execute_frame(2.0, &bad, &diagnostics),
-            Err(CheckedRefusal::Numeric(fault)) if fault.pass == pass));
+            Err(CheckedFrameError::Numeric(NumericFault { origin: NumericOrigin::Block { pass: observed, .. }, .. })) if observed == pass));
         assert_eq!(checked.candidate.discarded_warnings, (2, false));
         same_frame(&checked.live, &reference);
         assert_eq!(
@@ -212,7 +213,7 @@ fn repeated_warn_then_fault_reuses_the_warm_candidate_without_allocating() {
     let sink = CapturingDiagnostics::default();
     let bad = [Boolean(false), Real(1.0), Real(0.0), Real(3.0)];
     let first = checked.execute_frame(2.0, &bad, &sink);
-    assert!(matches!(first, Err(CheckedRefusal::Numeric(_))));
+    assert!(matches!(first, Err(CheckedFrameError::Numeric(_))));
     assert_eq!(checked.candidate.discarded_warnings, (1, false));
     let storm = allocation_counter::measure(|| {
         for _ in 0..512 {
@@ -249,12 +250,12 @@ fn exhausted_warning_storage_discards_earlier_warnings_and_allows_retry() {
     bad[3] = Real(0.0);
     assert!(matches!(
         checked.execute_frame(2.0, &bad, &sink),
-        Err(CheckedRefusal::Numeric(_))
+        Err(CheckedFrameError::Numeric(_))
     ));
     assert_eq!(checked.candidate.discarded_warnings, (1, true));
     assert_eq!(
         checked.execute_frame(2.0, &two, &sink),
-        Err(CheckedRefusal::WarningStorage)
+        Err(CheckedFrameError::WarningStorage)
     );
     assert_eq!(checked.candidate.discarded_warnings, (1, true));
     same_frame(&checked.live, &reference);
@@ -267,6 +268,70 @@ fn exhausted_warning_storage_discards_earlier_warnings_and_allows_retry() {
     assert_eq!(sink.events.borrow().len(), 1);
     assert_eq!(*sink.events.borrow(), *oracle.events.borrow());
     same_frame(&checked.live, &reference);
+}
+
+#[test]
+fn a_custom_emitter_can_exhaust_records_or_text_but_a_numeric_fault_wins() {
+    struct CustomEmitter(Box<dyn Block>);
+    impl Block for CustomEmitter {
+        fn signature(&self) -> &'static BlockSignature {
+            self.0.signature()
+        }
+        fn kind(&self) -> BlockKind {
+            BlockKind::Algebraic
+        }
+        fn feeds_through(&self, _: usize, _: usize) -> bool {
+            false
+        }
+        fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], _: &mut dyn FnMut(usize, Value)) {
+            if ctx.t() != 2.0 {
+                return;
+            }
+            if matches!(inputs[0], Value::Boolean(true)) {
+                // Enough text space, but only one record.
+                ctx.warn("", "a");
+                ctx.warn("", "b");
+            } else {
+                // One record with a message one byte longer than the declared maximum.
+                ctx.warn(self.signature().class_path, "ab");
+            }
+        }
+    }
+    let bytes = blob(&[
+        (
+            "CDL.Utilities.Assert",
+            &[("message", Value::String("a".into()))],
+        ),
+        ("CDL.Reals.Divide", &[]),
+    ]);
+    let mut decoded = crate::blob::decode(&bytes).unwrap();
+    decoded.blocks[0] = Box::new(CustomEmitter(make("CDL.Utilities.Assert", &[])));
+    let mut checked = CheckedExecutable::from_decoded(decoded).unwrap();
+    let mut reference = Executable::from_blob(&bytes).unwrap();
+    let sink = CapturingDiagnostics::default();
+    for records in [true, false] {
+        let mut inputs = [Value::Boolean(records), Value::Real(1.0), Value::Real(1.0)];
+        assert_eq!(
+            checked.execute_frame(2.0, &inputs, &sink),
+            Err(CheckedFrameError::WarningStorage)
+        );
+        inputs[2] = Value::Real(0.0);
+        assert!(matches!(
+            checked.execute_frame(2.0, &inputs, &sink),
+            Err(CheckedFrameError::Numeric(_))
+        ));
+        assert_eq!(
+            checked.candidate.discarded_warnings,
+            (usize::from(records), true)
+        );
+        same_frame(&checked.live, &reference);
+        assert!(sink.events.borrow().is_empty());
+    }
+    let good = [Value::Boolean(true), Value::Real(1.0), Value::Real(1.0)];
+    assert_eq!(checked.execute_frame(3.0, &good, &sink), Ok(1));
+    reference.execute_frame(3.0, &good, &sink).unwrap();
+    same_frame(&checked.live, &reference);
+    assert!(sink.events.borrow().is_empty());
 }
 
 #[test]
@@ -287,7 +352,7 @@ fn unwinding_during_publication_never_replays_a_warning() {
     assert_eq!(checked.live.sequence(), 1); // committed before publication
     assert_eq!(
         checked.execute_frame(f64::NAN, &inputs, &Interrupt),
-        Err(CheckedRefusal::Admission(FrameRefusal::FrameTainted))
+        Err(CheckedFrameError::Admission(FrameRefusal::FrameTainted))
     );
     // The blob word-only restore cannot clear taint. Install an independently trusted
     // live image, retaining the very candidate whose delivery was interrupted.
@@ -318,10 +383,10 @@ fn restored_checkpoint_span_overflow_is_reported_in_the_same_emission() {
     words[6] = words[1];
     words[7] = time.to_bits();
     // target = time - delta = 0: numerator finite, denominator infinite.
-    checked.live.restore_state_words(&words).unwrap();
+    checked.restore_state_words(&words).unwrap();
     assert!(
         matches!(checked.execute_frame(time, &inputs, &NoopDiagnostics),
-        Err(CheckedRefusal::Numeric(fault)) if fault.pass == Pass::Emit && fault.fault.site == Site::Expression(Expression::ElapsedWindows))
+        Err(CheckedFrameError::Numeric(NumericFault { origin: NumericOrigin::Block { pass: NumericPass::Emit, site: NumericSite::Expression(site), .. }, .. })) if site == Expression::ElapsedWindows.into())
     );
     assert_eq!(checked.live.state_words(), words);
     assert_eq!(checked.live.sequence(), 1);

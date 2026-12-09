@@ -29,6 +29,11 @@ oce-model = { workspace = true, features = ["alloc"] }
 oce-blocks = { workspace = true, features = ["alloc"] }
 oce-graph = { workspace = true, features = ["alloc"] }
 
+[features]
+# Additional QEMU regression images. The production link/size check keeps its reference entry.
+checked-frames = []
+tight-arena = ["checked-frames"]
+
 # What only a bare-metal image chooses, so a host build pulls in none of it: the global allocator
 # (a linked-list first fit, locked by a spin lock on the targets' native atomics, over an arena that
 # `static_cell` hands out once, so no `unsafe` is needed to give it its memory) and semihosting, the

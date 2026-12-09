@@ -1,0 +1,32 @@
+{
+  "@context": {"S231": "http://data.ashrae.org/S231#"},
+  "@graph": [
+    {"@id":"urn:seq#model","@type":"S231:Block",
+     "S231:containsBlock":[{"@id":"urn:seq#alarmA"},{"@id":"urn:seq#alarmB"},{"@id":"urn:seq#divide"},{"@id":"urn:seq#stage"}],
+     "S231:hasInput":[{"@id":"urn:seq#denominator"},{"@id":"urn:seq#healthy"},{"@id":"urn:seq#numerator"}],
+     "S231:hasOutput":{"@id":"urn:seq#y"}},
+    {"@id":"urn:seq#denominator","@type":"S231:RealInput","S231:isOfDataType":{"@id":"S231:Real"},"S231:isConnectedTo":{"@id":"urn:seq#divide.u2"}},
+    {"@id":"urn:seq#healthy","@type":"S231:BooleanInput","S231:isOfDataType":{"@id":"S231:Boolean"},
+     "S231:isConnectedTo":[{"@id":"urn:seq#alarmA.u"},{"@id":"urn:seq#alarmB.u"}]},
+    {"@id":"urn:seq#numerator","@type":"S231:RealInput","S231:isOfDataType":{"@id":"S231:Real"},"S231:isConnectedTo":{"@id":"urn:seq#divide.u1"}},
+    {"@id":"urn:seq#alarmA","@type":"http://example.org#Buildings.Controls.OBC.CDL.Utilities.Assert","S231:hasInput":{"@id":"urn:seq#alarmA.u"},"S231:hasParameter":{"@id":"urn:seq#alarmA.message"}},
+    {"@id":"urn:seq#alarmA.u","@type":"S231:BooleanInput","S231:isOfDataType":{"@id":"S231:Boolean"}},
+    {"@id":"urn:seq#alarmA.message","@type":"S231:Parameter","S231:isOfDataType":{"@id":"S231:String"},"S231:value":"\"first\""},
+    {"@id":"urn:seq#alarmB","@type":"http://example.org#Buildings.Controls.OBC.CDL.Utilities.Assert","S231:hasInput":{"@id":"urn:seq#alarmB.u"},"S231:hasParameter":{"@id":"urn:seq#alarmB.message"}},
+    {"@id":"urn:seq#alarmB.u","@type":"S231:BooleanInput","S231:isOfDataType":{"@id":"S231:Boolean"}},
+    {"@id":"urn:seq#alarmB.message","@type":"S231:Parameter","S231:isOfDataType":{"@id":"S231:String"},"S231:value":"\"second\""},
+    {"@id":"urn:seq#divide","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Divide",
+     "S231:hasInput":[{"@id":"urn:seq#divide.u1"},{"@id":"urn:seq#divide.u2"}],"S231:hasOutput":{"@id":"urn:seq#divide.y"}},
+    {"@id":"urn:seq#divide.u1","@type":"S231:RealInput","S231:isOfDataType":{"@id":"S231:Real"}},
+    {"@id":"urn:seq#divide.u2","@type":"S231:RealInput","S231:isOfDataType":{"@id":"S231:Real"}},
+    {"@id":"urn:seq#divide.y","@type":"S231:RealOutput","S231:isOfDataType":{"@id":"S231:Real"},"S231:isConnectedTo":{"@id":"urn:seq#stage.u"}},
+    {"@id":"urn:seq#stage","@type":"http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
+     "S231:hasParameter":[{"@id":"urn:seq#stage.n"},{"@id":"urn:seq#stage.holdDuration"}],
+     "S231:hasInput":{"@id":"urn:seq#stage.u"},"S231:hasOutput":{"@id":"urn:seq#stage.y"}},
+    {"@id":"urn:seq#stage.n","S231:value":2},
+    {"@id":"urn:seq#stage.holdDuration","S231:value":1.0},
+    {"@id":"urn:seq#stage.u","@type":"S231:RealInput","S231:isOfDataType":{"@id":"S231:Real"}},
+    {"@id":"urn:seq#stage.y","@type":"S231:IntegerOutput","S231:isOfDataType":{"@id":"S231:Integer"},"S231:isConnectedTo":{"@id":"urn:seq#y"}},
+    {"@id":"urn:seq#y","@type":"S231:IntegerOutput","S231:isOfDataType":{"@id":"S231:Integer"}}
+  ]
+}

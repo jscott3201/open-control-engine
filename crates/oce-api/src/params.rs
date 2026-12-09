@@ -353,10 +353,11 @@ impl Engine {
                     );
                     return Err(OcError::ParamStructural { path });
                 }
-                let state = allocate_state(model, &blocks)?;
-                Ok((blocks, state))
+                let mut state = allocate_state(model, &blocks)?;
+                let candidate = self.execution_mode.build(model, &blocks, &mut state)?;
+                Ok((blocks, state, candidate))
             })();
-            let (blocks, state) = match rebuilt {
+            let (blocks, state, candidate) = match rebuilt {
                 Ok(rebuilt) => rebuilt,
                 Err(error) => {
                     for (row, slot, old) in replaced.into_iter().rev() {
@@ -368,6 +369,7 @@ impl Engine {
             };
             self.blocks = blocks;
             self.state = state;
+            self.candidate = candidate;
             self.prev_t = None;
             self.params_dirty = false;
             self.durable_restore_ready = false;

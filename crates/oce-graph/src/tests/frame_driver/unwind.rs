@@ -1,7 +1,7 @@
 //! In-place recovery with the reserved candidate, including workspace not written by the next tick.
 
 use super::*;
-use crate::frame::candidate::{Candidate, CheckedRefusal};
+use crate::frame::{Candidate, CheckedFrameError};
 use crate::tests::checked_frames::same_run_state;
 
 struct InterruptedSource {
@@ -54,8 +54,7 @@ fn recover(panic_in_emit: bool, record_limit: usize) {
         r.execute(1.0, &before, REFUSE, &NoopDiagnostics).unwrap();
     }
     *checked.blocks.last_mut().unwrap() = Box::new(InterruptedSource { panic_in_emit });
-    let mut candidate = Candidate::reserve(&checked.state).unwrap();
-    candidate.limit_warning_records(record_limit);
+    let mut candidate = Candidate::for_test_emitter(&checked.state, record_limit.min(2), 256);
     let mut driver = FrameDriver {
         blocks: &checked.blocks,
         model: &checked.model,
@@ -76,7 +75,7 @@ fn recover(panic_in_emit: bool, record_limit: usize) {
     assert!(unwind.is_err());
     assert_eq!(
         candidate.execute(&mut driver, 2.0, &interrupted, REFUSE, &sink),
-        Err(CheckedRefusal::Admission(FrameRefusal::FrameTainted))
+        Err(CheckedFrameError::Admission(FrameRefusal::FrameTainted))
     );
     if panic_in_emit {
         same_run_state(driver.state, &reference.state);

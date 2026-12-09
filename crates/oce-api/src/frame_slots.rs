@@ -341,8 +341,9 @@ impl Engine {
     /// `FrameExtraInputs`, refused before any value is read; then, per slot in slot order,
     /// `InputType`, `InputNonFinite` (only under [`crate::NonFiniteInputPolicy::Refuse`]) and
     /// `InputDomain`, each naming the slot's canonical path; finally `FrameSequenceExhausted`.
-    /// Every returned error precedes mutation: run state, clock, sequence, restore readiness and
-    /// latest-state views are unchanged. Panic, allocation failure and process death are
+    /// After admission, checked mode can return [`OcError::Numeric`] on a boundary input or
+    /// during evaluation in its reserved candidate. On refusal the accepted state, clock,
+    /// sequence, restore readiness and latest-state views are unchanged. Panic, allocation failure and process death are
     /// excluded; nothing here panics on caller input.
     pub fn execute_slots(
         &mut self,
@@ -363,7 +364,7 @@ impl Engine {
             events: RefCell::new(&mut self.slot_warnings),
             len: Cell::new(0),
         };
-        let accepted = FrameDriver {
+        let driver = FrameDriver {
             model: &self.model,
             schedule: &self.schedule,
             blocks: &self.blocks,
@@ -371,10 +372,17 @@ impl Engine {
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
             tainted: &mut self.frame_tainted,
-        }
-        .execute(time, &inputs, self.non_finite_input_policy, &collector);
+        };
+        let accepted = crate::execution_mode::execute(
+            self.candidate.as_mut(),
+            driver,
+            time,
+            &inputs,
+            self.non_finite_input_policy,
+            &collector,
+        );
         let warnings = collector.len.get();
-        let sequence = accepted.map_err(|refusal| self.frame_refusal(refusal))?;
+        let sequence = accepted.map_err(|refusal| self.execution_refusal(refusal))?;
         // An accepted frame is the first mutation boundary: it closes startup restore.
         self.durable_restore_ready = false;
         #[cfg(test)]

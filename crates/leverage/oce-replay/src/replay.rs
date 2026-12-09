@@ -254,6 +254,7 @@ impl<S: FrameSource> Replay<S> {
                 duplicate_time: options.duplicate_time,
                 on_refusal: options.on_refusal,
                 non_finite: options.non_finite,
+                execution_mode: engine.execution_mode(),
                 retains_inputs: options.trace.inputs,
                 snapshot_every: options.trace.snapshot_every,
                 snapshot_at: snapshot_at.clone(),

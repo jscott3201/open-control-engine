@@ -10,6 +10,7 @@ use crate::tick::{EvaluationFault, Pass, eval_with_probe, seed_state};
 
 mod continuation;
 mod equations;
+mod expression_witnesses;
 mod state_writes;
 
 fn observed_tick(

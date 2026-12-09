@@ -208,7 +208,7 @@ impl Block for SunRiseSet {
         if !step.valid && region[SUN_WARNED_WORD] == 0 {
             ctx.warn(
                 self.signature().class_path,
-                "SunRiseSet: invalid coordinates/timezone or no bounded sunrise/sunset solution",
+                crate::warning_budget::SOLAR_WARNING,
             );
             region[SUN_WARNED_WORD] = 1;
         }

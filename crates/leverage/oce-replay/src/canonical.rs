@@ -15,7 +15,8 @@
 //!          exposes no class-path lookup, and its in-memory class index is process-local)
 //! options: u8 time base (0 Recorded, 1 Grid), f64 t0, f64 step (0 bits when Recorded),
 //!          u8 duplicate (0 Refuse, 1 Allow), u8 on refusal (0 Stop, 1 RecordAndContinue),
-//!          u8 non-finite (0 Admit, 1 Refuse, 255 other), u8 retains inputs,
+//!          u8 non-finite (0 Admit, 1 Refuse, 255 other), u8 execution mode (0 Reference,
+//!          1 Checked), u8 retains inputs,
 //!          u8 has snapshot_every, u64 snapshot_every (0 when none), snapshot_at count + u64s,
 //!          limits: max_rows, max_columns, max_cell_bytes, max_source_bytes, max_steps,
 //!                  max_frames, max_trace_bytes, each u64,
@@ -155,6 +156,7 @@ pub(crate) fn encode(trace: &Trace) -> Vec<u8> {
     w.flag(meta.duplicate_time == DuplicateTime::Allow);
     w.flag(meta.on_refusal == OnRefusal::RecordAndContinue);
     w.u8(non_finite_tag(meta.non_finite));
+    w.u8(meta.execution_mode as u8);
     w.flag(meta.retains_inputs);
     w.flag(meta.snapshot_every.is_some());
     w.u64(meta.snapshot_every.unwrap_or(0));

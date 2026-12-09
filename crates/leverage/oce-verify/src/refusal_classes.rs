@@ -23,7 +23,15 @@ pub const ENGINE_REFUSAL_CLASSES: &[&str] = &[
     "non-finite-time-step",
     "model-time-unrepresentable",
     "run",
+    "numeric",
+    "warning-storage",
 ];
+
+/// Classes a reference execution can report, in tag order. Commissioning and vector
+/// verification load their own reference engines; checked-only replay classes are not CLI codes.
+pub const REFERENCE_ENGINE_REFUSAL_CLASSES: &[&str] = ENGINE_REFUSAL_CLASSES
+    .split_at(EngineRefusal::Numeric.tag() as usize)
+    .0;
 
 /// The kebab-case class of an engine refusal (decision 25). Exhaustive: `EngineRefusal` is a
 /// closed enum, so this table is complete by construction.
@@ -39,6 +47,8 @@ pub const fn engine_refusal_class(refusal: EngineRefusal) -> &'static str {
         EngineRefusal::NonFiniteTimeStep => "non-finite-time-step",
         EngineRefusal::ModelTimeUnrepresentable => "model-time-unrepresentable",
         EngineRefusal::Run => "run",
+        EngineRefusal::Numeric => "numeric",
+        EngineRefusal::WarningStorage => "warning-storage",
     }
 }
 

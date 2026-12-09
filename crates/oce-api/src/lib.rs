@@ -61,6 +61,7 @@ mod diagnostics;
 mod engine;
 mod enumerations;
 mod error;
+mod execution_mode;
 mod export;
 mod frame;
 mod frame_inputs;
@@ -122,10 +123,15 @@ pub use enumerations::{
     enumeration_types, enumerations,
 };
 pub use error::{LoadErrorContext, OcError, OcResult};
+pub use execution_mode::ExecutionMode;
 pub use export::{ExportIncomplete, ExportReport};
 pub use frame::{CompletedFrame, PreparedInputFrame};
 pub use frame_inputs::InputDefinition;
 pub use frame_slots::{FrameSlots, SlotFrame};
+pub use oce_graph::frame::{
+    CheckedLoadError, NumericExpression, NumericFault, NumericKind, NumericOrigin, NumericPass,
+    NumericSite,
+};
 // The HostTick v1 time limit and the non-finite input policy are the core frame driver's own
 // (`oce_graph::frame`), re-exported so the facade names no second copy.
 pub use io::{

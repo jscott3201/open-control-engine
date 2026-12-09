@@ -73,6 +73,7 @@ fn facade_errors_classify_into_frame_and_run_refusals() {
             EngineRefusal::InputNonFinite,
         ),
         (OcError::InputDomain("p".into()), EngineRefusal::InputDomain),
+        (OcError::WarningStorage, EngineRefusal::WarningStorage),
     ];
     for (error, refusal) in frame {
         assert_eq!(EngineRefusal::of(&error), refusal);
