@@ -1,7 +1,7 @@
 //! Facade outcomes for conditional wiring, including frame slots after specialization.
 
 use oce_api::Engine;
-use oce_diag::DiagCode;
+use oce_diag::{DiagCode, Severity};
 use serde_json::Value;
 
 use super::{CompositeRejection, composite_corpus_dir};
@@ -86,19 +86,26 @@ fn declaration<'a>(document: &'a mut Value, local: &str) -> &'a mut Value {
         .unwrap()
 }
 
+fn load_clean(document: &Value) -> Engine {
+    let mut engine = Engine::new();
+    let (report, _) = engine
+        .load_cxf(&serde_json::to_vec(document).unwrap())
+        .unwrap();
+    assert!(report.warnings.is_empty());
+    engine
+}
+
 #[test]
-fn false_root_ports_have_no_frame_slots() {
-    let mut document = fixture("accepted/conditional_root_slots.jsonld");
-    for (enabled, inputs, outputs) in [
+fn false_root_ports_are_absent_from_frame_slots_and_content_identity() {
+    let document = fixture("accepted/conditional_root_slots.jsonld");
+    let [disabled_id, enabled_id] = [
         (false, vec!["v"], vec!["z"]),
         (true, vec!["u", "v"], vec!["y", "z"]),
-    ] {
+    ]
+    .map(|(enabled, inputs, outputs)| {
+        let mut document = document.clone();
         declaration(&mut document, "have")["S231:value"] = Value::Bool(enabled);
-        let mut engine = Engine::new();
-        let (report, _) = engine
-            .load_cxf(&serde_json::to_vec(&document).unwrap())
-            .unwrap();
-        assert!(report.warnings.is_empty());
+        let engine = load_clean(&document);
         let slots = engine.frame_slots().unwrap();
         let names = |locals: &[&str]| {
             locals
@@ -111,7 +118,36 @@ fn false_root_ports_have_no_frame_slots() {
             names(&inputs).iter().collect::<Vec<_>>()
         );
         assert_eq!(slots.outputs(), names(&outputs));
+        engine.content_id().unwrap()
+    });
+
+    // Delete u -> optional -> y and its guard parameter, leaving v -> always -> z
+    // exactly as authored. Both deleted edges live on their deleted source nodes.
+    let mut stripped = document;
+    let graph = stripped["@graph"].as_array_mut().unwrap();
+    let root_id = "http://example.org#Choice";
+    let root = graph
+        .iter_mut()
+        .find(|node| node["@id"] == root_id)
+        .unwrap();
+    root.as_object_mut().unwrap().remove("S231:hasParameter");
+    for (key, removed) in [
+        ("S231:hasInput", "u"),
+        ("S231:hasOutput", "y"),
+        ("S231:containsBlock", "optional"),
+    ] {
+        let id = format!("{root_id}.{removed}");
+        root[key].as_array_mut().unwrap().retain(|r| r["@id"] != id);
     }
+    let member_prefix = format!("{root_id}.");
+    graph.retain(|node| {
+        !matches!(
+            node["@id"].as_str().unwrap().strip_prefix(&member_prefix),
+            Some("have" | "u" | "y" | "optional" | "optional.u" | "optional.y")
+        )
+    });
+    assert_eq!(disabled_id, load_clean(&stripped).content_id().unwrap());
+    assert_ne!(disabled_id, enabled_id);
 }
 
 #[test]
@@ -143,8 +179,8 @@ fn unread_root_input_and_never_connected_root_output_warn_instead_of_refusing() 
         assert_eq!(report.warnings.len(), 1);
         let warning = &report.warnings[0];
         assert_eq!(
-            (warning.code, warning.subject.as_deref(), warning.is_error()),
-            (code, Some(subject), false)
+            (warning.code, warning.subject.as_deref(), warning.severity),
+            (code, Some(subject), Severity::Warning)
         );
     }
 }
