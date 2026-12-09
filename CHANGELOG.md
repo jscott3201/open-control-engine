@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Release
+
+- The workspace now carries 0.9.0 ahead of the API pass. Blobs and state snapshots from
+  release 0.8.0 are refused with `EngineVersionMismatch`; format revisions stay at 1 and
+  execution behaviour and layouts are unchanged (GitHub #954, issue #949).
+
 ### Verification
 
 - The composite contract now includes loader fixtures for conditional drivers, consumers and

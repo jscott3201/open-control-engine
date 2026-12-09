@@ -240,12 +240,10 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-After the `v0.8.0` tag, `development` carries 0.8.0 until the first change that moves a
-format's bytes or meaning bumps the workspace to the next milestone's version (standing rule
-10). The format revisions themselves stay at 1. That is why the version moved ahead of the
-periodic sample-index change in this release (GitHub #926, issue #923; GitHub #929, issue
-#919). What has merged since the tag is in the changelog's
-[unreleased section](../CHANGELOG.md#unreleased).
+`development` carries 0.9.0 ahead of the API pass (issues #935 and #949, standing rule 10).
+The bump changes no layout or execution behaviour. Format revisions stay at 1; blobs and
+snapshots from release 0.8.0 are refused with `EngineVersionMismatch`. The changelog's
+[unreleased section](../CHANGELOG.md#unreleased) lists what has merged since the tag.
 
 ## Open follow-ups
 
