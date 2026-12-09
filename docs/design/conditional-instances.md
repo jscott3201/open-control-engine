@@ -1,9 +1,10 @@
 # Authoring conditional instances and block-port bounds
 
-**Draft for owner ruling, 2026-12-09 · GitHub #486 and #487, tracking #935.**
-The engine can load a library sequence that the authoring importer cannot represent. Two examples are a controller with an optional hold input, and a block whose output declares a minimum. Importing only today's active branch loses the first author's choice; moving the minimum to the sequence boundary changes what the second author wrote. The proposed unit of interchange is the **authored declaration before specialization**.
+**Status: ruled, 2026-12-09.**
 
-Recommend accepting **nine of the ten** additional G36 imports and comparing their emitted documents to the original committed IDs. That changes #935's proposed ten-fixture gate. The tenth needs block parameter arithmetic, a separate authoring decision ([#942](https://github.com/jscott3201/open-control-engine/issues/942)).
+GitHub #486 and #487, tracking #935. The engine can load a library sequence that the authoring importer cannot represent. Two examples are a controller with an optional hold input, and a block whose output declares a minimum. Importing only today's active branch loses the first author's choice; moving the minimum to the sequence boundary changes what the second author wrote. The unit of interchange for implementation is the **authored declaration before specialization**.
+
+The implementation gate accepts **nine of the ten** additional G36 imports and compares their emitted documents to the original committed IDs. That changes #935's proposed ten-fixture gate. The tenth needs block parameter arithmetic, a separate authoring decision ([#942](https://github.com/jscott3201/open-control-engine/issues/942)).
 
 ## What loads today
 
@@ -74,10 +75,12 @@ Store ordered, sparse overrides on `Block`; `ports: []` means none. The statemen
 - **Engine-lane fixtures.** Add the #487 ruling cases under `crates/oce-cxf/tests/fixtures/composite_contract/{accepted,rejected}/` and cite them under **Active nodes** in the subset contract. These fixtures alone put the implementation in the determinism lane, even with no engine source changes. Use two unconditional block outputs and a guard on the target: prove both the leaf-input and root-output variants above at both bindings. Test fan-out to a surviving and a removed consumer; complementary drivers with one survivor; sole removed driver of an active input (`single-assignment`); false root ports and their slots; lost versus never-connected root-output drivers; an unread active root input; and wrong direction/type or unresolved active end on a dropped edge. Carry the loader outcomes through authoring, including the authoring severity for `unused-boundary-input`.
 - **Round-trip evidence.** For the nine newly admitted originals, prove `CXF → model → wire/text → model → emitted CXF → load`, stable canonical wire/text and repeatable emission. Compare equivalent guard structure and qualified enum references, alternative declarations, authored edges and exact port bounds: matching IDs alone cannot detect a lost disabled branch or output bound. Rebind and compare to direct load, including failures. Prove that tightening an effective boundary input bound changes the ID and admitted frames; changing only a compatible output bound changes its declaration but neither the ID nor the tick output. Exercise invalid guard syntax, name, enum class and member through both stage 1 and plain `emit()`; reject unsupported attributes, contradictory bounds and the newly reserved name `port`. Keep `expression-value` on the untouched trim and relief-fan fixtures. Run the `oce-author`, `oce-cli` and affected `oce-cxf` suites.
 
-## Decisions for the owner
+## Rulings
 
-1. **Conditionals:** recommend a bounded guard grammar on flat declarations. Stage 1 checks syntax, names and types; authors write `Type.Member`, emission qualifies it, and only the engine evaluates it. Keep decision 3 for parameter values.
-2. **Port attributes:** none, numeric bounds, or bounds plus unit labels? Recommend `min`/`max` on resolved instance ports; refuse the other attributes.
-3. **Spelling:** recommend `port block.port`, a wire `ports` list and declaration-local `@if`/`guard`. Reserve `port` as a keyword; no G36 fixture uses it as a name.
-4. **Identity gate:** recommend original committed IDs, reversing importer decision 14. Preserve the local root qualifier in both forms; require `root_prefix`, `guard` and `ports` where applicable on the wire. Land after #528 to share the 0.9.0 bump.
-5. **Trim's delay:** recommend leaving `expression-value` in place. Accept nine of the ten new imports (40/46 overall); decide parameter arithmetic separately in #942.
+1. [Use a bounded guard grammar on flat declarations.][owner] Stage 1 checks syntax, names and types; authors write `Type.Member`, emission qualifies it, and only the engine evaluates the guard. Keep decision 3 for parameter values and the §7.7.4 inactive-edge rule; report `single-assignment` early only when the drivers and their target are unconditional.
+2. [Allow only numeric bounds on resolved instance ports.][owner] Carry `min` and `max`; refuse `unit`, `quantity` and `displayUnit`.
+3. [Reserve `port` and keep the guard on its declaration.][owner] Write `port block.port …` and `@if` in text; use a `ports` list and `guard` on the wire.
+4. [Keep the original committed content IDs.][owner] Reverse importer decision 14: preserve the local root qualifier through both forms. Land after #528 to share the 0.9.0 bump.
+5. [Keep trim’s delay sum refused.][owner] Retain `expression-value`; the implementation target is 40 of 46 G36 imports. Decide parameter arithmetic as a whole in #942.
+
+[owner]: https://github.com/jscott3201/open-control-engine/pull/941#issuecomment-7556775640
