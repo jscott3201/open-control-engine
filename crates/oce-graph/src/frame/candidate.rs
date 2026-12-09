@@ -99,6 +99,8 @@ fn workspace<T: Clone>(live: &[T]) -> Result<Vec<T>, CandidateUnavailable> {
 pub(crate) struct Candidate {
     state: RunState,
     warnings: Warnings,
+    #[cfg(test)]
+    pub(crate) discarded_warnings: (usize, bool),
 }
 
 impl Candidate {
@@ -133,8 +135,8 @@ impl Candidate {
         }
         Ok(Self {
             state: RunState {
-                values: reserved(live.values.len())?,
-                words: reserved(live.words.len())?,
+                values: workspace(&live.values)?,
+                words: workspace(&live.words)?,
                 scratch: workspace(&live.scratch)?,
                 shadow_scratch: workspace(&live.shadow_scratch)?,
                 shadow_w: workspace(&live.shadow_w)?,
@@ -143,6 +145,8 @@ impl Candidate {
                 ..RunState::default()
             },
             warnings: Warnings::default(),
+            #[cfg(test)]
+            discarded_warnings: (0, false),
         })
     }
 
@@ -158,6 +162,9 @@ impl Candidate {
         let next = driver
             .admit(time, inputs, policy)
             .map_err(CheckedRefusal::Admission)?;
+        // A trusted restore can clear taint after evaluation or delivery unwound.
+        // Its next admitted attempt starts with no warnings from that run.
+        self.warnings.clear();
         *driver.tainted = true;
         let live = &mut driver.state;
         self.state.values.clone_from(&live.values);
@@ -193,6 +200,10 @@ impl Candidate {
             Ok(()) => None,
         };
         if let Some(reason) = refusal {
+            #[cfg(test)]
+            {
+                self.discarded_warnings = (warnings.records.len(), warnings.unavailable);
+            }
             self.state.values.clear();
             self.state.words.clear();
             warnings.clear();
@@ -231,10 +242,40 @@ mod tests {
             Candidate::reserve_with_limit(&state, bytes - 1),
             Err(CandidateUnavailable)
         ));
-        assert!(Candidate::reserve_with_limit(&state, bytes).is_ok());
+        let candidate = Candidate::reserve_with_limit(&state, bytes).unwrap();
+        assert_eq!(candidate.state.values.len(), state.values.len());
+        assert!(
+            candidate
+                .state
+                .values
+                .iter()
+                .zip(&state.values)
+                .all(|(a, b)| a.bit_eq(b))
+        );
+        assert_eq!(candidate.state.words, state.words);
         assert!(matches!(
             reserved::<Value>(usize::MAX),
             Err(CandidateUnavailable)
         ));
+    }
+
+    // A valid layout larger than the entire user address space on these hosts. Unlike
+    // CapacityOverflow this reaches the allocator; it cannot consume physical memory.
+    #[cfg(all(
+        target_pointer_width = "64",
+        any(target_arch = "x86_64", target_arch = "aarch64"),
+        any(target_os = "macos", target_os = "linux")
+    ))]
+    #[test]
+    fn allocator_refusal_of_a_valid_layout_maps_to_candidate_unavailable() {
+        let words = 1usize << 59;
+        let layout = core::alloc::Layout::array::<u64>(words).unwrap();
+        let attempts = allocation_counter::measure(|| {
+            assert!(matches!(reserved::<u64>(words), Err(CandidateUnavailable)));
+        });
+        assert_eq!(
+            (attempts.count_total, attempts.bytes_total),
+            (1, layout.size() as u64)
+        );
     }
 }

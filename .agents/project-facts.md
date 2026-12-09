@@ -264,11 +264,6 @@ firmware lib and bin roots carry `#![forbid(unsafe_code)]` (`check-workflow-gate
 A workspace copy (`test-math-lint.sh`, `test-check-no-std.sh`) must copy `firmware/` too, or
 `--locked` fails on the lockfile's `oce-firmware-link` entry.
 
-**Release latency measurements:** `oce-graph`'s dev-dependency enables `oce-blocks/test-probes`
-for fault injection. The hook enlarges `Probe` and can skew timings. Build only the release
-`oce-api` `frame_observations` test binary for paired measurements; `--workspace` and
-`--all-targets` can select that dev-dependency. The normal Clippy and test gates still apply.
-
 The core four use no hash collections at all: use `BTreeMap`, `BTreeSet`, `BinaryHeap` or a sorted
 `Vec` (issue #398). Two things enforce this. The `clippy.toml` `disallowed-types` block refuses
 `std`'s hash types; it is allowed workspace-wide and denied in each core crate root, so the `std`
@@ -790,6 +785,11 @@ Do not add `--all-features`. `oce-api` declares no features today, but the promi
 this repo gates on is that the *default* build links no database and no async
 runtime. Linting all features would check a configuration that never ships, and let a
 default-build regression through once any crate grows an optional feature.
+
+**Release latency measurements:** `oce-graph`'s dev-dependency enables `oce-blocks/test-probes`
+for fault injection. The hook enlarges `Probe` and can skew timings. Build only the release
+`oce-api` `frame_observations` test binary for paired measurements; `--workspace` and
+`--all-targets` can select that dev-dependency. The normal Clippy and test gates still apply.
 
 ## The no-secret gate rejects more than secrets
 

@@ -414,8 +414,9 @@ pub struct FrameDriver<'a> {
     pub prev_t: &'a mut Option<f64>,
     /// The number of frames accepted so far; the next accepted frame is `sequence + 1`.
     pub sequence: &'a mut u64,
-    /// Set from the first staging write through commit. An unwind leaves it set; only replacing
-    /// the complete run state permits the caller to clear it.
+    /// Set before staging. Commit clears it, as does a checked numeric or warning-storage
+    /// refusal after discarding the isolated attempt. An unwind leaves it set until trusted
+    /// replacement of the complete run state.
     pub tainted: &'a mut bool,
 }
 
@@ -438,6 +439,7 @@ impl FrameDriver<'_> {
         diagnostics: &dyn Diagnostics,
     ) -> Result<u64, FrameRefusal> {
         let next = self.admit(time, inputs, policy)?;
+        // Clear explicitly, never on Drop: an unwind can leave partial writes.
         *self.tainted = true;
         stage(&mut self.state.values, inputs);
         let mut ctx = EvalContext {

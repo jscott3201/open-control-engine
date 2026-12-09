@@ -1125,6 +1125,10 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Internal checked-frame candidate | In addition to the same model budget: a second word arena, one `Value` per connector, and private gather and event-shadow buffers. Up to 64 MiB of words **together**; a `Value` costs 24 bytes on the measured 64-bit host and 16 on both firmware targets. Buffered warning text and records grow separately as needed. Reference execution reserves none of these. | `crates/oce-graph/src/frame/candidate.rs` | Typed reservation refusal before staging if the allocator cannot supply the candidate; a frame unable to buffer a warning is also refused before commit |
 | What `@context` expansion adds to one document | 8 MiB (8,388,608 bytes) over every expanded token, an expansion counted as its length less the token's | `crates/oce-cxf/src/expansion_budget.rs` | `resource-limit-exceeded` on the node the first token that does not fit is written on; nothing after it is read |
 
+The internal checked loader copies the live arrays into the reserved buffers, touching their
+pages at load. The typed refusal reports an **allocator** failure. On an overcommitting host,
+allocator success does not guarantee resident memory or prevent the OS from killing the process.
+
 What each output of a facade-loaded model costs at most, given the budgets above (issues #811 and
 #815). "Measured" figures come from the cost tests named; "computed" ones from the terms, not
 run. The reader's own peak comes on top of every load figure (issues #808 and #847). The read

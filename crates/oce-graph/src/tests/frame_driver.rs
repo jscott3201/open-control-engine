@@ -15,6 +15,8 @@ use crate::frame::{
 };
 use oce_model::EnumClassId;
 
+mod unwind;
+
 /// An executable with a sampled delay (so time representability bites) and an adder, its slot
 /// table and its clock.
 struct Rig {
@@ -143,57 +145,6 @@ fn real(x: f64) -> Value {
 
 const ADMIT: NonFiniteInputPolicy = NonFiniteInputPolicy::Admit;
 const REFUSE: NonFiniteInputPolicy = NonFiniteInputPolicy::Refuse;
-
-#[test]
-fn an_unwind_while_evaluating_a_candidate_keeps_taint_and_suppresses_warnings() {
-    use crate::frame::candidate::{Candidate, CheckedRefusal};
-    struct Interrupted;
-    impl Block for Interrupted {
-        fn signature(&self) -> &'static BlockSignature {
-            WarningSource.signature()
-        }
-        fn kind(&self) -> BlockKind {
-            BlockKind::Algebraic
-        }
-        fn feeds_through(&self, _: usize, _: usize) -> bool {
-            false
-        }
-        fn step_algebraic(&self, ctx: &Ctx<'_>, _: &[Value], _: &mut dyn FnMut(usize, Value)) {
-            ctx.warn("test", "before interruption");
-            panic!("interrupted during emission");
-        }
-    }
-    let mut rig = rig();
-    rig.execute(1.0, &[real(1.0), real(2.0)], REFUSE, &NoopDiagnostics)
-        .unwrap();
-    let accepted = rig.image();
-    *rig.blocks.last_mut().unwrap() = Box::new(Interrupted);
-    let mut candidate = Candidate::reserve(&rig.state).unwrap();
-    let mut driver = FrameDriver {
-        blocks: &rig.blocks,
-        model: &rig.model,
-        schedule: &rig.schedule,
-        state: &mut rig.state,
-        prev_t: &mut rig.prev_t,
-        sequence: &mut rig.sequence,
-        tainted: &mut rig.tainted,
-    };
-    let frame = Frame {
-        slots: &rig.slots,
-        values: &[real(3.0), real(-2.0)],
-    };
-    let warnings = CapturingDiagnostics::default();
-    let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        candidate.execute(&mut driver, 2.0, &frame, REFUSE, &warnings)
-    }));
-    assert!(unwind.is_err());
-    assert_eq!(
-        candidate.execute(&mut driver, 2.0, &frame, REFUSE, &warnings),
-        Err(CheckedRefusal::Admission(FrameRefusal::FrameTainted))
-    );
-    assert_eq!(rig.image(), accepted);
-    assert!(warnings.events.borrow().is_empty());
-}
 
 #[test]
 fn an_accepted_frame_stages_every_target_evaluates_once_and_advances_clock_and_sequence() {

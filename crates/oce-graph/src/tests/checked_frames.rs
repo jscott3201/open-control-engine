@@ -108,7 +108,10 @@ pub(super) fn same_frame(actual: &Executable<'_>, expected: &Executable<'_>) {
         actual.time().map(f64::to_bits),
         expected.time().map(f64::to_bits)
     );
-    let (actual, expected) = (&actual.decoded().state, &expected.decoded().state);
+    same_run_state(&actual.decoded().state, &expected.decoded().state);
+}
+
+pub(super) fn same_run_state(actual: &RunState, expected: &RunState) {
     assert_eq!(actual.t.to_bits(), expected.t.to_bits());
     assert_eq!(actual.words, expected.words);
     assert_eq!(actual.shadow_i, expected.shadow_i);
@@ -169,6 +172,7 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
         bad[slot] = extreme;
         assert!(matches!(checked.execute_frame(2.0, &bad, &diagnostics),
             Err(CheckedRefusal::Numeric(fault)) if fault.pass == pass));
+        assert_eq!(checked.candidate.discarded_warnings, (2, false));
         same_frame(&checked.live, &reference);
         assert_eq!(
             diagnostics.events.borrow().as_slice(),
@@ -196,6 +200,39 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
 }
 
 #[test]
+fn repeated_warn_then_fault_reuses_the_warm_candidate_without_allocating() {
+    use Value::{Boolean, Real};
+    let bytes = blob(&[
+        ("CDL.Utilities.Assert", &[]),
+        ("CDL.Reals.Divide", &[]),
+        ("CDL.Discrete.UnitDelay", &[]),
+    ]);
+    let mut checked = CheckedExecutable::from_blob(&bytes).unwrap();
+    let mut reference = Executable::from_blob(&bytes).unwrap();
+    let sink = CapturingDiagnostics::default();
+    let bad = [Boolean(false), Real(1.0), Real(0.0), Real(3.0)];
+    let first = checked.execute_frame(2.0, &bad, &sink);
+    assert!(matches!(first, Err(CheckedRefusal::Numeric(_))));
+    assert_eq!(checked.candidate.discarded_warnings, (1, false));
+    let storm = allocation_counter::measure(|| {
+        for _ in 0..512 {
+            assert_eq!(checked.execute_frame(2.0, &bad, &sink), first);
+            assert_eq!(checked.candidate.discarded_warnings, (1, false));
+        }
+    });
+    assert_eq!((storm.count_total, storm.bytes_total), (0, 0));
+    assert!(sink.events.borrow().is_empty());
+    same_frame(&checked.live, &reference);
+    let good = [Boolean(false), Real(1.0), Real(1.0), Real(3.0)];
+    let oracle = CapturingDiagnostics::default();
+    reference.execute_frame(2.0, &good, &oracle).unwrap();
+    assert_eq!(checked.execute_frame(2.0, &good, &sink), Ok(1));
+    assert_eq!(sink.events.borrow().len(), 1);
+    assert_eq!(*sink.events.borrow(), *oracle.events.borrow());
+    same_frame(&checked.live, &reference);
+}
+
+#[test]
 fn exhausted_warning_storage_discards_earlier_warnings_and_allows_retry() {
     use Value::{Boolean, Real};
     let bytes = blob(&[
@@ -214,10 +251,12 @@ fn exhausted_warning_storage_discards_earlier_warnings_and_allows_retry() {
         checked.execute_frame(2.0, &bad, &sink),
         Err(CheckedRefusal::Numeric(_))
     ));
+    assert_eq!(checked.candidate.discarded_warnings, (1, true));
     assert_eq!(
         checked.execute_frame(2.0, &two, &sink),
         Err(CheckedRefusal::WarningStorage)
     );
+    assert_eq!(checked.candidate.discarded_warnings, (1, true));
     same_frame(&checked.live, &reference);
     assert!(sink.events.borrow().is_empty());
     let mut one = two;
@@ -250,6 +289,18 @@ fn unwinding_during_publication_never_replays_a_warning() {
         checked.execute_frame(f64::NAN, &inputs, &Interrupt),
         Err(CheckedRefusal::Admission(FrameRefusal::FrameTainted))
     );
+    // The blob word-only restore cannot clear taint. Install an independently trusted
+    // live image, retaining the very candidate whose delivery was interrupted.
+    checked.live = Executable::from_blob(&bytes).unwrap();
+    let mut reference = Executable::from_blob(&bytes).unwrap();
+    let sink = CapturingDiagnostics::default();
+    let silent = [Value::Boolean(true)];
+    assert_eq!(checked.execute_frame(3.0, &silent, &sink), Ok(1));
+    reference
+        .execute_frame(3.0, &silent, &NoopDiagnostics)
+        .unwrap();
+    assert!(sink.events.borrow().is_empty());
+    same_frame(&checked.live, &reference);
 }
 
 #[test]
