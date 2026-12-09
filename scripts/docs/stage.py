@@ -253,6 +253,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Structural diff (oce-diff)](docs/design/diff.md)
 - [Canonical content id](docs/design/content-id.md)
 - [Importer (oce-author)](docs/design/importer.md)
+- [Authoring conditional instances and block-port bounds](docs/design/conditional-instances.md)
 - [Vocabulary v1](docs/design/vocabulary.md)
 - [Vectors, the verify replayer and receipts](docs/design/vectors.md)
 - [Conformance kit for external CXF emitters](docs/design/conformance-kit.md)
