@@ -696,10 +696,10 @@ requires portable bytes to match across architectures and target-bound bytes to 
 match across debug and release codegen within an architecture, and then
 parses the **other** architecture's target-bound snapshot and refuses it through the public restore path
 — x86_64 refuses aarch64's, aarch64 refuses x86_64's — natively, from the oce-api unit-test binary
-its own cell built and archived. Each cell also writes the 46 compiled-schedule blobs it
+its own cell built and archived. Each cell also writes the 47 compiled-schedule blobs it
 encodes (`OCE_BLOB_OUT`, after its `blob_goldens` test has compared them with the checked-in
 goldens), and the fan-in requires those bytes identical in all four cells
-and each file 123,098 bytes, the goldens' total, so a truncated
+and each file 123,608 bytes, the goldens' total, so a truncated
 artifact cannot pass ([compiled-schedule blob](compiled-schedule-blob.md), GitHub #400).
 `bash .agents/gate.sh full` writes the artifact the same way and checks its size.
 Nothing is emulated; every test in the subset runs in every cell.
@@ -746,17 +746,17 @@ Before claiming tests pass, run the suites of the crates the change touches firs
 
 ### The blob round trip
 
-The `blob_round_trip` suite in `oce-conformance` (issue #403) loads each of the 46 G36 fixtures
+The `blob_round_trip` suite in `oce-conformance` (issue #403) loads 47 fixtures: the 46 G36 fixtures and the determinism-only `stage_holds`
 through the facade, encodes its blob, decodes it with the `no_std` execution entry, runs the same
-160 frames through both and compares every boundary output, every warning and the raw state words
+frames through both (160 for G36, nine for Stage) and compares every boundary output, every warning and the raw state words
 after every frame, bit for bit
 ([compiled-schedule blob](compiled-schedule-blob.md#the-blob-round-trip)). It has three legs and
 one recorded artifact, all under `CI OK`:
 
 | Leg | Where | What it does |
 | --- | --- | --- |
-| x86_64 (records) | every `determinism-matrix` cell, before the subset; the x86_64 debug cell's recording is the artifact | runs the suite natively with `OCE_ROUND_TRIP_OUT=target/determinism/round-trip`: 46 blobs and 46 traces, uploaded with the cell's vectors |
-| aarch64 (replays) | `determinism-compare`, aarch64 leg | requires the cells' recordings identical (`diff -rq`, 92 files each, all four cells), then runs the suite its own debug cell archived with `OCE_ROUND_TRIP_EXPECT` pointing at the x86_64 debug recording: it decodes the blobs x86_64 encoded and compares its run with the recorded one. The x86_64 leg runs the same replay. |
+| x86_64 (records) | every `determinism-matrix` cell, before the subset; the x86_64 debug cell's recording is the artifact | runs the suite natively with `OCE_ROUND_TRIP_OUT=target/determinism/round-trip`: 47 blobs and 47 traces, uploaded with the cell's vectors |
+| aarch64 (replays) | `determinism-compare`, aarch64 leg | requires the cells' recordings identical (`diff -rq`, 94 files each, all four cells), then runs the suite its own debug cell archived with `OCE_ROUND_TRIP_EXPECT` pointing at the x86_64 debug recording: it decodes the blobs x86_64 encoded and compares its run with the recorded one. The x86_64 leg runs the same replay. |
 | wasm32 (replays) | `blob round trip (wasm32-wasip1 under wasmtime)`, on `ubuntu-latest` after the matrix | compiles the suite for `wasm32-wasip1` and runs it under the pinned wasmtime through the cargo target runner in `.cargo/config.toml` (`scripts/ci/wasmtime-runner.sh`, which shows the guest the workspace at its host path and passes only the two round-trip variables and `RUST_BACKTRACE`), against the same recording |
 
 Every leg also compares the facade with the entry on its own target, the blob bytes with the

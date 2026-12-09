@@ -257,6 +257,7 @@ jobs:
           OCE_ROUND_TRIP_EXPECT: target/round-trip-recorded/round-trip
         run: |
           wasmtime --version
+          test "$(ls target/round-trip-recorded/round-trip | wc -l | tr -d ' ')" = 94
           cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail
       - run: test -s target/nextest/ci/junit.xml
   portable-snapshot-macos:
@@ -527,7 +528,7 @@ jobs:
       - run: |
           test -s "target/nextest/$profile/junit.xml"
           test -s "target/portable-state-$CELL_CODEGEN.bin"
-          test "$(ls target/determinism/round-trip | wc -l | tr -d ' ')" = 92
+          test "$(ls target/determinism/round-trip | wc -l | tr -d ' ')" = 94
       - if: matrix.codegen == 'debug'
         run: |
           cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst
@@ -562,7 +563,7 @@ jobs:
       - run: |
           for file in determinism-{x86_64,aarch64}-{debug,release}/blobs-*.bin; do
             size="$(wc -c < "$file" | tr -d ' ')"
-            if [ "$size" != 123098 ]; then
+            if [ "$size" != 123608 ]; then
               exit 1
             fi
           done
@@ -577,6 +578,9 @@ jobs:
             --workspace-remap . --profile ci --no-tests=fail \
             -E 'test(=tests::state_portability_tests::foreign_matrix_target_snapshot_refuses_restore_when_supplied)'
       - run: |
+          for cell in determinism-x86_64-debug determinism-x86_64-release determinism-aarch64-debug determinism-aarch64-release; do
+            test "$(ls "$cell/round-trip" | wc -l | tr -d ' ')" = 94
+          done
           diff -rq determinism-x86_64-debug/round-trip determinism-x86_64-release/round-trip
           diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-debug/round-trip
           diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-release/round-trip
@@ -2276,7 +2280,7 @@ drop_blob_architecture_comparison() {
 }
 
 drop_blob_size_requirement() {
-  edit_pr_gate "$1" '/if \[ "\$size" != 123098 \]; then/d'
+  edit_pr_gate "$1" '/if \[ "\$size" != 123608 \]; then/d'
 }
 
 # The release gate's own triggers (issue #545: a push to `development` is merge-gate.yml's), the
@@ -2984,6 +2988,14 @@ round_trip_recordings_not_compared() {
   edit_pr_gate "$1" '/diff -rq determinism-x86_64-debug\/round-trip determinism-aarch64-debug\/round-trip$/d'
 }
 
+fan_in_uses_old_recording_count() {
+  edit_pr_gate "$1" '/ls "\$cell\/round-trip"/s/= 94$/= 92/'
+}
+
+wasm_replays_old_recording_count() {
+  edit_pr_gate "$1" '/ls target\/round-trip-recorded\/round-trip/s/= 94$/= 92/'
+}
+
 arm64_replay_dropped() {
   edit_pr_gate "$1" '/export OCE_ROUND_TRIP_EXPECT=/d'
 }
@@ -3667,7 +3679,7 @@ run_case release-gate-cross-architecture-comparison-dropped fail drop_release_ga
 run_case blob-architecture-comparison-dropped fail drop_blob_architecture_comparison \
   "pr-gate.yml job determinism-compare is missing required gate pattern: compare compiled-schedule blob bytes across architectures"
 run_case blob-size-unchecked fail drop_blob_size_requirement \
-  "refuse a compiled-schedule blob artifact that is not the 123098 bytes of the goldens"
+  "refuse a compiled-schedule blob artifact that is not the 123608 bytes of the goldens"
 run_case release-gate-with-development-push fail release_gate_with_development_push \
   "release-gate.yml push trigger does not name branches [main] (got: [main, development])"
 run_case release-gate-push-to-development-only fail release_gate_push_to_development_only \
@@ -3911,6 +3923,10 @@ run_case round-trip-recording-dropped fail round_trip_recording_dropped \
   "record the debug blob round trip in every determinism cell"
 run_case round-trip-recordings-not-compared fail round_trip_recordings_not_compared \
   "compare the determinism-x86_64-debug and determinism-aarch64-debug round-trip recordings"
+run_case fan-in-old-recording-count fail fan_in_uses_old_recording_count \
+  "require 47 blob/trace pairs in each recording before comparing cells"
+run_case wasm-old-recording-count fail wasm_replays_old_recording_count \
+  "require 47 blob/trace pairs in the recording before Wasm replay"
 run_case arm64-replay-dropped fail arm64_replay_dropped \
   "replay the x86_64 debug round-trip recording on each architecture"
 run_case vacuous-arm64-replay fail vacuous_arm64_replay \

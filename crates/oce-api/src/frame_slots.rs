@@ -84,8 +84,8 @@ impl FrameSlots {
     /// Each entry is the declared type of the connector that drives the output (for a
     /// pass-through declared output, the type of the boundary input it copies), fixed at load and
     /// known before the first frame. It is the type alone, as [`InputDefinition::value_type`] is on
-    /// the input side: no unit, bound or other attribute, and no projection-carrier coercion. An
-    /// Enum output is [`ValueType::Enum`] with its exact class identity, never `Integer`.
+    /// the input side: no unit, bound or other attribute, and no projection-carrier coercion.
+    /// The registry currently admits Real, Integer and Boolean boundary signals.
     ///
     /// Invariant: for every frame accepted in the load incarnation this map was built from,
     /// through either entry, the `j`-th output value has exactly this type; `frame.output(j)`

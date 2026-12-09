@@ -46,8 +46,8 @@ pub struct BlobSummary {
     /// field, read back as the id [`Engine::content_id`](crate::Engine::content_id) minted when
     /// [`Engine::compile_blob`](crate::Engine::compile_blob) encoded the blob
     /// ([`CompiledBlob::content_id`](crate::CompiledBlob::content_id)). Present for every loaded
-    /// CXF document, partial export or not; `None` when the 32 bytes are all zero, which is what
-    /// a hand-built model with no id records. The id is read, never recomputed: nothing checks
+    /// CXF document, partial export or not; `None` when another writer left the 32 bytes zero.
+    /// The id is read, never recomputed: nothing checks
     /// it against the blob's body, so it is evidence only as far as the bytes are authenticated.
     pub content_id: Option<ContentId>,
     /// The class table, in blob order.

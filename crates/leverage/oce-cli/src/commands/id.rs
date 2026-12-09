@@ -43,7 +43,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use oce_api::{Engine, LoadReport};
+use oce_api::{ContentId, Engine, LoadReport};
 use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, Validated, emit_validated};
 use serde_json::Value;
 
@@ -84,11 +84,10 @@ pub(crate) fn run(args: &IdArgs, streams: &mut Streams<'_>) -> Outcome {
             return refused(report);
         }
     };
-    let named = load(&cxf).and_then(|(engine, _)| content_id(&engine));
-    let id = match named {
-        Ok(id) => id,
+    let id = match load(&cxf, "document") {
+        Ok((_, _, id)) => id.to_string(),
         Err(refusal) => {
-            refusal.record(&mut report);
+            refusal.record(&mut report, "input");
             return refused(report);
         }
     };
@@ -272,26 +271,27 @@ pub(crate) struct Unnamed {
 }
 
 impl Unnamed {
-    /// Record the refusal as one error about the input.
-    pub(crate) fn record(&self, report: &mut Report) {
+    /// Record the refusal about the input, or the side of a diff that failed.
+    pub(crate) fn record(&self, report: &mut Report, at: &str) {
         let facts = Facts {
             diagnostic_codes: &self.diagnostic_codes,
-            ..Facts::about("input")
+            ..Facts::about(at)
         };
         report.error_at(self.code, self.detail.clone(), None, &facts);
     }
 }
 
-/// Load `cxf` in a fresh engine: the engine and its load report, or the engine's refusal
-/// (`not-loadable`, with its diagnostic codes). The resolved-model projection the load also
-/// returns is dropped.
-pub(crate) fn load(cxf: &[u8]) -> Result<(Engine, LoadReport), Unnamed> {
+/// Load and name `cxf` in a fresh engine. `subject` names the document in a load refusal.
+pub(crate) fn load(cxf: &[u8], subject: &str) -> Result<(Engine, LoadReport, ContentId), Unnamed> {
     let mut engine = Engine::new();
     match engine.load_cxf(cxf) {
-        Ok((report, _)) => Ok((engine, report)),
+        Ok((report, _)) => {
+            let id = content_id(&engine)?;
+            Ok((engine, report, id))
+        }
         Err(error) => Err(Unnamed {
             code: codes::NOT_LOADABLE,
-            detail: format!("the engine refused to load the document: {error}"),
+            detail: format!("the engine refused to load the {subject}: {error}"),
             diagnostic_codes: error.all_diagnostics().map(|d| d.code.as_str()).collect(),
         }),
     }
@@ -299,15 +299,12 @@ pub(crate) fn load(cxf: &[u8]) -> Result<(Engine, LoadReport), Unnamed> {
 
 /// The canonical content id of the model `engine` loaded (`no-content-id` if the facade cannot
 /// name it, never expected).
-pub(crate) fn content_id(engine: &Engine) -> Result<String, Unnamed> {
-    match engine.content_id() {
-        Ok(id) => Ok(id.to_string()),
-        Err(error) => Err(Unnamed {
-            code: codes::NO_CONTENT_ID,
-            detail: format!("the loaded model has no content id: {error}"),
-            diagnostic_codes: Vec::new(),
-        }),
-    }
+fn content_id(engine: &Engine) -> Result<ContentId, Unnamed> {
+    engine.content_id().map_err(|error| Unnamed {
+        code: codes::NO_CONTENT_ID,
+        detail: format!("the loaded model has no content id: {error}"),
+        diagnostic_codes: Vec::new(),
+    })
 }
 
 /// A run that produced no id: exit `2`, the report on stdout.
@@ -358,14 +355,35 @@ mod tests {
 
     #[test]
     fn a_document_the_engine_refuses_carries_the_engines_codes() {
-        let Err(refusal) = load(b"{}") else {
+        let Err(refusal) = load(b"{}", "document") else {
             panic!("an empty object is no CXF document")
         };
         assert_eq!(refusal.code, codes::NOT_LOADABLE);
         assert!(refusal.detail.starts_with("the engine refused to load"));
-        let Err(junk) = load(b"\xff\x00") else {
+        let Err(junk) = load(b"\xff\x00", "document") else {
             panic!("junk is no CXF document")
         };
         assert_eq!(junk.code, codes::NOT_LOADABLE);
+    }
+
+    #[test]
+    fn a_missing_id_is_reported_at_the_input_or_the_failed_diff_side() {
+        let engine = Engine::new();
+        let cause = engine.content_id().unwrap_err();
+        let Err(refusal) = content_id(&engine) else {
+            panic!("an unloaded engine has no id")
+        };
+        for (verb, at) in [("id", "input"), ("diff", "base"), ("diff", "head")] {
+            let mut report = Report::new(verb, None);
+            refusal.record(&mut report, at);
+            let json: Value = serde_json::from_str(&report.to_json(false)).unwrap();
+            let error = &json["errors"][0];
+            assert_eq!(error["code"], codes::NO_CONTENT_ID);
+            assert_eq!(error["at"], at);
+            assert_eq!(
+                error["detail"],
+                format!("the loaded model has no content id: {cause}")
+            );
+        }
     }
 }

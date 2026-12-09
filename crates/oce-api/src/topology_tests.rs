@@ -1,5 +1,4 @@
-//! Unit tests for the cases of [`Engine::topology`] no document reaches: a declared output
-//! whose driving connector is out of range, which the load gate refuses.
+//! Topology and inventory fallbacks for identities or drivers a loaded document cannot lack.
 
 use std::sync::Arc;
 
@@ -11,6 +10,40 @@ fn loaded(bytes: &[u8]) -> Engine {
     let mut engine = Engine::new();
     engine.load_cxf(bytes).unwrap();
     engine
+}
+
+#[test]
+fn unnamed_instance_and_port_keep_their_topology_io_and_parameter_names() {
+    let mut engine = loaded(include_bytes!(
+        "../tests/fixtures/content_id/pass_through.jsonld"
+    ));
+    let model = Arc::make_mut(&mut engine.model);
+    let gain = model
+        .blocks
+        .iter_mut()
+        .find(|b| b.instance_iri.is_some())
+        .unwrap();
+    gain.instance_iri = None;
+    let block_path = format!("b{}", gain.id.0);
+    let output = gain.outputs[0];
+    model.connectors[output.0 as usize].iri = None;
+    let output_path = format!("conn#{}", output.0);
+    // Rebuild both indexes; the ones built at load still hold the original IRIs.
+    engine.io = crate::IoInventory::build_at_load(model);
+    engine.params = crate::ParamTable::build_at_load(model);
+    let topology = engine.topology();
+    assert_eq!(topology.blocks.len(), 1);
+    assert_eq!(topology.blocks[0].instance_path.as_ref(), block_path);
+    assert_eq!(topology.blocks[0].outputs[0].as_ref(), output_path);
+    assert_eq!(engine.io.resolve_output(&output_path), Some(output));
+    let parameter = format!("{block_path}.k");
+    assert_eq!(engine.params().iter().next().unwrap().0, parameter);
+    assert!(
+        engine
+            .get_param(&parameter)
+            .unwrap()
+            .bit_eq(&crate::Value::Real(2.0))
+    );
 }
 
 #[test]

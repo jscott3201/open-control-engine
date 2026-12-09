@@ -2,8 +2,9 @@
 //! under `tests/fixtures/blob/` and re-encoded byte for byte, decoded and re-encoded byte for byte,
 //! and the per-class signature-hash table is pinned. Bless with `OCE_BLESS_BLOB=1`.
 //!
-//! With `OCE_BLOB_OUT` set, the concatenated blobs are written there for the determinism matrix's
-//! cross-architecture and cross-codegen byte comparison in `pr-gate.yml`.
+//! The named Stage fixture lives in the workspace's `tests/fixtures/determinism/` and joins only the blob
+//! comparison. With `OCE_BLOB_OUT` set, all 47 concatenated blobs are written there for the
+//! determinism matrix's cross-architecture and cross-codegen byte comparison in `pr-gate.yml`.
 
 #[path = "support/blob_corpus.rs"]
 mod blob_corpus;
@@ -45,14 +46,14 @@ fn the_corpus_is_every_g36_catalog_fixture_and_not_the_resolver_contract_documen
 fn every_fixture_blob_matches_its_checked_in_golden_byte_for_byte() {
     let mut matrix = Vec::new();
     let mut mismatches = Vec::new();
-    for name in FIXTURES {
+    for name in blob_corpus::determinism_fixtures() {
         let compiled = compile(name);
         let first = compile(name);
         assert_eq!(compiled.bytes, first.bytes, "{name}: two encodings differ");
         matrix.extend_from_slice(&compiled.bytes);
-        let path = golden_dir().join(format!("{name}.oceb"));
+        let path = blob_corpus::blob_path(name);
         if bless() {
-            std::fs::create_dir_all(golden_dir()).unwrap();
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &compiled.bytes).unwrap();
             continue;
         }
@@ -115,10 +116,7 @@ fn the_content_id_field_is_the_canonical_digest_for_every_fixture_partial_export
     for name in FIXTURES {
         let compiled = compile(name);
         let decoded = decode(&compiled.bytes).unwrap();
-        let id = compiled
-            .content_id
-            .as_ref()
-            .unwrap_or_else(|| panic!("{name}: every loaded fixture has a content id"));
+        let id = &compiled.content_id;
         // The 32 header bytes are the SHA-256 digest in output order, with no padding, and the
         // id's hex digits spell exactly those bytes.
         assert_eq!(decoded.content_id, Some(*id.digest()), "{name}");
@@ -147,10 +145,7 @@ fn the_worked_example_has_the_design_note_layout() {
     assert_eq!(&bytes[4..8], [1, 0, 1, 0]);
     assert_eq!(&bytes[8..14], [0, 0, 8, 0, 0, 0]);
     assert_eq!(&bytes[14..20], [0, 0, 0xa2, 0x01, 0, 0]);
-    assert_eq!(
-        compiled.content_id.as_ref().map(oce_api::ContentId::as_str),
-        Some(WORKED_EXAMPLE_CONTENT_ID)
-    );
+    assert_eq!(compiled.content_id.as_str(), WORKED_EXAMPLE_CONTENT_ID);
     // Section frames at the offsets the note's dump shows.
     for (offset, id, length) in [
         (0x34, 1u32, 0x26u32),

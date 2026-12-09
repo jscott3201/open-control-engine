@@ -440,7 +440,7 @@ jobs:
           target/blobs-{debug,release}.bin
           target/determinism &&
           mkdir -p target/determinism
-      # The blob round trip (issue #403), recorded. For each of the 46 G36 fixtures the suite loads
+      # The blob round trip (issue #403), recorded. For the 46 G36 fixtures plus stage_holds the suite loads
       # the CXF through the facade, encodes the blob, decodes it with the no_std entry and compares
       # every output, warning and raw state word after every frame on this cell, then writes the
       # blobs and those expected results to OCE_ROUND_TRIP_OUT. determinism-compare requires the
@@ -458,7 +458,7 @@ jobs:
         env:
           OCE_ROUND_TRIP_OUT: target/determinism/round-trip
         run: cargo nextest run -p oce-conformance --test blob_round_trip --locked --profile ci-release --cargo-profile release --no-tests=fail
-      # OCE_BLOB_OUT receives the 46 compiled-schedule blob goldens' bytes as this cell encodes them
+      # OCE_BLOB_OUT receives the 47 compiled-schedule blob goldens' bytes as this cell encodes them
       # (oce-api tests/blob_goldens.rs), concatenated in fixture order, for the fan-in comparison.
       - name: cargo nextest determinism subset (debug codegen)
         if: matrix.codegen == 'debug'
@@ -489,7 +489,7 @@ jobs:
           test -s "target/portable-state-$CELL_CODEGEN.bin"
           test -s "target/target-state-$CELL_CODEGEN.bin"
           test -s "target/blobs-$CELL_CODEGEN.bin"
-          test "$(ls target/determinism/round-trip | wc -l | tr -d ' ')" = 92
+          test "$(ls target/determinism/round-trip | wc -l | tr -d ' ')" = 94
           test -s target/determinism/round-trip/multizone_vav_relief_fan_group.trace.tsv
           cp "target/portable-state-$CELL_CODEGEN.bin" "target/target-state-$CELL_CODEGEN.bin" \
             "target/blobs-$CELL_CODEGEN.bin" target/determinism/
@@ -513,7 +513,7 @@ jobs:
   # Fan-in over the four cells' vectors, once per architecture. Both legs compare every byte the
   # cells produced (portable and target-bound bytes equal across codegen within an architecture,
   # portable bytes equal and target-bound bytes different across architectures, the
-  # compiled-schedule blobs equal in all four cells and 123098 bytes each, and the four round-trip
+  # compiled-schedule blobs equal in all four cells and 123608 bytes each, and the four round-trip
   # recordings equal); each leg then replays the x86_64 debug recording through its own archived
   # blob round trip, and parses the OTHER architecture's target-bound snapshot and refuses it
   # through the public restore path, natively, with the oce-api unit tests its own architecture's
@@ -565,18 +565,18 @@ jobs:
         run: >-
           cmp determinism-x86_64-debug/portable-state-debug.bin determinism-aarch64-debug/portable-state-debug.bin &&
           ! cmp -s determinism-x86_64-debug/target-state-debug.bin determinism-aarch64-debug/target-state-debug.bin
-      # The 46 compiled-schedule blobs (GitHub #400) carry no architecture field, so every cell's
+      # The 47 compiled-schedule blobs (GitHub #400) carry no architecture field, so every cell's
       # bytes must be identical: debug against release within an architecture, and x86_64 against
       # aarch64. Each cell already compared its bytes with the checked-in goldens; the size check
-      # keeps a truncated or empty artifact from passing as four equal files. 123098 is the sum of
-      # the goldens' lengths (crates/oce-api/tests/fixtures/blob/*.oceb).
+      # keeps a truncated or empty artifact from passing as four equal files. 123608 is the sum of
+      # the 46 G36 goldens' lengths plus tests/fixtures/determinism/stage_holds.oceb.
       - name: Compare compiled-schedule blob bytes across codegen profiles and architectures
         working-directory: target/determinism
         run: |
           for file in determinism-{x86_64,aarch64}-{debug,release}/blobs-*.bin; do
             size="$(wc -c < "$file" | tr -d ' ')"
-            if [ "$size" != 123098 ]; then
-              echo "FAIL: $file is $size bytes; the 46 blob goldens sum to 123098" >&2
+            if [ "$size" != 123608 ]; then
+              echo "FAIL: $file is $size bytes; the 47 blob goldens sum to 123608" >&2
               exit 1
             fi
           done
@@ -585,7 +585,7 @@ jobs:
           cmp determinism-aarch64-debug/blobs-debug.bin determinism-aarch64-release/blobs-release.bin
           cmp determinism-x86_64-debug/blobs-debug.bin determinism-aarch64-debug/blobs-debug.bin
           cmp determinism-x86_64-release/blobs-release.bin determinism-aarch64-release/blobs-release.bin
-      # The blob round trip (issue #403). Every cell recorded the same 92 files (a blob and a trace
+      # The blob round trip (issue #403). Every cell recorded the same 94 files (a blob and a trace
       # per fixture): debug against release, x86_64 against aarch64. Then this architecture's debug
       # suite, archived by its own cell, decodes the blobs the x86_64 debug cell encoded and
       # requires every output, warning and raw state word after every frame to equal that
@@ -595,7 +595,7 @@ jobs:
         working-directory: target/determinism
         run: |
           for cell in determinism-x86_64-debug determinism-x86_64-release determinism-aarch64-debug determinism-aarch64-release; do
-            test "$(ls "$cell/round-trip" | wc -l | tr -d ' ')" = 92
+            test "$(ls "$cell/round-trip" | wc -l | tr -d ' ')" = 94
           done
           diff -rq determinism-x86_64-debug/round-trip determinism-x86_64-release/round-trip
           diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-debug/round-trip

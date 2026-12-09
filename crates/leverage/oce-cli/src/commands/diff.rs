@@ -26,8 +26,7 @@
 //!    the engine's diagnostic codes. A document that loads with warnings is diffed;
 //! 5. the diff: `oce_diff::diff` for two models; for two documents
 //!    `oce_diff::diff_topology_with_ids` over the two topologies and canonical content ids
-//!    (`diff_topology` if the facade names no id for a loaded document, which it is not expected
-//!    to do; the ids are a hint that changes no result), whose refusals
+//!    (the ids are a hint that changes no result), whose refusals
 //!    (`outside-root`, `unresolved-ports`) pass through under `oce_diff::DiffError::code`.
 //!
 //! Every refusal about one side carries `at`, `base` or `head`. The report also carries `head`
@@ -35,16 +34,15 @@
 //! until both sides are known to be one form). No `stages`: nothing is validated. The verb writes
 //! no file.
 
-use oce_api::{ContentId, Engine, Topology};
+use oce_api::{ContentId, Topology};
 use oce_author::{Sequence, from_wire_bytes, parse_text_bytes};
 use oce_diff::{
-    Diff, DiffError, DiffOptions, Side, diff, diff_topology, diff_topology_with_ids,
-    render_markdown, render_text,
+    Diff, DiffError, DiffOptions, Side, diff, diff_topology_with_ids, render_markdown, render_text,
 };
 use serde_json::Value;
 
 use super::Outcome;
-use super::id::{form_by_name, form_name};
+use super::id::{self, form_by_name, form_name};
 use crate::report::{Facts, Report, printable_lines};
 use crate::{DiffArgs, DiffFormat, Exit, Form, IdForm, Streams, codes, input};
 
@@ -216,7 +214,7 @@ fn parse(form: Form, bytes: &[u8], side: &'static str, report: &mut Report) -> O
 /// One CXF side, loaded: its topology view and canonical content id.
 struct Loaded {
     topology: Topology,
-    id: Option<ContentId>,
+    id: ContentId,
 }
 
 /// The diff of two CXF documents, each loaded into its own throwaway engine; or why there is
@@ -230,12 +228,7 @@ fn documents(
     let base = load(base, BASE, report).ok_or("the base could not be loaded")?;
     let head = load(head, HEAD, report).ok_or("the head could not be loaded")?;
     // The ids are a hint that never changes the result (diff note, decision 8, "As landed").
-    let made = match (&base.id, &head.id) {
-        (Some(base_id), Some(head_id)) => {
-            diff_topology_with_ids(&base.topology, base_id, &head.topology, head_id, options)
-        }
-        _ => diff_topology(&base.topology, &head.topology, options),
-    };
+    let made = diff_topology_with_ids(&base.topology, &base.id, &head.topology, &head.id, options);
     made.map_err(|error| {
         record_diff_error(&error, report);
         "the two documents could not be compared"
@@ -244,26 +237,16 @@ fn documents(
 
 /// Load one CXF side in a fresh engine, or record the engine's refusal about it.
 fn load(bytes: &[u8], side: &'static str, report: &mut Report) -> Option<Loaded> {
-    let mut engine = Engine::new();
-    if let Err(error) = engine.load_cxf(bytes) {
-        let diagnostic_codes: Vec<&str> =
-            error.all_diagnostics().map(|d| d.code.as_str()).collect();
-        let facts = Facts {
-            diagnostic_codes: &diagnostic_codes,
-            ..Facts::about(side)
-        };
-        report.error_at(
-            codes::NOT_LOADABLE,
-            format!("the engine refused to load the {side}: {error}"),
-            None,
-            &facts,
-        );
-        return None;
+    match id::load(bytes, side) {
+        Ok((engine, _, id)) => Some(Loaded {
+            topology: engine.topology(),
+            id,
+        }),
+        Err(refusal) => {
+            refusal.record(report, side);
+            None
+        }
     }
-    Some(Loaded {
-        topology: engine.topology(),
-        id: engine.content_id().ok(),
-    })
 }
 
 /// Record a refusal of `oce-diff` under its own code, about the side it names. The tool reads the

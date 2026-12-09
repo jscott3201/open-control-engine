@@ -127,7 +127,7 @@ blob_matrix_artifact() {
   OCE_BLOB_OUT=target/blobs-gate.bin cargo nextest run -p oce-api --locked --profile ci \
     --no-tests=fail -E 'binary(blob_goldens)' &&
     test -s target/blobs-gate.bin &&
-    test "$(wc -c < target/blobs-gate.bin | tr -d ' ')" = 123098
+    test "$(wc -c < target/blobs-gate.bin | tr -d ' ')" = 123608
 }
 
 step_env() {
@@ -179,7 +179,7 @@ bare_metal_cell() {
 }
 
 # ── The blob round trip (issue #403) ─────────────────────────────────────────
-# Three legs from one recording, as CI runs them: the suite records the 46 fixtures' blobs and
+# Three legs from one recording, as CI runs them: the suite records the 47 determinism fixtures' blobs and
 # expected outputs, warnings and raw state words on this host (comparing the facade with the no_std
 # entry as it goes), then replays that recording here and on wasm32-wasip1 under wasmtime. CI's
 # second native architecture cannot run on one machine. A missing target or wasmtime is a failure
@@ -189,7 +189,7 @@ round_trip_record() {
   rm -rf "$ROUND_TRIP_DIR"
   OCE_ROUND_TRIP_OUT="$ROUND_TRIP_DIR" cargo nextest run -p oce-conformance --test blob_round_trip \
     --locked --profile ci --no-tests=fail &&
-    test "$(ls "$ROUND_TRIP_DIR" | wc -l | tr -d ' ')" = 92
+    test "$(ls "$ROUND_TRIP_DIR" | wc -l | tr -d ' ')" = 94
 }
 round_trip_replay_host() {
   test -d "$ROUND_TRIP_DIR" &&
@@ -493,8 +493,8 @@ if [ "$MODE" = full ]; then
     cargo nextest run --workspace --locked --profile ci-release-workspace --cargo-profile release --no-tests=fail
   # nextest cannot run doctests; this step is not optional.
   step 'doctests' cargo test --workspace --doc --locked
-  # The determinism cells write the 46 compiled-schedule blobs to OCE_BLOB_OUT as a path relative
-  # to the workspace root, and the determinism-compare fan-in requires each file to be 123098 bytes
+  # The determinism cells write the 47 compiled-schedule blobs to OCE_BLOB_OUT as a path relative
+  # to the workspace root, and the determinism-compare fan-in requires each file to be 123608 bytes
   # (the goldens' total). Write it the same way here, so a test that resolves the path wrongly fails
   # locally instead of first in CI (it did once, on the PR that added the blobs).
   step 'compiled-schedule blob matrix artifact' blob_matrix_artifact

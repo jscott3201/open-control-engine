@@ -207,6 +207,29 @@ fn assert_structural(result: Result<(), OcError>, path: &str, what: &str) {
 }
 
 #[test]
+fn a_resume_order_violation_on_an_unedited_unnamed_block_reports_its_dense_name() {
+    let mut engine = loaded(&delay_after_its_producer(false));
+    engine.halt().unwrap();
+    engine.set_param(&iri("c.k"), Value::Real(7.0)).unwrap();
+    // Only the producer was edited. Force the unedited delay to read it early on rebuild.
+    let delay = std::sync::Arc::make_mut(&mut engine.model)
+        .blocks
+        .iter_mut()
+        .find(|block| block.class_iri.as_ref() == "CDL.Discrete.UnitDelay")
+        .unwrap();
+    delay.instance_iri = None;
+    let expected = format!("b{}", delay.id.0);
+    let _wrapped = test_constructor::install(|instance, inner| {
+        if instance.class_iri.as_ref() == "CDL.Discrete.UnitDelay" {
+            Box::new(ParameterFeedthrough { inner, feeds: true })
+        } else {
+            inner
+        }
+    });
+    assert_structural(engine.resume(), &expected, "unedited delay");
+}
+
+#[test]
 fn a_parameter_that_makes_a_block_read_a_later_producer_is_refused_at_resume_on_both_load_paths() {
     let _wrapped = test_constructor::install(wrap_delays);
     let y_start = iri("d.y_start");

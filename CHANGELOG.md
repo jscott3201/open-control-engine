@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Verification
+
+- The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
+  fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
+  One recording contains 47 blobs and 47 traces (GitHub #944, issue #903).
+
 ### Execution core
 
 - The evaluator can detect the first live non-finite Real in algebraic arithmetic,
@@ -57,6 +63,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - Frame admission now refuses NaN and infinite Real inputs by default on the facade and on
   blob targets. The host chooses a finite replacement or holds the frame. Select `Admit`
   explicitly to pass non-finite values to unbounded inputs (GitHub #943, issue #363).
+
+- `CompiledBlob::content_id` is now a `ContentId`. Every successful facade compilation returns
+  the ID it writes in the blob header; callers inspecting arbitrary blob bytes still receive an
+  `Option<ContentId>`. The blob and snapshot formats are unchanged (GitHub #948, issue #845).
 
 ## 0.8.0
 

@@ -27,7 +27,7 @@ fn identities(source: &[u8]) -> (String, Vec<u8>, Vec<u8>) {
     let id = engine.content_id().expect("content id");
     let canonical = engine.canonical_content_bytes().expect("canonical bytes");
     let blob = engine.compile_blob().expect("blob");
-    assert_eq!(blob.content_id.as_ref(), Some(&id));
+    assert_eq!(blob.content_id, id);
     (id.as_str().to_owned(), canonical, blob.bytes)
 }
 
