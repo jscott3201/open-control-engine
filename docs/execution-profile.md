@@ -353,9 +353,14 @@ where `ulp(x)` is the distance from `|x|` to the next larger `f64`.
 `Reals.MovingAverage` divides by `t - t_start + 1e-3` during warm-up. It switches to `delta`
 when `(t - t_start) / delta + tol >= 1`, with
 `tol = min(1e-9 + 4 * ulp(max(|t|, |t_start|)) / delta, 1/4)` (issue #909).
-This admits a frame that rounding placed just short of the first full window. The clock scale
-is anchored at the saved start time, so the switch stays one-way in forward time, including
-after restore on a negative clock. The delay still looks up `t - delta` without tolerance.
+This admits a frame at most `tol * delta` seconds early, never more than a quarter window.
+The clock scale `max(|t|, |t_start|)` never decreases as `t` moves forward from the saved
+start, so the switch stays one-way, including after restore on a negative clock.
+If `t`, `t_start` or the effective `delta` is non-finite, the switch uses `t >= t_start + delta`;
+for example, `delta = +inf` stays in warm-up on a finite clock.
+On an accumulating clock (`t += dt`) the rate error can exceed the tolerance: from `1.7e9` or
+`2^30` s, windows of 60 s or longer still switched a frame late in the review sweep.
+The delay still looks up `t - delta` without tolerance.
 
 ## Pulse lattice
 

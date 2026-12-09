@@ -353,6 +353,18 @@ mod tests {
     use super::*;
     use crate::dwell::{Pair, assert_each_dwell_ends_at_its_named_frame};
 
+    #[test]
+    fn rounded_pressure_frame_uses_the_full_window_divisor() {
+        let start = 1.7e9_f64;
+        let t = (start + 300.0).next_down();
+        let mut average = MovingAverageState::default();
+        average.update(start, 1.0);
+        assert_eq!(
+            average.output(t, 1.0).to_bits(),
+            ((t - start) / 300.0).to_bits()
+        );
+    }
+
     /// Issue #883: the timer passes at the frame its threshold names.
     #[test]
     fn the_timer_passes_at_the_frame_its_threshold_names() {

@@ -227,9 +227,10 @@ vector document once per set (#569).
 
 From 0.7.0: on the API pass milestone, the facade branches no load can reach now that every
 loaded model has a content id and a durable snapshot (#845). Blocks: `SunRiseSet`'s next instant
-at or before `time` (#884), `MovingAverage` switching its divisor a frame late (#909), and the
-periodic family's sample index, which has no clock-unit term and can misfire at large `|t|`
-(#919; `Sources.Pulse` and `VariablePulse`'s cycle window took one in #910). Evidence:
+at or before `time` (#884), and the periodic family's sample index, which has no clock-unit
+term and can misfire at large `|t|` (#919). `Sources.Pulse` and `VariablePulse`'s cycle
+window took a clock-unit term in #910; `MovingAverage` now selects its full-window divisor
+on the intended frame of a product, nearest or grid clock (#909). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
 the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), a `Stage` in the
 cross-architecture fixture set (#903), and bounding a restored snapshot's clock, design note

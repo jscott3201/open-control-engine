@@ -272,6 +272,10 @@ fn first_window_full(t: f64, t_start: f64, delta: f64) -> bool {
     (t - t_start) / delta + tol >= 1.0
 }
 
+#[cfg(test)]
+#[path = "reals_moving_average_tests/divisor.rs"]
+mod divisor_tests;
+
 impl Block for MovingAverage {
     fn signature(&self) -> &'static BlockSignature {
         static SIG: BlockSignature = BlockSignature {

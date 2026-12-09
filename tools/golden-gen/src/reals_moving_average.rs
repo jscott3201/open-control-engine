@@ -196,6 +196,34 @@ mod tests {
     }
 
     #[test]
+    fn first_window_divisors_match_the_shared_cases() {
+        let cases = include_str!("../moving_average_divisor_cases.txt");
+        for row in cases
+            .lines()
+            .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        {
+            let fields: Vec<_> = row.split_whitespace().collect();
+            let [t, start, delta, full] = fields[..] else {
+                panic!("expected t, start, delta and full: {row}");
+            };
+            let t: f64 = t.parse().unwrap();
+            let start: f64 = start.parse().unwrap();
+            let delta: f64 = delta.parse().unwrap();
+            let expected = if full.parse::<bool>().unwrap() {
+                delta
+            } else {
+                t - start + 1e-3
+            };
+            let actual = divisor(t, start, delta);
+            if expected.is_nan() {
+                assert!(actual.is_nan(), "{row}");
+            } else {
+                assert_eq!(actual.to_bits(), expected.to_bits(), "{row}");
+            }
+        }
+    }
+
+    #[test]
     fn rounded_boundary_divides_only_the_available_integral_by_the_full_window() {
         let y = window_mean(&[0.2, 0.3], &[1.0, 1.0], 0.1, 1);
         assert_eq!(y.to_bits(), 0x3fef_ffff_ffff_fffe);

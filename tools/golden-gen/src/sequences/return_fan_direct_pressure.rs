@@ -253,3 +253,20 @@ fn return_fan_direct_pressure_inputs(
         input_b("supply_fan_status", supply_fan_status.iter().copied()),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::MovingAverageState;
+
+    #[test]
+    fn rounded_pressure_frame_uses_the_full_window_divisor() {
+        let start = 1.7e9_f64;
+        let t = (start + 300.0).next_down();
+        let mut average = MovingAverageState::default();
+        average.update(start, 1.0);
+        assert_eq!(
+            average.output(t, 1.0).to_bits(),
+            ((t - start) / 300.0).to_bits()
+        );
+    }
+}

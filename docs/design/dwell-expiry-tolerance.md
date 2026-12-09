@@ -343,7 +343,7 @@ read, not run.
 | `Logical.TimerAccumulating` | `live_y >= self.t`, `blocks/logical_timing.rs:182`; at a rising `u`, `self.t <= acc`, `:181` | `CDL/Logical/TimerAccumulating.mo:52`, `elsewhen u and time >= t+pre(entryTime)-pre(yAcc)`; `:50`, `passed=t <= yAcc` | Yes: `:41`, "identical to the ones in ... Timer", on accumulated time. | **Yes, at both.** `value` is the accumulated time, `target = d = t`. [Section 4.1](#41-timeraccumulating-at-a-rising-edge). |
 | `Logical.TrueHoldWithReset` | `timer < duration`, `blocks/logical_timing.rs:484` | None vendored: the pinned Buildings does not carry the class (the block's rustdoc). | Yes by its definition: `true` is held for at least `duration`. | **Yes**, as `timer < duration && !dwell_reached(timer, duration, duration, t)`: the exact `<` stays, so a NaN timer releases as today ([section 4.4](#44-nan-site-by-site)). No source can show otherwise; the two-input interface question in its rustdoc is untouched. |
 | `Logical.VariablePulse` | `timer >= min_hold`, `blocks/logical_variable_pulse.rs:170`; cycle window `t >= t_start && t < t_end`, `:197` | The inner `TrueFalseHold`, `CDL/Logical/VariablePulse.mo:63` to `:66`; the inner `Cycle`, `:118` to `:123` | The hold: yes. The window: no. | **The hold adopts** (`d = minTruFalHol` as the block resolves it). **The window does not**: [section 4.2](#42-what-is-excluded-and-why); since issue #910 it takes the pulse lattice's rule ([section 4.2.1](#421-the-pulse-lattice-issue-910)). |
-| `Reals.MovingAverage` | `t >= t_start + delta`, `blocks/reals_moving_average.rs:251` | `CDL/Reals/MovingAverage.mo:40`, `when time >= tStart+delta then mode=true` | No. | **No**: [section 4.2](#42-what-is-excluded-and-why), issue #909. |
+| `Reals.MovingAverage` | `first_window_full(t, t_start, delta)`, `blocks/reals_moving_average.rs` | `CDL/Reals/MovingAverage.mo:40`, `when time >= tStart+delta then mode=true` | No. | **The divisor switch does not adopt the dwell rule** ([section 4.2](#42-what-is-excluded-and-why)); since issue #909 it uses the start-anchored window comparison ([section 4.2.2](#422-the-first-full-moving-average-window-issue-909)). |
 
 What stays exact inside an adopting class: `Timer` and `TimerAccumulating` compare the
 parameter with zero (`t <= 0`, `blocks/logical_timing.rs:64`, `:105`, `:179`, `:222`;
@@ -500,6 +500,9 @@ it cannot admit a frame more than a quarter window early. With `t_start` fixed a
 forward, `max(|t|, |t_start|)` never decreases, even on a negative clock. Neither the elapsed
 fraction nor its tolerance can decrease, so the source's one-way `mode=true` needs no latch:
 restoring the existing start time suffices to recompute the divisor.
+On an accumulating clock (`t += dt`) the rate error can exceed the tolerance: in review, starting
+at `1.7e9` or `2^30` s with 0.1, 0.3, 1/3 and 0.01 s frames, 32 switches in 3.6 million frames
+were one frame late (windows of at least 60 s), none early.
 
 The integrator, `t - delta` lookup, interpolation and ring use the same times and state words as
 before. The generator applies the same divisor rule to its independent integrals. This change
@@ -769,8 +772,9 @@ rest are this note's own, one of them accepted by the lead session (decision 16)
    unless its Modelica source shows it is not a minimum-dwell comparison, and the note gives
    the reason for each class it excludes." Seven adopt in full; `VariablePulse` adopts for its
    hold and not for its cycle window; `MovingAverage` does not (section 4).
-4. **`MovingAverage` stays excluded.** *Owner ruling (2026-12-04), on this note:* its start-up
-   switch is issue #909, outside 0.7.0.
+4. **`MovingAverage` stays outside the dwell rule.** *Owner ruling (2026-12-04), on this note:*
+   defer its start-up switch until after 0.7.0. *Owner ruling (2026-12-08), issue #909:* the
+   divisor takes the start-anchored window comparison of section 4.2.2.
 5. **`VariablePulse`'s cycle window stays excluded.** *Owner ruling (2026-12-04), on this
    note:* it is issue #910, outside 0.7.0, with `Sources.Pulse`'s floor beside it. *Owner
    ruling (2026-12-06), issue #910:* both take the pulse lattice's rule of section 4.2.1, not
@@ -812,7 +816,8 @@ The first draft asked three questions and proposed one text. The owner ruled on 
 
 1. **The cap is `d/4`**, as recommended. Keeping `d/2` with a strict `<` where the cap binds,
    and keeping `d/2` with a widened check 3, are rejected.
-2. **`MovingAverage` stays excluded**; its start-up switch is issue #909, outside 0.7.0.
+2. **`MovingAverage` stays outside the dwell rule**; its start-up switch was deferred until
+   after 0.7.0 and settled on 2026-12-08 (below).
 3. **`VariablePulse`'s cycle window** is issue #910, outside 0.7.0.
 4. **The reworded accepted limit is adopted** as proposed.
 
@@ -822,6 +827,9 @@ and the one generator golden row it moves (`CDL/Logical/Sources/Pulse`, `t = -1.
 re-blessed, that row only. On the review of the change the owner ruled that the provenance text
 still describing the old rule be corrected (provenance bytes only, no data row) and that two
 goldens be added to pin the clock-unit term (section 4.2.1).
+
+On 2026-12-08 the owner ruled on issue #909: `MovingAverage` uses the start-anchored comparison
+of section 4.2.2 for its divisor only; history lookup and saved state keep their meanings.
 
 ## Settled without an owner ruling
 

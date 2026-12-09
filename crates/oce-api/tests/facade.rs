@@ -33,6 +33,8 @@ mod content_id_corpus;
 mod event_documents;
 #[path = "support/frame_trace.rs"]
 mod frame_trace;
+#[path = "support/moving_average.rs"]
+mod moving_average;
 #[path = "support/parameter_documents.rs"]
 mod parameter_documents;
 

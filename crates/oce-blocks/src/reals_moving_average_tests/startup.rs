@@ -40,12 +40,20 @@ fn full_divisor_stays_selected_across_a_negative_power_of_two() {
     // Four units of |t| alone would halve just after `boundary` and switch back to warm-up.
     let dwell = |t| crate::dwell::dwell_reached(t - start, 1.0, 1.0, t);
     assert!(dwell(boundary) && !dwell(boundary.next_up()) && dwell(start + 1.0));
-    for t in [boundary, boundary.next_up(), start + 1.0] {
-        assert_eq!(
-            real(&tick(&block, &mut region, t, 1.0)).to_bits(),
-            (t - start).to_bits(),
-            "t={t}"
-        );
+    assert_eq!(
+        real(&tick(&block, &mut region, boundary, 1.0)).to_bits(),
+        (boundary - start).to_bits()
+    );
+    let resumed = MovingAverage { delta: 1.0 };
+    let mut restored = region.clone();
+    resumed
+        .validate_state(&restored, boundary, boundary)
+        .unwrap();
+    for t in [boundary.next_up(), start + 1.0] {
+        let y = tick(&block, &mut region, t, 1.0);
+        assert_eq!(real(&y).to_bits(), (t - start).to_bits(), "t={t}");
+        assert!(y.bit_eq(&tick(&resumed, &mut restored, t, 1.0)));
+        assert_eq!(restored, region);
     }
 }
 
@@ -82,6 +90,12 @@ fn coarse_clock_cannot_select_the_full_divisor_before_three_quarters() {
         };
         assert_eq!(y.to_bits(), expected.to_bits(), "elapsed={elapsed}");
     }
+    // A cap of 0.3 would switch at 1.25 / 1.75; the quarter-window cap must not.
+    let block = MovingAverage { delta: 1.75 };
+    let mut region = init_region(&block);
+    tick(&block, &mut region, start, 1.0);
+    let y = real(&tick(&block, &mut region, start + 1.25, 1.0));
+    assert_eq!(y.to_bits(), (1.25_f64 / (1.25 + 1e-3)).to_bits());
 }
 
 #[test]
@@ -112,6 +126,7 @@ fn invalid_windows_keep_the_effective_floor_or_infinite_warm_up() {
 
 #[derive(Default)]
 struct Sweep {
+    region: Vec<u64>,
     starts: usize,
     frames: usize,
     exact_early: usize,
@@ -124,7 +139,8 @@ impl Sweep {
     fn check_window(&mut self, times: &[f64], frame_ticks: i64, delta_ticks: i64) {
         let delta = delta_ticks as f64 / TICKS_PER_SECOND as f64;
         let block = MovingAverage { delta };
-        let mut region = init_region(&block);
+        self.region.resize(block.state_len(), 0);
+        block.init_state(&mut self.region, &Default::default());
         let start = times[0];
         self.starts += 1;
         for (k, &t) in times.iter().enumerate() {
@@ -141,7 +157,7 @@ impl Sweep {
             let warm_mean = area / (t - start + 1e-3);
             let full_mean = area / delta;
             let expected = if full { full_mean } else { warm_mean };
-            let actual = real(&tick(&block, &mut region, t, 1.0));
+            let actual = real(&tick(&block, &mut self.region, t, 1.0));
             // Only frame zero has zero area and therefore indistinguishable quotients.
             if k > 0 {
                 assert_ne!(warm_mean, full_mean);
@@ -157,32 +173,50 @@ impl Sweep {
     }
 }
 
-#[test]
-fn switch_matches_integer_frames_on_product_nearest_and_grid_clocks() {
+// Across the four periods: 18,048 starts and 12,280,736 frames. The exact rule is
+// late 366 + 459 + 435 + 459 = 1,719 times; the anchored rule is never early or late.
+fn check_integer_frames(frame: i64, starts: usize, frames: usize, exact_late: usize) {
     let mut sweep = Sweep::default();
-    for frame in [3, 6, 9, 10] {
-        // 0.1, 0.2, 0.3, 1/3 s in 1/30 s ticks
-        let mut windows = vec![9, 30, 1800, 9000, 27000]; // 0.3, 1, 60, 300, 900 s
-        windows.extend([1, 2, 3, 4, 7, 16].map(|n| n * frame));
-        windows.sort_unstable();
-        windows.dedup();
-        for base in [0, 30_000_000, 51_000_000_000, -225, -51_000_000_000] {
-            for clock in [Clock::Product, Clock::Nearest, Clock::Grid] {
-                let Some(times) = clock.times(base, frame, 27000 / frame + 35) else {
-                    continue; // the base must lie on a grid from time zero
-                };
-                for &window in &windows {
-                    let boundary = ((window + frame - 1) / frame) as usize;
-                    for offset in 0..32 {
-                        sweep.check_window(&times[offset..=offset + boundary + 1], frame, window);
-                    }
+    let mut windows = vec![9, 30, 1800, 9000, 27000]; // 0.3, 1, 60, 300, 900 s
+    windows.extend([1, 2, 3, 4, 7, 16].map(|n| n * frame));
+    windows.sort_unstable();
+    windows.dedup();
+    for base in [0, 30_000_000, 51_000_000_000, -225, -51_000_000_000] {
+        for clock in [Clock::Product, Clock::Nearest, Clock::Grid] {
+            let Some(times) = clock.times(base, frame, 27000 / frame + 35) else {
+                continue; // the base must lie on a grid from time zero
+            };
+            for &window in &windows {
+                let boundary = ((window + frame - 1) / frame) as usize;
+                for offset in 0..32 {
+                    sweep.check_window(&times[offset..=offset + boundary + 1], frame, window);
                 }
             }
         }
     }
-    assert_eq!((sweep.starts, sweep.frames), (18_048, 12_280_736));
-    assert_eq!((sweep.exact_early, sweep.exact_late), (0, 1719));
+    assert_eq!((sweep.starts, sweep.frames), (starts, frames));
+    assert_eq!((sweep.exact_early, sweep.exact_late), (0, exact_late));
     assert_eq!((sweep.anchored_early, sweep.anchored_late), (0, 0));
+}
+
+#[test]
+fn tenth_second_frames_switch_at_the_integer_boundary() {
+    check_integer_frames(3, 4_800, 6_078_240, 366);
+}
+
+#[test]
+fn fifth_second_frames_switch_at_the_integer_boundary() {
+    check_integer_frames(6, 4_928, 2_850_176, 459);
+}
+
+#[test]
+fn three_tenths_second_frames_switch_at_the_integer_boundary() {
+    check_integer_frames(9, 3_840, 1_634_688, 435);
+}
+
+#[test]
+fn third_second_frames_switch_at_the_integer_boundary() {
+    check_integer_frames(10, 4_480, 1_717_632, 459);
 }
 
 #[test]
