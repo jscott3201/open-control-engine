@@ -400,10 +400,16 @@ impl Engine {
         Ok(frame)
     }
 
-    pub(crate) fn frame_preconditions(&self) -> Result<(), EngineStateError> {
+    /// An interrupted frame may have written only part of the connector and word arenas.
+    pub(crate) fn ensure_frame_untainted(&self) -> Result<(), EngineStateError> {
         if self.frame_tainted {
             return Err(EngineStateError::FrameTainted);
         }
+        Ok(())
+    }
+
+    pub(crate) fn frame_preconditions(&self) -> Result<(), EngineStateError> {
+        self.ensure_frame_untainted()?;
         self.capture_preconditions()
     }
 

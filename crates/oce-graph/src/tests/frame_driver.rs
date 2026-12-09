@@ -388,6 +388,24 @@ fn every_refusal_comes_in_the_documented_order_and_precedes_any_mutation() {
 }
 
 #[test]
+fn taint_refuses_before_frame_validation_and_survives_the_refusal() {
+    let mut rig = rig();
+    advanced(&mut rig);
+    rig.tainted = true;
+    let before = rig.image();
+    let sink = CapturingDiagnostics::default();
+    for time in [f64::NAN, 5.0] {
+        assert_eq!(
+            rig.execute(time, &[real(2.0), real(3.0)], REFUSE, &sink),
+            Err(FrameRefusal::FrameTainted)
+        );
+    }
+    assert!(rig.tainted);
+    assert_eq!(rig.image(), before);
+    assert!(sink.events.borrow().is_empty());
+}
+
+#[test]
 fn the_last_sequence_position_is_accepted_once() {
     let mut rig = rig();
     rig.sequence = u64::MAX - 1;

@@ -325,6 +325,8 @@ impl<'a> Executable<'a> {
 
     /// The value of output `slot`, borrowed from the run state; `None` past the last slot. Before
     /// the first frame it is the connector's seed (its type zero, or a source block's value).
+    /// After an interrupted frame it may reflect partial writes. It is for inspection only:
+    /// do not deliver it or use it as a recovery image.
     #[must_use]
     pub fn output(&self, slot: usize) -> Option<&Value> {
         let output = self.decoded.outputs.get(slot)?;
@@ -335,6 +337,8 @@ impl<'a> Executable<'a> {
     }
 
     /// Every output value in slot order, borrowed from the run state.
+    /// After an interrupted frame these values may reflect partial writes. They are for
+    /// inspection only: do not deliver them or use them as a recovery image.
     pub fn output_values(&self) -> impl ExactSizeIterator<Item = &Value> + '_ {
         self.decoded
             .outputs
@@ -370,13 +374,19 @@ impl<'a> Executable<'a> {
     }
 
     /// The decoded executable: model arena, schedule, blocks and run state, read-only.
+    /// After an interrupted frame the state may contain partial writes. It is for inspection
+    /// only: do not deliver its values or use it as a recovery image. `state.t` may already
+    /// be the aborted frame's time while [`Self::time`] still reports the last committed time.
+    /// Never pass words from a tainted executable to [`Self::restore_state_words`].
     #[must_use]
     pub fn decoded(&self) -> &Decoded<'a> {
         &self.decoded
     }
 
     /// The stateful blocks' state words in the decoded layout (`RunState::words`), raw.
-    /// After a frame unwind these may contain partial writes and are not a recovery image.
+    /// After an interrupted frame these words may contain partial writes. They are for inspection
+    /// only: do not deliver them or use them as a recovery image, even on a fresh executable.
+    /// Never pass them to [`Self::restore_state_words`].
     #[must_use]
     pub fn state_words(&self) -> &[u64] {
         &self.decoded.state.words

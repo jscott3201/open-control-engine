@@ -80,8 +80,8 @@ fn model_id_prefix(model_id: &str) -> &str {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EngineStateError {
-    /// A frame unwound during evaluation. Frames and state capture refuse until a successful
-    /// reload or compatible full restore.
+    /// A frame unwound during staging or evaluation. Frames, `get_output`, `watch` and state
+    /// capture refuse until a successful reload or compatible full restore.
     #[error("a previous frame unwound during evaluation; reload or restore known-good state")]
     FrameTainted,
     /// Capture or restore was requested before a model loaded successfully.

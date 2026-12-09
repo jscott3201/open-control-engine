@@ -114,8 +114,9 @@ outside current guarantees. It is not persistence, storage rollback, delivery ac
 actuator guarantee. The engine calls no storage port, so it cannot undo earlier host/adapter
 operations either. No scheduler, deadline guarantee or universal panic freedom is introduced.
 
-If staging or evaluation unwinds and the host retains the engine, subsequent frames and state
-capture refuse with `State(FrameTainted)` until successful reload or compatible restore.
+If staging or evaluation unwinds and the host retains the engine, subsequent frames,
+`get_output`, `watch` and state capture refuse with `State(FrameTainted)` until successful
+reload or compatible restore.
 The interrupted transition is not rolled back. See [host responsibilities](host-responsibilities.md#native-complete-frames-and-the-host-delivery-boundary)
 for recovery, including on a blob target.
 
@@ -155,8 +156,13 @@ loops continue the current engine; use a fresh load or explicit compatible check
 a restart or rewind is intended. A loop is not a whole-horizon transaction.
 
 `get_output` and `watch` are explicitly latest-state, non-receipt inspection. They can read internal
-points, and load/restore/resume may replace their state without a frame. Only `CompletedFrame`
-retains committed boundary results and diagnostics. There is no engine storage-write helper.
+points, and load/restore/resume may replace their state without a frame. Read refusal precedence:
+
+1. `State(FrameTainted)` before any key lookup, including for `watch(&[])`.
+2. `UnknownPoint` for the first unresolved key in caller order.
+
+Only `CompletedFrame` retains committed boundary results and diagnostics. There is no engine
+storage-write helper.
 
 The core frame driver, `oce_graph::frame::FrameDriver`, is the sole HostTick v1 implementation:
 after its checks it stages, evaluates once and advances the clock and sequence, and the facade (both

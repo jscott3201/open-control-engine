@@ -294,6 +294,15 @@ impl oce_blocks::Block for InterruptedUpdate {
     fn feeds_through(&self, _: usize, _: usize) -> bool {
         false
     }
+    fn emit_from_state(
+        &self,
+        _: &oce_blocks::Ctx<'_>,
+        _: &[Value],
+        _: &[u64],
+        emit: &mut dyn FnMut(usize, Value),
+    ) {
+        emit(0, Value::Real(-17.5));
+    }
     fn update_state(&self, _: &oce_blocks::Ctx<'_>, _: &[Value], words: &mut [u64]) {
         words[0] = u64::MAX;
         panic!("interrupted update");
@@ -323,6 +332,7 @@ fn interrupt(engine: &mut Engine, slots: &crate::FrameSlots, use_slots: bool) {
     assert_eq!(engine.state.words[slot.offset], u64::MAX);
 }
 
+#[track_caller]
 fn assert_tainted<T>(result: Result<T, OcError>) {
     assert!(matches!(
         result,
@@ -332,7 +342,9 @@ fn assert_tainted<T>(result: Result<T, OcError>) {
 
 #[test]
 fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
+    const OUTPUT: &str = "urn:frame:y";
     let mut control = loaded();
+    let seed = control.get_output(OUTPUT).unwrap();
     let healthy_frame = plan(&control, 2.0);
     let expected = control.execute_frame(healthy_frame).unwrap();
     let expected_bytes = control.state_snapshot().unwrap().into_bytes();
@@ -348,6 +360,11 @@ fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
         assert_tainted(engine.prepare_frame(f64::NAN, &[]));
         assert_tainted(engine.execute_frame(retained));
         assert_tainted(engine.execute_slots(&slots, f64::NAN, &[]));
+        assert_tainted(engine.get_output(OUTPUT));
+        assert_tainted(engine.get_output("unknown"));
+        assert_tainted(engine.watch(&[OUTPUT]));
+        assert_tainted(engine.watch(&["unknown"]));
+        assert_tainted(engine.watch(&[]));
         assert_tainted(engine.checkpoint());
         assert_tainted(engine.state_snapshot());
 
@@ -372,6 +389,9 @@ fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
             }
             _ => unreachable!(),
         }
+        assert!(engine.get_output(OUTPUT).unwrap().bit_eq(&seed));
+        let watched = engine.watch(&[OUTPUT]).unwrap();
+        assert!(matches!(&watched[..], [(key, value)] if key == OUTPUT && value.bit_eq(&seed)));
         let frame = plan(&engine, 2.0);
         let actual = engine.execute_frame(frame).unwrap();
         assert_eq!(actual.sequence(), expected.sequence());
@@ -385,6 +405,65 @@ fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
             expected_bytes
         );
     }
+}
+
+#[test]
+fn failed_durable_restore_and_dirty_resume_preserve_taint() {
+    let mut engine = loaded();
+    let snapshot = engine.state_snapshot().unwrap();
+    let frame = plan(&engine, 0.0);
+    assert_eq!(engine.execute_frame(frame).unwrap().sequence(), 1);
+    let slots = engine.frame_slots().unwrap();
+    interrupt(&mut engine, &slots, false);
+    assert!(matches!(
+        engine.restore_state(&snapshot),
+        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+    ));
+    assert_tainted(engine.get_output("urn:frame:y"));
+    assert_tainted(engine.checkpoint());
+
+    engine.halt().unwrap();
+    engine
+        .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
+        .unwrap();
+    engine.resume().unwrap();
+    // The dirty resume replaced the damaged word, but it did not restore a committed frame.
+    assert_ne!(engine.state_words()[engine.state.slots[0].offset], u64::MAX);
+    assert_tainted(engine.prepare_frame(2.0, &[]));
+    assert_tainted(engine.watch(&["urn:frame:y"]));
+}
+
+#[test]
+fn raw_inspection_views_expose_partial_writes_after_an_unwind() {
+    use oce_graph::blob::{Executable, decode};
+
+    let mut engine = loaded();
+    let blob = engine.compile_blob().unwrap();
+    let slots = engine.frame_slots().unwrap();
+    interrupt(&mut engine, &slots, false);
+    assert_eq!(engine.state_words()[engine.state.slots[0].offset], u64::MAX);
+
+    let mut decoded = decode(&blob.bytes).unwrap();
+    let slot = decoded.state.slots[0];
+    let block = &mut decoded.blocks[slot.block.0 as usize];
+    *block = Box::new(InterruptedUpdate(block.signature()));
+    let mut exec = Executable::from_decoded(decoded);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        exec.execute_frame(
+            1.0,
+            &[Value::Real(-0.0), Value::Real(2.0)],
+            &oce_blocks::NoopDiagnostics,
+        )
+    }))
+    .unwrap_err();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"interrupted update"));
+    assert!(exec.output(0).unwrap().bit_eq(&Value::Real(-17.5)));
+    let mut outputs = exec.output_values();
+    assert_eq!(outputs.len(), 1);
+    assert!(outputs.next().unwrap().bit_eq(&Value::Real(-17.5)));
+    assert_eq!(exec.state_words()[slot.offset], u64::MAX);
+    assert_eq!(exec.decoded().state.t.to_bits(), 1.0_f64.to_bits());
+    assert_eq!(exec.time(), None);
 }
 
 #[test]

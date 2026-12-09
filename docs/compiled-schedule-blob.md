@@ -112,7 +112,9 @@ applies), so words that would index outside a block's buffers are refused, not e
 time, sequence, policy and connector values are untouched; the next frame recomputes the outputs
 from the words and its inputs. Keep words with the executable and model time they came from.
 After a frame unwind, the words and connectors can both contain partial writes: execution and
-word restore refuse with `FrameTainted`. Decode the original blob again to recover.
+word restore refuse with `FrameTainted`. The raw views (`state_words`, `output`, `output_values`
+and `decoded`) remain available for inspection only. Do not deliver these values or use the
+words to restore another executable. Decode the original blob again to recover.
 
 On the host, `Engine::state_words` borrows the facade's words in the same layout, so a verifier can
 compare the two paths word for word after the same frames (the [round trip](#the-blob-round-trip)
