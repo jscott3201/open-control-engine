@@ -15,6 +15,7 @@
 
 mod bless;
 mod composite_contract_boundary_pins;
+mod composite_contract_conditional_pins;
 mod composite_contract_member_pins;
 
 use std::fmt::Write as _;
@@ -77,6 +78,7 @@ fn accepted_fixtures() -> Vec<(String, String)> {
         .chain(&composite_contract_boundary_pins::ACCEPTED)
         .map(|(fixture, golden)| ((*fixture).to_owned(), (*golden).to_owned()))
         .chain(composite_contract_member_pins::accepted())
+        .chain(composite_contract_conditional_pins::accepted())
         .collect()
 }
 
@@ -394,6 +396,7 @@ fn expected_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
         ),
     ];
     rows.extend(composite_contract_member_pins::rejections());
+    rows.extend(composite_contract_conditional_pins::rejections());
     rows.extend(composite_contract_boundary_pins::rejections());
     rows.extend(composite_contract_boundary_pins::nested_rejections());
     rows

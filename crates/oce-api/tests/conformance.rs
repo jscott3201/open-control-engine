@@ -9,6 +9,7 @@
 //! they are driven here. Determinism (#4) is re-affirmed end-to-end: identical input ⇒ bit-identical
 //! trace and byte-identical diagnostic stream.
 
+mod conformance_conditional_pins;
 mod conformance_member_pins;
 
 use oce_api::{Engine, LoadReport, OcError, PointDirection};
@@ -604,6 +605,7 @@ fn composite_rejections() -> Vec<CompositeRejection> {
     COMPOSITE_REJECTIONS
         .iter()
         .chain(conformance_member_pins::MEMBER_REJECTIONS.iter())
+        .chain(conformance_conditional_pins::REJECTIONS)
         .copied()
         .collect()
 }
