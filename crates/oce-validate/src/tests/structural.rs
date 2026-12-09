@@ -44,71 +44,38 @@ fn t2_minimal_valid_graph_passes_all_rules() {
 // ---- T3–T7: Rule 1 boundary-aware single assignment -----------------------------------------
 
 #[test]
-fn t3_undriven_input_not_external_is_single_assignment_error() {
-    // One input connector, in-degree 0, NOT in external_inputs → error.
-    let m = ModelGraph {
-        blocks: vec![block(0, "unknown.Class", &[0], &[])],
-        connectors: vec![conn(0, 0, Dir::In, ValueType::Real)],
-        connections: vec![],
-        ..ModelGraph::new()
-    };
-    let err = validate(&m).expect_err("undriven non-external input must fail");
-    assert_eq!(codes(&err.diagnostics), vec![DiagCode::SingleAssignment]);
-}
-
-#[test]
-fn t4_undriven_input_that_is_external_is_ok() {
-    let m = ModelGraph {
-        blocks: vec![block(0, "unknown.Class", &[0], &[])],
-        connectors: vec![conn(0, 0, Dir::In, ValueType::Real)],
-        connections: vec![],
-        external_inputs: vec![ConnectorId(0)],
-        boundary_inputs: vec![],
-        boundary_outputs: vec![],
-    };
-    assert!(
-        validate(&m)
-            .expect("external boundary input is valid")
-            .is_empty()
-    );
-}
-
-#[test]
-fn t5_input_with_in_degree_two_is_single_assignment_error() {
-    // Two outputs drive one input → in-degree 2.
-    let m = ModelGraph {
-        blocks: vec![block(0, "unknown.Class", &[2], &[0, 1])],
-        connectors: vec![
-            conn(0, 0, Dir::Out, ValueType::Real),
-            conn(1, 0, Dir::Out, ValueType::Real),
-            conn(2, 0, Dir::In, ValueType::Real),
-        ],
-        connections: vec![conn_edge(0, 2), conn_edge(1, 2)],
-        ..ModelGraph::new()
-    };
-    let err = validate(&m).expect_err("doubly-driven input must fail");
-    assert_eq!(codes(&err.diagnostics), vec![DiagCode::SingleAssignment]);
-    assert!(err.diagnostics[0].message.contains("in-degree 2"));
-}
-
-#[test]
-fn t6_external_input_driven_from_inside_is_still_an_error() {
-    // Listed as external (in-degree 0 would be legal) but ALSO driven → in-degree 1 here is fine;
-    // we want in-degree >= 2 to error even when external. Drive it twice.
-    let m = ModelGraph {
-        blocks: vec![block(0, "unknown.Class", &[2], &[0, 1])],
-        connectors: vec![
-            conn(0, 0, Dir::Out, ValueType::Real),
-            conn(1, 0, Dir::Out, ValueType::Real),
-            conn(2, 0, Dir::In, ValueType::Real),
-        ],
-        connections: vec![conn_edge(0, 2), conn_edge(1, 2)],
-        external_inputs: vec![ConnectorId(2)], // declared external, yet doubly driven
-        boundary_inputs: vec![],
-        boundary_outputs: vec![],
-    };
-    let err = validate(&m).expect_err("external + doubly-driven must still fail");
-    assert_eq!(codes(&err.diagnostics), vec![DiagCode::SingleAssignment]);
+fn input_has_exactly_one_driver_counting_the_external_boundary() {
+    for (external, wires, refusal) in [
+        (false, 0, Some("in-degree 0")),
+        (false, 1, None),
+        (false, 2, Some("in-degree 2")),
+        (true, 0, None),
+        (true, 1, Some("external boundary input")),
+        (true, 2, Some("in-degree 2")),
+    ] {
+        let mut model = ModelGraph {
+            blocks: vec![block(0, "unknown.Class", &[2], &[0, 1])],
+            connectors: vec![
+                conn(0, 0, Dir::Out, ValueType::Real),
+                conn(1, 0, Dir::Out, ValueType::Real),
+                conn(2, 0, Dir::In, ValueType::Real),
+            ],
+            connections: (0..wires).map(|source| conn_edge(source, 2)).collect(),
+            ..ModelGraph::new()
+        };
+        if external {
+            model.external_inputs.push(ConnectorId(2));
+        }
+        let result = validate(&model);
+        if let Some(reason) = refusal {
+            let err = result.expect_err("input must have exactly one driver");
+            assert_eq!(codes(&err.diagnostics), [DiagCode::SingleAssignment]);
+            assert_eq!(err.diagnostics[0].subject.as_deref(), Some("connector#2"));
+            assert!(err.diagnostics[0].message.contains(reason));
+        } else {
+            assert!(result.expect("exactly one driver").is_empty());
+        }
+    }
 }
 
 #[test]

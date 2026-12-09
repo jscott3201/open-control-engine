@@ -34,6 +34,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 
 | Note | Decides |
 | --- | --- |
+| [Names of vector and matrix port elements](design/port-names.md) | Proposed for #528: which element names authors and CXF producers use, what collides, and which fixtures and identities change. |
 | [Compiled-schedule blob (OCEB)](design/compiled-schedule-blob.md) | The byte format a `std` host emits after load and a `no_std` target decodes and executes: layout, class signature hash, integrity, versioning and size budget |
 | [Authoring layer (M2)](design/authoring-layer.md) | How a person or an agent writes a sequence without JSON-LD: the typed model, its text and wire forms, the validator and its finding codes, the deterministic CXF emitter and the `oce` CLI |
 | [The `oce check` load report](design/check.md) | Issue #574, ruled on 2026-11-28 (two owner rulings, the rest accepted as recommended): what `oce check <FILE>` prints for a binder, as an `oce-report/1` report (each boundary input's path, type, bounds, unit, quantity and display unit; each output; each parameter's value and static bounds; the authored block count; the load warnings; the content id byte-equal to `oce id`'s), read by `oce id`'s form rule and pipeline so it adds no fourth rule (#678), exit 0/1/2 with an authored file's findings as `validate`'s 1, and a 32 MiB `report-too-large` bound on one invocation's output |

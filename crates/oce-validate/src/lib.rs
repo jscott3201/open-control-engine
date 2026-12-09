@@ -18,7 +18,7 @@
 //!    carries the attribute variant for that connector's value type.
 //! 3. **Boundary-aware single assignment** (§7.10 / §9.1.5): every `In` connector has in-degree
 //!    exactly 1, except a declared external boundary input (`ModelGraph::external_inputs`, the AD-2
-//!    elision), which legally has in-degree 0.
+//!    elision), which must have in-degree 0 because the host frame drives it.
 //! 4. **Per-connection direction + value type** (§9.1.6): `from` is an output, `to` an input, and
 //!    the two share a [`oce_model::ValueType`] (CDL forbids implicit coercion).
 //! 5. **Block interface arity + connector type ↔ block-signature port-kind** agreement (AD-8, §7.8):
