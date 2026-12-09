@@ -76,7 +76,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - Numeric refusal in the internal checked driver leaves the accepted frame intact and drops
   its buffered warnings, so the frame can be corrected and retried. The extra connector and
-  word arrays are reserved at load; no public mode; execution unchanged (GitHub #955, issue #653).
+  word arrays are reserved at load; no public mode; execution unchanged (GitHub #956, issue #653).
 - Internal non-finite detection now covers seeded state, persisted connectors and occupied
   history at continuation entry and restore, and live state writes in the update pass. No public
   mode; execution unchanged. Tests pin the existing property that `PIDWithReset` retains its
