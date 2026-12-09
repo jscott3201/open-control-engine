@@ -111,9 +111,11 @@ strict-bit matrix: the merge decision still reads `CI OK` from the `pr-gate` run
 No row runs every crate's suite, and the PR owes the changed crates' suites itself
 (`cargo nextest run -p <crate> --locked --profile ci --no-tests=fail`). An update of the branch
 from `development` **with no conflicts** needs `CI OK` reported on the new head, not a local
-re-run; a rebase with conflicts, or a fix round, re-runs the changed crates' suites. Then confirm the 46 fixture goldens and 431 provenance goldens
+re-run; a rebase with conflicts, or a fix round, re-runs the changed crates' suites. Then confirm the 46 G36 fixture goldens and 431 provenance goldens
 are byte-identical (`git status --porcelain -- tools/golden-gen/goldens` prints nothing) unless the
-issue says the PR exists to regenerate them — then the description says why and which.
+issue says the PR exists to regenerate them — then the description says why and which. The
+determinism set additionally includes `stage_holds`: 47 blobs and 94 recording files; the G36
+catalog, import and content-id counts do not include it.
 
 **PR.** Title `type(scope): what it does` in the imperative (`fix(cxf): …`, `ci: …`,
 `refactor(api): …`). Body: `Closes #N`, what changed and why in two paragraphs, the gate tail, the

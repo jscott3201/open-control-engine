@@ -1,0 +1,185 @@
+{
+  "@context": {
+    "S231": "http://data.ashrae.org/S231#",
+    "base": "http://example.org#"
+  },
+  "@graph": [
+    {
+      "@id": "http://example.org#stage_holds",
+      "@type": "S231:Block",
+      "S231:label": "stage_holds",
+      "S231:containsBlock": [
+        {
+          "@id": "http://example.org#stage_holds.onGrid"
+        },
+        {
+          "@id": "http://example.org#stage_holds.offGrid"
+        }
+      ],
+      "S231:hasInput": {
+        "@id": "http://example.org#stage_holds.u"
+      },
+      "S231:hasOutput": [
+        {
+          "@id": "http://example.org#stage_holds.onGridY"
+        },
+        {
+          "@id": "http://example.org#stage_holds.offGridY"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#stage_holds.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "http://example.org#stage_holds.onGrid.u"
+        },
+        {
+          "@id": "http://example.org#stage_holds.offGrid.u"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#stage_holds.onGrid",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
+      "S231:label": "onGrid",
+      "S231:hasInput": {
+        "@id": "http://example.org#stage_holds.onGrid.u"
+      },
+      "S231:hasOutput": {
+        "@id": "http://example.org#stage_holds.onGrid.y"
+      },
+      "S231:hasParameter": [
+        {
+          "@id": "http://example.org#stage_holds.onGrid.n"
+        },
+        {
+          "@id": "http://example.org#stage_holds.onGrid.holdDuration"
+        },
+        {
+          "@id": "http://example.org#stage_holds.onGrid.pre_y_start"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#stage_holds.onGrid.n",
+      "S231:value": {
+        "@value": "2",
+        "@type": "http://www.w3.org/2001/XMLSchema#integer"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.onGrid.holdDuration",
+      "S231:value": {
+        "@value": "0.3",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.onGrid.pre_y_start",
+      "S231:value": {
+        "@value": "0",
+        "@type": "http://www.w3.org/2001/XMLSchema#integer"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.onGrid.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.onGrid.y",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "http://example.org#stage_holds.onGridY"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#stage_holds.onGridY",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.offGrid",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Integers.Stage",
+      "S231:label": "offGrid",
+      "S231:hasInput": {
+        "@id": "http://example.org#stage_holds.offGrid.u"
+      },
+      "S231:hasOutput": {
+        "@id": "http://example.org#stage_holds.offGrid.y"
+      },
+      "S231:hasParameter": [
+        {
+          "@id": "http://example.org#stage_holds.offGrid.n"
+        },
+        {
+          "@id": "http://example.org#stage_holds.offGrid.holdDuration"
+        },
+        {
+          "@id": "http://example.org#stage_holds.offGrid.pre_y_start"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#stage_holds.offGrid.n",
+      "S231:value": {
+        "@value": "2",
+        "@type": "http://www.w3.org/2001/XMLSchema#integer"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.offGrid.holdDuration",
+      "S231:value": {
+        "@value": "0.35",
+        "@type": "http://www.w3.org/2001/XMLSchema#double"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.offGrid.pre_y_start",
+      "S231:value": {
+        "@value": "0",
+        "@type": "http://www.w3.org/2001/XMLSchema#integer"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.offGrid.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {
+        "@id": "S231:Real"
+      }
+    },
+    {
+      "@id": "http://example.org#stage_holds.offGrid.y",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      },
+      "S231:isConnectedTo": [
+        {
+          "@id": "http://example.org#stage_holds.offGridY"
+        }
+      ]
+    },
+    {
+      "@id": "http://example.org#stage_holds.offGridY",
+      "@type": "S231:IntegerOutput",
+      "S231:isOfDataType": {
+        "@id": "S231:Integer"
+      }
+    }
+  ]
+}

@@ -253,8 +253,8 @@ require_determinism_cells() {
   require_job_pattern "$path" 'determinism-matrix' 'OCE_ROUND_TRIP_OUT: target/determinism/round-trip$' \
     'write the blob round-trip recording into the uploaded cell directory'
   require_job_line "$path" 'determinism-matrix' \
-    'test "$(ls target/determinism/round-trip | wc -l | tr -d '"' '"')" = 92' \
-    'refuse a determinism cell whose round-trip recording is not 46 blobs and 46 traces'
+    'test "$(ls target/determinism/round-trip | wc -l | tr -d '"' '"')" = 94' \
+    'refuse a determinism cell whose round-trip recording is not 47 blobs and 47 traces'
   require_job_line "$path" 'determinism-matrix' \
     'cargo nextest archive -p oce-conformance --test blob_round_trip --locked --archive-file target/determinism/blob-round-trip.tar.zst' \
     'archive each architecture'"'"'s debug blob round trip for the fan-in'
@@ -282,7 +282,7 @@ require_release_codegen_determinism_cells() {
 }
 
 # The determinism fan-in's cross-architecture half, in either workflow: portable bytes equal,
-# target-bound bytes different, compiled-schedule blobs equal and the goldens' 123098 bytes, the
+# target-bound bytes different, compiled-schedule blobs equal and the goldens' 123608 bytes, the
 # round-trip recordings equal, the x86_64 debug recording replayed through each architecture's
 # archived suite, and the other architecture's target-bound snapshot refused.
 require_determinism_fan_in() {
@@ -297,8 +297,8 @@ require_determinism_fan_in() {
   require_job_pattern "$path" 'determinism-compare' \
     '^[[:space:]]*cmp determinism-x86_64-debug/blobs-debug\.bin determinism-aarch64-debug/blobs-debug\.bin$' \
     'compare compiled-schedule blob bytes across architectures'
-  require_job_line "$path" 'determinism-compare' 'if [ "$size" != 123098 ]; then' \
-    'refuse a compiled-schedule blob artifact that is not the 123098 bytes of the goldens'
+  require_job_line "$path" 'determinism-compare' 'if [ "$size" != 123608 ]; then' \
+    'refuse a compiled-schedule blob artifact that is not the 123608 bytes of the goldens'
   require_job_pattern "$path" 'determinism-compare' \
     'export OCE_FOREIGN_TARGET_STATE_IN=.*determinism-\$FOREIGN_ARCH-debug/target-state-debug\.bin' \
     'supply the other architecture target-bound snapshot to the restore test'
@@ -313,6 +313,9 @@ require_determinism_fan_in() {
     'pinned cargo-nextest install for foreign restore'
   require_job_pattern "$path" 'determinism-compare' 'arch: x86_64' 'x86_64 restores the aarch64 snapshot'
   require_job_pattern "$path" 'determinism-compare' 'arch: aarch64' 'aarch64 restores the x86_64 snapshot'
+  require_job_line "$path" 'determinism-compare' \
+    'test "$(ls "$cell/round-trip" | wc -l | tr -d '"' '"')" = 94' \
+    'require 47 blob/trace pairs in each recording before comparing cells'
   require_job_line "$path" 'determinism-compare' \
     'diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-debug/round-trip' \
     'compare the determinism-x86_64-debug and determinism-aarch64-debug round-trip recordings'
@@ -1813,6 +1816,9 @@ require_job_pattern "$ci" 'blob-round-trip-wasm' \
   'the wasm32 leg keys its wasmtime cache on the pinned installer'
 require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*name:[[:space:]]*determinism-x86_64-debug$' \
   'the wasm32 leg downloads the x86_64 debug recording'
+require_job_line "$ci" 'blob-round-trip-wasm' \
+  'test "$(ls target/round-trip-recorded/round-trip | wc -l | tr -d '"' '"')" = 94' \
+  'require 47 blob/trace pairs in the recording before Wasm replay'
 require_job_pattern "$ci" 'blob-round-trip-wasm' \
   'OCE_ROUND_TRIP_EXPECT: target/round-trip-recorded/round-trip$' \
   'the wasm32 leg replays the downloaded recording'
