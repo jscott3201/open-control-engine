@@ -200,12 +200,18 @@ pub(crate) struct Inputs {
 }
 
 /// `SampleTrigger`'s index and grid test, as `Logical/Sources/SampleTrigger.mo` puts the instants
-/// at `phase + k * period` (`phase = mod(shift, period)`), with the engine's 1e-9 tolerance.
+/// at `phase + k * period`. This fixture's ten frames, phases and periods are all exact
+/// quarter seconds. A nonzero distance is at least 0.25 s, far outside either tolerance
+/// edge on this clock. Integer ticks give an independent oracle on this domain.
 pub(crate) fn sample_index(t: f64, period: f64, shift: f64) -> (i64, bool) {
-    let phase = shift - (shift / period).floor() * period;
-    let x = (t - phase) / period + 1e-9;
-    let k = x.floor() as i64;
-    (k, x - x.floor() < 2e-9 && k >= 0)
+    let ticks = |s: f64| {
+        let n = (4.0 * s) as i64;
+        assert_eq!(n as f64 / 4.0, s);
+        n
+    };
+    let p = ticks(period);
+    let offset = ticks(t) - ticks(shift).rem_euclid(p);
+    (offset.div_euclid(p), offset.rem_euclid(p) == 0)
 }
 
 /// A sample's frame values: `true` at frame 0 only on an instant, then when a frame reaches a new

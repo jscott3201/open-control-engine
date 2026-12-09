@@ -222,7 +222,7 @@ A summary costs two things in turn, never held together:
    block under construction when that budget is checked; the third is the state the blocks
    declare, held to 4,194,304 words (`MAX_STATE_WORDS`). So **a summary of `n` blob bytes peaks
    within `64 n` bytes and 96 MiB**, whatever the parameters size: the 4,003-byte blob of 64
-   `CDL.Reals.Sources.TimeTable` blocks that peaked at 536,903,536 bytes is now refused at its
+   `CDL.Reals.Sources.TimeTable` blocks (536,903,536 bytes without the limit) is refused at its
    fourth block holding 33,564,016, and its summary carries `ConstructedTooLarge` as the
    refusal. For the 46 goldens the peak is 1.55× to 21.59× the blob length.
 2. **The result.** The core reader's four lists are each allocated once at a count the structural
@@ -275,7 +275,9 @@ the same way (`tests/engine_0_6_0_artefacts.rs`): the workspace moved to 0.7.0 w
 `SampleTrigger`'s state took a second word (issue #835). That change does reach a checked
 field: the class signature hash covers the state length, so the 0.6.0 blob with its version
 rewritten is refused one check later, with `ClassSignatureMismatch`, and so now is the 0.5.0
-one, whose sequence holds a `SampleTrigger`.
+one, whose sequence holds a `SampleTrigger`. The 0.8.0 bump changes no layout: the frozen
+`blob_engine_0_7_0.oceb` from tag `v0.7.0` is refused with `EngineVersionMismatch`
+(`tests/engine_0_7_0_artefacts.rs`).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the
@@ -327,8 +329,8 @@ length (the test bounds it at 8×).
 Block constructors are the one place an allocation is sized by a parameter's name or value
 rather than by a count of bytes: a `CDL.Reals.Sources.TimeTable` sizes its table from the largest
 `table_<row>_<col>` name it is given, a `CDL.Reals.MatrixGain` its gains from `K`'s, and a
-`MultiSum` its gains from `nin`. Since issue #772 a lone corner cell no longer reaches a
-constructor from a blob (its cells do not fill their rectangle, `ElementOutsideShape`), so the
+`MultiSum` its gains from `nin`. A lone corner cell in a blob cannot reach a constructor (its
+cells do not fill their rectangle, `ElementOutsideShape`), so the
 blocks that reach the budget are shape-valid ones whose bytes pay for them: a widest `MultiSum`
 holds 1,179,648 words behind 2^20 connector ids. Each block is capped by `MAX_RESOLVED_PORT_WIDTH`,
 and a model has many, so the decoder holds them to a model-wide budget (issue #700): every constructed block reports the
@@ -375,7 +377,7 @@ transfer or storage; it is not tamper evidence, because anyone can recompute it.
 The decoder checks, in order, and returns the first failure: the 64 MiB size limit; a header and
 trailer's worth of bytes and the magic; format version, then engine version; total length, then
 the CRC; profile and flags; structure
-(section order and lengths, bounded counts, port lists no longer than any class resolves, UTF-8,
+(section order and lengths, bounded counts, port counts bounded by the maximum resolved class arity, UTF-8,
 tags, canonical list order, no trailing bytes);
 each class (registered, same hash), then each instance in turn (class index, unique parameter
 names, each name one its class declares (`UndeclaredParameter`: a scalar parameter of the class or

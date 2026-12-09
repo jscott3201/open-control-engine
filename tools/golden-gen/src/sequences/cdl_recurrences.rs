@@ -155,7 +155,7 @@ pub(crate) fn buildings_round_six(x: f64) -> f64 {
 }
 
 pub(crate) fn sample_index(t_now: f64, t0: f64, period: f64) -> i64 {
-    ((t_now - t0) / period + 1e-9).floor() as i64
+    crate::sample_clock::sample_position(t_now, t0, period, true).0
 }
 
 pub(crate) fn sample_due(t_now: f64, t0: f64, period: f64, last_index: i64) -> (bool, i64) {
@@ -217,8 +217,7 @@ pub(crate) fn unit_delay(time: &[f64], u: &[f64], sample_period: f64, y_start: f
     for (index, (&t, &input)) in time.iter().zip(u).enumerate() {
         if index == 0 {
             out.push(held);
-            let sample_position = (t - t0) / sample_period;
-            if (sample_position - last_index as f64).abs() <= 1e-9 {
+            if crate::sample_clock::sample_position(t, t0, sample_period, true).1 {
                 staged = input;
             }
             continue;

@@ -1,4 +1,4 @@
-//! Golden, determinism, and boundary-elision integration tests for the §7.1 resolver.
+//! Golden, determinism, and boundary-elision integration tests for the CXF resolver.
 //!
 //! `ModelGraph` is intentionally NOT `Serialize`/`PartialEq` (`oce-model/src/lib.rs`), so the
 //! golden is the hand-written, deterministic [`render::render`] string (shared with the RT-2

@@ -1,0 +1,39 @@
+# Reals.MovingAverage first-window switch (issue #909, design note §4.2.2).
+# Columns: frame time t, saved start time, effective delta (seconds), full window?
+# Engine and generator read the same binary64 inputs (round-to-nearest decimal).
+# A true row uses delta; a false row keeps the warm-up divisor t - start + 1e-3.
+
+# Relative tolerance across a rounded tenth and either side of the 1e-9 allowance.
+0.3 0.2 0.1 true
+0.999999998 0 1 false
+0.9999999995 0 1 true
+
+# Toward zero at -2^30: five then four clock units short; just past the power of
+# two the frame's unit halves but the saved start's unit still counts.
+-1073741824.0000005 -1073741824.9999993 1 false
+-1073741824.0000002 -1073741824.9999993 1 true
+-1073741824 -1073741824.9999993 1 true
+-1073741823.9999999 -1073741824.9999993 1 true
+
+# Going forward to +2^30, the frame's unit is twice the start's: three frame
+# units short is inside four units of the frame but outside four of the start.
+1073741824 1073741823.0000007152557373046875 1 true
+
+# At 2^49 four clock units are 0.5 s. The 1 s window switches at 0.75 s.
+# At 1.25 s the 1.75 s window still warms up (a cap of 0.3 would switch).
+562949953421312.625 562949953421312 1 false
+562949953421312.75 562949953421312 1 true
+562949953421312.75 562949953421312 1.0000000000000002 false
+562949953421313.25 562949953421312 1.75 false
+
+# Non-finite operands use the old comparison t >= start + delta. In particular,
+# equal infinite timestamps compare equal although their difference is NaN.
+1 0 inf false
+NaN 0 1 false
+inf 0 1 true
+-inf 0 1 false
+0 -inf 1 true
+0 inf 1 false
+0 NaN 1 false
+inf inf 1 true
+-inf -inf 1 true

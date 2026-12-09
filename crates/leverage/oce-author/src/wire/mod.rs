@@ -105,8 +105,9 @@ pub enum WireError {
         /// Where the number is.
         at: Location,
     },
-    /// A string carries a control character (anything in C0 but line feed, DEL or C1), raw or
-    /// escaped.
+    /// A string carries a control character, raw or escaped: anything in C0, DEL or C1. The one
+    /// exception is a line feed written as the escape `\n`; a raw line feed inside a string is
+    /// refused like the rest. `\u000A` is the equivalent Unicode escape.
     ControlCharacter {
         /// Where it is.
         at: Location,

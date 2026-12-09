@@ -56,7 +56,7 @@ the boundary outputs.
 | 0 | 4 | bytes | Magic `OCEB` (`4f 43 45 42`) |
 | 4 | 2 | `u16` | Format version, `1` |
 | 6 | 2 | `u16` | Execution profile, `1` = HostTick v1 ([execution profile](../execution-profile.md)) |
-| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 7, 0` today) |
+| 8 | 6 | `u16`×3 | Encoder engine version: major, minor, patch (`0, 8, 0` today) |
 | 14 | 2 | `u16` | Reserved flags, must be 0 |
 | 16 | 4 | `u32` | Total blob length in bytes, header and trailer included |
 | 20 | 32 | bytes | Content id (decision 5) |
@@ -145,14 +145,14 @@ only the `u32` length prefix; the UTF-8 bytes follow. It was first printed by th
 prototype at engine 0.2.0 with a placeholder class hash; it is regenerated (2026-11-21, issue #683)
 from the checked-in golden
 (`crates/oce-api/tests/fixtures/blob/generic_air_economizer_high_limits_ashrae_differential.oceb`),
-and its engine-version row and CRC are those of engine 0.7.0 (2026-12-02, issue #835), so the
+and its engine-version row and CRC are those of engine 0.8.0 (2026-12-08, issue #923), so the
 class hash, the content id and the CRC are the real bytes.
 
 ```text
 0000  4f 43 45 42                      magic "OCEB"
 0004  01 00                            format 1
 0006  01 00                            profile 1 (HostTick v1)
-0008  00 00 07 00 00 00                engine 0.7.0
+0008  00 00 08 00 00 00                engine 0.8.0
 000e  00 00                            flags 0
 0010  a2 01 00 00                      total length 418
 0014  22 d0 10 e1 29 8d 0a 13 92 a8 bc c0 47 5d 9e 20
@@ -185,7 +185,7 @@ class hash, the content id and the CRC are the real bytes.
 0135  01 00 00 00                      1 output
 0139  59 00 00 00                      path str "…TCut" (89 bytes)
 0196  01 00 00 00 00 00 00 00          source connector 1, empty payload
-019e  60 dd 3a 89                      CRC-32C
+019e  91 69 ca ff                      CRC-32C
 ```
 
 ## Decisions
@@ -358,8 +358,7 @@ a mismatch is `EngineVersionMismatch` naming both versions.
 
 *Amended 2026-11-09 (issue #509).* The owner ruled that every format the project defines stays at
 revision 1 until 1.0.0, with no backwards compatibility: a change of the kinds listed above is made
-in place and the goldens are re-blessed, and nothing reads two layouts. The format number therefore
-no longer separates layouts; the engine version does, because the header carries it and the decoder
+in place and the goldens are re-blessed, and nothing reads two layouts. The engine version therefore separates layouts, because the header carries it and the decoder
 accepts only its own. The first PR after a release tag that changes the format's bytes or meaning
 bumps the workspace version on `development`. This was found the hard way: with the number reset
 and the workspace still at 0.4.0, all 46 blobs of release 0.4.0 decoded, 33 of them presenting the

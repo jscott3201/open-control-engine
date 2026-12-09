@@ -18,8 +18,9 @@ The [execution profile](../execution-profile.md) is the authority for shipped be
 
 **As landed (2026-12-04, issue #883).** The rule of section 2 is built as written: one helper
 (`blocks/dwell.rs`, `dwell_reached`, cap `d/4`), taken by the eight classes that adopt it, at
-the sites of section 4 (the ninth the note covers, `Reals.MovingAverage`, stays exact: issue
-#909), and by `Stage`'s check 2 (`blocks/state_contract_stage.rs`), with no state layout
+the sites of section 4 (the ninth, `Reals.MovingAverage`, remained exact until
+[issue #909](#422-the-first-full-moving-average-window-issue-909)), and by `Stage`'s check 2
+(`blocks/state_contract_stage.rs`), with no state layout
 changed. The golden generator carries its own copy (`tools/golden-gen/src/dwell.rs`) at 22 call
 sites for section 6's 19 rows, each oracle keeping its arithmetic form, and the 46 fixture
 goldens and 429 provenance goldens came out byte-identical. `stage_tenth_frame.engine.csv` is
@@ -43,6 +44,16 @@ at 1.7e9 s (1, 3 and 6 frames for an elapsed time, 2, 4 and 9 for a stored expir
 and 600 s are exact there), with the 600 s rows on 0.1 s added from 1e6 s. The residual
 of section 2.2 is pinned too: on a clock that adds 0.1 s from 1.7e9 s, all 33 of a run's
 600-frame dwells end a frame late (`dwell_frame_clock_tests.rs`).
+
+**Amended (2026-12-06, issue #910).** `VariablePulse`'s cycle window and `Logical.Sources.Pulse`,
+which section 4.2 keeps out of the dwell rule, take a rule of their own, ruled by the owner on
+2026-12-06: the pulse lattice of [section 4.2.1](#421-the-pulse-lattice-issue-910), the periodic
+family's index tolerance `1e-9` plus the dwell rule's four units of the clock, capped at a quarter
+of the narrower stretch. One helper (`blocks/pulse_lattice.rs`, `pulse_high`) serves both
+classes; the generator carries its own copy (`tools/golden-gen/src/pulse_lattice.rs`). One
+golden row moved, two provenance records state the new rule, and two added goldens pin its
+clock-unit term, each by owner ruling (section 4.2.1). That amendment left the periodic family’s
+sample index unchanged.
 
 **What this note supersedes.** In [`Stage` stores its settled state](stage-settled-state.md):
 decision 10 ("the expiry comparison stays exact"); the words "(exact, by construction)" in the
@@ -116,8 +127,8 @@ as today.
 
 ### 2.1 The term proportional to the duration
 
-`1e-9 * d` is the constant the periodic classes use for their sample index (`SAMPLE_INDEX_EPS`
-in `blocks/logical.rs` and `blocks/discrete_sampled.rs`). Here it covers a clock whose *rate*
+`1e-9 * d` uses the relative term of the periodic sample index (`RELATIVE` in
+`blocks/sample_lattice.rs`). Here it covers a clock whose *rate*
 is slightly off. A host that advances time by adding the period rounds once a frame, always the
 same way inside a binade, so over `n` frames the clock is off by up to `n` half-units: an error
 proportional to the duration, which no fixed number of units covers. Measured: with this term
@@ -331,8 +342,8 @@ read, not run.
 | `Logical.Proof` | `timer >= delay`, `blocks/logical_proof.rs:112` (four delays); `timer_y_now(..) >= threshold`, `:136` | A composite: four `TrueDelay` (`CDL/Logical/Proof.mo:48`, `:57`, `:71`, `:97`) and one `Timer` whose `passed` it reads (`:114`, `:245`) | Yes: it is built from the two classes above. | **Yes**, at both sites, with `d` the `debounce` or the `feedbackDelay + debounce` the block already computes. |
 | `Logical.TimerAccumulating` | `live_y >= self.t`, `blocks/logical_timing.rs:182`; at a rising `u`, `self.t <= acc`, `:181` | `CDL/Logical/TimerAccumulating.mo:52`, `elsewhen u and time >= t+pre(entryTime)-pre(yAcc)`; `:50`, `passed=t <= yAcc` | Yes: `:41`, "identical to the ones in ... Timer", on accumulated time. | **Yes, at both.** `value` is the accumulated time, `target = d = t`. [Section 4.1](#41-timeraccumulating-at-a-rising-edge). |
 | `Logical.TrueHoldWithReset` | `timer < duration`, `blocks/logical_timing.rs:484` | None vendored: the pinned Buildings does not carry the class (the block's rustdoc). | Yes by its definition: `true` is held for at least `duration`. | **Yes**, as `timer < duration && !dwell_reached(timer, duration, duration, t)`: the exact `<` stays, so a NaN timer releases as today ([section 4.4](#44-nan-site-by-site)). No source can show otherwise; the two-input interface question in its rustdoc is untouched. |
-| `Logical.VariablePulse` | `timer >= min_hold`, `blocks/logical_variable_pulse.rs:170`; cycle window `t >= t_start && t < t_end`, `:197` | The inner `TrueFalseHold`, `CDL/Logical/VariablePulse.mo:63` to `:66`; the inner `Cycle`, `:118` to `:123` | The hold: yes. The window: no. | **The hold adopts** (`d = minTruFalHol` as the block resolves it). **The window does not**: [section 4.2](#42-what-is-excluded-and-why), issue #910. |
-| `Reals.MovingAverage` | `t >= t_start + delta`, `blocks/reals_moving_average.rs:251` | `CDL/Reals/MovingAverage.mo:40`, `when time >= tStart+delta then mode=true` | No. | **No**: [section 4.2](#42-what-is-excluded-and-why), issue #909. |
+| `Logical.VariablePulse` | `timer >= min_hold`, `blocks/logical_variable_pulse.rs:170`; cycle window `t >= t_start && t < t_end`, `:197` | The inner `TrueFalseHold`, `CDL/Logical/VariablePulse.mo:63` to `:66`; the inner `Cycle`, `:118` to `:123` | The hold: yes. The window: no. | **The hold adopts** (`d = minTruFalHol` as the block resolves it). **The window does not**: [section 4.2](#42-what-is-excluded-and-why); since issue #910 it takes the pulse lattice's rule ([section 4.2.1](#421-the-pulse-lattice-issue-910)). |
+| `Reals.MovingAverage` | `first_window_full(t, t_start, delta)`, `blocks/reals_moving_average.rs` | `CDL/Reals/MovingAverage.mo:40`, `when time >= tStart+delta then mode=true` | No. | **The divisor switch does not adopt the dwell rule** ([section 4.2](#42-what-is-excluded-and-why)); since issue #909 it uses the start-anchored window comparison ([section 4.2.2](#422-the-first-full-moving-average-window-issue-909)). |
 
 What stays exact inside an adopting class: `Timer` and `TimerAccumulating` compare the
 parameter with zero (`t <= 0`, `blocks/logical_timing.rs:64`, `:105`, `:179`, `:222`;
@@ -372,16 +383,138 @@ that `passed` is not false at the edge, so that the output never reads true, fal
   It is the periodic family's question (which lattice cell is this instant in), and the engine
   floors the quotient there without the index tolerance the other periodic classes have.
   `Logical.Sources.Pulse` does the same (`blocks/source_pulse.rs:234` floors `t / period`).
-  Both are issue #910, outside 0.7.0 (owner ruling of 2026-12-04 on this note).
+  Both were issue #910, outside 0.7.0 (owner ruling of 2026-12-04 on this note). They now take
+  the pulse lattice's rule ([section 4.2.1](#421-the-pulse-lattice-issue-910)), not this note's.
 - **`MovingAverage`.** `when time >= tStart+delta then mode=true` is a one-shot switch of the
   divisor, from the elapsed time plus 1e-3 to `delta`, once the first window is full. It ends no
   dwell and promises no minimum time; the output is a Real that the switch changes by a factor
-  of about `delta / (delta + 1e-3)`. By the ruling's test it does not adopt. The same late
-  landing exists: at a frame period that is not a power of two the switch can come one frame
-  after the window fills, and that frame's average is divided by about `delta + 1e-3`. Not
-  measured. It is issue #909, outside 0.7.0 (owner ruling of 2026-12-04 on this note).
+  of about `delta / (delta + 1e-3)`. It stays outside the dwell rule; its separate
+  [start-anchored comparison](#422-the-first-full-moving-average-window-issue-909) resolves issue #909.
+
+#### 4.2.1 The pulse lattice (issue #910)
+
+*Owner ruling (2026-12-06), issue #910.* `Sources.Pulse` and `VariablePulse`'s cycle window are
+a pulse train on a lattice: cells one `period` long starting at `anchor + k * period` for every
+integer `k`, true for the first `width` of each, rising edge inclusive and falling edge
+exclusive. Both ask one helper (`blocks/pulse_lattice.rs`, `pulse_high`):
+
+```text
+tol = min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, width / 4, (1 - width) / 4)
+x   = (t - anchor) / period + tol
+high when x - floor(x) < width
+```
+
+- **The anchor.** For `Sources.Pulse`, `round(mod(shift, period), 6)`: `Pulse.mo`'s first
+  instant, `round(integer(time/period)*period + mod(shift,period), n=6)`, for a run that starts
+  in `[0, period)`, after which its `sample(t0, period)` instants are `t0 + k * period`, not
+  rounded one by one. For `VariablePulse`, the cycle anchor `t0`. The source writes that cycle's
+  start as `t0 + round(integer((time-t0)/period)*period, n=6)`; the lattice does not round
+  `k * period`, which moves a start by up to 5e-7 s where `k * period` is not a multiple of
+  1e-6 (a period of 1/3 s). Neither class's guards change: `Sources.Pulse` is true at width 1,
+  false at a time that is not finite, and degrades invalid parameters as before; `VariablePulse`
+  is false at `u <= 0`, true at `u >= 1`, false for a `u`, `t` or `t0` that is not finite (at
+  `u = +inf` the source's arithmetic, `t_end = t_sta + inf`, gives true: a difference that
+  predates this change). The helper reads a `period` that is not finite, or not positive, as
+  false: `VariablePulse`'s adjusted period `max(period, 2.02 * minTruFalHol)` is `+inf` for a
+  minimum hold above about 8.9e307 s, where the source's `integer((time-t0)/period)*period` is
+  `0 * inf`, NaN, and its cycle false. `Sources.Pulse` is false too where its anchor is not
+  finite, by a fold that overflows or by a folded phase above about 1.8e302 s, whose rounding to
+  six decimals overflows. `VariablePulse`'s minimum hold keeps the dwell rule, its state layout
+  is unchanged, and there is no version bump.
+- **`1e-9`** is the relative term of the periodic family's index tolerance.
+  Alone it is not enough: one unit of the clock is 3.7e-9 s at 31,536,000 s, 1.2e-7 s at 1e9 s
+  and 2.4e-7 s at 1.7e9 s, far more than `1e-9` of a sub-second period.
+- **Four units of the clock**, the dwell rule's term with `ulp` from `blocks/dwell.rs`, cover the
+  rounding of the frame instants and of the quotient at any magnitude.
+- **The measurement.** A float-exact port of the rule ran 0.1, 0.2, 0.3 and 1/3 s frames over
+  pulse trains whose edges fall on whole frames, from starts between -1.7e9 and 1.7e9 s (and
+  -7.5 s), on clocks whose instants are the nearest `f64`, `t0 + k * dt` or `k * dt`, with
+  `Sources.Pulse` shifts folded, negative and at the run's own magnitude: 957.2 million frames,
+  none read wrong by the capped rule. The `1e-9` term alone read 33.9 million wrong, none near
+  time zero; the predicates before this change, which compared the frame time raw against cell
+  edges rounded to six decimals, read 11.6 million of `Sources.Pulse`'s 494.4 million frames
+  from starts at or above zero wrong. On clocks that add their period (`t += dt`) about
+  4.0 million frames were wrong under every rule, the capped one included: that is drift, which
+  no rounding tolerance covers, and it is the host's (`docs/host-responsibilities.md`). Near
+  time zero such a clock stays inside the tolerance for 6000 frames; at 0.1 s frames it first
+  misreads at frame 15,355 (about 1535 s).
+- **The cap**, a quarter of the narrower of the true and false stretches, keeps each stretch
+  longer than its own tolerance, as `d/4` does for a dwell (section 2.3): a frame exactly on a
+  start reads true and one exactly on a fall false, however narrow either stretch, down to a few
+  units of the quotient `(t - anchor) / period`, below which the quotient's own rounding decides
+  (a stretch of 2^-52 of the period, two cells from the anchor). A stretch a few units of the
+  clock wide therefore takes a quarter of itself as tolerance and degrades toward the exact
+  comparison; a width whose quarter underflows takes none.
+- **The cost.** A frame up to `1e-9 * period + 4 * ulp(max(|t|, |anchor|))` before an edge
+  counts as on it: 9.5e-7 s at 1.7e9 s for a period of a second or less.
+- **The goldens that moved.** *Owner ruling (2026-12-06):* re-bless one row only.
+  `tools/golden-gen/goldens/CDL/Logical/Sources/Pulse/y.csv` and `reference.csv` (width 0.2,
+  period 2, shift 0.6) pin `y = 0` at `t = -1.0`. `-1.0` is the exclusive fall
+  of the cell `[-1.4, -1.0)`; the old 1 came from `t1 = -1.4 + 0.4`, which is
+  `-0.9999999999999999` in `f64`. The source's own arithmetic in `f64` gives that `t1`, and so
+  1 at that instant (inferred from the arithmetic; no Modelica tool was run): the engine's fall
+  leads it by 1.1e-16 s, inside the tolerance. The unit test
+  `source_boundaries_are_rising_inclusive_and_falling_exclusive` moved with it; no other data
+  row, fixture or test expectation moved.
+- **The provenance and the added goldens.** *Owner rulings (2026-12-06), on the review of this
+  change.* The two provenance records that stated the rule before it now state the lattice
+  rule beside the Modelica source they name: the `reference_rule` of
+  `CDL/Logical/Sources/Pulse/y.prov.json` and of `CDL/Logical/VariablePulse/y.prov.json`, their
+  bytes only. The `Reals` and `Integers` pulse composites and the cooling-only controller name
+  `Logical.Sources.Pulse` without restating its timing and are unchanged. Two goldens pin the
+  clock-unit term: `CDL/Logical/Sources/Pulse/unix_time` (width 1/3, period 0.9 s, 30 frames of
+  0.3 s from 1767225600 s) and `CDL/Logical/VariablePulse/unix_time` (period 4 s, `u = 0.2`,
+  21 frames of 0.4 s from `t0` = 1767225600 s), each frame the nearest `f64` to its instant.
+  The `1e-9` term alone reads 10 of the first's frames (two starts and eight falls) and the two
+  falls of the second the other way; the generator's tests assert both, and `oce-conformance`
+  replays both exactly. The Tier-A census is 431 provenance records, 296 of them CDL.
+- **Bound and tested.** The generator's copy (`tools/golden-gen/src/pulse_lattice.rs`) is read by
+  its three restatements (`source_pulse.rs`, `logical_variable_pulse.rs`,
+  `sequences/cooling_only_controller.rs`); the two copies answer one table
+  (`tools/golden-gen/pulse_lattice_cases.txt`). `blocks/pulse_lattice_tests.rs` holds the rule
+  to the formula, the cost, the cap and the period guard, and holds the frame-clock sweeps with
+  which `source_pulse_tests.rs` and `logical_variable_pulse_tests.rs` drive both classes over
+  44 lattices of 0.1, 0.2, 0.3 and 1/3 s frames from 0, -7.5 s, ±31,536,000 s, ±(1e9 + 0.7) s
+  and ±1.7e9 s against an integer oracle on the frame index, about 3 million frames, and
+  require the plain floor (near zero) and `1e-9` alone (at large magnitudes) to misread at
+  least a quarter of a percent of them.
+- **The pulse change did not touch the periodic family.** `SampleTrigger` and the sampled `Discrete` classes
+  kept their index rule (section 4.3); they had the same limit at large `|t|` (at 0.3 s frames,
+  2,666 and 5,333 of 100,000 frames wrong from 31,536,000 s and 1.7e9 s), and that is
+  the limit addressed by [issue #919](periodic-sample-index.md).
+
+#### 4.2.2 The first full moving-average window (issue #909)
+
+At start `0.2` s and `delta = 0.1` s, the intended boundary frame reads `0.3`, but
+`t_start + delta` rounds to `0.30000000000000004`. With unit input the exact comparison emitted
+`0.9900990099009901` instead of `0.9999999999999998`. The real-block measurement on issue #909
+compared the switch with the integer frame index (not an OpenModelica trace): the exact rule was
+a frame late for 1,740 of 16,768 starts. Both tolerant alternatives hit every intended frame,
+but the dwell rule could switch back to warm-up as the clock passed `-2^30` s toward zero.
+
+**Owner ruling (2026-12-08):** use `delta` as the divisor when
+`(t - t_start) / delta + tol >= 1`, where
+`tol = min(1e-9 + 4 * ulp(max(|t|, |t_start|)) / delta, 1/4)`.
+Otherwise keep `t - t_start + 1e-3`. The tolerance is in window units; even on a coarse clock
+it cannot admit a frame more than a quarter window early. With `t_start` fixed and `t` moving
+forward, `max(|t|, |t_start|)` never decreases, even on a negative clock. Neither the elapsed
+fraction nor its tolerance can decrease, so the source's one-way `mode=true` needs no latch:
+restoring the existing start time suffices to recompute the divisor.
+The rule does not cover an accumulating clock (`t += dt`), as the dwell rule does not: each
+addition rounds the same way, so once the frame count times that per-add error exceeds
+`tol * delta` the switch comes a frame late. A review port, starting at `1.7e9` and `2^30` s with
+0.1, 0.3, 1/3 and 0.01 s frames, found windows of a few seconds or longer one frame late at every
+frame step, windows of 1 s or shorter on time, and none early.
+
+The integrator, `t - delta` lookup, interpolation and ring use the same times and state words as
+before. The generator applies the same divisor rule to its independent integrals. This change
+is standalone; it does not depend on the periodic classes' issue #919.
 
 ### 4.3 Why the periodic classes keep their own rule
+
+**Superseded (2026-12-08, issue #919).** The fixed `1e-9` sample-index tolerance described
+here was the rule at the time of #910. The [periodic sample boundary rule](periodic-sample-index.md)
+keeps `1e-9` as its relative term and also accounts for the clock unit at the boundary and anchor.
 
 `SampleTrigger` and the sampled `Discrete` classes are `sample(t0, period)`: an indexed lattice,
 whose origin the source itself rounds to six decimals (`CDL/Logical/Sources/SampleTrigger.mo`,
@@ -391,7 +524,11 @@ it, and their sources promise a minimum. The OBC specification's CDL page has no
 tolerance for time comparisons (a tool-assisted read of the first 100,000 of its 107,789
 characters, section 7.16 included; the standard's text was not read), so neither rule is
 mandated; both answer "which frame is this instant", for two different constructions of the
-instant.
+instant. `Sources.Pulse` and `VariablePulse`'s cycle window ask the lattice's question too, and
+since issue #910 answer it with the index tolerance and the clock-unit term together
+([section 4.2.1](#421-the-pulse-lattice-issue-910)); the periodic family's own limit at large
+time is addressed separately by the [periodic sample boundary rule](periodic-sample-index.md)
+(issue #919). It evaluates the clock unit at a fixed boundary and anchor, not at the frame.
 
 ### 4.4 NaN, site by site
 
@@ -500,18 +637,19 @@ authored duration in each, `t` the frame time):
 | `sequences/freeze_protection.rs:437` | `Timer` | `y >= self.threshold` | `y`, `threshold` |
 | `sequences/freeze_protection.rs:535` | `TrueFalseHold` | `timer >= required` | `timer`, `required` |
 
-Found by the same sweep and left exact: `logical_variable_pulse.rs:190` (the cycle window, issue
-#910); `MovingAverage`'s switch, in `reals_moving_average.rs:32` and `:170` and restated as
+Found by the same sweep and left exact **in #883**: `logical_variable_pulse.rs:190` (the cycle window, issue
+#910, which later took the pulse lattice's rule of section 4.2.1); `MovingAverage`'s switch, in `reals_moving_average.rs:32` and `:170` and restated as
 `t >= t_start + Self::DELTA` in `sequences/return_fan_direct_pressure.rs:176`,
 `sequences/relief_fan_group.rs:325` and `sequences/relief_fan.rs:166`, with the window lookups
 beside each (`target <= first_t` and `target <= t_now`, at `:218` and `:235`, `:367` and `:384`,
-`:208` and `:225`), all issue #909; `sequences/time_suppression.rs:151`
+`:208` and `:225`). Issue #909 changed only the divisor ([section 4.2.2](#422-the-first-full-moving-average-window-issue-909)).
+Also left exact: `sequences/time_suppression.rs:151`
 and `:168` and `sequences/cooling_only_controller_conditioning.rs:92`, which compare a `Timer`'s
 `y` with a window through a `Greater` block of the model (decision 12); the parameter-only tests
 (`threshold <= 0.0`, `delay <= 0.0`); and comparisons of time that end no dwell: the scenario
 schedules (`sequences.rs:304`, `sequences/supply_fan.rs:36`,
-`sequences/freeze_protection/fine_step.rs:97`) and the oracles of `Sources.Pulse`,
-`Sources.TimeTable` and the sun-time utilities.
+`sequences/freeze_protection/fine_step.rs:97`) and the oracles of `Sources.Pulse` (the pulse
+lattice's rule since issue #910), `Sources.TimeTable` and the sun-time utilities.
 
 **How the build shows no site was missed.** The goldens cannot: on their clocks the tolerance
 decides nothing, so an oracle left exact still matches. So the build does two things. Each
@@ -641,10 +779,13 @@ rest are this note's own, one of them accepted by the lead session (decision 16)
    unless its Modelica source shows it is not a minimum-dwell comparison, and the note gives
    the reason for each class it excludes." Seven adopt in full; `VariablePulse` adopts for its
    hold and not for its cycle window; `MovingAverage` does not (section 4).
-4. **`MovingAverage` stays excluded.** *Owner ruling (2026-12-04), on this note:* its start-up
-   switch is issue #909, outside 0.7.0.
+4. **`MovingAverage` stays outside the dwell rule.** *Owner ruling (2026-12-04), on this note:*
+   defer its start-up switch until after 0.7.0. *Owner ruling (2026-12-08), issue #909:* the
+   divisor takes the start-anchored window comparison of section 4.2.2.
 5. **`VariablePulse`'s cycle window stays excluded.** *Owner ruling (2026-12-04), on this
-   note:* it is issue #910, outside 0.7.0, with `Sources.Pulse`'s floor beside it.
+   note:* it is issue #910, outside 0.7.0, with `Sources.Pulse`'s floor beside it. *Owner
+   ruling (2026-12-06), issue #910:* both take the pulse lattice's rule of section 4.2.1, not
+   this note's.
 6. **The reworded accepted limit is adopted.** *Owner ruling (2026-12-04), on this note:* the
    text at the end of section 7, in which one phrase was corrected after the ruling and is
    flagged there.
@@ -670,7 +811,8 @@ rest are this note's own, one of them accepted by the lead session (decision 16)
     ruled at both sites and the limit on a clock passing a power of two toward zero is
     documented (section 2.4). *Accepted as recommended (lead session, 2026-12-04); not an
     owner ruling.*
-17. **The periodic classes are not touched** (section 4.3).
+17. **The periodic classes are not touched** (section 4.3); their limit at large time is issue
+    #919.
 18. **`DVG-000017`'s engine table is kept** under another name when the entry resolves, as
     `DVG-000015`'s was.
 
@@ -681,9 +823,20 @@ The first draft asked three questions and proposed one text. The owner ruled on 
 
 1. **The cap is `d/4`**, as recommended. Keeping `d/2` with a strict `<` where the cap binds,
    and keeping `d/2` with a widened check 3, are rejected.
-2. **`MovingAverage` stays excluded**; its start-up switch is issue #909, outside 0.7.0.
+2. **`MovingAverage` stays outside the dwell rule**; its start-up switch was deferred until
+   after 0.7.0 and settled on 2026-12-08 (below).
 3. **`VariablePulse`'s cycle window** is issue #910, outside 0.7.0.
 4. **The reworded accepted limit is adopted** as proposed.
+
+On 2026-12-06 the owner ruled on issue #910: `Sources.Pulse` and `VariablePulse`'s cycle window
+take the capped clock-unit rule of section 4.2.1, the periodic family stays out (issue #919),
+and the one generator golden row it moves (`CDL/Logical/Sources/Pulse`, `t = -1.0`) is
+re-blessed, that row only. On the review of the change the owner ruled that the provenance text
+still describing the old rule be corrected (provenance bytes only, no data row) and that two
+goldens be added to pin the clock-unit term (section 4.2.1).
+
+On 2026-12-08 the owner ruled on issue #909: `MovingAverage` uses the start-anchored comparison
+of section 4.2.2 for its divisor only; history lookup and saved state keep their meanings.
 
 ## Settled without an owner ruling
 

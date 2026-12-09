@@ -12,6 +12,9 @@ evaluates the options; and measures the blast radius. The owner ruled on all six
 [execution profile](../execution-profile.md) stays the authority for shipped behaviour until the
 implementation PR changes it.
 
+The `SampleTrigger` measurements below describe the engine at issue #800. For its current
+negative indices and first-frame window see the [periodic sample boundary rule](periodic-sample-index.md).
+
 **What the review changed.** The first draft recommended a "settled value" rule, kept below as
 option (f). An independent review showed that it invents events in three families of shapes, and
 that two statements it rested on were false: a `sample()` pulse is not "true only in the first
@@ -482,7 +485,7 @@ them. The implementation PR follows all fourteen.
   one `oce-graph` function that both the loader and the blob decoder run, as the decoder already
   re-derives and checks emit-before order. Blobs and snapshots written by a 0.6.0 build before the
   change load under the new rule; the implementation PR says so, as GitHub #789 did. A restored
-  pre-change snapshot holds `v(k)` where `w(k)` is now expected. The two differ only when a pulse or
+  pre-change snapshot holds `v(k)` where restore expects `w(k)`. The two differ only when a pulse or
   sample was true at the snapshot's frame, and then the first frame after restore shows at most one
   event merged, or one shown a frame late as the old rule would have shown it; none is counted
   twice. If v0.6.0 is tagged first, the PR bumps the version and adds the refusal test rule 10 asks
@@ -709,8 +712,8 @@ its superseded wording kept).
   56f93247 committed as `fixtures/state_before_settled_rule.hex`). `set_param` on `period` or
   `shift` is accepted (it changes neither the plan nor the signal); `resume` re-seeds the word.
 - **Section 4 was wrong about the blob run digests.** `blob_frame_digests.tsv` folds the state
-  words of every frame as well as the outputs, so three lines move (the corrected row). The proof
-  that no output moved is now committed: `blob_frame_output_digests.tsv`, the outputs alone over
+  words of every frame as well as the outputs, so three lines move (the corrected row). The evidence
+  for output equality is `blob_frame_output_digests.tsv`: the outputs alone over
   the same 160-frame schedule (steps 0.75, 1, 15, 60 and 300 s), recorded at 56f93247 and equal
   on this change for all 46 fixtures (`blob_execution.rs`). Blob bytes, initial-state CRCs,
   content ids, class signatures, the replay traces and the strict-bit and determinism fixtures do
@@ -839,10 +842,9 @@ problem that failed the acceptance bar:
 - **The acceptance bar is mechanical.** `settled_rule_differential.rs` carries a second oracle, a
   model of Modelica's snapped event iteration with the initial sequence of decision 3's revision,
   independent of the rule, and asserts per generated column that wherever the plain rising edge
-  gives Modelica's whole column the engine does too, but in `DVG-000008`'s shape (no longer
-  exempt since issue #810). The generator
-  now makes tainted data inputs, two-input consumers with one fallback input and negated samples
-  in `clr`.
+  gives Modelica's whole column the engine does too. The check includes `DVG-000008`'s shape
+  (issue #810). The generator makes tainted data inputs, two-input consumers with one fallback
+  input and negated samples in `clr`.
 
 ### Issue #810: `clr`'s previous value is stored
 
@@ -860,7 +862,7 @@ holds.
   same response for the same value of inputs and state variables"), and gives the timing the
   rule rests on (section 7.16, Model of Computation: "Computation and communication at an event
   instant does not take time").
-- **The state.** Word 1 of both blocks, which held `u`'s `w` as a Boolean, is now an event word:
+- **The state.** Word 1 of both blocks is an event word:
   bit 0 `u`'s `w` at the last frame, bit 1 `clr`'s. `state_len` stays 2 and
   `state_contract_revision` 1 (standing rules 9 and 10: changed in place; the workspace is
   already 0.6.0 with no release tag since `v0.5.0`, and `engine_0_5_0_artefacts.rs` already

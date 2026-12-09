@@ -123,9 +123,9 @@ An end-of-line comment moves to its own line above its statement.
 
 *Amended 2026-11-11 (issue #501; [vocabulary note](vocabulary.md), "Units" and decision 14):* a
 suffix that is exactly one of the vocabulary's scaled time units, `min`, `h` or `d`, scales the
-number exactly to seconds with one rounding (decision 13's amendment), so the value is no longer
-always the number as written. The model carries the base-unit Real (`3600.0` for `1 h`), which is
-all the wire form, the emitter and the engine see, and keeps the suffix and the written number
+number exactly to seconds with one rounding (decision 13's amendment). The model carries the
+base-unit Real (`3600.0` for `1 h`), which is all the wire form, the emitter and the engine see,
+and keeps the suffix and the written number
 (`Assignment::scaled_from`) so `fmt` prints `1 h` again. A base-unit suffix still leaves the
 number as written.
 
@@ -452,8 +452,8 @@ last-delimiter rule (GitHub #471) strips exactly the namespace. *(Amended 2026-1
 its first `:` is a letter, then letters, digits, `+`, `-` or `.`. Without one (`#`, `/`, `:`,
 `_:`, `S231#`, `a#b/`) every IRI written is relative and the engine refuses the document. The
 scheme must not be `S231`, the prefix the context binds: `S231:seq.x` is a compact IRI the engine
-expands into the vocabulary's namespace, so the document's IRIs would no longer start with the
-namespace stage 2 maps them back by. `S231://…` is refused with it, though the engine does not
+expands into the vocabulary's namespace, so stage 2 could not map the resulting IRIs back by the
+document’s namespace. `S231://…` is refused with it, though the engine does not
 split a token whose suffix begins with `//`: a namespace that reads like the vocabulary's prefix
 serves no author and misleads a reader. Block `@type` is the exporter's class base
 `http://example.org#Buildings.Controls.OBC.` followed by the catalog class path (decision 10). The
@@ -537,9 +537,9 @@ GitHub #688:)* `emit -o` and `import -o` refuse an output that is the input file
 written (`output-form-mismatch`), for `emit` the CXF form (`.oce` and `.json` are refused,
 issue #697); both are exit 2 before anything is read. On Unix a regular file the shell opened as
 stdin counts as the input. *(Amended 2026-12-01, issue #677:)* `emit`'s stage 2 loads the
-bytes `emit` writes, emitted under `--namespace` (`oce_author::emit_validated`); it used to load
-the emission under the default namespace, so a namespace whose IRIs the engine refuses was
-written with exit 0. *(Amended 2026-12-01, issue #574, as vectors note decision 36 asked:)* M3
+bytes `emit` writes, emitted under `--namespace` (`oce_author::emit_validated`). A namespace
+whose IRIs the engine refuses therefore fails validation. *(Amended 2026-12-01, issue #574,
+as vectors note decision 36 asked:)* M3
 adds `check`, the load report deferred above, settled in the [check note](check.md) (owner
 rulings of 2026-11-28, GitHub #818): `oce check <FILE> [--from cxf|text|wire] [--namespace
 <IRI>]` runs `id`'s pipeline through `id`'s own functions and prints the `oce-report/1` report
@@ -766,7 +766,7 @@ without moving them.
   The namespace is free (the default `urn:oce:author:` matches the library's `http://example.org#`);
   the sequence name must match, because it is inside every name.
   M3 also gives `derived_from` its resolution and diff. Four library rules are known to differ in
-  node order from the emitter's layout; library bundle v2 regenerates them with the emitter, or the
+  node order from the emitter's layout; the library regenerates them in place with the emitter, or the
   gate compares loaded models for them.
 - **M8 (semantics)** fixes the OBC §7.17.2 record shape. The emitter then writes `SemanticPoint`
   records with no change to the model, either form or the schema.

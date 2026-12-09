@@ -287,7 +287,7 @@ Each ruling keeps what it rejected.
 7. **`--bounds` files on the relative axis; `errors.csv` and the receipt on recorded time.** *Owner
    ruling, 2026-11-28.* Rejected: adding `start` back to the bound files (one axis for all five
    files and the receipt, the strongest alternative): pyfunnel run on those files rebuilds the
-   large-magnitude tube, so they would no longer reproduce, and `%.16g` of epoch seconds keeps only
+   large-magnitude tube, so those files would not reproduce the verdict, and `%.16g` of epoch seconds keeps only
    microseconds, so the relative series cannot be recovered from them exactly.
 8. **No receipt key.** *Owner ruling, 2026-11-28.* The receipt names the envelope (`funnel@a12fa96`)
    and the engine version, which fixes the axis; the workspace is already at 0.6.0 since the v0.5.0

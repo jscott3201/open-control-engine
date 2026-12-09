@@ -42,8 +42,9 @@ pub(crate) fn dwell_reached(value: f64, target: f64, duration: f64, t: f64) -> b
 }
 
 /// The distance from `|x|` to the next larger `f64`, read from the exponent field: `2^-1074`
-/// for zero and the subnormals, `2^(E - 1075)` for a normal `x` with biased exponent `E`.
-fn ulp(x: f64) -> f64 {
+/// for zero and the subnormals, `2^(E - 1075)` for a normal `x` with biased exponent `E`. The
+/// pulse lattice's copy (`crate::pulse_lattice`, issue #910) takes its unit term from here.
+pub(crate) fn ulp(x: f64) -> f64 {
     let exponent = (x.to_bits() >> 52) & 0x7ff;
     if exponent <= 52 {
         f64::from_bits(1 << exponent.saturating_sub(1))

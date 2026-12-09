@@ -3,8 +3,7 @@
 ## Authority and scope
 
 This is the execution-maintainer contract for **same-loaded-executable continuation** (PC-038 in
-the [product contract](product-contract.md)). It is a pre-release supported boundary, not a
-cross-release migration promise. OCE is synchronous, in-process and database-free. It captures
+the [product contract](product-contract.md)). Support is bounded to a single qualified build. OCE is synchronous, in-process and database-free. It captures
 bytes, not durable storage, a replay log or permission to command equipment.
 
 The separate [canonical replay record](replay-record.md) describes one accepted frame. Optional
@@ -12,7 +11,7 @@ start/end snapshot bytes remain sidecars in the host's authenticated ordered env
 embedded in a record. Replay reuses this placement policy without exposing or relabeling the private
 execution fingerprint as build authority. Neither snapshot format nor execution ABI changes for replay.
 
-State is current/current only, with no N-1 support or cross-build state migration (see the
+State is current/current only, with no N-1 support or conversion between builds (see the
 [host fallback checklist](host-responsibilities.md)). The historical v0.1.0 source pin has no
 snapshot API.
 
@@ -63,6 +62,13 @@ Panic, allocation failure, process termination and external host effects are out
 Capture/restore do not create a storage transaction. A later delivery failure cannot undo a frame.
 At restored time, another accepted frame is another HostTick transition, not event iteration.
 
+`SampleTrigger` and the four sampled `Discrete` classes validate **one exact stored index**:
+the [periodic sample decision](design/periodic-sample-index.md) at the restored clock.
+Even within the bounded tolerance edge, the adjacent index is refused. A six-decimal
+`Discrete` origin must be producible by initialization at some start no later than that
+clock. This fixes a pre-existing self-refusal at `start = -2^50`, `samplePeriod = 0.3`,
+without adding a state word or refusal variant.
+
 ## Compatibility and deterministic refusal
 
 OCE compares complete structures, not just a collision-prone fingerprint. Incompatible structural
@@ -105,7 +111,7 @@ restore incompatibility/state diagnostics is bounded. Do not match error prose t
 
 The wire is **format revision 1 / execution-state ABI revision 1**, on fixed **HostTick v1**. Both
 numbers stay 1 until 1.0.0 (issue #509): a change to the layout is made in place and the vectors
-are re-blessed, with no fallback, silent upgrade, migration or decoder that reads two layouts. Any
+are re-blessed, with no fallback, conversion or decoder that reads two layouts. Any
 other format revision returns `UnsupportedFormat`, and any other execution-state ABI revision
 refuses at restore. Rollback uses the prior qualified build and its own authenticated state, or a
 host-approved cold start—not a header edit.
@@ -148,6 +154,9 @@ can hold an index of any sign in a second state word (issue #835). A sixth is
 after a firing frame, refused the same way. In 0.7.0 that block's layout and
 `state_contract_revision` are unchanged and its words 4, 5 and 6 mean the settled state of a firing
 frame (issue #874), so the version field is again what keeps the two apart.
+`state_engine_0_7_0.hex` is the same three-frame `pulse_snapshot.jsonld` recipe captured on
+tag `v0.7.0`. The bump to 0.8.0 changes no layout; `tests/engine_0_7_0_artefacts.rs` checks
+that decode and host restore both report `EngineVersionMismatch` (found 0.7.0).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -160,7 +169,7 @@ frame (issue #874), so the version field is again what keeps the two apart.
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (458,752 bytes for 0.7.0, and none under the byte cap once the patch is above
+this build's version (524,288 bytes for 0.8.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 

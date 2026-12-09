@@ -623,8 +623,7 @@ frame restores and continues bit-exactly (`state_family_tests.rs`, with a hold o
 the refusal test of section 5; the frame-digest and blob goldens are confirmed unmoved.
 
 Docs in the build PR: the execution profile (section 4), `docs/verification-evidence.md`,
-`TESTING.md`, the block's rustdoc, the vocabulary `pitfall` note on `holdDuration` (it no longer
-says a hold up to the frame period stops following), `CHANGELOG.md`, and this note's "As landed"
+`TESTING.md`, the block's rustdoc, the vocabulary `pitfall` note on `holdDuration`, `CHANGELOG.md`, and this note's "As landed"
 paragraph.
 
 ## Decisions
@@ -674,8 +673,8 @@ independent review. The rest are this note's own. No question is left open.
       a nominal whole-frame hold lasts one frame longer on a share of events (section 2.3),
       where the tool fires at the named frame.
     - *(b) A relative tolerance*, `t >= tNext - 1e-9 * holdDuration`, after the ratio epsilon
-      the periodic classes use (`SAMPLE_INDEX_EPS = 1e-9` in `blocks/discrete_sampled.rs` and
-      `blocks/logical.rs`, for `SampleTrigger` and the sampled `Discrete` family). It fires at
+      the periodic classes used at the time (now the relative term in the
+      [periodic sample boundary rule](periodic-sample-index.md)). It fires at
       the named frame and matches the tool inside `canonicalize.py`'s window. It weakens the
       property to "never closer than `holdDuration * (1 - 1e-9)`", changes outputs of today's
       `Stage` that this issue did not ask to change, and leaves `Stage` unlike the other

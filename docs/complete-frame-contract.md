@@ -13,8 +13,7 @@ these semantics; host policy remains with the host integrator.
 
 The requirements below describe the sole public execution path, which has two entries: named
 preparation followed by consuming execution, and its slot-indexed twin. Both run one core driver
-under the same requirements; neither is another profile. Legacy execution methods have
-been removed, not reinterpreted or aliased. “Atomic” means an engine-owned transition under
+under the same requirements. “Atomic” means an engine-owned transition under
 the ordinary returned-refusal boundary below, not a distributed, persistent or actuator transaction.
 The fixed [HostTick v1 profile](execution-profile.md#hosttick-v1) remains unchanged.
 
@@ -55,7 +54,7 @@ These are semantic roles, not proposed public field or type names:
 | Role | Meaning and limit |
 | --- | --- |
 | Loaded-executable context | The engine-local successful load incarnation and the executable it installed. Successful reload invalidates prior prepared frames and resolved references, even when reloading identical bytes or reusing the same point names. |
-| Executable IO compatibility | Canonical boundary identities, direction, types/domains, fan-out and explicit omission semantics used to interpret inputs and outputs. Equality of authored model names or point counts is insufficient. |
+| Executable IO compatibility | Canonical boundary identities, direction, types/domains, fan-out and explicit omission rules for interpreting inputs and outputs. Equality of authored model names or point counts is insufficient. |
 | Accepted-transition correlation | An unambiguous association among an accepted input, its one transition, and its completed output/diagnostics within the compatible run. Equal timestamps identify different transitions; refused submissions consume no accepted-transition position. |
 | Replay compatibility and position | The canonical per-frame record carries exact public facts and placement; the host authenticates executable/build/prior-state context and ordered sequence position. Ephemeral load tokens and Engine-lifetime sequence are not serialized. |
 
@@ -143,11 +142,7 @@ or equipment received it. Execution performs no storage write and has no post-wr
 External delivery failure remains the host's responsibility and does not relabel a completed frame.
 Equal-time resubmission is another transition, not a retry of external delivery.
 
-## Legacy paths and migration
-
-Revision 9 removes `tick`/`tick_with`, `set_input`, `simulate`, `step_realtime`, realtime epoch
-configuration, `Outputs`/`Engine::outputs`, and the simulation/source/trace/report types. There
-are no aliases, deprecation bridges or profile tags. Sibling consumers migrate to complete frames.
+## Host frame loop
 
 Collect every required observation, call `prepare_frame`, then consume the plan with `execute_frame`.
 Missing and duplicate inputs refuse; there is no sparse, last-wins, hold-last or storage-backed
@@ -257,7 +252,7 @@ refused separately, whatever the policy: at load (`non-finite-parameter`) and by
 still propagates. The policy is host configuration outside run state: it is in no snapshot,
 checkpoint or replay record, and it never changes how an accepted frame evolves state. No
 equipment policy is introduced for input values. A NaN or infinite `min`, `max` or `nominal` is
-refused at load (`non-finite-bound`), so a NaN bound can no longer silently empty a domain. So is a
+refused at load (`non-finite-bound`), so a NaN bound cannot silently empty a domain. So is a
 crossed range, `min > max` (`crossed-bounds`, issue #378), whether declared on one node or formed by
 a boundary input's declaration together with the child inputs it drives, or by §7.10 propagation;
 `min == max` stays legal and admits exactly that value (IEEE-equal signed zeros included). An
@@ -296,7 +291,7 @@ advanced stateful snapshots, output/watch values and restore readiness. The
 [public ordering tests](../crates/oce-api/tests/prepare_frame.rs) and
 [private plan/lifecycle/domain/census tests](../crates/oce-api/src/frame_tests.rs) pin independently
 authored expected values and checked-in bit/diagnostic goldens. The nonserialization compile-fail
-example and exact facade baseline cover opacity. Removing duplicate detection, dropping a fan-out
+rustdoc pins opacity and single-use preparation. Removing duplicate detection, dropping a fan-out
 tail, coercing integers via f64, changing signed-zero bits or omitting invalidation is detected by
 the corresponding assertions. No external Modelica oracle exists for this OCE-specific policy.
 
@@ -477,7 +472,7 @@ of the engine allocates.
   slot order of a boundary declared out of order), so the frame driver's Enum and String checks
   are pinned in `oce-graph` (`crates/oce-graph/src/tests/frame_driver.rs`).
 
-Compile-fail rustdoc pins nonserialization and single-use preparation. Exact public baselines and
-shape guards cover the frame-only API. Hosted architecture qualification and actual downstream host
-adoption remain separate. PC-035 promotes this contraction only, not stable release, persistence or
-equipment claims.
+Compile-fail rustdoc pins nonserialization and single-use preparation. The
+[compiler controls](../scripts/facade_contract/check.py) check selected facade signatures and
+refuse retired entry points. PC-035 covers the frame-only API. Hosted architecture evidence,
+downstream qualification, stable release, persistence and equipment claims are separate.

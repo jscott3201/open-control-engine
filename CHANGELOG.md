@@ -39,6 +39,169 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 Nothing yet.
 
+## 0.8.0
+
+Prepared 2026-12-08 on `development`; the release date is the date the `v0.8.0` tag is cut from
+`main`. Every workspace member is 0.8.0, since GitHub #926 (issue #923). Nothing is published to
+crates.io.
+
+0.8.0 is the interim clock-tolerance release after 0.7.0 (tracking issue #928, owner decision of
+2026-12-08). For a reader coming from 0.7.0: recompile a compiled-schedule blob from its source
+and start a fresh run. The stored periodic sample index changes meaning;
+a blob or a state snapshot written by 0.7.0 is refused with `EngineVersionMismatch`, which
+`crates/oce-api/tests/engine_0_7_0_artefacts.rs` pins on one blob and one snapshot from tag
+`v0.7.0` (GitHub #926, issue #923). Three timing decisions change: `Sources.Pulse` and
+`VariablePulse` open and close their cycle window even when a frame rounds just short of an edge
+(GitHub #920, issue #910); `Reals.MovingAverage` measures from the start of its first window
+and switches to the full-window divisor on the frame that ends it (GitHub #927, issue #909);
+and `SampleTrigger` and the sampled `Discrete` classes judge each sample against a tolerance
+in clock units at its boundary, so a large model time does not by itself put the sample a frame
+late. Restore checks the same index and accepts the start origin a `Discrete` class itself wrote
+(GitHub #929, issue #919). These rules do not correct drift on a host clock that adds its step
+(`t += dt`). The host must supply a clock that can resolve the sample boundaries; within the
+arithmetic error band at a tolerance edge either decision is permitted, and outside the
+[resolvable domain](docs/design/periodic-sample-index.md) the sampling frame is not guaranteed.
+No divergence opened or closed: GitHub #929 updated only the first-frame note on the already
+resolved `DVG-000014`; the register still holds seventeen entries, eleven open and six resolved.
+The engine and `tools/golden-gen` raised their `serde_json` floor to 1.0.157 for RUSTSEC-2026-0649,
+-0650 and -0659, including for hosts that resolve their own dependencies (GitHub #925, issue
+#922). The product contract is at document revision 31 (GitHub #924, issues #538 and #707).
+Since `v0.7.0` only GitHub #920 changed `tools/golden-gen/goldens`:
+one existing `Logical.Sources.Pulse` row at `t = -1.0` fell from 1 to 0 in both `y.csv` and
+`reference.csv`; the two pulse classes' `y.prov.json` records describe the new rule; and each
+class gained a `unix_time` case (`reference.csv`, `y.csv` and `y.prov.json`), with the new CSVs
+listed in `MANIFEST.txt`. The census is 431 Tier-A provenance records; none of the 46
+whole-sequence fixture traces changed. Neither the moving-average fix (GitHub #927) nor the
+periodic-index fix (GitHub #929) moved an existing golden. Outside `tools/golden-gen/goldens`,
+GitHub #926 re-blessed the version-bearing fixtures, including the compiled blobs, their summaries
+and the receipt ids; only the engine-version line of the content-id pin moved.
+
+### Release
+
+- **0.8.0 closeout** (GitHub #930, issue #928). No version moves in this change: `development`
+  has carried 0.8.0 since GitHub #926 (issue #923), and nothing is re-blessed. The changelog's
+  unreleased section becomes this one; the README and roadmap name the release, and
+  [CI and the gate](docs/ci-and-the-gate.md#cutting-a-release) records how the tag gets its
+  GitHub Release. The pulse-window entry cited the issue as `GitHub #910` and now names the
+  pull request beside it (GitHub #920, issue #910). The v0.7.0 sync-back merge (GitHub #918)
+  carried no change. No catalog, contract-schema, state-format, execution-ABI, blob-format,
+  replay-format, vector-format or receipt-format revision changes; every one stays at 1.
+- **The workspace is 0.8.0, and a blob or a snapshot release 0.7.0 wrote is refused** (GitHub
+  #926, issue #923). Standing rule 10: the sample-index change of issue #919 changes what a
+  sampled class's stored index means while every revision stays at 1, so the engine version is
+  what separates the two, and it moves first, on its own. A compiled-schedule blob or a state
+  snapshot whose header says 0.7.0 is refused with `EngineVersionMismatch`, on `BlobError` and
+  on `EngineStateError` (the host's restore path leaves the target untouched).
+  `tests/engine_0_7_0_artefacts.rs` keeps one of each from tag `v0.7.0`, never re-blessed. The
+  version-bearing pins move for the version alone; no behaviour, layout, content id or
+  numerical golden changes.
+
+### Block library
+
+- **`Reals.MovingAverage` divides by `delta` from the first full-window frame** (GitHub #927,
+  issue #909; owner ruling of 2026-12-08; design note `docs/design/dwell-expiry-tolerance.md`
+  §4.2.2). The switch from warm-up compared `t >= t_start + delta` exactly, so at a frame step
+  that is not a power of two (0.1, 0.2, 0.3, 1/3 s) a frame the clock rounds a unit short of the
+  window's end kept the warm-up divisor one frame too long: 1,719 late switches in a sweep of
+  18,048 starts, up to about 1 % on that frame (0.990099… for 0.999… at `delta` = 0.1 s). It
+  now switches when `(t - t_start)/delta + tol >= 1`, with
+  `tol = min(1e-9 + 4 ulp(max(|t|, |t_start|))/delta, 1/4)`, which never shrinks as time moves
+  forward, so the switch stays one-way like the source's `mode = true`. A host that accumulates
+  its clock (`t += dt`) is not covered, as for the dwell rule: there a window of a few seconds or
+  more can still switch a frame late. History interpolation, the checkpoint ring and saved state
+  are unchanged; no golden moves.
+
+- **`SampleTrigger` and the sampled `Discrete` classes fire on the frame they name at large
+  model times** (GitHub #929, issue #919; owner rulings of 2026-12-08; design note
+  `docs/design/periodic-sample-index.md`). Their sample index had a tolerance of `1e-9` of a
+  period and no term in clock units, so from about 3e7 s (a year in UNIX seconds) at a frame step
+  that is not a power of two a frame the clock rounds short of a sample instant sampled a frame
+  late: up to 80,000 wrong firings in 100,000 frames (`Sampler`, 0.3 s frames, 0.6 s period).
+  `SampleTrigger`, `Sampler`, `ZeroOrderHold`, `FirstOrderHold` and `UnitDelay` now share one
+  decision: the early window of boundary `b_k = anchor + k * period` is
+  `min(1e-9 + 4 ulp(max(|b_k|, |anchor|))/period, 1/4)` cells, evaluated at the boundary
+  so the index never moves backward. The anchor is the folded phase or the `Discrete` classes'
+  six-decimal origin, which stays. The index, both first-frame gates and snapshot validation use
+  it. Before implementation, experimental copies of the five classes matched the reference on
+  all 636.1 million regular frames across three host clocks. The committed tests check the
+  production code against shared boundary cases, cadence sweeps, the arithmetic error bound
+  and snapshot continuation. Within that bound at a tolerance edge either decision is allowed,
+  deterministically. The resolvable domain is a host obligation
+  ([host responsibilities](docs/host-responsibilities.md)); outside it the engine guarantees no
+  panic, a monotone index, no self-refused state and restore equal to uninterrupted execution.
+  Restore now accepts the origin a `Discrete` class wrote at `start = -2^50`,
+  `samplePeriod = 0.3`, fixing a pre-existing self-refusal. The stored index changes meaning, which
+  is why the workspace is 0.8.0 and a 0.7.0 snapshot is refused (GitHub #926). State layouts and
+  every existing golden row are unchanged.
+
+- **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
+  (GitHub #920, issue #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,
+  section 4.2.1). Both are a pulse train on a lattice of cells `anchor + k * period`, true for
+  the first `width` (`u` for `VariablePulse`) of each, the anchor `round(mod(shift, period), 6)`
+  for `Sources.Pulse` and the cycle anchor `t0` for `VariablePulse`. Their predicates compared
+  the frame time raw against cell edges rounded to six decimals, so at a frame period that is
+  not a power of two (0.1 s, 0.3 s, 1/3 s) a frame a rounding short of an edge read **a frame
+  late**: frame 6 of a 0.3 s clock, `1.7999999999999998`, read false for a 0.6 s pulse whose
+  fourth cell starts at 1.8 s, and in a float-exact port 11.6 million of 494.4 million
+  `Sources.Pulse` frames from starts at or above zero read wrong. Both now ask one helper: with
+  `tol = min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, width / 4, (1 - width) / 4)` and
+  `x = (t - anchor) / period + tol`, true when `x - floor(x) < width`. The `1e-9` is the
+  periodic family's index tolerance; alone it misread 33.9 million of the 957.2 million frames
+  the same port measured at 0.1, 0.2, 0.3 and 1/3 s from starts between -1.7e9 and 1.7e9 s, all
+  of them at large magnitudes, and with four units of the clock (the dwell rule's term) none is
+  wrong on clocks whose instants are the nearest `f64`, `t0 + k * dt` or `k * dt`. The cap keeps a frame
+  exactly on a start true and one exactly on a fall false however narrow either stretch, down to
+  a few units of the quotient. **What changes for a model:** an edge a frame reaches a rounding
+  short takes effect at that frame, and a frame up to `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`
+  before an edge counts as on it (9.5e-7 s at 1.7e9 s). **One golden row moved**, by owner
+  ruling: `tools/golden-gen/goldens/CDL/Logical/Sources/Pulse/y.csv` and `reference.csv` (width
+  0.2, period 2, shift 0.6) now read `y = 0` at `t = -1.0`, the exclusive fall of the cell
+  `[-1.4, -1.0)`; they read 1 because the source's `t1 = -1.4 + 0.4` is `-0.9999999999999999`
+  in `f64`, and the source's arithmetic in `f64` gives 1 at that instant (inferred from the
+  arithmetic, not run in a Modelica tool; the engine's fall leads it by 1.1e-16 s, inside the
+  tolerance). The unit test `source_boundaries_are_rising_inclusive_and_falling_exclusive` moved
+  with it. By the owner's further rulings, **two provenance records** state the new rule beside
+  the Modelica source they name (the `reference_rule` of `CDL/Logical/Sources/Pulse/y.prov.json`
+  and `CDL/Logical/VariablePulse/y.prov.json`, no data row), and **two goldens are added** that
+  pin the clock-unit term: `CDL/Logical/Sources/Pulse/unix_time` (0.3 s frames) and
+  `CDL/Logical/VariablePulse/unix_time` (0.4 s frames), from 1767225600 s (2026-01-01 on a
+  Unix-time clock), with 10 of 30 and 2 of 21 frames that the `1e-9` term alone reads wrong.
+  The Tier-A census is 431 provenance records; every other data row and fixture is
+  byte-identical. `VariablePulse` no longer rounds each cycle start
+  `k * period` to six decimals as `VariablePulse.mo` does, so with a period that is not a whole
+  number of microseconds (1/3 s) a cycle starts up to 5e-7 s from the source's start. The guards
+  are unchanged (`Sources.Pulse` true at width 1; `VariablePulse` false at `u <= 0`, true at
+  `u >= 1`; a time or parameter that is not finite as before, an adjusted period that a
+  minimum hold above about 8.9e307 s overflows to `+inf` included), `VariablePulse`'s minimum hold
+  keeps the dwell rule, no state layout changes and there is no version bump. A host clock that
+  adds its period still drifts past the tolerance (at 0.1 s frames from zero, after about
+  1535 s). The periodic family (`SampleTrigger`, the sampled `Discrete` classes) keeps its own
+  rule; its limit at large `|t|` is issue #919. The golden generator's `Sources.Pulse`,
+  `VariablePulse` and cooling-only controller oracles call its own copy of the rule, bound to the
+  engine's by a shared case table (`tools/golden-gen/pulse_lattice_cases.txt`); the execution
+  profile has a new section, "Pulse lattice", and `docs/host-responsibilities.md` a paragraph.
+
+### Documentation
+
+- **The guides describe the engine as it is** (GitHub #924, issues #538 and #707). The facade and
+  frame guides describe complete-frame execution and revision-1 descriptors without migration
+  voice; the content-id guide documents the two-column pin of current ids; the product contract
+  is at document revision 31. The strict vector and authoring wire reader docs say that a line
+  feed in a string must be escaped: a raw one is refused as `control-character`.
+
+### Verification
+
+- **The engine and `tools/golden-gen` now require `serde_json` 1.0.157 or later** (GitHub #925,
+  issue #922). Both lockfiles move from 1.0.150 to 1.0.157 for RUSTSEC-2026-0649, -0650 and
+  -0659. No in-repo build reached the affected paths. A downstream host that enabled `raw_value`
+  through another dependency could abort when reading back or writing an unmodeled CXF value
+  (`JsonText::to_value`, its `Serialize` and its `Debug` re-parse the held text); the manifest floor
+  protects hosts that resolve their own dependencies. New tests hold RUSTSEC-2026-0650's own
+  400-layer reproducer (1.7 MB; it aborts serde_json 1.0.150 built with `raw_value`, and 1.0.157
+  refuses it) as inert node data that reads back, writes to a fixpoint and leaves the model
+  export unchanged, and check that a private token map round-trips byte for byte and leaves the
+  facade's content ID unchanged.
+
 ## 0.7.0
 
 Prepared 2026-12-04 on `development`; the release date is the date the `v0.7.0` tag is cut from

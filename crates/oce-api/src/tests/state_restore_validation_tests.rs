@@ -345,22 +345,29 @@ fn a_snapshot_from_before_clr_was_stored_clears_once_after_restore_then_follows_
 
 #[test]
 fn off_grid_sample_origin_refuses_atomically() {
-    let mut engine = Engine::new();
-    engine
-        .build_model_in_memory(sampled_model("CDL.Discrete.Sampler", 1.0), None)
-        .unwrap();
-    for time in [0.0, 1.0, 2.0] {
-        advance(&mut engine, time, &INPUTS).unwrap();
+    for (class, origin) in [
+        ("CDL.Discrete.Sampler", 1),
+        ("CDL.Discrete.ZeroOrderHold", 1),
+        ("CDL.Discrete.FirstOrderHold", 1),
+        ("CDL.Discrete.UnitDelay", 2),
+    ] {
+        let mut engine = Engine::new();
+        engine
+            .build_model_in_memory(sampled_model(class, 1.0), None)
+            .unwrap();
+        for time in [0.0, 1.0, 2.0] {
+            advance(&mut engine, time, &INPUTS).unwrap();
+        }
+        let mut image = (*engine.checkpoint().unwrap().image).clone();
+        image.words[origin] = 0.5f64.to_bits();
+        image.words[origin + 1] = 1i64.cast_unsigned();
+        assert_atomic_refusal(
+            &mut engine,
+            EngineCheckpoint {
+                image: Arc::new(image),
+            },
+        );
     }
-    let mut image = (*engine.checkpoint().unwrap().image).clone();
-    image.words[1] = 0.5f64.to_bits();
-    image.words[2] = 1i64.cast_unsigned();
-    assert_atomic_refusal(
-        &mut engine,
-        EngineCheckpoint {
-            image: Arc::new(image),
-        },
-    );
 }
 
 #[test]

@@ -10,7 +10,9 @@
 
 use crate::render;
 
-use oce_cxf::{ResolveOptions, export, export_with_report, import_cxf};
+use oce_cxf::{
+    ResolveOptions, export, export_with_report, import_cxf, parse_document, write_document,
+};
 use oce_diag::{DiagCode, Diagnostic, Severity, has_errors};
 use oce_model::{Attrs, ConnectorId, ModelGraph, RealAttrs, Value, ValueType};
 use render::render;
@@ -44,6 +46,94 @@ fn import_ok(bytes: &[u8]) -> ModelGraph {
 
 fn export_ok(g: &ModelGraph) -> Vec<u8> {
     export(g).expect("graph is inside the minimal export subset")
+}
+
+#[test]
+fn a_private_token_map_in_a_node_annotation_round_trips_as_data() {
+    // Start in the DTO writer's compact spelling so the comparison covers every document byte.
+    let fixture = parse_document(FIXTURE.as_bytes()).expect("minimal loop parses");
+    let compact = String::from_utf8(write_document(&fixture).unwrap()).unwrap();
+    let token_map = r#"{"$serde_json::private::RawValue":"[1,2]"}"#;
+    let annotated = compact.replacen(
+        r#""cdlLineNumStart":1"#,
+        &format!(r#""annotation":{token_map}"#),
+        1,
+    );
+    let doc = parse_document(annotated.as_bytes()).expect("annotated document parses");
+    let annotation = doc.graph[0]
+        .other
+        .get("annotation")
+        .expect("root annotation");
+    assert_eq!(annotation.as_str(), token_map);
+    assert_eq!(
+        write_document(&doc).expect("DTO exports"),
+        annotated.as_bytes()
+    );
+
+    // Model export writes the executable graph; unmodeled annotations do not change it.
+    assert_eq!(
+        export_ok(&import_ok(annotated.as_bytes())),
+        export_ok(&import_ok(FIXTURE.as_bytes()))
+    );
+}
+
+/// RUSTSEC-2026-0650's published reproducer (serde-rs/json #1383): each layer is a map whose one
+/// key is serde_json's private raw-value token and whose value is the previous layer, escaped,
+/// inside 120 brackets. Built at run time so no escape sequence sits in this file's text.
+fn nested_raw_value_payload(layers: usize) -> String {
+    let backslash = '\\';
+    let escaped_backslash = format!("{backslash}u005c");
+    let escaped_quote = format!("{backslash}u0022");
+    let mut nested = "1".to_owned();
+    for _ in 0..layers {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace(backslash, &escaped_backslash)
+            .replace('"', &escaped_quote);
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    nested
+}
+
+/// A `serde_json::Value` built with the `raw_value` feature re-parses each layer of the advisory
+/// payload at a fresh depth and overflows the stack before serde_json 1.0.157 (GitHub #922). This
+/// reader builds no `Value` from document text, so at the reproducer's 400 layers the payload is an
+/// unmodeled value like any other. The document parses; the held value, kept in its canonical
+/// spelling (the payload's escapes are respelled, so it is not byte-identical to the input), reads
+/// back through `JsonText::to_value` as the payload's value; writing reaches a fixpoint; and the
+/// model export is unchanged. No assertion prints its operands: the payload is about 1.7 MB.
+#[test]
+fn the_nested_raw_value_advisory_payload_is_held_as_inert_data() {
+    let payload = nested_raw_value_payload(400);
+    assert!(
+        payload.len() > 1_000_000,
+        "the reproducer's size at 400 layers"
+    );
+    let fixture = parse_document(FIXTURE.as_bytes()).expect("minimal loop parses");
+    let compact = String::from_utf8(write_document(&fixture).unwrap()).unwrap();
+    let annotated = compact.replacen(
+        r#""cdlLineNumStart":1"#,
+        &format!(r#""annotation":{payload}"#),
+        1,
+    );
+    let doc = parse_document(annotated.as_bytes()).expect("the payload document parses");
+    let annotation = doc.graph[0]
+        .other
+        .get("annotation")
+        .expect("root annotation");
+    let held = annotation.to_value().expect("the held value reads back");
+    let authored: serde_json::Value = serde_json::from_str(&payload).expect("the payload is JSON");
+    assert!(held == authored, "the annotation holds the payload's value");
+    let written = write_document(&doc).expect("DTO exports");
+    let reparsed = parse_document(&written).expect("the written document parses");
+    let rewritten = write_document(&reparsed).expect("DTO exports again");
+    assert!(
+        written == rewritten,
+        "writing the payload document reaches a fixpoint"
+    );
+    assert!(
+        export_ok(&import_ok(annotated.as_bytes())) == export_ok(&import_ok(FIXTURE.as_bytes())),
+        "the payload leaves the model export unchanged"
+    );
 }
 
 #[test]

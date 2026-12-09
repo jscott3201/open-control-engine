@@ -12,9 +12,7 @@ use oce_model::{
     determinism::{canonicalize_real, det_max},
 };
 
-use crate::discrete_sampled::{
-    at_sample_instant, initial_sample_time, sample_due, valid_sample_period,
-};
+use crate::discrete_sampled::{initial_sample_time, sample_due, valid_sample_period};
 use crate::settled::{fire, settled_input};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
@@ -64,6 +62,8 @@ const UNIT_DELAY_STATE_WORDS: usize = 5;
 /// Both are seeded from `y_start`, so `y` is identical to `y_start` until the **second** sample
 /// instant, per the upstream documentation. Invalid direct-construction periods degrade to `1.0`;
 /// validated models must supply a finite period at least `1E-3`.
+/// The host resolution condition of [`crate::Sampler`] applies to the first-frame gate and
+/// subsequent samples alike. The first-frame window includes its trailing endpoint.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct UnitDelay {
     pub(crate) y_start: f64,
@@ -150,18 +150,18 @@ impl Block for UnitDelay {
         let period = valid_sample_period(self.sample_period);
         if !word_bool(region[UNIT_DELAY_INITIALIZED_WORD]) {
             let t0 = initial_sample_time(ctx.t(), period);
-            let (_, index) = sample_due(ctx.t(), t0, period, -1);
+            let position = crate::sample_lattice::locate(ctx.t(), t0, period, true);
             // Upstream fires on `when sampleTrigger` with NO `initial()` (unlike the
             // Sampler/ZeroOrderHold/FirstOrderHold family): the first tick samples only when it
             // lands exactly on a sample instant, firing `y = pre(u_internal) = y_start` (held
             // word unchanged) and staging `u_internal = u`. A mid-interval start holds BOTH
             // words at `y_start` until the next true instant (`last_index` still advances so
             // the next boundary fires).
-            if at_sample_instant(ctx.t(), t0, period, index) {
+            if position.on_grid {
                 region[UNIT_DELAY_STAGED_WORD] = canonicalize_real(read_real(inputs, 0)).to_bits();
             }
             region[UNIT_DELAY_T0_WORD] = t0.to_bits();
-            region[UNIT_DELAY_LAST_INDEX_WORD] = i64_word(index);
+            region[UNIT_DELAY_LAST_INDEX_WORD] = i64_word(position.index as i64);
             region[UNIT_DELAY_INITIALIZED_WORD] = bool_word(true);
             return;
         }

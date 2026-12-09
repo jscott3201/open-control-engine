@@ -75,6 +75,7 @@ mod param_templates;
 mod pid;
 pub mod port_names;
 mod psychrometrics;
+mod pulse_lattice;
 mod reals_arithmetic;
 mod reals_comparators;
 mod reals_filters;
@@ -88,6 +89,7 @@ mod reals_vector_reductions;
 mod registry;
 #[cfg(feature = "std")]
 mod resolved_ports;
+mod sample_lattice;
 
 #[cfg(feature = "std")]
 pub use catalog::catalog;
@@ -982,6 +984,9 @@ mod pid_tests;
 mod psychrometrics_tests;
 
 #[cfg(test)]
+mod pulse_lattice_tests;
+
+#[cfg(test)]
 mod reals_integrator_tests;
 
 #[cfg(test)]
@@ -1010,3 +1015,6 @@ mod discrete_tests;
 
 #[cfg(test)]
 mod utilities_tests;
+
+#[cfg(test)]
+mod sample_lattice_tests;

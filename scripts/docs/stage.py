@@ -263,6 +263,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [`SampleTrigger` before `t = 0`](docs/design/sample-trigger-negative-start.md)
 - [`Stage` stores its settled state](docs/design/stage-settled-state.md)
 - [One tolerant expiry rule for the dwell-time classes](docs/design/dwell-expiry-tolerance.md)
+- [Periodic sample boundaries](docs/design/periodic-sample-index.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")
 

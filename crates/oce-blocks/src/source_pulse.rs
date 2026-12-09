@@ -8,6 +8,7 @@
 use oce_model::Value;
 
 use crate::math;
+use crate::pulse_lattice::pulse_high;
 use crate::{Block, BlockKind, BlockSignature, Ctx, ParamRule, PortKind, Time, emit_real};
 
 /// Minimum valid `period` and `width` bound for source pulses, from `CDL.Constants.small`.
@@ -39,6 +40,19 @@ pub(crate) const SOURCE_PULSE_PARAM_RULES: &[ParamRule] = &[
 /// `width` is the fraction of the period for which the output is true, in `(0, 1]`. `shift` is the
 /// model-time phase anchor in seconds. Direct construction with invalid `period` or `width`
 /// degrades to finite effective values so ticking is total and panic-free.
+///
+/// **Timing.** The output is true on `[a + k * period, a + (k + width) * period)` for every
+/// integer `k`, where `a = round(mod(shift, period), 6)`: the first instant `Pulse.mo` computes,
+/// `round(integer(time/period)*period + mod(shift, period), n=6)`, for a run that starts in
+/// `[0, period)`, after which its `sample(t0, period)` instants are `t0 + k * period`, not rounded
+/// one by one. A frame decides which cell it is in within the pulse lattice's tolerance
+/// (`crate::pulse_lattice`, issue #910): at most `1e-9 * period` plus four units in the last
+/// place of the larger of `|t|` and `|a|`, and never more than a quarter of the narrower of the
+/// true and false stretches. So at a frame period that is not a power of two (0.1 s, 0.3 s,
+/// 1/3 s) the frame that opens or closes a pulse does so at the frame it names, at any
+/// magnitude of time on a host clock that supplies each instant to within a unit in the last
+/// place (`docs/host-responsibilities.md`), and a frame up to that tolerance before an edge
+/// counts as on it. A `width` of 1 is always true, and a time that is not finite is false.
 #[derive(Clone, Copy, Debug)]
 pub struct LogicalPulse {
     /// Fraction of each period for which the pulse is true.
@@ -220,6 +234,16 @@ impl Block for IntegerPulse {
     }
 }
 
+/// The one timing predicate of the three typed pulses: whether the pulse is true at `t`.
+///
+/// Degrades invalid direct-construction parameters (a `period` that is not finite or below
+/// `CDL.Constants.small` is 1 s, a `width` that is not finite is 0.5 and others clamp into
+/// `[CDL.Constants.small, 1]`, a `shift` that is not finite is 0), answers true for `width = 1`
+/// and false for a `t` that is not finite, and otherwise asks the lattice anchored at the folded
+/// phase rounded to six decimals. An anchor that is not finite reads false. There are two ways to
+/// one: a fold that overflows (a `shift` beyond about `period * 1.8e308`), and a folded phase above
+/// about 1.8e302 s, whose rounding to six decimals overflows at `phase * 1e6` (a `period` of
+/// 1e305 s with a `shift` of 5e304 s).
 fn source_pulse_high_at(t: Time, width: f64, period: f64, shift: f64) -> bool {
     if !t.is_finite() {
         return false;
@@ -229,26 +253,8 @@ fn source_pulse_high_at(t: Time, width: f64, period: f64, shift: f64) -> bool {
     if width >= 1.0 {
         return true;
     }
-
-    let phase = modelica_mod(finite_shift(shift), period);
-    let mut t0 = buildings_round_six(math::floor(t / period) * period + phase);
-    let mut t1 = t0 + width * period;
-
-    if t + period < t1 {
-        t0 -= period;
-        t1 -= period;
-    }
-    if t >= t1 {
-        t0 += period;
-    } else if t < t0 {
-        t1 -= period;
-    }
-
-    if t0 < t1 {
-        t >= t0 && t < t1
-    } else {
-        !(t >= t1 && t < t0)
-    }
+    let anchor = buildings_round_six(modelica_mod(finite_shift(shift), period));
+    pulse_high(t, anchor, period, width)
 }
 
 fn valid_pulse_period(period: f64) -> f64 {

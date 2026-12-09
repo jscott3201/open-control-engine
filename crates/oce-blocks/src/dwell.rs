@@ -76,8 +76,9 @@ pub(crate) fn dwell_reached(value: f64, target: f64, duration: f64, t: f64) -> b
 /// subnormals, and `2^(E - 1075)` for a normal `x` with biased exponent field `E`.
 ///
 /// Read from the exponent field, so it is integer arithmetic on the bit pattern and stays finite
-/// at `f64::MAX` (`2^971`), where `next_up(|x|) - |x|` would not.
-fn ulp(x: f64) -> f64 {
+/// at `f64::MAX` (`2^971`), where `next_up(|x|) - |x|` would not. The pulse lattice
+/// (`crate::pulse_lattice`, issue #910) takes its unit term from here too.
+pub(crate) fn ulp(x: f64) -> f64 {
     let exponent = (x.to_bits() >> 52) & 0x7ff;
     if exponent <= 52 {
         f64::from_bits(1 << exponent.saturating_sub(1))

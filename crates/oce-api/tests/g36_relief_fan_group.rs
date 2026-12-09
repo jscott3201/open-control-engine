@@ -460,7 +460,6 @@ struct MovingAverageState {
 
 impl MovingAverageState {
     const DELTA: f64 = 300.0;
-    const MIN_DELTA: f64 = 1e-5;
 
     fn mu_now(&self, t: f64, input: f64) -> f64 {
         self.mu + input * self.prev_t.map_or(0.0, |prev| t - prev)
@@ -470,13 +469,7 @@ impl MovingAverageState {
         let t_start = self.prev_t.map_or(t, |_| self.t_start);
         let mu_now = self.mu_now(t, input);
         let mu_del = self.mu_at(t - Self::DELTA, t, mu_now);
-        let denom = if t >= t_start + Self::DELTA {
-            let retained_lo = self.points.first().map_or(t_start, |point| point.0);
-            let t_lo = (t - Self::DELTA).max(retained_lo).max(t_start);
-            (t - t_lo).max(Self::MIN_DELTA)
-        } else {
-            t - t_start + 1e-3
-        };
+        let denom = crate::moving_average::divisor(t, t_start, Self::DELTA);
         (mu_now - mu_del) / denom
     }
 

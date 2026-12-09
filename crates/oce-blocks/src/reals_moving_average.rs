@@ -14,8 +14,10 @@
 use alloc::string::String;
 use oce_model::{ParamTable, Value};
 
+use crate::dwell::ulp;
 use crate::dynamics::{PREV_T_UNSET, forward_euler_accumulate, is_first_tick, tick_dt};
 use crate::math;
+use crate::sample_lattice::RELATIVE;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
 /// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
@@ -163,11 +165,14 @@ fn interpolate(prev: (f64, f64), next: (f64, f64), target: f64) -> f64 {
 ///
 /// **Discretization.** `mu` advances by forward Euler on the current input,
 /// `mu_k = mu_{k-1} + u_k*(t_k - t_{k-1})`, and `delay(mu, delta)` is `mu` linearly interpolated at
-/// `t - delta` between retained checkpoints. Once `t >= tStart + delta` the output is
+/// `t - delta` between retained checkpoints. Once the first window is full the output is
 /// `(mu(t) - mu(t - delta))/delta` — the mean over `[t - delta, t]` of the input held backward
 /// over each tick gap — and before that it is the upstream warm-up quotient
-/// `(mu(t) - mu(tStart))/(t - tStart + 1e-3)`. The divisor is always `delta` in the full-window
-/// regime: the oldest retained checkpoint is never later than the window start.
+/// `(mu(t) - mu(tStart))/(t - tStart + 1e-3)`. A frame uses the full-window divisor when
+/// `(t - tStart)/delta + tol >= 1`, with `tol = min(1e-9 + 4*ulp(max(|t|, |tStart|))/delta, 1/4)`.
+/// Only the divisor gets this tolerance: the history lookup still uses `t - delta`. With a fixed
+/// start, both elapsed time and the clock magnitude used for `tol` are nondecreasing in forward
+/// time, so the switch is one-way without a stored mode.
 ///
 /// **Ring sizing.** The checkpoint ring is sized at build time from `delta`:
 /// `slots = clamp(2*ceil(delta), 2048, 131072)`, history resolution `r = delta/slots`
@@ -248,7 +253,7 @@ impl MovingAverage {
         let mu_now = self.mu_now(ctx, inputs, region);
         let delta = self.delta_eff();
         let mu_del = self.geometry().mu_at(region, t - delta, t, mu_now);
-        let denom = if t >= t_start + delta {
+        let denom = if first_window_full(t, t_start, delta) {
             delta
         } else {
             t - t_start + 1e-3
@@ -256,6 +261,20 @@ impl MovingAverage {
         (mu_now - mu_del) / denom
     }
 }
+
+/// Whether the frame has reached the end of the first window, in units of its effective `delta`.
+fn first_window_full(t: f64, t_start: f64, delta: f64) -> bool {
+    if !t.is_finite() || !t_start.is_finite() || !delta.is_finite() {
+        return t >= t_start + delta;
+    }
+    let scale = t.abs().max(t_start.abs());
+    let tol = (RELATIVE + 4.0 * ulp(scale) / delta).min(0.25);
+    (t - t_start) / delta + tol >= 1.0
+}
+
+#[cfg(test)]
+#[path = "reals_moving_average_tests/divisor.rs"]
+mod divisor_tests;
 
 impl Block for MovingAverage {
     fn signature(&self) -> &'static BlockSignature {

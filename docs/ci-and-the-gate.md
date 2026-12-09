@@ -287,9 +287,9 @@ x86_64 and arm64 never share one):
 | `workspace-windows` | — | `std build and nextest (Windows x86_64, debug)` (both) |
 | `blob-round-trip-wasm` | `blob round trip (wasm32-wasip1 under wasmtime)` | — |
 
-For the like-named pairs this only makes explicit what their identical job ids already did
-(rust-cache's default key component is the job id); the `nextest` key is the new link. The release-gate `test-suite` entry is a superset in debug codegen (the whole workspace's dependency set; its release-codegen run moved into `gate (full)` with issue #545, so the entry no longer holds release dependencies), which
-restores as a warm start for the narrower PR cells; rust-cache never caches workspace crates, so a hit saves
+The like-named jobs share a key by job id. The release-gate `test-suite` entry holds the whole
+workspace’s debug dependencies. It gives narrower PR cells a warm start but contains no release
+dependencies (`gate (full)` builds those); rust-cache never caches workspace crates, so a hit saves
 dependency compile time only, and a release determinism cell spends nearly all its time on workspace crates (11.5 minutes on aarch64 without release dependencies in its entry against 11.7 on x86_64 with them, run 42767547196). The release gate's x86_64 determinism cells share that key but only
 restore it (`save-if`), so a fast debug cell cannot write the key before `test-suite` does. Its
 arm64 determinism cells do save, because no other job builds on arm64: that entry is
@@ -409,7 +409,7 @@ deploys the site to GitHub Pages.
 
 Two cells run outside Linux (issue #394). The macOS cell runs per PR, with the determinism lane,
 under `pr-gate.yml`'s `CI OK`. The Windows cell runs in `merge-gate.yml`, on every merge into
-`development`, where it is now the only job, and in `release-gate.yml`, nightly and on release
+`development`, as its only platform job, and in `release-gate.yml`, nightly and on release
 PRs (issues #502, #545 and #556). They
 are observations of the platform, not qualification of it.
 
@@ -913,9 +913,7 @@ the tip it tests, runs the determinism matrix again, and adds five things no pul
 | determinism matrix, four native cells | the three-crate subset and the blob round trip under release codegen on x86_64 and aarch64, beside the debug cells; the fan-in compares debug against release (portable and target-bound bytes, blobs, round-trip recordings) and repeats the cross-architecture checks | `pr-gate.yml` (per PR) and `release-gate.yml`, `determinism-matrix` and `determinism-compare` jobs |
 | Windows cell | the workspace build and suite on Windows, without the strict-bit binaries | `merge-gate.yml` and `release-gate.yml`, `std-build-windows` job |
 
-The release-codegen workspace suite has one build, not two (issue #545). `test-suite` used to run
-it and `gate (full)` ran it again inside the script, each compiling the whole workspace under the
-release profile: 55.7 minutes of `gate (full)` in run 42767547196. `test-suite` now runs the debug
+The release-codegen workspace suite builds once, in `gate (full)` (issue #545). `test-suite` runs the debug
 suite and the doctests and requires the `ci` JUnit report; `gate (full)` clears the
 `ci-release-workspace` report, executes the script and then requires that report. The profile
 exists for that one run. `full` mode also runs the determinism subset and the strict-bit step
@@ -948,8 +946,8 @@ Retries are zero and a flaky pass is still a failure. Ordinary tests terminate a
 run stops
 after 15 minutes, and a child process retaining inherited output handles for more than two seconds
 fails as a leak. CI writes Jenkins-compatible JUnit XML to `target/nextest/<profile>/junit.xml` and
-requires every expected report to exist and be non-empty; the reports are no longer uploaded as
-artifacts. Every cell, both architectures, uses `.config/nextest.toml`.
+requires every expected report to exist and be non-empty; the reports stay on the runner.
+Every cell, on both architectures, uses `.config/nextest.toml`.
 
 Partitioning is deliberately off: compilation dominates and test execution takes seconds. In run
 42462665456 the x86_64 release determinism cell, then the per-PR long pole (and for that reason a
@@ -1042,6 +1040,28 @@ selection includes the 10 publishable members and skips the nine members with `p
 `oce-replay`, `oce-author`, `oce-cli`, `oce-vocab`, `oce-verify` and `oce-diff`.
 No checked-in record pins those sets any more: the guards are each crate's `publish` flag, the
 byte pin on `release.yml` (whose comment names the split) and review.
+
+### Cutting a release
+
+1. Land the milestone close-out on `development`: roll `Unreleased` into the versioned
+   `CHANGELOG.md` section and update the README and roadmap. The tag date is the release date.
+2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
+   on the release head, merge it **by merge commit** so `main` contains the milestone history.
+3. Put an **annotated** `v0.x.0` tag on that merge commit on `main` and push the tag. The tag
+   push runs only the `verify` job of `release.yml`; it neither publishes crates nor creates a
+   GitHub Release.
+4. Create the GitHub Release for the existing tag with
+   `gh release create v0.x.0 --verify-tag --latest --notes-file <notes-file>`, marking the new
+   milestone release **Latest**. Take the notes from that tag's version section in `CHANGELOG.md`.
+   If the section exceeds GitHub's 125,000-character body limit, use a short summary and a link
+   to the full section **at the tag**. Every release tag gets a GitHub Release (owner decision
+   of 2026-12-08, including the backfill for v0.3.0 through v0.7.0).
+5. Sync `main` back into `development` **by merge commit, never by squash** (GitHub #876,
+   #918). The merge makes the tagged commit an ancestor of `development` even when the trees
+   already match.
+
+These steps cut the git and GitHub release. Publishing to crates.io still requires separate,
+explicit owner authorization and the manual dispatch described above.
 
 ### The package validator
 

@@ -469,7 +469,7 @@ mod sample_trigger_rule {
             );
             assert_eq!(same.outs, shifted.outs, "shift {shift}");
         }
-        // The tolerance of a later frame is the index's: up to 1e-9 periods early, never late.
+        // The frame 1e-10 periods before the boundary is inside its early window.
         let early = run(trigger(1.0, 0.0).as_ref(), &[-3.5, -3.0 - 1e-10, -2.5]);
         assert_eq!(early.outs, [false, true, false]);
     }

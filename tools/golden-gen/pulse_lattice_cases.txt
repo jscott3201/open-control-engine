@@ -1,0 +1,57 @@
+# The pulse lattice's shared cases (issue #910, owner ruling of 2026-12-06,
+# docs/design/dwell-expiry-tolerance.md section 4.2).
+#
+# The engine's helper (crates/oce-blocks/src/pulse_lattice.rs) and the golden generator's own
+# copy (tools/golden-gen/src/pulse_lattice.rs) each answer every row in a test of their own
+# crate. The generator links no engine crate (the anti-tautology firewall), so this table is
+# data both read, not code either calls. Where two rows bound an edge they sit one
+# representable value apart.
+#
+# Columns: frame time t, anchor, period and width as f64 bit patterns in hex; the expected
+# answer of `x - floor(x) < width` with `x = (t - anchor) / period + tol` and
+# `tol = min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, width / 4, (1 - width) / 4)`, false
+# for a t or anchor that is not finite and for a period that is not finite or not positive; a
+# label.
+0x3ff8000000000000 0x3fe0000000000000 0x3ff0000000000000 0x3fe0000000000000 true  a frame exactly on a cell start is high
+0x3ff0000000000000 0x3fe0000000000000 0x3ff0000000000000 0x3fe0000000000000 false a frame exactly on a fall is low
+0xbff8000000000000 0x3fe0000000000000 0x4000000000000000 0x3fd0000000000000 true  at negative time, a cell start is high
+0xbff0000000000000 0x3fe0000000000000 0x4000000000000000 0x3fd0000000000000 false at negative time, a fall is low
+0x3ffccccccccccccc 0x0000000000000000 0x3fe3333333333333 0x3fe0000000000000 true  the frame 6 * 0.3 opens a cycle of period 0.6 (a floor alone reads it low)
+0xbff6666666666666 0x3fe3333333333333 0x4000000000000000 0x3fc999999999999a true  the generator golden's cell [-1.4, -1.0): its start is high
+0xbff0000000000000 0x3fe3333333333333 0x4000000000000000 0x3fc999999999999a false the generator golden's cell [-1.4, -1.0): -1.0 is its exclusive fall
+0x41d954fc40000000 0x0000000000000000 0x3ff8000000000000 0x3fd5555555555555 false the fall at 1.7e9 s of period 1.5, width 1/3 (1e-9 alone reads it high)
+0x41d954fc3fe00000 0x0000000000000000 0x3ff8000000000000 0x3fd5555555555555 true  the start at 1.7e9 - 0.5 s of period 1.5, width 1/3
+0x417e133806666666 0x417e133800000000 0x3fd3333333333333 0x3fd5555555555555 false a year in, t0 + 4 * 0.1 closes a third of a 0.3 s cycle (1e-9 alone reads it high)
+0x41cdcd6500800000 0x41cdcd650059999a 0x3fe3333333333333 0x3fe0000000000000 false at 1e9 + 0.7 s, t0 + 0.3 closes half a 0.6 s cycle
+0x3fefffffff768f9d 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 true  the relative term decides (period 1, t near 1): the last value read as on the start
+0x3fefffffff768f9c 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 false the relative term decides (period 1, t near 1): one value before it
+0x41d954fc3ffffffc 0x0000000000000000 0x3fe0000000000000 0x3fe0000000000000 true  the unit term decides (period 0.5, t near 1.7e9): the last value read as on the start
+0x41d954fc3ffffffb 0x0000000000000000 0x3fe0000000000000 0x3fe0000000000000 false the unit term decides (period 0.5, t near 1.7e9): one value before it
+0x41dfffffffbffff8 0x41e0000000000000 0x3fe0000000000000 0x3fe0000000000000 true  the anchor's unit when the anchor is the larger (anchor 2^31, t below it): the last value read as on the start
+0x41dfffffffbffff7 0x41e0000000000000 0x3fe0000000000000 0x3fe0000000000000 false the anchor's unit when the anchor is the larger (anchor 2^31, t below it): one value before it
+0x3ff7fffffffffffc 0x3fe0000000000000 0x3ff0000000000000 0x3cf0000000000000 true  the cap on a high stretch of 2^-48: a quarter of it before the start reads high
+0x3ff7fffffffffffb 0x3fe0000000000000 0x3ff0000000000000 0x3cf0000000000000 false the cap on a high stretch of 2^-48: one value further before reads low
+0x3ff800000000000c 0x3fe0000000000000 0x3ff0000000000000 0x3cf0000000000000 false the cap on a high stretch of 2^-48: a quarter of it before the fall reads low
+0x3ff800000000000b 0x3fe0000000000000 0x3ff0000000000000 0x3cf0000000000000 true  the cap on a high stretch of 2^-48: one value further before reads high
+0x3ff7fffffffffffc 0x3fe0000000000000 0x3ff0000000000000 0x3fefffffffffffe0 true  the cap on a low stretch of 2^-48: a quarter of it before the start reads high
+0x3ff7fffffffffffb 0x3fe0000000000000 0x3ff0000000000000 0x3fefffffffffffe0 false the cap on a low stretch of 2^-48: one value further before reads low
+0x3fefffffffffffff 0x0000000000000000 0x3ff0000000000000 0x3fefffffffffffff false a low stretch one unit wide is seen at its fall
+0x3ff0000000000000 0x0000000000000000 0x3ff0000000000000 0x3fefffffffffffff true  a low stretch one unit wide: the next start is high
+0x3ff8000000000000 0x3fe0000000000000 0x3ff0000000000000 0x0000000000000001 true  a width whose quarter underflows takes no tolerance: on the start it is high
+0x3ff7ffffffffffff 0x3fe0000000000000 0x3ff0000000000000 0x0000000000000001 false a width whose quarter underflows takes no tolerance: one value before is low
+0x4000000000000000 0x0000000000000000 0x4000000000000000 0x3841039d428a8b8f true  the narrowest valid width is high on a cell start
+0x4000000000000001 0x0000000000000000 0x4000000000000000 0x3841039d428a8b8f false the narrowest valid width is low one value after it
+0x7ff8000000000000 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 false a NaN time reads low
+0x7ff0000000000000 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 false a +inf time reads low
+0xfff0000000000000 0x0000000000000000 0x3ff0000000000000 0x3fe0000000000000 false a -inf time reads low
+0x0000000000000000 0x7ff8000000000000 0x3ff0000000000000 0x3fe0000000000000 false a NaN anchor reads low
+0x0000000000000000 0xfff0000000000000 0x3ff0000000000000 0x3fe0000000000000 false a -inf anchor reads low
+0x0000000000000000 0x0000000000000000 0x7ff0000000000000 0x3fe0000000000000 false a +inf period (VariablePulse's adjusted period past a hold of 8.9e307 s) reads low, on a start
+0x0000000000000000 0x0000000000000000 0xfff0000000000000 0x3fe0000000000000 false a -inf period reads low
+0x0000000000000000 0x0000000000000000 0x7ff8000000000000 0x3fe0000000000000 false a NaN period reads low
+0x0000000000000000 0x0000000000000000 0x0000000000000000 0x3fe0000000000000 false a zero period reads low
+0x0000000000000000 0x0000000000000000 0xbff0000000000000 0x3fe0000000000000 false a negative period reads low
+0x7e37e43c8800759c 0x0000000000000000 0x3841039d428a8b8f 0x3fe0000000000000 false a quotient that overflows reads low
+0xfe37e43c8800759c 0x0000000000000000 0x3841039d428a8b8f 0x3fe0000000000000 false a quotient that overflows toward -inf reads low
+0x43b0000000000000 0x0000000000000000 0x3fe8000000000000 0x3fe0000000000000 true  past 2^52 cells the fraction is 0 and every frame reads high
+0x43b0000000000001 0x0000000000000000 0x3fe8000000000000 0x3fe0000000000000 true  past 2^52 cells the next frame reads high too
