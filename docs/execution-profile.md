@@ -345,8 +345,17 @@ where `ulp(x)` is the distance from `|x|` to the next larger `f64`.
 | Early by | At most the tolerance: a duration authored to end up to the tolerance after a frame ends at that frame. For a 60 s dwell at UNIX epoch time that is 1e-6 s. |
 | A negative clock | The unit shrinks as a negative clock runs toward zero, so the answer for one dwell is not monotone across a power of two. `Stage` stores its condition and is unaffected. `Proof`'s inner timer is recomputed each frame and needs frame steps of at least four units in the last place of the frame time ([host responsibilities](host-responsibilities.md)). `TimerAccumulating` compares one accumulated time at two sites: if the clock passes a power of two toward zero between the frame that set `passed` and a later rising edge of `u`, the edge can clear `passed` until the threshold comparison sets it again (true, false, true), a documented limit accepted by the lead session on 2026-12-04, not an owner ruling. A clock at or above 0 cannot do any of this. |
 | Outputs that are times | `Timer.y` and `TimerAccumulating.y` are emitted as computed. A model that compares one with a constant through a `Greater` block compares exactly. |
-| Left exact | `Reals.MovingAverage`'s switch from the start-up mean to the window mean (issue #909); parameter tests such as `t <= 0`. `VariablePulse`'s cycle window and `Sources.Pulse` are positions in a period, not dwells: they take the [pulse lattice](#pulse-lattice)'s rule (issue #910). |
+| Outside the dwell rule | Parameter tests such as `t <= 0` stay exact. `Reals.MovingAverage` uses its [first-window divisor](#first-window-divisor). `VariablePulse`'s cycle window and `Sources.Pulse` use the [pulse lattice](#pulse-lattice). |
 | State | No layout changes. `TrueHoldWithReset` keeps its strict `timer < duration` beside the rule, so a restored NaN timer word still releases the hold. |
+
+## First-window divisor
+
+`Reals.MovingAverage` divides by `t - t_start + 1e-3` during warm-up. It switches to `delta`
+when `(t - t_start) / delta + tol >= 1`, with
+`tol = min(1e-9 + 4 * ulp(max(|t|, |t_start|)) / delta, 1/4)` (issue #909).
+This admits a frame that rounding placed just short of the first full window. The clock scale
+is anchored at the saved start time, so the switch stays one-way in forward time, including
+after restore on a negative clock. The delay still looks up `t - delta` without tolerance.
 
 ## Pulse lattice
 

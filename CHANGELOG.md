@@ -51,6 +51,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Block library
 
+- `Reals.MovingAverage` now uses `delta` on the first full-window frame even when the clock
+  rounds that frame just short of `t_start + delta`. The switch stays one-way on negative
+  clocks; history interpolation and saved state are unchanged. (GitHub #909)
+
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
   (GitHub #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,
   section 4.2.1). Both are a pulse train on a lattice of cells `anchor + k * period`, true for

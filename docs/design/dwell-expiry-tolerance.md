@@ -18,8 +18,9 @@ The [execution profile](../execution-profile.md) is the authority for shipped be
 
 **As landed (2026-12-04, issue #883).** The rule of section 2 is built as written: one helper
 (`blocks/dwell.rs`, `dwell_reached`, cap `d/4`), taken by the eight classes that adopt it, at
-the sites of section 4 (the ninth the note covers, `Reals.MovingAverage`, stays exact: issue
-#909), and by `Stage`'s check 2 (`blocks/state_contract_stage.rs`), with no state layout
+the sites of section 4 (the ninth, `Reals.MovingAverage`, remained exact until
+[issue #909](#422-the-first-full-moving-average-window-issue-909)), and by `Stage`'s check 2
+(`blocks/state_contract_stage.rs`), with no state layout
 changed. The golden generator carries its own copy (`tools/golden-gen/src/dwell.rs`) at 22 call
 sites for section 6's 19 rows, each oracle keeping its arithmetic form, and the 46 fixture
 goldens and 429 provenance goldens came out byte-identical. `stage_tenth_frame.engine.csv` is
@@ -387,10 +388,8 @@ that `passed` is not false at the edge, so that the output never reads true, fal
 - **`MovingAverage`.** `when time >= tStart+delta then mode=true` is a one-shot switch of the
   divisor, from the elapsed time plus 1e-3 to `delta`, once the first window is full. It ends no
   dwell and promises no minimum time; the output is a Real that the switch changes by a factor
-  of about `delta / (delta + 1e-3)`. By the ruling's test it does not adopt. The same late
-  landing exists: at a frame period that is not a power of two the switch can come one frame
-  after the window fills, and that frame's average is divided by about `delta + 1e-3`. Not
-  measured. It is issue #909, outside 0.7.0 (owner ruling of 2026-12-04 on this note).
+  of about `delta / (delta + 1e-3)`. It stays outside the dwell rule; its separate
+  [start-anchored comparison](#422-the-first-full-moving-average-window-issue-909) resolves issue #909.
 
 #### 4.2.1 The pulse lattice (issue #910)
 
@@ -483,6 +482,28 @@ high when x - floor(x) < width
   keep their index rule (section 4.3); they have the same limit at large `|t|` (at 0.3 s frames,
   2,666 and 5,333 of 100,000 frames wrong from 31,536,000 s and 1.7e9 s), and that is
   issue #919.
+
+#### 4.2.2 The first full moving-average window (issue #909)
+
+At start `0.2` s and `delta = 0.1` s, the intended boundary frame reads `0.3`, but
+`t_start + delta` rounds to `0.30000000000000004`. With unit input the exact comparison emitted
+`0.9900990099009901` instead of `0.9999999999999998`. The real-block measurement on issue #909
+compared the switch with the integer frame index (not an OpenModelica trace): the exact rule was
+a frame late for 1,740 of 16,768 starts. Both tolerant alternatives hit every intended frame,
+but the dwell rule could switch back to warm-up as the clock passed `-2^30` s toward zero.
+
+**Owner ruling (2026-12-08):** use `delta` as the divisor when
+`(t - t_start) / delta + tol >= 1`, where
+`tol = min(1e-9 + 4 * ulp(max(|t|, |t_start|)) / delta, 1/4)`.
+Otherwise keep `t - t_start + 1e-3`. The tolerance is in window units; even on a coarse clock
+it cannot admit a frame more than a quarter window early. With `t_start` fixed and `t` moving
+forward, `max(|t|, |t_start|)` never decreases, even on a negative clock. Neither the elapsed
+fraction nor its tolerance can decrease, so the source's one-way `mode=true` needs no latch:
+restoring the existing start time suffices to recompute the divisor.
+
+The integrator, `t - delta` lookup, interpolation and ring use the same times and state words as
+before. The generator applies the same divisor rule to its independent integrals. This change
+is standalone; it does not depend on the periodic classes' issue #919.
 
 ### 4.3 Why the periodic classes keep their own rule
 
@@ -606,12 +627,13 @@ authored duration in each, `t` the frame time):
 | `sequences/freeze_protection.rs:437` | `Timer` | `y >= self.threshold` | `y`, `threshold` |
 | `sequences/freeze_protection.rs:535` | `TrueFalseHold` | `timer >= required` | `timer`, `required` |
 
-Found by the same sweep and left exact: `logical_variable_pulse.rs:190` (the cycle window, issue
+Found by the same sweep and left exact **in #883**: `logical_variable_pulse.rs:190` (the cycle window, issue
 #910, which later took the pulse lattice's rule of section 4.2.1); `MovingAverage`'s switch, in `reals_moving_average.rs:32` and `:170` and restated as
 `t >= t_start + Self::DELTA` in `sequences/return_fan_direct_pressure.rs:176`,
 `sequences/relief_fan_group.rs:325` and `sequences/relief_fan.rs:166`, with the window lookups
 beside each (`target <= first_t` and `target <= t_now`, at `:218` and `:235`, `:367` and `:384`,
-`:208` and `:225`), all issue #909; `sequences/time_suppression.rs:151`
+`:208` and `:225`). Issue #909 changed only the divisor ([section 4.2.2](#422-the-first-full-moving-average-window-issue-909)).
+Also left exact: `sequences/time_suppression.rs:151`
 and `:168` and `sequences/cooling_only_controller_conditioning.rs:92`, which compare a `Timer`'s
 `y` with a window through a `Greater` block of the model (decision 12); the parameter-only tests
 (`threshold <= 0.0`, `delay <= 0.0`); and comparisons of time that end no dwell: the scenario
