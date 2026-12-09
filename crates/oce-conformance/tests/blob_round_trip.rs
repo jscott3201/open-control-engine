@@ -17,6 +17,8 @@
 //!
 //! # Modes
 //!
+//! Every mode compares the entry's `stage_holds` trace with the checked-in trace.
+//!
 //! * Neither variable set: the facade against the entry on this target, plus the golden and
 //!   digest checks.
 //! * `OCE_ROUND_TRIP_OUT=<dir>`: also write the recorded artifact (below) into `<dir>`, created
@@ -92,6 +94,10 @@ use trace::{FACADE_VS_ENTRY, GOLDEN_VS_ENCODED, RECORDED_VS_CURRENT};
 const OUT_VAR: &str = "OCE_ROUND_TRIP_OUT";
 /// The variable that selects expect mode.
 const EXPECT_VAR: &str = "OCE_ROUND_TRIP_EXPECT";
+
+const STAGE_BLESS_HINT: &str = "For an intentional change, regenerate the Stage trace and digest with \
+    `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip \
+    the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.";
 
 /// The workspace root, which every relative path resolves against.
 fn workspace_root() -> PathBuf {
@@ -176,14 +182,17 @@ fn round_trip(
     if name == STAGE_HOLDS {
         let pinned = read(&determinism_dir().join(format!("{name}.trace.tsv")));
         let golden = artifact::parse(name, "checked-in Stage trace", &pinned, blob.clone())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("{e}. {STAGE_BLESS_HINT}"))?;
         trace::compare(name, ("golden", "entry"), &golden.trace, &entry)
-            .map_err(|m| m.to_string())?;
+            .map_err(|m| format!("{m}. {STAGE_BLESS_HINT}"))?;
     }
     if run_digest != digest {
-        return Err(format!(
-            "{name}: run digest {run_digest}, but the golden pins {digest}"
-        ));
+        let mismatch = format!("{name}: run digest {run_digest}, but the golden pins {digest}");
+        return Err(if name == STAGE_HOLDS {
+            format!("{mismatch}. {STAGE_BLESS_HINT}")
+        } else {
+            mismatch
+        });
     }
     if let Some(recorded) = recorded {
         trace::compare(name, RECORDED_VS_CURRENT, &recorded.trace, &entry)
@@ -209,6 +218,11 @@ fn every_fixture_round_trips_through_its_blob_bit_for_bit() {
         .map(str::to_owned)
         .collect();
     fixtures.sort_unstable();
+    assert_eq!(
+        fixtures.len(),
+        47,
+        "expected 46 G36 fixtures and {STAGE_HOLDS}"
+    );
     let table = String::from_utf8(read(
         &workspace_root().join("crates/oce-graph").join(DIGEST_TABLE),
     ))

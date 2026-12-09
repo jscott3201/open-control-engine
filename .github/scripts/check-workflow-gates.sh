@@ -314,6 +314,9 @@ require_determinism_fan_in() {
   require_job_pattern "$path" 'determinism-compare' 'arch: x86_64' 'x86_64 restores the aarch64 snapshot'
   require_job_pattern "$path" 'determinism-compare' 'arch: aarch64' 'aarch64 restores the x86_64 snapshot'
   require_job_line "$path" 'determinism-compare' \
+    'test "$(ls "$cell/round-trip" | wc -l | tr -d '"' '"')" = 94' \
+    'require 47 blob/trace pairs in each recording before comparing cells'
+  require_job_line "$path" 'determinism-compare' \
     'diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-debug/round-trip' \
     'compare the determinism-x86_64-debug and determinism-aarch64-debug round-trip recordings'
   require_job_line "$path" 'determinism-compare' \
@@ -1813,6 +1816,9 @@ require_job_pattern "$ci" 'blob-round-trip-wasm' \
   'the wasm32 leg keys its wasmtime cache on the pinned installer'
 require_job_pattern "$ci" 'blob-round-trip-wasm' '^[[:space:]]*name:[[:space:]]*determinism-x86_64-debug$' \
   'the wasm32 leg downloads the x86_64 debug recording'
+require_job_line "$ci" 'blob-round-trip-wasm' \
+  'test "$(ls target/round-trip-recorded/round-trip | wc -l | tr -d '"' '"')" = 94' \
+  'require 47 blob/trace pairs in the recording before Wasm replay'
 require_job_pattern "$ci" 'blob-round-trip-wasm' \
   'OCE_ROUND_TRIP_EXPECT: target/round-trip-recorded/round-trip$' \
   'the wasm32 leg replays the downloaded recording'

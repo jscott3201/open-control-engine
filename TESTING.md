@@ -172,6 +172,11 @@ Worked examples of the bar, and where each stands:
   `OCE_BLESS_FRAME_DIGESTS=1 cargo nextest run -p oce-api --lib -E 'test(/blob_dual_path/)'` and
   say which fixtures moved and why. The same `blob_execution` binary is the blob path's allocation
   census: zero allocations per frame, with a positive control.
+- **Stage trace and digest** — after an intentional change, regenerate `stage_holds.trace.tsv`
+  and `stage_holds.digest.tsv` together with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance
+  --locked --test blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.
+  Do not run this unfiltered: the full round trip reads the pins that the filtered test writes.
+  Rerun `blob_round_trip` without the blessing variable to verify both.
 
 ### 3. Oracle cross-checks — agreement with the reference implementation
 

@@ -257,6 +257,7 @@ jobs:
           OCE_ROUND_TRIP_EXPECT: target/round-trip-recorded/round-trip
         run: |
           wasmtime --version
+          test "$(ls target/round-trip-recorded/round-trip | wc -l | tr -d ' ')" = 94
           cargo nextest run -p oce-conformance --test blob_round_trip --target wasm32-wasip1 --locked --profile ci --no-tests=fail
       - run: test -s target/nextest/ci/junit.xml
   portable-snapshot-macos:
@@ -577,6 +578,9 @@ jobs:
             --workspace-remap . --profile ci --no-tests=fail \
             -E 'test(=tests::state_portability_tests::foreign_matrix_target_snapshot_refuses_restore_when_supplied)'
       - run: |
+          for cell in determinism-x86_64-debug determinism-x86_64-release determinism-aarch64-debug determinism-aarch64-release; do
+            test "$(ls "$cell/round-trip" | wc -l | tr -d ' ')" = 94
+          done
           diff -rq determinism-x86_64-debug/round-trip determinism-x86_64-release/round-trip
           diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-debug/round-trip
           diff -rq determinism-x86_64-debug/round-trip determinism-aarch64-release/round-trip
@@ -2984,6 +2988,14 @@ round_trip_recordings_not_compared() {
   edit_pr_gate "$1" '/diff -rq determinism-x86_64-debug\/round-trip determinism-aarch64-debug\/round-trip$/d'
 }
 
+fan_in_uses_old_recording_count() {
+  edit_pr_gate "$1" '/ls "\$cell\/round-trip"/s/= 94$/= 92/'
+}
+
+wasm_replays_old_recording_count() {
+  edit_pr_gate "$1" '/ls target\/round-trip-recorded\/round-trip/s/= 94$/= 92/'
+}
+
 arm64_replay_dropped() {
   edit_pr_gate "$1" '/export OCE_ROUND_TRIP_EXPECT=/d'
 }
@@ -3911,6 +3923,10 @@ run_case round-trip-recording-dropped fail round_trip_recording_dropped \
   "record the debug blob round trip in every determinism cell"
 run_case round-trip-recordings-not-compared fail round_trip_recordings_not_compared \
   "compare the determinism-x86_64-debug and determinism-aarch64-debug round-trip recordings"
+run_case fan-in-old-recording-count fail fan_in_uses_old_recording_count \
+  "require 47 blob/trace pairs in each recording before comparing cells"
+run_case wasm-old-recording-count fail wasm_replays_old_recording_count \
+  "require 47 blob/trace pairs in the recording before Wasm replay"
 run_case arm64-replay-dropped fail arm64_replay_dropped \
   "replay the x86_64 debug round-trip recording on each architecture"
 run_case vacuous-arm64-replay fail vacuous_arm64_replay \

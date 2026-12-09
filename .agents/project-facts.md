@@ -348,7 +348,11 @@ A version bump is not a release: it cuts no tag
 and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
 `[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
-and CRC), the Stage trace header and the 46 G36 summaries under `blob_summary/` (the `engine_version` line), `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
+and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
+(the `engine_version` line). After the blob bless, regenerate the Stage trace and digest with
+`OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
+the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`; do not run this unfiltered.
+The version bump also moves `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
 worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root `README.md` and in
 `docs/status-and-roadmap.md` that name the version `development` carries (also check the untested
@@ -692,6 +696,12 @@ dual-path test and `oce-graph`'s `blob_execution` test (run against the `no_std 
 trajectory, like the Tier-2 traces. Bless deliberately with
 `OCE_BLESS_FRAME_DIGESTS=1 cargo nextest run -p oce-api --lib -E 'test(/blob_dual_path/)'`, rerun
 both tests without the switch, and say in the PR which fixtures moved and why.
+
+`tests/fixtures/determinism/stage_holds.trace.tsv` and `stage_holds.digest.tsv` use a different
+schedule and writer. Bless them together with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
+oce-conformance --locked --test blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.
+Do not run this unfiltered: the full round trip reads the files that the filtered test writes.
+Rerun `blob_round_trip` with the switch unset to verify them.
 
 ## golden-gen hygiene is CI-only for now
 

@@ -1,6 +1,6 @@
 # Executable CXF and HostTick product contract
 
-Document revision: 31
+Document revision: 32
 Grounding SHA: e81480b02271456719d55cbe1e5090b0dea6d63c
 
 This is the aggregate product boundary and requirement-to-evidence map for the work toward a
@@ -521,7 +521,7 @@ written expected output and deterministic repetitions; the runnable gate remains
   advances its accepted revision.
 - Revision 22, 2026-11-08: the blob round trip (issue #403). PC-041's limitation adds the bounded
   execution evidence: the decoded blob's outputs, warnings and raw state words equal the facade's
-  after every frame of the 47 determinism fixtures (46 G36 plus `stage_holds`), per PR on x86_64, aarch64 and `wasm32-wasip1` under one
+  after every frame of the 46 G36 fixtures, per PR on x86_64, aarch64 and `wasm32-wasip1` under one
   pinned wasmtime, replaying one recorded x86_64 artifact, with no browser or
   `wasm32-unknown-unknown` execution. PC-041 gains grounding links to the round trip and its CI
   legs and evidence links to the suite and its one-bit control; its two dual-path evidence links
@@ -636,3 +636,9 @@ written expected output and deterministic repetitions; the runnable gate remains
   Facade maintainers. The frame-only facade section states the revision-1 descriptor rule and
   names both complete-frame entry points. The PC-028 source inventory is scoped to `crates/`.
   No requirement, status, evidence test, runtime behaviour or descriptor bytes changed.
+- Revision 32, 2026-12-09: evidence delivery only (GitHub #944, issue #903); affected owner
+  Execution maintainers. PC-041's limitation now covers `stage_holds` in addition to the 46 G36
+  fixtures. The four native determinism cells record its on-grid and off-grid Stage transitions,
+  and the native and `wasm32-wasip1` replays compare them with the x86_64 debug recording.
+  The G36 catalog stays at 46. No requirement, status, runtime behaviour or existing golden
+  changed. The traceability checker advances its accepted revision.
