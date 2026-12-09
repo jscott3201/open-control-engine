@@ -1,7 +1,8 @@
 //! The round trip over the repository's own CXF fixtures (GitHub issue #514): each `.jsonld` and
 //! `.cxf.json` file git tracks under `crates/` goes through `oce import`, and every one the
 //! importer accepts through `oce emit` and `oce id`. The outcome of each is one row of
-//! `tests/fixtures/import_corpus.tsv`, a blessed table: a fixture added to any crate is
+//! `tests/fixtures/import_corpus.tsv` (with the nested-boundary additions pinned in
+//! `nested_boundary_import.tsv`), a blessed table: a fixture added to any crate is
 //! classified by one `OCE_BLESS_CLI=1` run, and the row it gets is what a reviewer reads. The
 //! vendored tree under `third_party/` is left out, so a pin advance never touches this test.
 //! Nothing is counted by hand but the G36 catalog's split, which the importer note states.
@@ -360,10 +361,24 @@ fn every_tracked_cxf_fixture_round_trips_or_is_refused_with_a_stable_code() {
          # one run with OCE_BLESS_CLI=1; read the row before committing it.\n\
          # class<TAB>detail<TAB>dropped<TAB>normalised<TAB>path\n",
     );
+    // Use the resolver ledger only to identify which paths go in the separate table.
+    // Both tables hold independently classified CLI outcomes.
+    let nested_paths: std::collections::BTreeSet<_> =
+        include_str!("../../../oce-cxf/tests/fixtures/golden/nested_boundary_import.txt")
+            .lines()
+            .map(|line| line.split_once(' ').expect("path and outcome").0)
+            .collect();
+    let mut nested = String::new();
     for row in &rows {
-        table.push_str(&row.line());
+        if nested_paths.contains(row.path.as_str()) {
+            nested.push_str(&row.line());
+        } else {
+            table.push_str(&row.line());
+        }
     }
+    assert_eq!(nested.lines().count(), nested_paths.len());
     compare_or_bless("import_corpus.tsv", &table);
+    compare_or_bless("nested_boundary_import.tsv", &nested);
     // A walk that silently shrinks to nothing would bless an empty table.
     assert!(rows.len() >= 200, "only {} documents", rows.len());
 

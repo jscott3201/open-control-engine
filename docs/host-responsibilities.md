@@ -991,7 +991,10 @@ nested boundary port, active or disabled, input or output: a disabled port of a 
 refused with any of these tags too, naming that port, when a disabled block connected to it, driving
 it or reading it, or one listing it as its own output, sits where the importer cannot tell which
 side of the composite it is on, whatever the port is connected to (issues #866 and #907, owner
-rulings of 2026-12-03 and 2026-12-04). None of these shapes loads with only the warning any more. A
+rulings of 2026-12-03 and 2026-12-04). Where an inactive port has multiple active owners, or
+its pruned owner gives it two directions and a disabled output's interior drivers must be
+classified, `malformed-document` names the conflicting port (issue #912; see
+[Active nodes](cxf-composite-subset.md#active-nodes)). A
 connection between an input and an output of one nested composite is read as a pass-through inside
 it. Exterior feedback from such a composite's output to its own input, written in its parent, has
 the same two IRIs in flat CXF. Where the composite's other connections do not settle which reading

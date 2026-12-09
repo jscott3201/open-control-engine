@@ -324,7 +324,43 @@ type CompositeWarning = (
     &'static [(DiagCode, Option<&'static str>, &'static str)],
 );
 
-const COMPOSITE_REJECTIONS: [CompositeRejection; 22] = [
+const COMPOSITE_REJECTIONS: [CompositeRejection; 26] = [
+    (
+        "disabled_nested_output_undirected_driver.jsonld",
+        None,
+        &[(
+            DiagCode::MalformedDocument,
+            Some("http://example.org#p.sub.d.y"),
+            "inactive conditional port is declared both an input and an output, so a connection to it has no direction",
+        )],
+    ),
+    (
+        "nested_input_shared_active_output.jsonld",
+        None,
+        &[(
+            DiagCode::MalformedDocument,
+            Some("http://example.org#p.p"),
+            "connector referenced by multiple instance ports",
+        )],
+    ),
+    (
+        "disabled_nested_output_without_outside_driver.jsonld",
+        None,
+        &[(
+            DiagCode::DirectionMismatch,
+            Some("http://example.org#p.sub.u"),
+            "connection between an input and an output of one nested composite cannot be read: it is a pass-through inside the composite or feedback outside it, and the composite's other connections do not decide which",
+        )],
+    ),
+    (
+        "nested_input_one_active_owner_dropped.jsonld",
+        None,
+        &[(
+            DiagCode::InactiveConditionalNode,
+            Some("http://example.org#p.sub.u"),
+            "nested composite input is driven only by inactive conditional nodes",
+        )],
+    ),
     (
         "multi_root.jsonld",
         Some("root-count"),

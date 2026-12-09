@@ -68,6 +68,8 @@
 //!
 //! The tags are written inline, as the containment walk's own `composite/nesting-too-deep` is;
 //! none is a rule of the published composite-rule catalog.
+//! If distinct active nodes claim an inactive connector at a nested boundary, the connector
+//! itself gets the ordinary untagged multiple-instance-port refusal (issue #912).
 //!
 //! **A disabled nested port**, input or output, is held to the same rule (issues #866 and #907;
 //! owner rulings of 2026-12-03 and 2026-12-04, one rule with no exception): a disabled boundary
@@ -104,7 +106,7 @@ use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use super::inactive::{ClaimOwner, PrunedClaim, Sideless, inactive_owner};
 use super::*;
 
-/// Why a nested boundary port is refused here.
+/// Why a nested boundary port or its peer is refused here.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 enum Finding {
     /// Every driver it had was dropped; `input` tells an input from an output.
@@ -116,6 +118,8 @@ enum Finding {
     ListedTwice,
     /// An inactive port related to it is claimed by two or more distinct pruned nodes.
     SharedPort,
+    /// The inactive port itself has conflicting active owners (issue #912).
+    ActiveOwners,
 }
 
 impl Finding {
@@ -162,6 +166,7 @@ impl Finding {
                  connected to this nested composite port cannot be derived: more than one \
                  inactive node lists it in hasInput or hasOutput",
             ),
+            Self::ActiveOwners => crate::resolve::diags::shared_instance_port(),
         }
     }
 }
@@ -199,6 +204,14 @@ impl CompositeOrientation {
             let roles = [source_port, target_port].map(|port| self.nested_role(port.role));
             if roles == [None, None] || !classified.insert((source, target)) {
                 continue;
+            }
+            // Step 5b does not see an inactive connector. Its active ownership was classified
+            // once at interning; report the connector once however many nested ports it meets.
+            for (other, peer_role) in [(source, roles[1]), (target, roles[0])] {
+                let end = endpoints.get(other);
+                if peer_role.is_some() && end.inactive && end.shared_active {
+                    sideless.insert((other, Finding::ActiveOwners));
+                }
             }
             match (source_port.inactive, target_port.inactive) {
                 (false, false) => {

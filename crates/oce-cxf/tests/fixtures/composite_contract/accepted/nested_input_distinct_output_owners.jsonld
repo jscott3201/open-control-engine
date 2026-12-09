@@ -1,0 +1,111 @@
+{
+  "@context": {
+    "S231": "http://data.ashrae.org/S231#"
+  },
+  "@graph": [
+    {
+      "@id": "http://example.org#p",
+      "@type": "S231:Block",
+      "S231:containsBlock": [
+        { "@id": "http://example.org#p.a" },
+        { "@id": "http://example.org#p.d" },
+        { "@id": "http://example.org#p.sub" }
+      ],
+      "S231:hasOutput": { "@id": "http://example.org#p.y" },
+      "S231:hasParameter": { "@id": "http://example.org#p.have" }
+    },
+    {
+      "@id": "http://example.org#p.have",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": { "@id": "S231:Boolean" },
+      "S231:value": false
+    },
+    {
+      "@id": "http://example.org#p.sub",
+      "@type": "S231:Block",
+      "S231:containsBlock": { "@id": "http://example.org#p.sub.idle" },
+      "S231:hasInput": { "@id": "http://example.org#p.sub.u" },
+      "S231:hasOutput": { "@id": "http://example.org#p.sub.y" }
+    },
+    {
+      "@id": "http://example.org#p.sub.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": { "@id": "S231:Real" },
+      "S231:isConnectedTo": [
+        { "@id": "http://example.org#p.sub.y" }
+      ]
+    },
+    {
+      "@id": "http://example.org#p.sub.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": { "@id": "S231:Real" },
+      "S231:isConnectedTo": [
+        { "@id": "http://example.org#p.y" }
+      ]
+    },
+    {
+      "@id": "http://example.org#p.sub.idle",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasOutput": [
+        { "@id": "http://example.org#p.sub.idle.y" }
+      ],
+      "S231:hasParameter": { "@id": "http://example.org#p.sub.idle.k" }
+    },
+    {
+      "@id": "http://example.org#p.sub.idle.k",
+      "@type": "S231:Parameter",
+      "S231:value": 1
+    },
+    {
+      "@id": "http://example.org#p.sub.idle.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": { "@id": "S231:Real" }
+    },
+    {
+      "@id": "http://example.org#p.a",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasOutput": [
+        { "@id": "http://example.org#p.a.y" }
+      ],
+      "S231:hasParameter": { "@id": "http://example.org#p.a.k" }
+    },
+    {
+      "@id": "http://example.org#p.a.k",
+      "@type": "S231:Parameter",
+      "S231:value": 1
+    },
+    {
+      "@id": "http://example.org#p.a.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": { "@id": "S231:Real" },
+      "S231:isConnectedTo": [
+        { "@id": "http://example.org#p.sub.u" }
+      ]
+    },
+    {
+      "@id": "http://example.org#p.d",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasOutput": [
+        { "@id": "http://example.org#p.d.y" }
+      ],
+      "S231:hasParameter": { "@id": "http://example.org#p.d.k" },
+      "S231:isConditionalComponent": true,
+      "S231:conditionalExpression": "have"
+    },
+    {
+      "@id": "http://example.org#p.d.k",
+      "@type": "S231:Parameter",
+      "S231:value": 1
+    },
+    {
+      "@id": "http://example.org#p.d.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": { "@id": "S231:Real" }
+    },
+    {
+      "@id": "http://example.org#p.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": { "@id": "S231:Real" }
+    }
+  ]
+}

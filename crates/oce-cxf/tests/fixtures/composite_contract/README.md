@@ -19,6 +19,9 @@ listing — adding, removing, or renaming a fixture without updating this file f
 
 | Fixture | Rules | Demonstrates | Expected outcome |
 | --- | --- | --- | --- |
+| `accepted/disabled_nested_output_with_outside_driver.jsonld` | 6 | A disabled interior driver has one direction and the active input has an outside driver. | Imports warning-free. |
+| `accepted/undirected_interior_port_with_outside_driver.jsonld` | 6 | The same interior port is declared both ways; its direction cannot change the reading while the outside driver is live. | Imports warning-free with the directed fixture's model graph. |
+| `accepted/nested_input_distinct_output_owners.jsonld` | 6 | A nested input is driven by one active source; the pruned source has its own distinct output. | Imports warning-free. |
 | `accepted/forward_sibling_reference.jsonld` | 1, 3, 5, 6 | The mutual own scope: the root's first parameter references a later-declared sibling parameter AND a sibling constant (`kDerived = kBase + cShift`) — declaration array order carries no meaning for a composite's own scope, and a parameter may read a sibling constant. | Imports warning-free; golden `composite_contract_forward_sibling_reference.modelgraph.txt`. |
 | `accepted/string_literal_sibling_name.jsonld` | 5 | Identifier-shaped text inside a String literal is data rather than a sibling reference: `a = "b"` beside own declaration `b = a` is an acyclic chain, not a mutual cycle. | Imports warning-free under every declaration order; golden `composite_contract_string_literal_sibling_name.modelgraph.txt`. |
 | `accepted/leaf_array_parameter_conditional_member.jsonld` | 1, 5 | A leaf carrying a legal array parameter (a `TimeTable`'s `table[2, 2]`, expanded per element) plus a conditional input whose guard compares the leaf's own `extrapolation` with another member, so it is false. The specialization pass grounds the leaf's chain for the guard, but its generic grounding machinery is non-emitting — the array binding's scalar-only grounding failure there no longer refuses the document. (Until issue #748 the leaf was a `Constant` carrying `holdSet[2]` and a Boolean `have_hol` its class does not declare; the load gate now refuses such names, so the fixture uses parameters its class declares.) | Imports warning-free (conditional input pruned); golden `composite_contract_leaf_array_parameter_conditional_member.modelgraph.txt`. |
@@ -63,6 +66,10 @@ listing — adding, removing, or renaming a fixture without updating this file f
 | Fixture | Rule | Demonstrates | Expected outcome |
 | --- | --- | --- | --- |
 | `rejected/multi_root.jsonld` | 2 | Two unreferenced composites (`#M`, `#M2`). | `composite/root-count` (`malformed-document`); candidates enumerated in `@graph` order, first candidate is the subject. |
+| `rejected/disabled_nested_output_without_outside_driver.jsonld` | 6 | A one-direction interior driver is dropped; the active input lacks an outside driver. | `direction-mismatch` on the input. |
+| `rejected/nested_input_one_active_owner_dropped.jsonld` | 6 | One active and one pruned claimant of the nested input's only driver. | `inactive-conditional-node` on the input. |
+| `rejected/nested_input_shared_active_output.jsonld` | 6 | Two active constants and a pruned constant claim the nested input's driver. | `malformed-document` on the shared connector. |
+| `rejected/disabled_nested_output_undirected_driver.jsonld` | 6 | The pruned inner constant lists its port as both input and output. | `malformed-document` on that interior port. |
 | `rejected/pure_cycle.jsonld` | 2 | A pure `containsBlock` cycle `A→B→C→A` with no root at all. | `composite/root-count` (`malformed-document`) with **no subject** — zero candidate roots; never reported as a cycle. |
 | `rejected/reachable_cycle.jsonld` | 4 | A valid root reaching the cycle `A→B→C→A`. | `composite/contains-cycle` (`malformed-document`) naming all participants in path order, closing with the re-entered id `#A`, which is the subject. |
 | `rejected/self_loop.jsonld` | 4 | A composite containing itself (`A→A`). | `composite/contains-cycle` (`malformed-document`); the degenerate two-entry participant list `#A -> #A`. |
