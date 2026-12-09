@@ -1,6 +1,6 @@
 # Run-time warning codes and instance paths
 
-**Status: proposed, 2026-12-09.** [Issue #523](https://github.com/jscott3201/open-control-engine/issues/523), [pre-publish API pass #935](https://github.com/jscott3201/open-control-engine/issues/935). Owner ruling requested before implementation. M3 shipped the narrower match in [vectors decisions 12 and 25](vectors.md); this is its named follow-up. Implement after #653 settles the shared block sites and before #367 freezes the public types.
+**Status: ruled, 2026-12-09.** [Issue #523](https://github.com/jscott3201/open-control-engine/issues/523), [pre-publish API pass #935](https://github.com/jscott3201/open-control-engine/issues/935). M3 shipped the narrower match in [vectors decisions 12 and 25](vectors.md); this is its named follow-up. Implement in wave 2, after #653 settles the shared block sites and before #367 freezes the public types.
 
 ## The warning a host cannot distinguish
 
@@ -70,9 +70,11 @@ Rule 9 keeps all format revisions at 1. Under A the blob layout is unchanged; un
 - **Vectors and receipts.** Migrate `sets/every_field.json`, `canonical/every_field.json`, `note/worked_example.json`, their `spec_id`s, `crates/leverage/oce-verify/schema/vectors.schema.json` and its pin. Test crossing path/message selectors, duplicate emissions and a missing expectation against a small exhaustive pairing oracle, with receipt bytes as evidence; bound work and memory at the existing limits. Of 20 checked `*.receipt.json` files, `tolerance_masked` records all 10 unmatched warnings and `tolerance_no_data` records 16 of 31: 26 stored rows change directly. None pins `diagnostic-missing`; add that case and exercise both receipt constructors. Distinguish these changes from `engine_version` and the hashes of all 20 receipts on the bump.
 - **Public claims.** Amend the [product contract](../product-contract.md): PC-017 explicitly disclaims an instance-identity guarantee; replace that with executable-scoped identity and state when a path is known. Align PC-039 (exact replay facts and bounds) and PC-041 (blob/facade parity for execution facts; path enrichment belongs to the host under A). Update [complete frames](../complete-frame-contract.md), [host responsibilities](../host-responsibilities.md), the blob, replay and vectors docs and assertions schema together. Leave the public-type freeze to #367.
 
-## Decisions for the owner
+## Rulings
 
-1. Put run-time codes in `oce-blocks` or `oce-diag`? **Recommend the ten-code `oce-blocks` registry, re-exported by `oce-api`.**
-2. Make authored assertions declare a code or keep their message? **Recommend one `assert-condition-false` code and the exact authored message.**
-3. Should authored paths travel in blobs? **Recommend a stable block index per executable and host-resolved paths.** A sparse table reverses the §7.17 host-only metadata contract, makes decode validity depend on emitter paths, and changes all 46 blobs even at fixed version. Under either choice, rule 10 requires the shared `0.8.0` → `0.9.0` bump and typed refusal of genuine `0.8.0` blobs and snapshots.
-4. How should vectors match warnings? **Recommend required class and code, optional exact authored path and message, and maximum one-to-one matching.** Among maxima, prefer matching more-specific then earlier expectations; with those matches fixed, choose the earliest emission ordinals lexicographically in that same order.
+1. **[Define `RuntimeWarningCode` in `oce-blocks` and re-export it from `oce-api`.][ruling]** The registry is closed: give each of its ten codes a stable kebab-case spelling and attach the code at the emitting branch, never by interpreting message text.
+2. **[Use `assert-condition-false` for every authored `CDL.Utilities.Assert` and retain its exact message.][ruling]** Authors do not declare codes.
+3. **[Emit the executable's stable block index; resolve authored paths on the host.][ruling]** The CXF facade uses the model's `instance_iri`; a blob host uses its matching source or sidecar. Authored paths stay out of blobs (§7.17). Replay rows gain code and index, so the implementation takes or shares the rule-10 `0.9.0` bump and proves typed refusal of genuine `0.8.0` blobs and snapshots.
+4. **[Match on class and code, with optional exact authored path and message.][ruling]** Maximize one-to-one matches; among maxima, prefer matching more-specific then earlier expectations, then choose the earliest emission ordinals in that same order.
+
+[ruling]: https://github.com/jscott3201/open-control-engine/pull/940#issuecomment-7555611286
