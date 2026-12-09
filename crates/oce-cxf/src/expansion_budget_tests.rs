@@ -562,7 +562,7 @@ fn once_an_expansion_does_not_fit_no_later_one_is_made_and_nothing_more_is_raise
 
 #[test]
 fn a_node_whose_long_own_id_does_not_fit_is_named_by_its_excerpt() {
-    // The override is inside the display prefix, the next character crosses byte 64.
+    // The override fits in the display prefix; the three-byte character crosses its 509-byte cut.
     let lead = format!("p:\u{202e}{}", "k".repeat(503));
     let token = format!("{lead}界{}", "k".repeat((1 << 20) - 511));
     let refused = expand(&json!({
