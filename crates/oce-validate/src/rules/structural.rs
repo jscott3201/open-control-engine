@@ -166,10 +166,8 @@ fn check_block_port_ids(
 
 // ---- Rule 1: boundary-aware single assignment (§7.10 / §9.1.5) ------------------------------
 
-/// Every `In` connector must have in-degree **exactly 1**, *except* a declared external boundary
-/// input (`ModelGraph::external_inputs`, the AD-2 boundary-input elision), which legally has
-/// in-degree 0. In-degree ≥ 2 is always a `shall`-error — even for a connector that *is* in
-/// `external_inputs` (an external input driven from inside is doubly-assigned).
+/// Every `In` connector must have exactly one driver: either the host frame (a declared external
+/// boundary input with no incoming connection) or one incoming connection.
 pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut DiagnosticList) {
     let deg = in_degrees(model);
     let external: HashSet<u32> = model.external_inputs.iter().map(|c| c.0).collect();
@@ -178,33 +176,20 @@ pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut Diagnostic
             continue;
         }
         let d = deg.get(c.id.0 as usize).copied().unwrap_or(0);
-        match d {
-            1 => {}
-            0 => {
-                if !external.contains(&c.id.0) {
-                    diags.push(
-                        Diagnostic::error(
-                            DiagCode::SingleAssignment,
-                            "input connector has in-degree 0 and is not a declared external \
-                             boundary input (§7.10)",
-                        )
-                        .with_subject(subject_of(c)),
-                    );
-                }
-            }
-            n => {
-                diags.push(
-                    Diagnostic::error(
-                        DiagCode::SingleAssignment,
-                        format!(
-                            "input connector has in-degree {n}; single assignment requires \
-                             exactly 1 (§7.10)"
-                        ),
-                    )
-                    .with_subject(subject_of(c)),
-                );
-            }
-        }
+        let message = match (d, external.contains(&c.id.0)) {
+            (0, true) | (1, false) => continue,
+            (0, false) => "input connector has in-degree 0 and is not a declared external \
+                           boundary input (§7.10)".to_owned(),
+            (1, true) => "input connector is a declared external boundary input and is also \
+                          driven by a connection; single assignment requires exactly 1 driver (§7.10)"
+                .to_owned(),
+            (n, _) => format!(
+                "input connector has in-degree {n}; single assignment requires exactly 1 (§7.10)"
+            ),
+        };
+        diags.push(
+            Diagnostic::error(DiagCode::SingleAssignment, message).with_subject(subject_of(c)),
+        );
     }
 }
 
