@@ -82,6 +82,58 @@ fn a_malformed_provenance_id_is_refused() {
 }
 
 #[test]
+fn root_qualifiers_bound_each_segment_and_the_whole_local_prefix() {
+    use oce_author::{MAX_IDENTIFIER_BYTES, MAX_TOKEN_BYTES};
+
+    let segment = "a".repeat(MAX_IDENTIFIER_BYTES);
+    let mut at_limit = format!("{segment}.{segment}.{segment}.");
+    at_limit.push_str(&"b".repeat(MAX_TOKEN_BYTES - at_limit.len()));
+    for prefix in ["", "g36.source", &at_limit] {
+        let model = builder().root_prefix(prefix).unwrap().build();
+        assert_eq!(model.root_prefix, prefix);
+        let text = oce_author::print_text(&model).unwrap();
+        assert_eq!(oce_author::parse_text(&text).unwrap(), model);
+    }
+    for invalid in [
+        ".a",
+        "a.",
+        "a..b",
+        "a.1b",
+        &format!("{segment}a"),
+        &format!("{at_limit}b"),
+    ] {
+        assert_eq!(
+            builder().root_prefix(invalid).err(),
+            Some(BuildError::InvalidRootPrefix)
+        );
+    }
+}
+
+#[test]
+fn a_guarded_block_and_its_sparse_bounds_match_the_authored_declarations() {
+    use oce_author::{Bound, PortBounds};
+
+    let port = PortBounds::new(support::id("y"), None, Some(Bound::Integer(2)));
+    assert_eq!(
+        builder().port_bounds("abs", port.clone()).err(),
+        Some(BuildError::UnknownBlock {
+            block: "abs".into()
+        })
+    );
+    let model = builder()
+        .guarded_block("abs", "CDL.Reals.Abs", "have")
+        .unwrap()
+        .port_bounds("abs", port)
+        .unwrap()
+        .parameter("have", SignalType::Boolean, Literal::Boolean(false))
+        .unwrap()
+        .build();
+    let text = "sequence s\nderived_from none\nparam have : Boolean = false\nblock abs = CDL.Reals.Abs @if \"have\"\nport abs.y @max 2\n";
+    assert_eq!(oce_author::parse_text(text).unwrap(), model);
+    assert!(validate_author_side(&model).is_empty());
+}
+
+#[test]
 fn neither_the_provenance_keyword_nor_the_cdl_extends_is_a_declared_name() {
     // Issue #529: `derived_from` is a text-form statement word, so no declared name may take it
     // (a connection from it would read as a statement); `extends` is still refused, as the

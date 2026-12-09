@@ -1,12 +1,12 @@
 # Authoring conditional instances and block-port bounds
 
-**Status: ruled, 2026-12-09.**
+**Status: implemented in `oce-author` and `oce-cli` (issues #486 and #487).** The frozen v0 graph reader and the CXF engine keep their existing formats. The current authoring contract is summarized in the [crate README](../../crates/leverage/oce-author/README.md).
 
 GitHub #486 and #487, tracking #935. The engine can load a library sequence that the authoring importer cannot represent. Two examples are a controller with an optional hold input, and a block whose output declares a minimum. Importing only today's active branch loses the first author's choice; moving the minimum to the sequence boundary changes what the second author wrote. The unit of interchange for implementation is the **authored declaration before specialization**.
 
 The implementation gate accepts **nine of the ten** additional G36 imports and compares their emitted documents to the original committed IDs. That changes #935's proposed ten-fixture gate. The tenth needs block parameter arithmetic, a separate authoring decision ([#942](https://github.com/jscott3201/open-control-engine/issues/942)).
 
-## What loads today
+## Before this implementation
 
 The [authoring note](authoring-layer.md) defines one flat `Sequence`, with two serializations and one CXF emitter. In `crates/leverage/oce-author/src/model.rs`, a `Block` owns parameter assignments but no port attributes; neither it nor `Boundary` has a guard. In `import/precedence.rs`, either conditional key anywhere gives `ImportErrorKind::ConditionalComponent`, even before reading its value. A recognized attribute on a contained block's input or output gives `PortAttribute` with the port IRI and key. `import/nodes.rs` also has closed per-node key lists. Removing only the precedence checks would still refuse the documents. The [importer note](importer.md) and `tests/library_round_trip.rs` pin 31 imports and 15 first refusals among 46 G36 fixtures: 4 nested, 7 conditional, 1 expression-valued, 3 block-port attribute. A first refusal does not enumerate everything in a document.
 
@@ -16,7 +16,7 @@ A **root input or output with its own false guard** is absent from the executabl
 
 ## The ten G36 fixtures
 
-At engine commit `4a6b2eb9`, the two groups are disjoint. The table reads the committed `crates/oce-cxf/tests/fixtures/g36/<name>.jsonld`, follows the root's block and port lists, and counts declarations by their **own** guard. “On/off” uses the fixture's parameter binding, not all possible bindings. All ten have a direct-load ID in `crates/oce-api/tests/fixtures/content_id/pin.tsv`. None imports through `oce-author` today.
+At the design baseline (`4a6b2eb9`), the two groups were disjoint and none of the ten imported through `oce-author`. The table reads the committed `crates/oce-cxf/tests/fixtures/g36/<name>.jsonld`, follows the root's block and port lists, and counts declarations by their **own** guard. “On/off” uses the fixture's parameter binding, not all possible bindings. All ten have a direct-load ID in `crates/oce-api/tests/fixtures/content_id/pin.tsv`.
 
 | Fixture | Instance output bounds, or guard binding | Guards on/off |
 | --- | --- | ---: |
@@ -33,7 +33,7 @@ At engine commit `4a6b2eb9`, the two groups are disjoint. The table reads the co
 
 **Disposition under the two halves of the ruling: 10 load, 0 refuse.** Three have no guard; six have only true guards. The seventh has two false guards, but neither removed declaration has an authored incident wire. Across all ten, **zero** committed connections are actually dropped and **zero** active inputs lose their sole source. In the trim fixture, `fal.y → notHol.u` survives; the fixture never wrote `uHol → truHol.u` or `truHol.y → notHol.u`. Changing only `have_hol` cannot create those connections. A positive dropped-edge case and a negative dangling-input case therefore need separate fixtures; ten matching IDs alone cannot prove the ruling.
 
-**Importer disposition is different.** As a diagnostic on in-memory copies, remove the false declarations, their owned nodes and guard keys, then run `oce import`; for the three attribute-only fixtures remove just the block-port bounds. The six all-true fixtures and the three bounds fixtures then import. Trim still refuses `expression-value`: `tim` is active, `delTim` and `samplePeriod` are distinct root Reals, and the current `ParamValue` cannot represent their sum. `oce id` on each untouched original matches its pin; none of the ten original imports has succeeded. These counts use the author's 46-fixture gate; the CLI also classifies a 47th G36 document, `member_list_interface`, as `instance-member`.
+**Importer disposition.** The baseline experiment removed conditional keys and false declarations on in-memory copies, or just the bounds for the three attribute-only fixtures. Nine copies then imported. The implementation imports those nine originals without edits. Trim still refuses `expression-value`: `tim` is active, `delTim` and `samplePeriod` are distinct root Reals, and `ParamValue` cannot represent their sum. `oce id` on each untouched original matches its pin. These counts use the author's 46-fixture gate; the CLI also classifies a 47th G36 document, `member_list_interface`, as `instance-member`.
 
 **Library demand.** In `open-control-library`, the `origin/development` registries and their 137 fault `rule.cxf.jsonld` and two routine `reference.cxf.jsonld` files give **0/139 with a conditional declaration and 0/139 with instance-port attributes**. All 3,362 connector nodes have only identity, type and optional connection. No bundle has a `graph.oce` yet. The three L2 faults named in `SCHEMA.md` (AHU-0004, AHU-0016, AHU-0022) and the two routines named in `routines/README.md` are included, as are the other 134 faults slated for L3. A `Switch` selects a value at runtime; it does not make a component conditional. The routine sidecars' boundary units and limits are not attributes on a block instance. This census measures today's committed CXF, not future authoring demand; G36 import is the present reason to add these constructs.
 
@@ -66,7 +66,7 @@ Store ordered, sparse overrides on `Block`; `ports: []` means none. The statemen
 
 **Who must change wire documents?** Every current one: even an empty sequence lacks the new required `root_prefix`; boundary objects lack `guard`; block objects lack `guard` and `ports`. Defaults are useful in builders and text: no qualifier, no guard, no overrides. On the wire those defaults are **present keys** with `""`, `""` and `[]` respectively. Missing keys with reader defaults could preserve old JSON, but would contradict the pinned strict schema's “every property required” and its schema/reader parity. Rule 9 prescribes an in-place revision-1 change, not a compatibility reader. Recommend keeping the strict profile. Regenerate `oce-author/schema/sequence.schema.json`, update `oce-author/tests/fixtures/wire/*` and the inline documents in `oce-cli/src/input.rs`; pin `WireError::MissingKey` on a previous-shape document.
 
-**Rule 10 applies even though no engine format changes.** The changed formats are the authoring wire JSON, its pinned schema and the `.oce` grammar. The engine CXF reader, blob and snapshot layouts, `oce:canon1:`, replay and receipt formats stay as they are. If this implementation lands before #935's first engine-format change and the version is still 0.8.0, **this PR takes the workspace to 0.9.0 itself**: version-bearing fixtures and derived digests/receipt IDs need a large re-bless, and a 0.8.0 blob and snapshot must get typed version refusals. The previous version-only bump (`5a5ae6a6`) touched 187 files without changing execution layouts. Recommend landing this implementation **after #528** (already ruled; its port-name implementation will take the bump if first). Then this work uses 0.9.0 and refreshes its authoring schema, wire and CLI fixtures once, without a second version re-bless.
+**Rule 10 applies even though no engine format changes.** The changed formats are the revision-1 authoring wire JSON, its pinned schema and the `.oce` grammar. The standalone workspace bump in #949 owns the 0.9.0 version-bearing fixtures and supersedes the original sequencing through #528. The authoring change follows that bump and refreshes its schema, wire and CLI fixtures once. A previous-shape wire document is refused as `WireError::MissingKey`.
 
 ## Implementation footprint and proof
 
@@ -80,7 +80,7 @@ Store ordered, sparse overrides on `Block`; `ports: []` means none. The statemen
 1. [Use a bounded guard grammar on flat declarations.][owner] Stage 1 checks syntax, names and types; authors write `Type.Member`, emission qualifies it, and only the engine evaluates the guard. Keep decision 3 for parameter values and the §7.7.4 inactive-edge rule; report `single-assignment` early only when the drivers and their target are unconditional.
 2. [Allow only numeric bounds on resolved instance ports.][owner] Carry `min` and `max`; refuse `unit`, `quantity` and `displayUnit`.
 3. [Reserve `port` and keep the guard on its declaration.][owner] Write `port block.port …` and `@if` in text; use a `ports` list and `guard` on the wire.
-4. [Keep the original committed content IDs.][owner] Reverse importer decision 14: preserve the local root qualifier through both forms. Land after #528 to share the 0.9.0 bump.
+4. [Keep the original committed content IDs.][owner] Reverse importer decision 14: preserve the local root qualifier through both forms. The shared 0.9.0 bump, originally expected with #528, is now #949.
 5. [Keep trim’s delay sum refused.][owner] Retain `expression-value`; the implementation target is 40 of 46 G36 imports. Decide parameter arithmetic as a whole in #942.
 
 [owner]: https://github.com/jscott3201/open-control-engine/pull/941#issuecomment-7556775640

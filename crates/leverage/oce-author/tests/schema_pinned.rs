@@ -187,12 +187,13 @@ fn class_enum_is_the_catalogs_authorable_class_paths() {
 }
 
 #[test]
-fn root_requires_the_seven_sequence_keys_in_wire_order() {
+fn root_requires_the_sequence_keys_in_wire_order() {
     let schema = published();
     assert_eq!(
         schema["required"],
         serde_json::json!([
             "sequence",
+            "root_prefix",
             "derived_from",
             "params",
             "inputs",
@@ -259,6 +260,7 @@ fn boundary_bounds_are_number_lists_whose_description_says_at_most_one() {
         [
             "name",
             "type",
+            "guard",
             "quantity",
             "display_unit",
             "min",

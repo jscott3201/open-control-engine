@@ -74,8 +74,13 @@ fn the_default_namespace_and_an_override_both_load() {
     ] {
         for (name, sequence) in goldens() {
             let text = emitted(&sequence, &EmitOptions::new().with_namespace(namespace));
+            let local = if sequence.root_prefix.is_empty() {
+                sequence.name.to_string()
+            } else {
+                format!("{}.{}", sequence.root_prefix, sequence.name)
+            };
             assert!(
-                text.contains(&format!("\"{namespace}{}\"", sequence.name)),
+                text.contains(&format!("\"{namespace}{local}\"")),
                 "{name} under {namespace}"
             );
             load_clean(text.as_bytes());

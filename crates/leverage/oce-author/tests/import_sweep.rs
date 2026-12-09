@@ -1,5 +1,5 @@
 //! A bounded deterministic mutation sweep over every document the importers read (importer note,
-//! "Test plan", hostile corpus): the 31 imported corpus fixtures as committed, every emitted
+//! "Test plan", hostile corpus): the imported corpus fixtures as committed, every emitted
 //! golden, and the three vendored v0 graphs. Every mutant returns a typed result; none panics
 //! (`catch_unwind` names the mutant). The sweep is split by document family so the runner spreads
 //! it over its threads; each family stays well inside the per-test time bound in a debug build.
@@ -150,21 +150,23 @@ const FAMILIES: &[(&str, &[&str])] = &[
         "economizer high limits",
         &["generic_air_economizer_high_limits_"],
     ),
-    (
-        "terminal units and generic",
-        &["cooling_only_", "generic_time_", "reheat_"],
-    ),
+    ("cooling only", &["cooling_only_"]),
+    ("overrides and timers", &["reheat_", "generic_time_"]),
     ("economizer subsequences", &["multizone_vav_economizer_"]),
     (
-        "multizone setpoints",
-        &[
-            "multizone_vav_freeze_",
-            "multizone_vav_outdoor_",
-            "multizone_vav_relief_",
-            "multizone_vav_return_",
-        ],
+        "freeze and outdoor airflow",
+        &["multizone_vav_freeze_", "multizone_vav_outdoor_"],
     ),
-    ("zones", &["thermal_zones_", "ventilation_zones_"]),
+    ("relief", &["multizone_vav_relief_"]),
+    ("return fans", &["multizone_vav_return_"]),
+    (
+        "zones",
+        &["thermal_zones_", "ventilation_zones_", "vav_single_"],
+    ),
+    (
+        "air handlers",
+        &["ahu_", "multizone_vav_plant_", "multizone_vav_supply_"],
+    ),
 ];
 
 /// The committed corpus fixtures of the family named `family`.
@@ -199,8 +201,13 @@ fn a_sweep_over_the_economizer_high_limit_fixtures_never_panics() {
 }
 
 #[test]
-fn a_sweep_over_the_terminal_unit_and_generic_fixtures_never_panics() {
-    sweep_family("terminal units and generic");
+fn a_sweep_over_the_cooling_only_fixtures_never_panics() {
+    sweep_family("cooling only");
+}
+
+#[test]
+fn a_sweep_over_the_override_and_timer_fixtures_never_panics() {
+    sweep_family("overrides and timers");
 }
 
 #[test]
@@ -209,13 +216,28 @@ fn a_sweep_over_the_economizer_subsequence_fixtures_never_panics() {
 }
 
 #[test]
-fn a_sweep_over_the_multizone_setpoint_fixtures_never_panics() {
-    sweep_family("multizone setpoints");
+fn a_sweep_over_the_freeze_and_outdoor_airflow_fixtures_never_panics() {
+    sweep_family("freeze and outdoor airflow");
+}
+
+#[test]
+fn a_sweep_over_the_relief_fixtures_never_panics() {
+    sweep_family("relief");
+}
+
+#[test]
+fn a_sweep_over_the_return_fan_fixtures_never_panics() {
+    sweep_family("return fans");
 }
 
 #[test]
 fn a_sweep_over_the_zone_fixtures_never_panics() {
     sweep_family("zones");
+}
+
+#[test]
+fn a_sweep_over_the_air_handler_fixtures_never_panics() {
+    sweep_family("air handlers");
 }
 
 #[test]

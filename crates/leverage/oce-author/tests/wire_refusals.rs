@@ -19,14 +19,14 @@ fn canonical() -> String {
 /// A minimal valid document with `connections` replaced by `connections`.
 fn with_connections(connections: &str) -> String {
     format!(
-        r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
+        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
     )
 }
 
 /// A minimal valid document whose one block has `value` as its one assignment's value.
 fn with_value(value: &str) -> String {
     format!(
-        r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
+        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","guard":"","ports":[],"class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
     )
 }
 
@@ -66,6 +66,7 @@ fn an_unknown_key_is_refused_with_its_name() {
 fn a_missing_key_is_refused_with_its_name() {
     for key in [
         "sequence",
+        "root_prefix",
         "derived_from",
         "params",
         "inputs",
@@ -135,7 +136,7 @@ fn the_cdl_word_extends_is_an_unknown_key() {
             "renamed",
             renamed,
             Location {
-                line: 3,
+                line: 4,
                 column: 11,
             },
         ),
@@ -143,7 +144,7 @@ fn the_cdl_word_extends_is_an_unknown_key() {
             "beside",
             beside,
             Location {
-                line: 4,
+                line: 5,
                 column: 11,
             },
         ),
@@ -194,7 +195,7 @@ fn a_wrong_type_is_refused() {
             "{value}: {result:?}"
         );
     }
-    let reference_in_sequence_param = r#"{"sequence":"s","derived_from":"","params":[{"name":"p","type":"Real","value":{"ref":"q"}}],"inputs":[],"outputs":[],"blocks":[],"connections":[]}"#;
+    let reference_in_sequence_param = r#"{"sequence":"s","root_prefix":"","derived_from":"","params":[{"name":"p","type":"Real","value":{"ref":"q"}}],"inputs":[],"outputs":[],"blocks":[],"connections":[]}"#;
     assert!(matches!(
         from_wire_str(reference_in_sequence_param),
         Err(WireError::WrongType { .. })
@@ -318,7 +319,7 @@ fn list_lengths_are_bounded() {
 fn string_lengths_are_bounded() {
     let named = |len: usize| {
         format!(
-            r#"{{"sequence":"{}","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":[]}}"#,
+            r#"{{"sequence":"{}","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":[]}}"#,
             "a".repeat(len)
         )
     };
@@ -369,7 +370,7 @@ fn duplicate_keys_are_refused_at_every_level() {
     );
     assert!(matches!(
         from_wire_str(&root),
-        Err(WireError::DuplicateKey { ref key, at: Location { line: 4, .. } }) if key == "derived_from"
+        Err(WireError::DuplicateKey { ref key, at: Location { line: 5, .. } }) if key == "derived_from"
     ));
     let nested = canonical().replacen("\"unit\": \"K\",", "\"unit\": \"K\", \"unit\": \"Pa\",", 1);
     assert!(matches!(
@@ -511,4 +512,32 @@ fn a_mutation_sweep_over_the_every_element_bundle_never_panics() {
         }
     }
     assert!(cases > 5_000, "{cases}");
+}
+
+#[test]
+fn the_previous_wire_shape_is_refused_even_for_an_empty_sequence() {
+    let previous = r#"{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":[]}"#;
+    assert!(matches!(
+        from_wire_str(previous),
+        Err(WireError::MissingKey { key, .. }) if key == "root_prefix"
+    ));
+}
+
+#[test]
+fn unconditional_declarations_still_require_explicit_guard_and_port_defaults() {
+    let canonical: serde_json::Value = serde_json::from_str(&canonical()).expect("wire");
+    for (list, key) in [
+        ("inputs", "guard"),
+        ("outputs", "guard"),
+        ("blocks", "guard"),
+        ("blocks", "ports"),
+    ] {
+        let mut previous = canonical.clone();
+        let removed = previous[list][0].as_object_mut().unwrap().remove(key);
+        assert!(removed.is_some(), "{list}[0].{key}");
+        assert!(matches!(
+            from_wire_str(&previous.to_string()),
+            Err(WireError::MissingKey { key: missing, .. }) if missing == key
+        ));
+    }
 }

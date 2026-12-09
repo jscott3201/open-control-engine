@@ -8,7 +8,8 @@
 
 use crate::location::Location;
 use crate::model::{
-    Annotations, Block, Bound, Boundary, Literal, ParameterType, SequenceParameter, SignalType,
+    Annotations, Block, Bound, Boundary, Literal, ParameterType, PortBounds, SequenceParameter,
+    SignalType,
 };
 
 use super::super::ParseError;
@@ -34,6 +35,7 @@ pub(in crate::text) const TAGS: &[&str] = &[
     "name",
     "label",
     "provisional",
+    "if",
 ];
 
 impl Parser<'_> {
@@ -232,6 +234,10 @@ impl Parser<'_> {
     /// nothing (`@provisional`).
     fn tag(&mut self, tag: &str, boundary: &mut Boundary) -> Result<(), ParseError> {
         match tag {
+            "if" => {
+                boundary.guard = Some(self.guard_string()?);
+                return Ok(());
+            }
             "min" => {
                 boundary.min = Some(self.bound(tag)?);
                 return Ok(());
@@ -311,9 +317,14 @@ impl Parser<'_> {
         self.sequence.blocks.push(block);
         self.spans.blocks.push(at);
         self.spans.assignments.push(Vec::new());
+        self.spans.ports.push(Vec::new());
         let index = self.sequence.blocks.len() - 1;
         if self.lx.peek()?.tok == Tok::Punct(b'(') {
             self.assignments(index)?;
+        }
+        if self.lx.peek()?.tok == Tok::Punct(b'@') {
+            self.tag_name("if")?;
+            self.sequence.blocks[index].guard = Some(self.guard_string()?);
         }
         if let Some(comment) = self.end_statement()? {
             self.sequence.blocks[index]
@@ -321,6 +332,64 @@ impl Parser<'_> {
                 .comments
                 .push(comment);
         }
+        Ok(())
+    }
+
+    fn guard_string(&mut self) -> Result<String, ParseError> {
+        let token = self.lx.next()?;
+        match token.tok {
+            Tok::Str(text) if !text.trim().is_empty() => Ok(text),
+            _ => Err(ParseError::new(
+                STRAY_TOKEN,
+                token.at,
+                "`@if` requires a nonblank quoted guard",
+            )),
+        }
+    }
+
+    /// Read a sparse override; the owner may be declared later in the document.
+    pub(super) fn port(&mut self, keyword: Location) -> Result<(), ParseError> {
+        room(self.port_statements.len(), keyword, "port overrides")?;
+        let (path, at) = self.dotted("a block port")?;
+        let Some((owner, name)) = path.split_once('.').filter(|(_, name)| !name.contains('.'))
+        else {
+            return Err(ParseError::new(
+                STRAY_TOKEN,
+                at,
+                "a port override names `block.port`",
+            ));
+        };
+        let owner = crate::Identifier::unchecked(owner);
+        let mut port = PortBounds::new(crate::Identifier::unchecked(name), None, None);
+        port.annotations = self.take_pending();
+        while self.lx.peek()?.tok == Tok::Punct(b'@') {
+            let sigil = self.lx.next()?;
+            let token = self.lx.next()?;
+            let tag = token.text(self.lx.src());
+            let bound = match tag {
+                "min" => &mut port.min,
+                "max" => &mut port.max,
+                _ => {
+                    return Err(ParseError::new(
+                        UNKNOWN_TAG,
+                        sigil.at,
+                        "an instance port takes only @min and @max",
+                    ));
+                }
+            };
+            if bound.is_some() {
+                return Err(ParseError::new(
+                    DUPLICATE_TAG,
+                    sigil.at,
+                    format!("duplicate `@{tag}`"),
+                ));
+            }
+            *bound = Some(self.bound(tag)?);
+        }
+        if let Some(comment) = self.end_statement()? {
+            port.annotations.comments.push(comment);
+        }
+        self.port_statements.push((owner, port, at));
         Ok(())
     }
 

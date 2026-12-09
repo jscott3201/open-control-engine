@@ -140,7 +140,7 @@ fn wire_to_text_to_wire_is_byte_identical_for_every_imported_corpus_fixture() {
     // every fixture `library_round_trip` imports. Its partition test holds `IMPORTED` and `REFUSED`
     // to the 46 corpus files, so the list cannot shrink without failing there, and the count is
     // asserted here too.
-    assert_eq!(IMPORTED.len(), 31, "the importable corpus fixtures");
+    assert_eq!(IMPORTED.len(), 40, "the importable corpus fixtures");
     let failures: Vec<String> = IMPORTED
         .iter()
         .filter_map(|name| text_round_trip_failure(name).map(|why| format!("{name}: {why}")))

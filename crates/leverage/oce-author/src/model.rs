@@ -37,6 +37,8 @@ pub struct Annotations {
 pub struct Sequence {
     /// The sequence name; the root block's local name.
     pub name: Identifier,
+    /// The dot-separated local qualifier before the sequence name, or empty for an unqualified root.
+    pub root_prefix: String,
     /// The opaque provenance id this sequence derives from (decision 5), or `None`. Named
     /// `derived_from`, not `extends`: that word is kept for CDL's composite inheritance
     /// (OBC specification §7.15; issue #529).
@@ -67,6 +69,7 @@ impl Sequence {
     pub fn new(name: Identifier) -> Self {
         Self {
             name,
+            root_prefix: String::new(),
             derived_from: None,
             params: Vec::new(),
             inputs: Vec::new(),
@@ -93,6 +96,13 @@ pub enum SignalType {
 }
 
 impl SignalType {
+    pub(crate) fn from_port(kind: oce_api::CatalogPortKind) -> Self {
+        match kind {
+            oce_api::CatalogPortKind::Integer => Self::Integer,
+            oce_api::CatalogPortKind::Boolean => Self::Boolean,
+            _ => Self::Real,
+        }
+    }
     /// The spelling in both forms: `Real`, `Integer` or `Boolean`.
     #[must_use]
     pub fn as_str(self) -> &'static str {
@@ -211,6 +221,8 @@ impl SequenceParameter {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Boundary {
+    /// The declaration guard in author spelling, before engine specialization.
+    pub guard: Option<String>,
     /// The connector name.
     pub name: Identifier,
     /// The connector type.
@@ -235,6 +247,7 @@ impl Boundary {
     #[must_use]
     pub fn new(name: Identifier, value_type: SignalType) -> Self {
         Self {
+            guard: None,
             name,
             value_type,
             quantity: None,
@@ -322,6 +335,10 @@ pub struct SemanticPoint {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct Block {
+    /// The declaration guard in author spelling, before engine specialization.
+    pub guard: Option<String>,
+    /// Sparse bounds on this configured instance's ports, in authored order.
+    pub ports: Vec<PortBounds>,
     /// The instance name.
     pub name: Identifier,
     /// The catalog class path, verbatim (`CDL.Reals.Hysteresis`).
@@ -337,9 +354,38 @@ impl Block {
     #[must_use]
     pub fn new(name: Identifier, class_path: impl Into<String>) -> Self {
         Self {
+            guard: None,
+            ports: Vec::new(),
             name,
             class_path: class_path.into(),
             assignments: Vec::new(),
+            annotations: Annotations::default(),
+        }
+    }
+}
+
+/// Bounds declared on an existing input or output of a configured leaf block.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PortBounds {
+    /// The configured connector name.
+    pub name: Identifier,
+    /// Inclusive minimum in connector units; at least one of the two bounds is required.
+    pub min: Option<Bound>,
+    /// Inclusive maximum in connector units.
+    pub max: Option<Bound>,
+    /// Text-only annotations of the `port` statement.
+    pub annotations: Annotations,
+}
+
+impl PortBounds {
+    /// An override with the supplied bounds and no text annotations.
+    #[must_use]
+    pub fn new(name: Identifier, min: Option<Bound>, max: Option<Bound>) -> Self {
+        Self {
+            name,
+            min,
+            max,
             annotations: Annotations::default(),
         }
     }

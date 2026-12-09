@@ -16,6 +16,15 @@ use std::fmt;
 /// The longest identifier, in bytes.
 pub const MAX_IDENTIFIER_BYTES: usize = 64;
 
+/// The empty qualifier or a bounded, dot-separated sequence of identifier segments.
+pub(crate) fn valid_root_prefix(prefix: &str) -> bool {
+    prefix.is_empty()
+        || prefix.len() <= crate::MAX_TOKEN_BYTES
+            && prefix
+                .split('.')
+                .all(|segment| check_identifier_syntax(segment).is_ok())
+}
+
 /// The longest provenance id, in bytes (decision 5).
 pub const MAX_PROVENANCE_ID_BYTES: usize = 256;
 
@@ -94,6 +103,7 @@ pub const TEXT_FORM_KEYWORDS: &[&str] = &[
     "in",
     "out",
     "block",
+    "port",
     "true",
     "false",
     "Real",

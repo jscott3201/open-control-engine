@@ -75,7 +75,7 @@ fn reserved_words_and_keywords_are_refused_as_declared_names() {
         assert!(check_declared_name(keyword).is_err(), "{keyword}");
     }
     for keyword in [
-        "sequence", "param", "out", "none", "Real", "Integer", "Boolean",
+        "sequence", "param", "port", "out", "none", "Real", "Integer", "Boolean",
     ] {
         assert_eq!(
             check_declared_name(keyword),

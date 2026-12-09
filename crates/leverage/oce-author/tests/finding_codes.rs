@@ -101,6 +101,7 @@ fn the_stage_one_code_table_is_the_notes() {
             "crossed-bounds",
             "invalid-provenance-id",
             "single-assignment",
+            "invalid-guard",
         ]
     );
     // Every code that names an engine defect uses the engine's spelling.

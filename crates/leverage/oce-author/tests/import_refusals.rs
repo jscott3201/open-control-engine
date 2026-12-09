@@ -290,7 +290,7 @@ fn constructs_outside_the_authoring_subset_are_refused_with_their_kind() {
         ),
         (
             "\"@id\": \"urn:oce:author:econ_enable.hys.u\",\n      \"@type\": \"S231:RealInput\",".to_owned(),
-            "\"@id\": \"urn:oce:author:econ_enable.hys.u\",\n      \"@type\": \"S231:RealInput\", \"S231:max\": 1,".to_owned(),
+            "\"@id\": \"urn:oce:author:econ_enable.hys.u\",\n      \"@type\": \"S231:RealInput\", \"S231:quantity\": \"Pressure\",".to_owned(),
             "port-attribute",
             node("hys.u"),
         ),

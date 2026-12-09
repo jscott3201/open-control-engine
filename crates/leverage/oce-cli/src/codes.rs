@@ -282,7 +282,7 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
     ("constant-member", "hasConstant (outside the subset)"),
     (
         "conditional-component",
-        "a conditional component (outside the subset)",
+        "an unsupported guard, conditional flag or conditional declaration site",
     ),
     (
         "array-connector",
@@ -298,7 +298,7 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "port-attribute",
-        "unit, quantity, displayUnit, min, max or nominal on a block port (not authorable)",
+        "an instance-port attribute other than a supported numeric bound",
     ),
     (
         "connector-attribute",
@@ -533,6 +533,10 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
     (
         "single-assignment",
         "two connections drive one block input or boundary output",
+    ),
+    (
+        "invalid-guard",
+        "a declaration guard is malformed or does not type-check against the sequence parameters",
     ),
 ];
 

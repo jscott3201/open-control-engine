@@ -36,7 +36,8 @@ pub(super) fn check(
     ports: &[Option<Ports<'_>>],
     findings: &mut Findings,
 ) {
-    // The first connection driving each resolved target, for the single-assignment check.
+    // The first certain driver of each certain target. The engine counts all other
+    // drivers after it specializes the graph.
     let mut driven: BTreeMap<(Counted<&str>, Counted<&str>), usize> = BTreeMap::new();
     for (index, connection) in sequence.connections.iter().enumerate() {
         let position = Anchor::Connection(index);
@@ -69,23 +70,25 @@ pub(super) fn check(
             );
             continue;
         }
-        let mut resolved = true;
+        let mut certain = true;
         for (end, endpoint) in [
             (End::Source, &connection.source),
             (End::Target, &connection.target),
         ] {
-            if let Some((code, detail)) = resolve(declared, ports, end, endpoint) {
-                resolved = false;
-                findings.error(
-                    position,
-                    code,
-                    subject.as_str(),
-                    format!("`{spelled}`: {detail}"),
-                );
+            match resolve(sequence, declared, ports, end, endpoint) {
+                Ok(unconditional) => certain &= unconditional,
+                Err((code, detail)) => {
+                    certain = false;
+                    findings.error(
+                        position,
+                        code,
+                        subject.as_str(),
+                        format!("`{spelled}`: {detail}"),
+                    );
+                }
             }
         }
-        // A target only a resolved connection names; a repeat drives one input twice.
-        if resolved && is_known(declared, ports, &connection.target) {
+        if certain {
             let target = match &connection.target {
                 Endpoint::Boundary(name) => (Counted(name.as_str()), Counted("")),
                 Endpoint::Port { block, port } => (Counted(block.as_str()), Counted(port.as_str())),
@@ -108,18 +111,6 @@ pub(super) fn check(
     }
 }
 
-/// Whether a target's interface is known (its block's ports resolved), so `resolve` judged it.
-fn is_known(declared: &Declared<'_>, ports: &[Option<Ports<'_>>], target: &Endpoint) -> bool {
-    match target {
-        Endpoint::Boundary(_) => true,
-        Endpoint::Port { block, .. } => declared
-            .blocks
-            .get(block.as_str())
-            .and_then(|i| ports.get(i))
-            .is_some_and(Option::is_some),
-    }
-}
-
 /// The syntax problem of an endpoint, if any: every part must be an identifier.
 fn syntax_problem(endpoint: &Endpoint) -> Option<String> {
     let parts: &[(&str, &str)] = match endpoint {
@@ -136,13 +127,15 @@ fn syntax_problem(endpoint: &Endpoint) -> Option<String> {
 /// The longest port list an `unknown-port` detail spells out.
 const PORT_HINT_LIMIT: usize = 16;
 
-/// What a well-formed endpoint fails to name, as `(code, detail)`, or `None` when it resolves.
+/// Resolve one well-formed endpoint. `Ok(true)` means that this port survives every
+/// binding; `Ok(false)` means it is guarded or its owner's interface is already in error.
 fn resolve(
+    sequence: &Sequence,
     declared: &Declared<'_>,
     ports: &[Option<Ports<'_>>],
     end: End,
     endpoint: &Endpoint,
-) -> Option<(&'static str, String)> {
+) -> Result<bool, (&'static str, String)> {
     let unknown = match end {
         End::Source => UNKNOWN_SOURCE,
         End::Target => UNKNOWN_TARGET,
@@ -150,12 +143,12 @@ fn resolve(
     match endpoint {
         Endpoint::Boundary(name) => {
             let name = name.as_str();
-            let (wanted, other) = match end {
-                End::Source => (&declared.inputs, &declared.outputs),
-                End::Target => (&declared.outputs, &declared.inputs),
+            let (wanted, other, boundaries) = match end {
+                End::Source => (&declared.inputs, &declared.outputs, &sequence.inputs),
+                End::Target => (&declared.outputs, &declared.inputs, &sequence.outputs),
             };
-            if wanted.contains(name) {
-                return None;
+            if let Some(index) = wanted.get(name) {
+                return Ok(boundaries[index].guard.is_none());
             }
             let what = if other.contains(name) {
                 match end {
@@ -169,18 +162,20 @@ fn resolve(
             } else {
                 "not declared"
             };
-            Some((unknown, format!("the {} `{name}` is {what}", end.word())))
+            Err((unknown, format!("the {} `{name}` is {what}", end.word())))
         }
         Endpoint::Port { block, port } => {
             let Some(index) = declared.blocks.get(block.as_str()) else {
-                return Some((
+                return Err((
                     unknown,
                     format!("the {} block `{block}` is not declared", end.word()),
                 ));
             };
             // Ports are unknown when the block's class or parameters were refused; that
             // finding is the one to fix first.
-            let ports = ports.get(index)?.as_ref()?;
+            let Some(ports) = &ports[index] else {
+                return Ok(false);
+            };
             let (wanted, other, listed, side, other_side) = match end {
                 End::Source => (
                     &ports.outputs,
@@ -198,7 +193,7 @@ fn resolve(
                 ),
             };
             if wanted.contains(port.as_str()) {
-                return None;
+                return Ok(sequence.blocks[index].guard.is_none());
             }
             let hint = if other.contains(port.as_str()) {
                 format!("`{port}` is an {other_side}")
@@ -215,7 +210,7 @@ fn resolve(
                 }
                 format!("its {side}s are: {}", names.join(", "))
             };
-            Some((
+            Err((
                 UNKNOWN_PORT,
                 format!(
                     "block `{block}` (`{}`) has no {side} port `{port}`; {hint}",

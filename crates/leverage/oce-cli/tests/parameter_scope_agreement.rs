@@ -185,8 +185,8 @@ fn leaf_guard_document(literal: &str) -> Vec<u8> {
 fn a_leaf_guard_over_a_real_member_is_one_verdict_in_every_spelling_for_the_engine_and_oce() {
     // Issue #759: over `yMax` at 2^53 the Real sum rounds back, the guard is false and the PID
     // is left without its output. Before, the Integer spellings loaded (`oce id` printed an id)
-    // and the Real ones were refused. The authoring layer has no conditional components: `oce
-    // import` refuses every spelling alike, with one code.
+    // and the Real ones were refused. Authoring supports guards on leaf blocks and root ports;
+    // this guard sits on the PID's own output, so `oce import` refuses every spelling alike.
     let spellings = [
         "9007199254740992",
         "9007199254740992.0",

@@ -12,7 +12,7 @@
 //! which stays a warning finding that refuses nothing (decision 14 as amended for issue #879:
 //! `stage-zero-hold`). [`validate()`] runs both stages.
 //!
-//! Every finding carries an exact code string. [`STAGE_ONE_CODES`] lists the twenty-six stage-1 codes;
+//! Every finding carries an exact code string. [`STAGE_ONE_CODES`] lists the stage-1 codes;
 //! a code the engine also uses has the engine's [`oce_api::DiagCode`] spelling. The returned list is
 //! sorted by the subject's authored position, then code, then detail, and deduplicated, so it is
 //! a pure function of the model.
@@ -21,11 +21,13 @@ mod blocks;
 mod bounds;
 pub(crate) mod catalog;
 mod connections;
+mod declarations;
 mod engine;
 mod engine_severity;
 mod index;
 pub(crate) mod members;
 mod names;
+pub(crate) use names::exact_as_real;
 mod semantic;
 mod suffixes;
 
@@ -112,6 +114,8 @@ mod codes {
     /// connection list repeats; the engine's own `single-assignment` covers the rest in stage 2
     /// (it refuses every double-driver shape since GitHub #477).
     pub const SINGLE_ASSIGNMENT: &str = "single-assignment";
+    /// A declaration's guard cannot be expressed or typed in its sequence scope.
+    pub const INVALID_GUARD: &str = "invalid-guard";
 
     /// Every stage-1 code, in the order of the authoring note's table.
     pub const STAGE_ONE_CODES: &[&str] = &[
@@ -141,6 +145,7 @@ mod codes {
         CROSSED_BOUNDS,
         INVALID_PROVENANCE_ID,
         SINGLE_ASSIGNMENT,
+        INVALID_GUARD,
     ];
 }
 
@@ -227,6 +232,7 @@ pub(crate) enum Anchor {
     Output(usize),
     /// A block, then (`Some(j)`) its assignment `j`.
     Block(usize, Option<usize>),
+    Port(usize, usize),
     Connection(usize),
 }
 
@@ -261,7 +267,7 @@ impl Findings {
         self.items.push(finding);
     }
 
-    fn finish(mut self) -> Vec<Finding> {
+    pub(crate) fn finish(mut self) -> Vec<Finding> {
         self.items.sort_by(|a, b| {
             compared();
             (a.anchor, a.code, &a.detail, &a.subject)
@@ -352,6 +358,7 @@ pub(crate) fn author_side_with_ports(
         .iter()
         .map(|ports| ports.as_ref().map(index::Ports::new))
         .collect();
+    declarations::check(sequence, &declared, &ports, &mut findings);
     connections::check(sequence, &declared, &ports, &mut findings);
     drop(ports);
     (findings.finish(), resolved)

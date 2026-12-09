@@ -5,7 +5,7 @@
 //! [`EmitError::Invalid`] on any error finding, so it never writes a document it knows to be
 //! wrong. It then writes one flat, single-root document in the fixed layout of
 //! [`writer`](self): authored order everywhere, never sorted; instance IRIs
-//! `{namespace}{sequence}.{local}`; block classes under the fixed class base; only the
+//! `{root}.{local}` with the sequence's local qualifier retained; block classes under the fixed class base; only the
 //! assignments the author wrote; boundary `unit`, `quantity` and `displayUnit` and no semantic
 //! record. The bytes are checked against [`oce_api::MAX_CXF_BYTES`] before they are returned.
 //! Emitting one model twice yields identical bytes; text-form annotations and suffixes never
@@ -145,7 +145,11 @@ pub(crate) fn write(
     options: &EmitOptions,
     ports: &[Option<ClassPorts>],
 ) -> Result<Vec<u8>, EmitError> {
-    let scheme = Scheme::new(&options.namespace, sequence.name.as_str());
+    let scheme = Scheme::new(
+        &options.namespace,
+        &sequence.root_prefix,
+        sequence.name.as_str(),
+    );
     let bytes = writer::document(sequence, &scheme, ports)?.into_bytes();
     check_size(bytes.len())?;
     Ok(bytes)

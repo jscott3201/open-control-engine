@@ -458,7 +458,7 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
   `tests/import_refusals.rs` earns each of the other twenty-seven.
 - **The report** is stdout under `-o` and on every refusal. `dropped` lists what the importer
   read and did not carry, in reading order: each `{ "property", "subject", "value" }`, with
-  `property` one of `root-type`, `label`, `unit`, `quantity`, `display-unit`, `min`, `max` and
+  `property` one of `root-type`, `label`, `unit`, `quantity`, `display-unit`, `min`, `max`, `false-conditional-flag` and
   `value` as the document wrote it. `normalised` lists each boundary or port typed by a
   constant package and read as the Integer the engine reads it as:
   `{ "data_type", "subject", "to" }`. Without `-o` the document is stdout and the report is
@@ -469,16 +469,12 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
 ### The round trip
 
 `oce import FILE | oce emit - --from text | oce id - --from cxf` prints the line `oce id FILE`
-prints wherever `oce emit` accepts the imported sequence, with one exception by design:
+prints wherever `oce emit` accepts the imported sequence. For example,
+`http://example.org#g36.source.reheat_overrides` imports as
+`sequence reheat_overrides @rootPrefix g36.source`. The qualifier between the namespace and
+the sequence name is retained in wire JSON as `root_prefix`.
 
-**A name prefix on the root** (importer note, decision 14). The importer keeps the trailing
-identifier of the root `@id` as the sequence name, and names are inside the id. A root such as
-`http://example.org#g36.source.reheat_overrides` carries `g36.source.` between its namespace
-and that identifier, which no emitted document can spell (a namespace ends in `#`, `/` or
-`:`). The round trip has the id of the original with its root re-stamped to
-`<namespace><sequence>`. Every G36 corpus fixture the importer accepts is in this class.
-
-An Integer literal on a Real parameter is not a second case (issue #683). The importer keeps
+An Integer literal on a Real parameter also retains its identity (issue #683). The importer keeps
 `k = 0` as written and the emitter writes a Real parameter's value as a Real, and the engine
 holds an Integer bound to a Real parameter as that Real, an element of a Real array included,
 so both spellings have one id. Until engine 0.6.0 the id told them apart and this round trip
@@ -503,14 +499,13 @@ its row from one `OCE_BLESS_CLI=1` run, and no count is written down here. The c
 | --- | --- |
 | `refused` | the importer refuses the document under one stable code (the detail), and writes nothing |
 | `same-id` | imported, emitted, and the id is the original's |
-| `same-id-restamped` | imported, emitted, and the id is the original's once its root is re-stamped; the detail is the name prefix |
 | `warned` | imported; the original loads with a warning the authoring layer counts as an error and `oce emit` answers no; what the emitter alone writes has the original's id |
 | `author-refused` | imported; the original loads, and stage 1 refuses the sequence, so nothing is emitted |
 | `no-id` | imported; the original does not load in an engine, so it has no id, and `oce emit` answers no |
 
-A round trip whose id differs for a reason other than the two above fails the test: that is a
-finding, not a class. One split is asserted by hand, the importer note's: of the 46 G36
-catalog fixtures, 31 import and round-trip under the re-stamp and 15 are refused. For each
+A round trip whose id differs fails the test. Of the 46 G36 catalog fixtures, 40 import
+with the original, independently pinned ID; four nested documents and two parameter expressions
+are refused. The CLI also classifies `member_list_interface`, outside those 46. For each
 imported document the test also holds the text and the wire output to the sequence
 `oce_author::import_cxf` returns, each canonical in its form, `oce emit` to one answer for
 both, and the report's lists to the importer's.
