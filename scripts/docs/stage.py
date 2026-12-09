@@ -243,6 +243,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 
 # Design notes
 
+- [Names of vector and matrix port elements](docs/design/port-names.md)
 - [Compiled-schedule blob (OCEB)](docs/design/compiled-schedule-blob.md)
 - [Authoring layer (M2)](docs/design/authoring-layer.md)
 - [The `oce check` load report](docs/design/check.md)
