@@ -39,6 +39,7 @@ mod reals_sources;
 mod reals_transcendental;
 mod reals_vector_reductions;
 mod routing;
+mod sample_clock;
 mod sequences;
 mod source_pulse;
 mod source_timetable;

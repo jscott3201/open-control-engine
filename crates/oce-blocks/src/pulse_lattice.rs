@@ -18,7 +18,7 @@
 //!
 //! with `ulp(x)` the distance from `|x|` to the next larger `f64` (`crate::dwell::ulp`).
 //!
-//! - `1e-9` is the periodic family's index tolerance (`SAMPLE_INDEX_EPS` in `logical.rs`).
+//! - `1e-9` is the relative part of the periodic family's index tolerance.
 //! - Four units of the clock, the dwell rule's term (issue #883), cover the rounding of the
 //!   instants and of the quotient at any magnitude: one unit is 3.7e-9 s at 31,536,000 s and
 //!   2.4e-7 s at 1.7e9 s, far more than `1e-9` of a sub-second period. Measured in a float-exact
@@ -40,11 +40,11 @@
 //! Every operation is an IEEE-754 comparison, addition, subtraction, multiplication or division,
 //! `floor` (exact), or an integer shift on the bit pattern, so the answer is the same bit on every
 //! target. The periodic family (`SampleTrigger`, the sampled `Discrete` classes) keeps its own
-//! index rule; its limit at large `|t|` is issue #919.
+//! index rule evaluated at the boundary (`crate::sample_lattice`, issue #919).
 
 use crate::dwell::ulp;
-use crate::logical::SAMPLE_INDEX_EPS;
 use crate::math;
+use crate::sample_lattice::RELATIVE;
 
 /// The tolerance's term in units in the last place of the larger of `|t|` and `|anchor|`.
 const UNITS: f64 = 4.0;
@@ -76,7 +76,7 @@ pub(crate) fn pulse_high(t: f64, anchor: f64, period: f64, width: f64) -> bool {
         anchor.abs()
     };
     let units = UNITS * ulp(scale) / period;
-    let sum = SAMPLE_INDEX_EPS + units;
+    let sum = RELATIVE + units;
     let cap_high = CAP * width;
     let cap_low = CAP * (1.0 - width);
     let cap = if cap_high < cap_low {

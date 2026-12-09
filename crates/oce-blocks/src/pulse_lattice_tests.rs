@@ -32,9 +32,9 @@
 //! regression tests pin the frames they read late.)
 
 use crate::dwell_tests::{Draws, two_to};
-use crate::logical::SAMPLE_INDEX_EPS;
 use crate::math;
 use crate::pulse_lattice::pulse_high;
+use crate::sample_lattice::RELATIVE;
 
 /// The rule as the design note writes it, independent of the helper's arithmetic: with
 /// `tol = min(1e-9 + 4 * ulp(max(|t|, |anchor|)) / period, width / 4, (1 - width) / 4)` and
@@ -493,7 +493,7 @@ impl Misreads {
         };
         self.frames += 1;
         self.exact_floor += usize::from(rejected(0.0) != expected);
-        self.index_tolerance_alone += usize::from(rejected(SAMPLE_INDEX_EPS) != expected);
+        self.index_tolerance_alone += usize::from(rejected(RELATIVE) != expected);
     }
 
     /// Whether a rejected rule's `count` is at least a quarter of a percent of the frames: the

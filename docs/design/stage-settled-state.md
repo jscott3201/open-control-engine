@@ -673,8 +673,8 @@ independent review. The rest are this note's own. No question is left open.
       a nominal whole-frame hold lasts one frame longer on a share of events (section 2.3),
       where the tool fires at the named frame.
     - *(b) A relative tolerance*, `t >= tNext - 1e-9 * holdDuration`, after the ratio epsilon
-      the periodic classes use (`SAMPLE_INDEX_EPS = 1e-9` in `blocks/discrete_sampled.rs` and
-      `blocks/logical.rs`, for `SampleTrigger` and the sampled `Discrete` family). It fires at
+      the periodic classes used at the time (now the relative term in the
+      [periodic sample boundary rule](periodic-sample-index.md)). It fires at
       the named frame and matches the tool inside `canonicalize.py`'s window. It weakens the
       property to "never closer than `holdDuration * (1 - 1e-9)`", changes outputs of today's
       `Stage` that this issue did not ask to change, and leaves `Stage` unlike the other

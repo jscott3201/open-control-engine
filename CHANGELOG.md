@@ -64,6 +64,29 @@ and a gate that accepted any text would restore exactly the false assurance desc
   more can still switch a frame late. History interpolation, the checkpoint ring and saved state
   are unchanged; no golden moves.
 
+- **`SampleTrigger` and the sampled `Discrete` classes fire on the frame they name at large
+  model times** (GitHub #929, issue #919; owner rulings of 2026-12-08; design note
+  `docs/design/periodic-sample-index.md`). Their sample index had a tolerance of `1e-9` of a
+  period and no term in clock units, so from about 3e7 s (a year in UNIX seconds) at a frame step
+  that is not a power of two a frame the clock rounds short of a sample instant sampled a frame
+  late: up to 80,000 wrong firings in 100,000 frames (`Sampler`, 0.3 s frames, 0.6 s period).
+  `SampleTrigger`, `Sampler`, `ZeroOrderHold`, `FirstOrderHold` and `UnitDelay` now share one
+  decision: the early window of boundary `b_k = anchor + k * period` is
+  `min(1e-9 + 4 ulp(max(|b_k|, |anchor|))/period, 1/4)` cells, evaluated at the boundary
+  so the index never moves backward. The anchor is the folded phase or the `Discrete` classes'
+  six-decimal origin, which stays. The index, both first-frame gates and snapshot validation use
+  it. Before implementation, experimental copies of the five classes matched the reference on
+  all 636.1 million regular frames across three host clocks. The committed tests check the
+  production code against shared boundary cases, cadence sweeps, the arithmetic error bound
+  and snapshot continuation. Within that bound at a tolerance edge either decision is allowed,
+  deterministically. The resolvable domain is a host obligation
+  ([host responsibilities](docs/host-responsibilities.md)); outside it the engine guarantees no
+  panic, a monotone index, no self-refused state and restore equal to uninterrupted execution.
+  Restore now accepts the origin a `Discrete` class wrote at `start = -2^50`,
+  `samplePeriod = 0.3`, fixing a pre-existing self-refusal. The stored index changes meaning, which
+  is why the workspace is 0.8.0 and a 0.7.0 snapshot is refused (GitHub #926). State layouts and
+  every existing golden row are unchanged.
+
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
   (GitHub #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,
   section 4.2.1). Both are a pulse train on a lattice of cells `anchor + k * period`, true for

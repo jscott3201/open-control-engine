@@ -52,8 +52,8 @@ family's index tolerance `1e-9` plus the dwell rule's four units of the clock, c
 of the narrower stretch. One helper (`blocks/pulse_lattice.rs`, `pulse_high`) serves both
 classes; the generator carries its own copy (`tools/golden-gen/src/pulse_lattice.rs`). One
 golden row moved, two provenance records state the new rule, and two added goldens pin its
-clock-unit term, each by owner ruling (section 4.2.1). The periodic family keeps its rule; its
-limit at large time is issue #919.
+clock-unit term, each by owner ruling (section 4.2.1). That amendment left the periodic family’s
+sample index unchanged.
 
 **What this note supersedes.** In [`Stage` stores its settled state](stage-settled-state.md):
 decision 10 ("the expiry comparison stays exact"); the words "(exact, by construction)" in the
@@ -127,8 +127,8 @@ as today.
 
 ### 2.1 The term proportional to the duration
 
-`1e-9 * d` is the constant the periodic classes use for their sample index (`SAMPLE_INDEX_EPS`
-in `blocks/logical.rs` and `blocks/discrete_sampled.rs`). Here it covers a clock whose *rate*
+`1e-9 * d` uses the relative term of the periodic sample index (`RELATIVE` in
+`blocks/sample_lattice.rs`). Here it covers a clock whose *rate*
 is slightly off. A host that advances time by adding the period rounds once a frame, always the
 same way inside a binade, so over `n` frames the clock is off by up to `n` half-units: an error
 proportional to the duration, which no fixed number of units covers. Measured: with this term
@@ -421,7 +421,7 @@ high when x - floor(x) < width
   finite, by a fold that overflows or by a folded phase above about 1.8e302 s, whose rounding to
   six decimals overflows. `VariablePulse`'s minimum hold keeps the dwell rule, its state layout
   is unchanged, and there is no version bump.
-- **`1e-9`** is the periodic family's index tolerance (`SAMPLE_INDEX_EPS`, `blocks/logical.rs`).
+- **`1e-9`** is the relative term of the periodic family's index tolerance.
   Alone it is not enough: one unit of the clock is 3.7e-9 s at 31,536,000 s, 1.2e-7 s at 1e9 s
   and 2.4e-7 s at 1.7e9 s, far more than `1e-9` of a sub-second period.
 - **Four units of the clock**, the dwell rule's term with `ulp` from `blocks/dwell.rs`, cover the
@@ -478,10 +478,10 @@ high when x - floor(x) < width
   and ±1.7e9 s against an integer oracle on the frame index, about 3 million frames, and
   require the plain floor (near zero) and `1e-9` alone (at large magnitudes) to misread at
   least a quarter of a percent of them.
-- **The periodic family is not touched.** `SampleTrigger` and the sampled `Discrete` classes
-  keep their index rule (section 4.3); they have the same limit at large `|t|` (at 0.3 s frames,
+- **The pulse change did not touch the periodic family.** `SampleTrigger` and the sampled `Discrete` classes
+  kept their index rule (section 4.3); they had the same limit at large `|t|` (at 0.3 s frames,
   2,666 and 5,333 of 100,000 frames wrong from 31,536,000 s and 1.7e9 s), and that is
-  issue #919.
+  the limit addressed by [issue #919](periodic-sample-index.md).
 
 #### 4.2.2 The first full moving-average window (issue #909)
 
@@ -512,6 +512,10 @@ is standalone; it does not depend on the periodic classes' issue #919.
 
 ### 4.3 Why the periodic classes keep their own rule
 
+**Superseded (2026-12-08, issue #919).** The fixed `1e-9` sample-index tolerance described
+here was the rule at the time of #910. The [periodic sample boundary rule](periodic-sample-index.md)
+keeps `1e-9` as its relative term and also accounts for the clock unit at the boundary and anchor.
+
 `SampleTrigger` and the sampled `Discrete` classes are `sample(t0, period)`: an indexed lattice,
 whose origin the source itself rounds to six decimals (`CDL/Logical/Sources/SampleTrigger.mo`,
 `CDL/Discrete/Sampler.mo`). Their `1e-9` recovers an integer index and shortens nothing
@@ -523,7 +527,8 @@ mandated; both answer "which frame is this instant", for two different construct
 instant. `Sources.Pulse` and `VariablePulse`'s cycle window ask the lattice's question too, and
 since issue #910 answer it with the index tolerance and the clock-unit term together
 ([section 4.2.1](#421-the-pulse-lattice-issue-910)); the periodic family's own limit at large
-time is issue #919.
+time is addressed separately by the [periodic sample boundary rule](periodic-sample-index.md)
+(issue #919). It evaluates the clock unit at a fixed boundary and anchor, not at the frame.
 
 ### 4.4 NaN, site by site
 

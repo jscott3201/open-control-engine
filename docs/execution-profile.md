@@ -207,18 +207,19 @@ its version since the workspace moved to 0.7.0 (issue #835).
 `SampleTrigger`'s instants are the lattice `mod(shift, period) + k · period` for every integer
 `k`, of any sign, so a run that starts at negative time fires the instants before `t = 0` as the
 pinned `SampleTrigger.mo` does (issue #835; the
-[design note](design/sample-trigger-negative-start.md)). The block's index at a frame is
-`floor((t - mod(shift, period)) / period + 1e-9)`. Its first frame emits `true` only when the
-start is one of its instants (within `1e-9 · period`, the tolerance of its index; Modelica
+[design note](design/sample-trigger-negative-start.md)). The block and the four sampled
+`Discrete` classes use the [periodic sample index](design/periodic-sample-index.md):
+the window is `min(1e-9 + 4*ulp(max(|boundary|,|anchor|))/period, 1/4)` cells, subject
+to the documented arithmetic band. Its first frame emits `true` only when the
+start is one of its instants within this window (Modelica
 rounds its first instant to 1e-6 s) and anchors the index, whatever the start time; a later
 frame emits `true` when its index is past the stored one. A frame that spans several instants
 fires once; the first time that happens it warns, once per instance. The first frame never
 warns.
 
 **A first frame just after an instant fires** (owner ruling of 2026-12-01 on issue #835). The
-tolerance is the same on both sides of an instant, so a run whose first frame lies up to
-`1e-9 · period` after a lattice point fires at that frame: up to 1e-9 s at a 1 s period and
-8.64e-5 s at a daily one. The pinned source does not: its first instant is at or after the
+tolerance is tested on both sides of an instant, so a run whose first frame is just
+after a lattice point can fire at that frame. The pinned source does not: its first instant is at or after the
 start. This holds for every lattice point, of any `k`, and was already so for the instants at
 or after zero (a start at `t = 1e-10` with `period = 1` fired before issue #835 and fires now).
 What issue #835 adds are the starts just after a lattice point below zero. Two are pinned:
@@ -237,9 +238,10 @@ run does not warn again, and a `resume` (which re-seeds state) re-arms the warni
 the index anew. A restored region must hold exactly the index of the snapshot's model time and
 no flag bit beyond the two, with `started` set.
 
-**What a host must keep.** At most one instant of a `SampleTrigger` per frame interval (a frame
-step at or below its `period`), and at most one change of a `Change`'s input per frame interval,
-which frame sampling gives anyway. Everything inside a frame interval is shown at the frame's
+**What a host must keep.** To observe every sample separately, supply a resolvable clock and
+advance by at most one **reached index** per interval. A step equal to `period` alone is not
+a guarantee for arbitrary frames at a tolerance edge. Keep at most one change of a `Change`'s
+input per frame interval, which frame sampling gives anyway. Everything inside a frame interval is shown at the frame's
 time with the frame's values: an instant between frames is sampled with the frame's inputs, not
 the instant's (a `TriggeredSampler` behind `SampleTrigger(1.4 s)` at 1 s frames samples `u` at
 2 s for the instant at 1.4 s).
@@ -383,12 +385,12 @@ true when x - floor(x) < width
 | Boundary | HostTick v1 behavior |
 | --- | --- |
 | Why | At a frame period that is not a power of two the frame that should open or close a pulse is often a rounding short of the edge, and the classes read it a frame late. |
-| The terms | `1e-9` is the periodic family's index tolerance; four units of the clock cover the rounding of the instants and of the quotient at any magnitude (one unit is 2.4e-7 s at 1.7e9 s). |
+| The terms | `1e-9` is the relative term in the periodic family's index tolerance; four units of the clock cover the rounding of the instants and of the quotient at any magnitude (one unit is 2.4e-7 s at 1.7e9 s). |
 | The cap | A quarter of the narrower of the true and false stretches, so a frame exactly on a start is true and one exactly on a fall false however narrow either stretch, down to a few units of the quotient `(t - anchor) / period`. |
 | On which clocks | A host that supplies each frame instant to within a unit in the last place (the nearest `f64`, `t0 + k * dt` or `k * dt`): at 0.1, 0.2, 0.3 and 1/3 s frames from starts between -1.7e9 and 1.7e9 s, a float-exact port of the rule (not the engine) read none of 957 million frames wrong; the engine's own tests drive both classes over about 3 million such frames, and two goldens pin frames at 1767225600 s that the `1e-9` term alone reads wrong. A clock made by adding the period drifts past the tolerance (at 0.1 s frames from 0, after about 1535 s); that is the host's ([host responsibilities](host-responsibilities.md)). |
 | Early by | At most `1e-9 * period + 4 * ulp(max(|t|, |anchor|))`: a frame that close before an edge counts as on it. 9.5e-7 s at 1.7e9 s for a period of a second or less. |
 | Against the source | `Sources.Pulse`'s `sample(t0, period)` instants are not rounded one by one, and neither is the lattice. `VariablePulse.mo` rounds each cycle start `k * period` to six decimals; the engine does not, so a start can differ by up to 5e-7 s where `k * period` is not a multiple of 1e-6 (a period of 1/3 s). |
-| Unchanged | `Sources.Pulse` at width 1 is true; a time that is not finite is false; invalid parameters degrade as before. `VariablePulse` is false at `u <= 0`, true at `u >= 1`, false for a non-finite `u`, `t` or `t0` (at `u = +inf` the source's arithmetic gives true); its minimum hold keeps the dwell rule; no state layout changes. A period that is not finite or not positive is false: `VariablePulse`'s adjusted period is `+inf` for a minimum hold above about 8.9e307 s, where the source's cycle is false too. The periodic family (`SampleTrigger`, the sampled `Discrete` classes) keeps its own index rule (issue #919). |
+| Unchanged | `Sources.Pulse` at width 1 is true; a time that is not finite is false; invalid parameters degrade as before. `VariablePulse` is false at `u <= 0`, true at `u >= 1`, false for a non-finite `u`, `t` or `t0` (at `u = +inf` the source's arithmetic gives true); its minimum hold keeps the dwell rule; no state layout changes. A period that is not finite or not positive is false: `VariablePulse`'s adjusted period is `+inf` for a minimum hold above about 8.9e307 s, where the source's cycle is false too. The periodic family (`SampleTrigger`, the sampled `Discrete` classes) uses its [sample index rule](design/periodic-sample-index.md), evaluating the clock unit at the boundary and anchor rather than the frame (issue #919). |
 
 ## Host observation
 

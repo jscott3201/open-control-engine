@@ -62,6 +62,13 @@ Panic, allocation failure, process termination and external host effects are out
 Capture/restore do not create a storage transaction. A later delivery failure cannot undo a frame.
 At restored time, another accepted frame is another HostTick transition, not event iteration.
 
+`SampleTrigger` and the four sampled `Discrete` classes validate **one exact stored index**:
+the [periodic sample decision](design/periodic-sample-index.md) at the restored clock.
+Even within the bounded tolerance edge, the adjacent index is refused. A six-decimal
+`Discrete` origin must be producible by initialization at some start no later than that
+clock. This fixes a pre-existing self-refusal at `start = -2^50`, `samplePeriod = 0.3`,
+without adding a state word or refusal variant.
+
 ## Compatibility and deterministic refusal
 
 OCE compares complete structures, not just a collision-prone fingerprint. Incompatible structural

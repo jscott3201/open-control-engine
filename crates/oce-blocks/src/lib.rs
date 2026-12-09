@@ -89,6 +89,7 @@ mod reals_vector_reductions;
 mod registry;
 #[cfg(feature = "std")]
 mod resolved_ports;
+mod sample_lattice;
 
 #[cfg(feature = "std")]
 pub use catalog::catalog;
@@ -1014,3 +1015,6 @@ mod discrete_tests;
 
 #[cfg(test)]
 mod utilities_tests;
+
+#[cfg(test)]
+mod sample_lattice_tests;

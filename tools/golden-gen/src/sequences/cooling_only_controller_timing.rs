@@ -54,9 +54,9 @@ impl UnitDelayState {
     pub(super) fn sample(&mut self, t: f64, input: f64, period: f64) -> f64 {
         if !self.initialized {
             self.t0 = initial_sample_time(t, period);
-            self.last_index = sample_index(t, self.t0, period);
-            let sample_position = (t - self.t0) / period;
-            if (sample_position - self.last_index as f64).abs() <= 1e-9 {
+            let (index, on_grid) = crate::sample_clock::sample_position(t, self.t0, period, true);
+            self.last_index = index;
+            if on_grid {
                 self.staged = input;
             }
             self.initialized = true;

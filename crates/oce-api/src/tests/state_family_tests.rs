@@ -242,6 +242,69 @@ fn sampled_clock_state_continues_bit_exactly() {
 }
 
 #[test]
+fn periodic_clocks_resume_from_their_own_bytes_at_the_resolution_limit_and_beyond() {
+    for class in [
+        "CDL.Logical.Sources.SampleTrigger",
+        "CDL.Discrete.Sampler",
+        "CDL.Discrete.ZeroOrderHold",
+        "CDL.Discrete.FirstOrderHold",
+        "CDL.Discrete.UnitDelay",
+    ] {
+        for (start, period, shift) in [
+            (31_536_000.0_f64, 0.6, 0.0),
+            (-(1_i64 << 47) as f64, 1.0, 0.5),
+            (-(1_i64 << 48) as f64, 1.0, 0.5),
+            (-(1_i64 << 52) as f64, 1.0, 0.5),
+            (-(1_i64 << 50) as f64, 0.3, 0.0),
+        ] {
+            let parameters = if class.ends_with("SampleTrigger") {
+                params(&[
+                    ("period", Value::Real(period)),
+                    ("shift", Value::Real(shift)),
+                ])
+            } else {
+                params(&[("samplePeriod", Value::Real(period))])
+            };
+            let graph = model(class, parameters);
+            let fresh = || {
+                let mut engine = Engine::new();
+                engine
+                    .build_model_in_memory(graph.clone(), Some("urn:test:periodic-clock"))
+                    .unwrap();
+                engine
+            };
+            let mut run = fresh();
+            let mut entries = inputs(&graph, false);
+            advance(&mut run, start, &entries).unwrap();
+            if period.to_bits() == 0.3_f64.to_bits() && !class.ends_with("SampleTrigger") {
+                // round(t0/period) selected the wrong lattice point in shipped code.
+                let word = if class.ends_with("UnitDelay") { 2 } else { 1 };
+                assert_eq!(run.state.words[word], (start - 0.25).to_bits());
+            }
+            for (i, next) in [start.next_up(), start + period * 2.0, start + period * 4.0]
+                .into_iter()
+                .enumerate()
+            {
+                let snapshot = run.state_snapshot().unwrap();
+                let decoded = EngineStateSnapshot::from_bytes(snapshot.as_bytes()).unwrap();
+                let mut resumed = fresh();
+                resumed.restore_state(&decoded).unwrap();
+                assert_eq!(
+                    snapshot.as_bytes(),
+                    resumed.state_snapshot().unwrap().as_bytes()
+                );
+                if let Some(entry) = entries.first_mut() {
+                    entry.1 = Value::Real((i + 2) as f64);
+                }
+                advance(&mut run, next, &entries).unwrap();
+                advance(&mut resumed, next, &entries).unwrap();
+                assert_same_state(&run, &resumed, class);
+            }
+        }
+    }
+}
+
+#[test]
 fn triggered_moving_mean_state_continues_bit_exactly() {
     assert_family_round_trip(
         "CDL.Discrete.TriggeredMovingMean",
