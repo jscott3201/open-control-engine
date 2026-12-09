@@ -10,7 +10,8 @@ design notes and crate READMEs linked below hold the detail.
 
 Work is planned as GitHub milestones and cut into issues. Each milestone has a tracking issue that
 lists the order, the hard dependencies and the gate that closes it. A release is a `v0.x` git tag
-cut from `main` at the end of a milestone.
+cut from `main` at the end of a milestone. Each tag has a GitHub Release whose notes are its
+`CHANGELOG.md` section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
 
 Nothing is published to crates.io. The facade package is `oce-api`, which a host depends on
 through git, pinned to a commit. `open-control-engine` is a name reserved for a future umbrella
@@ -25,6 +26,7 @@ release, not a current alias.
 | **M2** Authoring layer | `oce-author`: one typed authoring model with strict-JSON and text forms, a validator that runs before the engine sees anything, and a deterministic emitter to CXF | Released as v0.5.0 |
 | **M3** Verification product | Canonical content id, the vector format, an `oce-verify` replayer with receipts and a mutant score, a funnel-style tolerance mode, on the `oce-replay` historical replay crate | Released as v0.6.0 ([below](#v060-the-verification-product-m3-december-2026)) |
 | **0.7.0** Correctness and reader hardening | An interim milestone between M3 and the next two (owner decision of 2026-12-02): one staging hazard, one start-time divergence, a dwell expiry that came a frame late on some clocks, and the CXF reader hardening left open when M3 closed | Released as v0.7.0 ([below](#v070-correctness-and-reader-hardening-december-2026)) |
+| **0.8.0** Post-0.7.0 clock tolerance | Pulse edges, the first full moving-average window and periodic sample instants on clocks that round a frame short of a boundary | Released as v0.8.0 ([below](#v080-clock-tolerance-december-2026)) |
 | **M3b** Registry and library integration | A bundle index from the library, `oce fetch`, the library re-stamp and the "ids agree" gate; split from M3 by owner decision of 2026-11-09 | Planned |
 | **API stabilization** (the "API pass" milestone) | The public surface settled after M3 and before M4 and M5 (owner decision of 2026-11-09): `non_exhaustive` types and private fields, refusing non-finite inputs by default, validation gaps, panic taint, and the authoring gaps that block ten G36 fixtures | Planned |
 | **M4** WASM | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned, in parallel with M5 |
@@ -40,6 +42,40 @@ their test vectors live in the separate
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.8.0: clock tolerance (December 2026)
+
+This interim release covers the three timing decisions the dwell-expiry change left open
+(tracking issue #928). No CXF reader-hardening issue landed in the milestone.
+
+- **Pulse windows.** `Sources.Pulse` and `VariablePulse`'s cycle window count a frame just short
+  of a rising or falling edge as on that edge. The rising edge is included and the fall is
+  excluded; the tolerance is capped by both the high and low portions of the cycle (GitHub #920,
+  issue #910; [pulse lattice](execution-profile.md#pulse-lattice)).
+- **The first full moving-average window.** `Reals.MovingAverage` measures elapsed time from
+  the start of its first window and switches divisors on the frame that completes it. Once it
+  divides by the full window, it stays there, including on a negative clock moving toward zero
+  (GitHub #927, issue #909; [design note](design/dwell-expiry-tolerance.md#422-the-first-full-moving-average-window-issue-909)).
+- **Periodic samples.** `SampleTrigger`, `Sampler`, `ZeroOrderHold`, `FirstOrderHold` and
+  `UnitDelay` use the clock spacing at the sample boundary for the index and first-frame tests.
+  Restore validates the same index and accepts the rounded start origin a sampled `Discrete`
+  class wrote. The stored index changes meaning, so the workspace moved to 0.8.0 first: a
+  compiled blob or snapshot from `v0.7.0` is refused with `EngineVersionMismatch` (GitHub
+  #926, issue #923; GitHub #929, issue #919; [periodic sample boundaries](design/periodic-sample-index.md)).
+
+A host that adds its frame step (`t += dt`) can accumulate more error than the timing rules
+cover. For periodic samples the host must supply a clock in the
+[resolvable domain](host-responsibilities.md#time-is-host-supplied): in the error band at a tolerance edge
+either decision is permitted; outside the domain an admitted run keeps a monotone index and
+resumes bit-identically from its own snapshot, but the sampling frame is unspecified.
+
+The register still holds seventeen divergences (eleven open, six resolved); only the first-frame
+note on the already resolved `DVG-000014` changed. One existing `Logical.Sources.Pulse` output
+changed at its falling edge and two Unix-time pulse cases were added. There are now 431 Tier-A
+provenance records; all 46 whole-sequence fixture traces are byte-identical to v0.7.0. The engine
+and the golden generator also raised their `serde_json` floor to 1.0.157 for RUSTSEC-2026-0649,
+-0650 and -0659 (GitHub #925, issue #922). [`CHANGELOG.md`](../CHANGELOG.md#080) names the
+re-blessed files and the frozen upgrade fixtures.
 
 ### v0.7.0: correctness and reader hardening (December 2026)
 
@@ -203,16 +239,11 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-`development` carries 0.8.0. The workspace version moved ahead of the sample-index change
-(issues #923 and #919, standing rule 10); the bump itself changes no execution behaviour or
-artefact layout. A blob or snapshot written by release 0.7.0 is refused with
-`EngineVersionMismatch`. Version 0.7.0 itself came
-from such a change after the v0.6.0 tag (issue #835): `CDL.Logical.Sources.SampleTrigger` fires
-its instants before `t = 0`, which takes a second state word, so the state layout, the class
-signature hash and the content id of every model that holds one moved. A blob or a snapshot
-release 0.6.0 wrote is refused with `EngineVersionMismatch`, as release 0.5.0's have been since
-the 0.6.0 bump early in M3 (issue #683: a Real parameter written as an Integer is held as a Real
-from load on). What has merged since the tag is in the changelog's
+After the `v0.8.0` tag, `development` carries 0.8.0 until the first change that moves a
+format's bytes or meaning bumps the workspace to the next milestone's version (standing rule
+10). The format revisions themselves stay at 1. That is why the version moved ahead of the
+periodic sample-index change in this release (GitHub #926, issue #923; GitHub #929, issue
+#919). What has merged since the tag is in the changelog's
 [unreleased section](../CHANGELOG.md#unreleased).
 
 ## Open follow-ups
@@ -227,15 +258,16 @@ vector document once per set (#569).
 
 From 0.7.0: on the API pass milestone, the facade branches no load can reach now that every
 loaded model has a content id and a durable snapshot (#845). Blocks: `SunRiseSet`'s next instant
-at or before `time` (#884). `Sources.Pulse` and `VariablePulse`'s cycle window took a clock-unit
-term in #910; `MovingAverage` now selects its full-window divisor on the intended frame of a
-product, nearest or grid clock (#909); periodic samples use a boundary-anchored clock unit
-([#919](design/periodic-sample-index.md)). Evidence:
+at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
 the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), a `Stage` in the
 cross-architecture fixture set (#903), and bounding a restored snapshot's clock, design note
 first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
 (#858), a node's `@id` expanded through a `@context` term match and the rest of #612's open
 decisions (#863), more headroom under the 200 MB target and a proven bound (#886), the two
-nested-boundary cases left after #907 (#912),
-and bounding and escaping the remaining authored strings in diagnostics (#915).
+nested-boundary cases left after #907 (#912), and bounding and escaping the remaining authored
+strings in diagnostics (#915).
+
+From 0.8.0: `VariablePulse` reads a duty ratio of positive infinity as false where the pinned
+source's arithmetic gives true; whether to match the source or record an accepted divergence
+remains open (#921).

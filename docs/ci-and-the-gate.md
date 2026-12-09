@@ -1041,6 +1041,28 @@ selection includes the 10 publishable members and skips the nine members with `p
 No checked-in record pins those sets any more: the guards are each crate's `publish` flag, the
 byte pin on `release.yml` (whose comment names the split) and review.
 
+### Cutting a release
+
+1. Land the milestone close-out on `development`: roll `Unreleased` into the versioned
+   `CHANGELOG.md` section and update the README and roadmap. The tag date is the release date.
+2. Open the release PR from `development` into `main`. Once `release-gate.yml` reports `CI OK`
+   on the release head, merge it **by merge commit** so `main` contains the milestone history.
+3. Put an **annotated** `v0.x.0` tag on that merge commit on `main` and push the tag. The tag
+   push runs only the `verify` job of `release.yml`; it neither publishes crates nor creates a
+   GitHub Release.
+4. Create the GitHub Release for the existing tag with
+   `gh release create v0.x.0 --verify-tag --latest --notes-file <notes-file>`, marking the new
+   milestone release **Latest**. Take the notes from that tag's version section in `CHANGELOG.md`.
+   If the section exceeds GitHub's 125,000-character body limit, use a short summary and a link
+   to the full section **at the tag**. Every release tag gets a GitHub Release (owner decision
+   of 2026-12-08, including the backfill for v0.3.0 through v0.7.0).
+5. Sync `main` back into `development` **by merge commit, never by squash** (GitHub #876,
+   #918). The merge makes the tagged commit an ancestor of `development` even when the trees
+   already match.
+
+These steps cut the git and GitHub release. Publishing to crates.io still requires separate,
+explicit owner authorization and the manual dispatch described above.
+
 ### The package validator
 
 `scripts/package_policy/validate.py` reads the publication state from each crate's `Cargo.toml`
