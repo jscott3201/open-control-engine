@@ -37,6 +37,18 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Release
+
+- **The workspace is 0.8.0, and a blob or a snapshot release 0.7.0 wrote is refused** (GitHub
+  #926, issue #923). Standing rule 10: the sample-index change of issue #919 changes what a
+  sampled class's stored index means while every revision stays at 1, so the engine version is
+  what separates the two, and it moves first, on its own. A compiled-schedule blob or a state
+  snapshot whose header says 0.7.0 is refused with `EngineVersionMismatch`, on `BlobError` and
+  on `EngineStateError` (the host's restore path leaves the target untouched).
+  `tests/engine_0_7_0_artefacts.rs` keeps one of each from tag `v0.7.0`, never re-blessed. The
+  version-bearing pins move for the version alone; no behaviour, layout, content id or
+  numerical golden changes.
+
 ### Block library
 
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**

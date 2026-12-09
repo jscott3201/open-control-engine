@@ -168,7 +168,7 @@
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.7.0"
+      "S231:translationSoftwareVersion": "0.8.0"
     },
     {
       "@id": "urn:oce:author:cooling_only_system_requests.thrTemDif",

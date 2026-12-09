@@ -179,7 +179,7 @@ anything to a physical output.
 
 The current release is **v0.7.0** (December 2026), an interim release of correctness fixes and
 CXF reader hardening after v0.6.0, which completed the verification product. Library integration
-(M3b) and the pre-publish API pass are next.
+(M3b) and the pre-publish API pass are next. `development` carries **0.8.0**.
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 

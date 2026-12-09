@@ -203,8 +203,10 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-`development` carries 0.7.0, the version of the v0.7.0 release, until the first change after
-that tag that moves a format's bytes or meaning bumps it (standing rule 10). 0.7.0 itself came
+`development` carries 0.8.0. The workspace version moved ahead of the sample-index change
+(issues #923 and #919, standing rule 10); the bump itself changes no execution behaviour or
+artefact layout. A blob or snapshot written by release 0.7.0 is refused with
+`EngineVersionMismatch`. Version 0.7.0 itself came
 from such a change after the v0.6.0 tag (issue #835): `CDL.Logical.Sources.SampleTrigger` fires
 its instants before `t = 0`, which takes a second state word, so the state layout, the class
 signature hash and the content id of every model that holds one moved. A blob or a snapshot
