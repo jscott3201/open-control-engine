@@ -71,13 +71,15 @@ and a gate that accepted any text would restore exactly the false assurance desc
   that is not a power of two a frame the clock rounds short of a sample instant sampled a frame
   late: up to 80,000 wrong firings in 100,000 frames (`Sampler`, 0.3 s frames, 0.6 s period).
   `SampleTrigger`, `Sampler`, `ZeroOrderHold`, `FirstOrderHold` and `UnitDelay` now share one
-  decision: boundary `b_k = anchor + k * period` is reached by a frame within
-  `min(1e-9 + 4 ulp(max(|b_k|, |anchor|))/period, 1/4)` cells of it, evaluated at the boundary
+  decision: the early window of boundary `b_k = anchor + k * period` is
+  `min(1e-9 + 4 ulp(max(|b_k|, |anchor|))/period, 1/4)` cells, evaluated at the boundary
   so the index never moves backward. The anchor is the folded phase or the `Discrete` classes'
   six-decimal origin, which stays. The index, both first-frame gates and snapshot validation use
-  it. Across 636.1 million frames of every class on three host clocks it reads none wrong; at the
-  tolerance edge a band of the proven arithmetic bound may go either way, deterministically. The
-  resolvable domain is a host obligation
+  it. Before implementation, experimental copies of the five classes matched the reference on
+  all 636.1 million regular frames across three host clocks. The committed tests check the
+  production code against shared boundary cases, cadence sweeps, the arithmetic error bound
+  and snapshot continuation. Within that bound at a tolerance edge either decision is allowed,
+  deterministically. The resolvable domain is a host obligation
   ([host responsibilities](docs/host-responsibilities.md)); outside it the engine guarantees no
   panic, a monotone index, no self-refused state and restore equal to uninterrupted execution.
   Restore now accepts the origin a `Discrete` class wrote at `start = -2^50`,

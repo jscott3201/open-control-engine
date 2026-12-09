@@ -206,6 +206,43 @@ fn checked_index(value: f64) -> Option<i64> {
 mod tests {
     use super::*;
 
+    // Blocks normalize invalid periods on direct construction. Exercise the raw stored-state
+    // contract too, so a non-finite period cannot accidentally pass either origin fast path.
+    #[test]
+    fn nonfinite_clock_operands_refuse_each_sampled_layout() {
+        for (first_order, unit_delay, initialized, origin, len) in [
+            (false, false, 3, 1, 4), // Sampler and ZeroOrderHold
+            (true, false, 0, 1, 7),
+            (false, true, 4, 2, 5),
+        ] {
+            let mut words = vec![0; len];
+            words[initialized] = 1;
+            for bad in [f64::NEG_INFINITY, f64::INFINITY, f64::NAN] {
+                for (t, t0, period, detail) in [
+                    (
+                        bad,
+                        -0.0,
+                        1.0,
+                        "sample origin is not on the rounded period grid",
+                    ),
+                    (0.0, bad, 1.0, "sample origin is not finite"),
+                    (
+                        0.0,
+                        -0.0,
+                        bad,
+                        "sample origin is not on the rounded period grid",
+                    ),
+                ] {
+                    words[origin] = t0.to_bits();
+                    assert_eq!(
+                        validate_sampled(&words, t, period, first_order, unit_delay).unwrap_err(),
+                        detail
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn sampled_index_bounds_do_not_saturate() {
         assert_eq!(checked_index(-9_223_372_036_854_775_808.0), Some(i64::MIN));

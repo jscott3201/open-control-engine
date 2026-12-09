@@ -47,10 +47,11 @@ a rounded `dt` can drift from the intended clock.
    even `1e-9 + 4V/P` is below `1/4`; the other `ulp(1)` covers the rounded decimal
    constant, division and addition. Scaling the unit by four is exact. Capping cannot
    increase the discrepancy.
-3. Thus a frame within `tol-E` cells before the boundary reaches it; one more than `tol+E`
+3. In the resolvable domain, a frame within `tol-E` cells before the boundary reaches it; one more than `tol+E`
    cells before it does not. Within the `2E` band either decision is permitted, deterministically.
    The bound also applies to the first-frame gate's trailing edge.
-4. **At or after** `b`, the index has reached `k`, even if `E` exceeds `tol`. Let `w = fl(kP)`.
+4. In the resolvable domain, **at or after** `b` the index has reached `k`, even if `E` exceeds
+   `tol`. Let `w = fl(kP)`.
    Monotonicity of rounding gives `d >= w` and `q >= fl(w/P)`. For nonzero `k`, rounding
    the product can lose at most `ulp(|w|)/(2P)` cells. Rounding `w/P` can lose at most
    `ulp(|w|)/P` more: its magnitude is about `|k|` (normal), and its binade spacing is at
@@ -79,3 +80,5 @@ finite start times up to the current time for the first one whose initialized or
 least the stored one. The initializer is monotone; bit equality there is necessary and
 sufficient. This fallback takes at most 64 bisections, only during validation. It needs
 neither a saved start time nor a new snapshot layout.
+This tests what the initializer can produce; at extreme magnitudes (around `2^114 * P`)
+it can accept an origin whose witness start would fail the separate `i64` sample-index admission check.

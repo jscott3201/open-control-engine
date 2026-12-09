@@ -492,9 +492,10 @@ before `t = 0` equal OpenModelica in all 32 columns, and the register keeps the 
 from before the change (`<stem>.clamped_index.engine.csv`), which a test holds to the frames
 where they parted. Those runs' held input moves just after each frame, so an instant between
 frames samples the value the engine reads at the next frame and frame snapping does not show
-in them. One thing they do not show: a run whose first frame lies within `1e-9 · period` after
-an instant fires at that frame in the engine and not in the pinned source (owner ruling of
-2026-12-01), a window OpenModelica at these runs' tolerance cannot resolve.
+in them. One thing they do not show: a run starting just after an instant can fire at that
+frame in the engine and not in the pinned source (owner ruling of 2026-12-01). The trigger's
+[first-frame window](design/periodic-sample-index.md) now includes the boundary's clock unit;
+these runs did not measure its trailing edge.
 They are documented in the
 [execution profile](execution-profile.md#conformance-boundary). These are single runs on
 `linux/arm64`; the engine side is checked bit for bit, the OpenModelica side by digest.

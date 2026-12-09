@@ -16,8 +16,8 @@ use oce_model::{ParamTable, Value};
 
 use crate::dwell::ulp;
 use crate::dynamics::{PREV_T_UNSET, forward_euler_accumulate, is_first_tick, tick_dt};
-use crate::logical::SAMPLE_INDEX_EPS;
 use crate::math;
+use crate::sample_lattice::RELATIVE;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
 /// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
@@ -268,7 +268,7 @@ fn first_window_full(t: f64, t_start: f64, delta: f64) -> bool {
         return t >= t_start + delta;
     }
     let scale = t.abs().max(t_start.abs());
-    let tol = (SAMPLE_INDEX_EPS + 4.0 * ulp(scale) / delta).min(0.25);
+    let tol = (RELATIVE + 4.0 * ulp(scale) / delta).min(0.25);
     (t - t_start) / delta + tol >= 1.0
 }
 

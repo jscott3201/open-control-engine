@@ -703,7 +703,7 @@ fn sample_trigger_from_start_y(t: &[f64], period: f64, shift: f64) -> Vec<Sample
         let window = crate::sample_clock::tolerance(boundary, phase, period);
         let reached = nearest as i64 - i64::from(offset < -window);
         let fired = if tick == 0 {
-            (-window..window).contains(&offset)
+            offset >= -window && offset < window
         } else {
             reached > last
         };

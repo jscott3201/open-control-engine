@@ -60,7 +60,7 @@ pub(crate) fn initial_sample_time(t_start: Time, sample_period: f64) -> f64 {
 }
 
 fn sample_index(t_now: Time, t0: f64, sample_period: f64) -> i64 {
-    crate::sample_lattice::locate(t_now, t0, sample_period, true).index as i64
+    crate::sample_lattice::locate(t_now, t0, valid_sample_period(sample_period), true).index as i64
 }
 
 pub(crate) fn sample_due(t_now: Time, t0: f64, sample_period: f64, last_index: i64) -> (bool, i64) {

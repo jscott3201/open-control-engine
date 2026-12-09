@@ -12,6 +12,9 @@ evaluates the options; and measures the blast radius. The owner ruled on all six
 [execution profile](../execution-profile.md) stays the authority for shipped behaviour until the
 implementation PR changes it.
 
+The `SampleTrigger` measurements below describe the engine at issue #800. For its current
+negative indices and first-frame window see the [periodic sample boundary rule](periodic-sample-index.md).
+
 **What the review changed.** The first draft recommended a "settled value" rule, kept below as
 option (f). An independent review showed that it invents events in three families of shapes, and
 that two statements it rested on were false: a `sample()` pulse is not "true only in the first

@@ -26,6 +26,8 @@ def _load_product_contract_checker():
 
     path = Path(__file__).resolve().parents[1] / "product_contract" / "check.py"
     spec = importlib.util.spec_from_file_location("product_contract_check", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load the product contract checker at {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module  # dataclasses and lru_cache resolve the module by name
     spec.loader.exec_module(module)
@@ -57,8 +59,7 @@ def git_output(root: Path, *arguments: str) -> bytes:
         ["git", *arguments],
         cwd=root,
         check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     return result.stdout
 
@@ -263,6 +264,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [`SampleTrigger` before `t = 0`](docs/design/sample-trigger-negative-start.md)
 - [`Stage` stores its settled state](docs/design/stage-settled-state.md)
 - [One tolerant expiry rule for the dwell-time classes](docs/design/dwell-expiry-tolerance.md)
+- [Periodic sample boundaries](docs/design/periodic-sample-index.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")
 

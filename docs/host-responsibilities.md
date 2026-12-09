@@ -219,7 +219,8 @@ classes, keep `1e-9 + 4U/P + E < 1/4` in cells at each compared boundary `b = a+
 For rounded difference `d = t-a`, quotient `q = d/P` and separately rounded boundary
 `B = a + (k*P)`, `E = ulp(|d|)/P + ulp(|q|) + 2*ulp(1) + 4*|ulp(max(|B|,|a|))-U|/P`.
 See the [derivation and edge contract](design/periodic-sample-index.md). A frame within
-the `2E` band around the early edge may count on either side, deterministically. Outside
+the `2E` band around the early edge may count on either side, deterministically. The same
+uncertainty applies at the trailing edge of a first-frame gate. Outside
 the domain, admitted clocks still have monotone indices and bit-identical restore
 continuations, but the host cannot rely on which frame samples.
 

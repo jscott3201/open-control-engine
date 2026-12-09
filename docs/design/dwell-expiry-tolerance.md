@@ -53,7 +53,7 @@ of the narrower stretch. One helper (`blocks/pulse_lattice.rs`, `pulse_high`) se
 classes; the generator carries its own copy (`tools/golden-gen/src/pulse_lattice.rs`). One
 golden row moved, two provenance records state the new rule, and two added goldens pin its
 clock-unit term, each by owner ruling (section 4.2.1). The periodic family keeps its rule; its
-limit at large time is issue #919.
+limit at large time was subsequently addressed by the [boundary-index rule](periodic-sample-index.md) (#919).
 
 **What this note supersedes.** In [`Stage` stores its settled state](stage-settled-state.md):
 decision 10 ("the expiry comparison stays exact"); the words "(exact, by construction)" in the
@@ -127,8 +127,8 @@ as today.
 
 ### 2.1 The term proportional to the duration
 
-`1e-9 * d` is the constant the periodic classes use for their sample index (`SAMPLE_INDEX_EPS`
-in `blocks/logical.rs` and `blocks/discrete_sampled.rs`). Here it covers a clock whose *rate*
+`1e-9 * d` uses the relative term of the periodic sample index (`RELATIVE` in
+`blocks/sample_lattice.rs`). Here it covers a clock whose *rate*
 is slightly off. A host that advances time by adding the period rounds once a frame, always the
 same way inside a binade, so over `n` frames the clock is off by up to `n` half-units: an error
 proportional to the duration, which no fixed number of units covers. Measured: with this term
@@ -421,7 +421,7 @@ high when x - floor(x) < width
   finite, by a fold that overflows or by a folded phase above about 1.8e302 s, whose rounding to
   six decimals overflows. `VariablePulse`'s minimum hold keeps the dwell rule, its state layout
   is unchanged, and there is no version bump.
-- **`1e-9`** is the periodic family's index tolerance (`SAMPLE_INDEX_EPS`, `blocks/logical.rs`).
+- **`1e-9`** is the relative term of the periodic family's index tolerance.
   Alone it is not enough: one unit of the clock is 3.7e-9 s at 31,536,000 s, 1.2e-7 s at 1e9 s
   and 2.4e-7 s at 1.7e9 s, far more than `1e-9` of a sub-second period.
 - **Four units of the clock**, the dwell rule's term with `ulp` from `blocks/dwell.rs`, cover the
@@ -478,10 +478,10 @@ high when x - floor(x) < width
   and ±1.7e9 s against an integer oracle on the frame index, about 3 million frames, and
   require the plain floor (near zero) and `1e-9` alone (at large magnitudes) to misread at
   least a quarter of a percent of them.
-- **The periodic family is not touched.** `SampleTrigger` and the sampled `Discrete` classes
-  keep their index rule (section 4.3); they have the same limit at large `|t|` (at 0.3 s frames,
+- **The pulse change did not touch the periodic family.** `SampleTrigger` and the sampled `Discrete` classes
+  kept their index rule (section 4.3); they had the same limit at large `|t|` (at 0.3 s frames,
   2,666 and 5,333 of 100,000 frames wrong from 31,536,000 s and 1.7e9 s), and that is
-  issue #919.
+  the limit addressed by [issue #919](periodic-sample-index.md).
 
 #### 4.2.2 The first full moving-average window (issue #909)
 

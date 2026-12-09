@@ -16,10 +16,11 @@
 //! | Source | `f64` methods |
 //! | --- | --- |
 //! | `core` (call the method) | `abs`, `signum`, `copysign`, `min`, `max`, `clamp`, `recip`, `to_degrees`, `to_radians`, `total_cmp`, `midpoint`, the `is_*` classifiers, `to_bits`/`from_bits` |
-//! | `std` only (call `math`) | `floor`, `ceil`, `round`, `round_ties_even`, `trunc`, `fract`, `sqrt`, `cbrt`, `mul_add`, `powi`, `powf`, `div_euclid`, `rem_euclid`, `hypot`, `exp`, `exp2`, `exp_m1`, `ln`, `ln_1p`, `log`, `log2`, `log10`, the trigonometric and hyperbolic functions |
+//! | `std` only (`math` exposes the subset used by blocks) | `floor`, `ceil`, `round`, `round_ties_even`, `trunc`, `fract`, `sqrt`, `cbrt`, `mul_add`, `powi`, `powf`, `div_euclid`, `rem_euclid`, `hypot`, `exp`, `exp2`, `exp_m1`, `ln`, `ln_1p`, `log`, `log2`, `log10`, the trigonometric and hyperbolic functions |
 //!
-//! `floor`, `ceil`, `round`, `trunc` and `sqrt` are exactly specified by IEEE 754, so `libm`
-//! returns the `std` method's bits; `crates/oce-blocks/tests/libm_std_parity.rs` checks that on a
+//! The parity suite covers `floor`, `ceil`, `round`, `trunc` and `sqrt`, including functions
+//! these blocks do not re-export. `crates/oce-blocks/tests/libm_std_parity.rs` compares their
+//! `libm` and `std` results on a
 //! boundary table and a 2^20 bit-pattern sweep. `sqrt` stays on `libm` in `std` builds too: it is
 //! currently software there (the `libm` `arch` feature is off), about 2.3 ns slower per call on
 //! Apple M5, which no tick measurement could separate from run-to-run noise (`docs/benchmarks.md`).

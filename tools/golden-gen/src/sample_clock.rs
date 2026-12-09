@@ -27,6 +27,54 @@ mod tests {
     use super::sample_position;
 
     #[test]
+    fn shared_sample_lattice_cases() {
+        let cases = include_str!("../sample_lattice_cases.txt");
+        let mut rows = 0;
+        for line in cases
+            .lines()
+            .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        {
+            let mut fields = line.split_whitespace();
+            let mut bits =
+                || f64::from_bits(u64::from_str_radix(fields.next().unwrap(), 16).unwrap());
+            let (t, anchor, period) = (bits(), bits(), bits());
+            let closed = fields.next().unwrap().parse().unwrap();
+            let index: i64 = fields.next().unwrap().parse().unwrap();
+            let on_grid: bool = fields.next().unwrap().parse().unwrap();
+            let answer = sample_position(t, anchor, period, closed);
+            match fields.next().unwrap() {
+                "exact" => assert_eq!(answer, (index, on_grid), "{line}"),
+                "early-band" => assert!(
+                    [(index - 1, false), (index, on_grid)].contains(&answer),
+                    "{line}: {answer:?}"
+                ),
+                "trailing-band" => assert_eq!(answer.0, index, "{line}"),
+                _ => panic!("unknown case: {line}"),
+            }
+            assert!(fields.next().is_none());
+            rows += 1;
+        }
+        assert!(rows >= 26);
+    }
+
+    #[test]
+    fn exact_quarter_cell_comparisons_distinguish_the_two_first_frame_gates() {
+        // These dyadic offsets exercise equality in the reference arithmetic itself.
+        let anchor = (1_u64 << 48) as f64;
+        assert_eq!(
+            sample_position(anchor + 0.25, anchor, 1.0, false),
+            (0, false)
+        );
+        assert_eq!(sample_position(anchor + 0.25, anchor, 1.0, true), (0, true));
+        for closed in [false, true] {
+            assert_eq!(
+                sample_position(anchor + 0.75, anchor, 1.0, closed),
+                (1, true)
+            );
+        }
+    }
+
+    #[test]
     fn fractional_epoch_boundary_takes_the_intended_input() {
         let start = 31_536_000.;
         let t = start + 8. * 0.3;

@@ -1,0 +1,46 @@
+# Periodic sample boundaries (#919). Both implementations read these binary64 inputs.
+# t (hex bits), anchor (hex bits), P (hex bits), trailing endpoint closed?, index k, on_grid, case.
+# Exact rows check both results. At an early-band edge either (k,true) or (k-1,false)
+# is permitted; at a trailing-band edge the index is k and either membership is permitted.
+# The listed answer at a band edge is not a required rounding decision.
+
+# Early-edge witnesses: phase zero, then the cell at zero from the -2^30 stored origin.
+be112e0be9800000 0000000000000000 3ff0000000000000 false 0 true early-band
+beb0100000000000 c1d0000000000000 3ff0000000000000 true 1073741824 true early-band
+
+# 31536000 + 8*0.3 on a 0.6 s period; then -16, -1, +1, +16 clock units around 31536000.
+417e133826666666 417e133800000000 3fe3333333333333 true 4 true exact
+417e1337fffffff0 417e133800000000 3ff0000000000000 false -1 false exact
+417e1337ffffffff 417e133800000000 3ff0000000000000 false 0 true exact
+417e133800000001 417e133800000000 3ff0000000000000 false 0 true exact
+417e133800000010 417e133800000000 3ff0000000000000 false 0 false exact
+
+# Quarter-cell cap at 2^48: trailing edge (open and closed), then inclusive leading edge.
+# The cap is outside the host resolution guarantee; these are comparisons with exact dyadic offsets.
+42f0000000000003 42f0000000000000 3ff0000000000000 false 0 true exact
+42f0000000000004 42f0000000000000 3ff0000000000000 false 0 false trailing-band
+42f0000000000004 42f0000000000000 3ff0000000000000 true 0 true trailing-band
+42f0000000000005 42f0000000000000 3ff0000000000000 true 0 false exact
+42f000000000000b 42f0000000000000 3ff0000000000000 false 0 false exact
+42f000000000000c 42f0000000000000 3ff0000000000000 false 1 true early-band
+42f000000000000d 42f0000000000000 3ff0000000000000 false 1 true exact
+
+# Either side of the negative power of two with phase zero, then through zero from -2^30.
+c1d0000000000001 0000000000000000 3ff0000000000000 false -1073741824 true exact
+c1cfffffffffffff 0000000000000000 3ff0000000000000 false -1073741824 true exact
+bec0000000000000 c1d0000000000000 3ff0000000000000 true 1073741823 false exact
+be30000000000000 c1d0000000000000 3ff0000000000000 true 1073741824 true exact
+0000000000000000 c1d0000000000000 3ff0000000000000 true 1073741824 true exact
+
+# a = 1 - 2^-24, k = 2^30 - 1: exact b = 2^30 - 2^-24 reconstructs as 2^30 (V = 2U).
+41cffffffffffffa 3fefffffe0000000 3ff0000000000000 false 1073741823 true early-band
+
+# -2^50 start and a later frame, six-decimal t0 = -2^50 - 1/4, stored P = binary64(0.3).
+c310000000000000 c310000000000001 3fd3333333333333 true 1 true exact
+c30ffffffffffff8 c310000000000001 3fd3333333333333 true 4 true exact
+
+# Negative index with a folded half-period phase; phase zero before, at and after zero.
+bfe0000000000000 3fe0000000000000 3ff0000000000000 false -1 true exact
+bfc0000000000000 0000000000000000 3ff0000000000000 false -1 false exact
+0000000000000000 0000000000000000 3ff0000000000000 false 0 true exact
+3fc0000000000000 0000000000000000 3ff0000000000000 false 0 false exact

@@ -1,11 +1,11 @@
 //! Oracle cross-check: the `libm` functions the `no_std + alloc` core four call in place of the
 //! `std`-only `f64` methods return the same bits as those methods.
 //!
-//! `oce-blocks` and `oce-expr` call `math::{floor, ceil, trunc, round, sqrt}` — their `math`
-//! modules re-export the pinned `libm` functions — where they called
-//! `f64::{floor, ceil, trunc, round, sqrt}`, because those methods are not in `core` on Rust 1.97.
-//! All five are exactly specified by IEEE 754 (the first four return an integral value with no
-//! rounding; `sqrt` is correctly rounded), so any conforming implementation agrees on every
+//! The table covers `libm::{floor, ceil, trunc, round, sqrt}` against the corresponding `f64`
+//! methods. Each core crate's `math` module exposes only the operations it uses; these `f64`
+//! methods are not in `core` on Rust 1.97.
+//! The first four round to an integral value in their specified directions; `sqrt` is correctly
+//! rounded. Conforming implementations therefore agree on every
 //! non-NaN input. This test checks that claim against the `std` methods on the build target: a
 //! fixed table of boundary values and a deterministic pseudo-random sweep of bit patterns. A NaN
 //! input must give a NaN output; its payload is not compared, because every engine `Real` output

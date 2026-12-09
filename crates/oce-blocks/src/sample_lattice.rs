@@ -4,7 +4,7 @@
 
 use crate::{dwell::ulp, math};
 
-/// Relative part of the periodic sample and pulse lattice tolerances (cells).
+/// Relative term shared by the sample and pulse lattices and the first full moving-average window.
 pub(crate) const RELATIVE: f64 = 1e-9;
 
 /// Buildings' floored modulo for a trigger's anchor; non-finite intermediates propagate.

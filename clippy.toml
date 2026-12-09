@@ -11,7 +11,7 @@
 disallowed-methods = [
   { path = "f64::floor", reason = "std-only float method: call the core crate's `math` module (libm) instead (issue #399)" },
   { path = "f64::ceil", reason = "std-only float method: call the core crate's `math` module (libm) instead (issue #399)" },
-  { path = "f64::round", reason = "std-only float method: call the core crate's `math` module (libm) instead (issue #399)" },
+  { path = "f64::round", reason = "std-only float method: expose pinned libm through the core crate's math module if needed (issue #399)" },
   { path = "f64::round_ties_even", reason = "std-only float method: call the core crate's `math` module (libm) instead (issue #399)" },
   { path = "f64::trunc", reason = "std-only float method: call the core crate's `math` module (libm) instead (issue #399)" },
   { path = "f64::fract", reason = "std-only float method: call the core crate's `math` module (libm) instead (issue #399)" },
