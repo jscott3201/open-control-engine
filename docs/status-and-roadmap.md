@@ -268,7 +268,3 @@ first (#904). The CXF reader: punctuation typos of a modeled key and authority n
 decisions (#863), more headroom under the 200 MB target and a proven bound (#886), the two
 nested-boundary cases left after #907 (#912), and bounding and escaping the remaining authored
 strings in diagnostics (#915).
-
-From 0.8.0: `VariablePulse` reads a duty ratio of positive infinity as false where the pinned
-source's arithmetic gives true; whether to match the source or record an accepted divergence
-remains open (#921).
