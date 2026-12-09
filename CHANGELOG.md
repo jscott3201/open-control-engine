@@ -59,8 +59,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
   18,048 starts, up to about 1 % on that frame (0.990099… for 0.999… at `delta` = 0.1 s). It
   now switches when `(t - t_start)/delta + tol >= 1`, with
   `tol = min(1e-9 + 4 ulp(max(|t|, |t_start|))/delta, 1/4)`, which never shrinks as time moves
-  forward, so the switch stays one-way like the source's `mode = true`. History interpolation,
-  the checkpoint ring and saved state are unchanged; no golden moves.
+  forward, so the switch stays one-way like the source's `mode = true`. A host that accumulates
+  its clock (`t += dt`) is not covered, as for the dwell rule: there a window of a few seconds or
+  more can still switch a frame late. History interpolation, the checkpoint ring and saved state
+  are unchanged; no golden moves.
 
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
   (GitHub #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,

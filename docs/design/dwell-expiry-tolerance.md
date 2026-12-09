@@ -500,9 +500,11 @@ it cannot admit a frame more than a quarter window early. With `t_start` fixed a
 forward, `max(|t|, |t_start|)` never decreases, even on a negative clock. Neither the elapsed
 fraction nor its tolerance can decrease, so the source's one-way `mode=true` needs no latch:
 restoring the existing start time suffices to recompute the divisor.
-On an accumulating clock (`t += dt`) the rate error can exceed the tolerance: in review, starting
-at `1.7e9` or `2^30` s with 0.1, 0.3, 1/3 and 0.01 s frames, 32 switches in 3.6 million frames
-were one frame late (windows of at least 60 s), none early.
+The rule does not cover an accumulating clock (`t += dt`), as the dwell rule does not: each
+addition rounds the same way, so once the frame count times that per-add error exceeds
+`tol * delta` the switch comes a frame late. A review port, starting at `1.7e9` and `2^30` s with
+0.1, 0.3, 1/3 and 0.01 s frames, found windows of a few seconds or longer one frame late at every
+frame step, windows of 1 s or shorter on time, and none early.
 
 The integrator, `t - delta` lookup, interpolation and ring use the same times and state words as
 before. The generator applies the same divisor rule to its independent integrals. This change

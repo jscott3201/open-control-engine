@@ -358,8 +358,10 @@ The clock scale `max(|t|, |t_start|)` never decreases as `t` moves forward from 
 start, so the switch stays one-way, including after restore on a negative clock.
 If `t`, `t_start` or the effective `delta` is non-finite, the switch uses `t >= t_start + delta`;
 for example, `delta = +inf` stays in warm-up on a finite clock.
-On an accumulating clock (`t += dt`) the rate error can exceed the tolerance: from `1.7e9` or
-`2^30` s, windows of 60 s or longer still switched a frame late in the review sweep.
+The rule does not cover an accumulating clock (`t += dt`): each addition rounds the same way, so
+once the frame count times that per-add error exceeds `tol * delta` the switch comes a frame
+late. In review, from `1.7e9` and `2^30` s at 0.1, 0.3, 1/3 and 0.01 s frames, windows of a few
+seconds or longer switched one frame late and none early. This is the dwell rule's limit too.
 The delay still looks up `t - delta` without tolerance.
 
 ## Pulse lattice
