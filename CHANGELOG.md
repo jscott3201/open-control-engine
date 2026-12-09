@@ -47,7 +47,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - Refuse conflicting active owners at a nested boundary, and an interior port declared both
   ways when a disabled nested output's drivers determine how to read a connection. Both report
-  `malformed-document` on the conflicting port (issue #912).
+  `malformed-document` on the conflicting port (GitHub #947, issue #912).
 
 ### Execution core
 
