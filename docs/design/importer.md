@@ -44,6 +44,12 @@ pub struct Dropped { pub subject: String, pub property: DroppedProperty }  // cl
 
 ## Where the corpus stands
 
+**Current coverage (#486, #487):** 40 of the 46 G36 documents import with their original,
+committed content IDs through both authoring forms. Four nested composites and two block
+parameter expressions are refused. The [conditional-instances table](conditional-instances.md#the-ten-g36-fixtures)
+names the nine additions and the remaining delay sum in `trim_and_respond_have_hol_false`.
+The following table records the original M2 design baseline.
+
 GitHub #473 lists each refused fixture by its **first** refusal. A scan of every construct in each of
 the 46 G36 fixtures (not only the first) gives a different picture, and it moves the gate's
 denominator, so it is recorded here:
@@ -222,15 +228,18 @@ for a member path) and at validation (`unknown-enum-type`, `unknown-enum-literal
 
 | CXF | Model |
 | --- | --- |
-| root `@id` `{namespace}{sequence}` | `Sequence.name` = the trailing identifier; the namespace is not kept |
+| root `@id` | `Sequence.name` = the trailing identifier; `root_prefix` keeps the local qualifier after the last namespace delimiter; the namespace itself is not kept |
 | root `hasParameter` | sequence parameters in order; `isOfDataType` names the type (scalar or enumeration); value a literal or a member |
 | root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) is a string that is not empty or whitespace-only (GitHub #602) and carries no Unicode format or control character (GitHub #646, issue #629); anything else is `wrong-shape` naming the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
 | root `containsBlock` | blocks in order; class path from the `@type` fragment after `Buildings.Controls.OBC.` |
 | block `hasParameter` | assignments in order; arrays row-major under the catalog's template names |
+| leaf or root port with a true `isConditionalComponent` and `conditionalExpression` | declaration guard with verified enum member paths shortened to `Type.Member`; the parameter binding is not evaluated |
+| block input or output with `min` or `max` | sparse override on that instance port |
 | `isConnectedTo` | connections by source node in `@graph` order, each source's targets in array order |
 
 **Read and dropped, and reported** in `ImportReport.dropped` (closed `DroppedProperty`): the root's
-`@type` (the Modelica class the sequence was translated from); `S231:label` where it differs from the
+`@type` (the Modelica class the sequence was translated from); an explicit false conditional flag
+without an expression on a leaf or root port; `S231:label` where it differs from the
 node's local name; a parameter's descriptive `unit`, `quantity`, `displayUnit`, `min` and `max`. The
 engine uses none of these on a parameter node: only connector nodes reach
 `oce_cxf::resolve::attrs::connector_attrs`. Carrying parameter bounds would give the author a range
@@ -341,7 +350,7 @@ on a document modelica-json could have written:
 The emitter is unchanged: it writes `S231:unit` and `S231:displayUnit` as bare strings.
 
 **Refused, never guessed** (each a typed kind, see [`ImportError`](#importerror)): every construct in
-the authoring note's out-of-scope list, an expression value, a block-port attribute, `nominal` and
+the authoring note's out-of-scope list, a parameter expression, unsupported block-port attributes, `nominal` and
 `unbounded`, an unknown key or `@context` term, a `@context` that binds the S231 vocabulary in
 another namespace, a value whose shape disagrees with its `isOfDataType`, and an unknown named
 type.
@@ -428,8 +437,8 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 ## Names and namespace
 
 - **Sequence name.** The trailing identifier of the root `@id` after its last non-identifier
-  character. The corpus namespaces are `http://example.org#g36.source.` and, for three hand-written
-  fixtures, `http://example.org#g36.`. Four in-subset sequence names are exactly 64 bytes, the
+  character. The corpus namespace is `http://example.org#`, with local qualifiers `g36.source`
+  and `g36`. Four in-subset sequence names are exactly 64 bytes, the
   identifier limit; a longer one is refused (`invalid-name`), never truncated.
 - **Local names.** Every node `@id` is `{root}.{local}`, with `local` one identifier (a root member)
   or `block.member`. A part that breaks the identifier **syntax** (a dot, a non-ASCII byte, more than
@@ -440,12 +449,10 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 - **Classes.** The class path is taken verbatim; a class the catalog lacks or reserves is reported
   by the validator (`class-not-found`, `class-not-authorable`). A reserved
   `urn:oce:lowering#` class cannot be spelled in a CXF class IRI at all.
-- **Re-stamp.** The library round trip keeps rewriting the committed fixture's root prefix to
-  `urn:oce:library:{sequence}` before comparison. Under the content-id note's naming rule the corpus
-  names keep `g36.source.` (the namespace is stripped only through the last `#`, `/` or `:`), and an
-  emitter namespace must end in one of those, so no emitted document can spell the corpus names.
-  Library bundle v2, regenerated from the authoring form, removes the need; until then the re-stamp
-  is the only difference, and the test proves it.
+- **Local qualifier.** The importer splits the local name after the final namespace delimiter
+  (`#`, `/` or `:`). For `#g36.source.reheat_overrides` it carries `g36.source` separately from
+  `reheat_overrides`. The emitter rejoins them under the selected namespace. Neither the original
+  nor the emission is re-stamped when comparing to the committed content ID.
 
 ## `ImportError`
 
@@ -473,11 +480,11 @@ impl ImportErrorKind { pub fn code(&self) -> &'static str }   // stable kebab-ca
 | `NestedComposite` | `nested-composite` | a second node with `containsBlock` |
 | `InstanceMember` | `instance-member` | `hasInstance` |
 | `ConstantMember` | `constant-member` | `hasConstant` |
-| `ConditionalComponent` | `conditional-component` | `isConditionalComponent` or `conditionalExpression` |
+| `ConditionalComponent` | `conditional-component` | invalid flag/expression pair, unsupported guard or placement outside a root connector or leaf block |
 | `ArrayConnector` | `array-connector` | an array boundary or port |
 | `ArraySequenceParameter` | `array-sequence-parameter` | `isArray` on a root parameter |
 | `ExpressionValue` | `expression-value` | a value that is an expression, or a bare name that is not a sequence parameter |
-| `PortAttribute { attribute }` | `port-attribute` | `unit`, `quantity`, `displayUnit`, `min`, `max` or `nominal` on a block port, a unit or display unit under any spelling among them (`S231:hasUnit`, `S231:hasDisplayUnit`, `qudt:hasUnit`) |
+| `PortAttribute { attribute }` | `port-attribute` | unsupported attribute on a block port, including `quantity`, `nominal` and every spelling of unit or display unit |
 | `ConnectorAttribute { attribute }` | `connector-attribute` | `nominal` or `unbounded` on a boundary |
 | `TwoSpellings { property, first, second }` | `two-spellings` | one property under two spellings on one node (`S231:unit` beside `qudt:hasUnit`), whether or not the values agree (issue #631) |
 | `DrivingSink` | `driving-sink` | `isConnectedTo` on a boundary output or a block input |
@@ -503,28 +510,23 @@ this fixed order, whatever its node order: nested composite, conditional compone
 value, port attribute, name. Examples: `multizone_vav_supply_temperature` (nested, conditional,
 `hasConstant`, port bounds) is `nested-composite`; `…_fixed_21` (nested and a 72-byte sequence name)
 is `nested-composite`; `trim_and_respond_have_hol_false` (conditional and an expression) is
-`conditional-component`. The importer checks those classes in that order before reading values, and
+`expression-value` (its declaration guards are supported). A document with conditional keys
+needs readable root ownership and parameter references to establish guard placement and scope;
+a malformed reference there is `wrong-shape`. The importer checks the construct classes in order, and
 the exclusion table, which names one kind per fixture, tests the order.
 
 ## Test plan
 
-- **Gate item 1.** Every in-subset fixture imports, emits under `urn:oce:library:` and loads
-  warning-free, and its identity equals that of the committed fixture re-stamped and loaded
-  directly. The switch of `tests/support/cxf.rs::identity` and `library_round_trip.rs` to
-  `Engine::content_id()` is already in #474, so for the importer PR it is a rebase item, not
-  importer work. Until #474 lands, most of the 31 are compared on export bytes plus deferral codes:
-  an enumeration-valued block parameter (`controllerType` from a `SimpleController` reference) has no
-  CXF literal in the export subset (`oce_cxf::export`), so those exports are partial and have no
-  complete export id. The canonical id compares independently of block order, so
-  `multizone_vav_outdoor_airflow_sumzone` (#458) is compared like the others and its exclusion goes.
-  Export bytes are still compared where block order agrees. `IMPORTED` grows from 4 to 31.
-- **The exclusion table** shrinks to 15 rows, each naming its `ImportErrorKind`: 4
-  `nested-composite`, 7 `conditional-component`, 1 `expression-value`, 3 `port-attribute`. A fixture
-  that starts importing fails `every_other_fixture_is_refused_with_its_reason`, as today. The
-  coverage test asserts the table and `IMPORTED` partition the corpus.
+- **Gate item 1.** Each of the 40 admitted G36 fixtures round-trips through wire and text.
+  The unedited original and both emissions load warning-free with the content ID in
+  `crates/oce-api/tests/fixtures/content_id/pin.tsv`. The canonical id compares independently of
+  block order; export bytes are also compared where order agrees.
+- **The exclusion table** names the first `ImportErrorKind` for each of the six remaining
+  fixtures: four `nested-composite` and two `expression-value`. The coverage test asserts
+  the table and `IMPORTED` partition the 46-fixture corpus.
 - **Re-import is byte-stable** (`re_emitting_an_imported_document_is_byte_stable`) for every
   imported fixture, enumeration parameters, bounds and constant members included.
-- **Hostile corpus.** `import_hostile.rs`'s deterministic mutation sweep runs over all 31 fixtures and
+- **Hostile corpus.** The deterministic mutation sweep runs over the admitted fixtures and
   the three v0 graphs; new cases: a bound as an expression, a string, `"1e999"` or `"NaN"`; a bound on
   a Boolean boundary; crossed bounds (imported, then refused by the validator); `nominal` and
   `unbounded`; an enumeration parameter whose value is an Integer; a constant member on a Real
@@ -588,8 +590,8 @@ Relation to other work:
 - **#474** supplies `Engine::content_id()`.
 - **#457** owns the prototype's benchmark graphs; this note vendors only the three golden pairs.
 - **#485** (text form, issue #482) adds the sequence-level annotations the v0 provenance comment uses.
-- **#486** (block-port attributes) and **#487** (conditional components) are the post-M2 design
-  passes for the two largest refused classes (rulings 2 and 7).
+- **#486** and **#487** extend the M2 subset to [instance-port bounds and guarded
+  declarations](conditional-instances.md). Together they admit nine more G36 fixtures.
 
 ## Decisions
 
@@ -641,6 +643,8 @@ out. Rejected: a per-instance port attribute statement (a new model element for 
 fixtures, and the emitter writes ports from the catalog); moving the bound onto the connected
 boundary output and relying on §7.10 propagation (a guess about intent). Why: the importer never
 guesses; question 2 asks the owner. *(Landed in GitHub #498, 2026-11-09.)*
+**Amended by #486:** numeric `min` and `max` on configured instance inputs and outputs are
+carried on those ports. The other port attributes still give `port-attribute`.
 
 **9. Sequence-parameter bounds and units are read, dropped and reported.** Rejected: carrying them
 with an author-side range check (a second semantics the engine does not share, authoring decision
@@ -670,13 +674,17 @@ one invariant.
 conditional components, array connectors and expression values, each a typed kind; twelve fixtures.
 Rejected: importing a conditional component's pruned result (evaluation in `oce-author`). Why: the
 authoring note's out-of-scope list. *(Landed in GitHub #498, 2026-11-09.)*
+**Amended by #487:** the importer carries bounded guards on leaf blocks and root ports,
+including disabled declarations and their connections. Only the engine specializes them.
 
 **13. Names are carried, never repaired.** Syntax breaks are refused at import; reserved words,
 keywords and duplicates are carried for the validator. Rejected: renaming or suffixing (an imported
 sequence would name different blocks, and the content id holds names). *(Landed in GitHub #498, 2026-11-09.)*
 
-**14. The library re-stamp stays until library bundle v2.** Rejected: an emitter namespace that does
-not end in a delimiter (refused by the content-id note's review ruling 2). v0 fixtures need none.
+**14. Preserve the original local name and compare original IDs.** The #487 ruling reverses the
+M2 re-stamp decision. `root_prefix` in wire JSON and `@rootPrefix` in text carry any local
+qualifier. The namespace still ends in a delimiter. The oracle is the unedited original and
+the committed `oce-api` content-ID pin.
 
 **15. Provenance is a report and a comment, not `derived_from`.** `ImportReport` names the source
 form and every dropped property; one leading comment names the form; `derived_from` is none unless
@@ -719,8 +727,9 @@ the same content id; the report keeps the change visible. *(Landed in GitHub #49
 
 ## Out of scope
 
-- Nested composites, `hasInstance`, `hasConstant`, conditional components, array connectors,
-  expression values and block-port attributes (decision 8).
+- Nested composites, `hasInstance`, `hasConstant`, array connectors, parameter expressions,
+  conditional declarations outside the bounded flat subset, and instance-port attributes other
+  than numeric `min` and `max`.
 - `nominal`, `unbounded` and Enum-typed boundaries.
 - Importing CXF dialects other than the flat one, or the prototype's other graph JSON shapes.
 - An `oce import` command (the CLI PR or a follow-up wires it). *(Amended 2026-11-20: issue
@@ -863,14 +872,5 @@ verb adds to this note, and the choices the issue left open:
   then `oce emit` and `oce id`, over every CXF fixture tracked under `crates/` and writes one
   row each to `crates/leverage/oce-cli/tests/fixtures/import_corpus.tsv`, which is the record;
   no count is restated here. Import, then `oce emit`, keeps the canonical content id wherever
-  `emit` accepts the sequence, except in two cases. The first is decision 14's re-stamp: a
-  name prefix on the root (`g36.source.`), each such document equal to the original with its
-  root re-stamped. The second this note did not know, and it is a gap, not a design: an
-  Integer literal on a Real parameter, which the importer keeps as written, the emitter writes
-  as a Real, and the engine's id tells apart (issue #683, ruled "normalise at load" on
-  2026-11-21 and built as its own core PR). One tracked
-  document has it, `crates/oce-cxf/tests/fixtures/pass_through_miniature.jsonld`; no G36
-  fixture the importer accepts and neither in-repo library rule does. *Closed 2026-11-21,
-  issue #683, engine 0.6.0:* the engine holds an Integer bound to a Real parameter as that
-  Real, so the second case is gone, that document's round trip keeps its id, and only the
-  re-stamp remains.
+  `emit` accepts the sequence. The importer retains a local qualifier (decision 14), and
+  the engine holds an Integer bound to a Real parameter as that Real (#683).

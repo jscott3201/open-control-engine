@@ -4,6 +4,7 @@ unknown-enum-type	eneStd	sequence parameter `eneStd`: `OperationModes` (ASHRAE.G
 crossed-bounds	TOut	`TOut` declares `min` 30.0 above `max` -10; no value lies between them
 invalid-semantic-point	TOut	`unit` byte 3 is not printable ASCII without space or `#`
 invalid-bound	ecoEna	`ecoEna` is a Boolean boundary, which takes no `max`
+invalid-guard	ecoEna	unknown guard parameter
 duplicate-name	sub	block `sub` repeats the name of an earlier output; names are unique across parameters, inputs, outputs and blocks
 duplicate-parameter	hys.uLow	block `hys` assigns `uLow` more than once
 unknown-parameter	hys.uMid	`CDL.Reals.Hysteresis` has no parameter `uMid`; array parameters are assigned per element (`k_1`)

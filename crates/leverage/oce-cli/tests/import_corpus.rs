@@ -13,10 +13,6 @@
 //!   `oce_author::IMPORT_ERROR_CODES`, and writes nothing;
 //! - `same-id`: it imports, `oce emit` accepts both the text and the wire output, and the
 //!   emitted document's `oce id` is the original's;
-//! - `same-id-restamped`: the same once the original's root is re-stamped. The root's name
-//!   carries a prefix after its namespace (`http://example.org#g36.source.<name>`); the importer
-//!   keeps the trailing identifier as the sequence name, and names are inside the id. The row
-//!   names the prefix;
 //! - `warned`: it imports, the original loads with warnings and so has an id, and `oce emit`
 //!   answers no, because the validator counts the engine warning as an error finding (every one
 //!   but `stage-zero-hold`, which no tracked fixture raises; issue #879). The id of
@@ -29,10 +25,7 @@
 //! - `no-id`: it imports, but the original does not load in an engine, so there is no id to
 //!   keep; `oce emit` answers no with the findings the row lists.
 //!
-//! The id of a round trip differs from the original's only in the re-stamped class, and for
-//! each such document the test proves the named cause is the only difference: the original,
-//! with its root re-stamped and nothing else changed, has the round trip's id. A difference
-//! that does not explain fails the test; that is a finding, not a row.
+//! A difference from the unedited original's id fails the test, even under a local qualifier.
 //!
 //! How a Real parameter's number is spelled is not a cause any more (issue #683). The importer
 //! keeps an Integer literal as written and the emitter writes a Real parameter's value as a
@@ -111,84 +104,6 @@ fn finding_codes(report: &Value) -> String {
     codes.sort_unstable();
     codes.dedup();
     codes.join(",")
-}
-
-/// The root `@id` of a flat document: the node that contains blocks.
-fn root_of(document: &Value) -> String {
-    document["@graph"]
-        .as_array()
-        .and_then(|graph| {
-            graph
-                .iter()
-                .find(|node| node.get("S231:containsBlock").is_some())
-        })
-        .and_then(|node| node["@id"].as_str())
-        .expect("an imported document has a root")
-        .to_owned()
-}
-
-/// What the root's name carries between its namespace (through the last `#`, `/` or `:`) and
-/// the sequence name: `g36.source.` in the G36 corpus, empty for an emitted document.
-fn name_prefix(root: &str, sequence: &str) -> String {
-    let before = root
-        .strip_suffix(sequence)
-        .expect("the root ends in the sequence name");
-    let namespace_end = before.rfind(['#', '/', ':']).map_or(0, |at| at + 1);
-    before[namespace_end..].to_owned()
-}
-
-/// `original` with its root re-stamped: every `@id` value under `root` moved under
-/// `urn:oce:import:<sequence>`. Only `@id` values are touched, so no other string of the
-/// document can be rewritten by accident.
-fn restamped(original: &[u8], root: &str, sequence: &str) -> Vec<u8> {
-    fn walk(value: &mut Value, root: &str, to: &str) {
-        match value {
-            Value::Object(map) => {
-                for (key, child) in map.iter_mut() {
-                    match child {
-                        Value::String(id) if key == "@id" => {
-                            if let Some(rest) = id.strip_prefix(root)
-                                && (rest.is_empty() || rest.starts_with('.'))
-                            {
-                                *id = format!("{to}{rest}");
-                            }
-                        }
-                        other => walk(other, root, to),
-                    }
-                }
-            }
-            Value::Array(items) => items.iter_mut().for_each(|item| walk(item, root, to)),
-            _ => {}
-        }
-    }
-    let mut document: Value = serde_json::from_slice(original).expect("JSON");
-    walk(&mut document, root, &format!("urn:oce:import:{sequence}"));
-    serde_json::to_vec(&document).expect("JSON")
-}
-
-/// Why `round_trip` is the id of the document: the class and its detail. Panics, naming the
-/// document, when the root's name does not explain a difference: that is a finding, not a
-/// class.
-fn explained(
-    label: &str,
-    original: &[u8],
-    sequence: &str,
-    round_trip: &str,
-) -> (&'static str, String) {
-    let document: Value = serde_json::from_slice(original).expect("JSON");
-    let root = root_of(&document);
-    let prefix = name_prefix(&root, sequence);
-    if id_of(original) == round_trip {
-        // The ids agree exactly where the root's name is the sequence name alone.
-        assert!(prefix.is_empty(), "{label}: equal ids under a name prefix");
-        return ("same-id", "-".to_owned());
-    }
-    assert!(
-        !prefix.is_empty() && id_of(&restamped(original, &root, sequence)) == round_trip,
-        "{label}: the round trip's id is not the original's, and the root's name prefix \
-         (`{prefix}`) does not explain it"
-    );
-    ("same-id-restamped", prefix)
 }
 
 /// Run one document through the verbs and classify it. `label` names it in the row and in a
@@ -270,7 +185,6 @@ fn classify(label: &str, file: &Path, dir: &Path) -> Row {
     let emitted = oce(&["emit", "-", "--from", "text"], &text);
     let from_wire = oce(&["emit", "-", "--from", "wire"], &wire.stdout);
     assert_eq!(emitted.code, from_wire.code, "{label}: the forms disagree");
-    let sequence = imported.sequence.name.as_str();
     let row = |class, detail| Row {
         class,
         detail,
@@ -284,8 +198,18 @@ fn classify(label: &str, file: &Path, dir: &Path) -> Row {
                 "{label}: the forms disagree"
             );
             let round_trip = id_of(&emitted.stdout);
-            let (class, detail) = explained(label, &original, sequence, &round_trip);
-            row(class, detail)
+            let direct = id_of(&original);
+            assert_eq!(round_trip, direct, "{label}");
+            if label.starts_with("crates/oce-cxf/tests/fixtures/g36/") {
+                let (pin, _) = include_str!("../../../oce-api/tests/fixtures/content_id/pin.tsv")
+                    .lines()
+                    .filter_map(|line| line.split_once('\t'))
+                    .find(|(_, path)| *path == label)
+                    .unwrap_or_else(|| panic!("{label}: missing committed content ID"));
+                assert_eq!(direct, pin, "{label}: original");
+                assert_eq!(round_trip, pin, "{label}: emitted");
+            }
+            row("same-id", "-".to_owned())
         }
         1 => {
             // The same findings whichever form carried the sequence; only the text has spans.
@@ -312,8 +236,8 @@ fn classify(label: &str, file: &Path, dir: &Path) -> Row {
                             .all(|finding| finding["origin"] == "engine"),
                         "{label}: an author-side finding on a sequence stage 1 accepts"
                     );
-                    let (class, _) = explained(label, &original, sequence, &id_of(&alone));
-                    row("warned", format!("{codes}; {class}"))
+                    assert_eq!(id_of(&alone), id_of(&original), "{label}");
+                    row("warned", format!("{codes}; same-id"))
                 }
                 Err(_) => row("author-refused", codes),
             }
@@ -388,15 +312,11 @@ fn every_tracked_cxf_fixture_round_trips_or_is_refused_with_a_stable_code() {
     }
     assert_eq!(nested.lines().count(), nested_paths.len());
     assert_eq!(conditional.lines().count(), conditional_paths.len());
-    compare_or_bless("import_corpus.tsv", &table);
-    compare_or_bless("nested_boundary_import.tsv", &nested);
-    compare_or_bless("conditional_driver_import.tsv", &conditional);
     // A walk that silently shrinks to nothing would bless an empty table.
     assert!(rows.len() >= 200, "only {} documents", rows.len());
 
     // The one split stated by hand: the 46 fixtures of the G36 catalog (importer note, "Where
-    // the corpus stands"). The 31 inside the authoring subset round-trip to the id of the
-    // committed fixture re-stamped, and the other 15 are refused under the fixed precedence.
+    // the corpus stands"). Forty retain their committed ID; the six others are refused.
     let catalog: Vec<&Row> = rows
         .iter()
         .filter(|row| row.path.starts_with("crates/oce-cxf/tests/fixtures/g36/"))
@@ -405,15 +325,40 @@ fn every_tracked_cxf_fixture_round_trips_or_is_refused_with_a_stable_code() {
         .collect();
     let (imported, refused): (Vec<&Row>, Vec<&Row>) =
         catalog.iter().partition(|row| row.class != "refused");
-    assert_eq!((imported.len(), refused.len()), (31, 15));
+    assert_eq!((imported.len(), refused.len()), (40, 6));
+    assert_eq!(
+        refused
+            .iter()
+            .filter(|r| r.detail == "nested-composite")
+            .count(),
+        4
+    );
+    assert_eq!(
+        refused
+            .iter()
+            .filter(|r| r.detail == "expression-value")
+            .count(),
+        2
+    );
+    let miniature = rows
+        .iter()
+        .find(|r| r.path == "crates/oce-cxf/tests/fixtures/g36/member_list_interface.jsonld")
+        .expect("the CLI's separate interface miniature");
+    assert_eq!(
+        (miniature.class, miniature.detail.as_str()),
+        ("refused", "instance-member")
+    );
     for row in imported {
         assert_eq!(
             (row.class, row.detail.as_str()),
-            ("same-id-restamped", "g36.source."),
+            ("same-id", "-"),
             "{}",
             row.path
         );
     }
+    compare_or_bless("import_corpus.tsv", &table);
+    compare_or_bless("nested_boundary_import.tsv", &nested);
+    compare_or_bless("conditional_driver_import.tsv", &conditional);
 }
 
 #[test]

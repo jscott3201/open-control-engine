@@ -1,7 +1,7 @@
 exit: 0
 --- stdout
 {
-  "bytes": 2072,
+  "bytes": 2302,
   "command": "import",
   "dropped": [],
   "errors": [],

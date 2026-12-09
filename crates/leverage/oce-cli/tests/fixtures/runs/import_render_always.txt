@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-sequence multizone_vav_economizer_limits_common
+sequence multizone_vav_economizer_limits_common @rootPrefix g36.source
 derived_from none
 param controllerType : SimpleController = SimpleController.PI
 param k : Real = 0.05
@@ -76,4 +76,4 @@ intEqu.y -> and3.u2
 and3.y -> not1.u
 and3.y -> yEnaMinOut
 --- stderr
-oce import ../../oce-cxf/tests/fixtures/g36/multizone_vav_economizer_limits_common.jsonld: 2751 bytes of text on stdout; 10 dropped, 1 normalised
+oce import ../../oce-cxf/tests/fixtures/g36/multizone_vav_economizer_limits_common.jsonld: 2774 bytes of text on stdout; 10 dropped, 1 normalised

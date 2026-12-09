@@ -3,22 +3,8 @@
 //! warning-free and has the same identity as the committed fixture loaded directly; every other
 //! fixture is refused by the importer with a typed error, listed with its kind.
 //!
-//! **Coverage.** Gate item 1 is met: 31 of the 34 in-subset fixtures ([`support::cxf::IMPORTED`]).
-//! The other 15 ([`support::cxf::REFUSED`]) are refused under the fixed precedence: 12 are outside
-//! the M2 subset (4 nested composites, 7 conditional components, 1 expression value) and 3
-//! hand-written fixtures carry block-port bounds, which are not authorable in M2 (importer note,
-//! decision 8; GitHub #486). Identity is the canonical content id ([`support::cxf::identity`],
-//! GitHub #470), defined whether or not the export is partial.
-//!
-//! **Namespace.** The corpus names its nodes under `http://example.org#g36.source.` (or
-//! `http://example.org#g36.`), which ends in `.`; an emitter namespace must end in `#`, `/` or
-//! `:` (the content-id note, GitHub #470/#471), so the emitter cannot spell the corpus IRIs. The
-//! comparison therefore re-stamps the committed fixture's root IRI `{namespace}{sequence}` to
-//! `urn:oce:library:{sequence}` — a textual substitution of the root prefix only, after which no
-//! occurrence of the corpus namespace may remain — and the test also proves that the re-stamp is
-//! the only difference: the committed fixture's own export, with the same substitution, equals the
-//! emitted document's export byte for byte, wherever block order agrees. The re-stamp stays until
-//! library bundle v2, regenerated from the authoring form, removes it (importer note, decision 14).
+//! **Coverage.** Both author forms retain the local root qualifier. For all 40 admitted
+//! originals the direct load and both emissions must match the independently pinned content ID.
 //!
 //! **Node order (GitHub #458).** The canonical content id ignores order, but the export bytes do
 //! not. One flat fixture's `@graph` block order differs from its `containsBlock` order
@@ -40,7 +26,7 @@ use support::imported;
 mod blob_corpus;
 
 /// The namespace the round trip emits under.
-const LIBRARY_NAMESPACE: &str = "urn:oce:library:";
+const LIBRARY_NAMESPACE: &str = "http://example.org#";
 
 /// The imported fixtures whose `@graph` block order differs from `containsBlock` order, so the
 /// emitter's export bytes cannot equal the committed fixture's (GitHub #458).
@@ -49,17 +35,6 @@ const ORDER_DIFFERS: &[&str] = &["multizone_vav_outdoor_airflow_sumzone"];
 fn committed(name: &str) -> String {
     let path = corpus_fixture(name);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
-}
-
-/// The root `@id` of a committed fixture: the node that carries `containsBlock`.
-fn root_iri(text: &str) -> String {
-    let value: serde_json::Value = serde_json::from_str(text).expect("JSON");
-    value["@graph"]
-        .as_array()
-        .and_then(|g| g.iter().find(|n| n.get("S231:containsBlock").is_some()))
-        .and_then(|n| n["@id"].as_str())
-        .expect("a root")
-        .to_owned()
 }
 
 #[test]
@@ -76,7 +51,7 @@ fn the_tables_partition_the_corpus() {
     let mut corpus = blob_corpus::FIXTURES.to_vec();
     corpus.sort_unstable();
     assert_eq!(listed, corpus);
-    assert_eq!((IMPORTED.len(), REFUSED.len()), (31, 15));
+    assert_eq!((IMPORTED.len(), REFUSED.len()), (40, 6));
     let count = |code: &str| REFUSED.iter().filter(|(_, c)| *c == code).count();
     assert_eq!(
         [
@@ -85,10 +60,8 @@ fn the_tables_partition_the_corpus() {
             count("expression-value"),
             count("port-attribute"),
         ],
-        [4, 7, 1, 3]
+        [4, 0, 2, 0]
     );
-    // The M2 subset is the 34 fixtures that are not nested, conditional or expression-valued.
-    assert_eq!(IMPORTED.len() + count("port-attribute"), 34);
 }
 
 #[test]
@@ -96,32 +69,40 @@ fn every_covered_fixture_round_trips_to_the_committed_identity() {
     for name in IMPORTED {
         let text = committed(name);
         let sequence = imported(text.as_bytes());
-        let root = root_iri(&text);
-        let namespace = root
-            .strip_suffix(sequence.name.as_str())
-            .expect("the root ends in the sequence name");
-        let restamped_root = format!("{LIBRARY_NAMESPACE}{}", sequence.name);
-        let restamped = text.replace(&root, &restamped_root);
-        assert!(
-            !restamped.contains(namespace),
-            "{name}: the re-stamp left `{namespace}`"
-        );
-        let emitted = emit(
-            &sequence,
-            &EmitOptions::new().with_namespace(LIBRARY_NAMESPACE),
-        )
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let from_model = load_clean(&emitted);
-        let reference = load_clean(restamped.as_bytes());
-        assert_eq!(identity(&from_model), identity(&reference), "{name}");
-        // The re-stamp is the only difference from the committed fixture loaded directly.
+        let wire = oce_author::to_wire_string(&sequence);
+        let source = oce_author::print_text(&sequence).expect("print");
+        let path = format!("crates/oce-cxf/tests/fixtures/g36/{name}.jsonld");
+        let pin = include_str!("../../../oce-api/tests/fixtures/content_id/pin.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .find(|(_, file)| *file == path)
+            .expect("committed ID")
+            .0;
         let direct = load_clean(text.as_bytes());
-        if ORDER_DIFFERS.contains(name) {
-            continue;
+        assert_eq!(identity(&direct), pin, "{name}: original");
+        let options = EmitOptions::new().with_namespace(LIBRARY_NAMESPACE);
+        let emitted = emit(&sequence, &options).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for model in [
+            oce_author::from_wire_str(&wire).expect("wire"),
+            oce_author::parse_text(&source).expect("text"),
+        ] {
+            assert_eq!(oce_author::to_wire_string(&model), wire, "{name}");
+            assert_eq!(
+                oce_author::print_text(&model).expect("print"),
+                source,
+                "{name}"
+            );
+            let again = emit(&model, &options).expect("emit");
+            assert_eq!(again, emitted, "{name}");
+            assert_eq!(identity(&load_clean(&again)), pin, "{name}");
         }
-        let direct_export = export_text(&direct).replace(&root, &restamped_root);
-        assert!(!direct_export.contains(namespace), "{name}");
-        assert_eq!(direct_export, export_text(&from_model), "{name}");
+        if !ORDER_DIFFERS.contains(name) {
+            assert_eq!(
+                export_text(&direct),
+                export_text(&load_clean(&emitted)),
+                "{name}"
+            );
+        }
     }
 }
 
@@ -234,15 +215,20 @@ fn the_package_typed_boundary_is_normalised_to_integer_and_reported() {
         .find(|b| b.name.as_str() == "uOpeMod")
         .expect("uOpeMod");
     assert_eq!(input.value_type, SignalType::Integer);
-    let emitted =
-        String::from_utf8(emit(&read.sequence, &EmitOptions::new()).expect("emit")).expect("UTF-8");
-    let node = "{\n      \"@id\": \"urn:oce:author:multizone_vav_economizer_limits_common.uOpeMod\",\n      \"@type\": \"S231:IntegerInput\",\n      \"S231:isOfDataType\": {\n        \"@id\": \"S231:Integer\"\n      }";
+    let emitted = String::from_utf8(
+        emit(
+            &read.sequence,
+            &EmitOptions::new().with_namespace(LIBRARY_NAMESPACE),
+        )
+        .expect("emit"),
+    )
+    .expect("UTF-8");
+    let node = "{\n      \"@id\": \"http://example.org#g36.source.multizone_vav_economizer_limits_common.uOpeMod\",\n      \"@type\": \"S231:IntegerInput\",\n      \"S231:isOfDataType\": {\n        \"@id\": \"S231:Integer\"\n      }";
     assert!(emitted.contains(node), "{emitted}");
     // The normalised boundary loads to the same identity as the package-typed one.
-    let restamped = text.replace("http://example.org#g36.source.", "urn:oce:author:");
     assert_eq!(
         identity(&load_clean(emitted.as_bytes())),
-        identity(&load_clean(restamped.as_bytes()))
+        identity(&load_clean(text.as_bytes()))
     );
 }
 

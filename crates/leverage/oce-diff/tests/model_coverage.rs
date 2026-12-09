@@ -84,6 +84,9 @@ type Edit = fn(&mut Sequence);
 fn edits() -> Vec<(&'static str, &'static str, Edit)> {
     vec![
         ("sequence name", "metadata", |m| m.name = id("another")),
+        ("root qualifier", "metadata", |m| {
+            m.root_prefix = "g36.source".into()
+        }),
         ("derived_from changed", "metadata", |m| {
             m.derived_from = Some(ProvenanceId::unchecked("cxf:fnv1a128:ffff"));
         }),

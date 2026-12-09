@@ -84,6 +84,8 @@ impl ImportReport {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DroppedProperty {
+    /// An explicit false conditional flag without an expression, equivalent to absence.
+    FalseConditionalFlag,
     /// The CXF root's `@type` when it is not `S231:Block` (the Modelica class the sequence was
     /// translated from; decision 15).
     RootType,
@@ -112,6 +114,7 @@ impl DroppedProperty {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::FalseConditionalFlag => "false-conditional-flag",
             Self::RootType => "root-type",
             Self::Label => "label",
             Self::Unit => "unit",

@@ -302,7 +302,6 @@ fn the_s231_fallback_reads_the_unit_string_after_the_namespace() {
 
 #[test]
 fn an_unmapped_unit_iri_is_refused_by_both_readers() {
-    let long = format!("{UNIT_HASH}{}", "K".repeat(1 << 20));
     let unmapped = [
         // A relative reference, an unbound prefix, a name the table lacks, another case.
         "degC",
@@ -328,29 +327,43 @@ fn an_unmapped_unit_iri_is_refused_by_both_readers() {
         "S231:s K",
         "S231://K",
         "http://data.ashrae.org/S231P#s/K",
-        long.as_str(),
     ];
     for id in unmapped {
-        let quoted = &id[..id.len().min(40)];
-        for (key, _) in KEYS {
-            for node in BOUNDARIES.into_iter().chain(PARAMETERS) {
-                let doc = with(upstream(), node, key, json!({ "@id": id }));
-                let error = import(&doc).map(|_| ()).expect_err("the importer refuses");
-                assert_eq!(
-                    (error.subject.clone(), error.kind.clone()),
-                    wrong_shape(node, key),
-                    "{quoted} {key} {node}"
-                );
-                // The refusal names the key, never the megabyte.
-                assert!(error.to_string().len() < 200, "{}", error.to_string().len());
-                assert_eq!(
-                    engine_refusal(&doc),
-                    (DiagCode::NonSubsetConstruct, Some(node.to_owned())),
-                    "{quoted} {key} {node}"
-                );
-            }
+        assert_unmapped(id, &BOUNDARIES);
+        assert_unmapped(id, &PARAMETERS);
+    }
+}
+
+fn assert_unmapped(id: &str, nodes: &[&str]) {
+    let quoted = &id[..id.len().min(40)];
+    for (key, _) in KEYS {
+        for &node in nodes {
+            let doc = with(upstream(), node, key, json!({ "@id": id }));
+            let error = import(&doc).map(|_| ()).expect_err("the importer refuses");
+            assert_eq!(
+                (error.subject.clone(), error.kind.clone()),
+                wrong_shape(node, key),
+                "{quoted} {key} {node}"
+            );
+            // The refusal names the key, never the megabyte.
+            assert!(error.to_string().len() < 200, "{}", error.to_string().len());
+            assert_eq!(
+                engine_refusal(&doc),
+                (DiagCode::NonSubsetConstruct, Some(node.to_owned())),
+                "{quoted} {key} {node}"
+            );
         }
     }
+}
+
+#[test]
+fn oversized_boundary_unit_iris_are_refused_by_both_readers() {
+    assert_unmapped(&format!("{UNIT_HASH}{}", "K".repeat(1 << 20)), &BOUNDARIES);
+}
+
+#[test]
+fn oversized_parameter_unit_iris_are_refused_by_both_readers() {
+    assert_unmapped(&format!("{UNIT_HASH}{}", "K".repeat(1 << 20)), &PARAMETERS);
 }
 
 #[test]

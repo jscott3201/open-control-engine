@@ -2,12 +2,14 @@ exit: 0
 --- stdout
 {
   "sequence": "ahu_fc_050",
+  "root_prefix": "",
   "derived_from": "",
   "params": [],
   "inputs": [
     {
       "name": "htg_vlv_cmd",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -26,6 +28,7 @@ exit: 0
     {
       "name": "clg_vlv_cmd",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -46,6 +49,7 @@ exit: 0
     {
       "name": "yFault",
       "type": "Boolean",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -66,6 +70,8 @@ exit: 0
     {
       "name": "htgThr",
       "class": "CDL.Reals.GreaterThreshold",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "t",
@@ -76,6 +82,8 @@ exit: 0
     {
       "name": "clgThr",
       "class": "CDL.Reals.GreaterThreshold",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "t",
@@ -86,11 +94,15 @@ exit: 0
     {
       "name": "bothOpen",
       "class": "CDL.Logical.And",
+      "guard": "",
+      "ports": [],
       "params": []
     },
     {
       "name": "persist",
       "class": "CDL.Logical.TrueDelay",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "delayTime",

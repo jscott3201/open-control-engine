@@ -43,7 +43,12 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
     let mut out = String::new();
     let mut start = 0;
     comments(&mut out, &sequence.annotations.comments, "");
-    out.push_str(&format!("sequence {}\n", sequence.name));
+    out.push_str(&format!("sequence {}", sequence.name));
+    if !sequence.root_prefix.is_empty() {
+        out.push_str(" @rootPrefix ");
+        out.push_str(&sequence.root_prefix);
+    }
+    out.push('\n');
     match &sequence.derived_from {
         Some(id) => out.push_str(&format!("derived_from {id}\n")),
         None => out.push_str("derived_from none\n"),
@@ -71,6 +76,18 @@ pub(super) fn print(sequence: &Sequence) -> Result<String, PrintError> {
     for block in &sequence.blocks {
         print_block(&mut out, block);
         fits(&out, &mut start, block.name.as_str())?;
+        for port in &block.ports {
+            annotations(&mut out, &port.annotations, "");
+            let subject = format!("{}.{}", block.name, port.name);
+            out.push_str(&format!("port {subject}"));
+            for (tag, value) in [("min", port.min), ("max", port.max)] {
+                if let Some(value) = value {
+                    out.push_str(&format!(" @{tag} {}", bound(value)));
+                }
+            }
+            out.push('\n');
+            fits(&out, &mut start, &subject)?;
+        }
     }
     for (i, connection) in sequence.connections.iter().enumerate() {
         annotations(&mut out, &connection.annotations, "");
@@ -202,6 +219,7 @@ fn boundary(out: &mut String, keyword: &str, b: &Boundary) {
             "haystack" => s.haystack.clone(),
             "name" => s.name.iter().map(|t| quoted(t)).collect(),
             "label" => s.label.iter().map(|t| quoted(t)).collect(),
+            "if" => b.guard.iter().map(|t| quoted(t)).collect(),
             _ => {
                 if s.provisional {
                     line.push_str(" @provisional");
@@ -226,9 +244,15 @@ struct Item<'a> {
 fn print_block(out: &mut String, block: &Block) {
     annotations(out, &block.annotations, "");
     let head = format!("block {} = {}", block.name, block.class_path);
+    let guard = block
+        .guard
+        .as_ref()
+        .map(|g| format!(" @if {}", quoted(g)))
+        .unwrap_or_default();
     let items = items(block);
     if items.is_empty() {
         out.push_str(&head);
+        out.push_str(&guard);
         out.push('\n');
         return;
     }
@@ -238,7 +262,7 @@ fn print_block(out: &mut String, block: &Block) {
             .all(|item| is_plain(item.annotations) && !item.text.contains('\n'))
     {
         let texts: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
-        let line = format!("{head}({})", texts.join(", "));
+        let line = format!("{head}({}){guard}", texts.join(", "));
         if line.chars().count() <= MAX_ONE_LINE_COLUMNS {
             out.push_str(&line);
             out.push('\n');
@@ -257,7 +281,9 @@ fn print_block(out: &mut String, block: &Block) {
         }
         out.push('\n');
     }
-    out.push_str(")\n");
+    out.push(')');
+    out.push_str(&guard);
+    out.push('\n');
 }
 
 fn items(block: &Block) -> Vec<Item<'_>> {

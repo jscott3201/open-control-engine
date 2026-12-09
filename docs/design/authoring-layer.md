@@ -42,21 +42,21 @@ or anything the engine will never do; the binary carve-out is in decision 9.
 One sequence is one **flat, single-root** document: a root composite that contains leaf blocks
 and nothing else. This is Rule 2 of the [composite subset](../cxf-composite-subset.md#rule-2--single-top-root-rejects-compositeroot-count)
 in its simplest accepted form and the dialect the library already uses. Nested composites,
-`hasInstance` members, conditional components and array connectors are not authorable in M2.
+`hasInstance` members and array connectors are not authorable. Flat declarations can be guarded.
 
 | Element | Content |
 | --- | --- |
-| Sequence | `name` (identifier), `derived_from` (opaque provenance id or none, decision 5; named `extends` until issue #529) |
+| Sequence | `name` (identifier), `root_prefix` (local qualifier or empty), `derived_from` (opaque provenance id or none, decision 5; named `extends` until issue #529) |
 | Parameter | sequence-level `name`, `type` (Real, Integer, Boolean, or an enumeration type name; amended 2026-11-09, issue #492), literal `value`; lowered onto the root block (decision 3) |
-| Input / output | boundary `name`, `type` (Real, Integer, Boolean), optional `quantity` and `display_unit` (decision 21), optional `min` and `max` number bounds (amended 2026-11-09, issue #492), and a `SemanticPoint` slot (decision 2) |
-| Block | instance `name`, catalog `class_path`, ordered parameter assignments |
+| Input / output | boundary `name`, `type` (Real, Integer, Boolean), optional declaration guard, `quantity` and `display_unit` (decision 21), optional `min` and `max` number bounds (issue #492), and a `SemanticPoint` slot (decision 2) |
+| Block | instance `name`, catalog `class_path`, optional declaration guard, ordered parameter assignments and sparse numeric bounds on configured ports |
 | Assignment | parameter `name` and a value: a literal, a member of an enumeration or library constant package, a string, or a reference to a sequence parameter |
 | Connection | `source -> target`; an endpoint is a boundary name or `block.port` |
 
 Every list is an ordered vector, kept in authored order. Names are identifiers
 (`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes, no dots, not a Modelica reserved word or a text-form
 keyword) and are unique across parameters, inputs, outputs and blocks, because each becomes one
-IRI under the root. Port names are never authored; they come from the catalog (#440).
+IRI under the root. A port override names an existing configured catalog port (#440).
 
 `SemanticPoint` is a closed struct of optional fields: `name`, `label`, `unit`, `brick`, `s223`,
 `qudt`, `haystack` (a list of tags) and `provisional`. Literals are tagged: `Integer(i64)` when the
@@ -84,15 +84,16 @@ parser (decision 1). One statement per line except a block's parameter list, whi
 
 | Production | Grammar |
 | --- | --- |
-| file | `sequence-stmt derived-from-stmt { param-stmt } { in-stmt } { out-stmt } { block-stmt } { connection }` |
-| sequence-stmt | `"sequence" name` |
+| file | `sequence-stmt derived-from-stmt { param-stmt } { in-stmt } { out-stmt } { block-stmt { port-stmt } } { connection }` |
+| sequence-stmt | `"sequence" name [ "@rootPrefix" name { "." name } ]` |
 | derived-from-stmt | `"derived_from" ( "none" \| provenance-id )` |
 | param-stmt | `"param" name ":" ( type \| name ) "=" literal` (a `name`: an enumeration type; amended 2026-11-09) |
 | in-stmt / out-stmt | `("in" \| "out") name ":" type { tag }` |
-| block-stmt | `"block" name "=" class-path [ "(" [ assign { "," assign } ] ")" ]` |
+| block-stmt | `"block" name "=" class-path [ "(" [ assign { "," assign } ] ")" ] [ "@if" string ]` |
+| port-stmt | `"port" name "." name { "@min" number \| "@max" number }` (at least one bound, each at most once) |
 | assign | `name "=" ( literal \| name \| enum-member \| list )` |
 | connection | `endpoint "->" endpoint`, endpoint = `name [ "." name ]` |
-| tag | `"@unit" atom \| "@quantity" atom \| "@displayUnit" atom \| "@min" number \| "@max" number \| "@brick" atom \| "@s223" atom \| "@qudt" atom \| "@haystack" atom \| "@name" string \| "@label" string \| "@provisional"` |
+| tag | `"@unit" atom \| "@quantity" atom \| "@displayUnit" atom \| "@min" number \| "@max" number \| "@brick" atom \| "@s223" atom \| "@qudt" atom \| "@haystack" atom \| "@name" string \| "@label" string \| "@provisional" \| "@if" string` |
 | literal | `number [ unit-suffix ] \| "true" \| "false" \| string` |
 | list | `"[" [ item { "," item } ] "]"`, items literals or lists (vectors and matrices) |
 | comment | `#` to end of line, anywhere |
@@ -262,14 +263,15 @@ tagged objects are closed, and the schema lists the five shapes under `anyOf`. C
 ```json
 {
   "sequence": "econ_enable",
+  "root_prefix": "",
   "derived_from": "",
   "params": [{ "name": "dTHys", "type": "Real", "value": 1 }],
-  "inputs": [{ "name": "TOut", "type": "Real", "quantity": "ThermodynamicTemperature",
+  "inputs": [{ "name": "TOut", "type": "Real", "guard": "", "quantity": "ThermodynamicTemperature",
                "display_unit": "degC", "min": [], "max": [],
                "semantic": { "name": "", "label": "", "unit": "K", "brick": "", "s223": "",
                              "qudt": "", "haystack": [], "provisional": false } }],
   "outputs": [],
-  "blocks": [{ "name": "hys", "class": "CDL.Reals.Hysteresis",
+  "blocks": [{ "name": "hys", "class": "CDL.Reals.Hysteresis", "guard": "", "ports": [],
                "params": [{ "name": "uLow", "value": 0.0 },
                           { "name": "uHigh", "value": { "ref": "dTHys" } }] }],
   "connections": ["sub.y -> hys.u"]
@@ -319,6 +321,21 @@ walks the schema and refuses any keyword outside the profile.
 
 ## Validator
 
+Flat leaf blocks and root connectors can carry `@if "guard"`. A guard may use Boolean
+parameters, `!name`, `and`, `or`, parentheses and enum comparisons such as
+`mode == SimpleController.PI`. Stage 1 checks the declaration even when its current binding is
+false. The emitter writes the qualified enum path and all authored edges; only the loader
+evaluates the guard and counts surviving drivers. Two unconditional drivers of an unconditional
+target are a stage-1 error.
+
+`port block.port @min 0 @max 1` declares numeric bounds on a configured instance input or
+output. Either bound can be omitted. The declaration prints immediately after its owner and
+uses the same bound rules as boundary declarations. On the wire, `ports` is an ordered list of
+`{"name":"portName","min":[0],"max":[1]}` objects. `ports`, `guard` and the sequence's
+`root_prefix` are required; their empty spellings are `[]`, `""` and `""`. The text header
+`sequence name @rootPrefix g36.source` preserves the local qualifier in the content ID.
+See [conditional instances](conditional-instances.md) for specialization and frame semantics.
+
 `validate(&Sequence) -> Vec<Finding>`, where a `Finding` is `{ code, severity, subject, span,
 detail, origin }`. `subject` is a model path (`hys`, `hys.uHigh`, `TOut`, `connection[2]`), `span`
 the text location when the input was text, and `origin` is `author` or `engine`. The list is sorted
@@ -333,7 +350,7 @@ It runs in two stages (decision 4):
    the parameter it is written on.
 2. **Engine-side**, only when stage 1 found no error: emit, load the bytes in a throwaway
    `Engine::new()`, and map every diagnostic back to the model. Subjects are IRIs of the form
-   `{namespace}{sequence}.{local}`, so stripping the root prefix yields the model path; a
+   `{root}.{local}`, where the root includes any authored qualifier. Stripping the root yields the model path; a
    `connector#N` subject is mapped through the loaded topology; anything unmappable stays attached
    to the sequence with the raw subject in `detail`.
 
@@ -376,7 +393,8 @@ pre-empt where one exists. The table is a test fixture: gate item 3 is a table-d
 | `crossed-bounds` | engine (added 2026-11-09, issue #492) | — | 1 | — (`min > max`) |
 | `invalid-provenance-id` | author-only | — | 1 | — |
 | `type-mismatch` | engine | `type-mismatch` | 2 | — |
-| `single-assignment` | author and engine (amended 2026-11-09: author for a target the connection list repeats, engine for the rest) | `multiply-driven`, `undriven` | 1 and 2 | `single-assignment` (stage 1 pre-empts the engine's own code for a repeated target) |
+| `single-assignment` | author and engine | `multiply-driven`, `undriven` | 1 and 2 | Stage 1 reports the second resolved unconditional driver of an unconditional target. If either end depends on a guard, the engine counts the surviving drivers after specialization. |
+| `invalid-guard` | author-only | — | 1 | The guard fails the bounded author grammar, parameter lookup or declared-type check. The [conditional-instance tests](../../crates/leverage/oce-author/tests/conditional_declarations.rs) compare the corresponding direct CXF refusals, including subject. |
 | `algebraic-loop` | engine | — | 2 | — (one finding per member) |
 | `unused-boundary-input` | engine (warning → error) | `unused-input` | 2 | — |
 | `undriven-boundary-output` | engine (warning → error) | — | 2 | — |
@@ -444,7 +462,8 @@ hangs on the source node, with targets in authored connection order. Nothing is 
 [ordering contract](../cxf-composite-subset.md#ordering-and-identity-contract) makes `@graph`,
 `containsBlock` and target order bear on identity, so the author's order is the canonical order.
 
-**Identity.** Instance IRIs are `{namespace}{sequence}.{local}`. The namespace defaults to
+**Identity.** Instance IRIs are `{root}.{local}`. The root is the namespace, then the optional
+`root_prefix` and a dot when present, then the sequence name. The namespace defaults to
 `urn:oce:author:` and `EmitOptions` overrides it for library round trips; it is never derived from
 a host path or a UUID-shaped value, and must end in `#`, `/` or `:` so the canonical content id's
 last-delimiter rule (GitHub #471) strips exactly the namespace. *(Amended 2026-12-01, issue
@@ -611,8 +630,9 @@ in the header, `unknown-keyword` after it) and so is a wire document with an `ex
 **6. Emission order and IRIs: authored order, never sorted.** `fmt` normalises whitespace, section
 grouping and canonical Real spelling; authored order is kept inside each section, and integers and
 unit suffixes keep their spelling (decision 12); the emitter never sorts; connection targets follow
-authored order; IRIs are `{namespace}{sequence}.{local}` with default `urn:oce:author:` and an
-override; the emitter owns a canonical writer and does not mimic another generator's indentation.
+authored order. The root IRI is the namespace (default `urn:oce:author:`), followed by the
+optional `root_prefix` and dot, then the sequence name. Members use `{root}.{local}`. The
+emitter owns a canonical writer and does not mimic another generator's indentation.
 Rejected: a canonical sort in `fmt` or the emitter (loses intent, and every reorder becomes a
 `BlockId` and schedule tie-break change); a namespace derived from kind and name. Why: authored
 order still assigns `BlockId` and schedule tie-breaks, and a namespace must never derive from a host
@@ -806,13 +826,18 @@ without moving them.
   fixture are outside it); 31 import, emit, load warning-free and match the committed fixture's
   canonical content id, and the 3 with block-port bounds are refused (`port-attribute`, importer
   note decision 8).
+  *Conditional declarations and instance bounds (#486, #487):* 40 of 46 import. Each matches the
+  unedited original's committed content ID through wire and text; four nested documents and
+  two parameter expressions remain outside the subset. See the
+  [implementation and proof](conditional-instances.md#implementation-footprint-and-proof).
 - **CLI.** Golden JSON reports for each command and exit-code tests for each outcome class.
 - **Metadata seam.** Filling and mutating every `SemanticPoint` field leaves emitted bytes unchanged
   except `unit`, and leaves the loaded executable identical.
 
 ## Out of scope for M2
 
-- Nested composites, `hasInstance` members, conditional components and array connectors.
+- Nested composites, `hasInstance` members and array connectors. Conditional components were
+  outside M2; [#487](conditional-instances.md) added guards on leaf blocks and root ports.
 - Expression parameter values beyond a bare reference, and any evaluation in `oce-author`.
 - Emitting semantic records (M8); resolving or diffing `derived_from` (M3).
 - Unit conversion beyond base units and the time scale factors, and any unit check beyond a

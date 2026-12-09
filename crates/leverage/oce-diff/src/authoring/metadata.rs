@@ -10,11 +10,11 @@ use super::blocks::commented;
 
 /// Add the document-level metadata entries.
 pub(super) fn document(base: &Sequence, head: &Sequence, metadata: &mut Vec<MetadataChange>) {
-    if base.name != head.name {
+    if base.name != head.name || base.root_prefix != head.root_prefix {
         metadata.push(MetadataChange::SequenceRenamed {
             subject: "sequence".to_owned(),
-            old: Some(base.name.as_str().to_owned()),
-            new: Some(head.name.as_str().to_owned()),
+            old: Some(base.qualified_name()),
+            new: Some(head.qualified_name()),
         });
     }
     if base.derived_from != head.derived_from {

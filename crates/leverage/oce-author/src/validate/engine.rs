@@ -9,7 +9,8 @@
 //! - every subject is an IRI of the emitter's scheme, so stripping the root prefix yields the
 //!   model path: the root is the `sequence`, a declared name is itself, `block.param` is the
 //!   assignment (an array node names its first authored element's anchor), and `block.port` is
-//!   the first connection that drives it, else the first it drives, else the port path itself; a
+//!   the authored port override when present, else the first connection that drives it,
+//!   else the first it drives, else the port path itself; a
 //!   block-level message that backticks one of the block's assignments is about that assignment
 //!   (`hys.uLow`), as stage 1 reports it; a name no declaration has but a connection uses is that
 //!   connection;
@@ -92,7 +93,7 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
 /// every diagnostic back onto the model ([`findings_of`]). A failed load always has an error
 /// finding.
 pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<Finding> {
-    let scheme = Scheme::new(namespace, sequence.name.as_str());
+    let scheme = Scheme::new(namespace, &sequence.qualified_name());
     let mut engine = Engine::new();
     match engine.load_cxf_with_receipt(bytes) {
         Ok((receipt, _)) => {
@@ -315,6 +316,9 @@ fn locate(sequence: &Sequence, path: &str) -> (Anchor, String) {
     let block = &sequence.blocks[index];
     if let Some(j) = assignment_of(block, member) {
         return (Anchor::Block(index, Some(j)), path.to_owned());
+    }
+    if let Some(j) = block.ports.iter().position(|p| p.name.as_str() == member) {
+        return (Anchor::Port(index, j), path.to_owned());
     }
     let port = Endpoint::Port {
         block: block.name.clone(),

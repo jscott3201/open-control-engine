@@ -34,6 +34,7 @@
 mod builder;
 mod counted;
 mod emit;
+mod guard;
 mod identifier;
 mod import;
 mod json;
@@ -59,7 +60,7 @@ pub use import::{
 pub use location::Location;
 pub use model::{
     Annotations, Assignment, Block, Bound, Boundary, Connection, Endpoint, Literal, MemberRef,
-    ParamValue, ParameterType, SemanticPoint, Sequence, SequenceParameter, SignalType,
+    ParamValue, ParameterType, PortBounds, SemanticPoint, Sequence, SequenceParameter, SignalType,
 };
 pub use schema::{
     SCHEMA_PROFILE_KEYWORDS, WIRE_SCHEMA, authorable_class_paths, parameter_type_names, wire_schema,
@@ -78,7 +79,7 @@ pub use text::{
 };
 pub use validate::{
     CLASS_NOT_AUTHORABLE, CLASS_NOT_FOUND, CROSSED_BOUNDS, DOCUMENT_TOO_LARGE, DUPLICATE_NAME,
-    DUPLICATE_PARAMETER, EMPTY_SEQUENCE, Finding, INVALID_BOUND, INVALID_NAME,
+    DUPLICATE_PARAMETER, EMPTY_SEQUENCE, Finding, INVALID_BOUND, INVALID_GUARD, INVALID_NAME,
     INVALID_PROVENANCE_ID, INVALID_SEMANTIC_POINT, LOAD_FAILED, MALFORMED_CONNECTION,
     MAX_EXACT_INTEGER, MAX_HAYSTACK_TAGS, MAX_SEMANTIC_FIELD_BYTES, MISSING_REQUIRED_PARAMETER,
     NON_FINITE_BOUND, NON_FINITE_PARAMETER, Origin, PARAMETER_KIND_MISMATCH,

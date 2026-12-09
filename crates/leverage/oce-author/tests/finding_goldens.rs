@@ -30,6 +30,12 @@ fn defects() -> oce_author::Sequence {
     s.inputs[0].min = Some(oce_author::Bound::Real(30.0));
     s.inputs[0].max = Some(oce_author::Bound::Integer(-10));
     s.outputs[0].max = Some(oce_author::Bound::Integer(1));
+    s.outputs[0].guard = Some("missing".to_owned());
+    s.blocks[0].ports.push(oce_author::PortBounds::new(
+        id("y"),
+        Some(oce_author::Bound::Integer(0)),
+        None,
+    ));
     s.outputs.push(Boundary::new(
         Identifier::unchecked("sub"),
         SignalType::Real,

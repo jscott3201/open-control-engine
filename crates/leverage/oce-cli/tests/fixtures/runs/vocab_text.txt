@@ -1,7 +1,7 @@
 exit: 0
 --- stdout
 keywords:
-  sequence derived_from none param in out block true false Real Integer Boolean
+  sequence derived_from none param in out block port true false Real Integer Boolean
 
 types:
   Real Integer Boolean
@@ -77,6 +77,7 @@ finding codes, stage 1 (exit 1):
   crossed-bounds               a boundary's min exceeds its max
   invalid-provenance-id        the derived_from provenance id is malformed
   single-assignment            two connections drive one block input or boundary output
+  invalid-guard                a declaration guard is malformed or does not type-check against the sequence parameters
 
 finding codes, stage 2 (exit 1; engine codes pass through as well):
   document-too-large  the emitted document is larger than the engine loads
@@ -116,11 +117,11 @@ import codes (import, exit 2):
   nested-composite          a second node that contains blocks (outside the subset)
   instance-member           hasInstance (outside the subset)
   constant-member           hasConstant (outside the subset)
-  conditional-component     a conditional component (outside the subset)
+  conditional-component     an unsupported guard, conditional flag or conditional declaration site
   array-connector           an array boundary or port (outside the subset)
   array-sequence-parameter  an array sequence parameter (outside the subset)
   expression-value          a value that is an expression, or a name that is no sequence parameter (outside the subset)
-  port-attribute            unit, quantity, displayUnit, min, max or nominal on a block port (not authorable)
+  port-attribute            an instance-port attribute other than a supported numeric bound
   connector-attribute       nominal or unbounded on a boundary (not carried)
   two-spellings             one property written under two spellings on one node (S231:unit beside qudt:hasUnit)
   driving-sink              a boundary output or a block input drives a connection

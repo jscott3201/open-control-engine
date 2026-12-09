@@ -51,7 +51,7 @@ pub const MALFORMED_ATOM: &str = "malformed-atom";
 pub const STRAY_TOKEN: &str = "stray-token";
 /// A line starts with a word that is not a statement keyword and is not a connection.
 pub const UNKNOWN_KEYWORD: &str = "unknown-keyword";
-/// A boundary tag other than the twelve the grammar names.
+/// A boundary tag other than the thirteen the grammar names.
 pub const UNKNOWN_TAG: &str = "unknown-tag";
 /// A boundary tag other than `@haystack` written twice on one statement.
 pub const DUPLICATE_TAG: &str = "duplicate-tag";

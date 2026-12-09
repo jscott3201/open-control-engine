@@ -5,7 +5,7 @@
 //! module's header lists the lookups of stage 1 that are not counted (the catalog's and the fixed
 //! tables', none of which grows with the document).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use oce_api::{ClassPort, ClassPorts};
 
@@ -55,16 +55,25 @@ impl<'a> Declared<'a> {
 }
 
 /// The port names of one side of a block, for logarithmic lookup.
-pub(super) struct PortNames<'a>(BTreeSet<Counted<&'a str>>);
+pub(super) struct PortNames<'a>(BTreeMap<Counted<&'a str>, &'a ClassPort>);
 
 impl<'a> PortNames<'a> {
     fn new(ports: &'a [ClassPort]) -> Self {
-        Self(ports.iter().map(|p| Counted(p.name.as_str())).collect())
+        Self(
+            ports
+                .iter()
+                .map(|p| (Counted(p.name.as_str()), p))
+                .collect(),
+        )
     }
 
     /// Whether the side has a port named `name`.
     pub(super) fn contains(&self, name: &str) -> bool {
-        self.0.contains(&Counted(name))
+        self.0.contains_key(&Counted(name))
+    }
+
+    pub(super) fn get(&self, name: &str) -> Option<&ClassPort> {
+        self.0.get(&Counted(name)).copied()
     }
 }
 

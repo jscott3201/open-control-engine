@@ -180,6 +180,9 @@ const NOTE_TABLE: &[(&str, &str, Option<&str>)] = &[
         "author and engine",
         Some("single-assignment"),
     ),
+    // The author grammar uses short enumeration names; its direct CXF counterparts and
+    // their raw subjects are tested in conditional_declarations.
+    ("invalid-guard", "author", None),
 ];
 
 #[test]
@@ -608,7 +611,7 @@ m.y -> y
     let (sequence, spans) = crate::text::parse_text_with_spans(text).expect("parses");
     assert!(validate_author_side(&sequence).is_empty());
     let options = EmitOptions::default();
-    let scheme = Scheme::new(&options.namespace, sequence.name.as_str());
+    let scheme = Scheme::new(&options.namespace, &sequence.qualified_name());
     let emitted = String::from_utf8(emit(&sequence, &options).expect("emits")).expect("UTF-8");
     let node = scheme.member("m", "k");
     assert!(emitted.contains(&format!("\"{node}\"")), "{emitted}");

@@ -12,10 +12,11 @@
 
 use std::collections::BTreeMap;
 
-use oce_api::{CatalogPortKind, ClassPorts};
+use oce_api::ClassPorts;
 
 use crate::json::Json;
-use crate::model::{Boundary, Endpoint, Sequence};
+use crate::model::{Bound, Boundary, Endpoint, PortBounds, Sequence, SignalType};
+use crate::validate::{Anchor, Findings, INVALID_GUARD};
 
 use super::EmitError;
 use super::iri::{
@@ -41,11 +42,37 @@ fn relation(entries: &mut Vec<(String, Json)>, key: &str, iris: &[String]) {
     }
 }
 
-fn kind_name(kind: CatalogPortKind) -> &'static str {
-    match kind {
-        CatalogPortKind::Integer => "Integer",
-        CatalogPortKind::Boolean => "Boolean",
-        _ => "Real",
+fn write_guard(
+    entries: &mut Vec<(String, Json)>,
+    guard: Option<&str>,
+    name: &str,
+    anchor: Anchor,
+) -> Result<(), EmitError> {
+    if let Some(guard) = guard {
+        let qualified =
+            crate::guard::translate(guard, crate::guard::Spelling::Author, &|_| Ok(None)).map_err(
+                |detail| {
+                    let mut findings = Findings::default();
+                    findings.error(anchor, INVALID_GUARD, name, detail);
+                    EmitError::Invalid(findings.finish())
+                },
+            )?;
+        entries.push(("S231:isConditionalComponent".into(), Json::boolean(true)));
+        entries.push(("S231:conditionalExpression".into(), Json::str(&qualified)));
+    }
+    Ok(())
+}
+
+fn write_bounds(
+    entries: &mut Vec<(String, Json)>,
+    signal: SignalType,
+    min: Option<Bound>,
+    max: Option<Bound>,
+) {
+    for (key, bound) in [("S231:min", min), ("S231:max", max)] {
+        if let Some(bound) = bound {
+            entries.push((key.to_owned(), bound_value(signal, bound)));
+        }
     }
 }
 
@@ -111,6 +138,12 @@ pub(super) fn document(
             ("@id".to_owned(), Json::str(&scheme.local(block_name))),
             ("@type".to_owned(), Json::str(&class_iri(&block.class_path))),
         ];
+        write_guard(
+            &mut entries,
+            block.guard.as_deref(),
+            block_name,
+            Anchor::Block(index, None),
+        )?;
         let param_iris: Vec<String> = params
             .iter()
             .map(|p| scheme.member(block_name, &p.local))
@@ -123,27 +156,40 @@ pub(super) fn document(
             graph.push(param_node(param, iri));
         }
         if let Some(resolved) = resolved {
-            for (port, iri) in resolved.inputs.iter().zip(&inputs) {
-                // An input port never drives a validated connection; only the stage-1 bypass
-                // can hang one here, and the engine then judges its direction.
-                let connected = targets.remove(iri);
-                graph.push(port_node(iri, "Input", port.kind, connected));
-            }
-            for (port, iri) in resolved.outputs.iter().zip(&outputs) {
-                let connected = targets.remove(iri);
-                graph.push(port_node(iri, "Output", port.kind, connected));
+            let overrides: BTreeMap<_, _> =
+                block.ports.iter().map(|p| (p.name.as_str(), p)).collect();
+            for (side, ports, iris) in [
+                ("Input", &resolved.inputs, &inputs),
+                ("Output", &resolved.outputs, &outputs),
+            ] {
+                for (port, iri) in ports.iter().zip(iris) {
+                    graph.push(port_node(
+                        iri,
+                        side,
+                        SignalType::from_port(port.kind),
+                        overrides.get(port.name.as_str()).copied(),
+                        targets.remove(iri),
+                    ));
+                }
             }
         }
     }
-    for boundary in &sequence.inputs {
-        let iri = scheme.local(boundary.name.as_str());
-        let connected = targets.remove(&iri);
-        graph.push(boundary_node(&iri, "Input", boundary, connected));
-    }
-    for boundary in &sequence.outputs {
-        let iri = scheme.local(boundary.name.as_str());
-        let connected = targets.remove(&iri);
-        graph.push(boundary_node(&iri, "Output", boundary, connected));
+    for (side, boundaries) in [("Input", &sequence.inputs), ("Output", &sequence.outputs)] {
+        for (i, boundary) in boundaries.iter().enumerate() {
+            let iri = scheme.local(boundary.name.as_str());
+            let at = if side == "Input" {
+                Anchor::Input(i)
+            } else {
+                Anchor::Output(i)
+            };
+            graph.push(boundary_node(
+                &iri,
+                side,
+                boundary,
+                at,
+                targets.remove(&iri),
+            )?);
+        }
     }
     // Connections whose source names no emitted node (only the stage-1 bypass writes one): a
     // bare node carrying the relation, in first-authored order, so the engine judges it.
@@ -229,8 +275,14 @@ fn param_node(param: ParamNode, iri: &str) -> Json {
     Json::Obj(entries)
 }
 
-fn port_node(iri: &str, side: &str, kind: CatalogPortKind, connected: Option<Vec<String>>) -> Json {
-    let kind = kind_name(kind);
+fn port_node(
+    iri: &str,
+    side: &str,
+    signal: SignalType,
+    bounds: Option<&PortBounds>,
+    connected: Option<Vec<String>>,
+) -> Json {
+    let kind = signal.as_str();
     let mut entries = vec![
         ("@id".to_owned(), Json::str(iri)),
         ("@type".to_owned(), Json::str(&format!("S231:{kind}{side}"))),
@@ -239,6 +291,9 @@ fn port_node(iri: &str, side: &str, kind: CatalogPortKind, connected: Option<Vec
             reference(&format!("S231:{kind}")),
         ),
     ];
+    if let Some(bounds) = bounds {
+        write_bounds(&mut entries, signal, bounds.min, bounds.max);
+    }
     if let Some(list) = connected {
         entries.push(("S231:isConnectedTo".to_owned(), references(&list)));
     }
@@ -249,8 +304,9 @@ fn boundary_node(
     iri: &str,
     side: &str,
     boundary: &Boundary,
+    at: Anchor,
     connected: Option<Vec<String>>,
-) -> Json {
+) -> Result<Json, EmitError> {
     let kind = boundary.value_type.as_str();
     let mut entries = vec![
         ("@id".to_owned(), Json::str(iri)),
@@ -260,6 +316,12 @@ fn boundary_node(
             reference(signal_data_type(boundary.value_type)),
         ),
     ];
+    write_guard(
+        &mut entries,
+        boundary.guard.as_deref(),
+        boundary.name.as_str(),
+        at,
+    )?;
     let attributes = [
         ("S231:unit", boundary.semantic.unit.as_ref()),
         ("S231:quantity", boundary.quantity.as_ref()),
@@ -271,13 +333,14 @@ fn boundary_node(
         }
     }
     // Bounds after `displayUnit` (importer note, "Bounds on boundary declarations").
-    for (key, bound) in [("S231:min", boundary.min), ("S231:max", boundary.max)] {
-        if let Some(bound) = bound {
-            entries.push((key.to_owned(), bound_value(boundary.value_type, bound)));
-        }
-    }
+    write_bounds(
+        &mut entries,
+        boundary.value_type,
+        boundary.min,
+        boundary.max,
+    );
     if let Some(list) = connected {
         entries.push(("S231:isConnectedTo".to_owned(), references(&list)));
     }
-    Json::Obj(entries)
+    Ok(Json::Obj(entries))
 }

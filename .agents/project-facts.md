@@ -440,7 +440,7 @@ each. A DTO doc comment, a catalog class, a finding message or the canonical wri
 Regenerate with `OCE_BLESS_AUTHOR=1 cargo nextest run -p oce-author`, run it again without the
 switch, and say in the PR which files moved and why. Nothing else rewrites them.
 `tests/fixtures/emit/*.cxf.json` are the emitter's byte goldens (issue #464): the worked example,
-the every-element sequence and four of the 31 corpus fixtures the importer reads, each emitted under the
+the every-element sequence and four of the 40 corpus fixtures the importer reads, each emitted under the
 default namespace. They are named `.cxf.json`, not `.jsonld`, because `oce-cxf`'s
 `parameter_grounding_corpus` test pins the count of every tracked `.jsonld` file in the workspace and
 pins each one's import; a leverage golden must not move an engine census. The emitter's layout or
@@ -496,16 +496,17 @@ one of those goldens moves these transcripts and fails those tests until both ar
 Since issue #514 a new CXF fixture in any crate moves this crate too. `tests/import_corpus.rs`
 runs `oce import`, then `oce emit` and `oce id`, over every `.jsonld` and `.cxf.json` file git
 tracks under `crates/` and writes one row per document (its class, the class's detail, the
-importer's dropped and normalised counts, the path) to `tests/fixtures/import_corpus.tsv`. So
+importer's dropped and normalised counts, the path) to `tests/fixtures/import_corpus.tsv` or
+the separate `nested_boundary_import.tsv` and `conditional_driver_import.tsv` ledgers. So
 adding, removing or renaming a tracked CXF fixture in a crate fails that test until the table is
 re-blessed: `git add` the fixture (the corpus is `git ls-files`), run
 `OCE_BLESS_CLI=1 cargo nextest run -p oce-cli --test import_corpus`, run it again without the
 switch, read the new row and say in the PR what class the fixture landed in. Nothing else is
-edited by hand: the test counts only the G36 catalog's split (31 import, 15 refused), which moves
+edited by hand: the test counts the G36 catalog's split (40 import, 6 refused), which moves
 only when the importer's subset does. `third_party/` is not walked, so a pin advance does not
 touch this test. The run fails, and a bless does not help, when a round trip's content id
-differs for a reason other than the one the test knows (the root's name prefix): that is a
-finding to report, not a row. A change to what the importer accepts, to the emitter or to the
+differs from the original: both authoring forms preserve the local root qualifier. The separate
+47th document, `member_list_interface`, is refused as `instance-member`. A change to what the importer accepts, to the emitter or to the
 content id moves rows the same way. (Until issue #683 an Integer literal on a Real parameter was
 a second known reason, with a class of its own; the engine holds such a literal as a Real since
 0.6.0, so both spellings have one id.) The `import_*` transcripts read G36

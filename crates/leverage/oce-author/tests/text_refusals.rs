@@ -266,6 +266,18 @@ fn an_unknown_tag_type_or_repeated_tag_is_refused() {
     refused(&body("in u : Real @colour red\n"), UNKNOWN_TAG, 3, 13);
     refused(&body("in u : Real @unit K @unit K\n"), DUPLICATE_TAG, 3, 21);
     refused(
+        &body("in u : Real @if \"have\" @if \"n\"\n"),
+        DUPLICATE_TAG,
+        3,
+        24,
+    );
+    refused(
+        &body("block b = C @if \"have\" @if \"n\"\n"),
+        STRAY_TOKEN,
+        3,
+        24,
+    );
+    refused(
         &body("in u : Real @provisional @provisional\n"),
         DUPLICATE_TAG,
         3,

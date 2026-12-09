@@ -4,19 +4,19 @@ exit: 2
   "command": "import",
   "errors": [
     {
-      "at": "http://example.org#g36.ahu_economizer.modeToReal.y",
+      "at": "http://example.org#A.con.y",
       "code": "port-attribute",
-      "detail": "`S231:min` on a block port is not authorable (outside the subset)",
+      "detail": "`S231:unit` on a block port is not authorable (outside the subset)",
       "span": null
     }
   ],
   "findings": [],
-  "input": "../../oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld",
+  "input": "../../oce-cxf/tests/fixtures/connector_attrs.jsonld",
   "ok": false,
   "output_form": "text",
   "schema": "oce-report/1",
   "tool": "oce"
 }
 --- stderr
-../../oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld: error[port-attribute] `S231:min` on a block port is not authorable (outside the subset)
-oce import ../../oce-cxf/tests/fixtures/g36/ahu_economizer.jsonld: refused at http://example.org#g36.ahu_economizer.modeToReal.y: nothing imported
+../../oce-cxf/tests/fixtures/connector_attrs.jsonld: error[port-attribute] `S231:unit` on a block port is not authorable (outside the subset)
+oce import ../../oce-cxf/tests/fixtures/connector_attrs.jsonld: refused at http://example.org#A.con.y: nothing imported
