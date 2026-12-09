@@ -51,9 +51,16 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Block library
 
-- `Reals.MovingAverage` now uses `delta` on the first full-window frame even when the clock
-  rounds that frame just short of `t_start + delta`. The switch stays one-way on negative
-  clocks; history interpolation and saved state are unchanged. (GitHub #909)
+- **`Reals.MovingAverage` divides by `delta` from the first full-window frame** (GitHub #927,
+  issue #909; owner ruling of 2026-12-08; design note `docs/design/dwell-expiry-tolerance.md`
+  §4.2.2). The switch from warm-up compared `t >= t_start + delta` exactly, so at a frame step
+  that is not a power of two (0.1, 0.2, 0.3, 1/3 s) a frame the clock rounds a unit short of the
+  window's end kept the warm-up divisor one frame too long: 1,719 late switches in a sweep of
+  18,048 starts, up to about 1 % on that frame (0.990099… for 0.999… at `delta` = 0.1 s). It
+  now switches when `(t - t_start)/delta + tol >= 1`, with
+  `tol = min(1e-9 + 4 ulp(max(|t|, |t_start|))/delta, 1/4)`, which never shrinks as time moves
+  forward, so the switch stays one-way like the source's `mode = true`. History interpolation,
+  the checkpoint ring and saved state are unchanged; no golden moves.
 
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
   (GitHub #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,
