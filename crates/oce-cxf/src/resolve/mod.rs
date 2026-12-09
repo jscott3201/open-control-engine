@@ -495,13 +495,7 @@ pub(crate) fn resolve(
                         // be silently wired into two blocks (last-writer-wins owner + double-listed
                         // in both `inputs` vectors), which the scheduler would treat as one shared
                         // runtime cell. Reject it as malformed; do not overwrite or double-list.
-                        diags.push(
-                            Diagnostic::error(
-                                DiagCode::MalformedDocument,
-                                "connector referenced by multiple instance ports",
-                            )
-                            .with_subject(iri.to_owned()),
-                        );
+                        diags.push(diags::shared_instance_port().with_subject(iri.to_owned()));
                     }
                     Some(cid) => {
                         owner_dir[cid.0 as usize] = Some((inst.id, dir));

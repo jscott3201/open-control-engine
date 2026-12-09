@@ -52,6 +52,14 @@ pub(super) use inactive::refuse_undirected_inactive_ends;
 /// two indices are equal exactly when the `@id`s are byte-equal.
 type NodeIx = usize;
 
+/// Distinguish two active owners from two directions declared by a single active owner.
+#[derive(Clone, Copy, Debug)]
+enum ActiveClaim {
+    Port(NodeIx, bool),
+    BothDirections(NodeIx),
+    Shared,
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Role {
     BoundaryInput(NodeIx),
@@ -88,7 +96,7 @@ pub(super) struct CompositeOrientation {
     pub(super) top_outputs: HashSet<String>,
     root: Option<NodeIx>,
     composite_nodes: HashSet<NodeIx>,
-    owners: HashMap<String, Option<(NodeIx, bool)>>,
+    owners: HashMap<String, ActiveClaim>,
     roles: HashMap<String, Option<Role>>,
     parents: HashMap<String, NodeIx>,
     node_parents: HashMap<NodeIx, NodeIx>,
@@ -211,9 +219,9 @@ impl CompositeOrientation {
             clippy::iter_over_hash_type,
             reason = "builds the `roles` lookup map, one insert per distinct port; visit order is unobservable"
         )]
-        for (port, owner) in &index.owners {
-            let role = owner.map(|(owner, input)| {
-                if index.composite_nodes.contains(&owner) {
+        for (port, claim) in &index.owners {
+            let role = if let ActiveClaim::Port(owner, input) = *claim {
+                Some(if index.composite_nodes.contains(&owner) {
                     if input {
                         Role::BoundaryInput(owner)
                     } else {
@@ -223,8 +231,10 @@ impl CompositeOrientation {
                     Role::LeafInput
                 } else {
                     Role::LeafOutput
-                }
-            });
+                })
+            } else {
+                None
+            };
             index.roles.insert(port.clone(), role);
         }
         index
@@ -233,12 +243,19 @@ impl CompositeOrientation {
     fn claim(&mut self, port: &str, owner: NodeIx, input: bool) {
         match self.owners.get_mut(port) {
             None => {
-                self.owners.insert(port.to_owned(), Some((owner, input)));
+                self.owners
+                    .insert(port.to_owned(), ActiveClaim::Port(owner, input));
             }
             Some(claim) => {
-                if *claim != Some((owner, input)) {
-                    *claim = None;
-                }
+                *claim = match *claim {
+                    ActiveClaim::Port(first, dir) if first == owner && dir == input => *claim,
+                    ActiveClaim::Port(first, _) | ActiveClaim::BothDirections(first)
+                        if first == owner =>
+                    {
+                        ActiveClaim::BothDirections(owner)
+                    }
+                    _ => ActiveClaim::Shared,
+                };
             }
         }
     }
@@ -398,8 +415,8 @@ impl CompositeOrientation {
     /// node no port claim names.
     fn location(&self, iri: &str) -> Option<NodeIx> {
         match self.owners.get(iri) {
-            Some(Some((owner, _))) => Some(*owner),
-            Some(None) => None,
+            Some(ActiveClaim::Port(owner, _)) => Some(*owner),
+            Some(ActiveClaim::BothDirections(_) | ActiveClaim::Shared) => None,
             None => self.positions.get(iri).copied(),
         }
     }

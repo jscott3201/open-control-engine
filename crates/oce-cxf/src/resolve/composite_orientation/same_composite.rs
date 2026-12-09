@@ -41,6 +41,9 @@
 //! refuses every nested boundary port, active or disabled, in the same case (owner rulings of
 //! 2026-12-03 and 2026-12-04, issues #866 and #907), so a relation this pass cannot read for that
 //! reason never loads.
+//! When the side is known but a disabled interior port has no direction, refuse that port as
+//! `malformed-document` only if counting it as a dropped driver would change the decision for
+//! an input paired with its disabled output (issue #912).
 //!
 //! The pass raises its refusals in `@graph` order of the input, so which of them a full
 //! diagnostic list keeps does not depend on hash order. The importer sorts the list it reports
@@ -51,7 +54,8 @@
 //! an end is a nested boundary port; each port keeps at most two distinct live drivers, two
 //! distinct dropped ones and one flag for a pruned lister, however many relations drive it; one
 //! bounded walk per pruned lister of a nested output; one refusal per input, its subject one copy
-//! of an `@id`, raised through the bounded diagnostic list.
+//! of an `@id`, raised through the bounded diagnostic list. Undirected interior ends keep one
+//! pair of indices per distinct relation and at most one finding per distinct end.
 
 use oce_diag::DiagnosticList;
 
@@ -103,6 +107,7 @@ impl CompositeOrientation {
         let endpoints = &canonical.endpoints;
         let mut drivers: HashMap<EndpointIx, Drivers> = HashMap::new();
         let mut pairs: Vec<(EndpointIx, EndpointIx)> = Vec::new();
+        let mut undirected = Vec::new();
         // A relation authored again classifies as it did: each distinct one is read once.
         let mut classified: HashSet<(EndpointIx, EndpointIx)> = HashSet::new();
         for &(source, target) in canonical.authored() {
@@ -165,12 +170,21 @@ impl CompositeOrientation {
                     for (output, other) in [(source, target), (target, source)] {
                         let (output_port, other_port) =
                             (endpoints.get(output), endpoints.get(other));
-                        if let Some(boundary @ (_, false)) = self.nested_role(output_port.role)
-                            && let Some((Polarity::Source, location)) =
-                                self.inactive_end(other_port, output_port)
+                        let Some(boundary @ (_, false)) = self.nested_role(output_port.role) else {
+                            continue;
+                        };
+                        if let Some((Polarity::Source, location)) =
+                            self.inactive_end(other_port, output_port)
                             && self.on_driven_side(boundary, location) == Ok(true)
                         {
                             drivers.entry(output).or_default().dropped.add(other);
+                        } else if other_port.role.is_none()
+                            && other_port.pruned.is_some_and(|claim| !claim.directed())
+                            && let Some(inactive::ClaimOwner::One(location)) =
+                                inactive::inactive_owner(other_port)
+                            && self.on_driven_side(boundary, location) == Ok(true)
+                        {
+                            undirected.push((output, other));
                         }
                     }
                 }
@@ -199,22 +213,39 @@ impl CompositeOrientation {
         {
             drivers.entry(port).or_default().listed = true;
         }
-        // Collected from a hash container, then put in `@graph` order: no hash order leaks.
-        let mut refused: Vec<(usize, &str)> = pairs
-            .iter()
-            .filter(|&&(input, output)| {
-                let inner = drivers.get(&output).copied().unwrap_or_default();
-                let outer = drivers.get(&input).copied().unwrap_or_default();
-                let inner_live = inner.live.other_than(input);
-                let inner_any = inner_live || inner.dropped.other_than(input) || inner.listed;
-                let outer_live = outer.live.other_than(output);
-                inner_any && !(outer_live && !inner_live)
-            })
-            .map(|&(input, _)| {
+        let mut refused = Vec::new();
+        let mut needs_direction = HashSet::new();
+        for (input, output) in pairs {
+            let inner = drivers.get(&output).copied().unwrap_or_default();
+            let outer = drivers.get(&input).copied().unwrap_or_default();
+            let inner_live = inner.live.other_than(input);
+            let inner_any = inner_live || inner.dropped.other_than(input) || inner.listed;
+            let outer_live = outer.live.other_than(output);
+            if inner_live || (inner_any && !outer_live) {
                 let port = endpoints.get(input);
+                refused.push((port.position, port.iri));
+            } else if !undirected.is_empty() && !inner_any && !outer_live {
+                // Only here would counting an undirected end as a dropped driver flip the
+                // decision. One undecided input is enough, even if another has a live driver.
+                needs_direction.insert(output);
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut subjects: Vec<_> = undirected
+            .into_iter()
+            .filter(|(output, other)| needs_direction.contains(output) && seen.insert(*other))
+            .map(|(_, other)| {
+                let port = endpoints.get(other);
                 (port.position, port.iri)
             })
             .collect();
+        subjects.sort_unstable();
+        for (_, iri) in subjects {
+            diags.raise(|| {
+                Diagnostic::error(DiagCode::MalformedDocument, inactive::UNDIRECTED_PORT)
+                    .with_subject(iri.to_owned())
+            });
+        }
         refused.sort_unstable();
         refused.dedup();
         for (_, input) in refused {

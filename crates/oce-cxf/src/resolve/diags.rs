@@ -3,10 +3,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use oce_diag::Diagnostic;
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
 use oce_model::{Connector, ConnectorId};
 
-use oce_diag::DiagnosticList;
+/// A connector with conflicting active owners, whether found before or after lowering.
+pub(super) fn shared_instance_port() -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        "connector referenced by multiple instance ports",
+    )
+}
 
 /// The diagnostic subject for a connector — its source IRI when known, else a synthetic id.
 pub(super) fn subject_of(c: &Connector) -> Arc<str> {
