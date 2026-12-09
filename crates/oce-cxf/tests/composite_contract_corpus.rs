@@ -38,15 +38,7 @@ fn read_fixture(rel: &str) -> String {
 /// Base accepted fixtures paired with their golden snapshots in the shared golden tree; the
 /// drivers consume [`accepted_fixtures`], the one assembled table (base rows plus the
 /// `hasInstance` member-interface slice rows).
-const ACCEPTED: [(&str, &str); 9] = [
-    (
-        "accepted/disabled_nested_output_with_outside_driver.jsonld",
-        "tests/fixtures/golden/composite_contract_disabled_nested_output_with_outside_driver.modelgraph.txt",
-    ),
-    (
-        "accepted/nested_input_distinct_output_owners.jsonld",
-        "tests/fixtures/golden/composite_contract_nested_input_distinct_output_owners.modelgraph.txt",
-    ),
+const ACCEPTED: [(&str, &str); 7] = [
     (
         "accepted/forward_sibling_reference.jsonld",
         "tests/fixtures/golden/composite_contract_forward_sibling_reference.modelgraph.txt",
@@ -82,6 +74,7 @@ const ACCEPTED: [(&str, &str); 9] = [
 fn accepted_fixtures() -> Vec<(String, String)> {
     ACCEPTED
         .iter()
+        .chain(&composite_contract_boundary_pins::ACCEPTED)
         .map(|(fixture, golden)| ((*fixture).to_owned(), (*golden).to_owned()))
         .chain(composite_contract_member_pins::accepted())
         .collect()

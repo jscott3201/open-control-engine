@@ -42,7 +42,8 @@
 //! 2026-12-03 and 2026-12-04, issues #866 and #907), so a relation this pass cannot read for that
 //! reason never loads.
 //! When the side is known but a disabled interior port has no direction, refuse that port as
-//! `malformed-document` if its peer is a disabled output in one of these pairs (issue #912).
+//! `malformed-document` only if counting it as a dropped driver would change the decision for
+//! an input paired with its disabled output (issue #912).
 //!
 //! The pass raises its refusals in `@graph` order of the input, so which of them a full
 //! diagnostic list keeps does not depend on hash order. The importer sorts the list it reports
@@ -192,27 +193,6 @@ impl CompositeOrientation {
         if pairs.is_empty() {
             return;
         }
-        // An interior end of unknown direction cannot be counted as a dropped driver or
-        // dismissed as a reader. Its direction matters for outputs in these pairs only.
-        if !undirected.is_empty() {
-            let outputs: HashSet<_> = pairs.iter().map(|&(_, output)| output).collect();
-            let mut seen = HashSet::new();
-            let mut subjects: Vec<_> = undirected
-                .into_iter()
-                .filter(|(output, other)| outputs.contains(output) && seen.insert(*other))
-                .map(|(_, other)| {
-                    let end = endpoints.get(other);
-                    (end.position, end.iri)
-                })
-                .collect();
-            subjects.sort_unstable();
-            for (_, iri) in subjects {
-                diags.raise(|| {
-                    Diagnostic::error(DiagCode::MalformedDocument, inactive::UNDIRECTED_PORT)
-                        .with_subject(iri.to_owned())
-                });
-            }
-        }
         // A pruned node inside the composite listing an output, active or disabled, as its own
         // output drove it.
         for port in self
@@ -233,22 +213,39 @@ impl CompositeOrientation {
         {
             drivers.entry(port).or_default().listed = true;
         }
-        // Collected from a hash container, then put in `@graph` order: no hash order leaks.
-        let mut refused: Vec<(usize, &str)> = pairs
-            .iter()
-            .filter(|&&(input, output)| {
-                let inner = drivers.get(&output).copied().unwrap_or_default();
-                let outer = drivers.get(&input).copied().unwrap_or_default();
-                let inner_live = inner.live.other_than(input);
-                let inner_any = inner_live || inner.dropped.other_than(input) || inner.listed;
-                let outer_live = outer.live.other_than(output);
-                inner_any && !(outer_live && !inner_live)
-            })
-            .map(|&(input, _)| {
+        let mut refused = Vec::new();
+        let mut needs_direction = HashSet::new();
+        for (input, output) in pairs {
+            let inner = drivers.get(&output).copied().unwrap_or_default();
+            let outer = drivers.get(&input).copied().unwrap_or_default();
+            let inner_live = inner.live.other_than(input);
+            let inner_any = inner_live || inner.dropped.other_than(input) || inner.listed;
+            let outer_live = outer.live.other_than(output);
+            if inner_live || (inner_any && !outer_live) {
                 let port = endpoints.get(input);
+                refused.push((port.position, port.iri));
+            } else if !undirected.is_empty() && !inner_any && !outer_live {
+                // Only here would counting an undirected end as a dropped driver flip the
+                // decision. One undecided input is enough, even if another has a live driver.
+                needs_direction.insert(output);
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut subjects: Vec<_> = undirected
+            .into_iter()
+            .filter(|(output, other)| needs_direction.contains(output) && seen.insert(*other))
+            .map(|(_, other)| {
+                let port = endpoints.get(other);
                 (port.position, port.iri)
             })
             .collect();
+        subjects.sort_unstable();
+        for (_, iri) in subjects {
+            diags.raise(|| {
+                Diagnostic::error(DiagCode::MalformedDocument, inactive::UNDIRECTED_PORT)
+                    .with_subject(iri.to_owned())
+            });
+        }
         refused.sort_unstable();
         refused.dedup();
         for (_, input) in refused {

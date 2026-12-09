@@ -181,9 +181,12 @@ the importer refuses the claimed port as `malformed-document`, "connector refere
 instance ports", as for an active connector. With just one active claimant the dropped-driver
 rule still applies. If a disabled output is related to an active input of its own composite, an
 interior port that its pruned owner declares both ways cannot be counted as a driver or a reader.
-The importer refuses that interior port as `malformed-document`, "inactive conditional port is
+If counting it as a dropped driver would change the decision for that input, the importer
+refuses the interior port as `malformed-document`, "inactive conditional port is
 declared both an input and an output, so a connection to it has no direction" (issue #912).
-Both messages are untagged. The three containment tags are written into the message, as
+A live outside driver of the input settles the reading either way. If another known interior
+driver already requires refusal, the input keeps `direction-mismatch`. Both `malformed-document`
+messages are untagged. The three containment tags are written into the message, as
 the containment walk's own `composite/nesting-too-deep` is, and none is a rule of the catalog below.
 
 These refusals reach a **disabled** boundary port of a nested composite too, input or output:

@@ -6,6 +6,25 @@
 
 use oce_diag::{DiagCode, Diagnostic};
 
+/// The two spellings preserve the same live outside driver and surviving boundary output.
+const OUTSIDE_DRIVER_GRAPH: &str = "tests/fixtures/golden/composite_contract_disabled_nested_output_with_outside_driver.modelgraph.txt";
+
+/// Accepted near-misses at a nested boundary, with their warning-free model graphs.
+pub(crate) const ACCEPTED: [(&str, &str); 3] = [
+    (
+        "accepted/disabled_nested_output_with_outside_driver.jsonld",
+        OUTSIDE_DRIVER_GRAPH,
+    ),
+    (
+        "accepted/undirected_interior_port_with_outside_driver.jsonld",
+        OUTSIDE_DRIVER_GRAPH,
+    ),
+    (
+        "accepted/nested_input_distinct_output_owners.jsonld",
+        "tests/fixtures/golden/composite_contract_nested_input_distinct_output_owners.modelgraph.txt",
+    ),
+];
+
 /// Removing a nested port's live driver leaves its root output undriven as well.
 pub(crate) fn nested_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
     [

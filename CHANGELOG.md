@@ -45,9 +45,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### CXF import
 
-- Refuse conflicting active owners at a nested boundary, and an interior port declared both
-  ways when a disabled nested output's drivers determine how to read a connection. Both report
-  `malformed-document` on the conflicting port (GitHub #947, issue #912).
+- Refuse conflicting active owners of an inactive port connected to a nested boundary. Refuse
+  a pruned interior port declared both ways only if counting it as a dropped driver of a disabled
+  output changes the decision for a same-composite input. A live outside driver of the input
+  preserves the pass-through. Both refusals name the conflicting port as `malformed-document`
+  (GitHub #947, issue #912).
 
 ### Execution core
 

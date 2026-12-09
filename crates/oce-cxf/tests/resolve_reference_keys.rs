@@ -551,7 +551,7 @@ fn in_every_loading_fixture_the_first_reference_of_each_property_is_refused_with
         });
         assert_eq!(refusal(&doc), expected, "{}", path.display());
     }
-    // Includes the two accepted nested-boundary controls; every property is exercised.
-    assert_eq!(loading, 134, "loading fixtures");
+    // Includes the three accepted nested-boundary controls; every property is exercised.
+    assert_eq!(loading, 135, "loading fixtures");
     assert_eq!(covered.len(), REFERENCE_SLOTS.len(), "{covered:?}");
 }

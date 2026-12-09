@@ -20,6 +20,7 @@ listing — adding, removing, or renaming a fixture without updating this file f
 | Fixture | Rules | Demonstrates | Expected outcome |
 | --- | --- | --- | --- |
 | `accepted/disabled_nested_output_with_outside_driver.jsonld` | 6 | A disabled interior driver has one direction and the active input has an outside driver. | Imports warning-free. |
+| `accepted/undirected_interior_port_with_outside_driver.jsonld` | 6 | The same interior port is declared both ways; its direction cannot change the reading while the outside driver is live. | Imports warning-free with the directed fixture's model graph. |
 | `accepted/nested_input_distinct_output_owners.jsonld` | 6 | A nested input is driven by one active source; the pruned source has its own distinct output. | Imports warning-free. |
 | `accepted/forward_sibling_reference.jsonld` | 1, 3, 5, 6 | The mutual own scope: the root's first parameter references a later-declared sibling parameter AND a sibling constant (`kDerived = kBase + cShift`) — declaration array order carries no meaning for a composite's own scope, and a parameter may read a sibling constant. | Imports warning-free; golden `composite_contract_forward_sibling_reference.modelgraph.txt`. |
 | `accepted/string_literal_sibling_name.jsonld` | 5 | Identifier-shaped text inside a String literal is data rather than a sibling reference: `a = "b"` beside own declaration `b = a` is an acyclic chain, not a mutual cycle. | Imports warning-free under every declaration order; golden `composite_contract_string_literal_sibling_name.modelgraph.txt`. |

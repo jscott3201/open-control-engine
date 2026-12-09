@@ -4,7 +4,7 @@
 //! The rule for disabled nested ports reads only the side of an inactive end, never its
 //! direction, so such an end is walked from its owner as any other is: where that walk fails, the
 //! disabled port is refused as it is for an end declared one way. Where the walk succeeds, the
-//! missing direction matters when the output is related to an active input of the same composite.
+//! missing direction matters only if the pair's decision depends on whether this end drives it.
 
 use crate::resolve_inactive_edges::listed_twice::LISTED_TWICE;
 use crate::resolve_inactive_edges::nested_bounds::{TOO_DEEP, pruned_chain};
@@ -130,6 +130,30 @@ fn end_declared_both_ways_past_the_walks_bound_refuses_the_disabled_nested_port(
     }
 }
 
+/// A disabled `sub.yd` connected to both `sub.u` and a pruned interior `d1.y`; each relation
+/// can be authored from either end.
+fn disabled_output_pair(
+    children: &[&str],
+    both_ways: bool,
+    on_port: bool,
+    on_output: bool,
+) -> Vec<Value> {
+    let (mut yd_to, d1_to) = written(on_port, Port::Output, "d1.y");
+    let mut u_to = vec!["sub.y"];
+    if on_output {
+        yd_to.push("sub.u");
+    } else {
+        u_to.push("sub.yd");
+    }
+    let mut nodes = composite("sub", children, &["sub.u"], &["sub.y", "sub.yd"]);
+    nodes.push(real_in("sub.u", &u_to, false));
+    nodes.push(real_out("sub.yd", &yd_to, true));
+    nodes.push(real_out("sub.y", &["y"], false));
+    nodes.extend(source("d1", &d1_to, true, both_ways));
+    nodes.push(real_out("y", &[], false));
+    nodes
+}
+
 /// Probe 6a, pinned for issue #912: `d1`, disabled inside `sub`, lists `d1.y` both ways, and
 /// `d1.y` drives the disabled `sub.yd`, related to `sub.u`. Its side is told (inside `sub`), so
 /// the rule for sides adds nothing; its direction is not, so the relation is not read and the
@@ -139,20 +163,8 @@ fn end_declared_both_ways_past_the_walks_bound_refuses_the_disabled_nested_port(
 fn undirected_interior_end_of_a_disabled_output_related_to_an_input_is_malformed() {
     for both_ways in [false, true] {
         for (on_port, on_output) in [(false, false), (false, true), (true, false), (true, true)] {
-            let (mut yd_to, d1_to) = written(on_port, Port::Output, "d1.y");
-            let mut u_to = vec!["sub.y"];
-            if on_output {
-                yd_to.push("sub.u");
-            } else {
-                u_to.push("sub.yd");
-            }
             let mut graph = root(&["sub"], &[], &["y"]);
-            graph.extend(composite("sub", &["d1"], &["sub.u"], &["sub.y", "sub.yd"]));
-            graph.push(real_in("sub.u", &u_to, false));
-            graph.push(real_out("sub.yd", &yd_to, true));
-            graph.push(real_out("sub.y", &["y"], false));
-            graph.extend(source("d1", &d1_to, true, both_ways));
-            graph.push(real_out("y", &[], false));
+            graph.extend(disabled_output_pair(&["d1"], both_ways, on_port, on_output));
             let expected = if both_ways {
                 Outcome::Refused(vec![
                     error(
@@ -170,6 +182,30 @@ fn undirected_interior_end_of_a_disabled_output_related_to_an_input_is_malformed
                 expected,
                 "both ways: {both_ways}, driver on output: {on_port}, input relation on output: {on_output}"
             );
+        }
+    }
+}
+
+/// With an outside driver the pass-through loads. If a known dropped inside driver already
+/// rules it out, only the input is refused. Neither decision needs the direction of `d1.y`.
+#[test]
+fn known_drivers_settle_the_pair_without_the_undirected_port() {
+    for on_port in [false, true] {
+        for on_output in [false, true] {
+            let mut outside = root(&["sub", "src"], &[], &["y"]);
+            outside.extend(disabled_output_pair(&["d1"], true, on_port, on_output));
+            outside.extend(constant("src", &["sub.u"], false));
+            assert_eq!(import(&document(outside)), clean_load(vec![], "src.y"));
+
+            let mut inside = root(&["sub"], &[], &["y"]);
+            inside.extend(disabled_output_pair(
+                &["d1", "src"],
+                true,
+                on_port,
+                on_output,
+            ));
+            inside.extend(constant("src", &["sub.yd"], true));
+            assert_eq!(import(&document(inside)), refused_at_u_and_y_undriven());
         }
     }
 }

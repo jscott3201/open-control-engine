@@ -82,6 +82,7 @@ fn every_tracked_fixture_imports_byte_identically() {
             rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/"),
             Some(
                 "accepted/disabled_nested_output_with_outside_driver.jsonld"
+                    | "accepted/undirected_interior_port_with_outside_driver.jsonld"
                     | "accepted/nested_input_distinct_output_owners.jsonld"
                     | "rejected/disabled_nested_output_without_outside_driver.jsonld"
                     | "rejected/nested_input_one_active_owner_dropped.jsonld"
@@ -98,7 +99,7 @@ fn every_tracked_fixture_imports_byte_identically() {
     // snapshot model of `oce-api`'s settled-value tests (issue #800). Four are the
     // `Utilities.OptimalStart` specializations under `fixtures/utilities/` (GitHub #832).
     assert_eq!(corpus.len(), 231, "fixture corpus size changed");
-    assert_eq!(controls.len(), 6, "nested-boundary fixture count changed");
+    assert_eq!(controls.len(), 7, "nested-boundary fixture count changed");
     compare_corpus(&corpus, &golden_path());
     compare_corpus(
         &controls,
