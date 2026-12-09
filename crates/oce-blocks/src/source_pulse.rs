@@ -5,6 +5,7 @@
 //! logical pulse and the corresponding Boolean conversion block, so this module keeps one shared
 //! timing predicate and typed output wrappers.
 
+use crate::numeric::Expression;
 use oce_model::Value;
 
 use crate::math;
@@ -255,7 +256,7 @@ fn source_pulse_high_at(ctx: &Ctx<'_>, width: f64, period: f64, shift: f64) -> b
         return true;
     }
     let phase = modelica_mod(ctx, finite_shift(shift), period);
-    let anchor = buildings_round_six(ctx, phase);
+    let anchor = crate::discrete_sampled::buildings_round_six(ctx.numeric, phase);
     pulse_high_with_probe(t, anchor, period, width, ctx.numeric)
 }
 
@@ -279,17 +280,9 @@ fn finite_shift(shift: f64) -> f64 {
 }
 
 fn modelica_mod(ctx: &Ctx<'_>, x: f64, y: f64) -> f64 {
-    let quotient = ctx.numeric.real("shift in periods", x / y);
-    let multiple = ctx.numeric.real("whole periods", math::floor(quotient) * y);
-    ctx.numeric.real("folded phase", x - multiple)
-}
-
-fn buildings_round_six(ctx: &Ctx<'_>, x: f64) -> f64 {
-    const FACTOR: f64 = 1_000_000.0;
-    let scaled = ctx.numeric.real("scaled phase", x * FACTOR);
-    if x > 0.0 {
-        math::floor(scaled + 0.5) / FACTOR
-    } else {
-        math::ceil(scaled - 0.5) / FACTOR
-    }
+    let quotient = ctx.numeric.real(Expression::ShiftInPeriods, x / y);
+    let multiple = ctx
+        .numeric
+        .real(Expression::WholePeriods, math::floor(quotient) * y);
+    ctx.numeric.real(Expression::FoldedPhase, x - multiple)
 }

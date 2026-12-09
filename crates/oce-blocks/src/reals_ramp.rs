@@ -14,9 +14,9 @@ use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_boo
 const CDL_EPS: f64 = 1e-15;
 const CDL_SMALL: f64 = 1e-37;
 
-const Y_INTERNAL_WORD: usize = 0;
-const PREV_ACTIVE_WORD: usize = 1;
-const PREV_T_WORD: usize = 2;
+pub(crate) const Y_INTERNAL_WORD: usize = 0;
+pub(crate) const PREV_ACTIVE_WORD: usize = 1;
+pub(crate) const PREV_T_WORD: usize = 2;
 const STATE_LEN: usize = 3;
 
 fn bool_word(value: bool) -> u64 {
@@ -155,9 +155,14 @@ impl Block for Ramp {
         let u = read_real(inputs, 0);
         let active = read_bool(inputs, 1);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        region[Y_INTERNAL_WORD] =
-            canonicalize_real(self.next_internal(ctx.numeric, u, active, region, dt)).to_bits();
+        let next = canonicalize_real(self.next_internal(Probe::default(), u, active, region, dt));
+        region[Y_INTERNAL_WORD] = if active {
+            ctx.numeric.state_bits(Y_INTERNAL_WORD, next)
+        } else {
+            // The next rising edge reseeds the inactive field from the input.
+            next.to_bits()
+        };
         region[PREV_ACTIVE_WORD] = bool_word(active);
-        region[PREV_T_WORD] = ctx.t().to_bits();
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }

@@ -2,6 +2,7 @@
 //! A boundary has one tolerance for its entire cell, even across a negative power of two.
 //! See `docs/design/periodic-sample-index.md` for the arithmetic error bound and host domain.
 
+use crate::numeric::Expression;
 use crate::{dwell::ulp, math, numeric::Probe};
 
 /// Relative term shared by the sample and pulse lattices and the first full moving-average window.
@@ -9,9 +10,12 @@ pub(crate) const RELATIVE: f64 = 1e-9;
 
 /// Buildings' floored modulo for a trigger's anchor; non-finite intermediates propagate.
 pub(crate) fn folded_phase(probe: Probe<'_>, shift: f64, period: f64) -> f64 {
-    let cycles = probe.real("sample phase quotient", shift / period);
-    let multiple = probe.real("sample phase multiple", math::floor(cycles) * period);
-    probe.real("sample phase", shift - multiple)
+    let cycles = probe.real(Expression::SamplePhaseQuotient, shift / period);
+    let multiple = probe.real(
+        Expression::SamplePhaseMultiple,
+        math::floor(cycles) * period,
+    );
+    probe.real(Expression::SamplePhase, shift - multiple)
 }
 
 /// Keep the index as an integral `f64` until preflight has checked the `i64` limits.
@@ -36,16 +40,16 @@ pub(crate) fn locate_with_probe(
     window: Option<bool>,
 ) -> SamplePosition {
     let tolerance = |k: f64| {
-        let offset = probe.real("sample boundary offset", k * period);
-        let boundary = probe.real("sample boundary", anchor + offset);
+        let offset = probe.real(Expression::SampleBoundaryOffset, k * period);
+        let boundary = probe.real(Expression::SampleBoundary, anchor + offset);
         let units = probe.real(
-            "sample clock tolerance",
+            Expression::SampleClockTolerance,
             4.0 * ulp(boundary.abs().max(anchor.abs())) / period,
         );
         (RELATIVE + units).min(0.25)
     };
-    let elapsed = probe.real("sample elapsed time", t - anchor);
-    let position = probe.real("sample index", elapsed / period);
+    let elapsed = probe.real(Expression::SampleElapsedTime, t - anchor);
+    let position = probe.real(Expression::SampleIndex, elapsed / period);
     let cell = math::floor(position);
     let fraction = position - cell;
     if fraction == 0.0 {

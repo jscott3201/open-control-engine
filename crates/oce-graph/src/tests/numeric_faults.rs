@@ -1,13 +1,16 @@
 //! First live Real faults, compared with the same scheduled blocks in reference execution.
 
 use core::cell::Cell;
+use oce_blocks::numeric::Expression;
 
 use oce_blocks::numeric::{Fault, NonFinite, Probe, Site};
 
 use super::*;
-use crate::tick::{EvaluationFault, Pass, eval_with_probe, seed_sources};
+use crate::tick::{EvaluationFault, Pass, eval_with_probe, seed_state};
 
+mod continuation;
 mod equations;
+mod state_writes;
 
 fn observed_tick(
     b: &ModelBuilder,
@@ -16,6 +19,16 @@ fn observed_tick(
     t: f64,
 ) -> Result<(), EvaluationFault> {
     let cell = Cell::new(None);
+    tick_with_recorder(b, schedule, state, t, Probe::recording(&cell))
+}
+
+fn tick_with_recorder(
+    b: &ModelBuilder,
+    schedule: &Schedule,
+    state: &mut RunState,
+    t: f64,
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
     eval_with_probe(
         &mut EvalContext {
             model: &b.model,
@@ -26,7 +39,7 @@ fn observed_tick(
             initial: false,
         },
         t,
-        Probe::recording(&cell),
+        probe,
     )
 }
 
@@ -186,7 +199,7 @@ fn average_reports_overflow_in_the_sum_before_halving() {
         Err(expected(
             id,
             Pass::Emit,
-            Site::Expression("sum"),
+            Site::Expression(Expression::Sum),
             NonFinite::PositiveInfinity
         ))
     );
@@ -203,13 +216,13 @@ fn comparator_checks_a_shifted_threshold_only_when_the_latch_uses_it() {
         (
             "CDL.Reals.GreaterThreshold",
             -f64::MAX,
-            "lower hysteresis threshold",
+            Expression::LowerHysteresisThreshold,
             NonFinite::NegativeInfinity,
         ),
         (
             "CDL.Reals.LessThreshold",
             f64::MAX,
-            "upper hysteresis threshold",
+            Expression::UpperHysteresisThreshold,
             NonFinite::PositiveInfinity,
         ),
     ] {
@@ -258,9 +271,11 @@ fn pulse_overflow_is_live_only_in_its_high_interval_including_source_seeding() {
         assert!(state.values[out[0].0 as usize].bit_eq(&Value::Real(reference)));
         state.values[out[0].0 as usize] = Value::Real(0.0);
         let cell = Cell::new(None);
-        let result = seed_sources(
+        let result = seed_state(
             &b.model,
             &b.blocks,
+            &state.slots,
+            &mut state.words,
             &mut state.values,
             Probe::recording(&cell),
         );
@@ -311,9 +326,11 @@ fn empty_extrema_seed_their_reference_identities_but_nonempty_extrema_are_finite
             let schedule = compile(&b.model, &b.blocks).unwrap();
             let mut state = allocate_state(&b.model, &b.blocks).unwrap();
             let cell = Cell::new(None);
-            let seeded = seed_sources(
+            let seeded = seed_state(
                 &b.model,
                 &b.blocks,
+                &state.slots,
+                &mut state.words,
                 &mut state.values,
                 Probe::recording(&cell),
             );
@@ -357,7 +374,7 @@ fn sample_trigger_checks_the_clock_boundary_used_for_its_boolean_decision() {
         Err(expected(
             id,
             Pass::Emit,
-            Site::Expression("sample boundary"),
+            Site::Expression(Expression::SampleBoundary),
             NonFinite::PositiveInfinity
         ))
     );
@@ -384,7 +401,7 @@ fn moving_average_detects_the_integral_increment_before_delay_interpolation() {
                 Err(expected(
                     id,
                     Pass::Emit,
-                    Site::Expression("integral increment"),
+                    Site::Expression(Expression::IntegralIncrement),
                     NonFinite::PositiveInfinity
                 ))
             );
@@ -422,7 +439,7 @@ fn solar_event_checks_the_calendar_sum_before_comparing_rise_and_set() {
                 Err(expected(
                     id,
                     Pass::Emit,
-                    Site::Expression("solar event time"),
+                    Site::Expression(Expression::SolarEventTime),
                     NonFinite::PositiveInfinity
                 ))
             );
@@ -451,7 +468,7 @@ fn triggered_mean_checks_only_the_sum_of_an_active_sample() {
         Err(expected(
             id,
             Pass::Emit,
-            Site::Expression("sample sum"),
+            Site::Expression(Expression::SampleSum),
             NonFinite::PositiveInfinity
         ))
     );
@@ -470,8 +487,21 @@ fn stage_checks_an_overflowed_deadline_when_it_can_affect_the_emitted_stage() {
         ));
         let schedule = compile(&b.model, &b.blocks).unwrap();
         let mut state = allocate_state(&b.model, &b.blocks).unwrap();
-        // Initial y is fixed; only the uninstrumented update writes t + hold.
-        observed_tick(&b, &schedule, &mut state, t).unwrap();
+        // The initial integer output is fixed. Its continuation is the first live fault.
+        let mut reference = state.clone();
+        let updated = observed_tick(&b, &schedule, &mut state, t);
+        let update_fault = (hold == f64::MAX).then(|| {
+            expected(
+                id,
+                Pass::Update,
+                Site::State(1),
+                NonFinite::PositiveInfinity,
+            )
+        });
+        assert_eq!(updated.err(), update_fault);
+        // Independently continue reference state to exercise the later emit-side decision.
+        tick_once(&b.model, &schedule, &b.blocks, &mut reference, t);
+        state = reference;
         state.values[input[0].0 as usize] = Value::Real(1.0);
         let result = observed_tick(&b, &schedule, &mut state, t);
         if hold == 1.0 {
@@ -483,7 +513,7 @@ fn stage_checks_an_overflowed_deadline_when_it_can_affect_the_emitted_stage() {
                 Err(expected(
                     id,
                     Pass::Emit,
-                    Site::Expression("stage deadline"),
+                    Site::Expression(Expression::StageDeadline),
                     NonFinite::PositiveInfinity
                 ))
             );
@@ -561,7 +591,7 @@ fn finite_proportional_clipping_is_clean_but_an_overflow_clipped_to_the_same_lim
             Err(expected(
                 id,
                 Pass::Emit,
-                Site::Expression("proportional term"),
+                Site::Expression(Expression::ProportionalTerm),
                 NonFinite::PositiveInfinity,
             )),
         ),
@@ -616,7 +646,7 @@ fn a_slew_limit_accepts_a_finite_increment_but_cannot_mask_filter_overflow() {
                     Err(expected(
                         id,
                         Pass::Emit,
-                        Site::Expression("weighted filter input"),
+                        Site::Expression(Expression::WeightedFilterInput),
                         NonFinite::PositiveInfinity
                     ))
                 );

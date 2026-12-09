@@ -92,8 +92,6 @@ pub fn allocate_state(model: &Model, blocks: &[Box<dyn Block>]) -> Result<RunSta
             let offset = words.len();
             // In budget and reserved above: `offset + len <= total <= MAX_STATE_WORDS`.
             words.resize(offset + len, 0);
-            // Seed from parameters — NOT a `start` attribute (none exists in CDL; §7 req 2).
-            blk_impl.init_state(&mut words[offset..offset + len], &blk.params);
             slot_of[blk.id.0 as usize] = slots.len();
             slots.push(StateSlot {
                 block: blk.id,
@@ -109,7 +107,14 @@ pub fn allocate_state(model: &Model, blocks: &[Box<dyn Block>]) -> Result<RunSta
         .map(|c| c.value_type.zero_value())
         .collect::<Vec<_>>();
     // The public build path does not install a fault recorder.
-    let _ = seed_sources(model, blocks, &mut values, Probe::default());
+    let _ = seed_state(
+        model,
+        blocks,
+        &slots,
+        &mut words,
+        &mut values,
+        Probe::default(),
+    );
     let scratch = vec![Value::Real(0.0); max_arity];
     // The settled-value shadow buffers (issue #800), only for a model that can need them.
     let (shadow_w, shadow_s, shadow_i, shadow_scratch) = if crate::needs_plan(blocks) {
@@ -161,6 +166,72 @@ fn state_words_needed(model: &Model, blocks: &[Box<dyn Block>]) -> Result<usize,
     Ok(total)
 }
 
+/// Seed each resolved state region and inspect its live fields before the source firings.
+pub(crate) fn seed_state(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+    slots: &[StateSlot],
+    words: &mut [u64],
+    values: &mut [Value],
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
+    for slot in slots {
+        let index = slot.block.0 as usize;
+        let region = &mut words[slot.offset..slot.offset + slot.len];
+        let params = &model.blocks[index].params;
+        let block = &blocks[index];
+        block.init_state(region, params);
+        if probe.enabled() {
+            oce_blocks::numeric::observe_live_state(
+                block.signature().class_path,
+                params,
+                region,
+                probe,
+            );
+            finish_firing(probe, slot.block, Pass::Seed)?;
+        }
+    }
+    seed_sources(model, blocks, values, probe)
+}
+
+/// Inspect the occupied history of a structurally validated continuation before installing it
+/// or entering recording on existing state. Never called by either per-frame pass.
+pub(crate) fn check_continuation(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+    slots: &[StateSlot],
+    words: &[u64],
+    values: &[Value],
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
+    if probe.enabled() {
+        for instance in &model.blocks {
+            for (ports, site) in [
+                (&instance.inputs, Site::Input as fn(usize) -> Site),
+                (&instance.outputs, Site::Output),
+            ] {
+                for (i, port) in ports.iter().enumerate() {
+                    if let Value::Real(value) = values[port.0 as usize] {
+                        probe.observe(site(i), value);
+                    }
+                }
+            }
+            finish_firing(probe, instance.id, Pass::StateEntry)?;
+        }
+        for slot in slots {
+            let index = slot.block.0 as usize;
+            oce_blocks::numeric::observe_live_state(
+                blocks[index].signature().class_path,
+                &model.blocks[index].params,
+                &words[slot.offset..slot.offset + slot.len],
+                probe,
+            );
+            finish_firing(probe, slot.block, Pass::StateEntry)?;
+        }
+    }
+    Ok(())
+}
+
 /// Fire no-input algebraic sources once into the pre-zeroed connector array (`01` §7 req 3),
 /// so downstream blocks see source values through the alias map before tick zero.
 pub(crate) fn seed_sources(
@@ -192,7 +263,9 @@ pub(crate) struct EvaluationFault {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pass {
     Seed,
+    StateEntry,
     Emit,
+    Update,
 }
 
 fn finish_firing(probe: Probe<'_>, block: BlockId, pass: Pass) -> Result<(), EvaluationFault> {
@@ -448,8 +521,6 @@ pub(crate) fn eval_with_probe(
     }
 
     // PASS 2 — update [S] state, after every emit, so updates read current-tick inputs.
-    // Only emission is instrumented here; state writes need their own typed sites.
-    let cx = Ctx::new(t_now, diag).with_initial(initial);
     for &bid in &schedule.order {
         let blk_impl = blocks[bid.0 as usize].as_ref();
         if blk_impl.kind() != BlockKind::Stateful {
@@ -473,6 +544,7 @@ pub(crate) fn eval_with_probe(
         let slot = slots[slot_of[bid.0 as usize]];
         let region = &mut words[slot.offset..slot.offset + slot.len];
         blk_impl.update_state(&cx, inputs, region);
+        finish_firing(probe, bid, Pass::Update)?;
     }
     Ok(())
 }

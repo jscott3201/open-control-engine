@@ -22,6 +22,8 @@ oce-model = { workspace = true }
 default = ["std"]
 std = ["alloc", "oce-model/std"]
 alloc = ["oce-model/alloc"]
+# Used by oce-graph's dev-dependency to exercise otherwise shadowed state writes.
+test-probes = []
 
 [dev-dependencies]
 allocation-counter = "0.8.1"

@@ -4,22 +4,23 @@
 //! same-tick output update once the minimum hold time has elapsed, while the selected stage and
 //! hysteresis thresholds persist between events.
 
+use crate::numeric::{Expression, Probe};
 use alloc::string::String;
 
 use oce_model::{ParamTable, Value};
 
 use crate::dwell::{dwell_reached, dwell_reached_with_probe};
 use crate::dynamics::{PREV_T_UNSET, is_first_tick};
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, read_real};
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind};
 
 const Y_WORD: usize = 0;
-const T_NEXT_WORD: usize = 1;
-const UPPER_THRESHOLD_WORD: usize = 2;
-const LOWER_THRESHOLD_WORD: usize = 3;
+pub(crate) const T_NEXT_WORD: usize = 1;
+pub(crate) const UPPER_THRESHOLD_WORD: usize = 2;
+pub(crate) const LOWER_THRESHOLD_WORD: usize = 3;
 const PREV_CHECK_UPPER_WORD: usize = 4;
 const PREV_CHECK_LOWER_WORD: usize = 5;
 const PREV_WHEN_CONDITION_WORD: usize = 6;
-const PREV_T_WORD: usize = 7;
+pub(crate) const PREV_T_WORD: usize = 7;
 const STATE_LEN: usize = 8;
 
 fn bool_word(value: bool) -> u64 {
@@ -49,8 +50,12 @@ pub(crate) fn threshold(stage_idx: i64, n: i64) -> f64 {
 ///
 /// For `h >= 0` a second evaluation from this one's result returns the same value (the lemma of
 /// `docs/design/stage-settled-state.md`, section 2.1). Every comparison is false for a NaN `u`.
-fn stage_check(pre_check: bool, u: f64, threshold: f64, h: f64) -> bool {
-    (!pre_check && u > threshold + h) || (pre_check && u >= threshold - h)
+fn stage_check(probe: Probe<'_>, pre_check: bool, u: f64, threshold: f64, h: f64) -> bool {
+    if pre_check {
+        u >= probe.real(Expression::LowerHysteresisThreshold, threshold - h)
+    } else {
+        u > probe.real(Expression::UpperHysteresisThreshold, threshold + h)
+    }
 }
 
 /// The source's `when` condition, `time >= pre(tNext) and (checkUpper or not checkLower)`, with
@@ -67,8 +72,19 @@ pub(crate) fn when_condition(
     check_upper: bool,
     check_lower: bool,
     hold: f64,
+    probe: Probe<'_>,
 ) -> bool {
-    dwell_reached(t, t_next, hold, t) && (check_upper || !check_lower)
+    (check_upper || !check_lower) && deadline_reached(probe, t, t_next, hold)
+}
+
+fn deadline_reached(probe: Probe<'_>, t: f64, deadline: f64, hold: f64) -> bool {
+    dwell_reached_with_probe(
+        probe,
+        t,
+        probe.real(Expression::StageDeadline, deadline),
+        hold,
+        t,
+    )
 }
 
 /// `CDL.Integers.Stage` — select the number of enabled stages from a normalized Real input.
@@ -312,13 +328,47 @@ impl IntegerStage {
     /// nothing and could not fire (the note's section 2.1). Outside that domain the same fixed
     /// arithmetic runs and its result is pinned by the tests, not claimed equal to a tool.
     fn next_state(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> StageState {
-        let u = read_real(inputs, 0);
         let t = ctx.t();
         let pre = self.stored_or_initial(ctx, region);
-        let check_upper = stage_check(pre.prev_check_upper, u, pre.upper_threshold, self.h);
-        let check_lower = stage_check(pre.prev_check_lower, u, pre.lower_threshold, self.h);
         let hold = self.hold_duration;
-        let condition = when_condition(t, pre.t_next, check_upper, check_lower, hold);
+        let emit_tested_deadline = !is_first_tick(region[PREV_T_WORD]) && !pre.prev_when_condition;
+        // Emit read the input only if the previous condition could rise at this instant.
+        let emit_read_input = emit_tested_deadline && dwell_reached(t, pre.t_next, hold, t);
+        let u = if emit_read_input {
+            crate::read_real(inputs, 0)
+        } else {
+            ctx.real_input(inputs, 0)
+        };
+        let upper_probe = if emit_read_input {
+            Probe::default()
+        } else {
+            ctx.numeric
+        };
+        let check_upper = stage_check(
+            upper_probe,
+            pre.prev_check_upper,
+            u,
+            pre.upper_threshold,
+            self.h,
+        );
+        // Emit short-circuits the lower check when the upper one is true.
+        let lower_probe = if check_upper {
+            ctx.numeric
+        } else {
+            upper_probe
+        };
+        let check_lower = stage_check(
+            lower_probe,
+            pre.prev_check_lower,
+            u,
+            pre.lower_threshold,
+            self.h,
+        );
+        let condition = if emit_tested_deadline {
+            emit_read_input && (check_upper || !check_lower)
+        } else {
+            when_condition(t, pre.t_next, check_upper, check_lower, hold, ctx.numeric)
+        };
         let mut next = StageState {
             prev_check_upper: check_upper,
             prev_check_lower: check_lower,
@@ -344,29 +394,36 @@ impl IntegerStage {
             // The settled evaluation: the checks against the thresholds just assigned and the
             // condition against the `tNext` just assigned. Its condition cannot fire again at
             // this instant, because the first evaluation's was true.
-            next.prev_check_upper = stage_check(check_upper, u, next.upper_threshold, self.h);
-            next.prev_check_lower = stage_check(check_lower, u, next.lower_threshold, self.h);
+            next.prev_check_upper =
+                stage_check(ctx.numeric, check_upper, u, next.upper_threshold, self.h);
+            next.prev_check_lower =
+                stage_check(ctx.numeric, check_lower, u, next.lower_threshold, self.h);
             next.prev_when_condition = when_condition(
                 t,
                 next.t_next,
                 next.prev_check_upper,
                 next.prev_check_lower,
                 hold,
+                ctx.numeric,
             );
         }
 
         next
     }
 
-    fn write_state(state: StageState, t: f64, region: &mut [u64]) {
+    fn write_state(state: StageState, ctx: &Ctx<'_>, region: &mut [u64]) {
         region[Y_WORD] = i64_word(state.y);
-        region[T_NEXT_WORD] = state.t_next.to_bits();
-        region[UPPER_THRESHOLD_WORD] = state.upper_threshold.to_bits();
-        region[LOWER_THRESHOLD_WORD] = state.lower_threshold.to_bits();
+        region[T_NEXT_WORD] = ctx.numeric.state_bits(T_NEXT_WORD, state.t_next);
+        region[UPPER_THRESHOLD_WORD] = ctx
+            .numeric
+            .state_bits(UPPER_THRESHOLD_WORD, state.upper_threshold);
+        region[LOWER_THRESHOLD_WORD] = ctx
+            .numeric
+            .state_bits(LOWER_THRESHOLD_WORD, state.lower_threshold);
         region[PREV_CHECK_UPPER_WORD] = bool_word(state.prev_check_upper);
         region[PREV_CHECK_LOWER_WORD] = bool_word(state.prev_check_lower);
         region[PREV_WHEN_CONDITION_WORD] = bool_word(state.prev_when_condition);
-        region[PREV_T_WORD] = t.to_bits();
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
     }
 }
 
@@ -421,16 +478,25 @@ impl Block for IntegerStage {
         // checks that solely determine the continuation belong to the update pass.
         let pre = self.stored_or_initial(ctx, region);
         let mut y = pre.y;
-        if !is_first_tick(region[PREV_T_WORD]) && !pre.prev_when_condition {
-            let deadline = ctx.numeric.real("stage deadline", pre.t_next);
-            if dwell_reached_with_probe(ctx.numeric, ctx.t(), deadline, self.hold_duration, ctx.t())
-            {
-                let u = ctx.real_input(inputs, 0);
-                if stage_check(pre.prev_check_upper, u, pre.upper_threshold, self.h)
-                    || !stage_check(pre.prev_check_lower, u, pre.lower_threshold, self.h)
-                {
-                    y = self.stage_for_u(u);
-                }
+        if !is_first_tick(region[PREV_T_WORD])
+            && !pre.prev_when_condition
+            && deadline_reached(ctx.numeric, ctx.t(), pre.t_next, self.hold_duration)
+        {
+            let u = ctx.real_input(inputs, 0);
+            if stage_check(
+                ctx.numeric,
+                pre.prev_check_upper,
+                u,
+                pre.upper_threshold,
+                self.h,
+            ) || !stage_check(
+                ctx.numeric,
+                pre.prev_check_lower,
+                u,
+                pre.lower_threshold,
+                self.h,
+            ) {
+                y = self.stage_for_u(u);
             }
         }
         emit(0, Value::Integer(y));
@@ -438,6 +504,6 @@ impl Block for IntegerStage {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let next = self.next_state(ctx, inputs, region);
-        Self::write_state(next, ctx.t(), region);
+        Self::write_state(next, ctx, region);
     }
 }

@@ -3,15 +3,25 @@
 
 use core::cell::Cell;
 
+#[path = "numeric_expression.rs"]
+mod expression;
+pub use expression::Expression;
+
+#[path = "numeric_state.rs"]
+mod state;
+pub use state::observe_live_state;
+
 /// Where a live Real was observed within a block firing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Site {
     /// Zero-based resolved input port.
     Input(usize),
     /// Intermediate on the active path through the equation.
-    Expression(&'static str),
+    Expression(Expression),
     /// Zero-based resolved output port.
     Output(usize),
+    /// Real field, identified by its word offset in this instance's resolved state region.
+    State(usize),
 }
 
 /// The three non-finite Real classes. NaN payloads do not affect classification.
@@ -36,47 +46,77 @@ pub struct Fault {
 
 /// An optional scheduler-owned recording cell. Its default observes nothing.
 #[derive(Clone, Copy, Default)]
-pub struct Probe<'a>(Option<&'a Cell<Option<Fault>>>);
+pub struct Probe<'a> {
+    cell: Option<&'a Cell<Option<Fault>>>,
+    #[cfg(any(test, feature = "test-probes"))]
+    nan_site: Option<Site>,
+}
 
 impl<'a> Probe<'a> {
     /// Clear the cell and start a new recording. No later observation replaces its first fault.
     pub fn recording(cell: &'a Cell<Option<Fault>>) -> Self {
         cell.set(None);
-        Self(Some(cell))
+        Self {
+            cell: Some(cell),
+            #[cfg(any(test, feature = "test-probes"))]
+            nan_site: None,
+        }
+    }
+
+    /// Classify the selected observation as NaN in tests. The equation and stored
+    /// bits still use the original value, even at the injection site.
+    #[cfg(any(test, feature = "test-probes"))]
+    #[doc(hidden)]
+    pub fn with_nan_at_site(mut self, site: Site) -> Self {
+        self.nan_site = Some(site);
+        self
     }
 
     /// Whether this firing observes numeric faults.
     #[inline]
     pub fn enabled(self) -> bool {
-        self.0.is_some()
+        self.cell.is_some()
     }
 
     /// The first fault, if any.
     #[inline]
     pub fn fault(self) -> Option<Fault> {
-        self.0.and_then(Cell::get)
+        self.cell.and_then(Cell::get)
     }
 
     /// Whether an earlier observation in this evaluation recorded a fault.
     #[inline]
     pub fn is_faulted(self) -> bool {
-        self.0.is_some_and(|cell| cell.get().is_some())
+        self.cell.is_some_and(|cell| cell.get().is_some())
     }
 
     /// Observe a live Real without changing its bits or the reference arithmetic.
     #[inline]
     pub fn observe(self, site: Site, value: f64) -> f64 {
-        if let Some(cell) = self.0
-            && !value.is_finite()
+        #[cfg(not(any(test, feature = "test-probes")))]
+        let observed = value;
+        #[cfg(any(test, feature = "test-probes"))]
+        let observed = if self.nan_site == Some(site) {
+            f64::NAN
+        } else {
+            value
+        };
+        if let Some(cell) = self.cell
+            && !observed.is_finite()
         {
-            record(cell, site, value);
+            record(cell, site, observed);
         }
         value
     }
 
     #[inline]
-    pub(crate) fn real(self, expression: &'static str, value: f64) -> f64 {
+    pub(crate) fn real(self, expression: Expression, value: f64) -> f64 {
         self.observe(Site::Expression(expression), value)
+    }
+
+    /// Observe a typed write before encoding it in the state arena.
+    pub(crate) fn state_bits(self, word: usize, value: f64) -> u64 {
+        self.observe(Site::State(word), value).to_bits()
     }
 }
 

@@ -17,8 +17,8 @@ use crate::{
     Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real, read_real,
 };
 
-const X_WORD: usize = 0;
-const PREV_T_WORD: usize = 1;
+pub(crate) const X_WORD: usize = 0;
+pub(crate) const PREV_T_WORD: usize = 1;
 const PREV_TRIGGER_WORD: usize = 2;
 const STATE_WORDS: usize = 3;
 const U_PORT: usize = 0;
@@ -138,7 +138,6 @@ impl Block for IntegratorWithReset {
     }
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
-        let u = read_real(inputs, U_PORT);
         let trigger = settled_input(inputs, TRIGGER_PORT, DECLARED_INPUTS, 0);
         let x = f64::from_bits(region[X_WORD]);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
@@ -146,10 +145,14 @@ impl Block for IntegratorWithReset {
         let next_x = if reset_event(ctx, inputs, region) {
             read_real(inputs, Y_RESET_IN_PORT)
         } else {
-            forward_euler_accumulate(ctx.numeric, x, self.k * u, dt)
+            let slope = ctx.numeric.real(
+                crate::numeric::Expression::IntegralSlope,
+                self.k * ctx.real_input(inputs, U_PORT),
+            );
+            forward_euler_accumulate(ctx.numeric, x, slope, dt)
         };
-        region[X_WORD] = next_x.to_bits();
-        region[PREV_T_WORD] = ctx.t().to_bits();
+        region[X_WORD] = ctx.numeric.state_bits(X_WORD, next_x);
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, ctx.t());
         region[PREV_TRIGGER_WORD] = u64::from(trigger.w);
     }
 }

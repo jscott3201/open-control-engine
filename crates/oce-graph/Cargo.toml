@@ -26,3 +26,4 @@ alloc = ["oce-model/alloc", "oce-blocks/alloc"]
 
 [dev-dependencies]
 allocation-counter = "0.8.1"
+oce-blocks = { workspace = true, features = ["test-probes"] }

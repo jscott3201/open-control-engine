@@ -44,6 +44,7 @@
 
 use crate::dwell::ulp;
 use crate::math;
+use crate::numeric::Expression;
 use crate::numeric::Probe;
 use crate::sample_lattice::RELATIVE;
 
@@ -82,7 +83,7 @@ pub(crate) fn pulse_high_with_probe(
     } else {
         anchor.abs()
     };
-    let units = probe.real("clock tolerance", UNITS * ulp(scale) / period);
+    let units = probe.real(Expression::ClockTolerance, UNITS * ulp(scale) / period);
     let sum = RELATIVE + units;
     let cap_high = CAP * width;
     let cap_low = CAP * (1.0 - width);
@@ -92,8 +93,8 @@ pub(crate) fn pulse_high_with_probe(
         cap_low
     };
     let tolerance = if sum < cap { sum } else { cap };
-    let elapsed = probe.real("time since anchor", t - anchor);
-    let index = probe.real("cycle index", elapsed / period);
+    let elapsed = probe.real(Expression::TimeSinceAnchor, t - anchor);
+    let index = probe.real(Expression::CycleIndex, elapsed / period);
     let x = index + tolerance;
     x - math::floor(x) < width
 }

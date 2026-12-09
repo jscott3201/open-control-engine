@@ -6,6 +6,7 @@
 //! deferred; non-finite *parameters* (`AddParameter.p`, `MultiplyByParameter.k`, `MultiSum.k_i`)
 //! are refused engine-wide at load and at `set_param` (issue #362).
 
+use crate::numeric::Expression;
 use oce_model::{
     Value,
     determinism::{det_max, det_min},
@@ -203,7 +204,7 @@ impl Block for Average {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let sum = ctx
             .numeric
-            .real("sum", read_real(inputs, 0) + read_real(inputs, 1));
+            .real(Expression::Sum, read_real(inputs, 0) + read_real(inputs, 1));
         emit_real(0, 0.5 * sum, emit);
     }
 }
@@ -235,8 +236,10 @@ impl Block for Modulo {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let u1 = read_real(inputs, 0);
         let u2 = read_real(inputs, 1);
-        let quotient = ctx.numeric.real("quotient", u1 / u2);
-        let product = ctx.numeric.real("multiple", math::floor(quotient) * u2);
+        let quotient = ctx.numeric.real(Expression::Quotient, u1 / u2);
+        let product = ctx
+            .numeric
+            .real(Expression::Multiple, math::floor(quotient) * u2);
         emit_real(0, u1 - product, emit);
     }
 }
@@ -273,7 +276,7 @@ impl Block for Round {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let u = read_real(inputs, 0);
         let fac = decimal_factor(ctx, self.n);
-        let scaled = ctx.numeric.real("scaled input", u * fac);
+        let scaled = ctx.numeric.real(Expression::ScaledInput, u * fac);
         let y = if u > 0.0 {
             math::floor(scaled + 0.5) / fac
         } else {
@@ -290,7 +293,7 @@ fn decimal_factor(ctx: &Ctx<'_>, n: i64) -> f64 {
         factor *= 10.0;
         remaining -= 1;
     }
-    let factor = ctx.numeric.real("decimal factor", factor);
+    let factor = ctx.numeric.real(Expression::DecimalFactor, factor);
     if n >= 0 { factor } else { 1.0 / factor }
 }
 
@@ -530,13 +533,15 @@ impl Block for Line {
             (false, true) => det_min(u, x2),
             (false, false) => u,
         };
-        let rise = ctx.numeric.real("rise", f2 - f1);
-        let run = ctx.numeric.real("run", x2 - x1);
-        let b = ctx.numeric.real("slope", rise / run);
+        let rise = ctx.numeric.real(Expression::Rise, f2 - f1);
+        let run = ctx.numeric.real(Expression::Run, x2 - x1);
+        let b = ctx.numeric.real(Expression::Slope, rise / run);
         // The canonical point-slope vs slope-intercept form is still a compatibility decision.
-        let intercept_term = ctx.numeric.real("slope times x2", b * x2);
-        let a = ctx.numeric.real("intercept", f2 - intercept_term);
-        let term = ctx.numeric.real("slope times limited input", b * x_lim);
+        let intercept_term = ctx.numeric.real(Expression::SlopeTimesX2, b * x2);
+        let a = ctx.numeric.real(Expression::Intercept, f2 - intercept_term);
+        let term = ctx
+            .numeric
+            .real(Expression::SlopeTimesLimitedInput, b * x_lim);
         emit_real(0, a + term, emit);
     }
 }

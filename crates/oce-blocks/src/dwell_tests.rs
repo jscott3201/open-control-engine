@@ -7,6 +7,7 @@
 //! unit, where the block's helper reads the exponent field; the `Stage` test oracles use it too.
 
 use crate::dwell::{dwell_reached, ulp_for_tests};
+use crate::numeric::Expression;
 
 #[test]
 fn an_overflowing_dwell_gap_faults_only_when_the_tolerance_is_used() {
@@ -29,7 +30,7 @@ fn an_overflowing_dwell_gap_faults_only_when_the_tolerance_is_used() {
         assert_eq!(
             cell.get(),
             expect_fault.then_some(Fault {
-                site: Site::Expression("dwell gap"),
+                site: Site::Expression(Expression::DwellGap),
                 kind: NonFinite::PositiveInfinity
             })
         );

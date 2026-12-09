@@ -57,6 +57,15 @@ Recommend a scheduler-owned **first-fault cell** carried by checked `Ctx` (retur
 
 This is a block-library audit, not two new connector checks. Instrument the live Real operands/results **before** every masking clamp, comparison and conversion, including `Derivative`'s `positive(T)` before `det_max` floors NaN. Audit callers of both `det_min` and `det_max` in `oce-model/src/determinism.rs`: those helpers serve signals **and** parameter floors. Use checked call sites with the block context; do not change the shared IEEE/reference results or reject a legitimate finite floor. Check typed state writes before conversion to bits. Each stateful class must declare which fields are Real and when they are live, including PID mode, clock initialization and occupied ring ranges. `Block::validate_state` checks structural invariants, not finiteness of every live Real. Its registry has 37 class paths to account for, including classes declaring no live Real words. Use the declaration at initialization, mode entry and restore; on a tick check words written or made live, without rescanning an entire unchanged history.
 
+The internal detector uses closed expression IDs and identifies a state field by its word
+offset within the resolved block, including the physical cell of a ring. `seed_state` checks
+initialized regions before source emissions. `check_continuation` checks persisted connector
+values and occupied state; blob restore validates the proposed layout before reading its
+occupancy and installing its words. During a frame the update pass checks new live values
+where they are written, without walking untouched history. The scheduler stops before the
+next firing on a fault; the current firing can already have written words. This internal
+result alone does not make a failed frame retryable.
+
 ### What an unchanged-state refusal costs
 
 There is no candidate today. `crates/oce-graph/src/frame.rs::FrameDriver::execute` stages directly into `RunState.values` and passes the supplied `&dyn Diagnostics` into evaluation. `eval_tick` sets the model time, writes `values` in emit order and then updates `words` in place. Only after it returns do the previous accepted time and sequence advance.

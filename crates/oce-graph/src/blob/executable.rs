@@ -6,7 +6,7 @@ use alloc::vec;
 use oce_blocks::{BlockKind, Diagnostics};
 use oce_model::Value;
 
-use super::{BlobError, BlobInput, BlobOutput, Decoded, decode};
+use super::{BlobError, BlobInput, BlobOutput, Decoded, RestoreFault, decode};
 use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteInputPolicy};
 
 /// A compiled-schedule blob decoded into a runnable executable: what a bare-metal or WASM target
@@ -408,6 +408,38 @@ impl<'a> Executable<'a> {
     /// # Errors
     /// A [`StateWordsRefusal`]; nothing was written.
     pub fn restore_state_words(&mut self, words: &[u64]) -> Result<(), StateWordsRefusal> {
+        self.restore_state_words_with_probe(words, oce_blocks::numeric::Probe::default())
+            .map_err(|fault| match fault {
+                RestoreFault::Structural(reason) => reason,
+                // A disabled probe cannot record a numeric fault.
+                RestoreFault::Numeric(fault) => StateWordsRefusal::InvalidRegion {
+                    block: fault.block.0,
+                },
+            })
+    }
+
+    pub(crate) fn restore_state_words_with_probe(
+        &mut self,
+        words: &[u64],
+        probe: oce_blocks::numeric::Probe<'_>,
+    ) -> Result<(), RestoreFault> {
+        self.validate_state_words(words)
+            .map_err(RestoreFault::Structural)?;
+        let state = &self.decoded.state;
+        crate::tick::check_continuation(
+            &self.decoded.model,
+            &self.decoded.blocks,
+            &state.slots,
+            words,
+            &state.values,
+            probe,
+        )
+        .map_err(RestoreFault::Numeric)?;
+        self.decoded.state.words.copy_from_slice(words);
+        Ok(())
+    }
+
+    fn validate_state_words(&self, words: &[u64]) -> Result<(), StateWordsRefusal> {
         if self.frame_tainted {
             return Err(StateWordsRefusal::FrameTainted);
         }
@@ -461,7 +493,6 @@ impl<'a> Executable<'a> {
                 }
             }
         }
-        self.decoded.state.words.copy_from_slice(words);
         Ok(())
     }
 }

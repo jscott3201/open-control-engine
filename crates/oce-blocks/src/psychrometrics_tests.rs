@@ -1,5 +1,6 @@
 //! Formula, edge, registry, and determinism tests for `CDL.Psychrometrics` blocks.
 
+use crate::numeric::Expression;
 use std::sync::Arc;
 
 use oce_model::Value;
@@ -25,7 +26,7 @@ fn ice_branch_ignores_a_singular_liquid_curve_but_checks_its_own_powers() {
         (
             0.0,
             Some(Fault {
-                site: Site::Expression("ice pressure power -1.5"),
+                site: Site::Expression(Expression::IcePressurePowerNegative15),
                 kind: NonFinite::PositiveInfinity,
             }),
         ),

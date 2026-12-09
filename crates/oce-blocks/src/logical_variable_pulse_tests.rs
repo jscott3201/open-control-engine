@@ -1,5 +1,6 @@
 //! Scenario tests for `CDL.Logical.VariablePulse`.
 
+use crate::numeric::Expression;
 use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
@@ -39,7 +40,7 @@ fn a_stored_timer_only_counts_when_a_pending_edge_consults_it() {
         assert_eq!(
             cell.get(),
             fault.then_some(Fault {
-                site: Site::Expression("hold timer"),
+                site: Site::Expression(Expression::HoldTimer),
                 kind: NonFinite::PositiveInfinity
             })
         );
