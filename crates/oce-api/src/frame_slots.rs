@@ -270,7 +270,7 @@ impl Engine {
     /// `State(NoLoadedModel)` before a successful load, or `State(PendingParameterEdits)` while
     /// edits await resume. Does not panic.
     pub fn frame_slots(&self) -> Result<FrameSlots, OcError> {
-        self.frame_preconditions()?;
+        self.capture_preconditions()?;
         let definitions = &self.io.frame_definitions;
         let targets = definitions
             .iter()
@@ -332,7 +332,8 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// First cause: `State(NoLoadedModel)`, `State(PendingParameterEdits)`, `StalePreparedFrame`
+    /// First cause: `State(FrameTainted)` until reload or a compatible restore after an unwind,
+    /// `State(NoLoadedModel)`, `State(PendingParameterEdits)`, `StalePreparedFrame`
     /// (`slots` belongs to another engine or a superseded incarnation), `NonFiniteTime`,
     /// `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, `ModelTimeUnrepresentable`;
     /// then the value count: fewer values than slots is `FrameMissingInput` naming the first
@@ -369,6 +370,7 @@ impl Engine {
             state: &mut self.state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
+            tainted: &mut self.frame_tainted,
         }
         .execute(time, &inputs, self.non_finite_input_policy, &collector);
         let warnings = collector.len.get();

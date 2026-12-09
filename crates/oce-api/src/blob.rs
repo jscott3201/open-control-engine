@@ -94,7 +94,8 @@ impl Engine {
     /// view, not a continuation format: the words are not portable across engine versions or
     /// models, and nothing restores them through the facade. Use [`Self::state_snapshot`] or
     /// [`Self::checkpoint`] to continue state. Empty before a model is loaded and for a model with
-    /// no stateful block. A pure read: no engine state changes.
+    /// no stateful block. After an interrupted frame these words may contain partial writes:
+    /// they are for inspection only. Do not deliver them or use them as a recovery image.
     #[must_use]
     pub fn state_words(&self) -> &[u64] {
         &self.state.words

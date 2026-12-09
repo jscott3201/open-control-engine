@@ -30,6 +30,7 @@ fn image(engine: &Engine) -> Vec<String> {
         blocks,
         state,
         prev_t,
+        frame_tainted,
         model_id,
         semantic_warnings,
         params,
@@ -70,7 +71,7 @@ fn image(engine: &Engine) -> Vec<String> {
                 .collect::<Vec<_>>()
         ),
         format!("{io:?}"),
-        format!("{loaded} {durable_restore_ready}"),
+        format!("{loaded} {durable_restore_ready} {frame_tainted}"),
     ]
 }
 

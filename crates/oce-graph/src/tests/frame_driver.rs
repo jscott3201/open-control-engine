@@ -24,6 +24,7 @@ struct Rig {
     state: RunState,
     prev_t: Option<f64>,
     sequence: u64,
+    tainted: bool,
     slots: Vec<(Vec<ConnectorId>, Option<Value>, Option<Value>)>,
     delay_out: ConnectorId,
     sum_out: ConnectorId,
@@ -48,6 +49,7 @@ fn rig() -> Rig {
         state,
         prev_t: None,
         sequence: 0,
+        tainted: false,
         slots: vec![
             (
                 vec![delay_in[0], add_in[0]],
@@ -101,6 +103,7 @@ impl Rig {
             state: &mut self.state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.sequence,
+            tainted: &mut self.tainted,
         }
         .execute(
             time,
@@ -385,6 +388,24 @@ fn every_refusal_comes_in_the_documented_order_and_precedes_any_mutation() {
 }
 
 #[test]
+fn taint_refuses_before_frame_validation_and_survives_the_refusal() {
+    let mut rig = rig();
+    advanced(&mut rig);
+    rig.tainted = true;
+    let before = rig.image();
+    let sink = CapturingDiagnostics::default();
+    for time in [f64::NAN, 5.0] {
+        assert_eq!(
+            rig.execute(time, &[real(2.0), real(3.0)], REFUSE, &sink),
+            Err(FrameRefusal::FrameTainted)
+        );
+    }
+    assert!(rig.tainted);
+    assert_eq!(rig.image(), before);
+    assert!(sink.events.borrow().is_empty());
+}
+
+#[test]
 fn the_last_sequence_position_is_accepted_once() {
     let mut rig = rig();
     rig.sequence = u64::MAX - 1;
@@ -504,6 +525,7 @@ fn typed_rig(value_type: ValueType) -> (Rig, ConnectorId) {
         state,
         prev_t: None,
         sequence: 0,
+        tainted: false,
         slots: vec![(vec![input], None, None)],
         // No delay and no adder here: both name the constant's output, which no test reads.
         delay_out: out[0],

@@ -55,8 +55,11 @@ impl Engine {
     /// Values retain native types, declared units and exact Real bits.
     ///
     /// # Errors
-    /// Returns [`OcError::UnknownPoint`] if the name is not a known output. Does not panic.
+    /// Returns [`crate::EngineStateError::FrameTainted`] inside [`OcError::State`] after an
+    /// interrupted frame, before looking up `point`. Otherwise an unknown output returns
+    /// [`OcError::UnknownPoint`]. Does not panic.
     pub fn get_output(&self, point: &str) -> Result<Value, OcError> {
+        self.ensure_frame_untainted()?;
         let id = self
             .io
             .resolve_output(point)
