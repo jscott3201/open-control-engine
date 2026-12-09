@@ -156,9 +156,9 @@ pub(crate) struct WireBlock {
 pub(crate) struct WirePortBounds {
     /// The configured port name.
     name: String,
-    /// Minimum in port units, [] or [number].
+    /// An array containing the minimum in port units, or empty if no minimum is set.
     min: WireBound,
-    /// Maximum in port units, [] or [number].
+    /// An array containing the maximum in port units, or empty if no maximum is set.
     max: WireBound,
 }
 

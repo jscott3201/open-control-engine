@@ -305,14 +305,14 @@
       "description": "The numeric bounds of one configured instance port. At least one bound must be present.",
       "properties": {
         "max": {
-          "description": "Maximum in port units, [] or [number].",
+          "description": "An array containing the maximum in port units, or empty if no maximum is set.",
           "items": {
             "type": "number"
           },
           "type": "array"
         },
         "min": {
-          "description": "Minimum in port units, [] or [number].",
+          "description": "An array containing the minimum in port units, or empty if no minimum is set.",
           "items": {
             "type": "number"
           },
