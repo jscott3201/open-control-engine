@@ -75,7 +75,7 @@ fn outcome_line(rel: &str, bytes: &[u8]) -> String {
 
 #[test]
 fn every_tracked_fixture_imports_byte_identically() {
-    // The nested-boundary and conditional-driver controls have separate ledgers. Partition
+    // The nested-boundary, conditional-driver and port-claim fixtures have separate ledgers. Partition
     // the tracked documents so each is compared exactly once and the original golden stays intact.
     let (controls, corpus): (Vec<_>, Vec<_>) = corpus().into_iter().partition(|(rel, _)| {
         matches!(
@@ -110,6 +110,17 @@ fn every_tracked_fixture_imports_byte_identically() {
             )
         )
     });
+    let (port_claims, corpus): (Vec<_>, Vec<_>) = corpus.into_iter().partition(|(rel, _)| {
+        matches!(
+            rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/rejected/"),
+            Some(
+                "conditional_nested_output_shared_with_leaf.jsonld"
+                    | "disabled_nested_output_dual_boundary_driver.jsonld"
+                    | "nested_input_dual_port_pruned_by_lister.jsonld"
+                    | "nested_input_dual_port_with_guard.jsonld"
+            )
+        )
+    });
     // The original corpus tracks 231 `.jsonld` files; a walk that silently shrinks fails here. One of
     // them, the vendored `cxf-core/CXF-Core.jsonld` (issue #499), is the upstream class library
     // rather than a sequence; its import outcome is pinned like every other file's. Two are the
@@ -132,6 +143,11 @@ fn every_tracked_fixture_imports_byte_identically() {
     compare_corpus(
         &conditional,
         &golden_path().with_file_name("conditional_driver_import.txt"),
+    );
+    assert_eq!(port_claims.len(), 4, "port-claim fixture count changed");
+    compare_corpus(
+        &port_claims,
+        &golden_path().with_file_name("port_claim_import.txt"),
     );
 }
 

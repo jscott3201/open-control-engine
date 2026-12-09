@@ -178,8 +178,12 @@ relation's other end is active, the port itself is refused as `direction-mismatc
 and nothing is added for the nested port. A shared port that meets no nested port keeps its
 outcome. If distinct active nodes claim an inactive port connected to a nested boundary port,
 the importer refuses the claimed port as `malformed-document`, "connector referenced by multiple
-instance ports", as for an active connector. With just one active claimant the dropped-driver
-rule still applies. If a disabled output is related to an active input of its own composite, an
+instance ports", as for an active connector. The same refusal applies when one active non-root
+node lists the port as both input and output. If the inactive port is itself a nested boundary
+port, a connection to a leaf also exposes either conflict. The refusal names the port once,
+even if it meets several peers. A dual declaration by the root keeps its existing direction
+check. With one active claimant declaring one direction the dropped-driver rule still applies.
+If a disabled output is related to an active input of its own composite, an
 interior port that its pruned owner declares both ways cannot be counted as a driver or a reader.
 If counting it as a dropped driver would change the decision for that input, the importer
 refuses the interior port as `malformed-document`, "inactive conditional port is

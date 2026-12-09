@@ -325,7 +325,14 @@ type CompositeWarning = (
     &'static [(DiagCode, Option<&'static str>, &'static str)],
 );
 
-const COMPOSITE_REJECTIONS: [CompositeRejection; 26] = [
+const MULTIPLE_PORTS: &str = "connector referenced by multiple instance ports";
+const LEAF_PORT_CONFLICT: &[(DiagCode, Option<&str>, &str)] = &[(
+    DiagCode::MalformedDocument,
+    Some("http://example.org#p.p"),
+    MULTIPLE_PORTS,
+)];
+
+const COMPOSITE_REJECTIONS: [CompositeRejection; 30] = [
     (
         "disabled_nested_output_undirected_driver.jsonld",
         None,
@@ -338,10 +345,34 @@ const COMPOSITE_REJECTIONS: [CompositeRejection; 26] = [
     (
         "nested_input_shared_active_output.jsonld",
         None,
+        LEAF_PORT_CONFLICT,
+    ),
+    (
+        "nested_input_dual_port_pruned_by_lister.jsonld",
+        None,
+        LEAF_PORT_CONFLICT,
+    ),
+    (
+        "nested_input_dual_port_with_guard.jsonld",
+        None,
+        LEAF_PORT_CONFLICT,
+    ),
+    (
+        "disabled_nested_output_dual_boundary_driver.jsonld",
+        None,
         &[(
             DiagCode::MalformedDocument,
-            Some("http://example.org#p.p"),
-            "connector referenced by multiple instance ports",
+            Some("http://example.org#p.outer.inner.p"),
+            MULTIPLE_PORTS,
+        )],
+    ),
+    (
+        "conditional_nested_output_shared_with_leaf.jsonld",
+        None,
+        &[(
+            DiagCode::MalformedDocument,
+            Some("http://example.org#p.sub.p"),
+            MULTIPLE_PORTS,
         )],
     ),
     (

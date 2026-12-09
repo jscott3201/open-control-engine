@@ -399,6 +399,7 @@ fn expected_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
     rows.extend(composite_contract_conditional_pins::rejections());
     rows.extend(composite_contract_boundary_pins::rejections());
     rows.extend(composite_contract_boundary_pins::nested_rejections());
+    rows.extend(composite_contract_boundary_pins::port_claim_rejections());
     rows
 }
 

@@ -5,6 +5,7 @@
 //! compare against the disk as one table each.
 
 use oce_diag::{DiagCode, Diagnostic};
+use serde_json::{Value, json};
 
 /// The two spellings preserve the same live outside driver and surviving boundary output.
 const OUTSIDE_DRIVER_GRAPH: &str = "tests/fixtures/golden/composite_contract_disabled_nested_output_with_outside_driver.modelgraph.txt";
@@ -71,6 +72,90 @@ pub(crate) fn nested_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
         )
     })
     .collect()
+}
+
+fn conflicting_port(subject: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        "connector referenced by multiple instance ports",
+    )
+    .with_subject(format!("http://example.org#{subject}"))
+}
+
+/// Active port declarations still conflict when specialization removes the connector.
+pub(crate) fn port_claim_rejections() -> Vec<(&'static str, Vec<Diagnostic>)> {
+    [
+        (
+            "rejected/nested_input_dual_port_pruned_by_lister.jsonld",
+            "p.p",
+        ),
+        ("rejected/nested_input_dual_port_with_guard.jsonld", "p.p"),
+        (
+            "rejected/disabled_nested_output_dual_boundary_driver.jsonld",
+            "p.outer.inner.p",
+        ),
+        (
+            "rejected/conditional_nested_output_shared_with_leaf.jsonld",
+            "p.sub.p",
+        ),
+    ]
+    .into_iter()
+    .map(|(fixture, subject)| (fixture, vec![conflicting_port(subject)]))
+    .collect()
+}
+
+fn node<'a>(document: &'a mut Value, local: &str) -> &'a mut Value {
+    let iri = format!("http://example.org#{local}");
+    document["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|node| node["@id"] == iri)
+        .expect("fixture node")
+}
+
+#[test]
+fn either_nested_input_exposes_the_dual_leaf_claim_on_its_own() {
+    for fixture in [
+        "rejected/nested_input_dual_port_pruned_by_lister.jsonld",
+        "rejected/nested_input_dual_port_with_guard.jsonld",
+    ] {
+        let mut document: Value = serde_json::from_str(&super::read_fixture(fixture)).unwrap();
+        for peer in ["p.sub.u", "p.sub.ud"] {
+            node(&mut document, "p.p")["S231:isConnectedTo"] =
+                json!({ "@id": format!("http://example.org#{peer}") });
+            assert_eq!(
+                super::reject(&document.to_string()),
+                vec![conflicting_port("p.p")],
+                "{fixture} to {peer}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_leaf_can_author_the_shared_nested_port_relation() {
+    let fixture = "rejected/conditional_nested_output_shared_with_leaf.jsonld";
+    let mut document: Value = serde_json::from_str(&super::read_fixture(fixture)).unwrap();
+    node(&mut document, "p.sub.p")
+        .as_object_mut()
+        .unwrap()
+        .remove("S231:isConnectedTo");
+    node(&mut document, "p.c.y")["S231:isConnectedTo"] =
+        json!({ "@id": "http://example.org#p.sub.p" });
+    assert_eq!(
+        super::reject(&document.to_string()),
+        vec![conflicting_port("p.sub.p")]
+    );
+    // With only the composite claiming its port, the two outputs have known directions.
+    node(&mut document, "p.a")["S231:hasOutput"] = json!({ "@id": "http://example.org#p.a.y" });
+    assert_eq!(
+        super::reject(&document.to_string()),
+        vec![Diagnostic::error(
+            DiagCode::DirectionMismatch,
+            "connection to an inactive conditional node is not output→input"
+        )]
+    );
 }
 
 /// The warned boundary-interface fixtures with their exact, complete warning vectors: an

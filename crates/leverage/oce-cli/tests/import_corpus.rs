@@ -285,7 +285,7 @@ fn every_tracked_cxf_fixture_round_trips_or_is_refused_with_a_stable_code() {
          # one run with OCE_BLESS_CLI=1; read the row before committing it.\n\
          # class<TAB>detail<TAB>dropped<TAB>normalised<TAB>path\n",
     );
-    // Resolver ledgers select paths only; all three tables hold independently classified CLI outcomes.
+    // Resolver ledgers select paths only; each table holds independently classified CLI outcomes.
     fn paths(ledger: &str) -> std::collections::BTreeSet<&str> {
         ledger
             .lines()
@@ -298,20 +298,35 @@ fn every_tracked_cxf_fixture_round_trips_or_is_refused_with_a_stable_code() {
     let conditional_paths = paths(include_str!(
         "../../../oce-cxf/tests/fixtures/golden/conditional_driver_import.txt"
     ));
-    assert!(nested_paths.is_disjoint(&conditional_paths));
-    let mut nested = String::new();
-    let mut conditional = String::new();
+    let port_claim_paths = paths(include_str!(
+        "../../../oce-cxf/tests/fixtures/golden/port_claim_import.txt"
+    ));
+    let mut ledgers = [
+        ("nested_boundary_import.tsv", nested_paths, String::new()),
+        (
+            "conditional_driver_import.tsv",
+            conditional_paths,
+            String::new(),
+        ),
+        ("port_claim_import.tsv", port_claim_paths, String::new()),
+    ];
     for row in &rows {
-        if nested_paths.contains(row.path.as_str()) {
-            nested.push_str(&row.line());
-        } else if conditional_paths.contains(row.path.as_str()) {
-            conditional.push_str(&row.line());
+        if let Some((_, _, separate)) = ledgers
+            .iter_mut()
+            .find(|(_, paths, _)| paths.contains(row.path.as_str()))
+        {
+            separate.push_str(&row.line());
         } else {
             table.push_str(&row.line());
         }
     }
-    assert_eq!(nested.lines().count(), nested_paths.len());
-    assert_eq!(conditional.lines().count(), conditional_paths.len());
+    for (name, paths, separate) in &ledgers {
+        assert_eq!(
+            separate.lines().count(),
+            paths.len(),
+            "{name}: missing or overlapping paths"
+        );
+    }
     // A walk that silently shrinks to nothing would bless an empty table.
     assert!(rows.len() >= 200, "only {} documents", rows.len());
 
@@ -357,8 +372,9 @@ fn every_tracked_cxf_fixture_round_trips_or_is_refused_with_a_stable_code() {
         );
     }
     compare_or_bless("import_corpus.tsv", &table);
-    compare_or_bless("nested_boundary_import.tsv", &nested);
-    compare_or_bless("conditional_driver_import.tsv", &conditional);
+    for (name, _, separate) in ledgers {
+        compare_or_bless(name, &separate);
+    }
 }
 
 #[test]
