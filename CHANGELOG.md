@@ -64,14 +64,26 @@ and a gate that accepted any text would restore exactly the false assurance desc
   more can still switch a frame late. History interpolation, the checkpoint ring and saved state
   are unchanged; no golden moves.
 
-- **Periodic samples at large model times** (GitHub #PR, issue #919). `SampleTrigger`,
-  `Sampler`, `ZeroOrderHold`, `FirstOrderHold` and `UnitDelay` use a boundary tolerance
-  of `1e-9` cells plus four clock units, capped at a quarter cell. Both first-frame gates
-  and snapshot validation use the same decision. The [host clock contract](docs/host-responsibilities.md)
-  gives the resolvable domain and the bounded arithmetic uncertainty at the edge. The
-  four `Discrete` classes retain their six-decimal origin; restore now accepts the origin
-  they actually wrote at `start = -2^50`, `samplePeriod = 0.3`, fixing a pre-existing
-  self-refusal. State layouts and existing golden rows are unchanged.
+- **`SampleTrigger` and the sampled `Discrete` classes fire on the frame they name at large
+  model times** (GitHub #929, issue #919; owner rulings of 2026-12-08; design note
+  `docs/design/periodic-sample-index.md`). Their sample index had a tolerance of `1e-9` of a
+  period and no term in clock units, so from about 3e7 s (a year in UNIX seconds) at a frame step
+  that is not a power of two a frame the clock rounds short of a sample instant sampled a frame
+  late: up to 80,000 wrong firings in 100,000 frames (`Sampler`, 0.3 s frames, 0.6 s period).
+  `SampleTrigger`, `Sampler`, `ZeroOrderHold`, `FirstOrderHold` and `UnitDelay` now share one
+  decision: boundary `b_k = anchor + k * period` is reached by a frame within
+  `min(1e-9 + 4 ulp(max(|b_k|, |anchor|))/period, 1/4)` cells of it, evaluated at the boundary
+  so the index never moves backward. The anchor is the folded phase or the `Discrete` classes'
+  six-decimal origin, which stays. The index, both first-frame gates and snapshot validation use
+  it. Across 636.1 million frames of every class on three host clocks it reads none wrong; at the
+  tolerance edge a band of the proven arithmetic bound may go either way, deterministically. The
+  resolvable domain is a host obligation
+  ([host responsibilities](docs/host-responsibilities.md)); outside it the engine guarantees no
+  panic, a monotone index, no self-refused state and restore equal to uninterrupted execution.
+  Restore now accepts the origin a `Discrete` class wrote at `start = -2^50`,
+  `samplePeriod = 0.3`, fixing a pre-existing self-refusal. The stored index changes meaning, which
+  is why the workspace is 0.8.0 and a 0.7.0 snapshot is refused (GitHub #926). State layouts and
+  every existing golden row are unchanged.
 
 - **`Sources.Pulse` and `VariablePulse`'s cycle window open and close at the frame they name**
   (GitHub #910; owner rulings of 2026-12-06; design note `docs/design/dwell-expiry-tolerance.md`,
