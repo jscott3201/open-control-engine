@@ -1034,9 +1034,10 @@ particular build. The first PR after a release tag that changes a format's bytes
 bumps the workspace version on `development` (#509). A change to `engine_version` therefore
 requires fresh golden receipts: omitting it would let two engine versions issue one receipt id.
 *Amended 2026-11-12 (owner ruling, issue #593):* take `oce_api::ENGINE_VERSION`, spelled
-`major.minor.patch`, as in the compiled-schedule blob and state snapshot headers. For example,
-`0.6.0-rc.1` in the compatibility descriptor is `0.6.0` in all three places. A pre-release
-suffix alone cannot change a receipt id. For 0.5.0 the two spellings agree.
+`major.minor.patch`, as in the compiled-schedule blob and state snapshot headers. For example, a
+compatibility-descriptor spelling of `0.6.0-rc.1` is `0.6.0` in the receipt, the blob header and
+the snapshot header; the descriptor itself keeps the suffix. A pre-release suffix alone cannot
+change a receipt id. For 0.5.0 the two spellings agree.
 
 **34. `oce verify <VECTORS> --subject <FILE>`.** As [CLI](#cli): one vector file and one subject
 per run, the form rule that reads `.cxf.json` as CXF, default emit options for an authored

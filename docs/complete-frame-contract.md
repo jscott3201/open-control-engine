@@ -291,7 +291,7 @@ advanced stateful snapshots, output/watch values and restore readiness. The
 [public ordering tests](../crates/oce-api/tests/prepare_frame.rs) and
 [private plan/lifecycle/domain/census tests](../crates/oce-api/src/frame_tests.rs) pin independently
 authored expected values and checked-in bit/diagnostic goldens. The nonserialization compile-fail
-example and exact facade baseline cover opacity. Removing duplicate detection, dropping a fan-out
+rustdoc pins opacity and single-use preparation. Removing duplicate detection, dropping a fan-out
 tail, coercing integers via f64, changing signed-zero bits or omitting invalidation is detected by
 the corresponding assertions. No external Modelica oracle exists for this OCE-specific policy.
 

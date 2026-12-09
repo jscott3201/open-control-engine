@@ -188,8 +188,9 @@ PC-035 is CURRENT for this bounded outcome. Compiler controls run against all su
 selections and refuse retired entry points. Frame purity, refusal
 preservation, hand-derived frame goldens and existing independent sequence references provide
 behavioral evidence. get_output and watch are latest-state non-receipt inspections. Realtime and
-storage orchestration remain deferred; execute_frame performs no write-back. Assertion and execution
-descriptors describe the fixed HostTick v1 profile and stay at revision 1 until 1.0.0.
+storage orchestration remain deferred; execute_frame performs no write-back. The assertion
+descriptor is warning-only; the execution descriptor describes the fixed HostTick v1 profile. Both
+stay at revision 1 until 1.0.0.
 No latency improvement, hosted cross-architecture result, host qualification or publication follows.
 
 ## Typed identities

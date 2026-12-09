@@ -1234,7 +1234,7 @@ elements have a budget too, 8 MiB, so the cost at both budgets does not grow wit
 a broadcast of 65,536 under a 1,005-byte IRI, a 12 KB document whose paths take 66 MB, is refused at
 a peak of 152 KB, where it would have read at about 142 MB. A parameter either minted budget refuses
 reserves nothing, so a later parameter may still fit the remaining element budget.
-The document is refused even if that later parameter fits.
+The document is refused even if that later parameter fits; its diagnostics can differ.
 
 Which listing of a written array node is its first, the one that writes, follows `containsBlock`
 order, and each further listing's minted paths are spelled under the IRI of the instance that lists
