@@ -283,7 +283,9 @@ dependencies = [
  "libm",
  "oce-bless",
  "oce-model",
+ "proc-macro2",
  "serde_json",
+ "syn 2.0.117",
 ]
 
 [[package]]

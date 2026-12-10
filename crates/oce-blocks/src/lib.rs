@@ -129,6 +129,7 @@ mod state_contract_sample_clock;
 mod state_contract_stage;
 mod utilities;
 mod warning_budget;
+#[doc(hidden)]
 pub use warning_budget::warning_message_bytes;
 
 pub use conversions::{BooleanToInteger, BooleanToReal, IntegerToReal, RealToInteger};

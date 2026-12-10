@@ -31,6 +31,8 @@ mod blob_summary_facts;
 mod content_id_corpus;
 #[path = "support/event_documents.rs"]
 mod event_documents;
+#[path = "../../oce-graph/tests/support/frame_schedule.rs"]
+mod frame_schedule;
 #[path = "support/frame_trace.rs"]
 mod frame_trace;
 #[path = "support/moving_average.rs"]
@@ -57,6 +59,7 @@ mod boundary_output_attrs;
 mod boundary_output_enumeration;
 mod canonical_enumerations;
 mod catalog_contract;
+mod checked_corpus;
 mod checked_execution;
 mod class_ports;
 mod class_ports_import;

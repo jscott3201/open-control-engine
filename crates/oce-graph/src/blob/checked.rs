@@ -5,6 +5,7 @@ use crate::frame::{Candidate, CheckedFrameError, CheckedLoadError, NumericFault}
 
 /// Failure to decode a blob or prepare the validated model for checked execution.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CheckedBlobError {
     /// Refused by the regular blob decoder.
     Decode(BlobError),
@@ -14,6 +15,7 @@ pub enum CheckedBlobError {
 
 /// A proposed replacement for state words failed validation. No words were replaced.
 #[derive(Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CheckedStateWordsError {
     /// Word-layout or state-contract refusal.
     Structural(StateWordsRefusal),

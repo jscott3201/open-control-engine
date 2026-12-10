@@ -82,7 +82,8 @@ impl Engine {
                 subject: self.numeric_subject(fault),
                 fault,
             },
-            CheckedFrameError::WarningStorage => OcError::WarningStorage,
+            CheckedFrameError::WarningStorage { .. } => OcError::WarningStorage,
+            other => OcError::CheckedFrame(other),
         }
     }
 }

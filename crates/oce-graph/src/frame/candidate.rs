@@ -25,6 +25,8 @@ pub(crate) struct CandidateUnavailable;
 #[derive(Default)]
 struct Warnings {
     // Two successive UTF-8 spans per record; offsets remain valid when the buffer moves.
+    // For instance attribution (#523), carry the block index alongside the record;
+    // the facade resolves its path, as for NumericFault. Do not budget or copy IRI text.
     text: String,
     records: Vec<(usize, usize, f64)>,
     unavailable: bool,
@@ -102,9 +104,14 @@ fn workspace<T: Clone>(live: &[T]) -> Result<Vec<T>, CandidateUnavailable> {
 }
 
 /// Reserved on top of the admitted state, never by a reference build.
+#[doc(hidden)]
 pub struct Candidate {
     state: RunState,
     warnings: Warnings,
+    // The block directory belongs to the live image through moves, commits and restores.
+    // Compare its allocation address only; it is never dereferenced through this token.
+    directory: usize,
+    arena_lengths: (usize, usize),
     #[cfg(test)]
     pub(crate) discarded_warnings: (usize, bool),
 }
@@ -215,6 +222,8 @@ impl Candidate {
             return Err(CandidateUnavailable);
         }
         Ok(Self {
+            directory: live.slot_of.as_ptr().addr(),
+            arena_lengths: (live.values.len(), live.words.len()),
             state: RunState {
                 values: workspace(&live.values)?,
                 words: workspace(&live.words)?,
@@ -235,7 +244,8 @@ impl Candidate {
     /// Deliver warnings in order only after commit. An unwind leaves the driver tainted.
     ///
     /// # Errors
-    /// Admission, numeric and warning-storage refusals preserve the live image and clock.
+    /// A mismatched state, admission, numeric and warning-storage refusals preserve
+    /// the live image and clock. A pairing refusal never taints the driver.
     pub fn execute<I: FrameInputs + ?Sized>(
         &mut self,
         driver: &mut FrameDriver<'_>,
@@ -244,6 +254,17 @@ impl Candidate {
         policy: NonFiniteInputPolicy,
         diagnostics: &dyn Diagnostics,
     ) -> Result<u64, CheckedFrameError> {
+        let live = &driver.state;
+        if self.directory != live.slot_of.as_ptr().addr()
+            || self.arena_lengths != (live.values.len(), live.words.len())
+            || self.state.scratch.len() != live.scratch.len()
+            || self.state.shadow_scratch.len() != live.shadow_scratch.len()
+            || self.state.shadow_w.len() != live.shadow_w.len()
+            || self.state.shadow_s.len() != live.shadow_s.len()
+            || self.state.shadow_i.len() != live.shadow_i.len()
+        {
+            return Err(CheckedFrameError::CandidateMismatch);
+        }
         let next = driver
             .admit(time, inputs, policy)
             .map_err(CheckedFrameError::Admission)?;

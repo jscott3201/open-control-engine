@@ -6,9 +6,7 @@
 //! schedule, which authored order may change.
 
 // Shared helper, declared once for this binary in its root `facade.rs`.
-use crate::content_id_corpus as corpus;
-#[path = "../../oce-graph/tests/support/frame_schedule.rs"]
-mod frame_schedule;
+use crate::{content_id_corpus as corpus, frame_schedule};
 
 use std::collections::BTreeMap;
 

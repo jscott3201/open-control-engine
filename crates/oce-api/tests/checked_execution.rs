@@ -68,6 +68,19 @@ fn loaded(mode: ExecutionMode) -> Engine {
     engine
 }
 
+#[test]
+#[cfg(target_pointer_width = "64")]
+#[allow(
+    clippy::print_stdout,
+    reason = "record the host layout beside the loose ceiling"
+)]
+fn engine_keeps_checked_storage_out_of_line() {
+    // PR #959 attribution: 776 B reference baseline, 1,072 B inline, 784 B out of line.
+    let bytes = size_of::<Engine>();
+    println!("Engine: {bytes} B");
+    assert!(bytes <= 800, "{bytes} B");
+}
+
 /// Capture observations before the slot result releases its borrow of the engine.
 fn frame(
     engine: &mut Engine,
@@ -260,6 +273,126 @@ fn ordinary_and_receipted_load_name_each_zero_input_extremum_before_install() {
                 before.as_bytes()
             );
         }
+    }
+}
+
+#[test]
+fn checked_errors_bound_and_escape_the_displayed_iri_but_retain_its_identity() {
+    // A format control inside the excerpt, and a three-byte character across its cut.
+    let prefix = format!("urn:seq#\u{202e}{}", "a".repeat(497));
+    assert_eq!(prefix.len(), 508);
+    let iri = format!("{prefix}温{}", "tail".repeat(1024));
+    let model = std::str::from_utf8(MODEL)
+        .unwrap()
+        .replace("urn:seq#divide", &iri);
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
+    engine.load_cxf(model.as_bytes()).unwrap();
+    let err = frame(&mut engine, true, 0.0, 1.0, 0.0).unwrap_err();
+    let OcError::Numeric {
+        subject: Some(subject),
+        fault,
+    } = &err
+    else {
+        panic!("expected a numeric refusal");
+    };
+    assert_eq!(&**subject, iri);
+    let load = OcError::CheckedLoad {
+        subject: Some(subject.clone()),
+        reason: CheckedLoadError::Numeric(*fault),
+    };
+    let restore = oce_api::EngineStateError::Numeric {
+        subject: Some(subject.clone()),
+        fault: *fault,
+    };
+    let shown = format!("urn:seq#\\u{{202E}}{}…", "a".repeat(497));
+    for (error, prefix) in [
+        (err.to_string(), "numeric fault"),
+        (load.to_string(), "checked load"),
+        (restore.to_string(), "numeric restore fault"),
+    ] {
+        assert_eq!(
+            error,
+            format!(
+                "{prefix} at {shown}: positive infinity in CDL.Reals.Divide (block 2), emit, output port 0"
+            )
+        );
+    }
+}
+
+#[test]
+fn numeric_sites_display_port_word_and_pinned_expression_names() {
+    let deadline = *oce_api::NumericExpression::ALL
+        .iter()
+        .find(|e| e.as_str() == "stage-deadline")
+        .unwrap();
+    assert_eq!(deadline.to_string(), "stage-deadline");
+    for (site, text) in [
+        (NumericSite::Input(1), "input port 1"),
+        (NumericSite::Output(2), "output port 2"),
+        (
+            NumericSite::Expression(deadline),
+            "expression stage-deadline",
+        ),
+        (NumericSite::InternalWord(3), "internal word 3"),
+    ] {
+        assert_eq!(site.to_string(), text);
+    }
+}
+
+#[test]
+fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
+    use oce_graph::blob::{CheckedBlobError, CheckedExecutable, Executable};
+    let max = "1.7976931348623157e308";
+    let model = document(
+        &source("CDL.Reals.Sources.Pulse", "Real"),
+        &[
+            value("offset", max),
+            value("amplitude", max),
+            value("period", "1.0"),
+        ],
+        &[],
+    );
+    let mut reference = Engine::new();
+    reference.load_cxf(model.as_bytes()).unwrap();
+    let blob = reference.compile_blob().unwrap();
+    Executable::from_blob(&blob.bytes).unwrap();
+    let Err(CheckedBlobError::Checked(CheckedLoadError::Numeric(seed))) =
+        CheckedExecutable::from_blob(&blob.bytes)
+    else {
+        panic!("expected a numeric seed refusal");
+    };
+    assert_eq!(seed.kind, NumericKind::PositiveInfinity);
+    assert_eq!(
+        seed.origin,
+        NumericOrigin::Block {
+            index: 0,
+            class: "CDL.Reals.Sources.Pulse",
+            pass: NumericPass::Seed,
+            site: NumericSite::Output(0)
+        }
+    );
+    let mut checked = loaded(ExecutionMode::Checked);
+    let before = checked.state_snapshot().unwrap();
+    for receipt in [false, true] {
+        let error = if receipt {
+            checked
+                .load_cxf_with_receipt(model.as_bytes())
+                .unwrap_err()
+                .into_error()
+        } else {
+            checked.load_cxf(model.as_bytes()).unwrap_err()
+        };
+        assert_eq!(
+            error.to_string(),
+            "checked load at http://example.org#S.blk: positive infinity in CDL.Reals.Sources.Pulse (block 0), seed, output port 0"
+        );
+        assert!(
+            matches!(error, OcError::CheckedLoad { reason: CheckedLoadError::Numeric(fault), subject: Some(iri) } if fault == seed && &*iri == "http://example.org#S.blk")
+        );
+        assert_eq!(
+            checked.state_snapshot().unwrap().as_bytes(),
+            before.as_bytes()
+        );
     }
 }
 

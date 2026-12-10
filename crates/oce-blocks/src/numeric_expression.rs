@@ -6,6 +6,12 @@
 #[non_exhaustive]
 pub struct NumericExpression(Expression);
 
+impl core::fmt::Display for NumericExpression {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 impl From<Expression> for NumericExpression {
     fn from(value: Expression) -> Self {
         Self(value)

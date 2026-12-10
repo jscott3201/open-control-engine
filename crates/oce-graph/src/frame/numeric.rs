@@ -3,6 +3,7 @@
 use super::FrameRefusal;
 use crate::tick::{EvaluationFault, Pass};
 use alloc::boxed::Box;
+use core::fmt;
 pub use oce_blocks::numeric::NumericExpression;
 use oce_blocks::{
     Block,
@@ -50,6 +51,17 @@ pub enum NumericSite {
     InternalWord(usize),
 }
 
+impl fmt::Display for NumericSite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Input(port) => write!(f, "input port {port}"),
+            Self::Output(port) => write!(f, "output port {port}"),
+            Self::Expression(expression) => write!(f, "expression {expression}"),
+            Self::InternalWord(word) => write!(f, "internal word {word}"),
+        }
+    }
+}
+
 /// The slot or block that first produced the refused observation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -80,6 +92,33 @@ pub struct NumericFault {
     pub kind: NumericKind,
     /// Input slot or block firing that observed the value.
     pub origin: NumericOrigin,
+}
+
+impl fmt::Display for NumericFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = match self.kind {
+            NumericKind::Nan => "NaN",
+            NumericKind::PositiveInfinity => "positive infinity",
+            NumericKind::NegativeInfinity => "negative infinity",
+        };
+        match self.origin {
+            NumericOrigin::BoundaryInput { slot } => write!(f, "{kind} at boundary input {slot}"),
+            NumericOrigin::Block {
+                index,
+                class,
+                pass,
+                site,
+            } => {
+                let pass = match pass {
+                    NumericPass::Seed => "seed",
+                    NumericPass::StateEntry => "state entry",
+                    NumericPass::Emit => "emit",
+                    NumericPass::Update => "update",
+                };
+                write!(f, "{kind} in {class} (block {index}), {pass}, {site}")
+            }
+        }
+    }
 }
 
 impl NumericFault {
@@ -125,18 +164,50 @@ pub enum CheckedLoadError {
         class: &'static str,
     },
     /// Candidate arenas or warning storage could not be sized or reserved.
+    #[non_exhaustive]
     Reservation,
     /// Non-finite initialized state or source firing.
     Numeric(NumericFault),
 }
 
+impl fmt::Display for CheckedLoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyExtremum { index, class } => {
+                write!(f, "{class} (block {index}) has no inputs")
+            }
+            Self::Reservation => f.write_str("could not reserve checked execution storage"),
+            Self::Numeric(fault) => fault.fmt(f),
+        }
+    }
+}
+
 /// Refusal of a checked frame. No refused attempt publishes state or warnings.
 #[derive(Debug, PartialEq)]
+#[non_exhaustive]
 pub enum CheckedFrameError {
     /// Ordinary frame admission failed before numeric observation.
     Admission(FrameRefusal),
     /// First live non-finite value. A corrected frame can retry at the same time.
     Numeric(NumericFault),
     /// A custom emitter exceeded the registry-derived reservation.
+    #[non_exhaustive]
     WarningStorage,
+    /// The reserved workspace does not belong to this live state or its arena sizes differ.
+    #[non_exhaustive]
+    CandidateMismatch,
+}
+
+#[cfg(feature = "std")]
+impl fmt::Display for CheckedFrameError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Admission(reason) => reason.fmt(f),
+            Self::Numeric(fault) => fault.fmt(f),
+            Self::WarningStorage => f.write_str("checked frame exceeded its warning reservation"),
+            Self::CandidateMismatch => {
+                f.write_str("checked candidate does not match the live state")
+            }
+        }
+    }
 }

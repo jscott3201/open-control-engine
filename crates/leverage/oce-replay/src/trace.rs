@@ -217,7 +217,7 @@ impl EngineRefusal {
             OcError::NonFiniteTimeStep { .. } => Self::NonFiniteTimeStep,
             OcError::ModelTimeUnrepresentable { .. } => Self::ModelTimeUnrepresentable,
             OcError::Numeric { .. } => Self::Numeric,
-            OcError::WarningStorage => Self::WarningStorage,
+            OcError::WarningStorage { .. } => Self::WarningStorage,
             _ => Self::Run,
         }
     }

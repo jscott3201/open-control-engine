@@ -20,6 +20,7 @@ pub(crate) const SOLAR_WARNING: &str =
 /// in addition to these bytes. Extractor warning branches are mutually exclusive; neither
 /// shadow firings nor seeding publish diagnostics. String lengths are UTF-8 byte counts.
 #[must_use]
+#[doc(hidden)]
 pub fn warning_message_bytes(class: &str, params: &ParamTable) -> Option<usize> {
     let message = match class {
         "CDL.Reals.Atan2" => ATAN2_WARNING,

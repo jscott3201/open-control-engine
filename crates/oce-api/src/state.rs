@@ -81,7 +81,7 @@ fn model_id_prefix(model_id: &str) -> &str {
 #[non_exhaustive]
 pub enum EngineStateError {
     /// A structurally valid continuation contained non-finite live numeric state.
-    #[error("numeric restore fault at {subject:?}: {fault:?}")]
+    #[error("numeric restore fault at {}: {fault}", crate::error::display_subject(.subject.as_deref()))]
     Numeric {
         /// Authored IRI of the instance, when present.
         subject: Option<std::sync::Arc<str>>,

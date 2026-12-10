@@ -336,6 +336,8 @@ fn a_custom_emitter_can_exhaust_records_or_text_but_a_numeric_fault_wins() {
 
 #[test]
 fn unwinding_during_publication_never_replays_a_warning() {
+    use crate::blob::{CheckedStateWordsError, StateWordsRefusal};
+
     struct Interrupt;
     impl Diagnostics for Interrupt {
         fn warn(&self, _: &str, _: &str, _: f64) {
@@ -354,9 +356,15 @@ fn unwinding_during_publication_never_replays_a_warning() {
         checked.execute_frame(f64::NAN, &inputs, &Interrupt),
         Err(CheckedFrameError::Admission(FrameRefusal::FrameTainted))
     );
-    // The blob word-only restore cannot clear taint. Install an independently trusted
-    // live image, retaining the very candidate whose delivery was interrupted.
-    checked.live = Executable::from_blob(&bytes).unwrap();
+    // The blob only restores words, which cannot clear taint. A fresh checked decode
+    // installs a new live image and the workspace reserved for that image.
+    assert_eq!(
+        checked.restore_state_words(&[]),
+        Err(CheckedStateWordsError::Structural(
+            StateWordsRefusal::FrameTainted
+        ))
+    );
+    checked = CheckedExecutable::from_blob(&bytes).unwrap();
     let mut reference = Executable::from_blob(&bytes).unwrap();
     let sink = CapturingDiagnostics::default();
     let silent = [Value::Boolean(true)];

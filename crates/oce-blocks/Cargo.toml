@@ -28,4 +28,6 @@ test-probes = []
 [dev-dependencies]
 allocation-counter = "0.8.1"
 oce-bless = { workspace = true }
+proc-macro2 = "1"
 serde_json = { workspace = true }
+syn = { version = "2", features = ["full"] }

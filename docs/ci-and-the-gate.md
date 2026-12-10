@@ -667,13 +667,15 @@ its allocator (`linked_list_allocator`'s spin-locked heap) takes its arena from 
 
 `qemu.yml` runs `scripts/ci/emulate-firmware.sh` nightly and on manual dispatch, on `ubuntu-24.04`
 with QEMU from the runner's apt archive (`qemu-system-arm`, `qemu-system-misc`; the job prints the
-package versions). It builds the image for both targets with the `firmware` profile — the build the
-bare-metal cell measures — runs it under QEMU with semihosting (`netduinoplus2`, an STM32F405
+package versions). It builds three emulated images per target with the `firmware` profile:
+reference, checked frames and tight arena. It runs them under QEMU with semihosting
+(`netduinoplus2`, an STM32F405
 Cortex-M4F, for `thumbv7em-none-eabihf`; the riscv32 `virt` machine with `-bios none` for
 `riscv32imac-unknown-none-elf`, since `sifive_e` has 16 KiB of RAM, too little for the arena), and
-diffs every line against the host reference runner (`cargo run -p oce-firmware-link --bin
+diffs both frame images against the host reference runner (`cargo run -p oce-firmware-link --bin
 blob-frames`): the fixture, the run digest after each of the 160 frames, the final digest against
-the table, and the verdict. The image exits 0 `PASS`, 1 `MISMATCH`, 3 `FAULT` (the engine refused)
+the table, and the verdict. The tight-arena image checks the typed reservation refusal.
+The image exits 0 `PASS`, 1 `MISMATCH`, 3 `FAULT` (the engine refused)
 or 101 on a panic; a hang or CPU fault fails at the per-image timeout. It is not part of any
 `CI OK`: emulation never gates a PR, and `check-workflow-gates.sh` refuses `qemu` in the gating
 workflows and a `pull_request` or `push` trigger in `qemu.yml`. `bash .agents/gate.sh qemu` runs

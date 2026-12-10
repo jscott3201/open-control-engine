@@ -48,6 +48,7 @@ use crate::{EvalContext, RunState, Schedule, eval_tick};
 
 pub(crate) mod candidate;
 mod numeric;
+#[doc(hidden)]
 pub use candidate::Candidate;
 pub use numeric::{
     CheckedFrameError, CheckedLoadError, NumericExpression, NumericFault, NumericKind,
