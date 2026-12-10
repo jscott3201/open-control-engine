@@ -577,7 +577,7 @@ impl Engine {
         if state_t.abs() > crate::MAX_FRAME_TIME_MAGNITUDE {
             return invalid_global("model time exceeds MAX_FRAME_TIME_MAGNITUDE");
         }
-        if self.execution_mode == crate::ExecutionMode::Checked {
+        if self.checked.is_some() {
             oce_graph::frame::Candidate::check_restore(
                 &self.model,
                 &self.blocks,

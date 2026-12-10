@@ -1,10 +1,10 @@
 //! Construction and error translation for the facade's fixed execution mode.
 
-use crate::{CheckedLoadError, Engine, NonFiniteInputPolicy, NumericFault, NumericOrigin, OcError};
-use oce_blocks::{Block, Diagnostics};
+use crate::{CheckedLoadError, Engine, NumericFault, NumericOrigin, OcError};
+use oce_blocks::Block;
 use oce_graph::{
     RunState,
-    frame::{Candidate, CheckedFrameError, FrameDriver, FrameInputs},
+    frame::{Candidate, CheckedFrameError},
 };
 use oce_model::ModelGraph;
 use std::sync::Arc;
@@ -52,7 +52,11 @@ impl Engine {
     /// The mode fixed by the constructor, including before the first load.
     #[must_use]
     pub fn execution_mode(&self) -> ExecutionMode {
-        self.execution_mode
+        if self.checked.is_some() {
+            ExecutionMode::Checked
+        } else {
+            ExecutionMode::Reference
+        }
     }
 
     pub(crate) fn numeric_subject(&self, fault: NumericFault) -> Option<Arc<str>> {
@@ -83,18 +87,7 @@ impl Engine {
     }
 }
 
-pub(crate) fn execute<I: FrameInputs + ?Sized>(
-    candidate: Option<&mut Candidate>,
-    mut driver: FrameDriver<'_>,
-    time: f64,
-    inputs: &I,
-    policy: NonFiniteInputPolicy,
-    sink: &dyn Diagnostics,
-) -> Result<u64, CheckedFrameError> {
-    match candidate {
-        Some(candidate) => candidate.execute(&mut driver, time, inputs, policy, sink),
-        None => driver
-            .execute(time, inputs, policy, sink)
-            .map_err(CheckedFrameError::Admission),
-    }
+#[derive(Default)]
+pub(crate) struct CheckedWorkspace {
+    pub(crate) candidate: Option<Candidate>,
 }

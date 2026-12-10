@@ -284,7 +284,7 @@ impl Candidate {
         self.state.shadow_i.copy_from_slice(&live.shadow_i);
         stage(&mut self.state.values, inputs);
         let fault = Cell::new(None);
-        let result = eval_frame(
+        let result = eval_frame::<true>(
             &mut EvalContext {
                 model: driver.model,
                 schedule: driver.schedule,

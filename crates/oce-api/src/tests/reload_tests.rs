@@ -25,8 +25,7 @@ fn image(engine: &Engine) -> Vec<String> {
     let Engine {
         cxf_byte_limit,
         non_finite_input_policy,
-        execution_mode,
-        candidate,
+        checked,
         model,
         schedule,
         blocks,
@@ -47,8 +46,14 @@ fn image(engine: &Engine) -> Vec<String> {
         slot_warnings: _,
     } = engine;
     vec![
-        format!("{cxf_byte_limit} {non_finite_input_policy:?} {execution_mode:?}"),
-        format!("checked workspace installed: {}", candidate.is_some()),
+        format!(
+            "{cxf_byte_limit} {non_finite_input_policy:?} {:?}",
+            engine.execution_mode()
+        ),
+        format!(
+            "checked workspace installed: {}",
+            checked.as_ref().is_some_and(|w| w.candidate.is_some())
+        ),
         format!("{:p}", Arc::as_ptr(frame_generation)),
         format!("{accepted_frame_sequence}"),
         format!("{:p} {model:?} {model_id:?}", Arc::as_ptr(model)),

@@ -428,20 +428,21 @@ fn shadow_step(
 /// BUILD's validated model, schedule, block, and state-layout invariants hold.
 pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
     // Reference execution: without a recorder no firing can return a numeric fault.
-    let _ = eval_with_probe(ctx, t_now, Probe::default());
+    let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None);
 }
 
 /// In-place instrumented evaluator. Refusal here is *not* an atomic frame operation.
+#[cfg(test)]
 pub(crate) fn eval_with_probe(
     ctx: &mut EvalContext,
     t_now: f64,
     probe: Probe<'_>,
 ) -> Result<(), EvaluationFault> {
-    eval_frame(ctx, t_now, probe, None)
+    eval_frame::<true>(ctx, t_now, probe, None)
 }
 
 /// A checked attempt owns all writable buffers but borrows the accepted state's slot directory.
-pub(crate) fn eval_frame(
+pub(crate) fn eval_frame<const CHECKED: bool>(
     ctx: &mut EvalContext,
     t_now: f64,
     probe: Probe<'_>,
@@ -464,6 +465,8 @@ pub(crate) fn eval_frame(
         shadow_scratch,
         t,
     } = &mut *ctx.state;
+    // Specialize the reference loop even in a host that links both execution modes.
+    let probe = if CHECKED { probe } else { Probe::default() };
     let (slots, slot_of) = layout.unwrap_or((slots, slot_of));
     *t = t_now;
     let cx = Ctx::new(t_now, diag)
@@ -496,7 +499,11 @@ pub(crate) fn eval_frame(
             scratch,
         );
         let inputs = &scratch[..n];
-        let mut emit = |o, v| store_output(blk, values, probe, o, v);
+        let mut emit = |o, v| {
+            // Blocks call this through dyn FnMut; specialize the callback itself as well.
+            let output_probe = if CHECKED { probe } else { Probe::default() };
+            store_output(blk, values, output_probe, o, v);
+        };
         match blk_impl.kind() {
             BlockKind::Algebraic => {
                 // Observe gathered Real wires before a comparison, reduction or cast.

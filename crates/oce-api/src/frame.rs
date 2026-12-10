@@ -211,6 +211,19 @@ impl Engine {
     /// Panic, process death, allocation failure, cancellation and concurrency outside the existing
     /// exclusive-borrow guarantee are excluded. No persistence/actuator atomicity is promised.
     pub fn execute_frame(&mut self, frame: PreparedInputFrame) -> Result<CompletedFrame, OcError> {
+        if self.checked.is_some() {
+            self.execute_prepared::<true>(frame)
+        } else {
+            self.execute_prepared::<false>(frame)
+        }
+    }
+
+    // Keep checked transaction setup and fault translation out of the reference frame body.
+    #[inline(never)]
+    fn execute_prepared<const CHECKED: bool>(
+        &mut self,
+        frame: PreparedInputFrame,
+    ) -> Result<CompletedFrame, OcError> {
         self.check_incarnation(&frame)?;
         let collector = crate::observations::AssertCollector::default();
         // The core driver rechecks time, then every input against the plan's own targets and the
@@ -222,7 +235,7 @@ impl Engine {
             definitions: &self.io.frame_definitions,
             inputs: &frame.inputs,
         };
-        let driver = FrameDriver {
+        let mut driver = FrameDriver {
             model: &self.model,
             schedule: &self.schedule,
             blocks: &self.blocks,
@@ -231,15 +244,19 @@ impl Engine {
             sequence: &mut self.accepted_frame_sequence,
             tainted: &mut self.frame_tainted,
         };
-        let accepted = crate::execution_mode::execute(
-            self.candidate.as_mut(),
-            driver,
-            frame.time,
-            &planned,
-            self.non_finite_input_policy,
-            &collector,
-        );
-        let sequence = accepted.map_err(|refusal| self.execution_refusal(refusal))?;
+        let policy = self.non_finite_input_policy;
+        let sequence = if CHECKED {
+            self.checked
+                .as_mut()
+                .and_then(|w| w.candidate.as_mut())
+                .expect("loaded checked engine has a candidate")
+                .execute(&mut driver, frame.time, &planned, policy, &collector)
+                .map_err(|error| self.execution_refusal(error))?
+        } else {
+            driver
+                .execute(frame.time, &planned, policy, &collector)
+                .map_err(|error| self.frame_refusal(error))?
+        };
         // An accepted frame is the first mutation boundary: it closes startup restore.
         self.durable_restore_ready = false;
         #[cfg(test)]
