@@ -67,6 +67,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Verification
 
+- The [checked-execution measurements](docs/benchmarks.md#checked-and-reference-execution)
+  record the cost of retryable numeric refusal and the decision to make Checked the host-facade
+  default in a separate PR after #523's PR A merges (GitHub #653).
 - The composite contract now includes loader fixtures for conditional drivers, consumers and
   root ports, including both bindings of multiply driven targets (GitHub #952, issue #487).
 - The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
@@ -106,6 +109,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
   and `oce_expr::parse_with_excerpts` (GitHub #950, issue #915).
 
 ### Execution core
+
+- Runtime warnings identify the emitting block by executable-local index and stable cause code.
+  Named and slot frames resolve the optional authored IRI from the emitting model. Exact replay
+  compares the index and code; historical traces retain both and the resolved path. Warning-bearing
+  replay records have different bytes and therefore different content IDs; `Trace::canonical_bytes()`
+  also changes for warning rows. The signatures of `Diagnostics::warn` and `Ctx::warn` and the public
+  fields of `AssertEvent` and `DiagnosticRow` change. Authored Assert messages, warning order and
+  blob bytes are unchanged (GitHub #523).
 
 - Hosts can opt into checked execution with `Engine::with_execution_mode` or the blob
   `CheckedExecutable`. A numeric refusal identifies the first live non-finite value and

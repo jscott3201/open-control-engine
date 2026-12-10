@@ -22,6 +22,18 @@ use crate::loading::{LoadReport, LoadedModel};
 use crate::params::{ParamTable, RunMode};
 use crate::projection::project_resolved_model;
 
+/// Plans and results retain this load's identity and its immutable block index.
+#[derive(Clone, Default)]
+pub(crate) struct FrameGeneration {
+    paths: Arc<[Option<Arc<str>>]>,
+}
+
+impl FrameGeneration {
+    pub(crate) fn instance_path(&self, block_index: u32) -> Option<&str> {
+        self.paths.get(block_index as usize)?.as_deref()
+    }
+}
+
 /// The single owned facade handle: a plain struct with no storage backend and no type parameter
 /// (no database, D-OWNER-1). Durability is the host's, outside the engine.
 /// Not `Clone` (it owns mutable run state); intended to be shared across threads as `Arc<Engine>`.
@@ -68,7 +80,7 @@ pub struct Engine {
     /// successful load, closed at the first mutation boundary. Snapshot-codec state, not storage.
     pub(crate) durable_restore_ready: bool,
     /// Process-local incarnation fence; retained artifacts keep old allocations alive (no ABA).
-    pub(crate) frame_generation: Arc<()>,
+    pub(crate) frame_generation: Arc<FrameGeneration>,
     /// Lifetime-local complete-frame correlation, deliberately outside run state and its codecs.
     pub(crate) accepted_frame_sequence: u64,
     /// Warning records reused in place by slot-indexed frames ([`Engine::execute_slots`]): the
@@ -113,7 +125,7 @@ impl Engine {
             io: IoInventory::default(),
             loaded: false,
             durable_restore_ready: false,
-            frame_generation: Arc::new(()),
+            frame_generation: Arc::default(),
             accepted_frame_sequence: 0,
             slot_warnings: Vec::new(),
         }
@@ -250,7 +262,14 @@ impl Engine {
             self.model_id = loaded.model_id.clone();
             self.semantic_warnings = semantic_warnings;
             self.loaded = true;
-            self.frame_generation = Arc::new(());
+            self.frame_generation = Arc::new(FrameGeneration {
+                paths: self
+                    .model
+                    .blocks
+                    .iter()
+                    .map(|block| block.instance_iri.clone())
+                    .collect(),
+            });
             self.durable_restore_ready = true;
             self.frame_tainted = false;
             Ok(loaded)

@@ -208,6 +208,7 @@ impl Block for SunRiseSet {
         if !step.valid && region[SUN_WARNED_WORD] == 0 {
             ctx.warn(
                 self.signature().class_path,
+                crate::RuntimeWarningCode::SunRiseSetUnavailable,
                 crate::warning_budget::SOLAR_WARNING,
             );
             region[SUN_WARNED_WORD] = 1;
@@ -398,7 +399,11 @@ impl Block for Assert {
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], _emit: &mut dyn FnMut(usize, Value)) {
         if !read_bool(inputs, 0) {
-            ctx.warn(self.signature().class_path, &self.message);
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::AssertConditionFalse,
+                &self.message,
+            );
         }
     }
 }

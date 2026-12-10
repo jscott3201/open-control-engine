@@ -63,6 +63,14 @@ the same frame, and a corrected attempt can retry. Successful evaluation install
 before delivering warnings in order. An unwind, including one in the warning sink, leaves the
 driver tainted. `Engine::new()` and the blob's `Executable` use reference execution.
 
+On the engine that compiled the blob, a completed or slot frame's `instance_path(block_index)`
+resolves an emitted warning's index to its authored IRI, if present. The block supplies a stable
+cause code and its exact display message; the index is local to that executable. There is no
+public API to export the full index-to-IRI map; a supported exporter is tracked in
+[#967](https://github.com/jscott3201/open-control-engine/issues/967). A blob host reports the
+warning without a path unless it has independently qualified the map and the blob together.
+Compare authored IRIs, rather than indices, across recompilations.
+
 Library, Studio and Edge retain their roles; Runtime is only an additive future M05-PR03
 consumer/host qualification candidate. BOPTEST is Runtime host evidence, not OCE equivalence.
 No host services or second evaluator/snapshot/replay stack move into OCE.
@@ -476,7 +484,8 @@ Executable ingest uses CXF. Hosts translate Modelica or semantic models to suppo
 outside the engine. Likewise, hosts decode CSV/table input outside the
 facade and provide complete `prepare_frame` observations. `AssertLevel` contains only `Warning`,
 which is also its default; assertion reports neither escalate nor stop equipment. The collector
-preserves the block's diagnostic source (currently the Assert class path, not an instance identity).
+preserves the Assert class path as the diagnostic source. The frame also resolves the emitting
+block's index to its authored instance IRI, when present, through `instance_path`.
 
 `point_list(None)` still returns the engine's own effective inventory. Its existing argument remains,
 but device filtering is outside support: every `Some` returns `OcError::Load` directly, without
@@ -1179,7 +1188,7 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | String parameter values of one document | 8 MiB (8,388,608 bytes) over every parameter table, each entry counted whether or not entries share one allocation | `crates/oce-cxf/src/parameter_reads.rs` | `resource-limit-exceeded` diagnostic on the parameter whose value does not fit, before the value enters the table; an array mints none of its later elements |
 | Constructed blocks, model-wide | 4,194,304 words (32 MiB) held by the blocks outside their state: tables, gain matrices, resolved port kinds; charged by every pass that constructs blocks, each to a budget of its own | `crates/oce-blocks/src/constructed.rs` | on a CXF load, the resolver's signature probes first: a `resource-limit-exceeded` diagnostic on the block that crosses, at the `Import` stage (`OcError::Cxf`), and no later block is constructed; on a graph that passes them, the validator's probes the same way at the `Validation` stage (`OcError::Validate`); then `OcError::Build(BuildError::ConstructedTooLarge { block, requested, limit })` at instantiation, recorded as `resource-limit-exceeded`; `BlobError::ConstructedTooLarge` from the blob decoder |
 | Run state, model-wide | 4,194,304 words (32 MiB) | `crates/oce-graph/src/lib.rs` | `OcError::Build(BuildError::StateTooLarge { block, requested, limit })`, recorded as `resource-limit-exceeded`; `BlobError::StateTooLarge` from the blob decoder |
-| Checked execution (`Engine::with_execution_mode`, `CheckedExecutable`) | **About 2× the reference execution arenas**, plus warning storage: a second word arena (up to 64 MiB of words **together**), one extra `Value` per connector (24 B on the measured host, 16 B on firmware), and private gather and event-shadow buffers. At load and rebuild, sum one record per warning-capable instance plus UTF-8 source and message bytes, including the actual `Assert.message`. The G36 maxima are 4 records and 368 text bytes; the supply-fan blob needs 3 records and 368 bytes (440 B host / 416 B firmware). During a transactional checked reload the peak includes **old live + old candidate + new live + new candidate**, with both warning reservations alive until installation. | `crates/oce-graph/src/frame/candidate.rs`, `crates/oce-blocks/src/warning_budget.rs` | Typed reservation refusal before installation. Neither transaction buffer grows during a frame. Only a custom non-registry emitter can exceed the bound; `WarningStorage` then refuses without commit, with numeric faults taking precedence. |
+| Checked execution (`Engine::with_execution_mode`, `CheckedExecutable`) | **About 2× the reference execution arenas**, plus warning storage: a second word arena (up to 64 MiB of words **together**), one extra `Value` per connector (24 B on the measured host, 16 B on firmware), and private gather and event-shadow buffers. At load and rebuild, sum one record per warning-capable instance plus UTF-8 source and message bytes, including the actual `Assert.message`. The G36 maxima are 4 records and 368 text bytes; the supply-fan blob needs 3 records and 368 bytes (464 B host / 440 B firmware: 32 B and 24 B per record, respectively). During a transactional checked reload the peak includes **old live + old candidate + new live + new candidate**, with both warning reservations alive until installation. | `crates/oce-graph/src/frame/candidate.rs`, `crates/oce-blocks/src/warning_budget.rs` | Typed reservation refusal before installation. Neither transaction buffer grows during a frame. Only a custom non-registry emitter can exceed the bound; `WarningStorage` then refuses without commit, with numeric faults taking precedence. |
 | What `@context` expansion adds to one document | 8 MiB (8,388,608 bytes) over every expanded token, an expansion counted as its length less the token's | `crates/oce-cxf/src/expansion_budget.rs` | `resource-limit-exceeded` on the node the first token that does not fit is written on; nothing after it is read |
 
 The checked loader copies the live arrays into the reserved buffers, touching their

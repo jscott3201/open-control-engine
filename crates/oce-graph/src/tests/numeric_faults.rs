@@ -140,10 +140,12 @@ fn log_zero_faults_each_time_and_reference_keeps_its_domain_warning() {
     }
     let events = diag.events.borrow();
     assert_eq!(events.len(), 2);
-    for (i, (source, message, t)) in events.iter().enumerate() {
-        assert_eq!(source, "CDL.Reals.Log");
-        assert!(message.contains("greater than zero"));
-        assert_eq!(*t, i as f64);
+    for (i, event) in events.iter().enumerate() {
+        assert_eq!(event.source, "CDL.Reals.Log");
+        assert_eq!(event.code, oce_blocks::RuntimeWarningCode::LogDomain);
+        assert_eq!(event.block_index, id.0);
+        assert!(event.message.contains("greater than zero"));
+        assert_eq!(event.time_bits, (i as f64).to_bits());
     }
     state.values[inputs[0].0 as usize] = Value::Real(1.0);
     observed_tick(&b, &schedule, &mut state, 2.0).unwrap();

@@ -110,6 +110,7 @@ fn the_controller_minute_day_trace_matches_its_golden() {
     let replay = Replay::new(engine, map, source, ReplayOptions::new(TimeBase::Recorded)).unwrap();
     let (_, trace) = replay.run().unwrap();
     assert_eq!(trace.rows(), 1_441);
+    check_controller_warnings(&trace, [69, 114, 112, 330]);
     check("controller_minute_day", &trace);
 }
 
@@ -118,7 +119,31 @@ fn the_controller_grid_hold_trace_matches_its_golden() {
     let (_, trace) = scenarios::controller_grid_hold().run().unwrap();
     assert_eq!(trace.rows(), 1_441, "ticks 0, 5, ..., 7200");
     assert!(trace.substitution_mask().is_some());
+    check_controller_warnings(&trace, [0, 0, 0, 1_441]);
     check("controller_grid_hold", &trace);
+}
+
+fn check_controller_warnings(trace: &Trace, expected: [usize; 4]) {
+    let mut counts = [0; 4];
+    for row in trace.diagnostics() {
+        assert_eq!(row.block, "CDL.Utilities.Assert");
+        assert_eq!(row.code, oce_api::RuntimeWarningCode::AssertConditionFalse);
+        let (n, name) = match row.block_index {
+            78 => (0, "assMes"),
+            81 => (1, "assMes1"),
+            89 => (2, "assMes2"),
+            96 => (3, "assMes3"),
+            other => panic!("unexpected controller Assert index {other}"),
+        };
+        let path = format!("http://example.org#g36.source.cooling_only_controller.ala.{name}");
+        assert_eq!(row.instance_path.as_deref(), Some(path.as_str()));
+        assert_eq!(
+            row.time.to_bits(),
+            trace.times()[row.frame as usize].to_bits()
+        );
+        counts[n] += 1;
+    }
+    assert_eq!(counts, expected);
 }
 
 #[test]

@@ -10,8 +10,12 @@ use crate::{Engine, OcError};
 /// An owned warning emitted during a completed frame, not an equipment interlock.
 #[derive(Clone, Debug)]
 pub struct AssertEvent {
-    /// Producer-supplied diagnostic source, currently class-level rather than instance identity.
+    /// Producer class path.
     pub block: String,
+    /// Dense block index in the executable that emitted this warning.
+    pub block_index: u32,
+    /// Stable cause supplied by the emitting branch.
+    pub code: crate::RuntimeWarningCode,
     /// Producer display text (`message` for CDL Assert).
     pub message: String,
     /// Model time in seconds at which the warning was emitted.
@@ -34,12 +38,19 @@ pub(crate) struct AssertCollector {
 }
 
 impl Diagnostics for AssertCollector {
-    fn warn(&self, source: &str, message: &str, t: f64) {
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        t: f64,
+    ) {
         #[cfg(test)]
-        if INTERRUPT_DELIVERY.replace(false) {
-            panic!("interrupted facade warning delivery");
-        }
+        interrupt_warning_delivery();
         self.events.borrow_mut().push(AssertEvent {
+            block_index,
+            code,
             block: source.to_string(),
             message: message.to_string(),
             t,
@@ -48,10 +59,17 @@ impl Diagnostics for AssertCollector {
     }
 }
 
-// Exercise an unwind inside the actual prepared-frame sink, after the checked swap.
+// Exercise an unwind inside either real facade sink, after the swap in checked mode.
 #[cfg(test)]
 std::thread_local! {
     pub(crate) static INTERRUPT_DELIVERY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn interrupt_warning_delivery() {
+    if INTERRUPT_DELIVERY.replace(false) {
+        panic!("interrupted facade warning delivery");
+    }
 }
 
 impl Engine {

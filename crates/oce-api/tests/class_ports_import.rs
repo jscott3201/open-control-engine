@@ -582,21 +582,8 @@ fn sort_names_both_output_vectors() {
     );
 }
 
-#[test]
-fn extractors_lead_with_the_index_input() {
-    for (class, kind) in [
-        ("CDL.Routing.RealExtractor", R),
-        ("CDL.Routing.IntegerExtractor", I),
-        ("CDL.Routing.BooleanExtractor", B),
-    ] {
-        check(
-            class,
-            &[Param::Integer("nin", 3)],
-            &[("index", I), ("u_1", kind), ("u_2", kind), ("u_3", kind)],
-            &[("y", kind)],
-        );
-    }
-}
+#[path = "class_ports_import/extractors.rs"]
+mod extractors;
 
 #[test]
 fn vector_filters_and_extract_signals_name_both_vectors() {

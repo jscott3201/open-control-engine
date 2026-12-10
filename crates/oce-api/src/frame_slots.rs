@@ -46,7 +46,7 @@ use crate::{AssertEvent, AssertLevel, Engine, InputDefinition, OcError};
 /// the boundary; reading it allocates nothing. Debug prints counts only.
 #[derive(Clone)]
 pub struct FrameSlots {
-    generation: Arc<()>,
+    generation: Arc<crate::engine::FrameGeneration>,
     inputs: Vec<InputDefinition>,
     targets: Vec<Vec<ConnectorId>>,
     outputs: Vec<String>,
@@ -136,6 +136,7 @@ pub struct SlotFrame<'a> {
     state: &'a RunState,
     outputs: &'a [(String, ConnectorId)],
     diagnostics: &'a [AssertEvent],
+    generation: &'a crate::engine::FrameGeneration,
 }
 
 impl fmt::Debug for SlotFrame<'_> {
@@ -193,6 +194,12 @@ impl<'a> SlotFrame<'a> {
     pub fn diagnostics(&self) -> &'a [AssertEvent] {
         self.diagnostics
     }
+
+    /// Look up an executable-local block index in this frame's authored instance map.
+    #[must_use]
+    pub fn instance_path(&self, block_index: u32) -> Option<&'a str> {
+        self.generation.instance_path(block_index)
+    }
 }
 
 /// A slot frame's values beside the map's targets and the engine's definitions, as the core
@@ -234,11 +241,22 @@ struct ReusingCollector<'a> {
 }
 
 impl Diagnostics for ReusingCollector<'_> {
-    fn warn(&self, source: &str, message: &str, t: f64) {
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        t: f64,
+    ) {
+        #[cfg(test)]
+        crate::observations::interrupt_warning_delivery();
         let mut events = self.events.borrow_mut();
         let len = self.len.get();
         if let Some(event) = events.get_mut(len) {
             event.block.clear();
+            event.code = code;
+            event.block_index = block_index;
             event.block.push_str(source);
             event.message.clear();
             event.message.push_str(message);
@@ -246,6 +264,8 @@ impl Diagnostics for ReusingCollector<'_> {
             event.level = AssertLevel::Warning;
         } else {
             events.push(AssertEvent {
+                block_index,
+                code,
                 block: source.to_owned(),
                 message: message.to_owned(),
                 t,
@@ -414,6 +434,7 @@ impl Engine {
         #[cfg(test)]
         crate::frame::count_transition();
         Ok(SlotFrame {
+            generation: &self.frame_generation,
             time,
             sequence,
             state: &self.state,

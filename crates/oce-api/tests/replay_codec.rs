@@ -50,6 +50,10 @@ fn hand_authored_values_decode_every_domain_without_normalization() {
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].block, "α");
         assert_eq!(events[0].message, "x\0\n");
+        assert_eq!(events[0].code, oce_api::RuntimeWarningCode::ExtractorEmpty);
+        assert_eq!(events[0].block_index, 0x1020_3040);
+        assert_eq!(events[1].code, oce_api::RuntimeWarningCode::LogDomain);
+        assert_eq!(events[1].block_index, u32::MAX);
         assert_eq!(events[0].t.to_bits(), (-0.0_f64).to_bits());
         assert_eq!(events[1].t.to_bits(), 0x7ff8_0000_0000_0042);
         assert_eq!(events[0].level, oce_api::AssertLevel::Warning);
@@ -140,8 +144,30 @@ fn rechecksummed_tags_boolean_enum_utf8_time_counts_and_suffix_are_not_canonical
                 offset: value(b'g') + 1,
             },
         ),
-        (bytes.len() - 17, 1, ReplayError::UnknownSeverity { tag: 1 }),
+        (
+            offset(&bytes, b"log-domain") - 5,
+            1,
+            ReplayError::UnknownSeverity { tag: 1 },
+        ),
     ];
+    let code = offset(&bytes, b"extractor-empty");
+    for at in [code, code + "extractor-empty".len()] {
+        let mut changed = bytes.clone();
+        changed[at] ^= 1;
+        refuses(&changed, ReplayError::Integrity);
+    }
+    cases.push((code, 255, ReplayError::Utf8 { offset: code }));
+    cases.push((
+        code - 4,
+        0,
+        ReplayError::UnknownWarningCode { offset: code - 4 },
+    ));
+    cases.push((code - 1, 255, ReplayError::Length { offset: code }));
+    cases.push((
+        code,
+        b'X',
+        ReplayError::UnknownWarningCode { offset: code - 4 },
+    ));
     for tag in 5..=255 {
         cases.push((value(b'a'), tag, ReplayError::UnknownValue { tag }));
     }

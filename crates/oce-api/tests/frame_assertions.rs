@@ -4,7 +4,8 @@
 //! `assert(u, message, AssertionLevel.warning)`: Boolean true is silent, false warns,
 //! with no Real tolerance or escalation. Repetition is OCE's per-HostTick collection contract,
 //! not an external Modelica solver trace. There is no external diagnostics-channel oracle here.
-//! The class-path diagnostic source is preserved; it is not an instance-path guarantee.
+//! Each warning preserves the Assert class path and code; the frame resolves its block index
+//! to the emitting instance's authored IRI when present.
 
 use std::fmt::Write as _;
 
@@ -68,8 +69,10 @@ fn events() -> String {
         for event in report.diagnostics() {
             writeln!(
                 rendered,
-                "{}|{}|{:016x}|{:?}",
+                "{}|{}|{}|{}|{:016x}|{:?}",
                 event.block,
+                event.block_index,
+                event.code.as_str(),
                 event.message,
                 event.t.to_bits(),
                 event.level

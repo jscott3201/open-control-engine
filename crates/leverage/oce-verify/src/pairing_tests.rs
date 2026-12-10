@@ -14,6 +14,13 @@ fn row(frame: u64, block: &str, message: &str) -> DiagnosticRow {
     #[expect(clippy::cast_precision_loss, reason = "a small test frame index")]
     let time = frame as f64 * 60.0;
     DiagnosticRow {
+        code: if block == ASSERT {
+            oce_api::RuntimeWarningCode::AssertConditionFalse
+        } else {
+            oce_api::RuntimeWarningCode::MovingAverageCoalesced
+        },
+        block_index: 0,
+        instance_path: None,
         frame,
         block: block.to_owned(),
         message: message.to_owned(),

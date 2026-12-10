@@ -4,8 +4,24 @@ use crate::blob_corpus::{FIXTURES, fixture_bytes};
 use crate::frame_schedule::{TICKS, input_value, time_at};
 use oce_api::{AssertEvent, Engine, ExecutionMode};
 
-fn warning(event: &AssertEvent) -> (&str, &str, u64, oce_api::AssertLevel) {
-    (&event.block, &event.message, event.t.to_bits(), event.level)
+fn warning(
+    event: &AssertEvent,
+) -> (
+    &str,
+    u32,
+    oce_api::RuntimeWarningCode,
+    &str,
+    u64,
+    oce_api::AssertLevel,
+) {
+    (
+        &event.block,
+        event.block_index,
+        event.code,
+        &event.message,
+        event.t.to_bits(),
+        event.level,
+    )
 }
 
 #[test]

@@ -33,7 +33,7 @@ use crate::{AssertEvent, Engine, EngineStateError, InputDefinition, OcError};
 /// }
 /// ```
 pub struct PreparedInputFrame {
-    pub(crate) generation: Arc<()>,
+    pub(crate) generation: Arc<crate::engine::FrameGeneration>,
     pub(crate) time: f64,
     inputs: Vec<(Vec<ConnectorId>, Value)>,
 }
@@ -61,7 +61,7 @@ pub struct PreparedInputFrame {
 #[derive(Clone)]
 pub struct CompletedFrame {
     // Retain the allocation, but never expose even its Debug representation as an identity.
-    _generation: Arc<()>,
+    generation: Arc<crate::engine::FrameGeneration>,
     time: f64,
     sequence: u64,
     inputs: Vec<(String, Value)>,
@@ -113,11 +113,18 @@ impl CompletedFrame {
     }
 
     /// Owned warning records borrowed in deterministic evaluator emission order, without sorting
-    /// or deduplication. Sources keep producer semantics (currently class-level, not instances).
+    /// or deduplication. Each row identifies the class and the executable-local instance.
     /// Warnings neither refuse execution nor escalate to an error or equipment interlock.
     #[must_use]
     pub fn diagnostics(&self) -> &[AssertEvent] {
         &self.diagnostics
+    }
+
+    /// Resolve an executable-local block index to its authored IRI, if present.
+    /// This lookup uses the frame's own immutable map, including after engine reload.
+    #[must_use]
+    pub fn instance_path(&self, block_index: u32) -> Option<&str> {
+        self.generation.instance_path(block_index)
     }
 }
 
@@ -262,7 +269,7 @@ impl Engine {
         #[cfg(test)]
         count_transition();
         Ok(CompletedFrame {
-            _generation: frame.generation,
+            generation: frame.generation,
             time: frame.time,
             sequence,
             inputs: self

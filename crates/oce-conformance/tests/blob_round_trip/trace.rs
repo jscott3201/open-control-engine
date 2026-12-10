@@ -22,6 +22,12 @@ use crate::schedule::Schedule;
 /// One warning a frame emitted, in emission order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Warning {
+    /// The block's position in this executable.
+    pub block_index: u32,
+    /// The stable cause.
+    pub code: oce_api::RuntimeWarningCode,
+    /// The advisory level (also compared to the facade's row).
+    pub level: oce_api::AssertLevel,
     /// The producer's diagnostic source.
     pub source: String,
     /// The producer's message text.
@@ -165,8 +171,13 @@ pub fn word_bits(word: u64) -> String {
 
 fn warning_bits(warning: &Warning) -> String {
     format!(
-        "{:?} {:?} t=0x{:016x}",
-        warning.source, warning.message, warning.time
+        "{:?}[{}] {} {:?} t=0x{:016x} {:?}",
+        warning.source,
+        warning.block_index,
+        warning.code.as_str(),
+        warning.message,
+        warning.time,
+        warning.level
     )
 }
 
@@ -331,8 +342,18 @@ pub fn compare_bytes(
 struct RecordingSink(RefCell<Vec<Warning>>);
 
 impl Diagnostics for RecordingSink {
-    fn warn(&self, source: &str, message: &str, t: f64) {
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        t: f64,
+    ) {
         self.0.borrow_mut().push(Warning {
+            block_index,
+            code,
+            level: oce_api::AssertLevel::Warning,
             source: source.to_owned(),
             message: message.to_owned(),
             time: t.to_bits(),
@@ -354,6 +375,9 @@ pub fn run_facade(
     engine
         .load_cxf(cxf)
         .map_err(|error| format!("load: {error}"))?;
+    let mut slotted = Engine::new();
+    slotted.load_cxf(cxf).map_err(|e| e.to_string())?;
+    let slots = slotted.frame_slots().map_err(|e| e.to_string())?;
     let blob = engine
         .compile_blob()
         .map_err(|error| format!("compile_blob: {error}"))?
@@ -389,23 +413,52 @@ pub fn run_facade(
         } else if paths != trace.outputs {
             return Err(format!("frame {k}: the facade's output paths changed"));
         }
+        let values: Vec<_> = entries.into_iter().map(|(_, value)| value).collect();
+        let slot_frame = slotted
+            .execute_slots(&slots, time, &values)
+            .map_err(|e| e.to_string())?;
+        if slot_frame.sequence() != completed.sequence()
+            || slot_frame.output_count() != completed.outputs().len()
+            || !slot_frame
+                .outputs()
+                .zip(completed.outputs())
+                .all(|(a, (_, b))| a.bit_eq(b))
+            || slot_frame.diagnostics().len() != completed.diagnostics().len()
+            || !slot_frame
+                .diagnostics()
+                .iter()
+                .zip(completed.diagnostics())
+                .all(|(a, b)| {
+                    Warning::from(a) == Warning::from(b)
+                        && slot_frame.instance_path(a.block_index)
+                            == completed.instance_path(b.block_index)
+                })
+            || slotted.state_words() != engine.state_words()
+        {
+            return Err(format!("frame {k}: slot and named results differ"));
+        }
         trace.frames.push(FrameRecord {
             time: time.to_bits(),
             sequence: completed.sequence(),
             outputs: completed.outputs().iter().map(|(_, v)| v.clone()).collect(),
-            warnings: completed
-                .diagnostics()
-                .iter()
-                .map(|event| Warning {
-                    source: event.block.clone(),
-                    message: event.message.clone(),
-                    time: event.t.to_bits(),
-                })
-                .collect(),
+            warnings: completed.diagnostics().iter().map(Warning::from).collect(),
             words: engine.state_words().to_vec(),
         });
     }
     Ok((trace, blob, definitions))
+}
+
+impl From<&oce_api::AssertEvent> for Warning {
+    fn from(event: &oce_api::AssertEvent) -> Self {
+        Self {
+            source: event.block.clone(),
+            block_index: event.block_index,
+            code: event.code,
+            message: event.message.clone(),
+            time: event.t.to_bits(),
+            level: event.level,
+        }
+    }
 }
 
 /// Requires the facade's input definitions and the blob's input table to derive the same frames:

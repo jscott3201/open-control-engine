@@ -104,7 +104,7 @@ fn inject(cause: &str, engine: &mut Engine, frame: &mut PreparedInputFrame) {
                 .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
                 .unwrap();
         }
-        "stale" => frame.generation = Arc::new(()),
+        "stale" => frame.generation = Arc::default(),
         "nan" => frame.time = f64::NAN,
         "infinity" => frame.time = f64::INFINITY,
         "negative-infinity" => frame.time = f64::NEG_INFINITY,
@@ -466,43 +466,15 @@ fn raw_inspection_views_expose_partial_writes_after_an_unwind() {
     assert_eq!(exec.time(), None);
 }
 
-#[test]
-fn a_checked_warning_sink_unwind_taints_the_committed_frame_until_restore() {
-    let mut engine = Engine::with_execution_mode(crate::ExecutionMode::Checked);
-    engine
-        .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
-        .unwrap();
-    let checkpoint = engine.checkpoint().unwrap();
-    let plan = engine
-        .prepare_frame(1.0, &[("urn:assert#u", Value::Boolean(false))])
-        .unwrap();
-    crate::observations::INTERRUPT_DELIVERY.set(true);
-    let panic =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.execute_frame(plan)))
-            .unwrap_err();
-    assert_eq!(
-        panic.downcast_ref::<&str>(),
-        Some(&"interrupted facade warning delivery")
-    );
-    assert_eq!(engine.accepted_frame_sequence, 1);
-    assert_tainted(engine.prepare_frame(1.0, &[]));
-    assert_tainted(engine.checkpoint());
-    assert_tainted(engine.state_snapshot());
-    engine.restore_checkpoint(&checkpoint).unwrap();
-    let slots = engine.frame_slots().unwrap();
-    let frame = engine
-        .execute_slots(&slots, 1.0, &[Value::Boolean(true)])
-        .unwrap();
-    assert_eq!(frame.sequence(), 2);
-    assert!(frame.diagnostics().is_empty());
-}
+#[path = "warning_delivery_tests.rs"]
+mod warning_delivery;
 
 #[test]
 fn blob_warning_unwind_requires_a_fresh_executable() {
     use oce_graph::blob::{Executable, StateWordsRefusal};
     struct InterruptedWarning;
     impl oce_blocks::Diagnostics for InterruptedWarning {
-        fn warn(&self, _: &str, _: &str, _: f64) {
+        fn warn(&self, _: &str, _: u32, _: oce_blocks::RuntimeWarningCode, _: &str, _: f64) {
             panic!("interrupted warning");
         }
     }
@@ -540,12 +512,12 @@ fn retained_context_is_private_and_survives_replacement_without_rebinding() {
     let mut engine = loaded();
     let prepared = plan(&engine, 0.0);
     let result = engine.execute_frame(prepared).unwrap();
-    assert!(Arc::ptr_eq(&result._generation, &engine.frame_generation));
+    assert!(Arc::ptr_eq(&result.generation, &engine.frame_generation));
     let cloned = result.clone();
-    assert!(Arc::ptr_eq(&result._generation, &cloned._generation));
+    assert!(Arc::ptr_eq(&result.generation, &cloned.generation));
     let debug = format!("{result:?}");
     assert!(!debug.contains("generation"));
     engine.load_cxf(DELAY).unwrap();
-    assert!(!Arc::ptr_eq(&result._generation, &engine.frame_generation));
+    assert!(!Arc::ptr_eq(&result.generation, &engine.frame_generation));
     assert_eq!(format!("{result:?}"), debug);
 }
