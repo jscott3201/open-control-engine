@@ -18,6 +18,134 @@ retired execution profiles are not interchangeable with complete-frame work.
 The complete-frame harness below now runs structural allocation assertions and emits non-gating
 latency observations. Historical throughput runs retain their original method and limits.
 
+## Checked and Reference execution
+
+December 2026, Apple M5, arm64 macOS 27.3, rustc 1.97.1. These observations measure
+the change in Reference frame cost since before #653 and the additional cost of selecting
+Checked on the same host. Checked evaluates into a reserved candidate; a numeric
+refusal discards it without publishing outputs, state or warnings. Reference evaluates in
+place. See [the copy and refusal contract](design/internal-nonfinite.md#what-an-unchanged-state-refusal-costs).
+
+**[Owner rulings, 2026-12-10 (#653)](https://github.com/jscott3201/open-control-engine/issues/653#issuecomment-7600488632):**
+
+1. **Checked will become the host-facade default.** Conformance and oracle runs will select
+   Reference explicitly; production firmware keeps selecting Reference at compile time.
+   The qualification leaves the default unchanged. The switch follows in a separate PR
+   after [#523](https://github.com/jscott3201/open-control-engine/issues/523)'s PR A merges,
+   because both changes update the same four canonical `oce-replay` traces.
+2. **The standing Reference cost is not accepted as permanent and does not block 0.9.0.**
+   The release ships with the cost documented below.
+   [#964](https://github.com/jscott3201/open-control-engine/issues/964) tracks compiling
+   the numeric probe hooks out of Reference execution.
+
+The [named-frame harness](../crates/oce-api/tests/frame_observations.rs) at `aad5ea05` uses
+the same five fixtures, equal model time, 64 warmups and two timer boundaries as #959.
+Separate release builds used `cargo test --release --locked -p oce-api --test frame_observations --no-run`;
+the `oce-blocks` fingerprints contained only `alloc,std`. For each comparison, run one exact
+libtest per process (`--nocapture`), 12 pairs alternating AB/BA. Each observation is the median
+of five 2,048-frame batch means. Times are ns/frame. Paired Δ is the median of **B minus A
+within each pair**; MAD is the median absolute deviation of those differences. The medians of
+the two arms need not differ by Δ. A paired MAD is neither a confidence interval nor a timing
+assertion. Only the measuring process held a machine-wide build slot during each retained session.
+
+The SHA-256 prefixes are `b1a0fec7180b` (pre-#653 `924bfc5b`), `58f8732f721d`
+(two independent, byte-identical `271d8fdd` builds), `6717d68c6cb2` (`271d8fdd` with
+only `Probe::observe` returning `value`), and `3e5718b159c2` (two modes in one
+qualification binary). The unmodified historical builds use
+`report_frame_latency_without_a_flaky_ratio_threshold --exact --nocapture`. The
+qualification binary adds `report_checked_frame_latency_without_a_flaky_ratio_threshold`.
+The probe edit is a disposable Reference timing control, never a Checked correctness path.
+
+**Named frames.** Each cell is paired Δ (MAD), in ns/frame. “Standing” compares the unmodified
+tip with the pre-#653 base; “select Checked” changes only the mode in the qualification binary.
+
+| Fixture | Standing: commit | Standing: prepare + commit | Select Checked: commit | Select Checked: prepare + commit |
+|---|---:|---:|---:|---:|
+| Arithmetic | −1 (3) | 0 (4) | +33.5 (4.5) | +32.5 (8) |
+| Assertion | +9.5 (4) | +8.5 (9.5) | +46 (3.5) | +40 (4) |
+| Controller | +373.5 (76.5) | +355 (51.5) | +678 (46) | +624.5 (18) |
+| Delay | +6.5 (3.5) | +10 (4.5) | +35 (4) | +31.5 (3.5) |
+| Feedback | +2.5 (6) | +0.5 (4) | +21.5 (8.5) | +23 (5.5) |
+
+The identical binaries measured controller commit **+15.5 (23)** and prepare + commit
+**−4.5 (27.5)**. Their observed scatter is about 23–28 ns, versus about 90 ns in #959;
+this is an empirical resolution check, not an error bound. Against base, both controller
+deltas exceed one paired MAD (about **6.1% / 5.2%** on baseline medians of 6,098 / 6,833 ns).
+Restoring the real `observe` body in place of the identity adds **431.5 (67.5) / 431.5 (55)**
+ns. This implicates how the probe sites compile into the linked Reference path; it does not
+isolate the cost of a runtime branch from inlining or code layout. Reference does not copy
+the candidate. Arithmetic prepare + commit was +30 (15) ns in #959; here it is **0 (4)**,
+with an identical-binary result of **+5 (7)**. The earlier arithmetic cost is **unattributed**.
+
+The direct comparison from pre-#653 Reference (`924bfc5b`) to Checked measures the cumulative
+cost to a host. It has its own paired runs: the two comparisons above use different linked
+binaries, so adding their deltas would not give this result.
+
+| Fixture | Commit: pre-#653 Reference → Checked | Δ (MAD), ns | Prepare + commit: pre-#653 Reference → Checked | Δ (MAD), ns |
+|---|---:|---:|---:|---:|
+| Arithmetic | 136 → 159 | +22.5 (2.5) | 242.5 → 267 | +25 (4) |
+| Assertion | 136.5 → 176.5 | +38.5 (6) | 192.5 → 234.5 | +42 (5.5) |
+| Controller | 6,122.5 → 6,934.5 | +823.5 (63) | 6,859 → 7,706 | +876.5 (94) |
+| Delay | 148 → 186.5 | +39 (2) | 236.5 → 273 | +36.5 (2.5) |
+| Feedback | 81 → 112 | +31 (9.5) | 89 → 117.5 | +33 (10.5) |
+
+**Slot frames and the cost of history.** The [slot harness](../crates/oce-api/tests/slot_cost_observations.rs)
+loads fresh CXF in each mode, resolves slots and inputs outside the timer, times the first
+frame once, then reuses the same legal inputs at time zero. The corpus uses the existing
+corpus schedule's frame-zero values; this measures steady throughput, not the varying 160-frame
+conformance schedule. Warm batches use 2,048 frames except for the maximum window (128) and
+full arena (64), to bound multi-MiB traffic. A separate warmed frame measures heap use
+outside both timers. For the two warning controls the graph is identical: the Boolean input
+either silences all four assertions or emits four 1,024-byte UTF-8 messages every frame.
+The corpus and stress runs each used 12 fresh Reference/Checked process pairs, alternating which
+mode ran first. For each fixture, a process's warm observation was the median of its five batch
+means; the table reports the median across 12 processes per mode and the median (MAD) of the
+12 within-pair Checked-minus-Reference differences.
+
+| Slot workload | Warm Reference → Checked (ns) | Paired Δ (MAD), ns | First Reference → Checked (ns) | CXF load retained, R → C (bytes) | CXF load peak, R → C (bytes) |
+|---|---:|---:|---:|---:|---:|
+| 46 G36 fixtures, equal weight¹ | 391 → 516 | +124.7 (3.3) | — | — | — |
+| Cooling-only controller | 3,193 → 3,862.5 | +673 (21.5) | 10,896 → 12,854 | 512,713 → 528,364 | 2,093,261 → 2,093,261 |
+| Relief fan group (largest candidate payload) | 3,225 → 4,638 | +1,426.5 (26.5) | 8,417 → 10,000 | 576,174 → 624,717 | 1,533,852 → 1,545,990 |
+| Maximum `MovingAverage` (262,158 words) | 42 → 26,911.5 | +26,868 (216.5) | 792 → 26,063 | 2,143,312 → 4,240,815 | 2,148,367 → 4,245,870 |
+| Full `TriggeredMovingMean` (4,194,304 words) | 38 → 599,146.5 | +599,108 (11,256.5) | 4,793,208.5 → 5,984,979.5 | 33,559,162 → 67,113,762 | 33,564,856 → 67,119,456 |
+| Four quiet assertions | 56 → 79 | +24 (2) | 437.5 → 520.5 | 7,210 → 11,650 | 24,269 → 28,709 |
+| Four publishing assertions | 115 → 200 | +85.5 (1.5) | 625 → 958.5 | 7,210 → 11,650 | 24,269 → 28,709 |
+
+¹ Average the 46 per-fixture observations within each process, then pair the processes.
+Retained and peak are additional heap bytes during `load_cxf` on the measuring thread, with
+the fresh `Engine`, input document and harness outside that scope. The warmed slot frame's
+additional peak was **0 B** in both modes on all 50 rows. The median process high-water
+RSS (`/usr/bin/time -l`, includes harness and allocator) for the entire corpus run was
+10,960,896 → 10,944,512 B; for the four stress rows together, 40,452,096 → 76,185,600 B.
+These are neither blob-decode peaks nor the sum of the individual models' footprints.
+For comparison, the existing full-arena blob test measured 33,555,644 B live after Reference
+decode, 33,554,504 B of candidate arrays and 96 B of workspace, for a Checked peak of
+67,110,244 B while decoding the same blob.
+
+**What is copied.** The warm-copy control uses the decoded fixture's real array lengths,
+separately copying `values` + `words` and gather/shadow workspace. Each cell times just that
+loop, not the swap or scheduler. Under Checked, arrays are copied even when the ring is
+mostly unoccupied; success does not copy them back. The current driver copies workspace as
+well because scratch tails and initial-event flags can remain observable. The isolated loops
+give the scale of the work, not an additive decomposition of frame latency.
+
+| Shape | Values + words (B) | Workspace (B) | Array copy (ns) | Workspace copy (ns) |
+|---|---:|---:|---:|---:|
+| Arithmetic | 72 | 48 | 3 | 5 |
+| Assertion | 72 | 24 | 3 | 4 |
+| Controller | 13,448 | 1,851 | 474.5 | 26 |
+| Delay | 160 | 48 | 6 | 5 |
+| Feedback | 104 | 24 | 5 | 4 |
+| Relief fan group | 48,232 | 144 | 834.5 | 7 |
+| Maximum window | 2,097,312 | 24 | 24,038 | 5 |
+| Full arena | 33,554,504 | 96 | 569,392.5 | 8 |
+
+The four-warning frame over its quiet control cost 60 ns in Reference and 120 ns in Checked;
+the paired difference of those increments was **+61 (1.5) ns**. This includes assertion,
+buffer and delivery work, not just text copying. The full-arena result is instead dominated
+by copying state: the isolated array copy was 0.569 ms against a 0.599 ms warm frame delta.
+
 ## Complete-frame observations
 
 2026-09-19, implementation working tree based on `64e7ba83ff78a6d07750502d0f3f037b8b39f519`.

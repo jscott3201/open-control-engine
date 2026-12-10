@@ -4,7 +4,8 @@ use std::alloc::System;
 
 use cap::Cap;
 use oce_api::{CheckedLoadError, Engine, ExecutionMode, OcError, RunMode, Value};
-use serde_json::json;
+#[path = "support/warning_document.rs"]
+mod warning_document;
 
 #[allow(
     dead_code,
@@ -77,34 +78,8 @@ fn candidate_reservation() {
     }
 }
 
-// Four Assert instances share one grounded string but each must be able to warn in the
-// same frame. That separates the reader's transient storage from the 4 MB reservation.
-fn assertions_with_shared_message() -> Vec<u8> {
-    let mut doc: serde_json::Value = serde_json::from_str(ASSERTION).unwrap();
-    let nodes = doc["@graph"].as_array_mut().unwrap();
-    nodes[2]["S231:value"] = json!(format!("\"{}\"", "🌡".repeat(MESSAGE_BYTES / 4)));
-    for name in ["second", "third", "fourth"] {
-        let block = format!("urn:assert#{name}");
-        let mut check = nodes[1].clone();
-        check["@id"] = json!(block);
-        check["S231:hasInput"] = json!({"@id": format!("{block}.u")});
-        let mut port = nodes[3].clone();
-        port["@id"] = json!(format!("{block}.u"));
-        nodes[0]["S231:containsBlock"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"@id": block}));
-        nodes[7]["S231:isConnectedTo"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"@id": format!("{block}.u")}));
-        nodes.extend([check, port]);
-    }
-    serde_json::to_vec(&doc).unwrap()
-}
-
 fn warning_reservation_on_load() {
-    let bytes = assertions_with_shared_message();
+    let bytes = warning_document::assertions_with_shared_message(MESSAGE_BYTES);
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
     engine.load_cxf(ASSERTION.as_bytes()).unwrap();
     let before = engine.state_snapshot().unwrap();
