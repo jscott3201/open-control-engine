@@ -20,11 +20,23 @@ latency observations. Historical throughput runs retain their original method an
 
 ## Checked and Reference execution
 
-December 2026, Apple M5, arm64 macOS 27.3, rustc 1.97.1. These observations compare
-two host decisions: the cost of retaining Reference since before #653, and the extra cost to
-a host that selects Checked today. Checked evaluates into a reserved candidate; a numeric
+December 2026, Apple M5, arm64 macOS 27.3, rustc 1.97.1. These observations measure
+the change in Reference frame cost since before #653 and the additional cost of selecting
+Checked on the same host. Checked evaluates into a reserved candidate; a numeric
 refusal discards it without publishing outputs, state or warnings. Reference evaluates in
 place. See [the copy and refusal contract](design/internal-nonfinite.md#what-an-unchanged-state-refusal-costs).
+
+**[Owner rulings, 2026-12-10 (#653)](https://github.com/jscott3201/open-control-engine/issues/653#issuecomment-7600488632):**
+
+1. **Checked will become the host-facade default.** Conformance and oracle runs will select
+   Reference explicitly; production firmware keeps selecting Reference at compile time.
+   The qualification leaves the default unchanged. The switch follows in a separate PR
+   after [#523](https://github.com/jscott3201/open-control-engine/issues/523)'s PR A merges,
+   because both changes update the same four canonical `oce-replay` traces.
+2. **The standing Reference cost is not accepted as permanent and does not block 0.9.0.**
+   The release ships with the cost documented below.
+   [#964](https://github.com/jscott3201/open-control-engine/issues/964) tracks compiling
+   the numeric probe hooks out of Reference execution.
 
 The [named-frame harness](../crates/oce-api/tests/frame_observations.rs) at `aad5ea05` uses
 the same five fixtures, equal model time, 64 warmups and two timer boundaries as #959.
