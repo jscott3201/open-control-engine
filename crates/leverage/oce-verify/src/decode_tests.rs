@@ -38,8 +38,12 @@ fn a_repeated_key_is_refused_in_every_object_the_reader_fills() {
         set_with(r#"{"expect": [{"to_s": 0, "to_s": 0}]}"#),
         set_with(r#"{"expect": [{"equals": 0, "equals": 0}]}"#),
         set_with(r#"{"expect": [{"at_s": 0, "at_s": 0}]}"#),
-        set_with(r#"{"expect": [{"diagnostic": {"block": "B"}, "diagnostic": {"block": "B"}}]}"#),
+        set_with(
+            r#"{"expect": [{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "diagnostic": {"block": "B", "code": "assert-condition-false"}}]}"#,
+        ),
         set_with(r#"{"expect": [{"diagnostic": {"block": "B", "block": "B"}}]}"#),
+        set_with(r#"{"expect": [{"diagnostic": {"code": "c", "code": "c"}}]}"#),
+        set_with(r#"{"expect": [{"diagnostic": {"instance_path": "p", "instance_path": "p"}}]}"#),
         set_with(r#"{"expect": [{"diagnostic": {"message": "m", "message": "m"}}]}"#),
     ];
     for case in &cases {
@@ -83,7 +87,7 @@ fn the_reader_keeps_file_order_in_its_maps_and_lists() {
     let text = set_with(
         r#"{"name": "s", "params": {"z.k": 1, "a.k": 2},
             "inputs": {"zeta": 1, "alpha": [{"t": 0, "value": true}]},
-            "expect": [{"diagnostic": {"block": "B"}, "at_s": 1},
+            "expect": [{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 1},
                        {"output": "y", "from_s": 0, "to_s": 2, "equals": 1.5}]}"#,
     );
     let set = decode(&text, &LIMITS).expect("reads");

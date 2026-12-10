@@ -85,6 +85,8 @@ fn a_failure_record_is_shaped_by_its_code() {
         ["actual", "code", "expectation", "expected", "output", "t"]
     );
     let with_message = Failure::DiagnosticMissing {
+        instance_path: None,
+        warning_code: oce_api::RuntimeWarningCode::AssertConditionFalse,
         expectation: 2,
         t: 60.0,
         block: "CDL.Utilities.Assert".to_owned(),
@@ -92,9 +94,18 @@ fn a_failure_record_is_shaped_by_its_code() {
     };
     assert_eq!(
         keys(&with_message),
-        ["block", "code", "expectation", "message", "t"]
+        [
+            "block",
+            "code",
+            "expectation",
+            "message",
+            "t",
+            "warning_code"
+        ]
     );
     let without_message = Failure::DiagnosticMissing {
+        instance_path: None,
+        warning_code: oce_api::RuntimeWarningCode::AssertConditionFalse,
         expectation: 2,
         t: 60.0,
         block: "CDL.Utilities.Assert".to_owned(),
@@ -102,7 +113,7 @@ fn a_failure_record_is_shaped_by_its_code() {
     };
     assert_eq!(
         keys(&without_message),
-        ["block", "code", "expectation", "t"]
+        ["block", "code", "expectation", "t", "warning_code"]
     );
     // A refused frame reached no expectation, so its record has no `expectation`.
     let refused = Failure::FrameRefused {

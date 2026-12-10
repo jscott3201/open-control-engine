@@ -292,10 +292,12 @@ impl Window {
     }
 }
 
-/// An instant expectation: the frame at `at_s()` emitted at least one warning whose block is
-/// `block()` and, when `message()` is given, whose message equals it byte for byte.
+/// A one-to-one warning expectation at a tick: class and cause, optionally narrowed by
+/// exact authored instance IRI and exact message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticInstant {
+    pub(crate) code: oce_api::RuntimeWarningCode,
+    pub(crate) instance_path: Option<String>,
     pub(crate) block: String,
     pub(crate) message: Option<String>,
     pub(crate) at: Number,
@@ -303,6 +305,18 @@ pub struct DiagnosticInstant {
 }
 
 impl DiagnosticInstant {
+    /// The required warning cause.
+    #[must_use]
+    pub fn code(&self) -> oce_api::RuntimeWarningCode {
+        self.code
+    }
+
+    /// Exact authored IRI, if requested. A row without a resolved path cannot match it.
+    #[must_use]
+    pub fn instance_path(&self) -> Option<&str> {
+        self.instance_path.as_deref()
+    }
+
     /// The class path of the block that warns (`CDL.Utilities.Assert`): a class, not an
     /// instance. Never empty.
     #[must_use]

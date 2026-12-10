@@ -132,6 +132,8 @@ pub enum VectorErrorKind {
     MutantPathInvalid,
     /// Two mutants share a path.
     DuplicateMutant,
+    /// A diagnostic selector's code is not a registered runtime warning code.
+    UnknownWarningCode,
 }
 
 impl VectorErrorKind {
@@ -178,6 +180,7 @@ impl VectorErrorKind {
         Self::InstantOffCadence,
         Self::MutantPathInvalid,
         Self::DuplicateMutant,
+        Self::UnknownWarningCode,
     ];
 
     /// The stable kebab-case code of this kind: the contract a caller branches on.
@@ -225,6 +228,7 @@ impl VectorErrorKind {
             Self::InstantOffCadence => "instant-off-cadence",
             Self::MutantPathInvalid => "mutant-path-invalid",
             Self::DuplicateMutant => "duplicate-mutant",
+            Self::UnknownWarningCode => "unknown-warning-code",
         }
     }
 }
@@ -272,6 +276,7 @@ pub const VECTOR_ERROR_CODES: &[&str] = &[
     "instant-off-cadence",
     "mutant-path-invalid",
     "duplicate-mutant",
+    "unknown-warning-code",
 ];
 
 /// Whether two strings are the same bytes, in a constant context.
@@ -431,12 +436,13 @@ mod tests {
             K::InstantOffCadence => 38,
             K::MutantPathInvalid => 39,
             K::DuplicateMutant => 40,
+            K::UnknownWarningCode => 41,
         }
     }
 
     #[test]
     fn the_code_list_is_every_kind_in_declaration_order() {
-        assert_eq!(VectorErrorKind::ALL.len(), 41);
+        assert_eq!(VectorErrorKind::ALL.len(), 42);
         for (index, kind) in VectorErrorKind::ALL.iter().enumerate() {
             assert_eq!(declared_index(*kind), index, "{kind:?}");
         }

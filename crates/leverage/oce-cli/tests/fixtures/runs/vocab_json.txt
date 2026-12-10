@@ -1810,6 +1810,10 @@ exit: 0
     {
       "code": "duplicate-mutant",
       "meaning": "two mutants share a path"
+    },
+    {
+      "code": "unknown-warning-code",
+      "meaning": "a diagnostic expectation names an unknown runtime warning code"
     }
   ],
   "verify_codes": [
@@ -1947,7 +1951,7 @@ exit: 0
     },
     {
       "code": "compare-refused",
-      "meaning": "the envelope gave a tolerance window or a commissioning output no result (cause: reference-outside-envelope, work-limit-exceeded, ...)"
+      "meaning": "diagnostic pairing exceeded its work limit, or an envelope comparison gave no result (cause: reference-outside-envelope, work-limit-exceeded, ...)"
     },
     {
       "code": "replay-failed",

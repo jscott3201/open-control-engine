@@ -1,0 +1,89 @@
+{
+  "body": {
+    "clock": {
+      "horizon_s": 1,
+      "step_s": 1
+    },
+    "load_warnings": [],
+    "load_warnings_total": 0,
+    "scenarios": [
+      {
+        "expectations": 4,
+        "failures": [
+          {
+            "block": "CDL.Utilities.Assert",
+            "code": "diagnostic-missing",
+            "expectation": 2,
+            "instance_path": "urn:verify:twins#top.second",
+            "message": "other message",
+            "t": 0.0,
+            "warning_code": "assert-condition-false"
+          }
+        ],
+        "failures_total": 1,
+        "frames": {
+          "executed": 2,
+          "refused": 0,
+          "substituted": 0
+        },
+        "instants": {
+          "checked": 4,
+          "failed": 1,
+          "masked": 0,
+          "passed": 3
+        },
+        "name": "same_message_distinct_emitters",
+        "params": [],
+        "status": "fail",
+        "warnings": [
+          {
+            "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:twins#top.second",
+            "message": "b is false",
+            "t": 1.0
+          }
+        ],
+        "warnings_total": 1
+      }
+    ],
+    "status": "fail",
+    "totals": {
+      "failures": 1,
+      "frames": {
+        "executed": 2,
+        "refused": 0,
+        "substituted": 0
+      },
+      "instants": {
+        "checked": 4,
+        "failed": 1,
+        "masked": 0,
+        "passed": 3
+      },
+      "scenarios": {
+        "fail": 1,
+        "no_data": 0,
+        "pass": 0,
+        "total": 1
+      },
+      "warnings": 1
+    }
+  },
+  "comparison": {
+    "mode": "exact"
+  },
+  "content_id": "oce:canon1:41865936a4e3463cd7a8461cdbc3ba09c3e7109c688e2835bd86766d10be2725",
+  "engine_version": "0.9.0",
+  "kind": "vectors",
+  "passed": false,
+  "receipt_id": "receipt:fnv1a128:7a3cabe7d3df37e3145d920e36edaa63",
+  "schema": "oce/receipt/v1",
+  "spec_id": "spec:fnv1a128:263217015578d52c267fd270ad9e9d42",
+  "timings": {
+    "compare_ms": 0,
+    "load_ms": 0,
+    "run_ms": 0
+  }
+}

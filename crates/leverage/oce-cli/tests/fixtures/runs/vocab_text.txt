@@ -208,6 +208,7 @@ vector file codes (verify, exit 2):
   instant-off-cadence        a diagnostic at_s is not a tick of the clock
   mutant-path-invalid        a mutant path is absolute, has an empty, . or .. segment, or holds a backslash
   duplicate-mutant           two mutants share a path
+  unknown-warning-code       a diagnostic expectation names an unknown runtime warning code
 
 bind and run codes (verify, exit 2):
   subject-load-failed           the engine refused the subject, or a text or wire subject has an error finding
@@ -243,7 +244,7 @@ bind and run codes (verify, exit 2):
   mutant-identical              a mutant has the subject's content id
   mutant-param-refused          a mutant refuses an edit the subject admits (cause)
   run-refused                   the engine refused a frame for a reason about the run, not the frame
-  compare-refused               the envelope gave a tolerance window or a commissioning output no result (cause: reference-outside-envelope, work-limit-exceeded, ...)
+  compare-refused               diagnostic pairing exceeded its work limit, or an envelope comparison gave no result (cause: reference-outside-envelope, work-limit-exceeded, ...)
   replay-failed                 the replay stopped with an error (cause: trace-too-large, engine-setup, ...)
   window-uncovered              a window held no executed tick after a run with no refused frame
   reference-out-of-range        the commissioning spec has no reference at the index asked for

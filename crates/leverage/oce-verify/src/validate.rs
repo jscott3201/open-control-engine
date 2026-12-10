@@ -299,6 +299,16 @@ fn expectation(
                 ));
             };
             Ok(Expectation::Diagnostic(DiagnosticInstant {
+                code: oce_api::RuntimeWarningCode::parse(&instant.diagnostic.code).ok_or_else(
+                    || {
+                        VectorError::on(
+                            VectorErrorKind::UnknownWarningCode,
+                            format!("{place}.diagnostic.code"),
+                            "unrecognized runtime warning code",
+                        )
+                    },
+                )?,
+                instance_path: instant.diagnostic.instance_path.0,
                 block: instant.diagnostic.block,
                 message: instant.diagnostic.message.0,
                 at: instant.at_s.0,

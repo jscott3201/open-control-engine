@@ -518,3 +518,36 @@ fn the_body_records_the_files_units_time_and_findings_the_note_lists() {
     assert!(body.load_warnings.is_empty());
     assert_eq!(body.frames.executed, 4);
 }
+
+#[test]
+fn commissioning_keeps_the_first_sixteen_emissions_with_their_identity_and_full_total() {
+    let spec = super::loaded(
+        r#"{
+        "schema":"oce/commissioning-spec/v1", "time":{"origin":"2026-11-21T00:00:00Z"},
+        "tolerances":{"atoly":0}, "sampling":1,
+        "references":[{"model":"Twins","sequence":"top","cxf":"twins.cxf.json",
+        "pointNameMapping":"points.json","window":{"start":0,"stop":9},
+        "inputs":[{"path":"input.csv","format":"csv","timeColumn":"t","columns":{"b":"b"}}],
+        "expected":[{"path":"output.csv","format":"csv","timeColumn":"t","columns":{"y":"y"}}]}]}
+    "#,
+    );
+    let inputs = oce_verify::SpecInputs {
+        cxf: support::subject("twin_asserts"),
+        files: vec![
+            ("points.json".into(), br#"[{"cdl":{"name":"b","type":"bool"},"device":{"name":"b","type":"bool"}},{"cdl":{"name":"y","type":"bool"},"device":{"name":"y","type":"bool"}}]"#.to_vec()),
+            ("input.csv".into(), b"t,b\n0,false\n1,false\n2,false\n3,false\n4,false\n5,false\n6,false\n7,false\n8,false\n9,false\n".to_vec()),
+            ("output.csv".into(), b"t,y\n0,true\n9,true\n".to_vec()),
+        ],
+    };
+    let run = commissioned(&spec, &inputs);
+    let body = body_of(&run.receipt);
+    assert_eq!((body.warnings.len(), body.warnings_total), (16, 20));
+    assert_eq!(
+        run.receipt.header.receipt_id,
+        run.receipt.computed_receipt_id()
+    );
+    support::compare_or_bless(
+        &support::fixture("commissioning/warning_identity.receipt.json"),
+        &run.receipt.to_canonical_json(),
+    );
+}

@@ -84,7 +84,7 @@ const FULL: &str = r#"{
       "inputs": { "u": [ { "t": 0, "value": 1 } ], "v": true },
       "expect": [
         { "output": "y", "from_s": 0, "to_s": 1800, "equals": false, "when": [ "v" ] },
-        { "diagnostic": { "block": "CDL.Utilities.Assert", "message": "m" }, "at_s": 60 },
+        { "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false", "instance_path": "urn:test#assert", "message": "m" }, "at_s": 60 },
         { "output": "z", "from_s": 0, "to_s": 1800,
           "within": { "atolx": 60, "atoly": 0.5, "ltolx": 0.25, "ltoly": 0.01, "rtolx": 0.1, "rtoly": 0 },
           "of": [ { "t": 0, "value": 1.5 } ], "when": [ "v", "u" ] }
@@ -358,7 +358,14 @@ fn the_schema_and_the_reader_accept_and_refuse_the_same_value_shapes() {
         (
             "/scenarios/0/expect/1/diagnostic",
             &[
-                ("{\"block\": \"B\"}", true),
+                (
+                    "{\"block\": \"B\", \"code\": \"assert-condition-false\"}",
+                    true,
+                ),
+                (
+                    r#"{"block":"B","code":"log-domain","instance_path":null}"#,
+                    false,
+                ),
                 ("\"B\"", false),
                 ("[\"B\"]", false),
                 ("null", false),
@@ -391,6 +398,22 @@ fn the_schema_and_the_reader_accept_and_refuse_the_same_value_shapes() {
             }
         }
     }
+    for (diagnostic, code) in [
+        (json!({"block":"B"}), "missing-key"),
+        (
+            json!({"block":"B", "code":"unknown"}),
+            "unknown-warning-code",
+        ),
+        (
+            json!({"block":"B", "code":"log-domain", "block_index":1}),
+            "unknown-key",
+        ),
+    ] {
+        let mut invalid = full.clone();
+        invalid["scenarios"][0]["expect"][1]["diagnostic"] = diagnostic;
+        assert!(!conforms(&invalid, &root, &root));
+        assert_eq!(code_of(&document(&invalid)), code);
+    }
     // The tag: the schema's one-value enum and the reader's `unknown-schema`.
     let mut retagged = full.clone();
     retagged["schema"] = json!("cxf-library/vectors/v1");
@@ -412,8 +435,8 @@ fn an_expectation_of_both_forms_or_neither_fails_the_schema_and_the_reader() {
     for expectation in [
         json!({}),
         json!({"output": "y", "from_s": 0, "to_s": 60, "equals": false, "at_s": 60}),
-        json!({"diagnostic": {"block": "B"}, "at_s": 60, "equals": true}),
-        json!({"diagnostic": {"block": "B"}, "at_s": 60, "when": ["v"]}),
+        json!({"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 60, "equals": true}),
+        json!({"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 60, "when": ["v"]}),
         json!({"output": "y", "from_s": 0, "to_s": 60, "equals": 1, "within": {"atoly": 1}, "of": 1}),
         json!({"output": "y", "from_s": 0, "to_s": 60, "within": {"atoly": 1}}),
         json!({"output": "y", "from_s": 0, "to_s": 60, "of": 1}),

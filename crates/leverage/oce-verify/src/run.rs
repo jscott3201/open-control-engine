@@ -144,7 +144,8 @@ pub fn run_vectors(
         warnings: MAX_RECORDED_WARNINGS,
     };
     let chunk = options.chunk_frames.max(1);
-    let runs = Runs {
+    let mut runs = Runs {
+        pairing_work: limits.max_total_pairing_work,
         set,
         inputs: &bound.inputs,
         outputs: &bound.outputs,
@@ -164,9 +165,8 @@ pub fn run_vectors(
             &ran.trace,
             ran.refused,
             &bound_scenario.expectations,
-            &bound.outputs,
+            &mut runs,
             caps,
-            runs.envelopes(),
             &subject,
         )?;
         scenarios.push(scenario_receipt(
@@ -183,7 +183,7 @@ pub fn run_vectors(
     let mut body = vector_body(set, &bound, scenarios);
     if set.mutants().is_some_and(|listed| !listed.is_empty()) {
         body.mutants = Some(crate::mutants::score(
-            &runs,
+            &mut runs,
             &bound.mutants,
             body.status == ScenarioStatus::Pass,
         )?);
@@ -252,6 +252,8 @@ fn same_boundary(left: &[InputDefinition], right: &[InputDefinition]) -> bool {
 /// What every run of a scenario shares, on the subject or on a mutant: the set, the subject's
 /// boundary, the parameter edits and the bound scenarios, and the run's limits and chunk size.
 pub(crate) struct Runs<'r> {
+    /// Remaining diagnostic pairing units shared by all scenarios and scored mutants.
+    pub(crate) pairing_work: u64,
     /// The set.
     pub(crate) set: &'r VectorSet,
     /// The subject's boundary inputs, in slot order.

@@ -122,8 +122,9 @@ pub enum VerifyErrorKind {
     /// The engine refused a frame for a reason about the run rather than the frame
     /// (`EngineRefusal::Run`): later frames would be refused the same way.
     RunRefused,
-    /// The envelope gave a window or an output no result: [`VerifyError::cause`] is one of
-    /// [`COMPARE_REFUSAL_CAUSES`]. For a vector set it is found by the self-enclosure call, the
+    /// Diagnostic pairing exhausted its run-wide budget (`work-limit-exceeded`), or an
+    /// envelope gave a window or an output no result: [`VerifyError::cause`] is one of
+    /// [`COMPARE_REFUSAL_CAUSES`]. For a tolerance window it is found by the self-enclosure call, the
     /// expected signal compared against itself, so it never depends on the values of the output
     /// the window judges. A commissioning run has no self-enclosure call: its refusal comes from
     /// comparing the output itself.

@@ -58,6 +58,7 @@ const PINNED: &[&str] = &[
     "instant-off-cadence",
     "mutant-path-invalid",
     "duplicate-mutant",
+    "unknown-warning-code",
 ];
 
 #[test]
@@ -320,7 +321,10 @@ fn cases() -> Vec<(&'static str, String, Vec<u8>)> {
         text(
             "instant-off-cadence",
             "scenarios[0].expect[0].at_s",
-            one("", r#"{"diagnostic": {"block": "B"}, "at_s": 90}"#),
+            one(
+                "",
+                r#"{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 90}"#,
+            ),
         ),
         text(
             "mutant-path-invalid",
@@ -331,6 +335,14 @@ fn cases() -> Vec<(&'static str, String, Vec<u8>)> {
             "duplicate-mutant",
             "mutants[2].path",
             listing(&["m/a.cxf.json", "m/b.cxf.json", "m/a.cxf.json"]),
+        ),
+        text(
+            "unknown-warning-code",
+            "scenarios[0].expect[0].diagnostic.code",
+            one(
+                "",
+                r#"{"diagnostic":{"block":"B","code":"future"},"at_s":0}"#,
+            ),
         ),
     ]
 }
@@ -474,7 +486,10 @@ fn each_case_stops_being_refused_when_its_one_defect_is_removed() {
             "",
             r#"{"output": "y", "from_s": 60, "to_s": 119, "equals": false}"#,
         ),
-        one("", r#"{"diagnostic": {"block": "B"}, "at_s": 60}"#),
+        one(
+            "",
+            r#"{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 60}"#,
+        ),
         one("", &many(WINDOW, 4_096)),
         set_of("").replacen("{", "{\"envelope\": \"funnel\", ", 1),
         set_of("").replacen("{", "{\"envelope\": \"aligned-grid\", ", 1),

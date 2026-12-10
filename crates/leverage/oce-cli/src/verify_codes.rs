@@ -118,6 +118,10 @@ pub(crate) const VECTOR_MEANINGS: &[(&str, &str)] = &[
         "a mutant path is absolute, has an empty, . or .. segment, or holds a backslash",
     ),
     ("duplicate-mutant", "two mutants share a path"),
+    (
+        "unknown-warning-code",
+        "a diagnostic expectation names an unknown runtime warning code",
+    ),
 ];
 
 /// The bind and run codes and their meanings, in `oce_verify::VERIFY_ERROR_CODES` order.
@@ -241,7 +245,7 @@ pub(crate) const VERIFY_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "compare-refused",
-        "the envelope gave a tolerance window or a commissioning output no result (cause: reference-outside-envelope, work-limit-exceeded, ...)",
+        "diagnostic pairing exceeded its work limit, or an envelope comparison gave no result (cause: reference-outside-envelope, work-limit-exceeded, ...)",
     ),
     (
         "replay-failed",

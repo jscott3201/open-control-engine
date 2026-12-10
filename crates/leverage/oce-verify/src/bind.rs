@@ -110,6 +110,10 @@ pub(crate) enum BoundExpectation {
 
 /// A diagnostic expectation at one tick.
 pub(crate) struct BoundDiagnostic {
+    /// The required warning cause.
+    pub(crate) code: oce_api::RuntimeWarningCode,
+    /// Exact authored IRI, when requested.
+    pub(crate) instance_path: Option<String>,
     /// The tick.
     pub(crate) tick: u64,
     /// The class path to match.
@@ -480,6 +484,8 @@ fn bind_scenario(
                 &boundary.signal_index,
             )?),
             Expectation::Diagnostic(instant) => BoundExpectation::Diagnostic(BoundDiagnostic {
+                code: instant.code(),
+                instance_path: instant.instance_path().map(str::to_owned),
                 tick: instant.tick(),
                 block: instant.block().to_owned(),
                 message: instant.message().map(str::to_owned),

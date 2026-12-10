@@ -12,8 +12,7 @@ use oce_verify::{Expectation, Literal};
 use support::{code_of, fixture_bytes, load, one, refusal, scenario, set_of};
 
 const WINDOW: &str = r#"{"output": "y", "from_s": 0, "to_s": 1800, "equals": false}"#;
-const INSTANT: &str =
-    r#"{"diagnostic": {"block": "CDL.Utilities.Assert", "message": "m"}, "at_s": 60}"#;
+const INSTANT: &str = r#"{"diagnostic": {"block": "CDL.Utilities.Assert", "code": "assert-condition-false", "instance_path": "urn:test#assert", "message": "m"}, "at_s": 60}"#;
 const TOLERANCE: &str = r#"{"output": "z", "from_s": 0, "to_s": 1800, "within": {"atoly": 0.5, "rtolx": 0.1}, "of": [{"t": 0, "value": 1.5}], "when": ["v"]}"#;
 
 /// A set with every optional key present, so each object can gain or lose a key.
@@ -57,7 +56,7 @@ fn an_unknown_key_is_refused_in_every_object() {
         ("{\"t\"", "at"),
         ("{\"output\"", "tolerance"),
         ("{\"diagnostic\"", "code"),
-        ("{\"block\"", "instance"),
+        ("{\"block\"", "block_index"),
         ("{\"path\"", "digest"),
         ("{\"output\": \"z\"", "tolerance"),
         ("{\"atoly\"", "atolz"),
@@ -139,6 +138,10 @@ fn the_worked_example_fixture_is_the_notes_block_byte_for_byte() {
 fn the_notes_worked_example_loads_whole_with_its_mutant() {
     let text = String::from_utf8(fixture_bytes("note/worked_example.json")).expect("UTF-8");
     let set = load(&text).expect("the worked example is the format");
+    assert_eq!(
+        set.spec_id(),
+        "spec:fnv1a128:f90dbaa4e4c2a3d9714da981714c1e53"
+    );
     let mutants = set.mutants().expect("the example lists a mutant");
     assert_eq!(mutants.len(), 1);
     assert_eq!(mutants[0].path(), "mutants/threshold_inclusive.cxf.json");
@@ -175,6 +178,11 @@ fn the_notes_worked_example_loads_whole_with_its_mutant() {
         panic!("the third expectation is the diagnostic instant");
     };
     assert_eq!(instant.block(), "CDL.Utilities.Assert");
+    assert_eq!(
+        instant.code(),
+        oce_api::RuntimeWarningCode::AssertConditionFalse
+    );
+    assert_eq!(instant.instance_path(), Some("urn:example#top.valveAssert"));
     assert_eq!(instant.message(), Some("Both valves open."));
     assert_eq!(
         (instant.at_s().to_bits(), instant.tick()),
@@ -229,7 +237,11 @@ fn a_required_key_cannot_be_absent_and_an_optional_one_can() {
         ("{\"t\"", &["t", "value"], &[]),
         ("{\"output\"", &["output", "from_s", "to_s", "equals"], &[]),
         ("{\"diagnostic\"", &["diagnostic", "at_s"], &[]),
-        ("{\"block\"", &["block"], &["message"]),
+        (
+            "{\"block\"",
+            &["block", "code"],
+            &["instance_path", "message"],
+        ),
         ("{\"path\"", &["path"], &["description"]),
         (
             "{\"output\": \"z\"",
@@ -280,7 +292,7 @@ fn an_absent_optional_key_is_absent_and_an_empty_one_is_present() {
     // An empty message is a message: it matches a warning whose message is empty.
     let message = load(&one(
         "",
-        r#"{"diagnostic": {"block": "B", "message": ""}, "at_s": 0}"#,
+        r#"{"diagnostic": {"block": "B", "code": "assert-condition-false", "message": ""}, "at_s": 0}"#,
     ))
     .expect("loads");
     let Expectation::Diagnostic(instant) = &message.scenarios()[0].expectations()[0] else {
@@ -335,12 +347,12 @@ fn a_value_of_another_json_type_is_refused_where_it_stands() {
         ),
         ("{\"t\": 0, \"value\": 1}", "[0, 1]"),
         (
-            "\"diagnostic\": {\"block\": \"CDL.Utilities.Assert\", \"message\": \"m\"}",
-            "\"diagnostic\": [\"CDL.Utilities.Assert\", \"m\"]",
+            INSTANT,
+            r#"{"diagnostic": ["CDL.Utilities.Assert", "m"], "at_s": 60}"#,
         ),
         (
-            "\"diagnostic\": {\"block\": \"CDL.Utilities.Assert\", \"message\": \"m\"}",
-            "\"diagnostic\": \"CDL.Utilities.Assert\"",
+            INSTANT,
+            r#"{"diagnostic": "CDL.Utilities.Assert", "at_s": 60}"#,
         ),
         // Times are numbers, not strings or booleans.
         ("\"step_s\": 60", "\"step_s\": \"60\""),
@@ -393,11 +405,11 @@ fn a_value_of_another_json_type_is_refused_where_it_stands() {
 fn an_expectation_is_exactly_one_of_its_two_forms() {
     let ambiguous = [
         "{}",
-        r#"{"output": "y", "from_s": 0, "to_s": 60, "equals": false, "diagnostic": {"block": "B"}, "at_s": 60}"#,
+        r#"{"output": "y", "from_s": 0, "to_s": 60, "equals": false, "diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 60}"#,
         r#"{"output": "y", "from_s": 0, "to_s": 60, "equals": false, "at_s": 60}"#,
-        r#"{"diagnostic": {"block": "B"}, "at_s": 60, "equals": true}"#,
+        r#"{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 60, "equals": true}"#,
         r#"{"output": "y", "at_s": 60}"#,
-        r#"{"diagnostic": {"block": "B"}, "from_s": 0}"#,
+        r#"{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "from_s": 0}"#,
     ];
     for expectation in ambiguous {
         let (code, subject) = refusal(&one("", expectation));
@@ -411,7 +423,10 @@ fn an_expectation_is_exactly_one_of_its_two_forms() {
         (r#"{"output": "y", "from_s": 0, "equals": false}"#, "to_s"),
         (r#"{"output": "y", "from_s": 0, "to_s": 60}"#, "equals"),
         (r#"{"at_s": 60}"#, "diagnostic"),
-        (r#"{"diagnostic": {"block": "B"}}"#, "at_s"),
+        (
+            r#"{"diagnostic": {"block": "B", "code": "assert-condition-false"}}"#,
+            "at_s",
+        ),
     ] {
         let refused = load(&one("", expectation)).expect_err("refused");
         assert_eq!(refused.code(), "missing-key", "{expectation}");
@@ -515,7 +530,7 @@ fn an_empty_name_is_refused_in_every_name_position() {
             "scenarios[0].expect[0].output",
         ),
         (
-            one("", &format!("{WINDOW}, {}", r#"{"diagnostic": {"block": ""}, "at_s": 60}"#)),
+            one("", &format!("{WINDOW}, {}", r#"{"diagnostic": {"block": "", "code": "assert-condition-false"}, "at_s": 60}"#)),
             "scenarios[0].expect[1].diagnostic.block",
         ),
     ];
@@ -595,7 +610,7 @@ fn member_order_is_free_and_changes_nothing() {
     let ordered = load(&full()).expect("loads");
     let shuffled = load(
         r#"{"scenarios": [{"expect": [{"equals": false, "to_s": 1800, "from_s": 0, "output": "y"},
-                {"at_s": 60, "diagnostic": {"message": "m", "block": "CDL.Utilities.Assert"}},
+                {"at_s": 60, "diagnostic": {"message": "m", "instance_path": "urn:test#assert", "block": "CDL.Utilities.Assert", "code": "assert-condition-false"}},
                 {"when": ["v"], "of": [{"value": 1.5, "t": 0}], "within": {"rtolx": 0.1, "atoly": 0.5},
                  "to_s": 1800, "from_s": 0, "output": "z"}],
               "inputs": {"v": true, "u": [{"value": 1, "t": 0}]}, "params": {"b.k": 2.5},
