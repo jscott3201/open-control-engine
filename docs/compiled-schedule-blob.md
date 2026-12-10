@@ -476,8 +476,9 @@ bytes. `crates/oce-api/tests/blob_allocations.rs` pins that count exactly for ev
 [trust model](#trust-model): the linear term, the constructed budget and the state budget.
 Executing frames allocates nothing: `crates/oce-graph/tests/blob_execution.rs` decodes every golden
 once and runs its 160 frames inside a counting-allocator region that must record zero
-allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job (the 46
-decodes total 6,013 allocations and 992,984 bytes; the 7,360 frames, none). The
+allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job. On the
+64-bit host the 46 decodes total 6,021 allocations and 1,023,211 bytes; the 7,360 frames allocate
+nothing, including the 172 warnings delivered to the counting sink. The
 [architecture's](architecture.md#determinism-and-the-two-allocation-carve-outs) two carve-outs
 still apply.
 
