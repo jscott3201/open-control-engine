@@ -39,15 +39,17 @@
 //! rebound, and that rule alone refuses the term.
 //!
 //! **Bounded.** One ordered-map lookup per accepted binding, and one copy of each term's name while
-//! the context is read; the IRIs are compared in place. A diagnostic quotes the term in at most 64
-//! bytes with its invisible characters escaped, names the two entries by position, and quotes no
+//! the context is read; the IRIs are compared in place. A diagnostic quotes the term in at most 512
+//! bytes before escaping invisible characters, names the two entries by position, and quotes no
 //! IRI. They are raised in term order once the whole list is read, each only while the refusal list
 //! has room, so no hash order reaches the output and a document sets neither the size of a
 //! diagnostic nor the work of building one the list has no room for.
 
 use std::collections::BTreeMap;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, visible};
+use crate::authored_diagnostics::AuthoredDiagnostics;
+use oce_diag::quoted_identifier;
+use oce_diag::{DiagCode, Diagnostic};
 
 use super::token_expansion::PrefixTable;
 
@@ -85,9 +87,9 @@ impl ListBindings {
     }
 
     /// Raise the refusal of each rebound term into `diags`, in term order.
-    pub(super) fn refuse(&self, diags: &mut DiagnosticList) {
+    pub(super) fn refuse(&self, diags: &mut AuthoredDiagnostics) {
         for (term, &(first, later)) in &self.rebound {
-            diags.raise(|| rebound_refusal(term, first, later));
+            diags.raise_on(term, || rebound_refusal(term, first, later));
         }
     }
 }
@@ -95,7 +97,7 @@ impl ListBindings {
 /// The refusal of `term`, bound in entry `first` of the `@context` list and to a different IRI in
 /// entry `later`: `non-subset-construct`, subject the term quoted as the message quotes it.
 fn rebound_refusal(term: &str, first: usize, later: usize) -> Diagnostic {
-    let quoted = visible(&excerpt(term)).into_owned();
+    let quoted = quoted_identifier(term);
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,
         format!(

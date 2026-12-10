@@ -22,7 +22,7 @@ fn nested_compact_context_bindings_are_refused_before_identity_expansion() {
             text(serde_json::json!({ "alias": "ex:A" })),
         ]),
     ] {
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         prefix_table(&context, &mut diags);
         assert_eq!(diags.len(), 1, "{diags:?}");
         assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct);
@@ -48,7 +48,7 @@ fn declared_scheme_does_not_capture_double_slash_context_values() {
             text(serde_json::json!("http://example.org#A")),
         ),
     ]));
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let table = prefix_table(&context, &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
     assert_eq!(table["alias"], "http://example.org#A");
@@ -60,7 +60,7 @@ fn large_flat_context_preserves_every_binding() {
         Context::Map(crate::JsonMembers::of_distinct((0..50_000).map(|index| {
             (format!("p{index:05}"), text(serde_json::json!("urn:x")))
         })));
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let table = prefix_table(&context, &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
     assert_eq!(table.len(), 50_000);

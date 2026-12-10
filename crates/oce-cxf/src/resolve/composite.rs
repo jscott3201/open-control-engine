@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::bridge;
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{CxfDocument, Node};
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 use oce_diag::{DiagCode, Diagnostic};
 
 use super::composite_orientation::{
@@ -138,7 +138,7 @@ pub(super) fn lower<'a>(
     specialization: &Specialization,
     withheld: WithheldFindings<'_>,
     checked: &mut CheckedParameters,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> LoweredCxf<'a> {
     let Some(root) = root_composite(doc, by_id, diags) else {
         withheld.emit_unvisited(&HashSet::new(), diags);
@@ -257,7 +257,7 @@ fn authored_targets(node: &Node) -> Vec<Arc<str>> {
 fn root_composite<'a>(
     doc: &'a CxfDocument,
     by_id: &HashMap<&str, &Node>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Option<&'a str> {
     let composites: Vec<&str> = doc
         .graph
@@ -308,7 +308,11 @@ fn root_composite<'a>(
                         "expected exactly one top composite root after nested classification, \
                          found {} candidate roots: {}",
                         candidates.len(),
-                        candidates.join(", ")
+                        candidates
+                            .iter()
+                            .map(|id| oce_diag::quoted_identifier(id))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     )),
                 )
                 .with_subject(candidates[0].to_owned()),
@@ -339,7 +343,7 @@ fn first_type(node: &Node) -> Option<&str> {
 fn reject_unsupported_constructs(
     doc: &CxfDocument,
     specialization: &Specialization,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     for node in &doc.graph {
         if specialization.is_inactive(&node.id) {
@@ -355,16 +359,20 @@ fn reject_unsupported_constructs(
                 .with_subject(node.id.clone()),
             );
         }
+        let mut owner = None;
         for key in node.other.keys() {
             if unsupported_modelica_key(key) {
                 diags.raise(|| {
                     Diagnostic::error(
                         BANNED_MODELICA_KEY.code,
                         BANNED_MODELICA_KEY.message(format!(
-                            "unsupported Modelica construct `{key}` survived CXF lowering"
+                            "unsupported Modelica construct `{}` survived CXF lowering",
+                            crate::excerpt::quoted_key(key)
                         )),
                     )
-                    .with_subject(node.id.clone())
+                    .with_subject(Arc::clone(
+                        owner.get_or_insert_with(|| Arc::from(node.id.as_str())),
+                    ))
                 });
             }
         }

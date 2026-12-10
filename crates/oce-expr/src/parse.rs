@@ -30,6 +30,8 @@ use crate::{
 
 /// A recursive-descent parser over the lexed token stream.
 struct Parser {
+    name: fn(&str) -> alloc::borrow::Cow<'_, str>,
+    literal: fn(&str) -> alloc::borrow::Cow<'_, str>,
     toks: Vec<Tok>,
     pos: usize,
     depth: usize,
@@ -37,6 +39,15 @@ struct Parser {
 }
 
 impl Parser {
+    fn diagnostic_token(&self, token: &Tok) -> String {
+        match token {
+            Tok::Name(raw) => format!("Name({:?})", (self.name)(raw)),
+            Tok::Str(raw) => format!("Str({:?})", (self.literal)(raw)),
+            Tok::IntMinMagnitude(raw) => format!("IntMinMagnitude({:?})", (self.literal)(raw)),
+            other => format!("{other:?}"),
+        }
+    }
+
     fn guarded<T>(
         &mut self,
         parse: impl FnOnce(&mut Self) -> Result<T, ExprError>,
@@ -305,7 +316,7 @@ impl Parser {
                 self.count_node()?;
                 Ok(ExprAst::Real(v))
             }
-            Some(Tok::IntMinMagnitude(text)) => Err(int_out_of_range(&text)),
+            Some(Tok::IntMinMagnitude(text)) => Err(int_out_of_range(&(self.literal)(&text))),
             Some(Tok::Str(s)) => {
                 self.count_node()?;
                 Ok(ExprAst::Str(s))
@@ -318,7 +329,10 @@ impl Parser {
             Some(Tok::LBrace) => self.parse_array_literal(),
             Some(Tok::LBracket) => Err(parse_err("matrix constructor [a,b;c,d] is not supported")),
             Some(Tok::Name(n)) => self.parse_name(n),
-            Some(other) => Err(parse_err(format!("unexpected token {other:?}"))),
+            Some(other) => Err(parse_err(format!(
+                "unexpected token {}",
+                self.diagnostic_token(&other)
+            ))),
             None => Err(parse_err("unexpected end of expression")),
         }
     }
@@ -413,7 +427,8 @@ impl Parser {
                 if n.contains('.') {
                     return Err(parse_err(format!(
                         "a comprehension iterator must be a plain identifier, \
-                         found qualified name '{n}'"
+                         found qualified name '{}'",
+                        (self.name)(&n)
                     )));
                 }
                 if recognize_const(&n).is_some() {
@@ -424,7 +439,8 @@ impl Parser {
                 Ok(Arc::from(n.as_str()))
             }
             Some(other) => Err(parse_err(format!(
-                "expected a comprehension iterator name, found {other:?}"
+                "expected a comprehension iterator name, found {}",
+                self.diagnostic_token(&other)
             ))),
             None => Err(parse_err("expected a comprehension iterator name")),
         }
@@ -481,8 +497,9 @@ impl Parser {
                 if self.peek_keyword("for") {
                     if name != "sum" {
                         return Err(parse_err(format!(
-                            "'{name}' does not take a reduction expression \
-                             ('e for i in r' is only supported in 'sum')"
+                            "'{}' does not take a reduction expression \
+                             ('e for i in r' is only supported in 'sum')",
+                            (self.name)(name)
                         )));
                     }
                     if !args.is_empty() {
@@ -609,12 +626,18 @@ fn resolve_builtin(name: &str, argc: usize) -> Result<Builtin, ExprError> {
 
 /// Parse opaque CDL binding text into an [`ExprAst`]. The full token stream must be consumed;
 /// trailing tokens are a parse error.
-pub(crate) fn parse(text: &str) -> Result<ExprAst, ExprError> {
-    let toks = lex(text)?;
+pub(crate) fn parse(
+    text: &str,
+    name: fn(&str) -> alloc::borrow::Cow<'_, str>,
+    literal: fn(&str) -> alloc::borrow::Cow<'_, str>,
+) -> Result<ExprAst, ExprError> {
+    let toks = lex(text, literal)?;
     if toks.is_empty() {
         return Err(parse_err("empty expression"));
     }
     let mut parser = Parser {
+        name,
+        literal,
         toks,
         pos: 0,
         depth: 0,
@@ -623,8 +646,8 @@ pub(crate) fn parse(text: &str) -> Result<ExprAst, ExprError> {
     let ast = parser.parse_range()?;
     if parser.pos != parser.toks.len() {
         return Err(parse_err(format!(
-            "unexpected trailing input after a complete expression: {:?}",
-            parser.toks[parser.pos]
+            "unexpected trailing input after a complete expression: {}",
+            parser.diagnostic_token(&parser.toks[parser.pos])
         )));
     }
     if nesting_depth(&ast) > MAX_NESTING_DEPTH {

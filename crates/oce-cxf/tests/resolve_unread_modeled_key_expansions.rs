@@ -611,7 +611,7 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
             "{term:?}"
         );
     }
-    // Each such term is one refusal, in term order, and a megabyte of IRI is quoted in 64 bytes.
+    // Each such term is one refusal, in term order, with a bounded binding IRI.
     let long = format!("http://example.org/{}\u{200B}#", "p".repeat(1 << 20));
     let mut context = binding("b", &long);
     context["a\u{200B}"] = json!("http://example.org/a#");
@@ -625,19 +625,19 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
                 zero_width,
                 &format!(
                     "the IRI it binds, `http://example.org/{}…`",
-                    "p".repeat(64 - "http://example.org/".len())
+                    "p".repeat(509 - "http://example.org/".len())
                 ),
             ),
         ]
     );
-    assert!(diags[1].message.len() < 400, "{}", diags[1].message.len());
-    // A megabyte of term name is the subject in 64 bytes too, its character escaped wherever
+    assert!(diags[1].message.len() < 1024, "{}", diags[1].message.len());
+    // A megabyte of term name is the subject at the same identifier limit, its character escaped wherever
     // it falls in them, and never raw (issue #830).
     let name = format!("{}\u{7}{}", "t".repeat(10), "t".repeat(1 << 20));
     let mut context = upstream_context();
     context[name.as_str()] = json!("http://example.org/t#");
     let diags = refusal(&document(context));
-    let quoted = format!("{}\\u{{0007}}{}…", "t".repeat(10), "t".repeat(64 - 11));
+    let quoted = format!("{}\\u{{0007}}{}…", "t".repeat(10), "t".repeat(509 - 11));
     assert_eq!(
         diags,
         [invisible_in_context(
@@ -648,7 +648,7 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
     );
     let subject = diags[0].subject.as_deref().expect("a subject");
     assert!(!subject.contains('\u{7}'), "{subject:?}");
-    assert!(subject.len() < 128, "{}", subject.len());
+    assert!(subject.len() <= 519, "{}", subject.len());
 }
 
 #[test]

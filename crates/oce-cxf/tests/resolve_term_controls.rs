@@ -444,9 +444,9 @@ fn a_long_term_is_quoted_as_an_excerpt_with_its_invisible_character_still_named(
     let long = format!("K\u{200B}{}", "x".repeat(1 << 20));
     let past = format!("{}\u{200B}", "x".repeat(100));
     for (text, shown) in [
-        (long, format!("K\\u{{200B}}{}…", "x".repeat(60))),
+        (long, format!("K\\u{{200B}}{}…", "x".repeat(57))),
         // The character lies past the 64 bytes quoted; the message still names it.
-        (past, format!("{}…", "x".repeat(64))),
+        (past, format!("{}…", "x".repeat(61))),
     ] {
         let diags = refusal(&with(base(), PORT, "unit", json!(text)));
         let found = Form::Bare.carrying(&shown, "U+200B, a format character (Cf)");

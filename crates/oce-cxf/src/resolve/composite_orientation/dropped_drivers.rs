@@ -101,7 +101,7 @@
 //! per pruned lister of a boundary port or of a disabled nested port; one refusal per port and
 //! kind, each subject one copy of an `@id`, raised through the bounded diagnostic list.
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use super::inactive::{ClaimOwner, PrunedClaim, Sideless, inactive_owner};
@@ -190,7 +190,7 @@ impl CompositeOrientation {
     pub(in crate::resolve) fn refuse_dropped_nested_drivers(
         &self,
         canonical: &CanonicalConnections<'_>,
-        diags: &mut DiagnosticList,
+        diags: &mut ResolverDiagnostics,
     ) {
         let endpoints = &canonical.endpoints;
         let mut dropped: HashSet<EndpointIx> = HashSet::new();

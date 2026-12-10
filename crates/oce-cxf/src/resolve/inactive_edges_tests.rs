@@ -7,8 +7,8 @@ use serde_json::json;
 
 use super::declared_dirs;
 use crate::dto::{CxfDocument, Node};
+use crate::resolve::ResolverDiagnostics;
 use crate::resolve::specialize::specialize;
-use oce_diag::DiagnosticList;
 
 const GAIN: &str = "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter";
 
@@ -65,7 +65,7 @@ fn every_inactive_port_takes_the_direction_its_declaration_gives_it() {
         .iter()
         .map(|node| (node.id.as_str(), node))
         .collect();
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     let (specialization, _) = specialize(&doc, &by_id, &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
     for pruned in [

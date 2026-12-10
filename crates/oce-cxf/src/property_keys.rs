@@ -89,11 +89,11 @@ use super::unread_modeled_key::{
 };
 use super::unread_qudt_has_unit::{UnreadHasUnit, unread_has_unit};
 use super::vocabulary_namespace::{FOREIGN_NAMESPACES, foreign_key};
+use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::dto::{CxfDocument, Node};
+use crate::excerpt::{key_excerpt, quoted_key};
 use crate::export::S231_CONTEXT_IRI;
 use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
-use oce_diag::DiagnosticList;
-use oce_diag::excerpt;
 
 /// Every property term the [`Node`] DTO models as a typed field, i.e. every `S231:<term>` serde
 /// rename. A unit test pins this list against the DTO in both directions.
@@ -174,14 +174,15 @@ pub(super) fn normalize(
     table: &PrefixTable,
     raw: Option<&[u8]>,
     budget: &mut ExpansionBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     let authored = authored_graph(raw, table);
     for (index, node) in doc.graph.iter_mut().enumerate() {
+        let start = diags.len();
         let subject = if node.id.is_empty() {
             format!("@graph[{index}]")
         } else {
-            node.id.clone()
+            oce_diag::quoted_identifier(&node.id)
         };
         let keys = authored.as_ref().map_or(&[][..], |graph| graph.keys(index));
         let scope = KeyScope {
@@ -190,7 +191,9 @@ pub(super) fn normalize(
         };
         let aliases = scope.aliases_of(node, budget, diags);
         if budget.has_ended() {
-            // A key's expansion did not fit and is refused; nothing after it is read.
+            if !node.id.is_empty() {
+                diags.remember_source(start, &node.id);
+            }
             return;
         }
         if !aliases.is_empty() {
@@ -204,6 +207,9 @@ pub(super) fn normalize(
                 &written,
                 diags,
             );
+        }
+        if !node.id.is_empty() {
+            diags.remember_source(start, &node.id);
         }
     }
 }
@@ -395,7 +401,7 @@ impl KeyScope<'_> {
         &self,
         key: &str,
         budget: &mut ExpansionBudget,
-        diags: &mut DiagnosticList,
+        diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
         if let Some(defect) = colon_defect(key, |prefix| self.table.contains_key(prefix)) {
             return KeyMeaning::Colon(defect);
@@ -479,7 +485,7 @@ impl KeyScope<'_> {
         &self,
         key: &str,
         budget: &mut ExpansionBudget,
-        diags: &mut DiagnosticList,
+        diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
         let (iri, written) = match expand_key(key, self.table) {
             KeyExpansion::Own(term) => return KeyMeaning::Own(term),
@@ -551,7 +557,7 @@ impl KeyScope<'_> {
         &self,
         node: &Node,
         budget: &mut ExpansionBudget,
-        diags: &mut DiagnosticList,
+        diags: &mut AuthoredDiagnostics,
     ) -> Vec<Alias> {
         let subject = self.subject;
         let scoped = node.other.contains_key("@context");
@@ -561,15 +567,24 @@ impl KeyScope<'_> {
                 break;
             }
             let trimmed = key.trim();
+            let invisible_key = |found| {
+                // A spelling such as `urn:x` can be a full IRI or expand through a
+                // declared prefix. Use the same decision as property lookup.
+                let shown = match expand_token(trimmed, self.table) {
+                    Expansion::Verbatim => oce_diag::quoted_identifier(key),
+                    _ => quoted_key(key),
+                };
+                unread_modeled_key::invisible_refusal(&shown, found, subject)
+            };
             // An invisible character inside the key is refused before anything else is asked of
             // it (issue #691): the key escapes every other check, in any namespace.
             if let Some(found) = unread_modeled_key::invisible(trimmed) {
-                diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
+                diags.raise(|| invisible_key(found));
                 continue;
             }
             if key.starts_with('@') {
                 if let Some(found) = unread_modeled_key::invisible(key) {
-                    diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
+                    diags.raise(|| invisible_key(found));
                 }
                 continue;
             }
@@ -583,7 +598,7 @@ impl KeyScope<'_> {
                                     "property key {:?} on node `{subject}` carries surrounding \
                                      whitespace; without it, it names the modeled term `{term}`; \
                                      write it as `S231:{term}`",
-                                    excerpt(key)
+                                    key_excerpt(key)
                                 ),
                             )
                         });
@@ -646,7 +661,7 @@ impl KeyScope<'_> {
                 // What is left is whitespace around a key no rule reads; where it is a control
                 // character too (a tab, a line break), the key carries one.
                 if !refused && let Some(found) = unread_modeled_key::invisible(key) {
-                    diags.raise(|| unread_modeled_key::invisible_refusal(key, found, subject));
+                    diags.raise(|| invisible_key(found));
                 }
                 continue;
             }
@@ -748,7 +763,7 @@ fn rewrite<'w>(
     subject: &str,
     explicit: &mut dyn FnMut(&str) -> bool,
     written: &dyn Fn(&str) -> Option<&'w str>,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) {
     let Some(mut read) = reread(node, aliases, subject, explicit, written, diags) else {
         return;
@@ -769,7 +784,7 @@ fn reread<'w>(
     subject: &str,
     explicit: &mut dyn FnMut(&str) -> bool,
     written: &dyn Fn(&str) -> Option<&'w str>,
-    diags: &mut DiagnosticList,
+    diags: &mut AuthoredDiagnostics,
 ) -> Option<Node> {
     let mut claimed: BTreeMap<&str, &str> = BTreeMap::new();
     let mut duplicate = false;
@@ -785,11 +800,18 @@ fn reread<'w>(
             diags.raise(|| {
                 malformed(
                     subject,
-                    format!(
-                        "node `{subject}` writes `S231:{}` twice, as `{first}` and as `{}`; \
-                         a property must have exactly one spelling",
-                        alias.term, alias.key
-                    ),
+                    [
+                        "node `",
+                        subject,
+                        "` writes `S231:",
+                        alias.term,
+                        "` twice, as `",
+                        &quoted_key(first),
+                        "` and as `",
+                        &quoted_key(&alias.key),
+                        "`; a property must have exactly one spelling",
+                    ]
+                    .concat(),
                 )
             });
             continue;
@@ -831,7 +853,7 @@ fn reread<'w>(
     match serde_json::from_str::<Node>(&object) {
         Ok(read) => Some(read),
         Err(error) => {
-            let keys: Vec<&str> = aliases.iter().map(|alias| alias.key.as_str()).collect();
+            let keys: Vec<_> = aliases.iter().map(|alias| quoted_key(&alias.key)).collect();
             diags.push(malformed(
                 subject,
                 format!(
@@ -850,19 +872,27 @@ fn reread<'w>(
 /// read from text: those are positions in the node [`reread`] reads, not in the document.
 fn reader_message(error: &serde_json::Error) -> String {
     let message = error.to_string();
-    if error.line() == 0 {
-        return message;
-    }
     let position = format!(" at line {} column {}", error.line(), error.column());
-    match message.strip_suffix(&position) {
-        Some(bare) => bare.to_owned(),
-        None => message,
+    let detail = message.strip_suffix(&position).unwrap_or(&message);
+    // The decoder supplies a Debug-rendered string here, not its source span. Bound that
+    // opaque detail; leave fixed shape errors and already-quoted repeated keys intact.
+    for prefix in ["invalid type: string \"", "invalid value: string \""] {
+        if let Some((written, expected)) = detail
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.rsplit_once("\", expected "))
+        {
+            return format!(
+                "{prefix}{}\", expected {expected}",
+                crate::excerpt::quoted(written)
+            );
+        }
     }
+    detail.to_owned()
 }
 
 /// A `malformed-document` refusal about `subject`.
 fn malformed(subject: &str, message: String) -> Diagnostic {
-    Diagnostic::error(DiagCode::MalformedDocument, message).with_subject(subject.to_owned())
+    Diagnostic::error(DiagCode::MalformedDocument, message).with_subject(subject)
 }
 
 #[cfg(test)]

@@ -184,7 +184,7 @@ fn over_paths(instance: &str, local: &str, count: usize, bytes: usize, used: usi
              use {used} of the 67108864-byte per-document budget"
         ),
     )
-    .with_subject(parameter(instance, local))
+    .with_subject(oce_diag::quoted_identifier(&parameter(instance, local)))
 }
 
 /// The bytes of the paths `<instance IRI>.<base>_<i>` for `i` from 1 to `len` together, added up
@@ -291,7 +291,7 @@ fn a_value_refused_for_its_shape_builds_no_name() {
         assert_eq!(
             diagnostics,
             [Diagnostic::error(DiagCode::GroundingFailed, message)
-                .with_subject(parameter(CON, local))],
+                .with_subject(oce_diag::quoted_identifier(&parameter(CON, local)))],
             "{value}"
         );
         assert!(

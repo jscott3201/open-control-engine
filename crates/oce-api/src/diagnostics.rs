@@ -75,7 +75,10 @@ impl DiagnosticSeverity {
 ///
 /// A present string can identify authored or synthetic content, including class-level or
 /// positional subjects. No provenance is guessed from its spelling, code, or message. Hosts
-/// own authored-target mapping. Text is preserved exactly, with no URI/Unicode normalization.
+/// own authored-target mapping. Receipts copy the producer's displayed text exactly. CXF
+/// reader subjects and identifiers fit 512 bytes before escaping; free text fits 64. The
+/// reader includes `…` within that limit on truncation, then escapes control and format
+/// characters. Distinct authored identities can have the same display.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DiagnosticSubject {
     /// The producer supplied no subject. Sorts before every present subject.
@@ -169,7 +172,7 @@ impl DiagnosticRecord {
 /// as a tie-breaker. The receipt itself drops, merges and remaps nothing. An empty failure
 /// receipt is valid: inspect [`OperationFailure::stage`] and its error/source context.
 ///
-/// One stage returns a bounded list. The CXF reader lists its diagnostics while their messages
+/// One stage returns a bounded list. The CXF reader lists its diagnostics while their displayed messages
 /// and subjects fit 8 MiB (8,388,608 bytes), a subject counted for every diagnostic that carries
 /// it, and ends a longer list with one `resource-limit-exceeded` error that counts the
 /// diagnostics it left out (GitHub issue #695). So the [`DiagnosticStage::Import`] records of a

@@ -57,7 +57,7 @@
 //! of an `@id`, raised through the bounded diagnostic list. Undirected interior ends keep one
 //! pair of indices per distinct relation and at most one finding per distinct end.
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::*;
 
@@ -102,7 +102,7 @@ impl CompositeOrientation {
     pub(in crate::resolve) fn refuse_unreadable_same_composite_relations(
         &self,
         canonical: &CanonicalConnections<'_>,
-        diags: &mut DiagnosticList,
+        diags: &mut ResolverDiagnostics,
     ) {
         let endpoints = &canonical.endpoints;
         let mut drivers: HashMap<EndpointIx, Drivers> = HashMap::new();

@@ -414,6 +414,24 @@ fn unclassifiable_member_rejection_is_tagged_with_the_member_subject() {
 }
 
 #[test]
+fn unclassifiable_member_names_longer_than_free_text_are_shown_whole() {
+    let name = "z".repeat(90);
+    let member = format!("http://example.org#M.c.{name}");
+    let mut doc = unsupported_instance_member_doc();
+    doc["@graph"][1]["S231:hasInstance"][2]["@id"] = json!(member);
+    assert_eq!(
+        reject(&doc),
+        vec![error_with_subject(
+            DiagCode::NonSubsetConstruct,
+            &member,
+            &format!(
+                "composite/unsupported-instance-member: `{name}` is neither a declared port nor a declared parameter of `CDL.Logical.Not`"
+            ),
+        )]
+    );
+}
+
+#[test]
 fn twice_listed_nodeless_member_rejection_is_tagged_with_the_repeated_identity() {
     assert_eq!(
         reject(&colliding_member_identity_doc()),

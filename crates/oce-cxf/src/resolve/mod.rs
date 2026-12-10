@@ -44,7 +44,8 @@ use oce_model::{BlockId, BlockInstance, Connector, ConnectorId, Dir, ModelGraph,
 use crate::dto::{CxfDocument, Node};
 use crate::instance_path_budget::InstancePathBudget;
 use crate::{CxfError, bridge};
-use oce_diag::DiagnosticList;
+mod diagnostic_list;
+pub(crate) use diagnostic_list::ResolverDiagnostics;
 
 mod array_nodes;
 mod attrs;
@@ -112,7 +113,7 @@ fn empty_class(type_iri: &str, child: &str) -> Diagnostic {
         format!(
             "`@type` `{}` names no block class: nothing follows its `#` once the \
              `Buildings.Controls.OBC.` package is taken off",
-            oce_diag::visible(&oce_diag::excerpt(type_iri))
+            oce_diag::quoted_identifier(type_iri)
         ),
     )
     .with_subject(child.to_owned())
@@ -183,8 +184,11 @@ fn constructed_too_large(iri: &str, requested: u64) -> Diagnostic {
 
 /// `diags`, a refusal list raised before any connector exists, in the order every refusal list
 /// is sorted in: by subject, then code, then message, the closing error of a list that ended last.
-pub(crate) fn sorted_refusals(diags: DiagnosticList) -> Vec<Diagnostic> {
-    finalize_diags(diags, &HashMap::new())
+pub(crate) fn sorted_refusals(
+    diags: crate::authored_diagnostics::AuthoredDiagnostics,
+) -> Vec<Diagnostic> {
+    let (list, sources) = diags.into_list();
+    diags::sort_findings(list, &HashMap::new(), &sources)
 }
 
 /// Resolve a CXF document into the flat [`ModelGraph`] (doc 04 §7.1). See the module docs for the
@@ -206,7 +210,7 @@ pub(crate) fn resolve(
         Err(diags) => return Err(CxfError::Validation(sorted_refusals(diags))),
     };
     let doc = &expanded;
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
 
     // --- Step 1: @graph presence + index by @id (DuplicateId / MalformedDocument), and every
     // reference read as its `@id` alone (`reference_keys`). by_id is lookup-only. A poisoned index
@@ -237,7 +241,7 @@ pub(crate) fn resolve(
                     DiagCode::DuplicateId,
                     format!(
                         "duplicate @id `{}` on @graph nodes {first_index} and {index}",
-                        node.id
+                        oce_diag::quoted_identifier(&node.id)
                     ),
                 )
                 .with_subject(node.id.clone()),
@@ -378,7 +382,10 @@ pub(crate) fn resolve(
             diags.push(
                 Diagnostic::error(
                     DiagCode::ClassNotFound,
-                    format!("no registered block class for `{class_path}`"),
+                    format!(
+                        "no registered block class for `{}`",
+                        oce_diag::quoted_identifier(class_path)
+                    ),
                 )
                 .with_subject(child.to_owned()),
             );

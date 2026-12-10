@@ -35,7 +35,7 @@
 
 use std::collections::hash_map::Entry;
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 use oce_model::Dir;
 
 use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
@@ -444,7 +444,7 @@ pub(super) enum Sideless {
 pub(in crate::resolve) fn refuse_undirected_inactive_ends(
     canonical: &CanonicalConnections<'_>,
     declared: &HashMap<&str, Option<Dir>>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let endpoints = &canonical.endpoints;
     let mut seen = vec![false; endpoints.len()];

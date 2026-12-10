@@ -663,7 +663,7 @@ fn a_megabyte_term_is_quoted_in_at_most_64_bytes_by_the_agreement_refusal() {
         [mismatch(
             INNER_INPUT,
             "unit",
-            &format!("`{}…`, `degC`", "K".repeat(64))
+            &format!("`{}…`, `degC`", "K".repeat(61))
         )]
     );
     // More distinct values than a message lists are counted.

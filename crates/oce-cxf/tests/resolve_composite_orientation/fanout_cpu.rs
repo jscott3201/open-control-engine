@@ -137,7 +137,11 @@ fn assert_reported_once(target_kind: FanoutTarget, source: &str, diagnostics: &[
         "{label}: {} diagnostics",
         diagnostics.len()
     );
-    assert_eq!(missing[0].subject.as_deref(), Some(source), "{label}");
+    assert_eq!(
+        missing[0].subject.as_deref(),
+        Some(oce_diag::quoted_identifier(source).as_str()),
+        "{label}"
+    );
     assert!(
         !diagnostics
             .iter()

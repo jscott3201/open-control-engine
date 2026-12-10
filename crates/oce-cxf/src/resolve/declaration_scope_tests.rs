@@ -12,8 +12,8 @@ use oce_expr::EvalResult;
 use oce_model::Value;
 
 use crate::dto::Node;
+use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
-use oce_diag::DiagnosticList;
 
 use super::declaration_scope::{Pass, TaggedFinding, evaluate_declarations, identifier_heads};
 use super::parameter_attrs::CheckedParameters;
@@ -75,7 +75,7 @@ fn evaluate_root(
             .collect::<Vec<_>>(),
     }));
     let map = by_id(nodes);
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     let evaluation = evaluate_declarations(
         &root,
         &[],
@@ -159,7 +159,7 @@ fn own_name_masks_enclosing_binding_even_when_the_own_declaration_cannot_ground(
     }));
     let map = by_id(&nodes);
     let enclosing = vec![(Arc::<str>::from("k"), EvalResult::Scalar(Value::Real(1.0)))];
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     let evaluation = evaluate_declarations(
         &root,
         &[],
@@ -253,7 +253,7 @@ fn self_reference_refuses_as_a_length_one_cycle_never_reading_the_enclosing_bind
     }));
     let map = by_id(&nodes);
     let enclosing = vec![(Arc::<str>::from("x"), EvalResult::Scalar(Value::Real(1.0)))];
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     let evaluation = evaluate_declarations(
         &root,
         &[],

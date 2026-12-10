@@ -350,7 +350,7 @@ fn a_long_retired_namespace_type_is_quoted_as_an_excerpt() {
     node_mut(&mut doc, SOURCE_PORT).insert("@type".into(), json!(token));
     let diags = refusal(&bytes(&doc));
     assert_eq!(diags.len(), 1, "{}", diags.len());
-    let quoted = format!("{RETIRED}{}…", "B".repeat(64 - RETIRED.len()));
+    let quoted = format!("{RETIRED}{}…", "B".repeat(509 - RETIRED.len()));
     assert_eq!(
         diags[0].message,
         format!(

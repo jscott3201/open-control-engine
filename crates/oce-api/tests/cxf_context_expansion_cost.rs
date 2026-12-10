@@ -87,9 +87,6 @@ enum Outcome {
     /// It reads each token in place and refuses each, with a diagnostic that quotes the token as
     /// written.
     RefusedOnceAToken(DiagCode),
-    /// It refuses each term with a diagnostic that names the term's expansion whole, so the
-    /// diagnostic list ends.
-    RefusedUntilTheListEnds(DiagCode),
     /// It reads each token in place and the document loads.
     Loads,
 }
@@ -248,7 +245,7 @@ const ROUTES: &[Route] = &[
                 "{ \"@id\": \"urn:n\" }",
             )
         },
-        outcome: Outcome::RefusedUntilTheListEnds(DiagCode::MalformedDocument),
+        outcome: Outcome::RefusedOnceAToken(DiagCode::MalformedDocument),
     },
 ];
 
@@ -277,6 +274,41 @@ fn load(bytes: &[u8]) -> (AllocationInfo, Result<Vec<Diagnostic>, Vec<Diagnostic
 
 fn bytes(count: usize) -> u64 {
     u64::try_from(count).expect("fits")
+}
+
+#[test]
+fn a_context_binding_list_counts_the_terms_that_do_not_fit() {
+    // Unlike the scaling cases, enough bounded findings from this route alone
+    // fill the real list. Fixed-width sorted names identify the first omission.
+    let tokens = 12_000;
+    let iri = long_iri(64 * 1024);
+    let terms: String = (0..tokens)
+        .map(|i| format!(r#", "p:t{i:05}": "urn:other""#))
+        .collect();
+    let document = with_nodes(&format!(r#", "p": "{iri}"{terms}"#), r#"{"@id":"urn:n"}"#);
+    let (_, outcome) = load(&document);
+    let findings = outcome.expect_err("the bindings conflict");
+    let (last, listed) = findings.split_last().expect("binding findings");
+    let unlisted = tokens - listed.len();
+    assert!(unlisted > 0 && !listed.is_empty());
+    assert!(listed.iter().enumerate().all(|(i, d)| {
+        d.code == DiagCode::MalformedDocument && d.subject.as_deref() == Some(&format!("p:t{i:05}"))
+    }));
+    let size = listed[0].message.len() + "p:t00000".len();
+    assert_eq!(listed.len(), BUDGET / size);
+    assert_eq!(
+        last,
+        &Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            format!(
+                "{unlisted} more diagnostic(s) are not listed, the first of them \
+                 `malformed-document` on `p:t{:05}`: a diagnostic list holds at most \
+                 8388608 bytes of message and subject text",
+                listed.len()
+            )
+        )
+    );
+    assert!(last.message.len() <= 256);
 }
 
 /// The `resource-limit-exceeded` refusal of the `@type` token `token` on `urn:n`, expanding to
@@ -326,20 +358,12 @@ fn every_route_costs_a_multiple_of_the_document_and_never_tokens_times_the_bindi
                     assert!(refused.iter().all(|d| d.code == code), "{name}");
                     // No diagnostic holds the binding: each quotes the token as written.
                     let text: usize = refused.iter().map(|d| d.message.len()).sum();
-                    assert!(text <= 512 * tokens, "{name}: {text} bytes of messages");
+                    // A term and its suggested spelling may each quote a 512-byte identifier.
+                    assert!(
+                        text <= (512 + 2 * 512) * tokens,
+                        "{name}: {text} bytes of messages"
+                    );
                     (0, 0)
-                }
-                Outcome::RefusedUntilTheListEnds(code) => {
-                    let refused = outcome.expect_err(&name);
-                    let (last, listed) = refused.split_last().expect("diagnostics");
-                    assert_eq!(last.code, DiagCode::ResourceLimitExceeded, "{name}");
-                    assert!(listed.iter().all(|d| d.code == code), "{name}");
-                    assert!(!listed.is_empty() && listed.len() < tokens, "{name}");
-                    // Each listed refusal names the term's expansion whole, and building one
-                    // requests several times its text; past the list's end none is built.
-                    // [measured: 59.3 to 59.7 MB requested at every size, 7.1 times the budget;
-                    // 160 to 614 MB when every refusal was built]
-                    (1, 8)
                 }
                 Outcome::Loads => {
                     let warnings = outcome.unwrap_or_else(|refused| panic!("{name}: {refused:?}"));

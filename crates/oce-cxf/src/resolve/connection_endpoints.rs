@@ -24,7 +24,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 use oce_model::{ConnectorId, Dir, ValueType};
 
 use crate::dto::Node;
@@ -221,7 +221,9 @@ impl<'a> EndpointTable<'a> {
                 .flatten(),
             declared_type: (inactive || erased)
                 .then(|| {
-                    node.and_then(|node| try_derive_value_type(node, &mut DiagnosticList::new()))
+                    node.and_then(|node| {
+                        try_derive_value_type(node, &mut ResolverDiagnostics::new())
+                    })
                 })
                 .flatten(),
             survives: false,

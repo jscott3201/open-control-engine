@@ -16,6 +16,73 @@ const PATH_BUDGET: usize = 64 * 1024 * 1024;
 /// The instance IRI of the facade tests' constant, 30 bytes.
 const OWNER: &str = "http://example.org#MinLoop.con";
 
+#[test]
+fn dimension_errors_quote_the_size_term_and_expression_name_separately() {
+    let name = "p".repeat(513);
+    let excerpt = format!("{}…", "p".repeat(61));
+    let identifier = format!("{}…", "p".repeat(509));
+    let padding = " ".repeat(65);
+    for (size, error) in [
+        (
+            name.clone(),
+            format!("sizeOfDimensions \"{excerpt}\" is not parenthesized"),
+        ),
+        (
+            format!("({padding},2)"),
+            format!(
+                "empty array dimension in sizeOfDimensions \"({}…\"",
+                " ".repeat(60)
+            ),
+        ),
+        (
+            format!("({name})"),
+            format!(
+                "array dimension \"{excerpt}\" did not evaluate: unknown identifier: {identifier}"
+            ),
+        ),
+        (
+            format!("(-1,{name})"),
+            format!(
+                "negative array dimension -1 in sizeOfDimensions \"(-1,{}…\"",
+                "p".repeat(57)
+            ),
+        ),
+        (
+            "(true)".into(),
+            "array dimension \"true\" did not evaluate to an Integer".into(),
+        ),
+        (
+            "\tx".into(),
+            r#"sizeOfDimensions "\tx" is not parenthesized"#.into(),
+        ),
+    ] {
+        assert_eq!(
+            super::parse_size_dims(&size, None, &crate::scope_chain::ParamScope::empty()),
+            Err(error)
+        );
+    }
+}
+
+#[test]
+fn a_minted_sibling_name_escapes_embedded_quotes_and_backslashes() {
+    let name = r#"w"\_1"#;
+    let iris = [name];
+    let siblings = crate::parameter_reads::SiblingNames::of(&iris);
+    let mut diags = crate::resolve::ResolverDiagnostics::new();
+    assert!(super::collides_with_sibling(
+        &siblings,
+        name,
+        &|| "urn:p".into(),
+        &mut diags
+    ));
+    assert_eq!(
+        &diags[..],
+        &[oce_diag::Diagnostic::error(oce_diag::DiagCode::ArrayFlattenCollision,
+            r#"array element "w\"\\_1" collides with an existing sibling parameter of the same name"#)
+            .with_subject("urn:p")]
+    );
+}
+
 /// The first `count` names of `base` over `dims`, read one at a time.
 fn names(base: &str, dims: &[usize], count: usize) -> Vec<String> {
     let mut names = ElementNames::new(base, dims);

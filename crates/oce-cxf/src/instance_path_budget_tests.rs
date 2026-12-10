@@ -1,6 +1,6 @@
 //! The budget's own edges, at its real size.
 
-use oce_diag::{DiagCode, EXCERPT_BYTES};
+use oce_diag::DiagCode;
 
 use super::{
     InstancePath, InstancePathBudget, MAX_DOCUMENT_INSTANCE_PATH_BYTES, path_bytes, reserving,
@@ -86,7 +86,9 @@ fn a_refusal_names_its_subject_and_quotes_the_owner_in_an_excerpt() {
         assert_eq!(diagnostic.code, DiagCode::ResourceLimitExceeded);
         assert_eq!(diagnostic.subject.as_deref(), Some("urn:subject"));
         assert!(
-            diagnostic.message.len() < 256 + EXCERPT_BYTES,
+            diagnostic
+                .message
+                .contains(&format!("under `urn:{}…`", "o".repeat(505))),
             "{}",
             diagnostic.message
         );

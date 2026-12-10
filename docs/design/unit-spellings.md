@@ -398,8 +398,8 @@ rejected is under [Rulings](#rulings).
      resolver's existing prefix expansion. Work stays linear in document bytes.
    - **Memory:** one `Arc<str>` a term, as today. Mapped strings are `&'static str`.
    - **No I/O:** no IRI is dereferenced, and nothing touches a network or a file.
-   - **Messages:** a refusal quotes the IRI through the engine's shared excerpt bound
-     (`oce_diag::excerpt`, 64 bytes, cut on a character boundary).
+   - **Messages:** a refusal quotes the IRI at the reader's identifier bound
+     (512 bytes before escaping, cut on a character boundary).
      *Amended at finalisation: the draft proposed 128 bytes before GitHub #623 landed one bound
      for every quoted token. The ruling asks only that the message be truncated.*
    - **Near misses:** a key that names a new spelling only after trimming (`"qudt:hasUnit "`) is
@@ -460,7 +460,7 @@ rejected is under [Rulings](#rulings).
    - **Cost.** Every key of every node passes the check, and one that does not end in `hasUnit`
      is ruled out by that comparison: no near-miss check and no allocation, counted and not
      timed.
-   - **Messages** quote the key and the namespace as written in at most 64 bytes each, with
+   - **Messages** quote the key (512 bytes for a full IRI, 64 otherwise) and the namespace (512 bytes), with
      format and control characters escaped, as the unmapped-IRI refusal does (decision 8), and
      hold no other text of the document's: the node is the subject.
    - **Version:** no bump. Tightening accepted input is not a format change (decision 7, and

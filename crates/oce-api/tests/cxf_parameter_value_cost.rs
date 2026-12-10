@@ -345,11 +345,15 @@ fn a_positional_array_listed_again_grounds_its_values_once() {
         "y".repeat(60 * 1024)
     );
     let node = array(&q, 2, &format!("[ {bad}, {bad} ]"));
-    let document = document(&vec![q; 10_000], &[node]);
+    let document = document(&vec![q.clone(); 10_000], &[node]);
     let (diagnostics, info) = refused(&document);
-    assert_eq!(
-        diagnostics.last().map(|d| d.code),
-        Some(DiagCode::ResourceLimitExceeded)
+    assert_eq!(diagnostics.len(), 20_000);
+    assert!(
+        diagnostics
+            .iter()
+            .all(|d| d.code == DiagCode::GroundingFailed
+                && d.subject.as_deref() == Some(q.as_str())
+                && d.message.contains(&format!("\"{}…\"", "y".repeat(61))))
     );
     // The diagnostic list's budget is also 8 MiB; what is requested is a few times it.
     assert!(

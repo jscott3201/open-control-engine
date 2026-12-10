@@ -46,17 +46,15 @@
 //! place, and joined only through the document's expansion budget where a near-miss check needs
 //! it whole.
 //!
-//! Every message quotes the key as an excerpt of at most 64 bytes with each format or control
-//! character escaped ([`visible`] of [`excerpt`]); the node is the subject and is not repeated.
+//! A malformed colon spelling is quoted as unrecognised key text ([`quoted`], 64 bytes).
+//! A whitespace defect in a `scheme://` spelling uses the IRI limit
+//! ([`crate::excerpt::quoted_key`], 512 bytes). Both escape controls and format characters;
+//! the node is the subject and is not repeated.
 
-use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
+use crate::excerpt::quoted;
+use oce_diag::{DiagCode, Diagnostic};
 
 use super::unread_modeled_key::bare_modeled_name;
-
-/// Authored text as a message quotes it.
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
-}
 
 /// A colon that leaves a key no vocabulary to be read in.
 #[derive(Debug, PartialEq, Eq)]
@@ -170,7 +168,7 @@ pub(super) fn inner_whitespace_refusal(
         (Some(binding), _) => format!(
             "the key is the `@context` term that binds `{}`, which is no modeled property; write \
              the bound property with a prefix or as its full IRI",
-            quoted(binding)
+            oce_diag::quoted_identifier(binding)
         ),
         (None, Some(key)) => format!("write it as `{key}`"),
         (None, None) => "write the modeled key exactly, with no whitespace".to_owned(),
@@ -181,7 +179,7 @@ pub(super) fn inner_whitespace_refusal(
             "property key `{}` holds whitespace inside it, so it is read as no modeled property \
              and what it carries would be left unread; without that whitespace, {without}; \
              {advice}",
-            quoted(key)
+            crate::excerpt::quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())
@@ -293,7 +291,7 @@ mod tests {
         let refused = inner_whitespace_refusal(&long, "it is long", None, None, "urn:n");
         assert_eq!(refused.code, DiagCode::MalformedDocument);
         assert_eq!(refused.subject.as_deref(), Some("urn:n"));
-        assert!(refused.message.contains(&format!("`{}…`", &long[..64])));
+        assert!(refused.message.contains(&format!("`{}…`", &long[..61])));
         assert!(!refused.message.contains(&long[..80]));
         let defect = colon_defect(":unit\u{200b}", |_| false).expect("an empty prefix");
         let refused = colon_refusal(":unit\u{200b}", &defect, "urn:n");

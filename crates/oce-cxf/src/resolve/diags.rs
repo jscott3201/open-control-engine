@@ -26,17 +26,33 @@ pub(super) fn subject_of(c: &Connector) -> Arc<str> {
 /// (connector subjects first), then by `DiagCode` string, then message. Non-connector subjects sort
 /// after all connectors (`u32::MAX`) by their raw subject string — total and panic-free.
 pub(super) fn finalize_diags(
+    diags: super::ResolverDiagnostics,
+    conn_of_iri: &HashMap<&str, ConnectorId>,
+) -> Vec<Diagnostic> {
+    let (list, sources) = diags.into_list();
+    sort_findings(list, conn_of_iri, &sources)
+}
+
+pub(super) fn sort_findings(
     diags: DiagnosticList,
     conn_of_iri: &HashMap<&str, ConnectorId>,
+    sources: &HashMap<*const u8, Arc<str>>,
 ) -> Vec<Diagnostic> {
     // Resolve a subject IRI to its `ConnectorId.0`: either via a real source IRI (in `conn_of_iri`)
     // OR the synthetic `connector#N` form `subject_of` mints for an IRI-less connector. Both must
     // map to the numeric id so the structural diagnostics (single-assignment / direction / type) —
     // which are IRI-less in practice — sort by ascending `ConnectorId.0` per the pinned rule, not
     // by lexicographic string order (where `connector#10` would precede `connector#3`).
+    fn source<'a>(
+        subject: &'a Arc<str>,
+        sources: &'a HashMap<*const u8, Arc<str>>,
+    ) -> &'a Arc<str> {
+        sources.get(&subject.as_ptr()).unwrap_or(subject)
+    }
     let key_cid = |d: &Diagnostic| -> u32 {
         d.subject
-            .as_deref()
+            .as_ref()
+            .map(|s| source(s, sources).as_ref())
             .and_then(|s| {
                 conn_of_iri.get(s).map(|c| c.0).or_else(|| {
                     s.strip_prefix("connector#")
@@ -73,7 +89,12 @@ pub(super) fn finalize_diags(
         }
         a_key
             .cmp(b_key)
-            .then_with(|| a.subject.as_deref().cmp(&b.subject.as_deref()))
+            .then_with(|| {
+                a.subject
+                    .as_ref()
+                    .map(|s| source(s, sources))
+                    .cmp(&b.subject.as_ref().map(|s| source(s, sources)))
+            })
             .then_with(|| a.code.as_str().cmp(b.code.as_str()))
             .then_with(|| a.message.cmp(&b.message))
     });

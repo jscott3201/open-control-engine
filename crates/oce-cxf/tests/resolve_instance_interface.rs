@@ -134,6 +134,40 @@ fn member_guard_naming_an_undeclared_identifier_refuses_with_the_member_subject(
     );
 }
 
+#[test]
+fn guard_errors_name_the_conditional_member_and_the_unknown_parameter() {
+    let name = "p".repeat(513);
+    for (suffix, shown) in [
+        ("a\u{202e}z".to_owned(), format!(r"{EX}a\u{{202E}}z")),
+        (
+            "x".repeat((1 << 20) - EX.len()),
+            format!("{EX}{}…", "x".repeat(509 - EX.len())),
+        ),
+    ] {
+        let doc = guarded_member_doc(&name)
+            .to_string()
+            .replace(&iri("M.pre.y"), &iri(&suffix));
+        let Err(CxfError::Validation(findings)) =
+            import_cxf(doc.as_bytes(), &ResolveOptions::default())
+        else {
+            panic!("expected guard refusal");
+        };
+        let guard: Vec<_> = findings
+            .iter()
+            .filter(|d| d.code == DiagCode::ConditionalGuardUnknownParameter)
+            .collect();
+        assert_eq!(guard.len(), 1);
+        assert_eq!(guard[0].subject.as_deref(), Some(shown.as_str()));
+        assert_eq!(
+            guard[0].message,
+            format!(
+                "conditional guard references unknown parameter `{}…`",
+                "p".repeat(509)
+            )
+        );
+    }
+}
+
 /// A ROOT whose `hasInstance` list carries a valued `gate`, with a conditional `containsBlock`
 /// child guarded by `gate`. The root declares `hasInput`/`hasOutput`, so it is not
 /// derivation-shaped and R19-2 rules its list inert on every path — never the subject and never

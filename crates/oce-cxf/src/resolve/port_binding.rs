@@ -47,7 +47,7 @@
 //! matching signature position. Any other partial match still earns [`DiagCode::PortNameMismatch`]
 //! rather than a guess.
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, ConnectorId};
 
@@ -151,7 +151,7 @@ pub(super) fn check_and_bind(
     subject: &str,
     want: (usize, usize),
     port_iris: (&[&str], &[&str]),
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let got = (block.inputs.len(), block.outputs.len());
     if got != want {
@@ -161,7 +161,8 @@ pub(super) fn check_and_bind(
                 DiagCode::MalformedDocument,
                 format!(
                     "block interface mismatch for `{class_path}`: declared {got_in} \
-                     input(s)/{got_out} output(s), class requires {want_in}/{want_out}"
+                     input(s)/{got_out} output(s), class requires {want_in}/{want_out}",
+                    class_path = oce_diag::quoted_identifier(class_path)
                 ),
             )
             .with_subject(subject.to_owned()),
@@ -184,7 +185,8 @@ pub(super) fn check_and_bind(
                     format!(
                         "block `{class_path}`: {matched} of {total} {side} port(s) name a declared \
                          port of the class and the rest do not, so the port list can be read \
-                         neither by name nor by position"
+                         neither by name nor by position",
+                        class_path = oce_diag::quoted_identifier(class_path)
                     ),
                 )
                 .with_subject(subject.to_owned()),

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use oce_diag::{DiagCode, Diagnostic, Severity};
 use oce_model::{EnumClassId, Value, ValueType};
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use crate::dto::Node;
 
@@ -24,7 +24,7 @@ type Table = Vec<(Arc<str>, Value)>;
 
 /// Hold each entry in its catalog type, in order, with the source IRI `urn:test#Seq.blk.<name>`.
 fn held(class_path: &str, entries: &[(&str, Value)]) -> (Table, Vec<Diagnostic>) {
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     let table = entries
         .iter()
         .map(|(name, value)| {
