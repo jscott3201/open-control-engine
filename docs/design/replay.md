@@ -190,7 +190,9 @@ Integer, all 8 bytes, so the outputs-only figure is exact; its 14 inputs are 8 R
 | outputs and inputs | 180 | 3.1 MB | 15.6 MB |
 | one `ReplayRecord` per frame | ≥ 1,855 + descriptor | ≥ 32 MB | ≥ 160 MB |
 
-A diagnostic row is about 24 B plus its two strings. A snapshot is the size of the engine's state:
+A diagnostic row costs 24 B plus its class and message bytes, 8 B plus the code spelling,
+4 B for the executable-local index and 1 B for path presence. An authored path adds 8 B plus
+its UTF-8 bytes. A snapshot is the size of the engine's state:
 the delay example in [state compatibility](../state-compatibility.md) is about 33 KB, so a snapshot
 every 720 frames (one hour at 5 s) adds about 0.8 MB per day to that model. All of it counts
 against `ReplayLimits::max_trace_bytes`, checked before each chunk allocates.

@@ -20,8 +20,16 @@ impl Block for InterruptedSource {
     }
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         if ctx.t() == 2.0 {
-            ctx.warn("interrupted source", "first");
-            ctx.warn("interrupted source", "second");
+            ctx.warn(
+                "interrupted source",
+                oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+                "first",
+            );
+            ctx.warn(
+                "interrupted source",
+                oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+                "second",
+            );
             assert!(!self.panic_in_emit, "interrupted during emission");
         } else {
             WarningSource.step_algebraic(ctx, inputs, emit);
@@ -32,8 +40,15 @@ impl Block for InterruptedSource {
 struct InterruptedSink(CapturingDiagnostics);
 
 impl Diagnostics for InterruptedSink {
-    fn warn(&self, source: &str, message: &str, time: f64) {
-        self.0.warn(source, message, time);
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        time: f64,
+    ) {
+        self.0.warn(source, block_index, code, message, time);
         panic!("interrupted during publication");
     }
 }

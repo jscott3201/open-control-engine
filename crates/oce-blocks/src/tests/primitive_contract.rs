@@ -4,7 +4,11 @@ use super::common::*;
 fn ctx_warn_uses_scheduler_time_not_block_fabricated_time() {
     let diag = CapturingDiagnostics::default();
     let cx = Ctx::new(3.0, &diag);
-    cx.warn("test.assert", "tripped");
+    cx.warn(
+        "test.assert",
+        crate::RuntimeWarningCode::AssertConditionFalse,
+        "tripped",
+    );
     let events = diag.events.borrow();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].0, "test.assert");

@@ -26,7 +26,7 @@ pub(super) struct CapturingDiagnostics {
 }
 
 impl Diagnostics for CapturingDiagnostics {
-    fn warn(&self, source: &str, message: &str, t: Time) {
+    fn warn(&self, source: &str, _: u32, _: crate::RuntimeWarningCode, message: &str, t: Time) {
         self.events
             .borrow_mut()
             .push((source.to_string(), message.to_string(), t));

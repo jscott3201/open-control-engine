@@ -24,7 +24,8 @@
 //! rows:    count; times (f64 each); status (u8 each); per output its cells (width each);
 //!          u8 has mask, then mask bytes (rows × ceil(N_in / 8)); u8 has inputs, then per input
 //!          its cells
-//! diagnostics: count; per row: u64 frame, f64 time, u8 level (0 Warning), block, message
+//! diagnostics: count; per row: u64 frame, f64 time, u8 level (0 Warning), block, message,
+//!              code string, u32 executable block index, u8 path presence, path string if present
 //! refusals:    count; per row: u64 frame, u8 cause (0 MissingInput, 1 Engine), then
 //!              MissingInput: u64 slot, path; Engine: u8 `EngineRefusal` tag (the facade's
 //!              message text is not encoded)
@@ -64,6 +65,21 @@ impl Writer {
     }
     fn flag(&mut self, b: bool) {
         self.u8(u8::from(b));
+    }
+    fn warning(&mut self, row: &crate::DiagnosticRow) {
+        self.u64(row.frame);
+        self.f64(row.time);
+        self.u8(match row.level {
+            AssertLevel::Warning => 0,
+        });
+        self.str(&row.block);
+        self.str(&row.message);
+        self.str(row.code.as_str());
+        self.u32(row.block_index);
+        self.flag(row.instance_path.is_some());
+        if let Some(path) = &row.instance_path {
+            self.str(path);
+        }
     }
     fn value(&mut self, value: &Value) {
         match value {
@@ -194,13 +210,7 @@ pub(crate) fn encode(trace: &Trace) -> Vec<u8> {
 
     w.len(trace.diagnostics.len());
     for row in &trace.diagnostics {
-        w.u64(row.frame);
-        w.f64(row.time);
-        w.u8(match row.level {
-            AssertLevel::Warning => 0,
-        });
-        w.str(&row.block);
-        w.str(&row.message);
+        w.warning(row);
     }
     w.len(trace.refusals.len());
     for row in &trace.refusals {
@@ -235,5 +245,43 @@ impl Trace {
     #[must_use]
     pub fn canonical_bytes(&self) -> Vec<u8> {
         encode(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absent_empty_and_authored_warning_paths_have_distinct_encodings() {
+        // Hand-encoded prefix: zero frame, negative zero, Warning, empty class/message,
+        // "log-domain", index 0x01020304. Only the path suffix may vary.
+        let prefix = [
+            &[0; 8][..],
+            &(-0.0_f64).to_bits().to_le_bytes(),
+            &[0; 17],
+            b"\x0a\0\0\0\0\0\0\0log-domain",
+            &[4, 3, 2, 1],
+        ]
+        .concat();
+        for (path, suffix) in [
+            (None, &[0][..]),
+            (Some(""), &b"\x01\0\0\0\0\0\0\0\0"[..]),
+            (Some("X"), &b"\x01\x01\0\0\0\0\0\0\0X"[..]),
+        ] {
+            let row = crate::DiagnosticRow {
+                frame: 0,
+                time: -0.0,
+                level: AssertLevel::Warning,
+                block: String::new(),
+                message: String::new(),
+                code: oce_api::RuntimeWarningCode::LogDomain,
+                block_index: 0x0102_0304,
+                instance_path: path.map(str::to_owned),
+            };
+            let mut w = Writer(Vec::new());
+            w.warning(&row);
+            assert_eq!(w.0, [prefix.as_slice(), suffix].concat());
+        }
     }
 }

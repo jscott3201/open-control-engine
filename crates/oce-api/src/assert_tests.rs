@@ -37,7 +37,11 @@ impl Block for WarningBlock {
         _inputs: &[Value],
         _emit: &mut dyn FnMut(usize, Value),
     ) {
-        ctx.warn("test.WarningBlock", "assertion tripped");
+        ctx.warn(
+            "test.WarningBlock",
+            oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+            "assertion tripped",
+        );
     }
 }
 

@@ -237,6 +237,7 @@ impl Block for CalendarTime {
         if fields.is_none() {
             ctx.warn(
                 self.signature().class_path,
+                crate::RuntimeWarningCode::CalendarTimeUnavailable,
                 crate::warning_budget::CALENDAR_WARNING,
             );
         }

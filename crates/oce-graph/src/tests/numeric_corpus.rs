@@ -115,7 +115,7 @@ fn invalid_ring_occupancy_precedes_a_nonfinite_accumulator() {
 fn an_interrupted_frame_refuses_even_a_numerically_faulting_continuation() {
     struct InterruptOnCoalescing;
     impl Diagnostics for InterruptOnCoalescing {
-        fn warn(&self, source: &str, _: &str, _: f64) {
+        fn warn(&self, source: &str, _: u32, _: oce_blocks::RuntimeWarningCode, _: &str, _: f64) {
             assert_ne!(source, "CDL.Reals.MovingAverage", "interrupt coalescing");
         }
     }

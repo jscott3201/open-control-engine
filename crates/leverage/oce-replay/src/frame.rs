@@ -176,8 +176,18 @@ fn record_outputs(
         column.push(value);
     }
     for event in frame.diagnostics() {
-        trace.sparse_bytes += 24 + (event.block.len() + event.message.len()) as u64;
+        let path = frame.instance_path(event.block_index);
+        trace.sparse_bytes += 24
+            + (event.block.len() + event.message.len()) as u64
+            + 8
+            + event.code.as_str().len() as u64
+            + 4
+            + 1
+            + path.map_or(0, |iri| 8 + iri.len() as u64);
         trace.diagnostics.push(DiagnosticRow {
+            code: event.code,
+            block_index: event.block_index,
+            instance_path: path.map(str::to_owned),
             frame: row,
             block: event.block.clone(),
             message: event.message.clone(),

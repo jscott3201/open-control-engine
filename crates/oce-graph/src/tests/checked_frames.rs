@@ -187,15 +187,25 @@ fn faults_in_either_pass_discard_writes_and_warnings_before_retry() {
     assert_eq!(*events, *oracle.events.borrow());
     let messages: Vec<_> = events
         .iter()
-        .map(|(_, message, time)| (message.as_str(), *time))
+        .map(|event| {
+            assert_eq!(
+                event.code,
+                oce_blocks::RuntimeWarningCode::AssertConditionFalse
+            );
+            (
+                event.block_index,
+                event.message.as_str(),
+                f64::from_bits(event.time_bits),
+            )
+        })
         .collect();
     assert_eq!(
         messages,
         [
-            ("first", 0.0),
-            ("second", 0.0),
-            ("first", 2.0),
-            ("second", 2.0)
+            (0, "first", 0.0),
+            (1, "second", 0.0),
+            (0, "first", 2.0),
+            (1, "second", 2.0)
         ]
     );
 }
@@ -289,11 +299,23 @@ fn a_custom_emitter_can_exhaust_records_or_text_but_a_numeric_fault_wins() {
             }
             if matches!(inputs[0], Value::Boolean(true)) {
                 // Enough text space, but only one record.
-                ctx.warn("", "a");
-                ctx.warn("", "b");
+                ctx.warn(
+                    "",
+                    oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+                    "a",
+                );
+                ctx.warn(
+                    "",
+                    oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+                    "b",
+                );
             } else {
                 // One record with a message one byte longer than the declared maximum.
-                ctx.warn(self.signature().class_path, "ab");
+                ctx.warn(
+                    self.signature().class_path,
+                    oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+                    "ab",
+                );
             }
         }
     }
@@ -340,7 +362,7 @@ fn unwinding_during_publication_never_replays_a_warning() {
 
     struct Interrupt;
     impl Diagnostics for Interrupt {
-        fn warn(&self, _: &str, _: &str, _: f64) {
+        fn warn(&self, _: &str, _: u32, _: oce_blocks::RuntimeWarningCode, _: &str, _: f64) {
             panic!("host callback interrupted");
         }
     }

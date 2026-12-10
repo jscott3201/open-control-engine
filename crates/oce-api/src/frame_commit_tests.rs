@@ -104,7 +104,7 @@ fn inject(cause: &str, engine: &mut Engine, frame: &mut PreparedInputFrame) {
                 .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
                 .unwrap();
         }
-        "stale" => frame.generation = Arc::new(()),
+        "stale" => frame.generation = Arc::default(),
         "nan" => frame.time = f64::NAN,
         "infinity" => frame.time = f64::INFINITY,
         "negative-infinity" => frame.time = f64::NEG_INFINITY,
@@ -474,7 +474,7 @@ fn blob_warning_unwind_requires_a_fresh_executable() {
     use oce_graph::blob::{Executable, StateWordsRefusal};
     struct InterruptedWarning;
     impl oce_blocks::Diagnostics for InterruptedWarning {
-        fn warn(&self, _: &str, _: &str, _: f64) {
+        fn warn(&self, _: &str, _: u32, _: oce_blocks::RuntimeWarningCode, _: &str, _: f64) {
             panic!("interrupted warning");
         }
     }
@@ -512,12 +512,12 @@ fn retained_context_is_private_and_survives_replacement_without_rebinding() {
     let mut engine = loaded();
     let prepared = plan(&engine, 0.0);
     let result = engine.execute_frame(prepared).unwrap();
-    assert!(Arc::ptr_eq(&result._generation, &engine.frame_generation));
+    assert!(Arc::ptr_eq(&result.generation, &engine.frame_generation));
     let cloned = result.clone();
-    assert!(Arc::ptr_eq(&result._generation, &cloned._generation));
+    assert!(Arc::ptr_eq(&result.generation, &cloned.generation));
     let debug = format!("{result:?}");
     assert!(!debug.contains("generation"));
     engine.load_cxf(DELAY).unwrap();
-    assert!(!Arc::ptr_eq(&result._generation, &engine.frame_generation));
+    assert!(!Arc::ptr_eq(&result.generation, &engine.frame_generation));
     assert_eq!(format!("{result:?}"), debug);
 }

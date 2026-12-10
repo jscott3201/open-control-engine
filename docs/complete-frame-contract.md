@@ -140,8 +140,11 @@ correlation, including two successes at the same time and an intervening refused
 assertion diagnostics follow the existing **Warning-only** law: warnings do not reject or roll back
 a transition, escalate to an Error level, or implement an interlock. Collection covers execution
 diagnostics, not load/export receipt history, host quality assessments or persistence/write errors.
-Diagnostic source semantics are preserved; no new instance-identity promise is inferred. Wall-clock
-latency measurements are not deterministic replay identity.
+Each warning retains its class, executable-local block index, stable cause code, exact message,
+model-time bits and level. Both `CompletedFrame::instance_path` and `SlotFrame::instance_path`
+resolve the index through that frame's immutable generation of the model's authored IRIs.
+An absent IRI stays absent. A reload cannot relabel a retained result; a recompile may renumber
+blocks, so compare authored paths across compilations. Wall-clock latency is not replay identity.
 
 Producing or retaining an output frame means computation completed, not that an adapter persisted it
 or equipment received it. Execution performs no storage write and has no post-write error path.
@@ -470,8 +473,10 @@ of the engine allocates.
   require the named path's error and an unchanged image, count one core transition per accepted
   slot frame and none per refusal, and pin warning-record parity and reuse.
 - [Census](../crates/oce-api/tests/slot_frames.rs): every frame of the 46 fixtures measured on its
-  own with a positive control; zero allocations on all 7,357 frames that grow no warning record,
-  and the three that do are reported.
+  own with a positive control. On the 64-bit host the six frames that grow warning records total
+  20 allocations (2,335 bytes); the other 7,354 frames allocate nothing. Alternating two warning
+  sources with 2,052- and 4,100-byte authored IRIs costs no allocations after the first frame,
+  including the path lookup.
 - [Output types](../crates/oce-api/tests/slot_output_types.rs): for the 46 fixtures and the two
   library rules, each of the 134 output slots is typed before any frame as its document node
   declares it (a `serde_json` walk that shares no engine helper, with a transposition control on the

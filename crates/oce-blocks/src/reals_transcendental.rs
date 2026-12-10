@@ -202,7 +202,11 @@ impl Block for Atan2 {
         let u1 = read_real(inputs, 0);
         let u2 = read_real(inputs, 1);
         if u1 == 0.0 && u2 == 0.0 {
-            ctx.warn("CDL.Reals.Atan2", crate::warning_budget::ATAN2_WARNING);
+            ctx.warn(
+                "CDL.Reals.Atan2",
+                crate::RuntimeWarningCode::Atan2BothZero,
+                crate::warning_budget::ATAN2_WARNING,
+            );
         }
         emit_real(0, math::atan2(u1, u2), emit);
     }
@@ -311,5 +315,5 @@ fn warn_if_not_positive(ctx: &Ctx<'_>, class_path: &'static str, message: &'stat
     if u > 0.0 {
         return;
     }
-    ctx.warn(class_path, message);
+    ctx.warn(class_path, crate::RuntimeWarningCode::LogDomain, message);
 }

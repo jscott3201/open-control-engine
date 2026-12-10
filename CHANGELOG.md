@@ -104,6 +104,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Execution core
 
+- Runtime warnings identify the emitting block by executable-local index and stable cause code.
+  Named and slot frames resolve the optional authored IRI from the emitting model. Exact replay
+  compares the index and code; historical traces retain both and the resolved path. Warning-bearing
+  replay records have different bytes and therefore different content IDs; `Trace::canonical_bytes()`
+  also changes for warning rows. The signatures of `Diagnostics::warn` and `Ctx::warn` and the public
+  fields of `AssertEvent` and `DiagnosticRow` change. Authored Assert messages, warning order and
+  blob bytes are unchanged (GitHub #523).
+
 - Hosts can opt into checked execution with `Engine::with_execution_mode` or the blob
   `CheckedExecutable`. A numeric refusal identifies the first live non-finite value and
   preserves the last accepted frame for capture or retry. Checked loads and rebuilds reserve

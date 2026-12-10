@@ -1,6 +1,7 @@
 //! Independent pins for the registry warning inventory and its per-instance upper bounds.
 
 use super::*;
+use crate::RuntimeWarningCode;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::{collections::BTreeMap, fs, path::Path};
 use syn::{
@@ -12,28 +13,34 @@ use syn::{
 // callers of the same emitting helper, so pin the callers as well as the statement.
 const SITES: &[(&str, &str)] = &[
     // Ctx::warn forwards to the sink; this is not an additional per-instance record.
-    ("lib.rs", "self.diag.warn(source,message,self.t);"),
+    (
+        "lib.rs",
+        "self.diag.warn(source,self.block_index,code,message,self.t);",
+    ),
     (
         "logical.rs",
-        r#"ctx.warn("CDL.Logical.Sources.SampleTrigger",SAMPLE_SPAN_WARNING);"#,
+        r#"ctx.warn("CDL.Logical.Sources.SampleTrigger",crate::RuntimeWarningCode::SampleTriggerSpan,SAMPLE_SPAN_WARNING);"#,
     ),
     (
         "reals_filters.rs",
-        r#"ctx.warn("CDL.Reals.Derivative",crate::warning_budget::DERIVATIVE_WARNING);"#,
+        r#"ctx.warn("CDL.Reals.Derivative",crate::RuntimeWarningCode::DerivativeTimeConstantClamped,crate::warning_budget::DERIVATIVE_WARNING);"#,
     ),
     (
         "reals_moving_average.rs",
-        r#"ctx.warn("CDL.Reals.MovingAverage",COALESCED_WARNING);"#,
+        r#"ctx.warn("CDL.Reals.MovingAverage",crate::RuntimeWarningCode::MovingAverageCoalesced,COALESCED_WARNING);"#,
     ),
     (
         "reals_sources.rs",
-        "ctx.warn(self.signature().class_path,crate::warning_budget::CALENDAR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::CalendarTimeUnavailable,crate::warning_budget::CALENDAR_WARNING);",
     ),
     (
         "reals_transcendental.rs",
-        r#"ctx.warn("CDL.Reals.Atan2",crate::warning_budget::ATAN2_WARNING);"#,
+        r#"ctx.warn("CDL.Reals.Atan2",crate::RuntimeWarningCode::Atan2BothZero,crate::warning_budget::ATAN2_WARNING);"#,
     ),
-    ("reals_transcendental.rs", "ctx.warn(class_path,message);"),
+    (
+        "reals_transcendental.rs",
+        "ctx.warn(class_path,crate::RuntimeWarningCode::LogDomain,message);",
+    ),
     (
         "reals_transcendental.rs",
         r#"warn_if_not_positive(ctx,"CDL.Reals.Log",LOG_DOMAIN_WARNING,u);"#,
@@ -44,35 +51,35 @@ const SITES: &[(&str, &str)] = &[
     ),
     (
         "routing.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorEmpty,EXTRACTOR_WARNING);",
     ),
     (
         "routing.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorIndexClamped,EXTRACTOR_WARNING);",
     ),
     (
         "routing_boolean.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorEmpty,EXTRACTOR_WARNING);",
     ),
     (
         "routing_boolean.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorIndexClamped,EXTRACTOR_WARNING);",
     ),
     (
         "routing_integer.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorEmpty,EXTRACTOR_WARNING);",
     ),
     (
         "routing_integer.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorIndexClamped,EXTRACTOR_WARNING);",
     ),
     (
         "utilities.rs",
-        "ctx.warn(self.signature().class_path,crate::warning_budget::SOLAR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::SunRiseSetUnavailable,crate::warning_budget::SOLAR_WARNING);",
     ),
     (
         "utilities.rs",
-        "ctx.warn(self.signature().class_path, &self.message);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::AssertConditionFalse, &self.message);",
     ),
 ];
 
@@ -206,6 +213,97 @@ fn warning_statements_and_shared_helper_callers_match_the_reservation_inventory(
         .collect();
     expected.sort();
     assert_eq!(actual, expected);
+}
+
+macro_rules! pinned_warning_codes {
+    ($($variant:ident => $text:literal, $classes:expr;)+) => {
+        const PINNED_CODES: &[RuntimeWarningCode] = &[$(RuntimeWarningCode::$variant,)+];
+
+        fn pin(code: RuntimeWarningCode) -> (&'static str, &'static [&'static str]) {
+            match code {
+                $(RuntimeWarningCode::$variant => ($text, $classes),)+
+            }
+        }
+    };
+}
+
+const EXTRACTORS: &[&str] = &[
+    "CDL.Routing.BooleanExtractor",
+    "CDL.Routing.RealExtractor",
+    "CDL.Routing.IntegerExtractor",
+];
+
+pinned_warning_codes! {
+    MovingAverageCoalesced => "moving-average-coalesced", &["CDL.Reals.MovingAverage"];
+    DerivativeTimeConstantClamped => "derivative-time-constant-clamped", &["CDL.Reals.Derivative"];
+    Atan2BothZero => "atan2-both-zero", &["CDL.Reals.Atan2"];
+    LogDomain => "log-domain", &["CDL.Reals.Log", "CDL.Reals.Log10"];
+    ExtractorEmpty => "extractor-empty", EXTRACTORS;
+    ExtractorIndexClamped => "extractor-index-clamped", EXTRACTORS;
+    CalendarTimeUnavailable => "calendar-time-unavailable", &["CDL.Reals.Sources.CalendarTime"];
+    SunRiseSetUnavailable => "sun-rise-set-unavailable", &["CDL.Utilities.SunRiseSet"];
+    AssertConditionFalse => "assert-condition-false", &["CDL.Utilities.Assert"];
+    SampleTriggerSpan => "sample-trigger-span", &["CDL.Logical.Sources.SampleTrigger"];
+}
+
+#[test]
+fn runtime_warning_names_are_exact_and_reserved_only_for_their_producers() {
+    let mut seen = std::collections::BTreeSet::new();
+    for &code in PINNED_CODES {
+        let (spelling, classes) = pin(code);
+        assert_eq!(code.as_str(), spelling);
+        assert!(seen.insert(spelling), "duplicate spelling {spelling}");
+        // The digit in the established CDL Atan2 name is the sole exception.
+        assert!(
+            !spelling.is_empty()
+                && spelling.bytes().all(|b| b.is_ascii_lowercase()
+                    || b == b'-'
+                    || (code == RuntimeWarningCode::Atan2BothZero && b == b'2'))
+        );
+        assert_eq!(RuntimeWarningCode::parse(code.as_str()), Some(code));
+        assert!(!classes.is_empty(), "no producer pinned for {code:?}");
+        for class in classes {
+            assert!(crate::lookup(class).is_some(), "unregistered {class}");
+        }
+    }
+    let defaults = ParamTable::default();
+    for entry in crate::registry::all_entries() {
+        let class = entry.class_path;
+        let codes = RuntimeWarningCode::for_class(class);
+        let expected: Vec<_> = PINNED_CODES
+            .iter()
+            .copied()
+            .filter(|code| pin(*code).1.contains(&class))
+            .collect();
+        assert_eq!(codes, expected, "{class}");
+        assert_eq!(
+            codes.is_empty(),
+            warning_message_bytes(class, &defaults).is_none(),
+            "{class}: warning codes and message budget must agree"
+        );
+    }
+    assert!(RuntimeWarningCode::for_class("Unregistered").is_empty());
+    for text in ["", "Log-Domain", "log-domain "] {
+        assert_eq!(RuntimeWarningCode::parse(text), None);
+    }
+}
+
+#[test]
+fn assert_event_schema_lists_each_runtime_warning_code_once() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../oce-api/contracts/assertions.schema.json"
+    ))
+    .expect("valid assertions schema");
+    let mut declared: Vec<_> = schema["types"]["AssertEvent"]["code"]
+        .as_array()
+        .expect("AssertEvent.code must be an array")
+        .iter()
+        .map(|value| value.as_str().expect("warning code must be a string"))
+        .collect();
+    let mut expected: Vec<_> = PINNED_CODES.iter().map(|code| code.as_str()).collect();
+    declared.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(declared, expected);
 }
 
 #[test]

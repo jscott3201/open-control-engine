@@ -20,7 +20,15 @@ use crate::state_old_layout::snapshot_bytes::{reseal, restore_from_bytes};
 struct Warnings(Cell<usize>);
 
 impl oce_blocks::Diagnostics for Warnings {
-    fn warn(&self, _source: &str, _message: &str, _t: f64) {
+    fn warn(
+        &self,
+        _source: &str,
+        _: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        _message: &str,
+        _t: f64,
+    ) {
+        assert_eq!(code, oce_blocks::RuntimeWarningCode::SampleTriggerSpan);
         self.0.set(self.0.get() + 1);
     }
 }

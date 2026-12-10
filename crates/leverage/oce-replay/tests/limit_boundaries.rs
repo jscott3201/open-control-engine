@@ -461,3 +461,36 @@ fn snapshots_count_toward_the_trace_byte_cap() {
         Err(ReplayError::TraceTooLarge { .. })
     ));
 }
+
+#[test]
+fn the_complete_authored_warning_path_counts_on_its_frame() {
+    let path = format!("urn:assert#{}", "w".repeat(4096));
+    let doc = include_str!("../../../oce-api/tests/fixtures/assertion_model.jsonld")
+        .replace("urn:assert#check", &path);
+    let run = |cap| {
+        let mut engine = oce_api::Engine::new();
+        engine.load_cxf(doc.as_bytes()).unwrap();
+        let map = path_map(&engine, &MissingPolicy::Refuse);
+        let frames = vec![(0.0, vec![Value::Boolean(false)])];
+        let source = columnar(&map, &frames);
+        let mut options = ReplayOptions::new(TimeBase::Recorded);
+        options.limits.max_trace_bytes = cap;
+        let mut replay = Replay::new(engine, map, source, options).unwrap();
+        replay.advance(1)?;
+        Ok::<_, ReplayError>(replay.finish().1)
+    };
+    // Time + status (no boundary outputs). Sparse base, class/message, code prefix and
+    // spelling, block index, presence tag, and the path's u64 length plus UTF-8 bytes.
+    let total = 9 + 24 + 20 + 18 + 8 + 22 + 4 + 1 + 8 + path.len() as u64;
+    let trace = run(total).unwrap();
+    assert_eq!(trace.byte_size(), total);
+    let [w] = trace.diagnostics() else {
+        panic!("one false Assert")
+    };
+    assert_eq!(w.code, oce_api::RuntimeWarningCode::AssertConditionFalse);
+    assert_eq!(w.block_index, 0);
+    assert_eq!(w.instance_path.as_deref(), Some(path.as_str()));
+    assert!(
+        matches!(run(total - 1), Err(ReplayError::TraceTooLarge { limit }) if limit == total - 1)
+    );
+}

@@ -167,7 +167,11 @@ impl Block for BooleanExtractor {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let index = read_int(inputs, 0);
         if self.nin == 0 {
-            ctx.warn(self.signature().class_path, EXTRACTOR_WARNING);
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::ExtractorEmpty,
+                EXTRACTOR_WARNING,
+            );
             emit(0, Value::Boolean(false));
             return;
         }
@@ -181,7 +185,11 @@ impl Block for BooleanExtractor {
                 .unwrap_or(self.nin)
         };
         if usize::try_from(index).ok() != Some(clamped) {
-            ctx.warn(self.signature().class_path, EXTRACTOR_WARNING);
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::ExtractorIndexClamped,
+                EXTRACTOR_WARNING,
+            );
         }
         emit(0, Value::Boolean(read_bool(inputs, clamped)));
     }

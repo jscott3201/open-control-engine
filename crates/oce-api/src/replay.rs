@@ -96,6 +96,12 @@ pub enum ReplayError {
         /// Carried tag.
         tag: u8,
     },
+    /// Unrecognized canonical runtime warning code.
+    #[error("unknown replay warning code at {offset}")]
+    UnknownWarningCode {
+        /// Start of the length-prefixed spelling.
+        offset: usize,
+    },
     /// A length-delimited string is not UTF-8.
     #[error("invalid replay UTF-8 at {offset}")]
     Utf8 {
@@ -338,6 +344,8 @@ impl ReplayRecord {
             .zip(actual)
             .position(|(a, b)| {
                 a.block != b.block
+                    || a.block_index != b.block_index
+                    || a.code != b.code
                     || a.message != b.message
                     || a.t.to_bits() != b.t.to_bits()
                     || a.level != b.level

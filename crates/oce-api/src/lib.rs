@@ -140,6 +140,7 @@ pub use io::{
 };
 pub use loading::{LoadReport, LoadedModel};
 pub use observations::{AssertEvent, AssertLevel};
+pub use oce_blocks::RuntimeWarningCode;
 /// This build's engine version: the major, minor and patch of the workspace version that the core
 /// crates and `oce-api` share (`workspace.package.version`). A pre-release or build suffix is
 /// dropped, so `0.5.0-rc.1` and `0.5.0` are the same engine version.

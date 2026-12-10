@@ -40,9 +40,9 @@ fn init_warning_source_uses_noop_diagnostics_and_tick_delivers_to_sink() {
     tick_with_diag(&b.model, &sched, &b.blocks, &mut state, 3.0, &diag);
     let events = diag.events.borrow();
     assert_eq!(events.len(), 1);
-    assert_eq!(events[0].0, "test.WarningSource");
-    assert_eq!(events[0].1, "init and tick warning");
-    assert_eq!(events[0].2.to_bits(), 3.0f64.to_bits());
+    assert_eq!(events[0].source, "test.WarningSource");
+    assert_eq!(events[0].message, "init and tick warning");
+    assert_eq!(events[0].time_bits, 3.0f64.to_bits());
 }
 
 fn run_stateful_blocks_for(times: &[f64]) -> RunState {

@@ -176,12 +176,13 @@ they do not promise new JSON wire codecs or schema-driven runtime validation.
 | [Values](../crates/oce-api/contracts/values.schema.json) | Existing `Value`, `ValueType` and `ConnectorId` aliases remain. Real values use bit-preserving binary64; enums retain class and ordinal. Constructor representability does not establish operation-specific validity. Connector IDs are model-local indices. |
 | [IO](../crates/oce-api/contracts/io.schema.json) | Existing point fields and declared static attributes; enums project to `Int`, strings are omitted. Current inventory classification/defaults are explicit. |
 | [Parameters](../crates/oce-api/contracts/parameters.schema.json) | Existing tune-at-rest rows and available static bounds. Absent bounds do not establish freedom from cross-parameter rules. Unit/quantity provenance is currently absent. |
-| [Assertions](../crates/oce-api/contracts/assertions.schema.json) | `CompletedFrame::diagnostics` retains all block warnings, including Assert and other classes. Sources are currently class-level, not guaranteed instances. Repeated false Assert inputs warn each evaluation; true is silent. |
+| [Assertions](../crates/oce-api/contracts/assertions.schema.json) | Each warning retains its class, executable-local `block_index`, `RuntimeWarningCode`, exact message, model time and level. Resolve the optional authored IRI with the emitting frame's `instance_path`. False Assert inputs emit `assert-condition-false` each evaluation with the authored message; true is silent. |
 | [Execution profile](../crates/oce-api/contracts/execution-profile.schema.json) | Fixed HostTick v1: one advance per accepted complete frame, including equal timestamps; no Modelica same-time event iteration. Descriptive, not a runtime selector or snapshot revision. |
 
 Every completed frame retains warnings. There is no public no-op-sink execution profile or engine
 write-back route. Load has no external side effect and commit ordering is unchanged. These descriptors add no rollback,
-warn-once, escalation, scheduler, equipment policy or safety guarantee. The separately documented
+escalation, scheduler, equipment policy or safety guarantee. Collection preserves duplicates;
+MovingAverage, Derivative, SunRiseSet and SampleTrigger implement their own warn-once state. The separately documented
 serialized [admission](host-responsibilities.md#treat-untrusted-cxf-as-untrusted-input) and
 [replacement](host-responsibilities.md#load-replacement-leaves-no-external-effect) policy
 uses `Import` for byte refusals without adding/reordering stages or changing descriptor bytes.

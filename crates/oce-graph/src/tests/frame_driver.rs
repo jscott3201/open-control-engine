@@ -163,7 +163,7 @@ fn an_accepted_frame_stages_every_target_evaluates_once_and_advances_clock_and_s
     assert_eq!(rig.state.t.to_bits(), 2.0_f64.to_bits());
     // The sink is the caller's: one warning per evaluation, stamped with the frame time.
     assert_eq!(sink.events.borrow().len(), 1);
-    assert_eq!(sink.events.borrow()[0].2.to_bits(), 2.0_f64.to_bits());
+    assert_eq!(sink.events.borrow()[0].time_bits, 2.0_f64.to_bits());
     // The delay emits its seed on the first sample, then the latched input on the next one.
     assert!(rig.state.values[rig.delay_out.0 as usize].bit_eq(&real(0.0)));
     assert_eq!(
