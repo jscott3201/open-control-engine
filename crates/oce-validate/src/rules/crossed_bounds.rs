@@ -197,14 +197,14 @@ fn check_combined_input_domains(model: &ModelGraph, diags: &mut Findings) {
     // of the path's allocation first, which name the same text: every input a boundary input
     // drives shares the boundary's IRI, so each but the first joins its group without the path
     // being compared again, where a lookup by text cost the path's length for each (issue #811).
-    let mut position_of: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut position_of: BTreeMap<&Arc<str>, usize> = BTreeMap::new();
     let mut position_of_allocation: HashMap<(*const u8, usize), usize> = HashMap::new();
     let mut members_of: Vec<(bool, Vec<&Attrs>)> = Vec::new();
     // A set, so each input asks at a fixed cost: searching the list for every input was quadratic
     // in a boundary's fan-out (issue #811).
     let external_inputs: BTreeSet<ConnectorId> = model.external_inputs.iter().copied().collect();
     for connector in &model.connectors {
-        let (Dir::In, Some(iri)) = (connector.dir, connector.iri.as_deref()) else {
+        let (Dir::In, Some(iri)) = (connector.dir, connector.iri.as_ref()) else {
             continue;
         };
         let at = *position_of_allocation
@@ -220,7 +220,7 @@ fn check_combined_input_domains(model: &ModelGraph, diags: &mut Findings) {
         entry.1.push(&connector.attrs);
     }
     for input in &model.boundary_inputs {
-        if let Some(&at) = position_of.get(input.iri.as_ref()) {
+        if let Some(&at) = position_of.get(&input.iri) {
             members_of[at].1.push(&input.attrs);
         }
     }
@@ -253,7 +253,7 @@ fn check_combined_input_domains(model: &ModelGraph, diags: &mut Findings) {
                      satisfies them all"
                 ),
             )
-            .with_subject(Arc::from(path)),
+            .with_subject(Arc::clone(path)),
         );
     }
 }

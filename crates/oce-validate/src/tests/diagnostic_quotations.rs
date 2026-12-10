@@ -204,7 +204,14 @@ fn parseable_zero_padded_matrix_and_offset_names_keep_the_display_limit() {
 
 #[test]
 fn unit_quantity_and_display_unit_compare_complete_labels_and_show_free_text() {
-    for (raw, shown) in fields("", 64) {
+    // At byte 60, 界 straddles the cut at 61. The literal backslash and quote need
+    // delimiter escapes; the backslash introduced by rendering the tab must stay single.
+    let pad = "x".repeat(57);
+    let prefix = format!("\\\"\t{pad}");
+    let shown = format!(r#"\\\"\u{{0009}}{pad}"#);
+    for (tail, first, second) in [("界", "界", "界z"), ("界x", "界x", "…"), ("界xy", "…", "…")]
+    {
+        let raw = format!("{prefix}{tail}");
         for attr in ["unit", "quantity", "displayUnit"] {
             let attrs = |label: &str| {
                 let mut attrs = RealAttrs::default();
@@ -233,11 +240,9 @@ fn unit_quantity_and_display_unit_compare_complete_labels_and_show_free_text() {
                 result.expect_err("conflict").diagnostics
             };
             assert_eq!(findings.len(), 1);
-            assert!(
-                findings[0]
-                    .message
-                    .contains(&format!("{attr} values [\"{shown}\","))
-            );
+            assert!(findings[0].message.contains(&format!(
+                "{attr} values [\"{shown}{first}\", \"{shown}{second}\"]"
+            )));
         }
     }
 }

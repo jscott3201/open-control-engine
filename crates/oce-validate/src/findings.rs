@@ -1,4 +1,6 @@
 //! Validation orders findings by the complete model identity, even when two subjects display alike.
+//! The text budget charges displayed messages and subjects. Per-record storage and the `sources`
+//! map used for sorting are uncharged; the map holds handles to the original subject allocations.
 
 use std::collections::HashMap;
 use std::ops::Deref;

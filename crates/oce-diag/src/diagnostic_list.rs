@@ -1,5 +1,5 @@
-//! A diagnostic list held to a budget of text: the CXF reader's (GitHub issue #695) and each list
-//! the validator builds (issue #726).
+//! A diagnostic list held to a budget of text: the CXF reader's (GitHub issue #695), the
+//! validator's (issue #726) and the exporter's.
 //!
 //! A diagnostic copies document text: its subject is an `@id` as authored or expanded, and most
 //! messages name that `@id` again. Nothing else ties the number of diagnostics to the length of
@@ -38,8 +38,8 @@
 //! The list reads as a slice of everything it holds, the closing error included, so
 //! `is_empty()` and [`crate::has_errors`] see a list that has ended as non-empty and failed.
 //!
-//! Two stages build one: `oce-cxf`, the list of one read, and `oce-validate`, the list of each of
-//! its passes (unification, validation, a block's parameters). The type lives here so both hold
+//! `oce-cxf` builds a list for a read or an export; `oce-validate` builds one for each of
+//! its passes (unification, validation, a block's parameters). The type lives here so all hold
 //! the same budget and close with the same error (issue #726). A stage that sorts its
 //! diagnostics sorts the listed ones and appends the closing error ([`DiagnosticList::into_parts`]),
 //! so which diagnostics are listed follows the order they were raised in, and the closing error
@@ -55,7 +55,7 @@ use crate::{DiagCode, Diagnostic};
 /// the size of the largest document the facade admits. The closing error is outside the count.
 pub const MAX_DIAGNOSTIC_TEXT_BYTES: usize = 8 * 1024 * 1024;
 
-/// The diagnostics of one read or one validation pass, in the order raised, within
+/// The diagnostics of one read, validation pass or export, in the order raised, within
 /// [`MAX_DIAGNOSTIC_TEXT_BYTES`] of text; see the module documentation.
 ///
 /// Invariant: `unlisted > 0` exactly when the last element of `held` is the closing error.
@@ -83,7 +83,8 @@ impl DiagnosticList {
         Self::default()
     }
 
-    /// A list of already-rendered subjects, as supplied by the CXF reader. Its closing
+    /// A list of already-rendered subjects, as supplied by the CXF reader and exporter.
+    /// The validator instead supplies raw subjects to [`Self::new`]. In either case the closing
     /// message copies the displayed subject verbatim, without cutting an escape or ellipsis.
     /// Admission charges the same message and subject bytes as [`Self::new`].
     #[must_use]
@@ -109,6 +110,12 @@ impl DiagnosticList {
             *subject = quoted_identifier(subject).into();
         }
         let subject_bytes = diagnostic.subject.as_deref().map_or(0, str::len);
+        // A one-byte control becomes eight ASCII bytes (`\u{0000}`). Escapes of non-ASCII
+        // scalars occupy fewer displayed bytes per source byte.
+        debug_assert!(
+            subject_bytes <= IDENTIFIER_BYTES * r"\u{0000}".len(),
+            "displayed subject exceeds the escaped identifier limit"
+        );
         let remaining = MAX_DIAGNOSTIC_TEXT_BYTES - self.listed_text_bytes;
         // Compared without adding the two lengths, whose sum could wrap on a 32-bit target.
         if diagnostic.message.len() <= remaining

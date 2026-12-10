@@ -75,10 +75,10 @@ impl DiagnosticSeverity {
 ///
 /// A present string can identify authored or synthetic content, including class-level or
 /// positional subjects. No provenance is guessed from its spelling, code, or message. Hosts
-/// own authored-target mapping. Receipts copy the producer's displayed text exactly. CXF
-/// reader subjects and identifiers fit 512 bytes before escaping; free text fits 64. The
-/// reader includes `…` within that limit on truncation, then escapes control and format
-/// characters. Distinct authored identities can have the same display.
+/// own authored-target mapping. Receipts copy the producer's displayed text exactly. In the
+/// CXF reader, validator and exporter, subjects and identifiers fit 512 bytes before escaping;
+/// free text fits 64. Each includes `…` within that limit on truncation, then escapes control
+/// and format characters. Distinct authored identities can have the same display.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DiagnosticSubject {
     /// The producer supplied no subject. Sorts before every present subject.

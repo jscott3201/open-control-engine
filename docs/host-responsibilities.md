@@ -1463,7 +1463,9 @@ The CXF reader holds the refusal list or warnings of one load to 8 MiB of displa
   (issue #750). Other findings past the bound are
   built and dropped, so they cost their copying but hold nothing.
 
-Each list charges the displayed message plus the displayed subject, after escaping. The closing
+Each list charges the displayed message plus the displayed subject, after escaping. The charge
+excludes diagnostic records, allocation overhead and the validator's temporary maps for sorting by
+full identity. The maps retain handles to the original subjects rather than copying their text. The closing
 error copies the first unlisted subject exactly as it would have been displayed, without a
 second cut or escape. The bound covers what `oce-cxf` raises while it reads and, as a separate
 list, what each validator pass raises (issue #726): attribute unification, validation, and a block's parameter checks

@@ -203,6 +203,22 @@ fn raw_subjects_and_closing_text_use_the_same_identifier_spelling() {
 }
 
 #[test]
+fn the_largest_escaped_identifier_fits_the_displayed_subject_limit() {
+    let mut list = DiagnosticList::with_displayed_subjects();
+    let shown = r"\u{0000}".repeat(512);
+    list.push(warning(1).with_subject(shown.as_str()));
+    assert_eq!(list[0].subject.as_deref(), Some(shown.as_str()));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "displayed subject exceeds the escaped identifier limit")]
+fn an_oversized_displayed_subject_is_caught_before_closing_the_list() {
+    let mut list = DiagnosticList::with_displayed_subjects();
+    list.push(warning(BUDGET).with_subject("x".repeat(4097)));
+}
+
+#[test]
 fn the_closing_error_is_an_error_with_no_subject_whatever_was_left_out() {
     let mut list = DiagnosticList::new();
     list.push(warning(BUDGET));
