@@ -52,7 +52,7 @@ fn candidate_reservation() {
         &Shape {
             class: "CDL.Discrete.TriggeredMovingMean",
             inputs: &[("u", "Real"), ("trigger", "Boolean")],
-            output: "Real",
+            output: ("y", "Real"),
         },
         &[value("n", "131068")],
         &[],

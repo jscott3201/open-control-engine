@@ -401,7 +401,7 @@ fn an_unselected_switch_arm_is_a_connected_boundary_even_under_admit() {
     let bytes = document(
         &Shape {
             class: "CDL.Reals.Switch",
-            output: "Real",
+            output: ("y", "Real"),
             inputs: &[("u1", "Real"), ("u2", "Boolean"), ("u3", "Real")],
         },
         &[],
