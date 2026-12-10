@@ -65,6 +65,18 @@ isolate the cost of a runtime branch from inlining or code layout. Reference doe
 the candidate. Arithmetic prepare + commit was +30 (15) ns in #959; here it is **0 (4)**,
 with an identical-binary result of **+5 (7)**. The earlier arithmetic cost is **unattributed**.
 
+The direct comparison from pre-#653 Reference (`924bfc5b`) to Checked measures the cumulative
+cost to a host. It has its own paired runs: the two comparisons above use different linked
+binaries, so adding their deltas would not give this result.
+
+| Fixture | Commit: pre-#653 Reference → Checked | Δ (MAD), ns | Prepare + commit: pre-#653 Reference → Checked | Δ (MAD), ns |
+|---|---:|---:|---:|---:|
+| Arithmetic | 136 → 159 | +22.5 (2.5) | 242.5 → 267 | +25 (4) |
+| Assertion | 136.5 → 176.5 | +38.5 (6) | 192.5 → 234.5 | +42 (5.5) |
+| Controller | 6,122.5 → 6,934.5 | +823.5 (63) | 6,859 → 7,706 | +876.5 (94) |
+| Delay | 148 → 186.5 | +39 (2) | 236.5 → 273 | +36.5 (2.5) |
+| Feedback | 81 → 112 | +31 (9.5) | 89 → 117.5 | +33 (10.5) |
+
 **Slot frames and the cost of history.** The [slot harness](../crates/oce-api/tests/slot_cost_observations.rs)
 loads fresh CXF in each mode, resolves slots and inputs outside the timer, times the first
 frame once, then reuses the same legal inputs at time zero. The corpus uses the existing
@@ -80,7 +92,7 @@ either silences all four assertions or emits four 1,024-byte UTF-8 messages ever
 | Cooling-only controller | 3,193 → 3,862.5 | +673 (21.5) | 10,896 → 12,854 | 512,713 → 528,364 | 2,093,261 → 2,093,261 |
 | Relief fan group (largest candidate payload) | 3,225 → 4,638 | +1,426.5 (26.5) | 8,417 → 10,000 | 576,174 → 624,717 | 1,533,852 → 1,545,990 |
 | Maximum `MovingAverage` (262,158 words) | 42 → 26,911.5 | +26,868 (216.5) | 792 → 26,063 | 2,143,312 → 4,240,815 | 2,148,367 → 4,245,870 |
-| Full `TriggeredMovingMean` (4,194,304 words) | 38 → 599,146 | +599,108 (11,256.5) | 4,793,208.5 → 5,984,979.5 | 33,559,162 → 67,113,762 | 33,564,856 → 67,119,456 |
+| Full `TriggeredMovingMean` (4,194,304 words) | 38 → 599,146.5 | +599,108 (11,256.5) | 4,793,208.5 → 5,984,979.5 | 33,559,162 → 67,113,762 | 33,564,856 → 67,119,456 |
 | Four quiet assertions | 56 → 79 | +24 (2) | 437.5 → 520.5 | 7,210 → 11,650 | 24,269 → 28,709 |
 | Four publishing assertions | 115 → 200 | +85.5 (1.5) | 625 → 958.5 | 7,210 → 11,650 | 24,269 → 28,709 |
 
@@ -91,6 +103,9 @@ additional peak was **0 B** in both modes on all 50 rows. The median process hig
 RSS (`/usr/bin/time -l`, includes harness and allocator) for the entire corpus run was
 10,960,896 → 10,944,512 B; for the four stress rows together, 40,452,096 → 76,185,600 B.
 These are neither blob-decode peaks nor the sum of the individual models' footprints.
+For comparison, the existing full-arena blob test measured 33,555,644 B live after Reference
+decode, 33,554,504 B of candidate arrays and 96 B of workspace, for a Checked peak of
+67,110,244 B while decoding the same blob.
 
 **What is copied.** The warm-copy control uses the decoded fixture's real array lengths,
 separately copying `values` + `words` and gather/shadow workspace. Each cell times just that
@@ -108,7 +123,7 @@ give the scale of the work, not an additive decomposition of frame latency.
 | Feedback | 104 | 24 | 5 | 4 |
 | Relief fan group | 48,232 | 144 | 834.5 | 7 |
 | Maximum window | 2,097,312 | 24 | 24,038 | 5 |
-| Full arena | 33,554,504 | 96 | 569,392 | 8 |
+| Full arena | 33,554,504 | 96 | 569,392.5 | 8 |
 
 The four-warning frame over its quiet control cost 60 ns in Reference and 120 ns in Checked;
 the paired difference of those increments was **+61 (1.5) ns**. This includes assertion,
