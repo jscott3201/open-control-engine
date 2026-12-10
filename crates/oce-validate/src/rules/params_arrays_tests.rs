@@ -344,7 +344,7 @@ fn an_empty_selector_range_counts_each_omitted_element_once_whatever_its_lower_b
         decl_order: 0,
         instance_iri: None,
     };
-    let mut diags = oce_diag::DiagnosticList::new();
+    let mut diags = crate::findings::Findings::default();
     super::check_integer_array_elements_in_range(
         &blk,
         &mut diags,

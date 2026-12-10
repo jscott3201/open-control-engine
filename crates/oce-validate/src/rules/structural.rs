@@ -9,8 +9,9 @@
 //! A malformed graph yields a [`DiagCode::MalformedDocument`] diagnostic, never an abort
 //! (`08` R-ERR-1 / the safety-critical testing standard).
 
+use crate::findings::Findings;
 use oce_blocks::{ConstructedBudget, MAX_CONSTRUCTED_WORDS, PortKind, lookup};
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{ConnectorId, Dir, ModelGraph, ValueType};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -39,7 +40,7 @@ fn port_value_type(kind: PortKind) -> ValueType {
 ///
 /// These are malformed-document errors because `oce-graph` intentionally keeps BUILD/tick arena
 /// indexing lean and assumes validation has already proven these invariants.
-pub(crate) fn check_arena_ids(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_arena_ids(model: &ModelGraph, diags: &mut Findings) {
     let block_count = model.blocks.len();
     let connector_count = model.connectors.len();
 
@@ -95,7 +96,7 @@ pub(crate) fn check_arena_ids(model: &ModelGraph, diags: &mut DiagnosticList) {
 /// Every declared boundary output must reference an in-range `Out` connector and carry the
 /// attribute variant for that connector's value type. CXF resolution guarantees these invariants;
 /// this check protects callers that construct [`ModelGraph`] directly.
-pub(crate) fn check_boundary_outputs(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_boundary_outputs(model: &ModelGraph, diags: &mut Findings) {
     for output in &model.boundary_outputs {
         let Some(source) = model.connectors.get(output.source.0 as usize) else {
             diags.push(
@@ -145,7 +146,7 @@ fn check_block_port_ids(
     label: &str,
     ports: &[ConnectorId],
     connector_count: usize,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
 ) {
     for (port_idx, cid) in ports.iter().enumerate() {
         if cid.0 as usize >= connector_count {
@@ -168,7 +169,7 @@ fn check_block_port_ids(
 
 /// Every `In` connector must have exactly one driver: either the host frame (a declared external
 /// boundary input with no incoming connection) or one incoming connection.
-pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut Findings) {
     let deg = in_degrees(model);
     let external: HashSet<u32> = model.external_inputs.iter().map(|c| c.0).collect();
     for c in &model.connectors {
@@ -198,7 +199,7 @@ pub(crate) fn check_single_assignment(model: &ModelGraph, diags: &mut Diagnostic
 /// For every connection: `from` must be an `Out` connector, `to` an `In` connector, and the two
 /// must share a [`ValueType`] (CDL forbids implicit coercion, §7.10). An out-of-range endpoint is a
 /// [`DiagCode::MalformedDocument`] (and the connection is otherwise skipped — never indexed).
-pub(crate) fn check_connections(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_connections(model: &ModelGraph, diags: &mut Findings) {
     let n = model.connectors.len() as u32;
     for (idx, c) in model.connections.iter().enumerate() {
         if c.from.0 >= n || c.to.0 >= n {
@@ -270,7 +271,7 @@ pub(crate) fn check_connections(model: &ModelGraph, diags: &mut DiagnosticList) 
 /// bounded by the budget, never by the block count. The total is the one the facade's
 /// instantiation charges for the same model, so a model this rule passes is one that
 /// instantiation fits.
-pub(crate) fn check_port_types(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_port_types(model: &ModelGraph, diags: &mut Findings) {
     let n = model.connectors.len() as u32;
     let mut probes = ConstructedBudget::new();
     for blk in &model.blocks {
@@ -333,7 +334,7 @@ pub(crate) fn check_port_types(model: &ModelGraph, diags: &mut DiagnosticList) {
 /// Compare one direction's worth of a block's port connectors against the signature port kinds.
 fn check_ports_dir(
     model: &ModelGraph,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     n: u32,
     class_iri: &str,
     ports: &[ConnectorId],

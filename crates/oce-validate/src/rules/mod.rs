@@ -115,14 +115,19 @@ pub(super) fn in_degrees(model: &ModelGraph) -> Vec<u32> {
 pub(crate) fn finalize_diags(
     mut diags: Vec<Diagnostic>,
     conn_of_iri: &HashMap<&str, ConnectorId>,
+    sources: &HashMap<*const u8, Arc<str>>,
 ) -> Vec<Diagnostic> {
     // Resolve a subject IRI to its `ConnectorId.0`: either via a real source IRI (in `conn_of_iri`)
     // OR the synthetic `connector#N` form `subject_of` mints for an IRI-less connector. Both must
     // map to the numeric id so the structural diagnostics (single-assignment / direction / type) —
     // which are IRI-less in practice — sort by ascending `ConnectorId.0` per the pinned rule, not
     // by lexicographic string order (where `connector#10` would precede `connector#3`).
-    let subject_key = |d: &Diagnostic| -> (u8, u32) {
-        let Some(s) = d.subject.as_deref() else {
+    fn source<'a>(d: &'a Diagnostic, sources: &'a HashMap<*const u8, Arc<str>>) -> Option<&'a str> {
+        let shown = d.subject.as_deref()?;
+        Some(sources.get(&shown.as_ptr()).map_or(shown, Arc::as_ref))
+    }
+    let subject_key = |s: Option<&str>| -> (u8, u32) {
+        let Some(s) = s else {
             return (2, u32::MAX);
         };
         if let Some(c) = conn_of_iri.get(s) {
@@ -143,9 +148,10 @@ pub(crate) fn finalize_diags(
         (2, u32::MAX)
     };
     diags.sort_by(|a, b| {
-        subject_key(a)
-            .cmp(&subject_key(b))
-            .then_with(|| a.subject.as_deref().cmp(&b.subject.as_deref()))
+        let (left, right) = (source(a, sources), source(b, sources));
+        subject_key(left)
+            .cmp(&subject_key(right))
+            .then_with(|| left.cmp(&right))
             .then_with(|| a.code.as_str().cmp(b.code.as_str()))
             .then_with(|| a.message.cmp(&b.message))
     });

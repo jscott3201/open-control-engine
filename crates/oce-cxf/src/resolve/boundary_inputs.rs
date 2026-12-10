@@ -240,7 +240,10 @@ pub(super) fn materialize(
     );
     // Only the set is read here; its warnings belong to an export and are dropped, held to the
     // list's budget while they are built.
-    let deferred = deferral_set(graph, &mut oce_diag::DiagnosticList::new());
+    let deferred = deferral_set(
+        graph,
+        &mut oce_diag::DiagnosticList::with_displayed_subjects(),
+    );
     refuse_minted_aliases(doc, &represented, graph, role_aliases, &deferred, diags);
 
     doc.graph

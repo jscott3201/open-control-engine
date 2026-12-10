@@ -376,9 +376,9 @@ fn a_partial_export_beside_deferred_blocks_is_written_as_built_in_full() {
 
 #[test]
 fn an_export_whose_list_ends_partway_writes_nothing() {
-    // 128 deferred blocks under 64 KiB IRIs: their warnings pass the list's 8 MiB, the list ends
+    // 8,192 deferred blocks under 513-byte IRIs: their warnings pass the list's 8 MiB, the list ends
     // partway with its closing error, and the export is refused before a byte is written.
-    let iri = format!("urn:d{}", "x".repeat(64 * 1024));
+    let iri = format!("urn:d{}", "x".repeat(508));
     let enumeration = vec![param(
         "e",
         Value::Enum {
@@ -387,14 +387,14 @@ fn an_export_whose_list_ends_partway_writes_nothing() {
         },
     )];
     let mut blocks = vec![("urn:kept", vec![param("k_1", Value::Real(1.0))])];
-    blocks.extend((0..128).map(|_| (iri.as_str(), enumeration.clone())));
+    blocks.extend((0..8_192).map(|_| (iri.as_str(), enumeration.clone())));
     let g = constants(blocks);
     let Err(diagnostics) = plan(&g) else {
         panic!("the export is refused");
     };
     let closing = diagnostics.last().expect("a list");
     assert_eq!(closing.code, DiagCode::ResourceLimitExceeded);
-    assert!(diagnostics.len() < 129);
+    assert!(diagnostics.len() < 8_193);
 }
 
 /// The duplicate-`@id` refusal naming `subject`.

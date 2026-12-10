@@ -72,7 +72,7 @@
 //!
 //! The list is held to the budget the reader's and the validator's lists are held to
 //! ([`oce_diag::DiagnosticList`], 8 MiB of message and subject text; issue #753). A finding
-//! copies its block's `instance_iri`, and a hand-built graph can raise one per parameter,
+//! quotes its block's `instance_iri`, and a hand-built graph can raise one per parameter,
 //! connector or connection of a block whose IRI is long: unbounded, 1,024 non-finite parameters
 //! on a block with a 64 KiB IRI were a list of 64 MiB. Each finding is raised, so once the list
 //! has ended it is counted, not built, and the list closes with one
@@ -119,6 +119,10 @@ mod emitted_ids;
 mod single_assignment;
 #[path = "export_write.rs"]
 mod write;
+
+#[cfg(test)]
+#[path = "export_diagnostic_quotations.rs"]
+mod diagnostic_quotations;
 
 use emitted_ids::{EmittedId, PortId};
 
@@ -278,8 +282,9 @@ pub(crate) fn document_bytes(model: &ModelGraph) -> Result<(Vec<u8>, Vec<Diagnos
 }
 
 /// An `ExportUnsupported` error diagnostic with a subject.
-fn reject(message: impl Into<String>, subject: &str) -> Diagnostic {
-    Diagnostic::error(DiagCode::ExportUnsupported, message).with_subject(subject.to_owned())
+pub(crate) fn reject(message: impl Into<String>, subject: &str) -> Diagnostic {
+    Diagnostic::error(DiagCode::ExportUnsupported, message)
+        .with_subject(oce_diag::quoted_identifier(subject))
 }
 
 /// Record an `@id` the document will emit. A repeat is rejected at plan time with the owning
@@ -345,7 +350,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
     // cascade fixpoint, and emit the `ExportDeferred` warnings (Warning, non-aborting). A
     // deferred block contributes ZERO entries to the plan below (no `@id` claimed, no param
     // diag, no `PlannedBlock`); its connectors are placeholder-indexed but never emitted.
-    let mut diags = DiagnosticList::new();
+    let mut diags = DiagnosticList::with_displayed_subjects();
     let deferred = deferral_set(g, &mut diags);
     let boundary_driven = boundary_lookups::boundary_driven(g);
     let mut port_iri: Vec<Option<PortId<'_>>> = vec![None; g.connectors.len()];
@@ -398,6 +403,7 @@ fn plan(g: &ModelGraph) -> Result<(Plan<'_>, Vec<Diagnostic>), Vec<Diagnostic>> 
         for (name, value) in &b.params.values {
             if name.is_empty() || name.contains('.') {
                 diags.raise(|| {
+                    let name = oce_diag::quoted_identifier(name);
                     reject(
                         format!(
                             "export subset: parameter name `{name}` is not a bare member name \
@@ -952,6 +958,7 @@ fn bindable(name: &str, value: &Value, subject: &str, diags: &mut DiagnosticList
         Value::Real(r) if r.is_finite() => true,
         Value::Real(_) => {
             diags.raise(|| {
+                let name = oce_diag::quoted_identifier(name);
                 reject(
                     format!(
                         "export subset: parameter `{name}` is a non-finite Real, which cannot \
@@ -965,6 +972,7 @@ fn bindable(name: &str, value: &Value, subject: &str, diags: &mut DiagnosticList
         Value::Integer(_) | Value::Boolean(_) | Value::String(_) => true,
         Value::Enum { .. } => {
             diags.raise(|| {
+                let name = oce_diag::quoted_identifier(name);
                 reject(
                     format!(
                         "export subset: parameter `{name}` is enumeration-valued, which has no CXF \

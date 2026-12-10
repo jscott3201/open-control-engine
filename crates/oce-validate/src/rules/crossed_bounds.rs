@@ -26,7 +26,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::findings::Findings;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Attrs, ConnectorId, Dir, ModelGraph};
 
 use super::subject_of;
@@ -156,7 +157,7 @@ fn tighter(a: Option<f64>, b: Option<f64>, pick: fn(f64, f64) -> f64) -> Option<
 /// One diagnostic per crossed attribute set, subject = the connector's or declaration's authored
 /// identity; a combined-domain crossing adds one more on the boundary path only when none of its
 /// members was already reported. Reads attributes only; total and panic-free on any graph.
-pub(crate) fn check_crossed_bounds(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_crossed_bounds(model: &ModelGraph, diags: &mut Findings) {
     for connector in &model.connectors {
         report(&connector.attrs, "connector", &subject_of(connector), diags);
     }
@@ -169,7 +170,7 @@ pub(crate) fn check_crossed_bounds(model: &ModelGraph, diags: &mut DiagnosticLis
     check_combined_input_domains(model, diags);
 }
 
-fn report(attrs: &Attrs, owner: &str, subject: &Arc<str>, diags: &mut DiagnosticList) {
+fn report(attrs: &Attrs, owner: &str, subject: &Arc<str>, diags: &mut Findings) {
     let Some(bounds) = Bounds::of(attrs).filter(|bounds| bounds.crossed()) else {
         return;
     };
@@ -191,7 +192,7 @@ fn report(attrs: &Attrs, owner: &str, subject: &Arc<str>, diags: &mut Diagnostic
 /// boundary target carries the boundary's IRI), keep the groups that a host supplies (an external
 /// input among the members), fold in the matching boundary declaration, and refuse an empty
 /// intersection. Grouping is by `BTreeMap`, so the emission order is the path order.
-fn check_combined_input_domains(model: &ModelGraph, diags: &mut DiagnosticList) {
+fn check_combined_input_domains(model: &ModelGraph, diags: &mut Findings) {
     // Each group's position in `members_of`, by path. A group is found by the address and length
     // of the path's allocation first, which name the same text: every input a boundary input
     // drives shares the boundary's IRI, so each but the first joins its group without the path
@@ -269,7 +270,7 @@ pub(crate) fn check_propagated_cluster(
     root: u32,
     connectors: usize,
     boundary_outputs: usize,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
 ) {
     let Some(source) = model.connectors.get(root as usize) else {
         return;

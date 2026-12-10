@@ -58,7 +58,7 @@ fn a_list_within_the_budget_holds_every_diagnostic_in_the_order_raised() {
 
 #[test]
 fn text_that_fills_the_budget_exactly_is_listed_and_one_byte_more_ends_the_list() {
-    // Message and subject both count: 1 MiB of subject and the rest in the message.
+    // Message and subject both count: 512 displayed bytes of a 1 MiB subject and the rest in the message.
     let subject: Arc<str> = Arc::from("s".repeat(1 << 20));
     let at_budget = |message_bytes: usize| {
         let mut list = DiagnosticList::new();
@@ -66,13 +66,13 @@ fn text_that_fills_the_budget_exactly_is_listed_and_one_byte_more_ends_the_list(
         list
     };
 
-    let exact = at_budget(BUDGET - (1 << 20));
+    let exact = at_budget(BUDGET - 512);
     assert_eq!(exact.len(), 1);
     assert!(!has_errors(&exact), "a warning that fits stays a warning");
     assert_eq!(exact.raised(), 1);
 
-    let over = at_budget(BUDGET - (1 << 20) + 1);
-    let first = format!("`unknown-property` on `{}…`", "s".repeat(64));
+    let over = at_budget(BUDGET - 512 + 1);
+    let first = format!("`unknown-property` on `{}…`", "s".repeat(509));
     assert_eq!(&*over, &[closing(1, &first)]);
     assert!(has_errors(&over));
     assert!(!over.is_empty());
@@ -81,15 +81,15 @@ fn text_that_fills_the_budget_exactly_is_listed_and_one_byte_more_ends_the_list(
 
 #[test]
 fn a_subject_alone_can_fill_the_budget_and_one_byte_more_of_it_ends_the_list() {
-    let mut exact = DiagnosticList::new();
-    exact.push(warning(0).with_subject("s".repeat(BUDGET)));
-    assert_eq!(exact.len(), 1);
-    assert!(!has_errors(&exact));
-
-    let mut over = DiagnosticList::new();
-    over.push(warning(0).with_subject("s".repeat(BUDGET + 1)));
-    assert_eq!(over.len(), 1);
-    assert_eq!(over[0].code, DiagCode::ResourceLimitExceeded);
+    let mut list = DiagnosticList::new();
+    let subject: Arc<str> = "s".repeat(512).into();
+    for _ in 0..BUDGET / 512 {
+        list.push(warning(0).with_subject(subject.clone()));
+    }
+    assert_eq!(list.len(), BUDGET / 512);
+    assert!(!has_errors(&list));
+    list.push(warning(0).with_subject("s"));
+    assert_eq!(list.last(), Some(&closing(1, "`unknown-property` on `s`")));
 }
 
 #[test]
@@ -109,12 +109,10 @@ fn the_budget_is_spent_by_every_listed_diagnostic_together() {
 
 #[test]
 fn a_subject_is_counted_for_every_diagnostic_that_carries_it_shared_or_copied() {
-    // Eight diagnostics on a 1 MiB subject fill the budget with no message at all, whether the
-    // eight share one allocation of it or each holds a copy: a consumer that prints or copies
-    // each diagnostic pays for the subject each time.
-    let text = "s".repeat(1 << 20);
+    // Shared or separately allocated: each listed record spends its 512 displayed bytes.
+    let text = "s".repeat(512);
     let shared: Arc<str> = Arc::from(text.as_str());
-    let first = format!("`unknown-property` on `{}…`", "s".repeat(64));
+    let first = format!("`unknown-property` on `{text}`");
     for share in [true, false] {
         let subject = || -> Arc<str> {
             if share {
@@ -124,14 +122,14 @@ fn a_subject_is_counted_for_every_diagnostic_that_carries_it_shared_or_copied() 
             }
         };
         let mut list = DiagnosticList::new();
-        for _ in 0..8 {
+        for _ in 0..BUDGET / 512 {
             list.push(warning(0).with_subject(subject()));
         }
-        assert_eq!(list.len(), 8, "shared: {share}");
+        assert_eq!(list.len(), BUDGET / 512, "shared: {share}");
         assert!(!has_errors(&list), "shared: {share}");
-        // A ninth on the same subject does not fit, though a shared one would hold nothing more.
+        // One more on the same subject does not fit, though a shared one would hold nothing more.
         list.push(warning(0).with_subject(subject()));
-        assert_eq!(list[8], closing(1, &first), "shared: {share}");
+        assert_eq!(list[BUDGET / 512], closing(1, &first), "shared: {share}");
     }
 }
 
@@ -179,33 +177,29 @@ fn the_closing_error_names_the_first_diagnostic_left_out_and_no_later_one() {
 }
 
 #[test]
-fn the_closing_error_quotes_a_subject_in_at_most_64_bytes_with_controls_escaped() {
-    // A megabyte of subject is an excerpt, and a BEL and a right-to-left override are escapes.
-    let mut long = DiagnosticList::new();
-    long.push(warning(BUDGET));
-    long.push(warning(0).with_subject("k".repeat(1 << 20)));
-    let quoted = format!("`unknown-property` on `{}…`", "k".repeat(64));
-    assert_eq!(long[1], closing(1, &quoted));
+fn raw_subjects_and_closing_text_use_the_same_identifier_spelling() {
+    // U+754C straddles byte 509; BEL and a right-to-left override expand only after the cut.
+    let prefix = format!("\u{7}\u{202E}{}", "x".repeat(504));
+    let shown = format!("\\u{{0007}}\\u{{202E}}{}", "x".repeat(504));
+    for (tail, displayed) in [("界", "界"), ("界y", "界y"), ("界yz", "…")] {
+        let raw = format!("{prefix}{tail}");
+        let expected = format!("{shown}{displayed}");
+        for (list, subject) in [
+            (DiagnosticList::new as fn() -> DiagnosticList, raw.as_str()),
+            (DiagnosticList::with_displayed_subjects, expected.as_str()),
+        ] {
+            let mut exact = list();
+            exact.push(warning(BUDGET - expected.len()).with_subject(subject));
+            assert_eq!(exact[0].subject.as_deref(), Some(expected.as_str()));
 
-    let mut hidden = DiagnosticList::new();
-    hidden.push(warning(BUDGET));
-    hidden.push(warning(0).with_subject("urn:a\u{7}b\u{202E}c"));
-    assert_eq!(
-        hidden[1],
-        closing(1, "`unknown-property` on `urn:a\\u{0007}b\\u{202E}c`")
-    );
-
-    // The 64 bytes are the subject's own, cut before the escapes are written: the BEL and the
-    // override are 4 of the first 64 bytes, so 54 of the `k`s after them are quoted, where
-    // cutting the escaped text would quote 42.
-    let mut cut = DiagnosticList::new();
-    cut.push(warning(BUDGET));
-    cut.push(warning(0).with_subject(format!("urn:a\u{7}b\u{202E}{}", "k".repeat(100))));
-    let quoted = format!(
-        "`unknown-property` on `urn:a\\u{{0007}}b\\u{{202E}}{}…`",
-        "k".repeat(54)
-    );
-    assert_eq!(cut[1], closing(1, &quoted));
+            let mut over = list();
+            over.push(warning(BUDGET - expected.len() + 1).with_subject(subject));
+            assert_eq!(
+                &*over,
+                &[closing(1, &format!("`unknown-property` on `{expected}`"))]
+            );
+        }
+    }
 }
 
 #[test]

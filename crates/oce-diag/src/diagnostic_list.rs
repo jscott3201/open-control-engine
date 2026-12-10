@@ -48,7 +48,7 @@
 use std::fmt::{self, Write as _};
 use std::ops::Deref;
 
-use crate::quoting::{excerpt, visible};
+use crate::quoting::{IDENTIFIER_BYTES, is_format_or_control, quoted_identifier};
 use crate::{DiagCode, Diagnostic};
 
 /// The most message and subject text, in bytes, the diagnostics of one list hold together: 8 MiB,
@@ -76,7 +76,8 @@ pub struct DiagnosticList {
 }
 
 impl DiagnosticList {
-    /// An empty list.
+    /// An empty list accepting source subjects. Each is bounded and escaped as an identifier
+    /// before its bytes are charged. Use [`Self::with_displayed_subjects`] for rendered inputs.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -101,6 +102,12 @@ impl DiagnosticList {
             self.count_unlisted();
             return;
         }
+        if !self.displayed_subjects
+            && let Some(subject) = &mut diagnostic.subject
+            && (subject.len() > IDENTIFIER_BYTES || subject.contains(is_format_or_control))
+        {
+            *subject = quoted_identifier(subject).into();
+        }
         let subject_bytes = diagnostic.subject.as_deref().map_or(0, str::len);
         let remaining = MAX_DIAGNOSTIC_TEXT_BYTES - self.listed_text_bytes;
         // Compared without adding the two lengths, whose sum could wrap on a 32-bit target.
@@ -113,12 +120,9 @@ impl DiagnosticList {
             return;
         }
         // The diagnostic that ends the list is named in the closing error, so a list that could
-        // list nothing still says what was refused and where. Cut the source before escaping.
+        // list nothing still says what was refused and where. Its subject is already displayed.
         self.first_unlisted = match diagnostic.subject.as_deref() {
-            Some(subject) if self.displayed_subjects => {
-                format!("`{}` on `{subject}`", diagnostic.code)
-            }
-            Some(subject) => format!("`{}` on `{}`", diagnostic.code, visible(&excerpt(subject))),
+            Some(subject) => format!("`{}` on `{subject}`", diagnostic.code),
             None => format!("`{}` with no subject", diagnostic.code),
         };
         self.held.push(Diagnostic::error(

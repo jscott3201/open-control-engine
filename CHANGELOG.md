@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Diagnostics
+
+- Validator and CXF export findings now use the reader’s limits: 512 bytes for identifiers
+  and 64 for free text, including `…` and before escaping. Each list charges the displayed
+  message and subject; its closing error repeats the displayed subject (GitHub #958).
+
 ### Authoring
 
 - **Breaking:** Authoring text and wire endpoints, `class_ports` and `oce diff` now use the
