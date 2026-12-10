@@ -17,7 +17,7 @@ mod support;
 
 use std::fs;
 
-use oce_api::{Engine, Value as EngineValue, ValueType};
+use oce_api::{Engine, ExecutionMode, Value as EngineValue, ValueType};
 use oce_cli::MAX_CHECK_REPORT_BYTES;
 use serde_json::{Value, json};
 use support::{
@@ -164,7 +164,7 @@ fn label(text: Option<&str>) -> Value {
 /// The load keys `check` must print for `cxf`, read from a fresh engine; `Err` with the
 /// engine's diagnostic codes when it refuses the document.
 fn expected(cxf: &[u8]) -> Result<Value, Vec<String>> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     let report = match engine.load_cxf(cxf) {
         Ok((report, _)) => report,
         Err(error) => {
@@ -302,6 +302,25 @@ fn every_key_is_its_facade_accessor_over_every_tracked_cxf_document() {
         "{loaded} load, {refused} refused"
     );
     assert!(elided_with_unit > 50, "{elided_with_unit}");
+}
+
+#[test]
+fn a_zero_input_maximum_validates_and_has_the_same_id_in_check_and_id() {
+    let text = b"sequence empty_max\nderived_from none\nout y : Real\n\
+                 block maximum = CDL.Reals.MultiMax(nin = 0)\nmaximum.y -> y\n";
+    let validated = oce(&["validate", "-", "--from", "text"], text);
+    assert_eq!(validated.code, 0, "{}", validated.transcript());
+    assert_eq!(validated.report()["stages"], json!(["author", "engine"]));
+
+    let checked = oce(&["check", "-", "--from", "text"], text);
+    assert_eq!(checked.code, 0, "{}", checked.transcript());
+    let checked = report(&checked);
+    assert_eq!(checked["block_count"], 1);
+    assert_eq!(checked["inputs"], json!([]));
+    let id = oce(&["id", "-", "--from", "text"], text);
+    assert_eq!(id.code, 0, "{}", id.transcript());
+    assert!(id.stdout_text().starts_with("oce:canon1:"));
+    assert_eq!(checked["content_id"], id.stdout_text().trim_end());
 }
 
 #[test]

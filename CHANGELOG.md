@@ -125,7 +125,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   preserves the last accepted frame for capture or retry. Checked loads and rebuilds reserve
   candidate state and per-model warning storage before installation. Replay traces record
   the loaded mode; inserting one mode byte changes the four canonical traces and their
-  digests. Reference remains the default (GitHub #959, issue #653).
+  digests (GitHub #959, issue #653).
 
 - Numeric refusal in the internal checked driver leaves the accepted frame intact and drops
   its buffered warnings, so the frame can be corrected and retried. The extra connector and
@@ -156,7 +156,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
   Under Checked, `NonFiniteInputPolicy::Admit` moves the refusal of an otherwise admissible
   NaN or infinity from `InputNonFinite` to a `NumericFault` with origin `BoundaryInput { slot }`.
   To propagate it through the equations, select both `Admit` and Reference. Production
-  firmware continues to use the Reference blob executable (GitHub #968, issue #653).
+  firmware continues to use the Reference blob executable. The default engine reserves about
+  twice the state arena plus warning storage and pays for an O(state) copy and numeric checks
+  on each attempted frame ([benchmarks](docs/benchmarks.md#checked-and-reference-execution)).
+  `oce id`, `check`, `diff`, authoring stage 2 (`validate` and `emit`), and `verify` use
+  Reference; success there does not establish that a Checked host can load the document
+  (GitHub #968, issue #653).
 - **Breaking:** Facade point paths follow the migrated document's connector IRIs. Hosts
   storing a path such as `sum.u1` for a vector input must update it to `sum.u_1`
   (GitHub #960, issue #528).

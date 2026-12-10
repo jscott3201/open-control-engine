@@ -2,7 +2,7 @@
 //!
 //! Emit the sequence with the default namespace ([`crate::validate()`]), or take the bytes
 //! [`crate::emit_validated`] emitted under the caller's namespace, load them in a throwaway
-//! [`oce_api::Engine::new`] — never an engine a host runs — through the receipt path (the only
+//! [`oce_api::Engine`] in [`ExecutionMode::Reference`] through the receipt path (the only
 //! path that carries every coded diagnostic, the per-member `algebraic-loop` records included),
 //! and map each diagnostic back onto the model:
 //!
@@ -34,7 +34,9 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
-use oce_api::{ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubject, Engine};
+use oce_api::{
+    ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubject, Engine, ExecutionMode,
+};
 
 use crate::emit::{EmitOptions, Scheme, write};
 use crate::identifier::Identifier;
@@ -94,7 +96,7 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
 /// finding.
 pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<Finding> {
     let scheme = Scheme::new(namespace, &sequence.qualified_name());
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     match engine.load_cxf_with_receipt(bytes) {
         Ok((receipt, _)) => {
             let records = receipt.diagnostics().records().iter().map(Record::of);

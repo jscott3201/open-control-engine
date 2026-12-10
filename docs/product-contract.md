@@ -1,7 +1,7 @@
 # Executable CXF and HostTick product contract
 
-Document revision: 33
-Grounding SHA: 271d8fddb83c4306d913d9dc3e6ffc89e46a3bca
+Document revision: 34
+Grounding SHA: 99210ed04a3fdc1423106ea99be4b283ce65f1de
 
 This is the aggregate product boundary and requirement-to-evidence map for the work toward a
 stable embeddable kernel. It records current observations, host obligations, and future acceptance
@@ -647,3 +647,8 @@ written expected output and deterministic repetitions; the runnable gate remains
 - Revision 33, 2026-12-10: PC-017, PC-039 and PC-041 distinguish executable-local warning
   identity from authored paths (GitHub #523). Affected owners: Facade maintainers and Execution
   maintainers. Exact replay carries the stable cause and index; the blob carries no path map.
+- Revision 34, 2026-12-10: Checked becomes the host-facade default (GitHub #968, issue #653).
+  Affected owners: Facade maintainers and Execution maintainers. PC-033 records Checked's
+  numeric refusal before commit and explicit Reference's in-place execution. PC-034 retains
+  one evaluation of the shared equations for an accepted frame. PC-041's blob comparison
+  uses explicit Reference on both sides. No snapshot or blob format changes.

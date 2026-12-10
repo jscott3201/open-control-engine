@@ -3,6 +3,7 @@
 //! There is no invented fallible postcommit stage. State bytes are preservation controls, not oracles.
 
 use super::*;
+use crate::ExecutionMode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const DELAY: &[u8] = include_bytes!("../tests/fixtures/frame_delay.jsonld");
@@ -352,94 +353,106 @@ fn assert_tainted<T>(result: Result<T, OcError>) {
 #[test]
 fn interrupted_frame_refuses_frames_and_capture_until_complete_recovery() {
     const OUTPUT: &str = "urn:frame:y";
-    let mut control = loaded();
-    let seed = control.get_output(OUTPUT).unwrap();
-    let healthy_frame = plan(&control, 2.0);
-    let expected = control.execute_frame(healthy_frame).unwrap();
-    let expected_bytes = control.state_snapshot().unwrap().into_bytes();
-    for recovery in ["checkpoint", "durable", "reload"] {
-        let mut engine = loaded();
-        let checkpoint = engine.checkpoint().unwrap();
-        let snapshot = engine.state_snapshot().unwrap();
-        let slots = engine.frame_slots().unwrap();
-        let retained = plan(&engine, 2.0);
-        interrupt(&mut engine, &slots, recovery == "durable");
-        assert_eq!(engine.prev_t, None);
-        assert_eq!(engine.accepted_frame_sequence, 0);
-        assert_tainted(engine.prepare_frame(f64::NAN, &[]));
-        assert_tainted(engine.execute_frame(retained));
-        assert_tainted(engine.execute_slots(&slots, f64::NAN, &[]));
-        assert_tainted(engine.get_output(OUTPUT));
-        assert_tainted(engine.get_output("unknown"));
-        assert_tainted(engine.watch(&[OUTPUT]));
-        assert_tainted(engine.watch(&["unknown"]));
-        assert_tainted(engine.watch(&[]));
-        assert_tainted(engine.checkpoint());
-        assert_tainted(engine.state_snapshot());
+    for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
+        let mut control = loaded_in(mode);
+        let seed = control.get_output(OUTPUT).unwrap();
+        let healthy_frame = plan(&control, 2.0);
+        let expected = control.execute_frame(healthy_frame).unwrap();
+        let expected_bytes = control.state_snapshot().unwrap().into_bytes();
+        for recovery in ["checkpoint", "durable", "reload"] {
+            let mut engine = loaded_in(mode);
+            let checkpoint = engine.checkpoint().unwrap();
+            let snapshot = engine.state_snapshot().unwrap();
+            let slots = engine.frame_slots().unwrap();
+            let retained = plan(&engine, 2.0);
+            interrupt(&mut engine, &slots, recovery == "durable");
+            assert_eq!(engine.prev_t, None);
+            assert_eq!(engine.accepted_frame_sequence, 0);
+            assert_tainted(engine.prepare_frame(f64::NAN, &[]));
+            assert_tainted(engine.execute_frame(retained));
+            assert_tainted(engine.execute_slots(&slots, f64::NAN, &[]));
+            assert_tainted(engine.get_output(OUTPUT));
+            assert_tainted(engine.get_output("unknown"));
+            assert_tainted(engine.watch(&[OUTPUT]));
+            assert_tainted(engine.watch(&["unknown"]));
+            assert_tainted(engine.watch(&[]));
+            assert_tainted(engine.checkpoint());
+            assert_tainted(engine.state_snapshot());
 
-        assert!(engine.load_cxf(b"invalid").is_err());
-        let mut other = Engine::new();
-        other
-            .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
-            .unwrap();
-        assert!(
-            engine
-                .restore_checkpoint(&other.checkpoint().unwrap())
-                .is_err()
-        );
-        engine.halt().unwrap();
-        engine.resume().unwrap();
-        assert_tainted(engine.prepare_frame(2.0, &[]));
-        match recovery {
-            "checkpoint" => engine.restore_checkpoint(&checkpoint).unwrap(),
-            "durable" => engine.restore_state(&snapshot).unwrap(),
-            "reload" => {
-                engine.load_cxf(DELAY).unwrap();
+            assert!(engine.load_cxf(b"invalid").is_err());
+            let mut other = Engine::with_execution_mode(mode);
+            other
+                .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
+                .unwrap();
+            assert!(
+                engine
+                    .restore_checkpoint(&other.checkpoint().unwrap())
+                    .is_err()
+            );
+            engine.halt().unwrap();
+            engine.resume().unwrap();
+            assert_tainted(engine.prepare_frame(2.0, &[]));
+            match recovery {
+                "checkpoint" => engine.restore_checkpoint(&checkpoint).unwrap(),
+                "durable" => engine.restore_state(&snapshot).unwrap(),
+                "reload" => {
+                    engine.load_cxf(DELAY).unwrap();
+                }
+                _ => unreachable!(),
             }
-            _ => unreachable!(),
+            assert!(engine.get_output(OUTPUT).unwrap().bit_eq(&seed));
+            let watched = engine.watch(&[OUTPUT]).unwrap();
+            assert!(matches!(&watched[..], [(key, value)] if key == OUTPUT && value.bit_eq(&seed)));
+            let frame = plan(&engine, 2.0);
+            let actual = engine.execute_frame(frame).unwrap();
+            assert_eq!(actual.sequence(), expected.sequence());
+            assert_eq!(actual.time().to_bits(), expected.time().to_bits());
+            assert_eq!(
+                bits(actual.outputs().iter().map(|(_, v)| v.clone())),
+                bits(expected.outputs().iter().map(|(_, v)| v.clone()))
+            );
+            assert_eq!(
+                engine.state_snapshot().unwrap().into_bytes(),
+                expected_bytes
+            );
         }
-        assert!(engine.get_output(OUTPUT).unwrap().bit_eq(&seed));
-        let watched = engine.watch(&[OUTPUT]).unwrap();
-        assert!(matches!(&watched[..], [(key, value)] if key == OUTPUT && value.bit_eq(&seed)));
-        let frame = plan(&engine, 2.0);
-        let actual = engine.execute_frame(frame).unwrap();
-        assert_eq!(actual.sequence(), expected.sequence());
-        assert_eq!(actual.time().to_bits(), expected.time().to_bits());
-        assert_eq!(
-            bits(actual.outputs().iter().map(|(_, v)| v.clone())),
-            bits(expected.outputs().iter().map(|(_, v)| v.clone()))
-        );
-        assert_eq!(
-            engine.state_snapshot().unwrap().into_bytes(),
-            expected_bytes
-        );
     }
 }
 
 #[test]
 fn failed_durable_restore_and_dirty_resume_preserve_taint() {
-    let mut engine = loaded();
-    let snapshot = engine.state_snapshot().unwrap();
-    let frame = plan(&engine, 0.0);
-    assert_eq!(engine.execute_frame(frame).unwrap().sequence(), 1);
-    let slots = engine.frame_slots().unwrap();
-    interrupt(&mut engine, &slots, false);
-    assert!(matches!(
-        engine.restore_state(&snapshot),
-        Err(OcError::State(EngineStateError::DurableTargetAdvanced))
-    ));
-    assert_tainted(engine.get_output("urn:frame:y"));
-    assert_tainted(engine.checkpoint());
+    for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
+        let mut engine = loaded_in(mode);
+        let snapshot = engine.state_snapshot().unwrap();
+        let seed = engine.state_words().to_vec();
+        let frame = plan(&engine, 0.0);
+        assert_eq!(engine.execute_frame(frame).unwrap().sequence(), 1);
+        let accepted = engine.state_words().to_vec();
+        assert_ne!(accepted, seed);
+        let slots = engine.frame_slots().unwrap();
+        interrupt(&mut engine, &slots, false);
+        assert!(matches!(
+            engine.restore_state(&snapshot),
+            Err(OcError::State(EngineStateError::DurableTargetAdvanced))
+        ));
+        assert_tainted(engine.get_output("urn:frame:y"));
+        assert_tainted(engine.checkpoint());
 
-    engine.halt().unwrap();
-    engine
-        .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
-        .unwrap();
-    engine.resume().unwrap();
-    // Rebuilding after the interrupted candidate did not restore a committed frame.
-    assert_ne!(engine.state_words()[engine.state.slots[0].offset], u64::MAX);
-    assert_tainted(engine.prepare_frame(2.0, &[]));
-    assert_tainted(engine.watch(&["urn:frame:y"]));
+        engine.halt().unwrap();
+        engine
+            .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
+            .unwrap();
+        match mode {
+            ExecutionMode::Reference => {
+                assert_eq!(engine.state_words()[engine.state.slots[0].offset], u64::MAX)
+            }
+            ExecutionMode::Checked => assert_eq!(engine.state_words(), accepted),
+        }
+        engine.resume().unwrap();
+        assert_eq!(engine.state_words(), seed);
+        assert_tainted(engine.prepare_frame(2.0, &[]));
+        assert_tainted(engine.watch(&["urn:frame:y"]));
+    }
 }
 
 #[test]

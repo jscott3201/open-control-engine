@@ -1,4 +1,4 @@
-//! Complete input preparation and one in-place HostTick transition with an owned outcome.
+//! Complete input preparation and one HostTick transition with an owned outcome.
 //!
 //! The HostTick v1 rules themselves (time checks, per-input type/non-finite/domain checks, the
 //! accepted-frame sequence, staging, evaluation and the previous-time update) live once in the core

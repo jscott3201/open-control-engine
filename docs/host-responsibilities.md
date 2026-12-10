@@ -111,7 +111,7 @@ qualifies a host's substitution policy.
 
 A NaN or infinite input sample is a hazard that no block masks reliably. One NaN can latch `PID`,
 `Derivative` or `MovingAverage` state until reload, and `Line` or `LimitSlewRate` can turn it into
-a finite, believable command. Block maths deliberately propagates non-finite values, as CDL does,
+a finite, believable command. Reference block maths deliberately propagates non-finite values, as CDL does,
 so the protection belongs at the boundary.
 
 `Engine::set_non_finite_input_policy` selects what preparation does with a NaN (either sign, any
@@ -1193,8 +1193,9 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Checked execution (host facade default; opt-in `CheckedExecutable` for blobs) | **About 2× the reference execution arenas**, plus warning storage: a second word arena (up to 64 MiB of words **together**), one extra `Value` per connector (24 B on the measured host, 16 B on firmware), and private gather and event-shadow buffers. At load and rebuild, sum one record per warning-capable instance plus UTF-8 source and message bytes, including the actual `Assert.message`. The G36 maxima are 4 records and 368 text bytes; the supply-fan blob needs 3 records and 368 bytes (464 B host / 440 B firmware: 32 B and 24 B per record, respectively). During a transactional checked reload the peak includes **old live + old candidate + new live + new candidate**, with both warning reservations alive until installation. | `crates/oce-graph/src/frame/candidate.rs`, `crates/oce-blocks/src/warning_budget.rs` | Typed reservation refusal before installation. Neither transaction buffer grows during a frame. Only a custom non-registry emitter can exceed the bound; `WarningStorage` then refuses without commit, with numeric faults taking precedence. |
 | What `@context` expansion adds to one document | 8 MiB (8,388,608 bytes) over every expanded token, an expansion counted as its length less the token's | `crates/oce-cxf/src/expansion_budget.rs` | `resource-limit-exceeded` on the node the first token that does not fit is written on; nothing after it is read |
 
-By default the host must budget for the candidate arrays, private evaluator workspace and
-warning reservation above. The checked loader copies the live arrays into the reserved buffers, touching their
+The default engine reserves about twice the state arena plus warning storage and pays for an
+O(state) copy and numeric checks on each attempted frame
+([benchmarks](benchmarks.md#checked-and-reference-execution)). The checked loader copies the live arrays into the reserved buffers, touching their
 pages at load. The typed refusal reports an **allocator** failure. On an overcommitting host,
 allocator success does not guarantee resident memory or prevent the OS from killing the process.
 
