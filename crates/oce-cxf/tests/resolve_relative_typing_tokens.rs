@@ -316,9 +316,9 @@ fn a_node_with_no_id_is_named_by_its_token() {
 }
 
 #[test]
-fn a_long_relative_token_is_quoted_in_64_bytes() {
+fn a_long_relative_token_is_quoted_at_the_identifier_limit() {
     let token = format!("CDL.{}", "A".repeat(1 << 20));
     let diags = refusal(&with(base(), CON, "@type", json!(token)));
-    let quoted = format!("{}…", &token[..64]);
+    let quoted = format!("{}…", &token[..509]);
     assert_eq!(diags, [relative(CON, "@type", &quoted)]);
 }

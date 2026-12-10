@@ -46,15 +46,15 @@
 //! term by the unit string it stands for, before any node is read. So an IRI node that reaches
 //! this module for `unit` or `displayUnit` is one the table does not map, and
 //! [`unmapped_unit`] names it for the refusal: `non-subset-construct`, subject the node, the IRI
-//! quoted as an excerpt of at most 64 bytes. It is raised only for a term [`problem`] accepts, so
+//! quoted as an identifier. It is raised only for a term [`problem`] accepts, so
 //! a term is still refused once. `quantity` is not read through any table: its IRI node stays the
 //! verbatim lexical term it always was.
 
 use crate::dto::TermAttr;
 use crate::excerpt::named_keys;
+use crate::excerpt::quoted;
 use crate::format_controls::{describe, first_format_or_control};
-use oce_diag::excerpt;
-use oce_diag::visible;
+use oce_diag::quoted_identifier;
 
 /// What a refusal calls an empty or whitespace-only string.
 pub(super) const BLANK_STRING: &str = "an empty or whitespace-only string";
@@ -82,11 +82,13 @@ pub(crate) fn problem(term: &TermAttr) -> Option<String> {
         TermAttr::Iri { id, .. } if blank(id) => {
             Some("an IRI node whose @id is empty or whitespace-only".to_owned())
         }
-        TermAttr::Bare(text) => invisible(text, "the string", ", which carries"),
+        TermAttr::Bare(text) => invisible(text, "the string", ", which carries", quoted),
         TermAttr::Typed { value, .. } => {
-            invisible(value, "a typed literal whose @value", " carries")
+            invisible(value, "a typed literal whose @value", " carries", quoted)
         }
-        TermAttr::Iri { id, .. } => invisible(id, "an IRI node whose @id", " carries"),
+        TermAttr::Iri { id, .. } => {
+            invisible(id, "an IRI node whose @id", " carries", quoted_identifier)
+        }
     }
 }
 
@@ -95,11 +97,11 @@ pub(crate) fn problem(term: &TermAttr) -> Option<String> {
 /// excerpt with each such character escaped), then `carries` and the first such character named,
 /// as in ``the string `K\u{200B}`, which carries U+200B, a format character (Cf) that no reader
 /// can see``.
-fn invisible(text: &str, holder: &str, carries: &str) -> Option<String> {
+fn invisible(text: &str, holder: &str, carries: &str, quote: fn(&str) -> String) -> Option<String> {
     let found = first_format_or_control(text)?;
     Some(format!(
         "{holder} `{}`{carries} {} that no reader can see",
-        visible(&excerpt(text)),
+        quote(text),
         describe(found)
     ))
 }
@@ -113,8 +115,7 @@ const BOTH: &str = "an object carrying both @id and @value";
 ///
 /// The expansion pass has already replaced every mapped IRI node by its unit string and every
 /// expandable `@id` by its expanded IRI ([`crate::unit_iri`]), so any IRI node still here is
-/// unmapped. The IRI is quoted as an [`excerpt`]: a megabyte-long one costs the message 64 bytes
-/// of the document's text. It is passed through [`visible`] as well. [`problem`] already refuses
+/// unmapped. [`quoted_identifier`] bounds the IRI before escaping it. [`problem`] already refuses
 /// an identifier that carries a format or control character, the expanded one included (an
 /// expansion can carry one its `@context` binding wrote), so this is a second guard that no
 /// message ever holds such a character as it is.
@@ -127,7 +128,7 @@ pub(crate) fn unmapped_unit(term: &TermAttr) -> Option<String> {
         "the IRI node `{}`, which the closed unit table does not map; a unit written as an IRI \
          node is read only as a QUDT unit the table lists (`http://qudt.org/vocab/unit#K`) or as \
          an S231-namespace unit string, so write one of those or the unit as a string (`\"K\"`)",
-        visible(&excerpt(id))
+        quoted_identifier(id)
     ))
 }
 

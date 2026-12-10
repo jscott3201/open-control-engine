@@ -47,8 +47,8 @@
 //! count of the rest. A repeat inside a node waits for the node's end, where its `@id` is known;
 //! what waits is its key, quoted, its count and the key of the node it is under, and once what
 //! waits could not all be listed, a further repeat is only counted. Every key or term a message
-//! quotes is at most 64 bytes of it with its invisible characters escaped
-//! ([`oce_diag::excerpt`], [`oce_diag::visible`]), a node's own key included (issue #901): it
+//! quotes fits 512 bytes for a context term or unambiguous `scheme://` IRI, 64 otherwise,
+//! before escaping ([`quoted_key`], [`oce_diag::quoted_identifier`]). This includes a node's own key (issue #901): it
 //! kept the resolver's message word for word, so a node writing a 1 MiB key twice was refused with
 //! a message over 1 MiB, and a key holding U+202E reached the message unescaped.
 //!
@@ -60,7 +60,9 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES, excerpt, visible};
+use crate::authored_diagnostics::AuthoredDiagnostics;
+use crate::excerpt::quoted_key;
+use oce_diag::{DiagCode, Diagnostic, MAX_DIAGNOSTIC_TEXT_BYTES};
 use serde::de;
 
 /// Where an object that writes a key twice sits.
@@ -118,14 +120,17 @@ std::thread_local! {
 ///
 /// The slot is restored to what it held before when `read` returns or unwinds. Never panics on
 /// its own account.
-pub(crate) fn recording<R>(read: impl FnOnce() -> R) -> (R, DiagnosticList) {
+pub(crate) fn recording<R>(read: impl FnOnce() -> R) -> (R, AuthoredDiagnostics) {
     let installed = Installed {
-        outer: Some(swap(Some(Recorder::default()))),
+        outer: Some(swap(Some(Recorder {
+            list: AuthoredDiagnostics::new(),
+            ..Recorder::default()
+        }))),
     };
     let result = read();
     let Some(mut recorder) = installed.restore() else {
         // What the read recorded cannot be known: refused, never read as no repeat.
-        let mut lost = DiagnosticList::new();
+        let mut lost = AuthoredDiagnostics::new();
         lost.push(recorder_lost());
         return (result, lost);
     };
@@ -207,7 +212,7 @@ pub(crate) fn found<E: de::Error>(place: Place, key: &str, count: usize) -> Resu
         Some(()) => Ok(()),
         None => Err(E::custom(format!(
             "an object writes the key `{}` {count} times{ONCE}",
-            quoted(key)
+            quoted_key(key)
         ))),
     }
 }
@@ -216,7 +221,7 @@ pub(crate) fn found<E: de::Error>(place: Place, key: &str, count: usize) -> Resu
 /// an object under it, and waits for the node's end, where its `@id` is known. Does nothing
 /// without a recorder.
 pub(crate) fn held_by(holder: Holder<'_>) {
-    with_recorder(|recorder| recorder.held_by(holder));
+    with_recorder(|recorder| recorder.held_by(holder, false));
 }
 
 /// Report that `container` has been read: its repeats are listed, with their subject. Does
@@ -230,21 +235,17 @@ pub(crate) fn ended(container: Container<'_>) {
 /// without a recorder.
 pub(crate) fn ended_under(container: Container<'_>, holder: Holder<'_>) {
     with_recorder(|recorder| {
-        recorder.held_by(holder);
+        recorder.held_by(holder, matches!(container, Container::Context));
         recorder.ended(container);
     });
 }
 
-/// `text` as a message quotes authored text: at most 64 bytes of it, every format or control
-/// character escaped.
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
-}
-
 /// One repeat found, waiting for the subject and holder its diagnostic names.
 struct Found {
-    /// The key, as [`quoted`].
+    /// The displayed property key or context term.
     key: Box<str>,
+    /// The complete term, when the term is also this finding's subject.
+    term: Option<Arc<str>>,
     /// How many times the object writes it.
     count: usize,
     /// Where the object sits.
@@ -255,8 +256,10 @@ struct Found {
 
 /// A holder as a message names it.
 enum HolderText {
-    /// A key or term, as [`quoted`].
+    /// A property key rendered by [`quoted_key`].
     Key(Box<str>),
+    /// A context term, whose complete identity orders every finding in its value.
+    Term { display: Arc<str>, source: Arc<str> },
     /// The position of a `@context` list entry.
     Entry(usize),
 }
@@ -265,7 +268,7 @@ enum HolderText {
 #[derive(Default)]
 struct Recorder {
     /// The diagnostics reported, within the budget of every refusal list.
-    list: DiagnosticList,
+    list: AuthoredDiagnostics,
     /// The message and subject text `list` holds, as it counts it, while it has not ended.
     listed: usize,
     /// The repeats found in the container being read, in the order found.
@@ -302,28 +305,40 @@ impl Recorder {
             self.uncounted = self.uncounted.saturating_add(1);
             return;
         }
-        let key: Box<str> = quoted(key).into();
+        let term = (place == Place::ContextTerms).then(|| Arc::from(key));
+        let key: Box<str> = if term.is_some() {
+            oce_diag::quoted_identifier(key)
+        } else {
+            quoted_key(key)
+        }
+        .into();
         self.floor = self
             .floor
             .saturating_add(key.len().saturating_add(SHORTEST_TEXT));
         self.found.push(Found {
             key,
+            term,
             count,
             place,
             holder: None,
         });
     }
 
-    fn held_by(&mut self, holder: Holder<'_>) {
+    fn held_by(&mut self, holder: Holder<'_>, context: bool) {
         if self.unheld == self.found.len() {
             return;
         }
         let text = match holder {
-            Holder::Key(key) => HolderText::Key(quoted(key).into()),
+            Holder::Key(key) if context => HolderText::Term {
+                display: Arc::from(oce_diag::quoted_identifier(key)),
+                source: Arc::from(key),
+            },
+            Holder::Key(key) => HolderText::Key(quoted_key(key).into()),
             Holder::Entry(position) => HolderText::Entry(position),
         };
         let length = match &text {
             HolderText::Key(key) => key.len(),
+            HolderText::Term { display, .. } => display.len(),
             HolderText::Entry(_) => 0,
         };
         let index = self.holders.len();
@@ -358,9 +373,10 @@ impl Recorder {
             if id.is_empty() {
                 Arc::from(format!("@graph[{index}]"))
             } else {
-                Arc::from(id)
+                Arc::from(oce_diag::quoted_identifier(id))
             }
         });
+        let start = self.list.len();
         for repeat in &found {
             if self.list.has_ended() {
                 self.list.raise(unlisted);
@@ -368,10 +384,20 @@ impl Recorder {
             }
             let diagnostic = describe(container, subject.as_ref(), repeat, &holders);
             let text = diagnostic.message.len() + diagnostic.subject.as_deref().map_or(0, str::len);
-            self.list.push(diagnostic);
+            let source = repeat
+                .term
+                .as_ref()
+                .or_else(|| match holders.get(repeat.holder?) {
+                    Some(HolderText::Term { source, .. }) => Some(source),
+                    _ => None,
+                });
+            self.list.push_with_source(diagnostic, source);
             if !self.list.has_ended() {
                 self.listed = self.listed.saturating_add(text);
             }
+        }
+        if let Some((id, _)) = node.filter(|(id, _)| !id.is_empty()) {
+            self.list.remember_source(start, id);
         }
         for _ in 0..uncounted {
             // The list has ended: the first repeat not kept passed the room the list had left.
@@ -424,12 +450,12 @@ fn describe(
             ),
             Some(Arc::from(&**key)),
         ),
-        (Container::Context, _, Some(HolderText::Key(term))) => (
+        (Container::Context, _, Some(HolderText::Term { display: term, .. })) => (
             format!(
                 "an object in the definition of the `@context` term `{term}` writes the key \
                  `{key}` {count} times{ONCE}"
             ),
-            Some(Arc::from(&**term)),
+            Some(Arc::clone(term)),
         ),
         (Container::Context, _, Some(HolderText::Entry(position))) => (
             format!(

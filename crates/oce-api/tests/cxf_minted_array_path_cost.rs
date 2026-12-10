@@ -56,7 +56,7 @@ fn minted_path_refusal(subject: &str, minted: usize, bytes: usize, used: usize) 
              mint already use {used} of the 8388608 bytes a document may mint"
         ),
     )
-    .with_subject(subject.to_owned())
+    .with_subject(oce_diag::quoted_identifier(subject))
 }
 
 /// A document whose minted paths take the budget exactly, or `over` bytes more.

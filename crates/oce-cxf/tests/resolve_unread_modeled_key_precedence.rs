@@ -273,26 +273,39 @@ fn every_refused_key_is_reported_and_in_one_order_whatever_the_node_order() {
 #[test]
 fn a_megabyte_of_key_or_of_node_id_does_not_size_a_message() {
     // A megabyte key with an invisible character at its end, and a megabyte of separators
-    // between the namespace and the term: each quoted in at most 64 bytes.
+    // between the namespace and the term: the same spelling can be an absolute IRI
+    // (undeclared scheme) or compact text (declared prefix).
     let long = format!("ex:{}\u{200B}", "k".repeat(1 << 20));
     let diags = refusal(&with(upstream(), PORT, &long, json!("K")));
     assert_eq!(
         diags,
         [invisible(
             PORT,
-            &format!("ex:{}…", "k".repeat(61)),
+            &format!("ex:{}…", "k".repeat(506)),
+            "U+200B, a format character (Cf)"
+        )]
+    );
+    let mut context = upstream_context();
+    context["ex"] = json!("http://example.org/v#");
+    assert_eq!(
+        refusal(&with(document(context), PORT, &long, json!("K"))),
+        [invisible(
+            PORT,
+            &format!("ex:{}…", "k".repeat(58)),
             "U+200B, a format character (Cf)"
         )]
     );
     let separators = format!("http://data.ashrae.org/S231{}unit", "/#".repeat(1 << 19));
-    let quoted_key = format!("http://data.ashrae.org/S231{}/…", "/#".repeat(18));
+    let quoted_key = format!("{}…", &separators[..509]);
+    let quoted_namespace = format!("{}…", &separators[..509]);
     assert_eq!(
         refusal(&with(upstream(), PORT, &separators, json!("K"))),
-        [namespace(PORT, &quoted_key, "unit", &quoted_key)]
+        [namespace(PORT, &quoted_key, "unit", &quoted_namespace)]
     );
-    // A megabyte `@id` is the subject and is not copied into the message.
+    // A megabyte `@id` is excerpted in the subject and is not copied into the message.
     let mut doc = upstream();
     let id = format!("http://example.org#{}", "n".repeat(1 << 20));
+    let shown = format!("{}…", &id[..509]);
     node_mut(&mut doc, ORPHAN).insert("@id".to_owned(), json!(id));
     for key in [
         "S231:Unit",
@@ -308,7 +321,7 @@ fn a_megabyte_of_key_or_of_node_id_does_not_size_a_message() {
             .expect("the node")[key] = json!("K");
         let diags = refusal(&doc);
         assert_eq!(diags.len(), 1, "{key:?}");
-        assert_eq!(diags[0].subject.as_deref(), Some(id.as_str()));
+        assert_eq!(diags[0].subject.as_deref(), Some(shown.as_str()));
         assert!(diags[0].message.len() < 512, "{}", diags[0].message.len());
     }
 }

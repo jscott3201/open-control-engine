@@ -147,11 +147,11 @@ fn any_other_absolute_datatype_is_refused_quoted_as_a_visible_excerpt() {
         refusal(&document(typed("1.0", bidi))),
         [unknown("http://www.w3.org/2001/XML\\u{202E}Schema#double")]
     );
-    // A 1 MiB datatype is quoted in 64 bytes, never whole.
+    // A 1 MiB datatype is quoted at the identifier limit.
     let long = format!("http://example.org/{}#double", "x".repeat(1 << 20));
     assert_eq!(
         refusal(&document(typed("1.0", &long))),
-        [unknown(&format!("{}…", &long[..64]))]
+        [unknown(&format!("{}…", &long[..509]))]
     );
 }
 
@@ -211,9 +211,9 @@ fn a_relative_datatype_is_refused_on_a_value_a_bound_and_a_term() {
 }
 
 #[test]
-fn a_long_datatype_is_quoted_in_64_bytes() {
+fn a_datatype_inside_the_identifier_limit_is_quoted_whole() {
     let long = format!("double{}", "x".repeat(200));
-    let shown = format!("`{}…`", &long[..64]);
+    let shown = format!("`{long}`");
     assert_eq!(
         refusal(&document(typed("1.0", &long))),
         [relative(K, "S231:value", &shown)]

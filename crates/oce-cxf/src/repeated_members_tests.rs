@@ -231,30 +231,30 @@ fn a_long_or_hidden_key_is_quoted_as_an_excerpt_with_its_invisible_characters_es
         found::<serde_json::Error>(Place::ContextTerms, &long, 2).expect("recorded");
         ended(Container::Context);
         found::<serde_json::Error>(Place::Nested, "@id", 2).expect("recorded");
-        held_by(Holder::Key(&long));
-        ended(Container::Context);
+        super::ended_under(Container::Context, Holder::Key(&long));
         // A node's own key is quoted as every other key is (issue #901).
         found::<serde_json::Error>(Place::NodeKeys, &long, 2).expect("recorded");
         ended(Container::Node("urn:n"));
     });
-    let quoted = format!("\\u{{202E}}{}…", "k".repeat(61));
+    let quoted = format!("\\u{{202E}}{}…", "k".repeat(58));
+    let term = format!("\\u{{202E}}{}…", "k".repeat(506));
     assert_eq!(
         list.iter().map(triple).collect::<Vec<_>>(),
         [
             (
                 DiagCode::MalformedDocument,
-                Some(quoted.as_str()),
+                Some(term.as_str()),
                 format!(
-                    "a map of the `@context` binds the term `{quoted}` 2 times; a map may bind a \
+                    "a map of the `@context` binds the term `{term}` 2 times; a map may bind a \
                      term once, and a repeat would silently keep only one of the bindings"
                 )
                 .as_str()
             ),
             (
                 DiagCode::MalformedDocument,
-                Some(quoted.as_str()),
+                Some(term.as_str()),
                 format!(
-                    "an object in the definition of the `@context` term `{quoted}` writes the \
+                    "an object in the definition of the `@context` term `{term}` writes the \
                      key `@id` 2 times{ONCE}"
                 )
                 .as_str()
@@ -320,6 +320,7 @@ fn every_message_holds_at_least_the_text_its_bound_counts_beside_what_it_quotes(
             for holder in [None, Some(0), Some(1)] {
                 let repeat = Found {
                     key: "".into(),
+                    term: None,
                     count: 2,
                     place,
                     holder,

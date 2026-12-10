@@ -71,6 +71,8 @@ pub struct DiagnosticList {
     /// What the closing error says of the diagnostic that ended the list: its code, and an
     /// excerpt of its subject. Empty while the list has not ended.
     first_unlisted: String,
+    /// The producer has already bounded and escaped every subject.
+    displayed_subjects: bool,
 }
 
 impl DiagnosticList {
@@ -78,6 +80,17 @@ impl DiagnosticList {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A list of already-rendered subjects, as supplied by the CXF reader. Its closing
+    /// message copies the displayed subject verbatim, without cutting an escape or ellipsis.
+    /// Admission charges the same message and subject bytes as [`Self::new`].
+    #[must_use]
+    pub fn with_displayed_subjects() -> Self {
+        Self {
+            displayed_subjects: true,
+            ..Self::default()
+        }
     }
 
     /// List `diagnostic` when the list has not ended and its text fits the budget; otherwise end
@@ -100,9 +113,11 @@ impl DiagnosticList {
             return;
         }
         // The diagnostic that ends the list is named in the closing error, so a list that could
-        // list nothing still says what was refused and where. The subject is quoted as every
-        // message quotes authored text: at most 64 bytes, format and control characters escaped.
+        // list nothing still says what was refused and where. Cut the source before escaping.
         self.first_unlisted = match diagnostic.subject.as_deref() {
+            Some(subject) if self.displayed_subjects => {
+                format!("`{}` on `{subject}`", diagnostic.code)
+            }
             Some(subject) => format!("`{}` on `{}`", diagnostic.code, visible(&excerpt(subject))),
             None => format!("`{}` with no subject", diagnostic.code),
         };

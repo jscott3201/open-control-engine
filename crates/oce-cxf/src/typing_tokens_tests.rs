@@ -16,7 +16,7 @@ fn table(bindings: &[(&str, &str)]) -> PrefixTable {
 /// raised.
 fn read(token: &str, bindings: &[(&str, &str)]) -> (String, Vec<DiagCode>) {
     let mut value = token.to_owned();
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     read_typing(
         &mut value,
         "@type",
@@ -131,7 +131,7 @@ fn each_earlier_refusal_ends_the_checks_of_its_token() {
         ),
     ] {
         let mut value = token.to_owned();
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         read_typing(
             &mut value,
             "@type",
@@ -184,7 +184,7 @@ fn an_ended_budget_reads_nothing_and_an_expansion_that_does_not_fit_is_the_one_r
     let mut budget = ExpansionBudget::new();
     let long = format!("urn:long:{}#", "x".repeat(9 * 1024 * 1024));
     let bindings = table(&[("p", long.as_str())]);
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let mut value = "p:T".to_owned();
     read_typing(
         &mut value,
@@ -199,7 +199,7 @@ fn an_ended_budget_reads_nothing_and_an_expansion_that_does_not_fit_is_the_one_r
     let codes: Vec<DiagCode> = diags.into_iter().map(|diag| diag.code).collect();
     assert_eq!(codes, [DiagCode::ResourceLimitExceeded]);
     // Once ended, a relative token is not read at all.
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let mut value = "CDL.Reals.Add".to_owned();
     read_typing(
         &mut value,
@@ -246,7 +246,7 @@ fn the_refusal_quotes_the_token_shows_its_whitespace_and_names_the_node() {
     let unnamed = relative_typing(&long, "@type", "");
     assert_eq!(
         unnamed.subject.as_deref(),
-        Some(format!("{}…", "A".repeat(64)).as_str())
+        Some(format!("{}\\u{{0007}}", "A".repeat(100)).as_str())
     );
     let unnamed = relative_typing("A\u{7}", "@type", "");
     assert_eq!(unnamed.subject.as_deref(), Some("A\\u{0007}"));

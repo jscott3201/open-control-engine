@@ -126,13 +126,13 @@ fn refusal(doc: &Json) -> Vec<Diagnostic> {
     }
 }
 
-/// `text` as a message quotes it: whole up to 64 bytes, otherwise cut on a character boundary
+/// `text` as a message quotes an identifier: whole up to 512 bytes, otherwise cut on a character boundary
 /// and marked `…` (`oce_cxf`'s excerpt rule, restated).
 fn excerpt(text: &str) -> String {
-    if text.len() <= 64 {
+    if text.len() <= 512 {
         return text.to_owned();
     }
-    let mut end = 64;
+    let mut end = 509;
     while !text.is_char_boundary(end) {
         end -= 1;
     }
@@ -471,9 +471,9 @@ fn a_long_term_is_quoted_as_an_excerpt() {
     let doc = with(base(), ROOT, "@type", json!(format!("S231:{term}")));
     let expected = unknown(ROOT, "@type", &format!("{S231_NS}{term}"), &term);
     assert_eq!(refusal(&doc), vec![expected.clone()]);
-    // The message quotes at most 64 bytes of each, whatever the term's length.
-    assert!(expected.message.len() < 400, "{}", expected.message.len());
-    assert!(expected.message.contains(&format!("`{}…`", "B".repeat(64))));
+    // Each identifier fits 512 bytes including the marker.
+    assert!(expected.message.len() < 1400, "{}", expected.message.len());
+    assert!(expected.message.contains(&format!("`{}…`", &term[..509])));
 }
 
 #[test]

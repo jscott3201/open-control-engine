@@ -19,8 +19,8 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::Node;
+use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::ScopeFrame;
-use oce_diag::DiagnosticList;
 
 use super::super::composite_rules::CONTAINS_CYCLE;
 use super::super::declaration_scope::{Pass, evaluate_declarations};
@@ -38,7 +38,7 @@ pub(in crate::resolve) const MAX_COMPOSITE_NESTING_DEPTH: usize = 64;
 pub(super) struct Containment<'a, 'd> {
     by_id: &'a HashMap<&'a str, &'a Node>,
     specialization: &'a Specialization,
-    diags: &'d mut DiagnosticList,
+    diags: &'d mut ResolverDiagnostics,
     /// The parameter nodes already shape-checked in this resolve (issue #559).
     checked: &'d mut CheckedParameters,
     /// The groundings the composites of this walk share (issue #749).
@@ -62,7 +62,7 @@ impl<'a, 'd> Containment<'a, 'd> {
     pub(super) fn new(
         by_id: &'a HashMap<&'a str, &'a Node>,
         specialization: &'a Specialization,
-        diags: &'d mut DiagnosticList,
+        diags: &'d mut ResolverDiagnostics,
         checked: &'d mut CheckedParameters,
         groundings: &'d mut DocumentGroundings,
     ) -> Self {
@@ -187,21 +187,27 @@ impl<'a, 'd> Containment<'a, 'd> {
     /// spine is neither searched nor copied (issue #711).
     fn report_cycle(&mut self, composite_id: &str) {
         let path = &self.path;
-        self.diags.raise(|| {
+        self.diags.raise_borrowed(|| {
             let start = path
                 .iter()
                 .position(|id| id == composite_id)
                 .unwrap_or_default();
             let mut participants: Vec<&str> = path[start..].iter().map(String::as_str).collect();
             participants.push(composite_id);
-            Diagnostic::error(
-                CONTAINS_CYCLE.code,
-                CONTAINS_CYCLE.message(format!(
-                    "cycle in nested composite containsBlock graph: {}",
-                    participants.join(" -> ")
-                )),
+            (
+                Diagnostic::error(
+                    CONTAINS_CYCLE.code,
+                    CONTAINS_CYCLE.message(format!(
+                        "cycle in nested composite containsBlock graph: {}",
+                        participants
+                            .iter()
+                            .map(|id| oce_diag::quoted_identifier(id))
+                            .collect::<Vec<_>>()
+                            .join(" -> ")
+                    )),
+                ),
+                composite_id,
             )
-            .with_subject(composite_id.to_owned())
         });
     }
 
@@ -209,16 +215,22 @@ impl<'a, 'd> Containment<'a, 'd> {
     /// listing reached it again (the top of the spine).
     fn report_shared(&mut self, child: &str) {
         let parent = self.path.last().map_or("", String::as_str);
-        self.diags.raise(|| {
-            Diagnostic::error(
-                DiagCode::SharedInstance,
-                format!(
-                    "containsBlock child {child} is reached a second time (listed again by \
-                     {parent}); a CDL component instance has exactly one parent, so the second \
-                     reach is refused rather than expanded again"
+        self.diags.raise_borrowed(|| {
+            (
+                Diagnostic::error(
+                    DiagCode::SharedInstance,
+                    [
+                        "containsBlock child ",
+                        &oce_diag::quoted_identifier(child),
+                        " is reached a second time (listed again by ",
+                        &oce_diag::quoted_identifier(parent),
+                        "); a CDL component instance has exactly one parent, so the second \
+                         reach is refused rather than expanded again",
+                    ]
+                    .concat(),
                 ),
+                child,
             )
-            .with_subject(child.to_owned())
         });
     }
 }

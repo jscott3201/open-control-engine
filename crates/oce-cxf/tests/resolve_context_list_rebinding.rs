@@ -183,6 +183,7 @@ fn a_hostile_list_of_rebound_terms_is_refused_within_the_refusal_list_budget() {
         .sum();
     assert!(text <= MAX_DIAGNOSTIC_TEXT_BYTES, "{text}");
     assert!(listed.len() < terms, "{}", listed.len());
-    let quoted = format!("{}…", "p".repeat(64));
-    assert!(listed.iter().all(|d| *d == rebound(&quoted, 0, 1)));
+    for (i, diagnostic) in listed.iter().enumerate() {
+        assert_eq!(*diagnostic, rebound(&format!("{pad}{i:05}"), 0, 1));
+    }
 }

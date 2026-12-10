@@ -48,7 +48,7 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use crate::dto::{CxfDocument, Node};
 use crate::export::S231_CONTEXT_IRI;
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::specialize::Specialization;
 
@@ -121,7 +121,7 @@ fn own_marker(node: &Node) -> Option<Marker> {
 pub(super) fn refuse(
     doc: &CxfDocument,
     specialization: &Specialization,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> bool {
     let markers: Vec<Option<Marker>> = doc.graph.iter().map(own_marker).collect();
     // Lookup-only: every node that is an extension block in its own right, active or not.

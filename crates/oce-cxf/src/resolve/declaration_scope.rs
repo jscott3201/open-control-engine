@@ -60,9 +60,8 @@ use oce_model::{EnumClassId, Value, enum_class_id, enum_member_ordinal};
 
 use crate::document_groundings::DocumentGroundings;
 use crate::dto::{CxfValue, Node};
-use crate::ground::ground_failure;
+use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::{IndexedEntries, ScopeFrame};
-use oce_diag::DiagnosticList;
 
 use super::composite_rules::{ARRAY_PARAMETER, DECLARATION_CYCLE, DUPLICATE_DECLARATION};
 use super::enumeration_parameters::validate_enumeration_parameter_value;
@@ -89,7 +88,7 @@ pub(super) enum Pass<'a> {
         /// The completed specialization whose `is_inactive` filter excludes pruned declarations.
         specialization: &'a Specialization,
         /// The import's shared diagnostic vector; every finding of this pass emits into it.
-        diags: &'a mut DiagnosticList,
+        diags: &'a mut ResolverDiagnostics,
         /// The parameter nodes whose descriptive attributes this resolve already checked, shared
         /// with leaf grounding so a node read twice is reported once (issue #559).
         checked: &'a mut CheckedParameters,
@@ -155,7 +154,10 @@ impl TaggedFinding<'_> {
             Self::Duplicate { iri, name, first } => Diagnostic::error(
                 DUPLICATE_DECLARATION.code,
                 DUPLICATE_DECLARATION.message(format!(
-                    "own declaration {iri} re-binds local name `{name}` first declared at {first}"
+                    "own declaration {iri} re-binds local name `{name}` first declared at {first}",
+                    iri = oce_diag::quoted_identifier(iri),
+                    name = oce_diag::quoted_identifier(name),
+                    first = oce_diag::quoted_identifier(first)
                 )),
             )
             .with_subject((*iri).to_owned()),
@@ -167,7 +169,10 @@ impl TaggedFinding<'_> {
                     DECLARATION_CYCLE.code,
                     DECLARATION_CYCLE.message(format!(
                         "cycle in the block's own declaration references: {}",
-                        path.join(" -> ")
+                        path.iter()
+                            .map(|id| oce_diag::quoted_identifier(id))
+                            .collect::<Vec<_>>()
+                            .join(" -> ")
                     )),
                 )
                 .with_subject(earliest.to_owned())
@@ -202,7 +207,11 @@ impl<'a> WithheldFindings<'a> {
 
     /// Emit the findings of every chain NOT in `evaluated` (the composite ids whose chains the
     /// lowering pass evaluated itself) into the shared diagnostic list.
-    pub(super) fn emit_unvisited(self, evaluated: &HashSet<String>, diags: &mut DiagnosticList) {
+    pub(super) fn emit_unvisited(
+        self,
+        evaluated: &HashSet<String>,
+        diags: &mut ResolverDiagnostics,
+    ) {
         for (chain, findings) in self.by_chain {
             if !evaluated.contains(chain) {
                 for finding in findings {
@@ -549,7 +558,12 @@ fn evaluate_one(
                 EvalResult::Scalar(value),
             );
         }
-        Err(e) => emit_generic(pass, ground_failure(e, declaration.iri, owner)),
+        Err(e) => {
+            if let Pass::Lowering { diags, .. } = pass {
+                diags
+                    .raise_borrowed(|| crate::ground::grounding_finding(e, declaration.iri, owner));
+            }
+        }
     }
 }
 
@@ -588,7 +602,7 @@ impl Scope for OwnDeclarationScope<'_> {
 /// evaluation rejects its clause count before reading any source or body. An expression that cannot
 /// parse also contributes no edges because it cannot reach evaluation. Total; never panics.
 pub(crate) fn identifier_heads(text: &str) -> Vec<String> {
-    let Ok(expression) = oce_expr::parse(text) else {
+    let Ok(expression) = crate::ground::parse_expression(text) else {
         return Vec::new();
     };
     let mut heads = Vec::new();

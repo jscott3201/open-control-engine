@@ -9,7 +9,7 @@ use oce_model::{
 };
 
 use crate::dto::{CxfDocument, Node};
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::attrs::{FindingCount, connector_attrs};
 use super::connections::SharedIri;
@@ -26,7 +26,7 @@ pub(super) fn derive_boundary_types<'a, 'e>(
     edge_groups: impl Iterator<Item = (&'e str, &'e [Arc<str>])>,
     boundary_in: &HashSet<&str>,
     boundary_out: &HashSet<&str>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> HashMap<&'a str, Option<ValueType>> {
     let mut pass_endpoints: HashSet<&str> = HashSet::new();
     for (source, targets) in edge_groups {
@@ -67,7 +67,7 @@ pub(super) fn derive_boundary_types<'a, 'e>(
 
 fn try_derive_pass_through_value_type(
     node: &Node,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Option<ValueType> {
     if let Some(datatype) = &node.is_of_data_type {
         if term_of(&datatype.id) == "String" {
@@ -105,7 +105,7 @@ pub(super) fn materialize(
     blocks: &mut Vec<BlockInstance>,
     connectors: &mut Vec<Connector>,
     external_inputs: &mut Vec<ConnectorId>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let mut readings: HashMap<(&str, ValueType), (Attrs, Raised)> = HashMap::new();
     for (input_iri, output_iri) in pairs {
@@ -143,15 +143,16 @@ pub(super) fn materialize(
         // §7.10 cluster; declared boundary aliases are joined to their source separately.
         // A missing node cannot happen on a surviving graph (Step 2 refuses it); the default
         // attrs it would leave behind are withheld with the graph.
-        if let Some(node) = by_id.get(output_iri.as_str()).copied() {
+        let output_iri = output_iri.into_shared();
+        if let Some(node) = by_id.get(output_iri.as_ref()).copied() {
             let ended = diags.has_ended();
             let (attrs, raised) = readings
                 .entry((node.id.as_str(), value_type))
                 .or_insert_with(|| read_output(node, value_type, ended));
-            raised.raise_again(diags);
+            raised.raise_again(&output_iri, diags);
             output.attrs = attrs.clone();
         }
-        output.iri = Some(output_iri.into_shared());
+        output.iri = Some(output_iri);
         connectors.push(input);
         connectors.push(output);
         external_inputs.push(input_id);
@@ -178,11 +179,11 @@ enum Raised {
 
 impl Raised {
     /// Raise every finding again into `diags`, in order, as a read of its own would.
-    fn raise_again(&mut self, diags: &mut DiagnosticList) {
+    fn raise_again(&mut self, subject: &Arc<str>, diags: &mut ResolverDiagnostics) {
         match self {
             Raised::Listed(findings) => {
                 for finding in &*findings {
-                    diags.raise(|| finding.clone());
+                    diags.raise(|| finding.clone().with_subject(Arc::clone(subject)));
                 }
             }
             Raised::Counted(count) => {

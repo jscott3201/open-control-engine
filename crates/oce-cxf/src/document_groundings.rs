@@ -199,7 +199,7 @@ impl DocumentGroundings {
         let evaluate = |scope: &dyn Scope| {
             #[cfg(test)]
             count_grounding();
-            oce_expr::eval_str_finite(text, scope)
+            crate::ground::evaluate_finite(text, scope)
         };
         if !self.shares(node, value) {
             return Grounded::Fresh(evaluate(scope));

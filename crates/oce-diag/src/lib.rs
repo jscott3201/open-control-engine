@@ -35,7 +35,8 @@ mod quoting;
 
 pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 pub use quoting::{
-    EXCERPT_BYTES, FORMAT_RANGES, excerpt, is_format, is_format_or_control, visible,
+    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, excerpt, identifier_excerpt, is_format,
+    is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
 };
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
@@ -465,7 +466,11 @@ pub struct Diagnostic {
     pub code: DiagCode,
     /// A human-readable explanation.
     pub message: String,
-    /// The IRI of the offending node/connector, if known.
+    /// The subject supplied by the producer, often the offending node or connector IRI.
+    /// Before escaping, CXF subjects and identifiers fit 512 bytes and free text fits 64.
+    /// A truncated field ends on a UTF-8 boundary and includes `…` within that limit.
+    /// Escaping controls and format characters can then lengthen the displayed text.
+    /// Displayed subjects need not be unique.
     pub subject: Option<Arc<str>>,
 }
 

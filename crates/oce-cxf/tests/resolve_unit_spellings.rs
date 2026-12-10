@@ -431,7 +431,7 @@ fn a_key_that_names_a_spelling_only_after_trimming_is_refused() {
 fn a_megabyte_of_whitespace_around_a_spelling_is_quoted_in_at_most_64_bytes() {
     let key = format!("qudt:hasUnit{}", " ".repeat(1 << 20));
     let diags = refusal(&with(base(), ROLES[0], &key, json!("K")));
-    let quoted = format!("qudt:hasUnit{}…", " ".repeat(64 - "qudt:hasUnit".len()));
+    let quoted = format!("qudt:hasUnit{}…", " ".repeat(61 - "qudt:hasUnit".len()));
     assert_eq!(
         diags,
         vec![

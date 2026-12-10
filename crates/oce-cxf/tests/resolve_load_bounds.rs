@@ -335,7 +335,7 @@ fn the_path_budget_spans_every_instance_and_admits_exactly_its_limit() {
     assert_eq!(refused[0].code, DiagCode::ResourceLimitExceeded);
     assert_eq!(
         refused[0].subject.as_deref(),
-        Some(id(&format!("{leaf}.{c}")).as_str())
+        Some(oce_diag::quoted_identifier(&id(&format!("{leaf}.{c}"))).as_str())
     );
     assert_eq!(
         refused[0].message,
@@ -363,7 +363,7 @@ fn a_parameter_refused_for_its_paths_draws_no_element() {
         "M.a",
         &[broadcast("M.a", &long, 65_536), reserving("M.a", "p", rest)],
     ));
-    let subject = id(&format!("M.a.{long}"));
+    let subject = oce_diag::quoted_identifier(&id(&format!("M.a.{long}")));
     let refused = errors(&doc(nodes));
     let budget: Vec<_> = refused
         .iter()

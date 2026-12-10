@@ -22,6 +22,7 @@
 use oce_model::ModelGraph;
 
 mod arrays;
+mod authored_diagnostics;
 mod authored_nodes;
 mod bridge;
 mod document_budget;
@@ -94,6 +95,11 @@ pub enum CxfError {
     /// Validation produced one or more diagnostics, at least one of them an error (the shared
     /// [`oce_diag`] vocabulary, so a host sees one diagnostic shape across resolve + validate).
     ///
+    /// The document reader displays authored fields in messages and subjects as visible excerpts:
+    /// at most 512 source bytes for subjects and identifiers, or 64 for literal and other free
+    /// text. Each is cut on a UTF-8 boundary and followed by `…` only if truncated, then format
+    /// and control characters are escaped. Different subjects can display alike.
+    ///
     /// An import's list holds at most 8 MiB (8,388,608 bytes) of message and subject text, a
     /// subject counted for every diagnostic that carries it (GitHub issue #695). The first
     /// diagnostic that does not fit ends the list, and its last entry is then one
@@ -133,13 +139,17 @@ pub enum CxfError {
 ///   twice; such an error is returned before any repeat below.
 /// - [`CxfError::Validation`] if the document is otherwise read but writes a member twice: one
 ///   [`oce_diag::DiagCode::MalformedDocument`] error for each key of each object that writes it
-///   more than once, naming the key (at most 64 bytes of it, invisible characters escaped, a
-///   node's own key included: issue #901), how many times it is written and where, sorted as
-///   every refusal list is, within the budget of [`CxfError::Validation`]. Its subject is the node
-///   for a repeat on a node or in one of its values (its `@id`, or `@graph[i]` when it wrote none);
+///   more than once, naming the key (512 bytes for a `scheme://` IRI or context term, 64 otherwise,
+///   before escaping invisible characters, a node's own key included: issue #901), how many times
+///   it is written and where, sorted as every refusal list is, within the budget of
+///   [`CxfError::Validation`]. Its subject is the node
+///   for a repeat on a node or in one of its values (a visible excerpt of its `@id`, or
+///   `@graph[i]` when it wrote none);
 ///   the term for a term bound twice in a map of the `@context` and for a repeat inside a term's
 ///   definition in the `@context` map; and none for a repeat inside an entry of a `@context` list
-///   or at the document's top level. A parse that cannot read back what it recorded is refused the
+///   or at the document's top level. Authored subjects are display text: at most 512 source bytes
+///   on a UTF-8 boundary, with `…` on truncation and invisible characters escaped. Different
+///   identities can have the same excerpt. A parse that cannot read back what it recorded is refused the
 ///   same way, with one `MalformedDocument` error that says so, never returned as a document with
 ///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {

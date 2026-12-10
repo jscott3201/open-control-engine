@@ -51,8 +51,8 @@
 //! `hasUnit` can be refused, so any other is ruled out by that one comparison: it costs no
 //! near-miss check and no allocation.
 //!
-//! Every message quotes authored text (the key, the namespace as written) as an excerpt of at
-//! most 64 bytes with each format or control character escaped ([`visible`] of [`excerpt`]), and
+//! Every message quotes a compact or bare key at 64 bytes, a full IRI key or namespace at 512, before
+//! escaping format and control characters, and
 //! holds no other text of the document's, so a document sets neither the size of a message nor
 //! the characters in it. The node is the subject, and is not repeated in the message.
 
@@ -60,10 +60,9 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::QUDT_HAS_UNIT;
 use super::unread_modeled_key::left_to_the_case_rule;
+use crate::excerpt::quoted_key;
 use crate::namespace_near_miss::namespace_near_miss;
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
-use oce_diag::excerpt;
-use oce_diag::visible;
 
 /// The compact key modelica-json and CXF-Core write for a unit, as it stands after expansion in a
 /// document that binds no `qudt` prefix.
@@ -97,7 +96,7 @@ pub(super) enum UnreadHasUnit {
 /// check and no allocation. For one that does it is three more comparisons and at most four
 /// near-miss checks, each linear in `iri`, and for a path in another case one comparison no
 /// longer than a namespace and a name; the one allocation, made only for a refused key, is the
-/// excerpt of the namespace, at most 64 bytes of the document's text.
+/// excerpt of the namespace, at most 512 bytes before escaping.
 pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
     if !iri.ends_with(QUDT_HAS_UNIT) {
         return None;
@@ -117,20 +116,16 @@ pub(super) fn unread_has_unit(iri: &str) -> Option<UnreadHasUnit> {
         .filter_map(|namespace| namespace_near_miss(iri, namespace))
         .find(|miss| miss.local == QUDT_HAS_UNIT)
         .filter(|miss| !left_to_the_case_rule(miss, iri))?;
-    Some(UnreadHasUnit::Namespace(quoted(miss.written)))
-}
-
-/// Authored text as a message quotes it: an excerpt of at most 64 bytes ([`excerpt`]) with each
-/// format or control character written as an escape ([`visible`]).
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
+    Some(UnreadHasUnit::Namespace(oce_diag::quoted_identifier(
+        miss.written,
+    )))
 }
 
 impl UnreadHasUnit {
     /// The refusal of the key `key`, as written, on the node `subject`: `malformed-document` for
     /// an unbound prefix, `vocabulary-namespace-mismatch` for a namespace.
     pub(super) fn refusal(&self, key: &str, subject: &str) -> Diagnostic {
-        let key = quoted(key);
+        let key = quoted_key(key);
         let [hash, slash] = QUDT_SCHEMA_NAMESPACES;
         match self {
             Self::UnboundPrefix => Diagnostic::error(
@@ -173,7 +168,7 @@ impl UnreadHasUnit {
     /// only once its surrounding whitespace is trimmed: `malformed-document`, as every whitespace
     /// near miss of a key is.
     pub(super) fn whitespace_refusal(&self, key: &str, subject: &str) -> Diagnostic {
-        let key = quoted(key);
+        let key = quoted_key(key);
         let [hash, slash] = QUDT_SCHEMA_NAMESPACES;
         let without = self.described();
         Diagnostic::error(
@@ -434,26 +429,31 @@ mod tests {
     }
 
     #[test]
-    fn a_megabyte_of_namespace_and_of_key_is_quoted_in_at_most_64_bytes_each() {
-        // A megabyte of separators: the namespace is cut to 64 bytes and marked.
+    fn a_megabyte_namespace_and_key_use_their_respective_field_limits() {
         let iri = format!("http://qudt.org/schema/qudt{}hasUnit", "/#".repeat(1 << 19));
         let Some(UnreadHasUnit::Namespace(written)) = unread_has_unit(&iri) else {
             panic!("a near miss");
         };
-        // 27 bytes of scheme, host and path, then 37 of separators: 18 pairs and a `/`.
+        // 27 bytes of scheme, host and path, then 482 bytes of separators.
         assert_eq!(
             written,
-            format!("http://qudt.org/schema/qudt{}/…", "/#".repeat(18))
+            format!("http://qudt.org/schema/qudt{}…", "/#".repeat(241))
         );
-        assert_eq!(written.len(), 64 + "…".len());
-        // The megabyte key is quoted in 64 bytes by both refusals.
+        assert_eq!(written.len(), 512);
+        // The key is itself a full IRI, including when the refusal also names the namespace.
         for refusal in [
             UnreadHasUnit::UnboundPrefix.refusal(&iri, "n"),
             UnreadHasUnit::UnboundPrefix.whitespace_refusal(&iri, "n"),
             UnreadHasUnit::Namespace(written.clone()).refusal(&iri, "n"),
             UnreadHasUnit::Namespace(written.clone()).whitespace_refusal(&iri, "n"),
         ] {
-            assert!(refusal.message.len() < 512, "{}", refusal.message.len());
+            let key = format!("`{}…`", &iri[..509]);
+            assert!(refusal.message.contains(&key));
+            assert!(
+                refusal.message.len() < 2 * 512 + 256,
+                "{}",
+                refusal.message.len()
+            );
         }
     }
 

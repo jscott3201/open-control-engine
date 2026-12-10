@@ -12,7 +12,7 @@ use crate::dto::{CxfDocument, Node};
 use crate::export::EXPORT_ROOT_IRI;
 use crate::export_defer::deferral_set;
 use crate::export_pass_through::is_pass_through_class;
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::attrs::connector_attrs;
 use super::connection_endpoints::EndpointId;
@@ -87,7 +87,7 @@ impl AssignmentTracker {
         self,
         connections: &[Connection],
         connectors: &[Connector],
-        diags: &mut DiagnosticList,
+        diags: &mut ResolverDiagnostics,
     ) {
         let wired = connections
             .iter()
@@ -126,7 +126,7 @@ pub(super) fn refuse_role_aliases<'a>(
     boundary_in: &HashSet<&str>,
     conn_of_iri: &HashMap<&str, ConnectorId>,
     insts: &[Inst<'_>],
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> HashSet<&'a str> {
     let block_iris = insts
         .iter()
@@ -197,7 +197,7 @@ pub(super) fn warn_unread(
     by_id: &HashMap<&str, &Node>,
     role_aliases: &HashSet<&str>,
     read: &HashSet<&str>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let mut seen = HashSet::new();
     for iri in top.has_input.iter().map(|reference| reference.id.as_str()) {
@@ -228,7 +228,7 @@ pub(super) fn materialize(
     graph: &ModelGraph,
     role_aliases: &HashSet<&str>,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Vec<BoundaryInput> {
     // Each boundary's IRI hashed once per allocation, not once per input it drives (issue #815).
     let (represented, _) = super::shared_iris::distinct_texts(
@@ -240,7 +240,7 @@ pub(super) fn materialize(
     );
     // Only the set is read here; its warnings belong to an export and are dropped, held to the
     // list's budget while they are built.
-    let deferred = deferral_set(graph, &mut DiagnosticList::new());
+    let deferred = deferral_set(graph, &mut oce_diag::DiagnosticList::new());
     refuse_minted_aliases(doc, &represented, graph, role_aliases, &deferred, diags);
 
     doc.graph
@@ -270,7 +270,7 @@ fn refuse_minted_aliases<'a>(
     graph: &ModelGraph,
     role_aliases: &HashSet<&str>,
     deferred: &BTreeSet<usize>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let mints = |position: usize, class_iri: &str| {
         !deferred.contains(&position) && !is_pass_through_class(class_iri)
@@ -408,7 +408,7 @@ fn minted_input_position(suffix: &str) -> Option<usize> {
 fn declared_attrs(
     node: &Node,
     boundary_types: &HashMap<&str, Option<ValueType>>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Attrs {
     match boundary_types.get(node.id.as_str()).copied().flatten() {
         Some(value_type) => connector_attrs(node, value_type, diags),

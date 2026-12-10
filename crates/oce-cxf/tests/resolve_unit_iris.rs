@@ -4,7 +4,7 @@
 //! the unit string, verbatim; an IRI node, under any key that names the property and the engine's
 //! own `S231:unit` included, is expanded against the document `@context` and looked up. An IRI
 //! the table does not map is refused as `non-subset-construct`, subject the node, the IRI quoted
-//! in at most 64 bytes.
+//! in at most 512 bytes before escaping.
 //!
 //! Before, an IRI node's `@id` was the term, verbatim: `{"@id": "unit:K"}` was the unit `unit:K`,
 //! which equals no unit string, and `{"@id": "degC"}` loaded as the unit `degC`.
@@ -284,25 +284,24 @@ fn the_two_entries_left_out_of_the_table_are_refused() {
 }
 
 #[test]
-fn a_megabyte_long_iri_is_quoted_in_at_most_64_bytes() {
+fn a_megabyte_long_unit_iri_is_quoted_within_the_identifier_limit() {
     let long = format!("{UNIT_HASH}{}", "K".repeat(1 << 20));
-    let quoted = format!("{}…", &long[..64]);
+    let quoted = format!("{}…", &long[..509]);
     for (key, term) in KEYS {
         for role in ROLES {
             let diags = refusal(&with(upstream(), role, key, json!({ "@id": long })));
             assert_eq!(diags, vec![unmapped(role, term, &quoted)], "{key} {role}");
-            assert!(diags[0].message.len() < 400, "{}", diags[0].message.len());
         }
     }
     // A multi-byte character straddling the limit is left out whole, never split.
-    let straddling = format!("{UNIT_HASH}{}é", "K".repeat(63 - UNIT_HASH.len()));
+    let straddling = format!("{UNIT_HASH}{}é", "K".repeat(508 - UNIT_HASH.len()));
     let diags = refusal(&with(
         upstream(),
         PORT,
         "S231:unit",
         json!({ "@id": format!("{straddling}{}", "K".repeat(100)) }),
     ));
-    let cut = format!("{UNIT_HASH}{}…", "K".repeat(63 - UNIT_HASH.len()));
+    let cut = format!("{UNIT_HASH}{}…", "K".repeat(508 - UNIT_HASH.len()));
     assert_eq!(diags, vec![unmapped(PORT, "unit", &cut)]);
 }
 

@@ -128,7 +128,8 @@ fn assert_verdict(shape: Shape, source: &str, fanout: usize, diagnostics: &[Diag
     // Every verdict carries the source as its subject, and a list holds 8 MiB of message and
     // subject text, a subject counted for each diagnostic that carries it (GitHub issue #695).
     // The verdicts that fit are listed, and the closing error counts the others.
-    let listed = count.min(DIAGNOSTIC_TEXT_BUDGET / (source.len() + message.len()));
+    let displayed = oce_diag::quoted_identifier(source);
+    let listed = count.min(DIAGNOSTIC_TEXT_BUDGET / (displayed.len() + message.len()));
     assert_eq!(
         matching.len(),
         listed,
@@ -152,12 +153,11 @@ fn assert_verdict(shape: Shape, source: &str, fanout: usize, diagnostics: &[Diag
     } else {
         assert_eq!(diagnostics.len(), listed + 1, "{shape:?}");
         let last = diagnostics.last().expect("the closing error");
-        let quoted: String = source.chars().take(64).collect();
         assert_eq!(
             last.message,
             format!(
                 "{} more diagnostic(s) are not listed, the first of them `{code}` on \
-                 `{quoted}…`: a diagnostic list holds at most 8388608 bytes of message and \
+                 `{displayed}`: a diagnostic list holds at most 8388608 bytes of message and \
                  subject text",
                 count - listed + beside
             ),
@@ -175,7 +175,7 @@ fn assert_verdict(shape: Shape, source: &str, fanout: usize, diagnostics: &[Diag
         .as_ref()
         .expect("a verdict names its subject");
     assert_eq!(
-        &**subject, source,
+        &**subject, displayed,
         "{shape:?}: the verdict names the long source"
     );
     assert!(

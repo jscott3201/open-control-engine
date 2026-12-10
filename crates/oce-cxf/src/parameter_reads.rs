@@ -129,10 +129,11 @@ impl StringBudgetRefusal {
         Diagnostic::error(
             DiagCode::ResourceLimitExceeded,
             format!(
-                "string parameter value of {bytes} byte(s) on `{owner}` does not fit: the \
+                "string parameter value of {bytes} byte(s) on `{}` does not fit: the \
                  parameter tables of the document already hold {used} of the \
                  {MAX_DOCUMENT_STRING_PARAMETER_BYTES} bytes of string values a document may \
-                 hold, each table entry counted"
+                 hold, each table entry counted",
+                oce_diag::quoted_identifier(owner)
             ),
         )
         .with_subject(parameter_iri.to_owned())

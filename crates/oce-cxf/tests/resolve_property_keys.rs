@@ -789,7 +789,7 @@ fn a_long_near_miss_key_is_quoted_as_an_excerpt() {
     assert!(
         diags[0].message.starts_with(&format!(
             "property key {:?}",
-            format!("{}…", " ".repeat(64))
+            format!("{}…", " ".repeat(61))
         )),
         "{}",
         &diags[0].message[..80]

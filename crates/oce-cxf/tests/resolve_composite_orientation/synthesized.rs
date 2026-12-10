@@ -263,20 +263,22 @@ fn synthesized_output_remains_resource_bounded() {
         ".sub.y",
         &[&output, "http://example.org#derived_output.post.u"],
     );
-    // The padded output `<owner>.y` alone takes more than the 8 MiB the instance path budget
-    // allows, so the reader refuses the owner before lowering builds the identity (issue #807),
-    // ahead of the composite boundary budget that refused it before. The refusal names the
-    // 8 MiB owner, which does not fit the diagnostic list: it is counted by the closing error.
+    // The path budget counts the complete `<owner>.y` before lowering builds it. The
+    // diagnostic list counts only the displayed owner, so the path refusal itself fits.
     let diagnostics = import(&document).expect_err("oversized synthesized output must reject");
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-    assert_eq!(diagnostics[0].code, DiagCode::ResourceLimitExceeded);
-    assert!(
-        diagnostics[0].message.starts_with(
-            "1 more diagnostic(s) are not listed, the first of them `resource-limit-exceeded` on \
-             `http://example.org#xxx"
-        ),
-        "{}",
-        diagnostics[0].message
+    let prefix = "http://example.org#";
+    let displayed_owner = format!("{prefix}{}…", "x".repeat(509 - prefix.len()));
+    assert_eq!(
+        diagnostics,
+        [Diagnostic::error(
+            DiagCode::ResourceLimitExceeded,
+            format!(
+                "padded output identities of 8388629 byte(s) under `{displayed_owner}` does not \
+                 fit: the identities the document holds under instance IRIs already take 0 of \
+                 the 8388608 bytes a document may hold"
+            ),
+        )
+        .with_subject(displayed_owner)]
     );
 }
 
@@ -398,7 +400,10 @@ fn assert_skipped_synthesized_fanout(target_kind: FanoutTarget, expected_message
         })
         .collect::<Vec<_>>();
     assert_eq!(missing_sources.len(), 1, "{diagnostics:?}");
-    assert_eq!(missing_sources[0].subject.as_deref(), Some(output.as_str()));
+    assert_eq!(
+        missing_sources[0].subject.as_deref(),
+        Some(oce_diag::quoted_identifier(&output).as_str())
+    );
     assert!(
         !diagnostics
             .iter()

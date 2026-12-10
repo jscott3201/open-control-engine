@@ -266,7 +266,7 @@ fn an_object_carrying_both_id_and_value_is_refused_on_every_role() {
 fn a_key_beside_the_shape_is_refused_on_every_role() {
     // Before: read as the term alone, the key dropped (and on export, every term is a string).
     let long = "q".repeat(1 << 20);
-    let excerpt = format!("{}…", "q".repeat(64));
+    let excerpt = format!("{}…", "q".repeat(61));
     for term in TERMS {
         for (value, found) in [
             (

@@ -5,7 +5,8 @@
 
 use std::time::{Duration, Instant};
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
+use crate::authored_diagnostics::AuthoredDiagnostics;
+use oce_diag::{DiagCode, Diagnostic, MAX_DIAGNOSTIC_TEXT_BYTES};
 use serde_json::{Value, json};
 
 use super::super::prefix_table;
@@ -29,7 +30,7 @@ fn list(entries: &[Value]) -> Context {
 
 /// The table `context` reads to, and what it raised.
 fn read(context: &Context) -> (PrefixTable, Vec<Diagnostic>) {
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let table = prefix_table(context, &mut diags);
     (table, diags.into_iter().collect())
 }
@@ -249,18 +250,21 @@ fn a_long_or_hidden_term_is_quoted_as_an_excerpt_with_its_invisible_characters_e
             .iter()
             .all(|d| d.code == DiagCode::MalformedDocument && d.message.len() < 1024)
     );
-    // The refusal itself quotes any term it is given in at most 64 bytes, escaped.
-    let quoted = format!("\\u{{202E}}{}…", "t".repeat(61));
+    // The refusal quotes the term as an identifier, then escapes it.
+    let quoted = format!("\\u{{202E}}{}…", "t".repeat(506));
     let refusal = rebound_refusal(&term, 3, 7);
     assert_eq!(refusal, rebound(&quoted, 3, 7));
-    assert!(refusal.message.len() < 512, "{}", refusal.message.len());
+    assert_eq!(
+        refusal.message.len(),
+        rebound("", 3, 7).message.len() + quoted.len()
+    );
     // A long visible term reaches the rule and is quoted the same way.
     let long = "t".repeat(1 << 20);
     let (_, diags) = read(&list(&[
         json!({ long.clone(): MAX }),
         json!({ long.clone(): MIN }),
     ]));
-    assert_eq!(diags, [rebound(&format!("{}…", "t".repeat(64)), 0, 1)]);
+    assert_eq!(diags, [rebound(&format!("{}…", "t".repeat(509)), 0, 1)]);
 }
 
 #[test]

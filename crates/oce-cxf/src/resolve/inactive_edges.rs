@@ -27,7 +27,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::resolve::ResolverDiagnostics;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Connector, Dir};
 
 use crate::dto::{CxfDocument, Node};
@@ -131,7 +132,7 @@ impl DroppedEdges {
         (source, target): (EndpointId, EndpointId),
         connectors: &[Connector],
         missing: &mut HashSet<EndpointId>,
-        diags: &mut DiagnosticList,
+        diags: &mut ResolverDiagnostics,
     ) {
         let (active, inactive, active_is_source) =
             match (table.get(source).inactive, table.get(target).inactive) {

@@ -38,9 +38,9 @@ use crate::document_groundings::DocumentGroundings;
 use crate::dto::Node;
 use crate::instance_path_budget::{InstancePath::Parameter, InstancePathBudget};
 use crate::parameter_reads::{InstanceReads, StringParameterBudget};
+use crate::resolve::ResolverDiagnostics;
 use crate::scope_chain::{ParamScope, ScopeFrame};
 use crate::sibling_bindings::SiblingBindings;
-use oce_diag::DiagnosticList;
 
 use super::enumeration_parameters::validate_enumeration_parameter_value;
 use super::instance_interface::InstanceDerivation;
@@ -75,7 +75,7 @@ pub(super) fn ground_instance_params(
     blocks: &mut [BlockInstance],
     checked: &mut CheckedParameters,
     paths: &mut InstancePathBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let mut array_budget = ArrayElementBudget::per_document();
     let mut string_budget = StringParameterBudget::per_document();
@@ -120,20 +120,27 @@ pub(super) fn ground_instance_params(
         let mut reads = InstanceReads::of(&param_iris, &mut document);
         for &piri in &param_iris {
             let Some(pnode) = by_id.get(piri).copied() else {
-                diags.raise(|| {
-                    Diagnostic::error(DiagCode::UnresolvedReference, "parameter node not found")
-                        .with_subject(piri.to_owned())
+                diags.raise_borrowed(|| {
+                    (
+                        Diagnostic::error(
+                            DiagCode::UnresolvedReference,
+                            "parameter node not found",
+                        ),
+                        piri,
+                    )
                 });
                 continue;
             };
             checked.refuse_malformed(pnode, piri, diags);
             let Some(cxf_val) = &pnode.value else {
-                diags.raise(|| {
-                    Diagnostic::error(
-                        DiagCode::GroundingFailed,
-                        "parameter has no value (Ground mode)",
+                diags.raise_borrowed(|| {
+                    (
+                        Diagnostic::error(
+                            DiagCode::GroundingFailed,
+                            "parameter has no value (Ground mode)",
+                        ),
+                        piri,
                     )
-                    .with_subject(piri.to_owned())
                 });
                 continue;
             };
@@ -183,7 +190,9 @@ pub(super) fn ground_instance_params(
                         Err(refusal) => diags.raise(|| refusal.diagnostic(piri, &inst.node.id)),
                     },
                     Err(e) => {
-                        diags.raise(|| crate::ground::ground_failure(e, piri, &inst.node.id));
+                        diags.raise_borrowed(|| {
+                            crate::ground::grounding_finding(e, piri, &inst.node.id)
+                        });
                     }
                 }
             }
