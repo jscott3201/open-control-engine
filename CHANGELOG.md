@@ -37,6 +37,14 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Diagnostics
+
+- Validator and CXF export findings now use the reader’s limits: 512 bytes for identifiers
+  and 64 for free text, including `…` and before escaping. Each list charges the displayed
+  message and subject; its closing error repeats the displayed subject. `oce_diag::excerpt`
+  was removed; use `identifier_excerpt` for identifiers or `reader_text_excerpt` for free
+  text (GitHub #966, issue #958).
+
 ### Authoring
 
 - **Breaking:** Authoring text and wire endpoints, `class_ports` and `oce diff` now use the
@@ -69,7 +77,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - The [checked-execution measurements](docs/benchmarks.md#checked-and-reference-execution)
   record the cost of retryable numeric refusal and the decision to make Checked the host-facade
-  default in a separate PR after #523's PR A merges (GitHub #653).
+  default in a separate PR after #523's PR A merges (GitHub #963, issue #653).
 - The composite contract now includes loader fixtures for conditional drivers, consumers and
   root ports, including both bindings of multiply driven targets (GitHub #952, issue #487).
 - The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
@@ -116,7 +124,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   replay records have different bytes and therefore different content IDs; `Trace::canonical_bytes()`
   also changes for warning rows. The signatures of `Diagnostics::warn` and `Ctx::warn` and the public
   fields of `AssertEvent` and `DiagnosticRow` change. Authored Assert messages, warning order and
-  blob bytes are unchanged (GitHub #523).
+  blob bytes are unchanged (GitHub #965, issue #523).
 
 - Hosts can opt into checked execution with `Engine::with_execution_mode` or the blob
   `CheckedExecutable`. A numeric refusal identifies the first live non-finite value and

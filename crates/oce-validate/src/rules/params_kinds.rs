@@ -29,8 +29,10 @@
 //! catalog-wide test lists. The subject is the block, as for every class-level parameter finding,
 //! and the message names the parameter. A parameter the catalog does not type is outside the rule.
 
+use crate::findings::Findings;
 use oce_blocks::{ParamRule, ParameterKindFault, parameter_kind_fault, parameter_kind_is_ruled};
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use oce_diag::quoted_identifier;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, Value};
 
 use super::block_subject_of;
@@ -40,7 +42,7 @@ use super::block_subject_of;
 pub(super) fn check_parameter_kinds(
     blk: &BlockInstance,
     rules: &[ParamRule],
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
 ) {
     for (name, value) in &blk.params.values {
         let Some(fault) = parameter_kind_fault(&blk.class_iri, name, value) else {
@@ -62,7 +64,8 @@ pub(super) fn check_parameter_kinds(
                 DiagCode::ParameterKindMismatch,
                 format!(
                     "parameter `{name}` on block `{class}` must have kind {declared:?}; got {}",
-                    value_kind_name(value)
+                    value_kind_name(value),
+                    name = quoted_identifier(name.as_ref())
                 ),
             ),
             ParameterKindFault::InexactInteger => (
@@ -70,7 +73,8 @@ pub(super) fn check_parameter_kinds(
                 format!(
                     "parameter `{name}` on block `{class}` binds the Integer {} to a Real \
                      parameter; an Integer above 2^53 in magnitude is not exact as a Real",
-                    integer_text(value)
+                    integer_text(value),
+                    name = quoted_identifier(name.as_ref())
                 ),
             ),
             // Only an enumeration value of the parameter's own class names no member, and the

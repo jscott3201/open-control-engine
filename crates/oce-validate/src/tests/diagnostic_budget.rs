@@ -28,67 +28,97 @@ fn text(diag: &oce_diag::Diagnostic) -> usize {
     diag.message.len() + diag.subject.as_deref().map_or(0, str::len)
 }
 
-/// Two Real connectors wired together whose `displayUnit`s differ, `"a"` repeated `pad` times
-/// and `"b"`: one `display-unit-divergence` warning, its message `pad` bytes longer than at 0.
-fn divergent_pair(first_id: u32, pad: usize) -> [Connector; 2] {
-    let display = |unit: String| RealAttrs {
+/// Two Real connectors wired together with distinct, short `displayUnit` labels.
+fn divergent_pair(first_id: u32) -> [Connector; 2] {
+    let display = |unit: &str| RealAttrs {
         display_unit: Some(Arc::from(unit)),
         ..RealAttrs::default()
     };
     [
-        real_conn(first_id, first_id, Dir::Out, display("a".repeat(pad))),
-        real_conn(first_id + 1, first_id + 1, Dir::In, display("b".to_owned())),
+        real_conn(first_id, first_id, Dir::Out, display("")),
+        real_conn(first_id + 1, first_id + 1, Dir::In, display("b")),
     ]
 }
 
-/// A model of one divergent pair per entry of `pads`, in order.
-fn divergent_model(pads: &[usize]) -> ModelGraph {
+fn divergent_model() -> ModelGraph {
     let mut model = ModelGraph::new();
-    for (index, &pad) in pads.iter().enumerate() {
-        let first = 2 * index as u32;
-        model.connectors.extend(divergent_pair(first, pad));
-        model.connections.push(conn_edge(first, first + 1));
-    }
+    model.connectors.extend(divergent_pair(0));
+    model.connections.push(conn_edge(0, 1));
     model
 }
 
-/// The text one divergent pair's warning spends at `pad` 0.
-fn divergence_text_at_no_pad() -> usize {
-    let warnings = unify_attributes(&mut divergent_model(&[0])).expect("a warning");
+/// The text one divergent pair's warning spends.
+fn divergence_text() -> usize {
+    let warnings = unify_attributes(&mut divergent_model()).expect("a warning");
     assert_eq!(codes(&warnings), [DiagCode::DisplayUnitDivergence]);
     text(&warnings[0])
 }
 
+/// One large warning made of individually bounded labels. `displayUnit` is quoted
+/// once per distinct declaration. An eight-digit label and 56 escaped tabs cost
+/// 456 bytes, plus two quotes and a comma-space separator. Adjust only the subject
+/// to spend the remaining bytes; it fits inside the 512-byte identifier limit.
+fn warning_of_size(bytes: usize) -> ModelGraph {
+    let mut graph = divergent_model();
+    let base = divergence_text() - "connector#0".len();
+    let per_label = 8 + 56 * 8 + 4;
+    let extra = (bytes - base) / per_label;
+    graph.connectors[0].iri = Some(Arc::from("s".repeat((bytes - base) % per_label)));
+    for i in 0..extra {
+        let id = graph.connectors.len() as u32;
+        let label = format!("{i:08}{}", "\t".repeat(56));
+        graph.connectors.push(real_conn(
+            id,
+            id,
+            Dir::In,
+            RealAttrs {
+                display_unit: Some(label.into()),
+                ..RealAttrs::default()
+            },
+        ));
+        graph.connections.push(conn_edge(0, id));
+    }
+    graph
+}
+
 #[test]
 fn warnings_that_fill_the_budget_exactly_pass_and_one_byte_more_refuses_the_model() {
-    let pad = BUDGET - divergence_text_at_no_pad();
-    let warnings = unify_attributes(&mut divergent_model(&[pad])).expect("exactly the budget");
+    let warnings = unify_attributes(&mut warning_of_size(BUDGET)).expect("exactly the budget");
     assert_eq!(warnings.len(), 1);
     assert_eq!(text(&warnings[0]), BUDGET);
-
-    let err = unify_attributes(&mut divergent_model(&[pad + 1]))
-        .expect_err("a warning past the budget refuses the model");
+    let mut over = warning_of_size(BUDGET + 1);
+    let subject = over.connectors[0].iri.clone().unwrap();
+    let err = unify_attributes(&mut over).expect_err("one byte over");
     assert_eq!(
         err.diagnostics,
-        [closing(1, "`display-unit-divergence` on `connector#0`")]
+        [closing(
+            1,
+            &format!("`display-unit-divergence` on `{subject}`")
+        )]
     );
 }
 
 #[test]
 fn the_budget_is_spent_by_every_listed_diagnostic_together() {
-    let base = divergence_text_at_no_pad();
-    // Two warnings; the second's subject, `connector#2`, is as long as `connector#0`.
-    let first_pad = BUDGET - 2 * base;
-    let both = unify_attributes(&mut divergent_model(&[first_pad, 0])).expect("together, exactly");
-    assert_eq!(both.iter().map(text).sum::<usize>(), BUDGET);
-
-    let err = unify_attributes(&mut divergent_model(&[first_pad + 1, 0]))
-        .expect_err("one byte over, together");
-    assert_eq!(
-        err.diagnostics,
-        [closing(1, "`display-unit-divergence` on `connector#2`")],
-        "the first warning is listed and filtered out of the refusal; the second is counted"
-    );
+    for over in [0, 1] {
+        let mut model = warning_of_size(BUDGET + over - divergence_text());
+        let id = model.connectors.len() as u32;
+        let mut pair = divergent_pair(id);
+        pair[0].iri = Some(Arc::from("connector#2")); // Same charge as the probe.
+        model.connectors.extend(pair);
+        model.connections.push(conn_edge(id, id + 1));
+        let result = unify_attributes(&mut model);
+        if over == 0 {
+            let both = result.expect("together, exactly");
+            assert_eq!(both.len(), 2);
+            assert_eq!(both.iter().map(text).sum::<usize>(), BUDGET);
+        } else {
+            assert_eq!(
+                result.unwrap_err().diagnostics,
+                [closing(1, "`display-unit-divergence` on `connector#2`")]
+            );
+        }
+    }
 }
 
 /// A block of an unregistered class, so only the class-independent rules run, carrying the
@@ -108,70 +138,59 @@ fn errors_past_the_budget_close_with_a_count_after_the_sorted_ones() {
     })
     .expect_err("a duplicate parameter");
     let message = probe.diagnostics[0].message.len();
-    // Raised in block order: `urn:z…` fills half the budget, `urn:a…` the other half, and the
-    // three after them do not fit. Sorted, `urn:a…` comes first, and the closing error stays last.
-    let subject = |stem: &str| format!("{stem}{}", "x".repeat(BUDGET / 2 - message - stem.len()));
+    // Each listed error spends 512 bytes. Reverse the subjects so sorting is observable;
+    // the next three are counted in raised order, even though they would sort earlier.
+    let fit = BUDGET / 512;
+    let subject = |i: usize| format!("{i:06}{}", "x".repeat(512 - message - 6));
+    let mut blocks: Vec<_> = (0..fit)
+        .map(|i| duplicate_block(i as u32, &subject(fit - i)))
+        .collect();
+    for name in ["urn:c", "urn:b", "urn:d"] {
+        blocks.push(duplicate_block(blocks.len() as u32, name));
+    }
     let model = ModelGraph {
-        blocks: vec![
-            duplicate_block(0, &subject("urn:z")),
-            duplicate_block(1, &subject("urn:a")),
-            duplicate_block(2, "urn:c"),
-            duplicate_block(3, "urn:b"),
-            duplicate_block(4, "urn:d"),
-        ],
+        blocks,
         ..ModelGraph::new()
     };
-    let err = validate(&model).expect_err("five duplicates");
-    let subjects: Vec<&str> = err
-        .diagnostics
-        .iter()
-        .map(|d| d.subject.as_deref().unwrap_or("(none)"))
-        .collect();
+    let err = validate(&model).expect_err("duplicates");
+    assert_eq!(err.diagnostics.len(), fit + 1);
+    for (i, d) in err.diagnostics[..fit].iter().enumerate() {
+        assert_eq!(d.subject.as_deref(), Some(subject(i + 1).as_str()));
+        assert_eq!(d.code, DiagCode::DuplicateParameter);
+    }
     assert_eq!(
-        subjects,
-        [
-            subject("urn:a").as_str(),
-            subject("urn:z").as_str(),
-            "(none)"
-        ]
+        err.diagnostics[fit],
+        closing(3, "`duplicate-parameter` on `urn:c`")
     );
-    assert_eq!(
-        err.diagnostics[2],
-        closing(3, "`duplicate-parameter` on `urn:c`"),
-        "the first left out in the order raised, not the order sorted"
-    );
-    // The same model, the same answer: what is listed follows the raised order, which is fixed.
-    assert_eq!(
-        validate(&model).expect_err("again").diagnostics,
-        err.diagnostics
-    );
+    assert_eq!(validate(&model).unwrap_err().diagnostics, err.diagnostics);
 }
 
 #[test]
 fn a_finding_larger_than_the_whole_budget_leaves_the_closing_error_alone() {
+    let mut graph = warning_of_size(BUDGET + 1);
     let long = format!("urn:{}", "k".repeat(BUDGET));
-    let err = validate(&ModelGraph {
-        blocks: vec![duplicate_block(0, &long)],
-        ..ModelGraph::new()
-    })
-    .expect_err("one finding, past the budget by itself");
-    let quoted = format!("`duplicate-parameter` on `urn:{}…`", "k".repeat(60));
+    graph.connectors[0].iri = Some(long.into());
+    let err = unify_attributes(&mut graph).expect_err("one oversize finding");
+    let quoted = format!("`display-unit-divergence` on `urn:{}…`", "k".repeat(505));
     assert_eq!(err.diagnostics, [closing(1, &quoted)]);
 }
 
 #[test]
 fn a_block_s_parameters_alone_are_held_to_the_budget() {
-    // `validate_block_parameters` names the block `block#0`; the message quotes the name.
-    let name = "p".repeat(BUDGET);
+    let name: Arc<str> = "p".repeat(513).into();
+    let message = format!(
+        "block `X` carries duplicate parameter name `{}…`",
+        "p".repeat(509)
+    );
+    let fit = BUDGET / (message.len() + "block#0".len());
     let params = ParamTable {
-        values: vec![
-            (Arc::from(name.as_str()), Value::Real(1.0)),
-            (Arc::from(name.as_str()), Value::Real(2.0)),
-        ],
+        values: vec![(name, Value::Real(1.0)); fit + 2],
     };
     let err = validate_block_parameters("X", &params).expect_err("past the budget");
+    assert_eq!(err.diagnostics.len(), fit + 1);
+    assert!(err.diagnostics[..fit].iter().all(|d| d.message == message));
     assert_eq!(
-        err.diagnostics,
-        [closing(1, "`duplicate-parameter` on `block#0`")]
+        err.diagnostics[fit],
+        closing(1, "`duplicate-parameter` on `block#0`")
     );
 }

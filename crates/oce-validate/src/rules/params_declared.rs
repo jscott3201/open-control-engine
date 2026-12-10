@@ -7,7 +7,7 @@
 //! such binding is now [`DiagCode::UnknownParameter`], one finding per binding in parameter order.
 //! The subject is the block, as for every class-level parameter finding; the message names the
 //! parameter first, quoted as every message quotes document text (at most
-//! [`oce_diag::EXCERPT_BYTES`] bytes, each format or control character written `\u{…}`), and,
+//! [`oce_diag::IDENTIFIER_BYTES`] bytes before escaping each format or control character), and,
 //! when [`oce_blocks::nearest_declared_parameter`] finds one, the declared parameter it probably
 //! meant (also tried with the name's format and control characters removed).
 //!
@@ -29,11 +29,12 @@
 //! is within a few bytes of its length; each finding is raised through the bounded list, so none
 //! is built once the list has ended.
 
+use crate::findings::Findings;
 use oce_blocks::{
     MAX_COMPARED_NAME_BYTES, ParamNameTemplate, ParamRule, declares_parameter,
     nearest_declared_parameter, spells_array_element,
 };
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt, is_format_or_control, visible};
+use oce_diag::{DiagCode, Diagnostic, is_format_or_control, quoted_identifier};
 use oce_model::BlockInstance;
 
 use super::block_subject_of;
@@ -44,7 +45,7 @@ use super::block_subject_of;
 pub(super) fn check_declared_parameter_names(
     blk: &BlockInstance,
     rules: &[ParamRule],
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
 ) {
     let class = blk.class_iri.as_ref();
     for (name, _) in &blk.params.values {
@@ -64,7 +65,7 @@ pub(super) fn check_declared_parameter_names(
             // 60 KB name is not a 60 KB message. The class is a registered path and the
             // suggestion a catalog name, both engine text.
             let nearest = suggestion(class, name);
-            let name = visible(&excerpt(name)).into_owned();
+            let name = quoted_identifier(name);
             let message = match nearest {
                 Some(nearest) => format!(
                     "parameter `{name}` on block `{class}` is not a parameter of its class; did \

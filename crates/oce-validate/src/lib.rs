@@ -90,9 +90,11 @@
 //! The deep gate is implemented against hand-built and CXF-resolved graphs. Attribute extraction
 //! from CXF feeds this gate, and hand-built tests exercise the unification rules directly.
 
-use oce_diag::{Diagnostic, DiagnosticList};
+use crate::findings::Findings;
+use oce_diag::Diagnostic;
 use oce_model::{ModelGraph, Value};
 
+mod findings;
 mod rules;
 
 #[cfg(test)]
@@ -129,7 +131,7 @@ pub fn parameter_value_is_finite(value: &Value) -> bool {
 /// # Errors
 /// Returns [`ValidationError`] if any `shall`-level rule is violated.
 pub fn validate(model: &ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
-    let mut diags = DiagnosticList::new();
+    let mut diags = Findings::default();
     rules::check_arena_ids(model, &mut diags);
     rules::check_boundary_outputs(model, &mut diags);
     rules::check_finite_bounds(model, &mut diags);
@@ -168,7 +170,7 @@ pub fn validate_block_parameters(
         decl_order: 0,
         instance_iri: None,
     });
-    let mut diags = DiagnosticList::new();
+    let mut diags = Findings::default();
     rules::check_block_params(&model, &mut diags);
     finish(&model, diags)
 }
@@ -198,7 +200,7 @@ pub fn validate_block_parameters(
 /// or if any cluster declares
 /// conflicting unit, quantity, or bound values (R13.1).
 pub fn unify_attributes(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, ValidationError> {
-    let mut diags = DiagnosticList::new();
+    let mut diags = Findings::default();
     // Unification compares and propagates bounds, so a non-finite one is refused first: it is
     // the root cause, and a NaN bound would otherwise also surface as a bound mismatch.
     rules::check_finite_bounds(model, &mut diags);
@@ -223,7 +225,7 @@ pub fn unify_attributes(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Valid
 /// # Errors
 /// Returns [`ValidationError`] carrying the one `resource-limit-exceeded` error past the budget.
 pub fn check_label_budget(model: &ModelGraph) -> Result<(), ValidationError> {
-    let mut diags = DiagnosticList::new();
+    let mut diags = Findings::default();
     rules::check_label_budget(model, &mut diags);
     if diags.is_empty() {
         return Ok(());
@@ -271,10 +273,11 @@ pub fn unify_and_validate(model: &mut ModelGraph) -> Result<Vec<Diagnostic>, Val
 /// error, when the list ended, after them; then partition: any error fails the load (returning
 /// only the errors, for a correct `shall`-count), otherwise the (all-warning) stream is the
 /// success value. A list that ended always fails, since its closing error is an error.
-fn finish(model: &ModelGraph, diags: DiagnosticList) -> Result<Vec<Diagnostic>, ValidationError> {
+fn finish(model: &ModelGraph, diags: Findings) -> Result<Vec<Diagnostic>, ValidationError> {
     let conn_of_iri = rules::conn_of_iri(model);
-    let (listed, closing) = diags.into_parts();
-    let mut diags = rules::finalize_diags(listed, &conn_of_iri);
+    let (list, sources) = diags.into_parts();
+    let (listed, closing) = list.into_parts();
+    let mut diags = rules::finalize_diags(listed, &conn_of_iri, &sources);
     diags.extend(closing);
     if oce_diag::has_errors(&diags) {
         let diagnostics = diags.into_iter().filter(Diagnostic::is_error).collect();

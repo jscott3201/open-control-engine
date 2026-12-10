@@ -1068,6 +1068,12 @@ Short, visible IDs compare exactly. Two different IDs can share a displayed subj
 use the diagnostic code for branching and the subject to narrow a search in the source.
 Expansion, reference lookup and reader ordering still use the complete identities.
 
+Validator and CXF export findings use the same limits. A validator finding can name a
+parameter in its message and a block in its subject; each gets its own 512-byte limit.
+Conflicting `unit`, `quantity` and `displayUnit` labels get 64 bytes each. The validator
+compares the complete declarations even when two labels display alike, and export writes
+the original identifiers and values.
+
 A warning-only document previously refused solely because its diagnostic text overflowed
 may now load: the reader charges the bounded, displayed warnings. If they all fit, the host
 receives every warning. If they still exceed 8 MiB, a subjectless `resource-limit-exceeded`
@@ -1087,7 +1093,7 @@ The following distinctions matter to a host:
   expected type. Neither is a source span. A `CxfError::Json` is the decoder's error, outside
   the typed diagnostic list.
 - A resolver message listing surplus keys on a reference or term shows up to four visible
-  excerpts and counts the rest. Validator and export diagnostics have their own contracts.
+  excerpts and counts the rest.
 
 ### A member written twice
 
@@ -1457,8 +1463,12 @@ The CXF reader holds the refusal list or warnings of one load to 8 MiB of displa
   (issue #750). Other findings past the bound are
   built and dropped, so they cost their copying but hold nothing.
 
-The bound covers what `oce-cxf` raises while it reads, and, as its own list, what each validator
-pass raises (issue #726): attribute unification, validation, and a block's parameter checks
+Each list charges the displayed message plus the displayed subject, after escaping. The charge
+excludes diagnostic records, allocation overhead and the validator's temporary maps for sorting by
+full identity. The maps retain handles to the original subjects rather than copying their text. The closing
+error copies the first unlisted subject exactly as it would have been displayed, without a
+second cut or escape. The bound covers what `oce-cxf` raises while it reads and, as a separate
+list, what each validator pass raises (issue #726): attribute unification, validation, and a block's parameter checks
 behind `class_ports`. A validator pass sorts the diagnostics it listed and puts the closing error
 after them, so the error is last in `OcError::diagnostics()` there too; which diagnostics are
 listed follows the order the rules raise them in, which is fixed. Warnings alone can refuse at
@@ -1466,9 +1476,8 @@ these stages as at the reader: a model whose unification warnings pass 8 MiB is 
 list is held on its own, so the warnings of a load that succeeds are at most the reader's 8 MiB
 and each validator pass's. The schedule and semantic stages return lists of their own, which no
 bound holds, and a receipt copies the subjects of every stage's records (issue #708). An export's list is
-held to the same bound (issue #753): each finding copies its block's instance IRI, and a
-hand-built graph could raise one per parameter, connector or connection of a block with a long IRI
-(1,024 non-finite parameters on a 64 KiB IRI were 64 MiB of diagnostics). The deferral warnings
+held to the same bound (issue #753): each finding charges the displayed IRI, even when many
+parameters, connectors or connections share a block with a long IRI. The deferral warnings
 are in that list, so an export whose warnings pass the bound is refused, never returned with
 warnings missing.
 

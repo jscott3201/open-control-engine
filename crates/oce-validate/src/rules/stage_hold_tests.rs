@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, Severity};
+use crate::findings::Findings;
+use oce_diag::{DiagCode, Diagnostic, Severity};
 use oce_model::{
     BlockId, BlockInstance, Connector, ConnectorId, Dir, ModelGraph, ParamTable, Value, ValueType,
 };
@@ -192,7 +193,7 @@ fn a_hold_the_class_rules_refuse_is_refused_and_raises_no_warning() {
         Value::String(Arc::from("0")),
         Value::Integer(-1),
     ] {
-        let mut diags = DiagnosticList::new();
+        let mut diags = Findings::default();
         check_stage_zero_hold(&stage_block(hold.clone()), &mut diags);
         assert!(diags.is_empty(), "{hold:?}");
     }
@@ -350,24 +351,30 @@ fn a_zero_hold_on_another_class_does_not_warn() {
 
 #[test]
 fn zero_hold_warnings_fill_the_budget_and_one_byte_more_refuses_the_model() {
-    let subject = |len: usize| format!("urn:{}", "k".repeat(len - 4));
-    let exactly = subject(BUDGET - MESSAGE.len());
-    let warnings = validate(&one_stage(&exactly, 2, Value::Real(0.0))).expect("exactly the budget");
-    assert_eq!(warnings, [warning_on(&exactly)]);
-
-    let over = subject(BUDGET - MESSAGE.len() + 1);
-    let error = validate(&one_stage(&over, 2, Value::Real(0.0)))
-        .expect_err("a warning past the budget refuses the model");
+    // 16,384 warnings of exactly 512 bytes fill the list. Add a byte to just
+    // the last subject; that warning alone is counted in the refusal.
+    let subject = "s".repeat(512 - MESSAGE.len());
+    let longer = format!("{subject}x");
+    let mut graph = model(&vec![
+        (
+            STAGE,
+            Some(subject.as_str()),
+            stage_table(2, Value::Real(0.0))
+        );
+        BUDGET / 512
+    ]);
+    let warnings = validate(&graph).expect("exactly the budget");
+    assert_eq!(warnings.len(), BUDGET / 512);
+    assert!(warnings.iter().all(|d| d == &warning_on(&subject)));
+    graph.blocks.last_mut().unwrap().instance_iri = Some(longer.as_str().into());
+    let error = validate(&graph).expect_err("one byte over");
     assert_eq!(
         error.diagnostics,
         [Diagnostic::error(
             DiagCode::ResourceLimitExceeded,
             format!(
-                "1 more diagnostic(s) are not listed, the first of them `stage-zero-hold` on \
-                 `urn:{}…`: a diagnostic list holds at most 8388608 bytes of message and \
-                 subject text",
-                "k".repeat(60)
-            ),
+                "1 more diagnostic(s) are not listed, the first of them `stage-zero-hold` on `{longer}`: a diagnostic list holds at most 8388608 bytes of message and subject text"
+            )
         )]
     );
 }
@@ -399,9 +406,9 @@ fn many_zero_hold_instances_fill_the_budget_at_the_count_their_text_gives() {
             DiagCode::ResourceLimitExceeded,
             format!(
                 "1 more diagnostic(s) are not listed, the first of them `stage-zero-hold` on \
-                 `urn:{}…`: a diagnostic list holds at most 8388608 bytes of message and \
+                 `{}`: a diagnostic list holds at most 8388608 bytes of message and \
                  subject text",
-                "s".repeat(60)
+                subject(count)
             ),
         )]
     );

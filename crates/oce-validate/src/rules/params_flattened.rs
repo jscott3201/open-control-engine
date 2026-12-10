@@ -2,8 +2,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::findings::Findings;
 use oce_blocks::{MAX_RESOLVED_PORT_WIDTH, TimeTableValues};
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use oce_diag::quoted_identifier;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, ParamTable, Value};
 
 use super::block_subject_of;
@@ -23,11 +25,7 @@ pub(super) struct TimeTableRule {
 /// rectangle their largest row and column span, at most [`MAX_RESOLVED_PORT_WIDTH`] cells. No
 /// bound cell is the class's default matrix. The absent cells of an incomplete matrix are one
 /// finding, found from the bound ones (issue #726).
-pub(super) fn check_real_matrix_elements(
-    blk: &BlockInstance,
-    diags: &mut DiagnosticList,
-    base: &str,
-) {
+pub(super) fn check_real_matrix_elements(blk: &BlockInstance, diags: &mut Findings, base: &str) {
     let prefix = format!("{base}_");
     let mut cells = BTreeMap::<(usize, usize), &Value>::new();
     let (mut n_row, mut n_col) = (0_usize, 0_usize);
@@ -43,7 +41,8 @@ pub(super) fn check_real_matrix_elements(
                 format!(
                     "parameter `{name}` on block `{}` must use one-based `{base}_row_col` \
                      matrix-element naming",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = quoted_identifier(name)
                 ),
             );
             continue;
@@ -54,7 +53,8 @@ pub(super) fn check_real_matrix_elements(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` is outside its matrix: indexes start at 1",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = quoted_identifier(name)
                 ),
             );
             continue;
@@ -65,7 +65,8 @@ pub(super) fn check_real_matrix_elements(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must be a numeric real matrix element",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = quoted_identifier(name)
                 ),
             );
         }
@@ -114,7 +115,7 @@ pub(super) fn check_real_matrix_elements(
 
 pub(super) fn check_time_table_matrix(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     rule: TimeTableRule,
 ) {
     let prefix = format!("{}_", rule.base);
@@ -135,7 +136,9 @@ pub(super) fn check_time_table_matrix(
                 format!(
                     "parameter `{name}` on block `{}` must use one-based `{}_row_col` \
                      table-element naming",
-                    blk.class_iri, rule.base
+                    blk.class_iri,
+                    rule.base,
+                    name = quoted_identifier(name)
                 ),
             );
             continue;
@@ -146,7 +149,8 @@ pub(super) fn check_time_table_matrix(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must use positive one-based indexes",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = quoted_identifier(name)
                 ),
             );
             continue;
@@ -310,7 +314,7 @@ pub(super) fn check_time_table_matrix(
 
 pub(super) fn check_time_table_offset(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     table: &str,
 ) {
@@ -334,7 +338,8 @@ pub(super) fn check_time_table_offset(
                 format!(
                     "parameter `{name}` on block `{}` must use one-based `{base}_index` \
                      vector-element naming",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = quoted_identifier(name)
                 ),
             );
             continue;
@@ -345,7 +350,8 @@ pub(super) fn check_time_table_offset(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` is outside resolved offset length {nout}",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = quoted_identifier(name)
                 ),
             );
             continue;
@@ -356,7 +362,8 @@ pub(super) fn check_time_table_offset(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must be a numeric Real offset element",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = quoted_identifier(name)
                 ),
             );
         }
@@ -365,7 +372,7 @@ pub(super) fn check_time_table_offset(
 
 pub(super) fn check_boolean_array_true_count_equals(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     len: &str,
     count: &str,
@@ -490,7 +497,7 @@ fn parse_array_element_suffix(suffix: &str) -> Option<usize> {
 
 fn check_table_output_value(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     row: usize,
     col: usize,
@@ -532,7 +539,7 @@ fn integer_encoded(value: f64) -> bool {
 
 fn validate_periodic_step_table(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     period_name: &str,
     unscaled_times: &[f64],
@@ -592,7 +599,7 @@ pub(super) fn boolean_value(value: &Value) -> Option<bool> {
     }
 }
 
-pub(super) fn push_range_error(blk: &BlockInstance, diags: &mut DiagnosticList, message: String) {
+pub(super) fn push_range_error(blk: &BlockInstance, diags: &mut Findings, message: String) {
     diags.push(
         Diagnostic::error(DiagCode::ParameterOutOfRange, message)
             .with_subject(block_subject_of(blk)),

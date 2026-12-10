@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::export::reject;
+use oce_diag::DiagnosticList;
 use oce_model::Attrs;
 
 #[cfg(test)]
@@ -87,10 +88,6 @@ fn finite_real_bound(value: Option<f64>, subject: &str, diags: &mut DiagnosticLi
         }
         None => None,
     }
-}
-
-fn reject(message: &str, subject: &str) -> Diagnostic {
-    Diagnostic::error(DiagCode::ExportUnsupported, message).with_subject(subject.to_owned())
 }
 
 /// Emit a port node's classified attributes under the Bare-Scalar Canonical wire shape, on a
