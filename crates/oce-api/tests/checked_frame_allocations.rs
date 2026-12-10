@@ -6,7 +6,9 @@ use oce_api::{Engine, ExecutionMode, OcError, Value};
 fn a_warn_then_fault_storm_and_a_warmed_slot_frame_allocate_nothing() {
     let mut checked = Engine::with_execution_mode(ExecutionMode::Checked);
     checked
-        .load_cxf(include_bytes!("fixtures/divide_stage.jsonld"))
+        .load_cxf(include_bytes!(
+            "../../../tests/fixtures/checked_execution/divide_stage.jsonld"
+        ))
         .unwrap();
     let slots = checked.frame_slots().unwrap();
     let values = [Value::Real(0.0), Value::Boolean(false), Value::Real(1.0)];

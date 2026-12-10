@@ -54,7 +54,8 @@ fn public_expression_ids_and_spellings_are_unique_and_contiguous() {
     );
 }
 
-const MODEL: &[u8] = include_bytes!("fixtures/divide_stage.jsonld");
+const MODEL: &[u8] =
+    include_bytes!("../../../tests/fixtures/checked_execution/divide_stage.jsonld");
 const PATHS: [&str; 3] = [
     "urn:seq#denominator",
     "urn:seq#healthy",

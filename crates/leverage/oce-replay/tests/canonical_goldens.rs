@@ -186,7 +186,7 @@ fn checked_replay_records_a_numeric_refusal_then_executes_the_next_row() {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
     engine
         .load_cxf(include_bytes!(
-            "../../../oce-api/tests/fixtures/divide_stage.jsonld"
+            "../../../../tests/fixtures/checked_execution/divide_stage.jsonld"
         ))
         .unwrap();
     let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
