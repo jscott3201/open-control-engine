@@ -61,6 +61,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Verification
 
+- The [checked-execution measurements](docs/benchmarks.md#checked-and-reference-execution)
+  report the cost of retryable numeric refusal on the host. Reference remains the default
+  (GitHub #653).
 - The composite contract now includes loader fixtures for conditional drivers, consumers and
   root ports, including both bindings of multiply driven targets (GitHub #952, issue #487).
 - The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
