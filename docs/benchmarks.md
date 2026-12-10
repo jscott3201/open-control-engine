@@ -97,6 +97,10 @@ conformance schedule. Warm batches use 2,048 frames except for the maximum windo
 full arena (64), to bound multi-MiB traffic. A separate warmed frame measures heap use
 outside both timers. For the two warning controls the graph is identical: the Boolean input
 either silences all four assertions or emits four 1,024-byte UTF-8 messages every frame.
+The corpus and stress runs each used 12 fresh Reference/Checked process pairs, alternating which
+mode ran first. For each fixture, a process's warm observation was the median of its five batch
+means; the table reports the median across 12 processes per mode and the median (MAD) of the
+12 within-pair Checked-minus-Reference differences.
 
 | Slot workload | Warm Reference → Checked (ns) | Paired Δ (MAD), ns | First Reference → Checked (ns) | CXF load retained, R → C (bytes) | CXF load peak, R → C (bytes) |
 |---|---:|---:|---:|---:|---:|

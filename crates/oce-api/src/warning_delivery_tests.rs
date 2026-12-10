@@ -2,7 +2,7 @@
 //! case a host must recover before it can trust another frame, observation or capture.
 
 use super::assert_tainted;
-use crate::{Engine, ExecutionMode, Value};
+use crate::{AssertEvent, Engine, ExecutionMode, Value};
 
 const ASSERTION: &[u8] = include_bytes!("../tests/fixtures/assertion_model.jsonld");
 const INPUT: &str = "urn:assert#u";
@@ -14,11 +14,26 @@ enum Sink {
     Slots,
 }
 
+fn assert_freezestat_warning(events: &[AssertEvent], time: f64) {
+    assert!(
+        matches!(events, [warning] if warning.message == "freezestat tripped" && warning.t.to_bits() == time.to_bits()),
+        "expected one freezestat warning at {time}, got {events:?}"
+    );
+}
+
 fn interrupt(mode: ExecutionMode, sink: Sink, reload: bool) {
     let mut engine = Engine::with_execution_mode(mode);
     engine.load_cxf(ASSERTION).unwrap();
     let checkpoint = engine.checkpoint().unwrap();
     let slots = engine.frame_slots().unwrap();
+    if matches!(sink, Sink::Slots) {
+        let warm = engine
+            .execute_slots(&slots, 0.0, &[Value::Boolean(false)])
+            .unwrap();
+        assert_freezestat_warning(warm.diagnostics(), 0.0);
+        assert_eq!(warm.sequence(), 1);
+    }
+    let accepted_before_panic = engine.accepted_frame_sequence;
     let input = [(INPUT, Value::Boolean(false))];
     let retained = engine.prepare_frame(1.0, &input).unwrap();
     let plan = engine.prepare_frame(1.0, &input).unwrap();
@@ -39,7 +54,7 @@ fn interrupt(mode: ExecutionMode, sink: Sink, reload: bool) {
         panic.downcast_ref::<&str>(),
         Some(&"interrupted facade warning delivery")
     );
-    let committed = u64::from(mode == ExecutionMode::Checked);
+    let committed = accepted_before_panic + u64::from(mode == ExecutionMode::Checked);
     assert_eq!(engine.accepted_frame_sequence, committed);
     assert_tainted(engine.prepare_frame(1.0, &input));
     assert_tainted(engine.execute_frame(retained));
@@ -62,9 +77,13 @@ fn interrupt(mode: ExecutionMode, sink: Sink, reload: bool) {
     // Neither recovery rewinds the engine's accepted-frame sequence.
     assert_eq!(frame.sequence(), committed + 1);
     assert!(frame.diagnostics().is_empty());
-    let plan = engine.prepare_frame(2.0, &input).unwrap();
+    let frame = engine
+        .execute_slots(&slots, 2.0, &[Value::Boolean(false)])
+        .unwrap();
+    assert_freezestat_warning(frame.diagnostics(), 2.0);
+    let plan = engine.prepare_frame(3.0, &input).unwrap();
     let frame = engine.execute_frame(plan).unwrap();
-    assert!(matches!(frame.diagnostics(), [warning] if warning.message == "freezestat tripped"));
+    assert_freezestat_warning(frame.diagnostics(), 3.0);
     assert!(
         engine
             .get_output(POINT)

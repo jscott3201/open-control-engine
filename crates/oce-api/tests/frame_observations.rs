@@ -106,21 +106,21 @@ fn named_frame_allocations(mode: ExecutionMode) {
         assert_eq!(
             census.count_total,
             (preparation_count + commit_count) as u64 * repetitions,
-            "{name}"
+            "{name} {mode:?}"
         );
         assert_eq!(
             census.bytes_total,
             (preparation_bytes + input_bytes + output_bytes + diagnostic_bytes) as u64
                 * repetitions,
-            "{name}"
+            "{name} {mode:?}"
         );
         assert_eq!(
             census.count_current, 0,
-            "{name}: no retained temporary allocation"
+            "{name} {mode:?}: no retained temporary allocation"
         );
         assert_eq!(
             census.bytes_current, 0,
-            "{name}: no retained temporary bytes"
+            "{name} {mode:?}: no retained temporary bytes"
         );
         println!(
             "frame allocation {name} {mode:?}: N={inputs} T={targets} B={output_count} D={warning_count} prepare={preparation_count}/{preparation_bytes}B commit={commit_count}/{}B repetitions={repetitions}",
