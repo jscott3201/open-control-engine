@@ -12,7 +12,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::findings::Findings;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Attrs, Dir, ModelGraph};
 
 // ---- shared helpers -------------------------------------------------------------------------
@@ -101,13 +102,33 @@ impl AttrVal {
         }
     }
 
-    fn display(&self) -> String {
+    fn spelling(&self) -> std::borrow::Cow<'_, str> {
         match self {
-            AttrVal::Text(s) => s.to_string(),
-            AttrVal::Real(x) => format!("{x:?}"),
-            AttrVal::Int(i) => i.to_string(),
+            AttrVal::Text(s) => s.as_ref().into(),
+            AttrVal::Real(x) => format!("{x:?}").into(),
+            AttrVal::Int(i) => i.to_string().into(),
         }
     }
+}
+
+/// Sort and deduplicate full values first: distinct declarations can have identical excerpts.
+fn displayed_values<T: AsRef<str> + Ord>(mut values: Vec<T>) -> String {
+    values.sort_unstable();
+    values.dedup();
+    let mut list = String::from("[");
+    for (i, value) in values.iter().enumerate() {
+        if i != 0 {
+            list.push_str(", ");
+        }
+        list.push('"');
+        let field = oce_diag::reader_text_excerpt(value.as_ref());
+        // Quote literal delimiters before visible() adds its own backslash escapes.
+        let escaped = field.replace('\\', "\\\\").replace('"', "\\\"");
+        list.push_str(&oce_diag::visible(&escaped));
+        list.push('"');
+    }
+    list.push(']');
+    list
 }
 
 /// Read an attribute set's `displayUnit` (R13.3) — `None` if not `Real` or unset.
@@ -147,7 +168,7 @@ fn read_display_unit(attrs: &Attrs) -> Option<Arc<str>> {
 /// (`"K"` ≠ `"K "`). `displayUnit` divergence is the advisory R13.3 warning only (never an error,
 /// never propagated). `nominal`/`unbounded` are **not** unified (R13.4) — those are the *only* two
 /// §7.10 attributes excluded; `min`/`max` are NOT in R13.4 and ARE unified here.
-pub(crate) fn unify_clusters(model: &mut ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn unify_clusters(model: &mut ModelGraph, diags: &mut Findings) {
     let connector_attrs = model
         .connectors
         .iter()
@@ -274,7 +295,7 @@ fn unify_real(
     model: &mut ModelGraph,
     members: ClusterMembers<'_>,
     attr: RealAttr,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
 ) {
     let mut declared: Vec<AttrVal> = Vec::new();
     for &m in members.connectors {
@@ -307,7 +328,7 @@ fn unify_int(
     model: &mut ModelGraph,
     members: ClusterMembers<'_>,
     attr: IntAttr,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
 ) {
     let mut declared: Vec<AttrVal> = Vec::new();
     for &m in members.connectors {
@@ -363,7 +384,7 @@ fn decide_and_apply(
     declared: &[AttrVal],
     label: &str,
     conflict_code: DiagCode,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     apply: impl Fn(&mut Attrs, &AttrVal),
 ) {
     let Some(first) = declared.first() else {
@@ -386,13 +407,11 @@ fn decide_and_apply(
     } else {
         // R13.1: ≥ 2 distinct declared values → hard error. Subject = the cluster's output
         // connector (the common driver, deterministic). Values are sorted for a stable message.
-        let mut distinct: Vec<String> = declared.iter().map(AttrVal::display).collect();
-        distinct.sort();
-        distinct.dedup();
+        let distinct = displayed_values(declared.iter().map(AttrVal::spelling).collect());
         let mut d = Diagnostic::error(
             conflict_code,
             format!(
-                "connected cluster members declare conflicting {label} values {distinct:?}; \
+                "connected cluster members declare conflicting {label} values {distinct}; \
                  §7.10 (R13.1) requires agreement"
             ),
         );
@@ -412,7 +431,7 @@ fn decide_and_apply(
 fn warn_display_unit_divergence(
     model: &ModelGraph,
     members: ClusterMembers<'_>,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
 ) {
     let mut declared: Vec<Arc<str>> = Vec::new();
     for &m in members.connectors {
@@ -432,13 +451,11 @@ fn warn_display_unit_divergence(
     if declared.len() < 2 || declared.iter().all(|v| v.as_ref() == declared[0].as_ref()) {
         return;
     }
-    let mut distinct: Vec<String> = declared.iter().map(|v| v.to_string()).collect();
-    distinct.sort();
-    distinct.dedup();
+    let distinct = displayed_values(declared);
     let mut d = Diagnostic::warning(
         DiagCode::DisplayUnitDivergence,
         format!(
-            "connected cluster members declare divergent displayUnit values {distinct:?}; \
+            "connected cluster members declare divergent displayUnit values {distinct}; \
              non-computational, advisory only (§7.17, R13.3)"
         ),
     );

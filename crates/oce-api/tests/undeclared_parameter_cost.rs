@@ -5,7 +5,7 @@
 //! one is refused with a finding that names it and, when one is close, the declared name it
 //! probably meant. A hostile table can carry many names, each long: the lookup allocates nothing,
 //! the suggestion rejects a name whose length is far from every declared name's by its length
-//! alone, a finding quotes at most a 64-byte excerpt of its name, and every finding is raised
+//! alone, a finding quotes at most a 512-byte excerpt of its name, and every finding is raised
 //! through the load gate's bounded diagnostic list (8 MiB of text), so once the list has ended a
 //! further name costs a count and nothing is built for it.
 //!
@@ -109,30 +109,37 @@ fn many_short_undeclared_names_cost_a_fixed_amount_each() {
 
 #[test]
 fn long_undeclared_names_cost_a_fixed_amount_each_whatever_their_length() {
-    // 200 and 400 names of 64 KiB: each finding quotes a 64-byte excerpt of its name, never the
+    // 200 and 400 names of 64 KiB: each finding quotes a 512-byte excerpt of its name, never the
     // name whole, so every one is listed in a short message and the second 200 cost about what
-    // the first did, nothing by the 64 KiB. [measured: 202,936 and 405,464 bytes
-    // requested in 1,613 and 3,214 allocations, about 1 KB and 8 allocations a name, at peaks of
-    // 65,024 and 129,512 bytes; before the excerpt, 33.5 MB each]
+    // the first did, nothing by the 64 KiB. [measured: 611,536 and 1,222,664 bytes requested
+    // in 1,413 and 2,814 allocations, at peaks of 154,024 and 307,512 bytes]
     let mut infos = Vec::new();
     for count in [200, 400] {
         let table = hostile_table(count, 64 * 1024);
         let (diagnostics, info) = refused(&table);
         assert_eq!(accounted(&diagnostics), count, "{count}");
-        assert!(
-            diagnostics.iter().all(|d| d.message.len() < 256),
-            "a message quotes a name whole"
-        );
+        let shown = format!("{}…", "q".repeat(509));
+        let expected =
+            format!("parameter `{shown}` on block `{CONSTANT}` is not a parameter of its class");
+        assert_eq!(shown.len(), 512);
+        assert_eq!(diagnostics.len(), count);
+        assert!(diagnostics.iter().all(|d| d.message == expected));
         assert!(
             info.bytes_max <= BUDGET,
             "{count}: {} bytes held",
             info.bytes_max
         );
+        // A 4 KiB source gives the same display and must cost no more or less to refuse.
+        let (_, shorter) = refused(&hostile_table(count, 4 * 1024));
+        assert_eq!(shorter.bytes_total, info.bytes_total);
+        assert_eq!(shorter.count_total, info.count_total);
         infos.push(info);
     }
     let further = infos[1].bytes_total - infos[0].bytes_total;
+    // (1,222,664 − 611,536) / 200 = 3,055.64 requested bytes per additional
+    // finding. Rounded up to a whole displayed name (512 bytes), the ceiling is 3,072.
     assert!(
-        further <= 200 * 1_024,
+        further <= 200 * (6 * 512),
         "{further} more bytes for 200 more names of 64 KiB"
     );
 }
@@ -171,9 +178,8 @@ fn a_document_of_many_undeclared_names_costs_the_load_gate_a_fixed_amount_a_name
     // 10,000 and 20,000 names of 64 bytes (documents of 2.2 and 4.3 MB), each refused for its
     // names and nothing else. Reading the document is the reader's cost and is measured beside
     // the load: what the facade requests beyond it, the load gate's, grows by a fixed amount a
-    // name, and the peak is the reader's. [measured: the load gate requested 7.2 and 14.3 MB
-    // beyond the reader's 94 and 188 MB, about 720 bytes and 3 allocations a name; the peaks
-    // were the reader's, 54 and 107 MB]
+    // name, and the peak is the reader's. [measured: 7,723,295 and 15,583,580 bytes beyond
+    // the reader in 39,203 and 80,032 allocations; load peaks 14,897,216 and 29,792,128 bytes]
     let mut beyond = Vec::new();
     for count in [10_000, 20_000] {
         let document = hostile_document(count, 64);

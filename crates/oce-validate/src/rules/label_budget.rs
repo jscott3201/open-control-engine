@@ -22,7 +22,8 @@
 //! the size of its labels. Unification only shares one allocation of each label, and the
 //! validator copies none, so nothing is copied for each connector before the check.
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::findings::Findings;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Attrs, ModelGraph};
 
 /// The most label bytes a document's connectors and declared outputs may carry after
@@ -59,7 +60,7 @@ pub(crate) fn document_label_bytes(model: &ModelGraph) -> usize {
 /// Refuse a document whose connectors carry more than [`MAX_DOCUMENT_LABEL_BYTES`] of labels,
 /// as one `resource-limit-exceeded` error naming the total. It names no subject: the total is the
 /// document's, and no connector is the one that crosses it.
-pub(crate) fn check_label_budget(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_label_budget(model: &ModelGraph, diags: &mut Findings) {
     let total = document_label_bytes(model);
     if total > MAX_DOCUMENT_LABEL_BYTES {
         diags.push(Diagnostic::error(

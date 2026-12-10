@@ -13,6 +13,7 @@ mod common;
 mod crossed_bounds;
 mod determinism;
 mod diagnostic_budget;
+mod diagnostic_quotations;
 mod extent_agreement;
 mod finite_bounds;
 mod label_budget;

@@ -35,7 +35,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use oce_diag::{DiagCode, Diagnostic, DiagnosticList, quoted_identifier};
 use oce_model::{EnumClassId, ModelGraph, Value, ValueType};
 
 /// A deferral warning: an `ExportDeferred` (Warning, non-aborting) diagnostic mirroring
@@ -43,7 +43,7 @@ use oce_model::{EnumClassId, ModelGraph, Value, ValueType};
 /// deferred block's `instance_iri` (or a synthetic position tag when the block has none, matching
 /// `crate::export::owner_subject`).
 fn defer(message: impl Into<String>, subject: &str) -> Diagnostic {
-    Diagnostic::warning(DiagCode::ExportDeferred, message).with_subject(subject.to_owned())
+    Diagnostic::warning(DiagCode::ExportDeferred, message).with_subject(quoted_identifier(subject))
 }
 
 // Every deferral message is rendered by ONE `format!`. That is not a style choice: these messages
@@ -62,6 +62,7 @@ fn defer(message: impl Into<String>, subject: &str) -> Diagnostic {
 /// Phase 4 scan pushes only a placeholder (never this warning — the warning is pushed here, once
 /// per offending block, in block order).
 fn msg_enum_defer_connector(subject: &str, class: &str) -> String {
+    let subject = quoted_identifier(subject);
     format!(
         "export subset: deferring block `{subject}` — enumeration-typed connector (class \
          `{class}`) has no CXF literal form; the block and its downstream consumers are omitted \
@@ -76,6 +77,8 @@ fn msg_enum_defer_connector(subject: &str, class: &str) -> String {
 /// retrofitted in place (retrofitting would defer only the param, a subset-escape the cascade
 /// cannot catch).
 fn msg_enum_defer_param(subject: &str, name: &str, class: &str) -> String {
+    let subject = quoted_identifier(subject);
+    let name = quoted_identifier(name);
     format!(
         "export subset: deferring block `{subject}` — parameter `{name}` is enumeration-valued \
          (class `{class}`); the block and its downstream consumers are omitted from the emitted \
@@ -96,6 +99,7 @@ fn msg_enum_defer_param(subject: &str, name: &str, class: &str) -> String {
 /// SURVIVORS, so two blocks sharing an `instance_iri` — one deferred, one not — leave the subject
 /// ambiguous and `k` indexed against whichever block the reader picks.
 fn msg_enum_defer_cascade(subject: &str, conn: &str) -> String {
+    let subject = quoted_identifier(subject);
     format!(
         "export subset: deferring block `{subject}` — all drivers of input connector `{conn}` \
          were deferred (upstream enumeration); the block is omitted from the emitted document so \
@@ -146,7 +150,7 @@ fn has_enum_param(g: &ModelGraph, bi: usize) -> Option<(&str, EnumClassId)> {
 /// `ExportDeferred` (Warning) — never an error, so the three-state gate's Defer row is reachable.
 ///
 /// The warnings are raised into `warnings`, the export's list, held to its 8 MiB of text (issue
-/// #753): each copies its block's `instance_iri` twice, and a hand-built graph may give many
+/// #753): each charges its block's displayed `instance_iri` twice, and a hand-built graph may give many
 /// blocks one long IRI. Once the list has ended a warning is counted and nothing is built for it.
 pub(crate) fn deferral_set(g: &ModelGraph, warnings: &mut DiagnosticList) -> BTreeSet<usize> {
     let mut deferred: BTreeSet<usize> = BTreeSet::new();
@@ -291,7 +295,7 @@ mod tests {
 
     /// The deferral set of `g` and every warning it raised, in order.
     fn deferral(g: &ModelGraph) -> (BTreeSet<usize>, Vec<Diagnostic>) {
-        let mut warnings = DiagnosticList::new();
+        let mut warnings = DiagnosticList::with_displayed_subjects();
         let deferred = deferral_set(g, &mut warnings);
         let (listed, closing) = warnings.into_parts();
         assert!(closing.is_none());
@@ -405,6 +409,27 @@ mod tests {
             });
         }
         graph
+    }
+
+    #[test]
+    fn connector_and_cascade_warnings_quote_their_own_blocks() {
+        for (tail, expected) in [("界", "界"), ("界x", "界x"), ("界xy", "…")] {
+            let mut graph = chain_graph(2, false);
+            for (i, block) in graph.blocks.iter_mut().enumerate() {
+                block.instance_iri = Some(format!("{i}\t{}{tail}", "x".repeat(506)).into());
+            }
+            let (_, warnings) = deferral(&graph);
+            assert_eq!(warnings.len(), 2);
+            for (i, warning) in warnings.iter().enumerate() {
+                let shown = format!("{i}\\u{{0009}}{}{expected}", "x".repeat(506));
+                assert_eq!(warning.subject.as_deref(), Some(shown.as_str()));
+                assert!(
+                    warning
+                        .message
+                        .contains(&format!("deferring block `{shown}`"))
+                );
+            }
+        }
     }
 
     #[test]

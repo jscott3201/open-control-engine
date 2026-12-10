@@ -22,8 +22,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::findings::Findings;
 use oce_blocks::{DefaultLiteral, DefaultSource, MAX_RESOLVED_PORT_WIDTH};
-use oce_diag::DiagnosticList;
+use oce_diag::identifier_excerpt;
 use oce_model::{BlockInstance, Value};
 
 use super::params_absent::{Absent, absent_in};
@@ -73,9 +74,11 @@ fn class_default_integer(class_iri: &str, name: &str) -> Option<i64> {
 /// One pass over `blk`'s parameters for the elements of `base`: refuse each element whose index
 /// is 0 or past `n` (an index too large for `usize` included), and return the rest by index, the
 /// first of a repeated name kept (a repeat is refused as `duplicate-parameter` on its own).
+/// Every name shown here or from the returned map is a catalog base, `_`, and canonical
+/// ASCII digits. Its identifier excerpt needs no escaping and borrows a fitting name.
 fn elements<'a>(
     blk: &'a BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     n: usize,
 ) -> Elements<'a> {
@@ -99,7 +102,8 @@ fn elements<'a>(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` is outside resolved array length {n}",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = identifier_excerpt(name)
                 ),
             ),
         }
@@ -120,7 +124,7 @@ fn judged<'e, 'a>(
 
 pub(super) fn check_integer_array_elements(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     len: &str,
 ) {
@@ -135,7 +139,8 @@ pub(super) fn check_integer_array_elements(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must be an integer array element",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = identifier_excerpt(name)
                 ),
             );
         }
@@ -144,7 +149,7 @@ pub(super) fn check_integer_array_elements(
 
 pub(super) fn check_integer_array_elements_in_range(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     rule: IntegerArrayRangeRule,
 ) {
     let Some(n) = integer_param_or_default(&blk.params, rule.len, rule.len_default) else {
@@ -165,7 +170,8 @@ pub(super) fn check_integer_array_elements_in_range(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must be an integer array element",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = identifier_excerpt(name)
                 ),
             );
             continue;
@@ -176,7 +182,9 @@ pub(super) fn check_integer_array_elements_in_range(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must be in range {}..={upper}; got {member}",
-                    blk.class_iri, rule.min
+                    blk.class_iri,
+                    rule.min,
+                    name = identifier_excerpt(name)
                 ),
             );
         }
@@ -192,7 +200,7 @@ pub(super) fn check_integer_array_elements_in_range(
 /// and the first four named, in index order.
 fn check_defaulted_selectors(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     rule: &IntegerArrayRangeRule,
     upper: i64,
     present: &Elements<'_>,
@@ -243,7 +251,7 @@ fn check_defaulted_selectors(
 
 pub(super) fn check_real_array_elements(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     len: &str,
 ) {
@@ -258,7 +266,8 @@ pub(super) fn check_real_array_elements(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must be a numeric real array element",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = identifier_excerpt(name)
                 ),
             );
         }
@@ -267,7 +276,7 @@ pub(super) fn check_real_array_elements(
 
 pub(super) fn check_boolean_array_elements(
     blk: &BlockInstance,
-    diags: &mut DiagnosticList,
+    diags: &mut Findings,
     base: &str,
     len: &str,
 ) {
@@ -282,7 +291,8 @@ pub(super) fn check_boolean_array_elements(
                 diags,
                 format!(
                     "parameter `{name}` on block `{}` must be a Boolean array element",
-                    blk.class_iri
+                    blk.class_iri,
+                    name = identifier_excerpt(name)
                 ),
             );
         }

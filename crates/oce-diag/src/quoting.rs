@@ -1,9 +1,9 @@
 //! How a message quotes document text: bounded (GitHub issue #602) and with every character no
 //! reader can see written as an escape (GitHub #641; owner ruling of 2026-11-12).
 //!
-//! A CXF reader bounds each authored identifier ([`identifier_excerpt`]) or free-text field
+//! Each diagnostic producer bounds authored identifiers ([`identifier_excerpt`]) and free text
 //! ([`reader_text_excerpt`]) before rendering it. [`visible`] escapes each Unicode format or
-//! control character as `\u{…}`. Other stages keep the prefix convention of [`excerpt`].
+//! control character as `\u{…}`. Both limits include the truncation marker.
 //!
 //! A character is a format or control character when its Unicode general category is `Cf`
 //! (format) or `Cc` (control):
@@ -25,30 +25,22 @@
 
 use std::borrow::Cow;
 
-/// Maximum bytes of CXF free text before escaping, including any truncation marker.
+/// Maximum bytes of authored free text before escaping, including any truncation marker.
 pub const EXCERPT_BYTES: usize = 64;
 
-/// Maximum bytes of a CXF subject or identifier before escaping, including any truncation marker.
+/// Maximum bytes of a source subject or identifier before escaping, including any truncation marker.
 pub const IDENTIFIER_BYTES: usize = 512;
 
-/// `text` whole when it is at most [`EXCERPT_BYTES`] bytes long, otherwise its longest prefix of
-/// at most that many bytes that ends on a character boundary, followed by `…`. Never panics; it
-/// allocates only when it cuts.
-#[must_use]
-pub fn excerpt(text: &str) -> Cow<'_, str> {
-    excerpt_with_prefix(text, EXCERPT_BYTES, EXCERPT_BYTES)
-}
-
-/// A CXF free-text field before escaping. On truncation the marker fits inside [`EXCERPT_BYTES`].
+/// A free-text field before escaping. On truncation the marker fits inside [`EXCERPT_BYTES`].
 #[must_use]
 pub fn reader_text_excerpt(text: &str) -> Cow<'_, str> {
-    excerpt_with_prefix(text, EXCERPT_BYTES, EXCERPT_BYTES - '…'.len_utf8())
+    bounded_excerpt(text, EXCERPT_BYTES)
 }
 
-/// A CXF identifier before escaping. On truncation the marker fits inside [`IDENTIFIER_BYTES`].
+/// An identifier before escaping. On truncation the marker fits inside [`IDENTIFIER_BYTES`].
 #[must_use]
 pub fn identifier_excerpt(text: &str) -> Cow<'_, str> {
-    excerpt_with_prefix(text, IDENTIFIER_BYTES, IDENTIFIER_BYTES - '…'.len_utf8())
+    bounded_excerpt(text, IDENTIFIER_BYTES)
 }
 
 /// Render an identifier for display, escaping controls and format characters after cutting
@@ -63,11 +55,11 @@ pub fn quoted_identifier(text: &str) -> String {
     }
 }
 
-fn excerpt_with_prefix(text: &str, limit: usize, prefix: usize) -> Cow<'_, str> {
+fn bounded_excerpt(text: &str, limit: usize) -> Cow<'_, str> {
     if text.len() <= limit {
         return Cow::Borrowed(text);
     }
-    let mut end = prefix;
+    let mut end = limit - '…'.len_utf8();
     while !text.is_char_boundary(end) {
         end -= 1;
     }
@@ -199,27 +191,6 @@ mod tests {
             let prefix = "x".repeat(limit - 6);
             assert_eq!(render(&format!("{prefix}界wxyz")), format!("{prefix}界…"));
         }
-    }
-
-    #[test]
-    fn a_short_text_is_quoted_whole_and_a_long_one_is_cut_on_a_character_boundary() {
-        let at_limit = "k".repeat(EXCERPT_BYTES);
-        assert_eq!(excerpt(&at_limit), at_limit);
-        let over = "k".repeat(EXCERPT_BYTES + 1);
-        assert_eq!(excerpt(&over), format!("{}…", "k".repeat(EXCERPT_BYTES)));
-        // A two-byte character straddling the limit is left out whole, never split.
-        let straddling = format!("{}é", "k".repeat(EXCERPT_BYTES - 1));
-        assert_eq!(
-            excerpt(&straddling),
-            format!("{}…", "k".repeat(EXCERPT_BYTES - 1))
-        );
-        // A four-byte character ending exactly at the limit is kept.
-        let ending = format!("{}😀k", "k".repeat(EXCERPT_BYTES - 4));
-        assert_eq!(
-            excerpt(&ending),
-            format!("{}😀…", "k".repeat(EXCERPT_BYTES - 4))
-        );
-        assert_eq!(excerpt(""), "");
     }
 
     #[test]

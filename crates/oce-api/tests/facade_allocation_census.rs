@@ -69,3 +69,4 @@ mod slot_output_types;
 mod state_engine_version;
 mod undeclared_parameter_cost;
 mod validate_sparse_table_cost;
+mod validate_subject_cost;

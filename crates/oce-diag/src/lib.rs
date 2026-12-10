@@ -23,9 +23,9 @@
 //! Beside the vocabulary it holds what every producer needs to keep a refusal a bounded answer:
 //! [`DiagnosticList`], a list held to [`MAX_DIAGNOSTIC_TEXT_BYTES`] of message and subject text
 //! that closes with one [`DiagCode::ResourceLimitExceeded`] error (issues #695 and #726), and the
-//! quoting its closing error and the producers' messages share: [`excerpt`] cuts a quotation to
-//! [`EXCERPT_BYTES`] and [`visible`] escapes each Unicode format or control character
-//! ([`is_format_or_control`]).
+//! quoting its closing error and the producers' messages share: [`identifier_excerpt`] and
+//! [`reader_text_excerpt`] include the marker within the field limit, and [`visible`] escapes
+//! each Unicode format or control character ([`is_format_or_control`]).
 
 use std::fmt;
 use std::sync::Arc;
@@ -35,7 +35,7 @@ mod quoting;
 
 pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 pub use quoting::{
-    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, excerpt, identifier_excerpt, is_format,
+    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_format,
     is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
 };
 
@@ -468,7 +468,8 @@ pub struct Diagnostic {
     /// A human-readable explanation.
     pub message: String,
     /// The subject supplied by the producer, often the offending node or connector IRI.
-    /// Before escaping, CXF subjects and identifiers fit 512 bytes and free text fits 64.
+    /// In reader, validator and export findings, subjects and identifiers fit 512 bytes
+    /// before escaping and free text fits 64.
     /// A truncated field ends on a UTF-8 boundary and includes `…` within that limit.
     /// Escaping controls and format characters can then lengthen the displayed text.
     /// Displayed subjects need not be unique.
