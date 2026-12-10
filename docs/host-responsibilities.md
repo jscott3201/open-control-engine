@@ -63,12 +63,13 @@ the same frame, and a corrected attempt can retry. Successful evaluation install
 before delivering warnings in order. An unwind, including one in the warning sink, leaves the
 driver tainted. `Engine::new()` and the blob's `Executable` use reference execution.
 
-Use the completed or slot frame's `instance_path(block_index)` to label a warning with its
-authored IRI. The block supplies a stable cause code and its exact display message; only the
-index is local to an executable. A blob host that wants paths must qualify **both** the blob
-and its corresponding index-to-IRI map (for example, pin their separate digests in the same
-authenticated manifest). If the map is absent or mismatched, report the code and index without
-a path. Compare authored IRIs, rather than indices, across recompilations.
+On the engine that compiled the blob, a completed or slot frame's `instance_path(block_index)`
+resolves an emitted warning's index to its authored IRI, if present. The block supplies a stable
+cause code and its exact display message; the index is local to that executable. There is no
+public API to export the full index-to-IRI map; a supported exporter is tracked in
+[#967](https://github.com/jscott3201/open-control-engine/issues/967). A blob host reports the
+warning without a path unless it has independently qualified the map and the blob together.
+Compare authored IRIs, rather than indices, across recompilations.
 
 Library, Studio and Edge retain their roles; Runtime is only an additive future M05-PR03
 consumer/host qualification candidate. BOPTEST is Runtime host evidence, not OCE equivalence.

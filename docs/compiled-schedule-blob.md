@@ -67,9 +67,11 @@ never by the run-local class id. Reals travel as their IEEE-754 bits.
   non-computational (§7.17 of the OpenBuildingControl (OBC) specification; ANSI/ASHRAE 231-2026
   §5.13). The `SemanticPoint` payload slots exist for them and the decoder never reads them.
   A warning from a bare blob identifies its class, cause and executable-local block index.
-  For an authored IRI, use the source map from that compilation. Authenticate both blob and
-  map in a deployment manifest: a namespace rename can leave the blob bytes identical.
-  With no matching map, report the index and code alone.
+  On the engine that compiled the blob, a completed or slot frame's `instance_path(block_index)`
+  resolves an emitted index to its authored IRI, if present. A supported exporter for the full
+  map is tracked in [#967](https://github.com/jscott3201/open-control-engine/issues/967).
+  A namespace rename can leave the blob bytes identical, so a blob host reports the warning
+  without a path unless it has authenticated a matching map alongside the blob.
 - **The CXF document and its parameter expressions.** Bindings are already evaluated.
 - **Host policy.** The non-finite input policy, diagnostics handling, cadence and every
   [host responsibility](host-responsibilities.md) stay with the host.

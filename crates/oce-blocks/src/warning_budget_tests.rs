@@ -1,6 +1,7 @@
 //! Independent pins for the registry warning inventory and its per-instance upper bounds.
 
 use super::*;
+use crate::RuntimeWarningCode;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::{collections::BTreeMap, fs, path::Path};
 use syn::{
@@ -214,40 +215,41 @@ fn warning_statements_and_shared_helper_callers_match_the_reservation_inventory(
     assert_eq!(actual, expected);
 }
 
+macro_rules! pinned_warning_codes {
+    ($($variant:ident => $text:literal, $classes:expr;)+) => {
+        const PINNED_CODES: &[RuntimeWarningCode] = &[$(RuntimeWarningCode::$variant,)+];
+
+        fn pin(code: RuntimeWarningCode) -> (&'static str, &'static [&'static str]) {
+            match code {
+                $(RuntimeWarningCode::$variant => ($text, $classes),)+
+            }
+        }
+    };
+}
+
+const EXTRACTORS: &[&str] = &[
+    "CDL.Routing.BooleanExtractor",
+    "CDL.Routing.RealExtractor",
+    "CDL.Routing.IntegerExtractor",
+];
+
+pinned_warning_codes! {
+    MovingAverageCoalesced => "moving-average-coalesced", &["CDL.Reals.MovingAverage"];
+    DerivativeTimeConstantClamped => "derivative-time-constant-clamped", &["CDL.Reals.Derivative"];
+    Atan2BothZero => "atan2-both-zero", &["CDL.Reals.Atan2"];
+    LogDomain => "log-domain", &["CDL.Reals.Log", "CDL.Reals.Log10"];
+    ExtractorEmpty => "extractor-empty", EXTRACTORS;
+    ExtractorIndexClamped => "extractor-index-clamped", EXTRACTORS;
+    CalendarTimeUnavailable => "calendar-time-unavailable", &["CDL.Reals.Sources.CalendarTime"];
+    SunRiseSetUnavailable => "sun-rise-set-unavailable", &["CDL.Utilities.SunRiseSet"];
+    AssertConditionFalse => "assert-condition-false", &["CDL.Utilities.Assert"];
+    SampleTriggerSpan => "sample-trigger-span", &["CDL.Logical.Sources.SampleTrigger"];
+}
+
 #[test]
 fn runtime_warning_names_are_exact_and_reserved_only_for_their_producers() {
-    use crate::RuntimeWarningCode;
-
-    macro_rules! pinned_warning_codes {
-        ($($variant:ident => $text:literal, $classes:expr;)+) => {
-            const CODES: &[RuntimeWarningCode] = &[$(RuntimeWarningCode::$variant,)+];
-
-            fn pin(code: RuntimeWarningCode) -> (&'static str, &'static [&'static str]) {
-                match code {
-                    $(RuntimeWarningCode::$variant => ($text, $classes),)+
-                }
-            }
-        };
-    }
-    const EXTRACTORS: &[&str] = &[
-        "CDL.Routing.BooleanExtractor",
-        "CDL.Routing.RealExtractor",
-        "CDL.Routing.IntegerExtractor",
-    ];
-    pinned_warning_codes! {
-        MovingAverageCoalesced => "moving-average-coalesced", &["CDL.Reals.MovingAverage"];
-        DerivativeTimeConstantClamped => "derivative-time-constant-clamped", &["CDL.Reals.Derivative"];
-        Atan2BothZero => "atan2-both-zero", &["CDL.Reals.Atan2"];
-        LogDomain => "log-domain", &["CDL.Reals.Log", "CDL.Reals.Log10"];
-        ExtractorEmpty => "extractor-empty", EXTRACTORS;
-        ExtractorIndexClamped => "extractor-index-clamped", EXTRACTORS;
-        CalendarTimeUnavailable => "calendar-time-unavailable", &["CDL.Reals.Sources.CalendarTime"];
-        SunRiseSetUnavailable => "sun-rise-set-unavailable", &["CDL.Utilities.SunRiseSet"];
-        AssertConditionFalse => "assert-condition-false", &["CDL.Utilities.Assert"];
-        SampleTriggerSpan => "sample-trigger-span", &["CDL.Logical.Sources.SampleTrigger"];
-    }
     let mut seen = std::collections::BTreeSet::new();
-    for &code in CODES {
+    for &code in PINNED_CODES {
         let (spelling, classes) = pin(code);
         assert_eq!(code.as_str(), spelling);
         assert!(seen.insert(spelling), "duplicate spelling {spelling}");
@@ -264,23 +266,44 @@ fn runtime_warning_names_are_exact_and_reserved_only_for_their_producers() {
             assert!(crate::lookup(class).is_some(), "unregistered {class}");
         }
     }
+    let defaults = ParamTable::default();
     for entry in crate::registry::all_entries() {
-        let expected: Vec<_> = CODES
+        let class = entry.class_path;
+        let codes = RuntimeWarningCode::for_class(class);
+        let expected: Vec<_> = PINNED_CODES
             .iter()
             .copied()
-            .filter(|code| pin(*code).1.contains(&entry.class_path))
+            .filter(|code| pin(*code).1.contains(&class))
             .collect();
+        assert_eq!(codes, expected, "{class}");
         assert_eq!(
-            RuntimeWarningCode::for_class(entry.class_path),
-            expected,
-            "{}",
-            entry.class_path
+            codes.is_empty(),
+            warning_message_bytes(class, &defaults).is_none(),
+            "{class}: warning codes and message budget must agree"
         );
     }
     assert!(RuntimeWarningCode::for_class("Unregistered").is_empty());
     for text in ["", "Log-Domain", "log-domain "] {
         assert_eq!(RuntimeWarningCode::parse(text), None);
     }
+}
+
+#[test]
+fn assert_event_schema_lists_each_runtime_warning_code_once() {
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../oce-api/contracts/assertions.schema.json"
+    ))
+    .expect("valid assertions schema");
+    let mut declared: Vec<_> = schema["types"]["AssertEvent"]["code"]
+        .as_array()
+        .expect("AssertEvent.code must be an array")
+        .iter()
+        .map(|value| value.as_str().expect("warning code must be a string"))
+        .collect();
+    let mut expected: Vec<_> = PINNED_CODES.iter().map(|code| code.as_str()).collect();
+    declared.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(declared, expected);
 }
 
 #[test]
