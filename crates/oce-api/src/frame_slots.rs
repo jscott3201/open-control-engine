@@ -235,6 +235,8 @@ struct ReusingCollector<'a> {
 
 impl Diagnostics for ReusingCollector<'_> {
     fn warn(&self, source: &str, message: &str, t: f64) {
+        #[cfg(test)]
+        crate::observations::interrupt_warning_delivery();
         let mut events = self.events.borrow_mut();
         let len = self.len.get();
         if let Some(event) = events.get_mut(len) {

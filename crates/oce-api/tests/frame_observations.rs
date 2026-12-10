@@ -4,9 +4,11 @@
 #![allow(clippy::print_stdout)]
 
 use allocation_counter::measure;
-use oce_api::{AssertEvent, ConnectorId, Engine, Value};
+use oce_api::{AssertEvent, ConnectorId, Engine, ExecutionMode, Value};
 use std::hint::black_box;
 use std::time::Instant;
+
+mod slot_cost_observations;
 
 const CASES: &[(&str, &[u8], usize, usize)] = &[
     (
@@ -36,8 +38,8 @@ const CASES: &[(&str, &[u8], usize, usize)] = &[
     ),
 ];
 
-fn setup(bytes: &[u8]) -> (Engine, Vec<(String, Value)>) {
-    let mut engine = Engine::new();
+fn setup(bytes: &[u8], mode: ExecutionMode) -> (Engine, Vec<(String, Value)>) {
+    let mut engine = Engine::with_execution_mode(mode);
     engine.load_cxf(bytes).unwrap();
     let observations = engine
         .input_definitions()
@@ -53,13 +55,18 @@ fn setup(bytes: &[u8]) -> (Engine, Vec<(String, Value)>) {
 
 #[test]
 fn allocation_cost_is_only_prepared_targets_boundary_results_and_emitted_warnings() {
+    named_frame_allocations(ExecutionMode::Reference);
+    named_frame_allocations(ExecutionMode::Checked);
+}
+
+fn named_frame_allocations(mode: ExecutionMode) {
     let positive = measure(|| {
         black_box(vec![0_u8; 1024]);
     });
     assert_eq!(positive.count_total, 1);
     assert_eq!(positive.bytes_total, 1024);
     for &(name, bytes, output_count, warning_count) in CASES {
-        let (mut engine, observations) = setup(bytes);
+        let (mut engine, observations) = setup(bytes, mode);
         let pairs: Vec<_> = observations
             .iter()
             .map(|(p, v)| (p.as_str(), v.clone()))
@@ -116,7 +123,7 @@ fn allocation_cost_is_only_prepared_targets_boundary_results_and_emitted_warning
             "{name}: no retained temporary bytes"
         );
         println!(
-            "frame allocation {name}: N={inputs} T={targets} B={output_count} D={warning_count} prepare={preparation_count}/{preparation_bytes}B commit={commit_count}/{}B repetitions={repetitions}",
+            "frame allocation {name} {mode:?}: N={inputs} T={targets} B={output_count} D={warning_count} prepare={preparation_count}/{preparation_bytes}B commit={commit_count}/{}B repetitions={repetitions}",
             input_bytes + output_bytes + diagnostic_bytes
         );
     }
@@ -124,10 +131,19 @@ fn allocation_cost_is_only_prepared_targets_boundary_results_and_emitted_warning
 
 #[test]
 fn report_frame_latency_without_a_flaky_ratio_threshold() {
+    report_frame_latency(ExecutionMode::Reference);
+}
+
+#[test]
+fn report_checked_frame_latency_without_a_flaky_ratio_threshold() {
+    report_frame_latency(ExecutionMode::Checked);
+}
+
+fn report_frame_latency(mode: ExecutionMode) {
     const BATCH: usize = 2048;
     const SAMPLES: usize = 5;
     for &(name, bytes, _, _) in CASES {
-        let (mut native, observations) = setup(bytes);
+        let (mut native, observations) = setup(bytes, mode);
         let pairs: Vec<_> = observations
             .iter()
             .map(|(p, v)| (p.as_str(), v.clone()))
@@ -160,7 +176,7 @@ fn report_frame_latency_without_a_flaky_ratio_threshold() {
             complete_samples.push(start.elapsed().as_nanos() / BATCH as u128);
         }
         println!(
-            "frame latency {name} {}/{} debug_assertions={} warmup=64 batch={BATCH} samples={SAMPLES} ns/op commit={commit_samples:?} prepare+commit={complete_samples:?}",
+            "frame latency {name} {mode:?} {}/{} debug_assertions={} warmup=64 batch={BATCH} samples={SAMPLES} ns/op commit={commit_samples:?} prepare+commit={complete_samples:?}",
             std::env::consts::ARCH,
             std::env::consts::OS,
             cfg!(debug_assertions)
