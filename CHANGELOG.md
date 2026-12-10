@@ -39,6 +39,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Authoring
 
+- **Breaking:** Authoring text and wire endpoints, `class_ports` and `oce diff` now use the
+  declared element spelling (`sum.u_1`); a literal scalar such as `add.u1` keeps its name
+  (GitHub #960, issue #528).
 - Leaf blocks and root inputs and outputs can carry an `@if` guard. Import, wire and text
   preserve inactive alternatives, their connections and the local root qualifier; the engine
   evaluates the guards at load. Authoring diffs report root renames using the same qualified
@@ -66,11 +69,15 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### CXF import
 
-- **Breaking:** Hosts that name vector or matrix elements by path must use OBC §8.6 spelling:
-  `sum.u_1` for the first vector input and `rep.y_1_2` for matrix row 1, column 2.
-  A scalar declared as `add.u1` keeps that name. The zero-match positional fallback is removed
-  on every class: only declared names and `in{k}`/`out{k}` markers on their own side at their
-  own index bind (GitHub #960, issue #528).
+- **Breaking:** CXF import and export use OBC §8.6 names for vector and matrix elements:
+  `sum.u_1` is the first vector input and `rep.y_1_2` is matrix row 1, column 2
+  (GitHub #960, issue #528).
+- **Breaking:** CXF import refuses misnamed ports on every class with `port-name-mismatch`.
+  The positional fallback is gone; an `in{k}` or `out{k}` marker binds only on its own side
+  at its own index (GitHub #960, issue #528).
+- **Breaking:** CXF import refuses ports and parameters that share a local name in the
+  flattened instance namespace with `array-flatten-collision`, even when their full `@id`s
+  differ (GitHub #960, issue #528).
 - Refuse conflicting active declarations on an inactive port at a nested boundary, including
   when the root and a nested composite list the same port in the same direction. Report one
   `malformed-document` on the port, except when the root declares it both ways and it has an
@@ -124,6 +131,13 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Facade
 
+- **Breaking:** Facade point paths follow the migrated document's connector IRIs. Hosts
+  storing a path such as `sum.u1` for a vector input must update it to `sum.u_1`
+  (GitHub #960, issue #528).
+- **Breaking for struct literals and exhaustive field patterns:** `ClassPort` and `ResolvedPort`
+  now expose `connector` and `rank`. The API also adds `oce_blocks::ports_for_signature`,
+  `ResolvedPortsError::NameCollision`, `ClassPortsError::NameCollision` and the
+  `oce_api::quoted_identifier` re-export (GitHub #960, issue #528).
 - After a frame unwinds during staging or evaluation, frames, `get_output`, `watch` and state
   capture refuse with `FrameTainted`. Reload or restore known-good state; blob targets require
   a fresh decode (GitHub #945, issue #371).

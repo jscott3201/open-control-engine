@@ -84,7 +84,8 @@ impl fmt::Display for Severity {
 #[non_exhaustive]
 pub enum DiagCode {
     // --- Resolve-time `shall`-errors (oce-cxf, doc 04 §9.1) ---
-    /// Two `@graph` nodes share an `@id` (§9.1.1).
+    /// Two `@graph` nodes share an `@id` (§9.1.1). Distinct IDs can still collide in
+    /// the flattened local namespace; see [`DiagCode::ArrayFlattenCollision`].
     DuplicateId,
     /// A connector node in a CXF document has no authored `@id`.
     MissingConnectorId,
@@ -118,7 +119,9 @@ pub enum DiagCode {
     ExtensionBlockUnsupported,
     /// An overlay node's trailing `.member` did not match a member of the owning instance (§9.1.4).
     OverlayTargetNotFound,
-    /// A flattened array name (e.g. `A_1`) collided with an existing instance name (§9.1.7).
+    /// Two members share a name in an instance's flattened namespace (§9.1.7): for example,
+    /// `u[1]` generates `u_1` beside a parameter named `u_1`. Literal port and parameter
+    /// names must also remain distinct in this namespace.
     ArrayFlattenCollision,
     /// A parameter binding could not be ground to a literal in `Ground` mode (§9.1.8) — e.g. an
     /// `oce-expr` evaluation failure or an unresolved symbol, or a typed literal whose datatype
@@ -153,10 +156,8 @@ pub enum DiagCode {
     UnresolvedPolymorphism,
     /// A construct outside the CDL elementary subset appeared (rejected pre-build; exit #2).
     NonSubsetConstruct,
-    /// A block's port list named some of its class's declared ports and not the rest, so it can be
-    /// read neither by name nor by position. Ordering is a renderer's choice — a document that
-    /// consistently uses declared port names binds by name, and one that uses none binds by
-    /// position; only the mixture is unreadable.
+    /// A block's port list did not bind every declared port on that side exactly once. Each
+    /// entry must name the port or use `in{k}` / `out{k}` on its own side at its own index.
     PortNameMismatch,
     /// The JSON-LD document was structurally malformed for CXF (e.g. missing `@graph`, bad shape).
     MalformedDocument,

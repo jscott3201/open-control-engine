@@ -48,9 +48,12 @@ pub enum PortElement {
     },
 }
 
+/// Maximum width in bytes of one canonical decimal index on this target.
+const MAX_INDEX_DIGITS: usize = usize::MAX.ilog10() as usize + 1;
+
 /// A one-based index as a port name spells it: decimal digits, no sign, no leading zero.
 fn index(digits: &str) -> Option<usize> {
-    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if digits.len() > MAX_INDEX_DIGITS || !matches!(digits.as_bytes().first(), Some(b'1'..=b'9')) {
         return None;
     }
     digits.parse().ok()
@@ -69,7 +72,11 @@ pub fn port_element(connector_name: &str, dims: u8, port_name: &str) -> Option<P
         0 => rest.is_empty().then_some(PortElement::Scalar),
         1 => index(rest.strip_prefix('_')?).map(PortElement::Vector),
         2 => {
-            let (row, col) = rest.strip_prefix('_')?.split_once('_')?;
+            let suffix = rest.strip_prefix('_')?;
+            if suffix.len() > 2 * MAX_INDEX_DIGITS + 1 {
+                return None;
+            }
+            let (row, col) = suffix.split_once('_')?;
             Some(PortElement::Matrix {
                 row: index(row)?,
                 col: index(col)?,
@@ -115,7 +122,7 @@ mod tests {
         );
         for port in [
             "u", "u1", "u_", "u_0", "u_01", "u_-1", "u_+1", "u_1_1", "u_1_", "u_１", "u_1x", "y_1",
-            "u 1",
+            "u 1", "u_١", "u__1",
         ] {
             assert_eq!(port_element("u", 1, port), None, "{port}");
         }
@@ -137,9 +144,28 @@ mod tests {
     }
 
     #[test]
+    fn maximum_indices_fit_on_both_axes_but_same_width_overflows_do_not() {
+        let max = usize::MAX;
+        let overflow = "9".repeat(max.to_string().len());
+        assert_eq!(
+            port_element("u", 1, &format!("u_{max}")),
+            Some(PortElement::Vector(max))
+        );
+        assert_eq!(
+            port_element("u", 2, &format!("u_{max}_{max}")),
+            Some(PortElement::Matrix { row: max, col: max })
+        );
+        assert_eq!(port_element("u", 1, &format!("u_{overflow}")), None);
+        assert_eq!(port_element("u", 2, &format!("u_{overflow}_1")), None);
+        assert_eq!(port_element("u", 2, &format!("u_1_{overflow}")), None);
+    }
+
+    #[test]
     fn an_index_past_usize_and_an_unknown_rank_match_nothing() {
         let huge = format!("u_{}", "9".repeat(1_000_000));
         assert_eq!(port_element("u", 1, &huge), None);
+        assert_eq!(port_element("u", 2, &huge), None);
+        assert_eq!(port_element("u", 2, &format!("{huge}_1")), None);
         assert_eq!(port_element("u", 3, "u1"), None);
         assert_eq!(port_element("u", 255, "u"), None);
     }

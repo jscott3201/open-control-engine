@@ -391,8 +391,8 @@ impl Layout {
         let duplicate = names.windows(2).find(|w| w[0] == w[1]).map(|w| w[0]);
         if let Some(name) = duplicate.or_else(|| {
             parameters
-                .into_iter()
-                .find(|name| names.binary_search(name).is_ok())
+                .filter(|name| names.binary_search(name).is_ok())
+                .min()
         }) {
             return Err(ResolvedPortsError::NameCollision {
                 owner,

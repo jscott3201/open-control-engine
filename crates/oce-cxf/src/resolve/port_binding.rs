@@ -60,6 +60,8 @@ pub(super) enum Binding {
         matched: usize,
         /// How many ports the class declares on this side.
         total: usize,
+        /// First signature position left unbound.
+        missing: usize,
     },
 }
 
@@ -104,6 +106,10 @@ pub(super) fn match_names(side: PortSide, port_iris: &[&str], names: &[&str]) ->
         n => Binding::Partial {
             matched: n,
             total: names.len(),
+            missing: order
+                .iter()
+                .position(|&i| i == usize::MAX)
+                .expect("incomplete permutation"),
         },
     }
 }
@@ -156,7 +162,7 @@ pub(super) fn check_and_bind(
     let mut refuse = |error: oce_blocks::ResolvedPortsError| {
         diags.raise_on(subject, || match error {
             oce_blocks::ResolvedPortsError::NameCollision { owner, name } => Diagnostic::error(
-                DiagCode::DuplicateId,
+                DiagCode::ArrayFlattenCollision,
                 format!(
                     "`{}`: colliding local name `{}`",
                     quoted_identifier(owner),
@@ -166,7 +172,8 @@ pub(super) fn check_and_bind(
             other => Diagnostic::error(DiagCode::PortNameMismatch, other.to_string()),
         });
     };
-    let (inputs, outputs) = if let Some(named) = oce_blocks::port_names::port_names(class_path) {
+    let fixed = oce_blocks::port_names::port_names(class_path);
+    let (inputs, outputs) = if let Some(named) = fixed {
         if let Err(error) = named.check_namespace(&block.params) {
             refuse(error);
             return;
@@ -211,13 +218,22 @@ pub(super) fn check_and_bind(
         match match_names(direction, iris, names) {
             Binding::Positional => {}
             Binding::Permuted(order) => apply(&order, ports),
-            Binding::Partial { matched, total } => diags.raise_on(subject, || {
+            Binding::Partial {
+                matched,
+                total,
+                missing,
+            } => diags.raise_on(subject, || {
+                let hint = if fixed.is_none() {
+                    format!("; expected `{}`", quoted_identifier(names[missing]))
+                } else {
+                    String::new()
+                };
                 Diagnostic::error(
                     DiagCode::PortNameMismatch,
                     format!(
                         "block `{class_path}`: {matched} of {total} {side} port(s) name a declared \
                          port of the class and the rest do not, so the port list can be read \
-                         neither by name nor by position",
+                          neither by name nor by position{hint}",
                         class_path = quoted_identifier(class_path)
                     ),
                 )

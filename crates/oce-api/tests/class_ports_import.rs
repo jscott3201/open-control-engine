@@ -203,7 +203,7 @@ const R: &str = "Real";
 const I: &str = "Integer";
 const B: &str = "Boolean";
 
-fn require_port_name_mismatch(doc: &str) {
+fn require_port_name_mismatch(doc: &str) -> String {
     let Err(oce_cxf::CxfError::Validation(diagnostics)) =
         oce_cxf::import_cxf(doc.as_bytes(), &Default::default())
     else {
@@ -219,6 +219,7 @@ fn require_port_name_mismatch(doc: &str) {
         Some("http://example.org#doc.blk")
     );
     assert!(diagnostic.message.len() < 512);
+    diagnostic.message.clone()
 }
 
 #[test]
@@ -272,7 +273,12 @@ fn a_partly_migrated_vector_cannot_bind_by_position() {
             &names.map(|name| (name, R)),
             &[("y", R)],
         );
-        require_port_name_mismatch(&doc);
+        let message = require_port_name_mismatch(&doc);
+        let missing = if names.contains(&"u_2") { "u_1" } else { "u_2" };
+        assert!(
+            message.contains(&format!("expected `{missing}`")),
+            "{message}"
+        );
     }
 }
 
@@ -324,10 +330,47 @@ fn a_port_and_parameter_with_distinct_iris_cannot_share_an_instance_local_name()
         let [d] = diagnostics.as_slice() else {
             panic!("{diagnostics:?}")
         };
-        assert_eq!(d.code, oce_api::DiagCode::DuplicateId);
+        assert_eq!(d.code, oce_api::DiagCode::ArrayFlattenCollision);
         assert_eq!(d.subject.as_deref(), Some("http://example.org#doc.blk"));
         assert!(d.message.contains(&format!("`{collision}`")), "{d:?}");
     }
+}
+
+#[test]
+fn reversing_colliding_layout_parameters_preserves_the_complete_diagnostic() {
+    let source = document(
+        "CDL.Reals.MultiSum",
+        &[
+            Param::Integer("nin", 2),
+            Param::Integer("first", 1),
+            Param::Integer("second", 1),
+        ],
+        &[("u_1", R), ("u_2", R)],
+        &[("y", R)],
+    )
+    .replace(".blk.first", ".elsewhere.u_1")
+    .replace(".blk.second", ".elsewhere.u_2");
+    let mut doc: serde_json::Value = serde_json::from_str(&source).unwrap();
+    let expected = oce_api::Diagnostic::error(
+        oce_api::DiagCode::ArrayFlattenCollision,
+        "`CDL.Reals.MultiSum`: colliding local name `u_1`",
+    )
+    .with_subject(format!("{BASE}.blk"));
+    let check = |doc: &serde_json::Value| {
+        let bytes = serde_json::to_vec(doc).unwrap();
+        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+            oce_cxf::import_cxf(&bytes, &Default::default())
+        else {
+            panic!("expected a layout namespace collision");
+        };
+        assert_eq!(diagnostics.as_slice(), std::slice::from_ref(&expected));
+    };
+    check(&doc);
+    doc["@graph"][1]["S231:hasParameter"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    check(&doc);
 }
 
 #[test]
@@ -344,7 +387,7 @@ fn binding_errors_display_the_owner_as_an_identifier() {
     let shown = format!("{}…", &owner[..509]).replace('\u{200b}', "\\u{200B}");
     for (doc, code) in [
         (mismatch, oce_api::DiagCode::PortNameMismatch),
-        (collision, oce_api::DiagCode::DuplicateId),
+        (collision, oce_api::DiagCode::ArrayFlattenCollision),
     ] {
         let doc = doc.replace(&format!("{BASE}.blk"), &owner);
         let Err(oce_cxf::CxfError::Validation(diagnostics)) =
@@ -421,6 +464,16 @@ fn hand_wired_weighted_sum_preserves_indices_boundary_values_and_identity() {
         engine.content_id().unwrap().to_string(),
         "oce:canon1:493952a55a6efd2005da8813802d0c57b4cc5d9e56c3ad944ab3437711a8fbf6"
     );
+    let named = doc.to_string();
+    let mixed = named.replace(".blk.u_2\"", ".blk.in1\"");
+    let markers = mixed
+        .replace(".blk.u_1\"", ".blk.in0\"")
+        .replace(".y\"", ".out0\"");
+    for spelling in [mixed, markers] {
+        let mut other = oce_api::Engine::new();
+        other.load_cxf(spelling.as_bytes()).unwrap();
+        assert_eq!(other.content_id().unwrap(), engine.content_id().unwrap());
+    }
 }
 
 #[test]

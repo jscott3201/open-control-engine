@@ -9,7 +9,7 @@ fn order_of(iris: &[&str], names: &[&str]) -> Vec<usize> {
     match match_names(PortSide::Input, iris, names) {
         Binding::Permuted(order) => order,
         Binding::Positional => panic!("expected a name match, got Positional"),
-        Binding::Partial { matched, total } => {
+        Binding::Partial { matched, total, .. } => {
             panic!("expected a full name match, got Partial {matched}/{total}")
         }
     }
@@ -88,7 +88,8 @@ fn an_ambiguous_partial_name_match_is_reported_not_guessed() {
         ),
         Binding::Partial {
             matched: 1,
-            total: 2
+            total: 2,
+            missing: 1
         }
     ));
 }
@@ -108,7 +109,8 @@ fn duplicate_local_names_do_not_double_bind() {
         ),
         Binding::Partial {
             matched: 1,
-            total: 2
+            total: 2,
+            missing: 1
         }
     ));
 }
@@ -150,7 +152,8 @@ fn positional_markers_must_match_both_side_and_position() {
             match_names(side, &iris, &["u_1", "u_2"]),
             Binding::Partial {
                 matched: 0,
-                total: 2
+                total: 2,
+                missing: 0
             }
         ));
     }
@@ -166,7 +169,8 @@ fn unknown_iris_do_not_fall_back_to_position() {
         match_names(PortSide::Input, &["urn:a", "urn:b"], &["u_s", "u_m"]),
         Binding::Partial {
             matched: 0,
-            total: 2
+            total: 2,
+            missing: 0
         }
     ));
 }
