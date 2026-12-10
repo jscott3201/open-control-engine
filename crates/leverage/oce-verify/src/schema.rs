@@ -39,6 +39,7 @@ pub const SCHEMA_PROFILE_KEYWORDS: &[&str] = &[
     "items",
     "enum",
     "anyOf",
+    "minLength",
 ];
 
 /// Derive the vector format's schema and write it canonically (sorted keys, two-space

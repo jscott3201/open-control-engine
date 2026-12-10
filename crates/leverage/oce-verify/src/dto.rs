@@ -263,8 +263,8 @@ pub(crate) struct DiagnosticDto {
     /// Stable runtime warning code.
     #[schemars(schema_with = "warning_code_schema")]
     pub(crate) code: String,
-    /// The authored instance IRI, matched byte for byte when present.
-    #[schemars(default)]
+    /// The nonempty authored instance IRI, matched byte for byte when present.
+    #[schemars(default, length(min = 1))]
     pub(crate) instance_path: Optional<String>,
     /// The warning's message, matched byte for byte when present.
     #[schemars(default)]

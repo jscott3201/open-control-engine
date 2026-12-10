@@ -273,8 +273,8 @@ fn first_difference(
 ///
 /// # Errors
 /// Any refusal a run of a scenario on a mutant meets, as for the subject: `run-refused`,
-/// `replay-failed`, or a refusal binding has already ruled out (a mutant that no longer loads,
-/// an edit it refuses).
+/// `replay-failed`, `compare-refused` (including exhaustion of the shared pairing budget), or
+/// a refusal binding has already ruled out (a mutant that no longer loads, an edit it refuses).
 pub(crate) fn score(
     runs: &mut Runs<'_>,
     mutants: &[BoundMutant<'_>],

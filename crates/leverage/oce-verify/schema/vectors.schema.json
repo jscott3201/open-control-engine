@@ -44,7 +44,8 @@
           "type": "string"
         },
         "instance_path": {
-          "description": "The authored instance IRI, matched byte for byte when present.",
+          "description": "The nonempty authored instance IRI, matched byte for byte when present.",
+          "minLength": 1,
           "type": "string"
         },
         "message": {

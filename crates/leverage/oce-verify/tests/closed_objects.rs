@@ -302,6 +302,25 @@ fn an_absent_optional_key_is_absent_and_an_empty_one_is_present() {
 }
 
 #[test]
+fn a_diagnostic_instance_path_can_be_absent_but_not_empty() {
+    let absent = without_member(&full(), "{\"block\"", "instance_path");
+    let set = load(&absent).expect("the path is optional");
+    let Expectation::Diagnostic(instant) = &set.scenarios()[0].expectations()[1] else {
+        panic!("an instant");
+    };
+    assert_eq!(instant.instance_path(), None);
+
+    let empty = with_member(&absent, "{\"block\"", r#""instance_path": """#);
+    assert_eq!(
+        refusal(&empty),
+        (
+            "empty-name",
+            "scenarios[0].expect[1].diagnostic.instance_path".to_owned()
+        )
+    );
+}
+
+#[test]
 fn null_is_never_a_value() {
     let document = full();
     for (written, replaced) in [
@@ -320,6 +339,11 @@ fn null_is_never_a_value() {
         ("\"value\": 1", "\"value\": null"),
         ("\"output\": \"y\"", "\"output\": null"),
         ("\"equals\": false", "\"equals\": null"),
+        ("\"code\": \"assert-condition-false\"", "\"code\": null"),
+        (
+            "\"instance_path\": \"urn:test#assert\"",
+            "\"instance_path\": null",
+        ),
         ("\"message\": \"m\"", "\"message\": null"),
         ("\"at_s\": 60", "\"at_s\": null"),
         ("\"name\": \"s\"", "\"name\": null"),

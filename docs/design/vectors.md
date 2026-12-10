@@ -189,9 +189,9 @@ and takes effect at the first tick at or after it (zero-order hold). Every engin
 exactly one entry.
 
 **Names.** *(Amended 2026-11-10, with GitHub #541:)* no name is empty: an empty scenario name,
-input name, parameter path, output name or `diagnostic.block` is `empty-name` at load, so an
-empty name never reaches binding, where a suffix rule would have to give it a meaning. A
-`description` and a diagnostic `message` may be empty.
+input name, parameter path, output name or `diagnostic.block` is `empty-name` at load.
+`diagnostic.instance_path` may be omitted; if present, it must be nonempty (`empty-name`).
+A `description` and a diagnostic `message` may be empty.
 
 **Windows.** `0 <= from_s <= to_s <= horizon_s`, inclusive at both ends. Tick `k` is in the window
 when `from_s <= k * step_s <= to_s`, compared on the tick's value. Every tick in the window is
@@ -605,7 +605,7 @@ receipt.
 | `invalid-clock` | load | `step_s` not finite and positive, `horizon_s` not finite or negative |
 | `horizon-off-cadence`, `too-many-ticks` | load | a horizon no integer `k` reaches; more than 16,777,216 ticks |
 | `too-many-scenarios`, `too-many-expectations`, `too-many-mutants`, `too-many-parameters` | load | a set bound |
-| `duplicate-scenario`, `empty-name` | load | scenario names; `empty-name` is also an empty input name, parameter path, output name or `diagnostic.block` *(amended 2026-11-10)* |
+| `duplicate-scenario`, `empty-name` | load | scenario names; `empty-name` is also an empty input name, parameter path, output name, `diagnostic.block` or `diagnostic.instance_path` |
 | `step-list-empty`, `step-list-not-from-zero`, `step-times-not-increasing`, `step-after-horizon` | load | a step list |
 | `invalid-window`, `window-outside-clock`, `window-uncovered` | load | a window (the last also after a run with no refused frame) |
 | `ambiguous-expectation` | load | an expectation that is not exactly one of the two forms: also a window with both `equals` and `within`, one of `within` and `of` without the other, and a `when` on an instant |

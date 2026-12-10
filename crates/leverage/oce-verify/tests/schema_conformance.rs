@@ -28,7 +28,11 @@ fn conforms(instance: &Value, schema: &Value, root: &Value) -> bool {
         return false;
     }
     match schema.get("type").and_then(Value::as_str) {
-        Some("string") => instance.is_string(),
+        Some("string") => instance.as_str().is_some_and(|text| {
+            schema["minLength"].as_u64().is_none_or(|minimum| {
+                text.chars().count() >= usize::try_from(minimum).expect("small schema bound")
+            })
+        }),
         Some("number") => instance.is_number(),
         Some("boolean") => instance.is_boolean(),
         Some("array") => instance.as_array().is_some_and(|items| {
@@ -363,6 +367,10 @@ fn the_schema_and_the_reader_accept_and_refuse_the_same_value_shapes() {
                     true,
                 ),
                 (
+                    r#"{"block":"B","code":"log-domain","instance_path":"p"}"#,
+                    true,
+                ),
+                (
                     r#"{"block":"B","code":"log-domain","instance_path":null}"#,
                     false,
                 ),
@@ -400,6 +408,10 @@ fn the_schema_and_the_reader_accept_and_refuse_the_same_value_shapes() {
     }
     for (diagnostic, code) in [
         (json!({"block":"B"}), "missing-key"),
+        (
+            json!({"block":"B", "code":"log-domain", "instance_path":""}),
+            "empty-name",
+        ),
         (
             json!({"block":"B", "code":"unknown"}),
             "unknown-warning-code",

@@ -347,7 +347,8 @@ never change a receipt byte. After the run, in order:
 4. every tick of every window and every diagnostic instant is compared. `equals` is exact for every
    type, a Real by its bits (`0` on a Real output is `+0.0` and does not equal `-0.0`; nothing
    equals a NaN). A diagnostic instant requires the class and stable warning code and may narrow
-   them by exact `instance_path` and/or `message`. An unresolved path never satisfies a path
+   them by exact `instance_path` and/or `message`. An empty `instance_path` is `empty-name` at
+   load; omit the key to accept any path. An unresolved path never satisfies a path
    selector. In each executed tick/class/code group maximize one-to-one matches. Among maxima,
    prefer matching more-specific expectations (more optional selectors), then earlier declarations.
    With those matches fixed, choose the earliest emission ordinals in that order. Unmatched

@@ -92,7 +92,8 @@ pub enum VectorErrorKind {
     TooManyParameters,
     /// Two scenarios share a name.
     DuplicateScenario,
-    /// A scenario name, input name, parameter path, output name or diagnostic block is empty.
+    /// A scenario name, input name, parameter path, output name, diagnostic block or diagnostic
+    /// instance path is empty.
     EmptyName,
     /// A step list has no step.
     StepListEmpty,

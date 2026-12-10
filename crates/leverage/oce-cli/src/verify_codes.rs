@@ -72,7 +72,7 @@ pub(crate) const VECTOR_MEANINGS: &[(&str, &str)] = &[
     ("duplicate-scenario", "two scenarios share a name"),
     (
         "empty-name",
-        "an empty scenario, input, parameter, output or diagnostic block name",
+        "an empty scenario, input, parameter, output or diagnostic block name, or an empty diagnostic instance path",
     ),
     ("step-list-empty", "a step list has no step"),
     (

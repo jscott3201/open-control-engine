@@ -1741,7 +1741,7 @@ exit: 0
     },
     {
       "code": "empty-name",
-      "meaning": "an empty scenario, input, parameter, output or diagnostic block name"
+      "meaning": "an empty scenario, input, parameter, output or diagnostic block name, or an empty diagnostic instance path"
     },
     {
       "code": "step-list-empty",

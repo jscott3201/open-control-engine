@@ -72,6 +72,15 @@ fn a_requested_message_matches_byte_for_byte() {
 }
 
 #[test]
+fn an_unresolved_emitter_cannot_satisfy_a_requested_path() {
+    let unresolved = row(0, ASSERT, "m");
+    let mut selector = diagnostic(0, ASSERT, Some("m"));
+    assert!(matches_selectors(&unresolved, &selector));
+    selector.instance_path = Some("p".to_owned());
+    assert!(!matches_selectors(&unresolved, &selector));
+}
+
+#[test]
 fn one_expectation_takes_one_of_two_equal_warnings_and_leaves_the_other() {
     // Two `Assert` instances warn with one text at tick 1; one expectation names it.
     let rows = [row(1, ASSERT, "b is false"), row(1, ASSERT, "b is false")];
@@ -223,6 +232,41 @@ fn brute_force(eligible: &[u8], priority: &[usize], row_count: usize) -> Vec<Opt
         .1
 }
 
+/// Each selector supplies its own eligibility mask; the oracle never calls `matches_selectors`.
+fn assert_oracle_pairing(rows: &[DiagnosticRow], selectors: &[(Option<&str>, Option<&str>, u8)]) {
+    let expectations: Vec<_> = selectors
+        .iter()
+        .map(|&(path, message, _)| {
+            let mut selector = diagnostic(0, ASSERT, message);
+            selector.instance_path = path.map(str::to_owned);
+            BoundExpectation::Diagnostic(selector)
+        })
+        .collect();
+    let mut priority = Vec::new();
+    for specificity in [2, 1, 0] {
+        priority.extend(
+            selectors
+                .iter()
+                .enumerate()
+                .filter(|(_, (path, message, _))| {
+                    usize::from(path.is_some()) + usize::from(message.is_some()) == specificity
+                })
+                .map(|(i, _)| i),
+        );
+    }
+    let masks: Vec<_> = selectors.iter().map(|&(_, _, mask)| mask).collect();
+    let expected = brute_force(&masks, &priority, rows.len());
+    let mut work = 4096;
+    assert_eq!(
+        pair(rows, &expectations, 1, &mut work)
+            .expect("small group")
+            .emission,
+        expected,
+        "{} rows, selectors {selectors:?}",
+        rows.len()
+    );
+}
+
 #[test]
 fn crossing_selectors_and_duplicate_emissions_agree_with_exhaustive_assignments() {
     // Rows 0,1 have identical evidence; row 3 deliberately has no resolved path.
@@ -248,34 +292,41 @@ fn crossing_selectors_and_duplicate_emissions_agree_with_exhaustive_assignments(
         for second in selectors {
             for third in selectors {
                 let chosen = [first, second, third, (None, Some("m"), 0b1011)];
-                let expectations = chosen.map(|(path, m, _)| {
-                    let mut selector = diagnostic(0, ASSERT, m);
-                    selector.instance_path = path.map(str::to_owned);
-                    BoundExpectation::Diagnostic(selector)
-                });
-                let mut priority = Vec::new();
-                for specificity in [2, 1, 0] {
-                    priority.extend(
-                        chosen
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, (p, m, _))| {
-                                usize::from(p.is_some()) + usize::from(m.is_some()) == specificity
-                            })
-                            .map(|(i, _)| i),
-                    );
-                }
-                let expected = brute_force(&chosen.map(|(_, _, mask)| mask), &priority, rows.len());
-                let mut work = 4096;
-                assert_eq!(
-                    pair(&rows, &expectations, 1, &mut work)
-                        .expect("small group")
-                        .emission,
-                    expected,
-                    "{chosen:?}"
-                );
+                assert_oracle_pairing(&rows, &chosen);
             }
         }
+    }
+}
+
+#[test]
+fn unequal_group_sizes_and_distinct_paths_agree_with_exhaustive_assignments() {
+    let rows = [
+        (Some("p1"), "m1"),
+        (Some("p1"), "m2"),
+        (Some("p2"), "m1"),
+        (None, "m2"),
+    ]
+    .map(|(path, message)| {
+        let mut row = row(0, ASSERT, message);
+        row.instance_path = path.map(str::to_owned);
+        row
+    });
+    let mut selectors = [
+        (Some("p1"), None, 0b0011),
+        (None, Some("m1"), 0b0101),
+        (Some("p1"), Some("m2"), 0b0010),
+        (None, None, 0b1111),
+        (Some("p2"), None, 0b0100),
+    ];
+    // Every prefix of the emissions, including no rows; every nonempty prefix of
+    // each declaration order. Mask bit i still denotes the same row in a prefix.
+    for _ in 0..selectors.len() {
+        for row_count in 0..=rows.len() {
+            for selector_count in 1..=selectors.len() {
+                assert_oracle_pairing(&rows[..row_count], &selectors[..selector_count]);
+            }
+        }
+        selectors.rotate_left(1);
     }
 }
 
