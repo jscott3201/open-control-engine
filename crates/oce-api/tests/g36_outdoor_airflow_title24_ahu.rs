@@ -109,7 +109,7 @@ fn buildings_line(
 }
 
 fn load_outdoor_airflow_title24_ahu() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(OUTDOOR_AIRFLOW_TITLE24_AHU.as_bytes())
         .expect("source-verified G36 OutdoorAirFlow Title24 AHU fixture loads");

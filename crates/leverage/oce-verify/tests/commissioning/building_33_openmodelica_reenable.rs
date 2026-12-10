@@ -41,7 +41,7 @@ fn probe_rows() -> Vec<OracleRow> {
 
 /// The engine's valve signal over `rows`, one frame per row.
 fn engine_signal(rows: &[OracleRow]) -> Vec<f64> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(&example_file("cooling_coil_valve.cxf.json"))
         .expect("the CXF loads");

@@ -13,6 +13,13 @@ not a second evaluator or profile selector. Preparation does not execute; consum
 and its slot-indexed twin `execute_slots` (issue #444), which runs the same core driver, are the
 only public state-advancing execution surfaces. Legacy execution profiles were removed.
 
+The host facade defaults to `ExecutionMode::Checked`: it evaluates the same HostTick
+equations in a reserved candidate and refuses the frame on the first live non-finite value,
+discarding the candidate and its warnings. For conformance and oracle comparison, construct
+`Engine::with_execution_mode(ExecutionMode::Reference)` before loading. Blob execution
+selects the mode by type: `Executable::from_blob` and `Executable::from_decoded` run the
+reference equations, including in production firmware; `CheckedExecutable` opts in to checks.
+
 ## One frame driver, two callers
 
 HostTick v1 is implemented once, in the core: `oce_graph::frame` (design note

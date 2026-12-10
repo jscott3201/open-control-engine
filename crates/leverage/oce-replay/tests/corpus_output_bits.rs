@@ -123,7 +123,7 @@ fn every_fixture_replays_to_the_named_path_bits_through_both_sources_at_the_form
     for name in FIXTURES {
         let engine = load(name);
         let frames = schedule(&engine);
-        let oracle = named_path(load(name), &frames);
+        let oracle = named_path(fixtures::load_reference(name), &frames);
         assert!(
             oracle.iter().all(Option::is_some),
             "{name}: the schedule is accepted"

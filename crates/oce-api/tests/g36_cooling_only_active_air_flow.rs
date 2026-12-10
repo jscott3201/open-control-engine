@@ -143,7 +143,7 @@ fn reference_inputs(reference: &ReferenceTable, t: f64) -> Vec<(String, Value)> 
 }
 
 fn load_active_air_flow() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(ACTIVE_AIR_FLOW.as_bytes())
         .expect("source-verified G36 CoolingOnly ActiveAirFlow fixture loads");

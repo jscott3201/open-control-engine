@@ -8,7 +8,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const DELAY: &[u8] = include_bytes!("../tests/fixtures/frame_delay.jsonld");
 
 fn loaded() -> Engine {
-    let mut engine = Engine::new();
+    loaded_in(crate::ExecutionMode::default())
+}
+
+fn loaded_in(mode: crate::ExecutionMode) -> Engine {
+    let mut engine = Engine::with_execution_mode(mode);
     engine.load_cxf(DELAY).unwrap();
     engine
 }
@@ -230,8 +234,8 @@ impl oce_blocks::Block for CountedBlock {
 }
 
 #[test]
-fn accepted_transition_emits_and_updates_exactly_once_without_reallocating_run_arenas() {
-    let mut engine = loaded();
+fn reference_transition_emits_and_updates_once_in_the_original_arenas() {
+    let mut engine = loaded_in(crate::ExecutionMode::Reference);
     let index = engine.state.slots[0].block.0 as usize;
     let emits = Arc::new(AtomicUsize::new(0));
     let updates = Arc::new(AtomicUsize::new(0));
@@ -312,6 +316,7 @@ impl oce_blocks::Block for InterruptedUpdate {
 fn interrupt(engine: &mut Engine, slots: &crate::FrameSlots, use_slots: bool) {
     let frame = plan(engine, 1.0);
     let slot = engine.state.slots[0];
+    let accepted_word = engine.state.words[slot.offset];
     let block = &mut engine.blocks[slot.block.0 as usize];
     let fault = InterruptedUpdate(block.signature());
     let original = std::mem::replace(block, Box::new(fault));
@@ -329,7 +334,11 @@ fn interrupt(engine: &mut Engine, slots: &crate::FrameSlots, use_slots: bool) {
     .unwrap_err();
     assert_eq!(panic.downcast_ref::<&str>(), Some(&"interrupted update"));
     engine.blocks[slot.block.0 as usize] = original;
-    assert_eq!(engine.state.words[slot.offset], u64::MAX);
+    if engine.execution_mode() == crate::ExecutionMode::Reference {
+        assert_eq!(engine.state.words[slot.offset], u64::MAX);
+    } else {
+        assert_eq!(engine.state.words[slot.offset], accepted_word);
+    }
 }
 
 #[track_caller]
@@ -427,17 +436,17 @@ fn failed_durable_restore_and_dirty_resume_preserve_taint() {
         .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
         .unwrap();
     engine.resume().unwrap();
-    // The dirty resume replaced the damaged word, but it did not restore a committed frame.
+    // Rebuilding after the interrupted candidate did not restore a committed frame.
     assert_ne!(engine.state_words()[engine.state.slots[0].offset], u64::MAX);
     assert_tainted(engine.prepare_frame(2.0, &[]));
     assert_tainted(engine.watch(&["urn:frame:y"]));
 }
 
 #[test]
-fn raw_inspection_views_expose_partial_writes_after_an_unwind() {
+fn reference_raw_inspection_views_expose_partial_writes_after_an_unwind() {
     use oce_graph::blob::{Executable, decode};
 
-    let mut engine = loaded();
+    let mut engine = loaded_in(crate::ExecutionMode::Reference);
     let blob = engine.compile_blob().unwrap();
     let slots = engine.frame_slots().unwrap();
     interrupt(&mut engine, &slots, false);

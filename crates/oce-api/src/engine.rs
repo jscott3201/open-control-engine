@@ -97,10 +97,11 @@ impl Default for Engine {
 
 impl Engine {
     /// The constructor: an empty engine with no model loaded and **no database** (D-OWNER-1).
-    /// Load CXF with [`Engine::load_cxf`], then prepare and execute frames. Never panics.
+    /// Loads and frames use [`crate::ExecutionMode::Checked`]. To run the reference equations,
+    /// use [`Self::with_execution_mode`]. Never panics.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_execution_mode(crate::ExecutionMode::Reference)
+        Self::with_execution_mode(crate::ExecutionMode::default())
     }
 
     /// Construct an empty engine with a fixed execution mode. All loads and parameter rebuilds

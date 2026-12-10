@@ -156,7 +156,7 @@ fn point(cdl: (&str, Option<&str>, &str), device: (&str, Option<&str>, &str)) ->
 /// continued, the inputs retained in the trace.
 fn replay_signals(inputs: oce_verify::TrendInputs) -> oce_replay::Trace {
     use oce_replay::{InputMap, OnRefusal, Replay, ReplayLimits, ReplayOptions, TraceOptions};
-    let mut engine = oce_api::Engine::new();
+    let mut engine = oce_api::Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(&support::subject("signals"))
         .expect("the signals subject loads");

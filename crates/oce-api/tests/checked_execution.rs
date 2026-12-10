@@ -161,8 +161,43 @@ fn divide_at_the_stage_deadline_is_retryable_and_both_capture_paths_keep_the_las
 }
 
 #[test]
+fn default_constructors_and_both_load_paths_select_checked_execution() {
+    assert_eq!(ExecutionMode::default(), ExecutionMode::Checked);
+    let mut plain = Engine::new();
+    let mut receipted = Engine::default();
+    assert_eq!(plain.execution_mode(), ExecutionMode::Checked);
+    assert_eq!(receipted.execution_mode(), ExecutionMode::Checked);
+    plain.load_cxf(MODEL).unwrap();
+    receipted.load_cxf_with_receipt(MODEL).unwrap();
+    assert_eq!(plain.execution_mode(), ExecutionMode::Checked);
+    assert_eq!(receipted.execution_mode(), ExecutionMode::Checked);
+}
+
+#[test]
+fn a_plain_host_refuses_internal_division_by_zero_where_reference_continues() {
+    let mut plain = Engine::new();
+    plain.load_cxf(MODEL).unwrap();
+    let mut reference = loaded(ExecutionMode::Reference);
+    let error = frame(&mut plain, true, 0.0, 1.0, 0.0).unwrap_err();
+    let OcError::Numeric { subject, fault } = error else {
+        panic!("expected a numeric refusal, got {error:?}");
+    };
+    assert_eq!(subject.as_deref(), Some("urn:seq#divide"));
+    assert_eq!(fault.kind, NumericKind::PositiveInfinity);
+    assert!(matches!(
+        fault.origin,
+        NumericOrigin::Block {
+            class: "CDL.Reals.Divide",
+            pass: NumericPass::Emit,
+            site: NumericSite::Output(0),
+            ..
+        }
+    ));
+    assert_eq!(frame(&mut reference, true, 0.0, 1.0, 0.0).unwrap().0, 1);
+}
+
+#[test]
 fn both_reference_continuations_resume_the_stage_hold_in_checked_mode() {
-    assert_eq!(Engine::default().execution_mode(), ExecutionMode::Reference);
     let mut reference = loaded(ExecutionMode::Reference);
     frame(&mut reference, true, 0.0, 0.0, 1.0).unwrap();
     let snapshot = reference.state_snapshot().unwrap();
@@ -245,7 +280,7 @@ fn ordinary_and_receipted_load_name_each_zero_input_extremum_before_install() {
     use oce_graph::blob::{CheckedBlobError, CheckedExecutable, Executable};
     for class in ["CDL.Reals.MultiMax", "CDL.Reals.MultiMin"] {
         let model = document(&source(class, "Real"), &[value("nin", "0")], &[]);
-        let mut reference = Engine::new();
+        let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
         reference.load_cxf(model.as_bytes()).unwrap();
         let bytes = reference.compile_blob().unwrap().bytes;
         Executable::from_blob(&bytes).unwrap();
@@ -352,7 +387,7 @@ fn a_pulse_overflow_during_seeding_is_refused_by_all_checked_loaders() {
         ],
         &[],
     );
-    let mut reference = Engine::new();
+    let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
     reference.load_cxf(model.as_bytes()).unwrap();
     let blob = reference.compile_blob().unwrap();
     Executable::from_blob(&blob.bytes).unwrap();

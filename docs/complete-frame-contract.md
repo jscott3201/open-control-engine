@@ -257,12 +257,15 @@ First-cause refusal precedence is:
 This precedence is independent of entry order. Refusals do not accumulate a report. Under the
 opt-in `NonFiniteInputPolicy::Admit`, unbounded Real values retain NaN payloads/infinities; a
 declared comparison bound has to hold, so any bound rejects NaN and finite bounds reject the
-respective infinity. Under the default `NonFiniteInputPolicy::Refuse`, every
+respective infinity. In the default Checked mode, `Admit` moves an otherwise admissible
+non-finite input's refusal from `InputNonFinite` to `OcError::Numeric` with a `NumericFault`
+of origin `BoundaryInput { slot }`. To run that input through the equations, select both
+`Admit` and Reference. Under the default `NonFiniteInputPolicy::Refuse`, every
 non-finite Real value, bounded or not, is refused with `InputNonFinite`, so none reaches a block
 through a frame input. The policy covers frame inputs only; non-finite Real parameters are
 refused separately, whatever the policy: at load (`non-finite-parameter`) and by `set_param`
-(`ParamRange`). Block maths is unchanged either way, and a non-finite value a block computes itself
-still propagates. The policy is host configuration outside run state: it is in no snapshot,
+(`ParamRange`). A non-finite value a block computes propagates under explicit Reference
+execution; the default Checked mode refuses the frame. The policy is host configuration outside run state: it is in no snapshot,
 checkpoint or replay record, and it never changes how an accepted frame evolves state. No
 equipment policy is introduced for input values. A NaN or infinite `min`, `max` or `nominal` is
 refused at load (`non-finite-bound`), so a NaN bound cannot silently empty a domain. So is a
@@ -322,9 +325,10 @@ time checks, then every input's type, non-finite policy and domain against the p
 (the incarnation token binds the plan to the definitions, so only the policy check can newly
 refuse), then sequence capacity.
 
-After preflight, reference mode stages the entire plan and evaluates once in place.
-`Engine::with_execution_mode(ExecutionMode::Checked)` uses the same admission checks and
-equations. It checks admitted Real inputs, stages and evaluates in a reserved copy, and
+After preflight, `Engine::with_execution_mode(ExecutionMode::Reference)` stages the entire
+plan and evaluates once in place. The host default (`Engine::new()` and `Engine::default()`)
+uses Checked execution with the same admission checks and equations. It checks admitted
+Real inputs, stages and evaluates in a reserved copy, and
 buffers warnings until commit. A numeric refusal identifies the first observation and
 leaves the accepted state, sequence, clock and restore window unchanged. A successful
 commit advances `prev_t` and sequence, closes durable restore, and exposes the result.

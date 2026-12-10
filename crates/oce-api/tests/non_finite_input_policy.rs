@@ -1,4 +1,4 @@
-//! The host-selected `NonFiniteInputPolicy`: `Refuse` is the default, `Admit` explicitly lets
+//! The host-selected `NonFiniteInputPolicy`: `Refuse` is the default, `Admit` with Reference execution lets
 //! non-finite Real values on unbounded inputs flow to blocks unchanged, and
 //! switching between frames is safe — including a plan prepared under one policy and executed
 //! under the other. The exhaustive `Refuse` sweep lives in `finite_frame_inputs.rs`.
@@ -40,7 +40,8 @@ fn loaded() -> Engine {
 
 /// These cases need a non-finite frame to reach the blocks or survive preparation as a plan.
 fn admitting() -> Engine {
-    let mut engine = loaded();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    engine.load_cxf(MODEL).unwrap();
     engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
     engine
 }
@@ -89,7 +90,7 @@ fn the_default_policy_is_refuse_before_and_after_load() {
 }
 
 #[test]
-fn admit_passes_every_non_finite_unbounded_input_through_bit_exactly() {
+fn reference_with_admit_passes_every_non_finite_unbounded_input_through_bit_exactly() {
     for bits in NON_FINITE {
         let bad = f64::from_bits(bits);
         let mut engine = admitting();
@@ -302,7 +303,7 @@ fn snapshots_do_not_carry_the_policy_and_restore_keeps_the_host_choice() {
 }
 
 #[test]
-fn a_replay_record_with_a_non_finite_input_replays_only_under_admit() {
+fn reference_replay_of_a_record_with_a_non_finite_input_requires_admit() {
     let mut source = admitting();
     run(&mut source, 0.0, &entries(1.0, 0.0, false, 1));
     let completed = run(&mut source, 1.0, &entries(f64::NEG_INFINITY, 0.0, false, 1));
@@ -314,7 +315,7 @@ fn a_replay_record_with_a_non_finite_input_replays_only_under_admit() {
         .collect();
 
     let replay_target = |policy| {
-        let mut engine = Engine::new();
+        let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
         engine.set_non_finite_input_policy(policy);
         engine.load_cxf(MODEL).unwrap();
         run(&mut engine, 0.0, &entries(1.0, 0.0, false, 1));

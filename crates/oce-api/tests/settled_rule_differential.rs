@@ -233,7 +233,7 @@ fn model(consumer: Consumer, c: &[Vec<[bool; 4]>], frames: &[Inputs], plain: boo
 /// Run one graph through the facade at `times` with `frames`: each consumer's output per frame.
 fn engine_run(g: &Graph, times: &[f64], frames: &[Inputs]) -> Vec<Vec<f64>> {
     let (text, outputs) = document(g);
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(text.as_bytes())
         .unwrap_or_else(|e| panic!("the generated graph loads: {e:?}\n{text}"));

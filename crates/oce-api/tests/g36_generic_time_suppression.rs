@@ -118,7 +118,7 @@ fn reference_inputs(reference: &ReferenceTable, t: f64) -> Vec<(String, Value)> 
 }
 
 fn load_time_suppression() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(TIME_SUPPRESSION.as_bytes())
         .expect("source-transcribed G36 Generic TimeSuppression fixture loads");

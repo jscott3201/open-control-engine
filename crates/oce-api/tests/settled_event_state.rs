@@ -29,7 +29,7 @@ fn unhex(text: &str) -> Vec<u8> {
 }
 
 pub(crate) fn loaded() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine.load_cxf(MODEL.as_bytes()).expect("loads");
     engine
 }

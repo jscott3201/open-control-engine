@@ -177,7 +177,8 @@ fn load_with_finite(entry: &CatalogEntry, name: &str) -> Option<(Engine, Value)>
             .map(Value::Real),
     );
     for candidate in candidates {
-        let mut engine = Engine::new();
+        // Isolate parameter admission from Checked's separate source-seed validation.
+        let mut engine = Engine::with_execution_mode(crate::ExecutionMode::Reference);
         let model = one_block_model(entry.class_path, with_param(&base, name, candidate.clone()));
         if engine.build_model_in_memory(model, None).is_ok() {
             return Some((engine, candidate));

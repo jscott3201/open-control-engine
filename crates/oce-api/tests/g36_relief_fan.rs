@@ -121,7 +121,7 @@ fn relief_fan_inputs(t: f64) -> Vec<(String, Value)> {
 }
 
 fn load_relief_fan() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(RELIEF_FAN.as_bytes())
         .expect("source-verified G36 ReliefFan fixture loads");
