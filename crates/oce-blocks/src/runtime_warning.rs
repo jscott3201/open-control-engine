@@ -26,41 +26,40 @@ pub enum RuntimeWarningCode {
     SampleTriggerSpan,
 }
 
-impl RuntimeWarningCode {
-    /// Canonical revision-1 spelling used in replay and host contracts.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::MovingAverageCoalesced => "moving-average-coalesced",
-            Self::DerivativeTimeConstantClamped => "derivative-time-constant-clamped",
-            Self::Atan2BothZero => "atan2-both-zero",
-            Self::LogDomain => "log-domain",
-            Self::ExtractorEmpty => "extractor-empty",
-            Self::ExtractorIndexClamped => "extractor-index-clamped",
-            Self::CalendarTimeUnavailable => "calendar-time-unavailable",
-            Self::SunRiseSetUnavailable => "sun-rise-set-unavailable",
-            Self::AssertConditionFalse => "assert-condition-false",
-            Self::SampleTriggerSpan => "sample-trigger-span",
+// The exhaustive forward match also supplies every arm of the reverse lookup.
+macro_rules! warning_code_strings {
+    ($($variant:ident => $text:literal,)+) => {
+        /// Canonical revision-1 spelling used in replay and host contracts.
+        #[must_use]
+        pub const fn as_str(self) -> &'static str {
+            match self {
+                $(Self::$variant => $text,)+
+            }
         }
-    }
 
-    /// Recognize only exact canonical spellings, without allocation.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        [
-            Self::MovingAverageCoalesced,
-            Self::DerivativeTimeConstantClamped,
-            Self::Atan2BothZero,
-            Self::LogDomain,
-            Self::ExtractorEmpty,
-            Self::ExtractorIndexClamped,
-            Self::CalendarTimeUnavailable,
-            Self::SunRiseSetUnavailable,
-            Self::AssertConditionFalse,
-            Self::SampleTriggerSpan,
-        ]
-        .into_iter()
-        .find(|code| code.as_str() == text)
+        /// Recognize only exact canonical spellings, without allocation.
+        #[must_use]
+        pub fn parse(text: &str) -> Option<Self> {
+            match text {
+                $($text => Some(Self::$variant),)+
+                _ => None,
+            }
+        }
+    };
+}
+
+impl RuntimeWarningCode {
+    warning_code_strings! {
+        MovingAverageCoalesced => "moving-average-coalesced",
+        DerivativeTimeConstantClamped => "derivative-time-constant-clamped",
+        Atan2BothZero => "atan2-both-zero",
+        LogDomain => "log-domain",
+        ExtractorEmpty => "extractor-empty",
+        ExtractorIndexClamped => "extractor-index-clamped",
+        CalendarTimeUnavailable => "calendar-time-unavailable",
+        SunRiseSetUnavailable => "sun-rise-set-unavailable",
+        AssertConditionFalse => "assert-condition-false",
+        SampleTriggerSpan => "sample-trigger-span",
     }
 
     /// All warning causes for a registry class. Empty for silent and unknown classes.

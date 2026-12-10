@@ -483,7 +483,8 @@ Executable ingest uses CXF. Hosts translate Modelica or semantic models to suppo
 outside the engine. Likewise, hosts decode CSV/table input outside the
 facade and provide complete `prepare_frame` observations. `AssertLevel` contains only `Warning`,
 which is also its default; assertion reports neither escalate nor stop equipment. The collector
-preserves the block's diagnostic source (currently the Assert class path, not an instance identity).
+preserves the Assert class path as the diagnostic source. The frame also resolves the emitting
+block's index to its authored instance IRI, when present, through `instance_path`.
 
 `point_list(None)` still returns the engine's own effective inventory. Its existing argument remains,
 but device filtering is outside support: every `Some` returns `OcError::Load` directly, without

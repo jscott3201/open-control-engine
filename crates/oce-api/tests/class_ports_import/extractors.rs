@@ -48,10 +48,14 @@ fn loaded_extractors_refuse_empty_vectors_and_identify_both_clamps() {
             &[("y", kind)],
         );
         let error = engine.load_cxf(empty.as_bytes()).unwrap_err();
-        assert!(
-            error.all_diagnostics().any(|d| d.message.contains("nin")),
-            "{error:?}"
-        );
+        let oce_api::OcError::Validate(refusal) = error else {
+            panic!("{class}: expected a validation refusal, got {error:?}");
+        };
+        let [diagnostic] = refusal.diagnostics.as_slice() else {
+            panic!("{class}: expected only the nin refusal, got {refusal:?}");
+        };
+        assert_eq!(diagnostic.code, oce_api::DiagCode::ParameterOutOfRange);
+        assert!(diagnostic.message.contains("`nin`"));
         for (index, expected, warns) in [(0, &first, true), (1, &first, false), (3, &last, true)] {
             let text = document(
                 class,

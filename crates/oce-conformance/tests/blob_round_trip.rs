@@ -2,10 +2,11 @@
 //! this target through the facade, encode the compiled-schedule blob, decode it with the `no_std`
 //! execution entry (`oce_graph::blob::Executable`), run the same frames through both, and compare
 //! bit for bit: every boundary output by its raw bits after every frame, the warnings each frame
-//! emitted (source, message, time bits, in order), and the raw state words after load and after
-//! every frame (`Engine::state_words` against `Executable::state_words`, the executable's own
-//! layout; the portable snapshot is not compared here). The encoded blob must equal the checked-in
-//! golden, and the entry's run must reproduce the pinned run digest.
+//! emitted (class, block index, code, message, time bits and level, in emission order), and the
+//! raw state words after load and after every frame (`Engine::state_words` against
+//! `Executable::state_words`, the executable's own layout; the portable snapshot is not compared
+//! here). The encoded blob must equal the checked-in golden, and the entry's run must reproduce
+//! the pinned run digest.
 //!
 //! **Frames.** The suite drives `oce-graph`'s shared schedule (`tests/support/frame_schedule.rs`,
 //! included by path): 160 frames per fixture spanning about 3.3 hours, each input's value a

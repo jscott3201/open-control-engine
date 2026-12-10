@@ -71,7 +71,8 @@ them; #517 tracks re-vendoring the two rules after it converts them. The two rou
 **`oce-replay` as built** (GitHub #462). `StepSource` rows are the union of step times and any
 declared instants; `TimeBase::Grid { t0, step }` ticks at `t0 + k * step` and stops once a tick
 passes the last source row; `Trace::check_coverage` counts executed rows only; a `DiagnosticRow` is
-`frame`, `block`, `message`, `time`, `level`; an engine refusal is the closed `EngineRefusal` class.
+`frame`, `block` (class), `block_index`, `code`, `instance_path` (optional authored IRI),
+`message`, `time`, `level`; an engine refusal is the closed `EngineRefusal` class.
 
 **Warning identity at the time of this design.** The original `oce_api::AssertEvent` contained `block`, `message`, `t` and `level`
 (`crates/oce-api/src/observations.rs`), and `AssertLevel` has one variant, `Warning`. Its rustdoc
