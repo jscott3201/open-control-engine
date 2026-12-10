@@ -357,18 +357,18 @@ fn real_routing_ports_map_to_one_connector_each_at_widths_one_two_and_the_maximu
 fn a_port_that_is_no_connectors_element_maps_to_nothing() {
     let sum = class_vocab("CDL.Reals.MultiSum").expect("a class");
     assert_eq!(
-        sum.connector_of_port(Side::Input, "u3")
+        sum.connector_of_port(Side::Input, "u_3")
             .map(|(c, e)| (c.name, e)),
         Some(("u", PortElement::Vector(3)))
     );
     for (side, port) in [
-        (Side::Output, "u3"),
+        (Side::Output, "u_3"),
         (Side::Input, "u"),
-        (Side::Input, "u0"),
+        (Side::Input, "u_0"),
         (Side::Input, "y"),
         (Side::Input, "k_1"),
         (Side::Input, ""),
-        (Side::Output, "y1"),
+        (Side::Output, "y_1"),
     ] {
         assert!(
             sum.connector_of_port(side, port).is_none(),
@@ -377,23 +377,23 @@ fn a_port_that_is_no_connectors_element_maps_to_nothing() {
     }
     let sort = class_vocab("CDL.Reals.Sort").expect("a class");
     assert_eq!(
-        sort.connector_of_port(Side::Output, "yIdx2")
+        sort.connector_of_port(Side::Output, "yIdx_2")
             .map(|(c, e)| (c.name, e)),
         Some(("yIdx", PortElement::Vector(2)))
     );
     assert_eq!(
-        sort.connector_of_port(Side::Output, "y2")
+        sort.connector_of_port(Side::Output, "y_2")
             .map(|(c, e)| (c.name, e)),
         Some(("y", PortElement::Vector(2)))
     );
     let replicator = class_vocab("CDL.Routing.RealVectorReplicator").expect("a class");
     assert_eq!(
         replicator
-            .connector_of_port(Side::Output, "y3_2")
+            .connector_of_port(Side::Output, "y_3_2")
             .map(|(c, e)| (c.name, e)),
         Some(("y", PortElement::Matrix { row: 3, col: 2 }))
     );
-    assert!(replicator.connector_of_port(Side::Output, "y3").is_none());
+    assert!(replicator.connector_of_port(Side::Output, "y_3").is_none());
 }
 
 #[test]

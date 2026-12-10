@@ -14,7 +14,7 @@
 //! `notes` and its upstream `links`. The split of who owns what is the vocabulary's: meanings,
 //! units, notes and links come from its two data files; **a range is rendered from the
 //! catalog's rules** (`oce_vocab::parameter_range`), never from the data. A port's text is its
-//! connector's (`u3` of a `MultiSum` reads the vector connector `u`). A note is printed as its
+//! connector's (`u_3` of a `MultiSum` reads the vector connector `u`). A note is printed as its
 //! `kind`, `subject` and `text`: its `evidence` is for reviewers and is never printed. An
 //! engine-reserved lowering identity has no vocabulary: its strings are empty and its `links`
 //! are `null`.
@@ -487,9 +487,11 @@ mod tests {
         ClassView::new(meta)
     }
 
-    fn port(name: &str) -> ClassPort {
+    fn port(name: &'static str) -> ClassPort {
         ClassPort {
             name: name.to_owned(),
+            connector: name,
+            rank: 0,
             kind: CatalogPortKind::Real,
         }
     }
@@ -513,13 +515,13 @@ mod tests {
     #[test]
     fn a_port_reads_its_connectors_meaning_whichever_element_it_is() {
         let sum = view("CDL.Reals.MultiSum");
-        let first = sum.port_meaning(Side::Input, &port("u1"));
+        let first = sum.port_meaning(Side::Input, &port("u_1"));
         assert!(!first.description.is_empty());
-        for element in ["u2", "u3", "u1048576"] {
+        for element in ["u_2", "u_3", "u_1048576"] {
             assert_eq!(sum.port_meaning(Side::Input, &port(element)), first);
         }
         // Not an element of any input connector: no text, never another port's.
-        for stranger in ["u", "u0", "u01", "v1", "y", ""] {
+        for stranger in ["u", "u1", "u_0", "u_01", "v_1", "y", ""] {
             assert_eq!(
                 sum.port_meaning(Side::Input, &port(stranger)),
                 Meaning::default(),

@@ -1,12 +1,12 @@
 # Names of vector and matrix port elements
 
-**Status: ruled, 2026-12-09.** [Issue #528](https://github.com/jscott3201/open-control-engine/issues/528), pre-publish [API pass](https://github.com/jscott3201/open-control-engine/issues/935).
+**Status: implemented (option 1).** [Issue #528](https://github.com/jscott3201/open-control-engine/issues/528), pre-publish [API pass](https://github.com/jscott3201/open-control-engine/issues/935). The evidence and alternatives below describe the pre-change baseline. Fixed and parameter-shaped interfaces now both require a declared name or a positional marker on the correct side at its own index. See the [current port contract](../cdl-coverage.md#port-names-are-an-engine-contract).
 
 ## Which name should an author write?
 
-Today an author connects `sum.u1` to reach the first element of `MultiSum.u`, but `add.u1` to reach a scalar declared literally as `Add.u1`. [OBC §8.6](https://obc.lbl.gov/specification/cxf.html) distinguishes them: when flattened, `A[1]` is `A_1`, `B[1,2]` is `B_1_2`, the last index varies fastest, and a name collision is an error. This concerns the spelling of **already flattened** connectors, not whether the engine evaluates dimensions or flattens a composite.
+Write `sum.u_1` for the first element of `MultiSum.u` and `add.u1` for the scalar declared literally as `Add.u1`. [OBC §8.6](https://obc.lbl.gov/specification/cxf.html) distinguishes them: when flattened, `A[1]` is `A_1`, `B[1,2]` is `B_1_2`, the last index varies fastest, and a name collision is an error. This concerns the spelling of **already flattened** connectors, not whether the engine evaluates dimensions or flattens a composite.
 
-The current [port contract](../cdl-coverage.md#port-names-are-an-engine-contract) is implemented in `crates/oce-blocks/src/resolved_ports.rs`: 108 fixed interfaces keep declared names; 25 width-driven interfaces and three `TimeTable` sources use layouts over the constructed block's actual arity. Vectors use `u1`, matrices `y1_1`. `oce_api::class_ports` exposes these names to authoring, vocabulary and CLI callers. `crates/oce-cxf/src/resolve/port_binding.rs` currently checks arity but skips name binding for all 28 layouts. Its general zero-name-match fallback is positional. `crates/oce-cxf/src/arrays.rs` expands **parameters** (`k_1`, `K_1_2`); it does not produce those port names.
+At the design baseline, `crates/oce-blocks/src/resolved_ports.rs` kept the declared names of 108 fixed interfaces and named the configured ports of 25 width-driven classes and three `TimeTable` sources. `oce_api::class_ports` exposed vector names such as `u1` and matrix names such as `y1_1`. The CXF resolver checked arity but skipped name binding for all 28 layouts; on a fixed side with no name matches it also fell back to position. The implementation removes both paths. `crates/oce-cxf/src/arrays.rs` expands **parameters** (`k_1`, `K_1_2`); their spelling is unchanged.
 
 ### What the reference translator actually writes
 

@@ -604,8 +604,8 @@ block m = CDL.Reals.MultiSum(
   k_2 = 2.0,
   k_1 = 1.0
 )
-u1 -> m.u1
-u2 -> m.u2
+u1 -> m.u_1
+u2 -> m.u_2
 m.y -> y
 ";
     let (sequence, spans) = crate::text::parse_text_with_spans(text).expect("parses");

@@ -21,7 +21,7 @@ const DELAY_BROKEN_LOOP: &[u8] =
     include_bytes!("../../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
 const LOOP_AFTER_WARNING_GOLDEN: &str =
     include_str!("fixtures/golden/algebraic_loop_after_warning.receipt.txt");
-/// `RealExtractSignal` (`y1 = u1`, `y2 = u2`) whose `y1` returns through a gain to its own `u2`:
+/// `RealExtractSignal` (`y_1 = u_1`, `y_2 = u_2`) whose `y_1` returns through a gain to its own `u_2`:
 /// acyclic at connector level, cyclic for atomic block firing.
 const EXTRACT_SIGNAL_BLOCK_LOOP: &[u8] =
     include_bytes!("fixtures/extract_signal_block_loop.jsonld");
@@ -131,8 +131,8 @@ fn add_ring(count: usize) -> Vec<u8> {
     add_network(&adds, &wires)
 }
 
-/// `count` `RealExtractSignal` blocks `e0 … e<count-1>` (`nin = nout = 2`, so `y1 = u1` and
-/// `y2 = u2`) in one ring: each `y1` feeds the next block's `u2`, every `u1` reads the boundary input.
+/// `count` `RealExtractSignal` blocks `e0 … e<count-1>` (`nin = nout = 2`, so `y_1 = u_1` and
+/// `y_2 = u_2`) in one ring: each `y_1` feeds the next block's `u_2`, every `u_1` reads the boundary input.
 /// No output depends on the input its ring predecessor drives, so the connector graph is acyclic and
 /// the whole ring is one block-granularity cycle of `count` members.
 fn extract_ring(count: usize) -> Vec<u8> {
@@ -155,7 +155,7 @@ fn extract_ring(count: usize) -> Vec<u8> {
         "S231:isConnectedTo".into(),
         Value::Array(
             (0..count)
-                .map(|i| json!({ "@id": iri(&local(i, "u1")) }))
+                .map(|i| json!({ "@id": iri(&local(i, "u_1")) }))
                 .collect(),
         ),
     );
@@ -180,12 +180,12 @@ fn extract_ring(count: usize) -> Vec<u8> {
                 { "@id": iri(&local(index, "nout")) },
             ],
             "S231:hasInput": [
-                { "@id": iri(&local(index, "u1")) },
-                { "@id": iri(&local(index, "u2")) },
+                { "@id": iri(&local(index, "u_1")) },
+                { "@id": iri(&local(index, "u_2")) },
             ],
             "S231:hasOutput": [
-                { "@id": iri(&local(index, "y1")) },
-                { "@id": iri(&local(index, "y2")) },
+                { "@id": iri(&local(index, "y_1")) },
+                { "@id": iri(&local(index, "y_2")) },
             ],
         }));
         for name in ["nin", "nout"] {
@@ -197,26 +197,26 @@ fn extract_ring(count: usize) -> Vec<u8> {
             }));
         }
         graph.push(connector(
-            local(index, "u1"),
+            local(index, "u_1"),
             "S231:RealInput",
             "S231:Real",
             None,
         ));
         graph.push(connector(
-            local(index, "u2"),
+            local(index, "u_2"),
             "S231:RealInput",
             "S231:Real",
             None,
         ));
         graph.push(connector(
-            local(index, "y1"),
+            local(index, "y_1"),
             "S231:RealOutput",
             "S231:Real",
-            Some(local((index + 1) % count, "u2")),
+            Some(local((index + 1) % count, "u_2")),
         ));
         let y2_target = (index == count - 1).then(|| "y".to_owned());
         graph.push(connector(
-            local(index, "y2"),
+            local(index, "y_2"),
             "S231:RealOutput",
             "S231:Real",
             y2_target,

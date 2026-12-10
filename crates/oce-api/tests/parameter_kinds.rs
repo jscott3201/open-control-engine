@@ -14,8 +14,8 @@ use oce_api::Value;
 use oce_graph::blob::decode;
 use oce_graph::{EvalContext, eval_tick};
 use parameter_documents::{
-    Param, Shape, Values, document, loaded, outputs, outputs_driven, param, refusal_codes, source,
-    table, typed, value, vector,
+    Param, Shape, TIME_TABLE, Values, document, loaded, outputs, outputs_driven, param,
+    refusal_codes, source, table, typed, value, vector,
 };
 
 const PULSE: &str = "CDL.Integers.Sources.Pulse";
@@ -115,7 +115,7 @@ fn the_offset_is_judged_like_the_amplitude() {
 fn a_comparators_integer_threshold_runs_as_written_and_a_real_one_is_refused() {
     let shape = Shape {
         class: "CDL.Integers.GreaterThreshold",
-        output: "Boolean",
+        output: ("y", "Boolean"),
         inputs: &[("u", "Integer")],
     };
     for (t, expected) in [("2", true), ("3", false), (r#""1 + 1""#, true)] {
@@ -139,7 +139,7 @@ fn a_comparators_integer_threshold_runs_as_written_and_a_real_one_is_refused() {
 fn a_real_threshold_widens_an_integer_and_refuses_another_kind() {
     let shape = Shape {
         class: "CDL.Reals.GreaterThreshold",
-        output: "Boolean",
+        output: ("y", "Boolean"),
         inputs: &[("u", "Real")],
     };
     for (t, expected) in [
@@ -169,7 +169,7 @@ fn a_real_threshold_widens_an_integer_and_refuses_another_kind() {
 /// segments output 1.0 at t = 1, constant segments 0.0.
 fn time_table(smoothness: &str) -> String {
     document(
-        &source("CDL.Reals.Sources.TimeTable", "Real"),
+        &TIME_TABLE,
         &[
             table("table", "[0.0, 0.0, 2.0, 2.0]"),
             value("smoothness", smoothness),
@@ -228,7 +228,7 @@ fn pid(controller: &str, root: &[Param]) -> String {
     document(
         &Shape {
             class: "CDL.Reals.PID",
-            output: "Real",
+            output: ("y", "Real"),
             inputs: &[("u_s", "Real"), ("u_m", "Real")],
         },
         &[value("controllerType", controller)],
@@ -294,7 +294,7 @@ fn an_array_element_is_held_in_its_element_type_and_runs_as_written() {
     // the output at t = 0 is the table's first value (0) plus the offset.
     let doc = |offset: &str| {
         document(
-            &source("CDL.Reals.Sources.TimeTable", "Real"),
+            &TIME_TABLE,
             &[
                 table("table", "[0.0, 0.0, 2.0, 2.0]"),
                 vector("offset", 1, offset),

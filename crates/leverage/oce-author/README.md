@@ -80,6 +80,10 @@ content ID. The six refusals are:
 
 A root such as `g36.source.reheat_overrides` carries `g36.source` as `root_prefix`.
 Both serializations retain guarded blocks, guarded root ports and every authored connection.
+
+Use the names `oce_api::class_ports` returns when writing a block endpoint in either form.
+For example, `sum.u_1` names the first `MultiSum.u` element; `add.u1` names a literal scalar.
+A matrix element takes an underscore before each one-based index (`rep.y_1_2`).
 Stage 1 checks names and declared types in guards; the engine evaluates them at load.
 Use Boolean parameters (`have`, `!have`), `and`, `or`, parentheses, and enum comparisons
 such as `mode != OutdoorAirSection.SingleDamper`. Emitter and importer translate between

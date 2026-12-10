@@ -230,7 +230,8 @@ One record per `ModelGraph::connections` edge: `(target block name, input port i
 target pair alone is already unique.
 
 A **port** is its index in the block's resolved input or output list, which is class-signature
-order for named ports and authored position for positional ones (the
+order. Named ports may be listed in any order; explicit exporter markers must occupy the
+indicated index on their own side (the
 [ordering contract](../cxf-composite-subset.md#ordering-and-identity-contract)). It is not the
 connector node's IRI and not the synthesized port name (decision 7).
 
@@ -569,7 +570,7 @@ B's `delayOnInit` sorts before `delayTime` because `O` (0x4f) precedes `T` (0x54
 - any parameter bit (a Real one ulp away, `-0.0` against `0.0`, an Integer ±1, an enum member);
 - binding a parameter to its default value, or removing that binding;
 - renaming a block, a boundary or the sequence;
-- rewiring a connection, including a same-kind port swap on a positional block;
+- rewiring a connection, including exchanging the targets of two same-kind wires;
 - a class change under the same name, or a change to a used class's signature in a new engine
   build;
 - a boundary type change; a `quantity`, `unit` or `displayUnit` change on a boundary; a change to an
@@ -763,8 +764,8 @@ present). Why: it is local, it survives export, and both namespaces in use end i
 encoding them as blocks (they have no instance IRI to name them). Why: the input-to-output edge is
 the whole of their meaning, and `Topology` already hides them.
 
-**7. Ports are indices in the resolved signature.** Rejected: connector node IRIs (a CXF spelling
-that the authoring layer never writes, and that positional binding ignores); synthesized port names
+**7. Ports are indices in the resolved signature.** Rejected: connector node IRIs (their namespace
+and the choice of a declared name or a valid positional marker need not change the wire); synthesized port names
 (they move with the class-ports golden for reasons unrelated to the document). Why: the index is
 what the executable binds, and the class signature hash already fixes what each index means.
 

@@ -1,7 +1,8 @@
 //! The v0 graph JSON importer (importer note, "The v0 graph JSON importer"; decisions 17 and 18;
 //! issue #496) over the prototype's three vendored golden pairs (`tests/fixtures/v0/`, see its
-//! `PROVENANCE.md`): each graph imports; emitting it with the default namespace and loading it
-//! gives the same canonical content id as loading the CXF the prototype wrote, with its `S231`
+//! `PROVENANCE.md`): each graph imports; the two scalar graphs emit and load to the same
+//! canonical content id as the prototype's CXF. The width-driven pair preserves the prototype's
+//! obsolete element names and is refused before running. The fixtures have their `S231`
 //! context IRI rebound in the fixture (GitHub #527; no re-stamp:
 //! `urn:mechanical-muse:<name>#` strips to the same names); the comment annotations and the
 //! report match a golden; v0 to model to wire to model is identity; and the comment rules keep
@@ -30,11 +31,11 @@ fn import(bytes: &[u8]) -> Imported {
 }
 
 #[test]
-fn every_vendored_graph_loads_to_the_content_id_of_the_prototypes_cxf() {
-    for name in PAIRS {
+fn scalar_graphs_load_to_the_content_id_of_the_prototypes_cxf() {
+    for name in ["ahu_0005", "ahu_0027"] {
         let imported = import(&read(name, "graph.json"));
         assert_eq!(imported.report.source, SourceForm::GraphV0);
-        assert_eq!(imported.sequence.name.as_str(), *name);
+        assert_eq!(imported.sequence.name.as_str(), name);
         let emitted =
             emit(&imported.sequence, &EmitOptions::new()).unwrap_or_else(|e| panic!("{name}: {e}"));
         let from_model = load_clean(&emitted);
@@ -42,6 +43,26 @@ fn every_vendored_graph_loads_to_the_content_id_of_the_prototypes_cxf() {
             .unwrap_or_else(|e| panic!("{name}: the prototype's CXF loads: {e}"));
         assert_eq!(identity(&from_model), identity(&prototype), "{name}");
     }
+}
+
+#[test]
+fn prototype_element_names_are_refused_in_both_forms() {
+    let imported = import(&read("width_max_min", "graph.json"));
+    let Err(oce_author::EmitError::Invalid(findings)) =
+        emit(&imported.sequence, &EmitOptions::new())
+    else {
+        panic!("old vector names must be refused before emission");
+    };
+    assert!(findings.iter().any(|f| f.code == "unknown-port"));
+    let error = oce_api::Engine::new()
+        .load_cxf(&read("width_max_min", "cxf.json"))
+        .unwrap_err();
+    assert!(
+        error
+            .diagnostics()
+            .iter()
+            .any(|d| d.code.as_str() == "port-name-mismatch")
+    );
 }
 
 /// What the importer made of a graph, as reviewable text: the report, then the canonical text

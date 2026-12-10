@@ -3,15 +3,15 @@
 //!
 //! [`catalog()`](crate::catalog()) lists each class's ports at default parameters only, and names
 //! them only for the 108 fixed-arity classes. An authoring tool needs the ports of a block as the
-//! author configured it — a `MultiSum` with `nin = 3` has inputs `u1`, `u2`, `u3` — and needs to
+//! author configured it — a `MultiSum` with `nin = 3` has inputs `u_1`, `u_2`, `u_3` — and needs to
 //! know which parameters it may set. [`class_ports`] and [`class_metadata`] answer both without a
 //! dependency on `oce-blocks`, and without changing the canonical catalog: [`crate::CATALOG_JSON`],
 //! [`crate::catalog_content_id`] and every class signature hash are untouched.
 //!
 //! # Port naming is an engine contract
 //!
-//! Scalar connectors keep their CDL name; a vector connector `u[n]` is `u1` … `un`; a matrix
-//! connector `y[r, c]` is `y1_1` … `yr_c`, row-major. The names are synthesized over the block
+//! Scalar connectors keep their CDL name, even `Add.u1`; a vector connector `u[n]` is `u_1` … `u_n`;
+//! a matrix connector `y[r, c]` is `y_1_1` … `y_r_c`, row-major (OBC §8.6). Names follow the block
 //! the registry constructor builds from the parameters, so they always match the ports a load of
 //! the same block would have, in the same order. See `docs/cdl-coverage.md`.
 //!
@@ -35,8 +35,12 @@ pub use oce_blocks::{PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_P
 /// One resolved port of a configured block: its contract name and signal kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassPort {
-    /// Contract name (`u_s`, `u3`, `y2_1`), unique within its side.
+    /// Contract name (`u_s`, `u_3`, `y_2_1`).
     pub name: String,
+    /// CDL connector name, including any literal scalar suffix.
+    pub connector: &'static str,
+    /// Declared number of dimensions (0 scalar, 1 vector, 2 matrix).
+    pub rank: u8,
     /// Signal kind.
     pub kind: CatalogPortKind,
 }
@@ -75,6 +79,14 @@ pub enum ClassPortsError {
         /// The error-severity diagnostics, in the load gate's deterministic order.
         diagnostics: Vec<Diagnostic>,
     },
+    /// A port would share its local name with another port or parameter of the same class.
+    #[error("`{}`: colliding local name `{}`", oce_diag::quoted_identifier(.class_path), oce_diag::quoted_identifier(.name))]
+    NameCollision {
+        /// Canonical path of the class whose declarations collide.
+        class_path: &'static str,
+        /// The ambiguous local name.
+        name: String,
+    },
     /// The configured block's ports could not be named. Unreachable for a table the rules
     /// accept (every registered class is tested); reported rather than guessed.
     #[error("ports of `{class_path}` cannot be named: {detail}")]
@@ -97,7 +109,8 @@ pub enum ClassPortsError {
 /// # Errors
 ///
 /// [`ClassPortsError::UnknownClass`] for an unregistered path,
-/// [`ClassPortsError::InvalidParameters`] for a table the class rules refuse, and
+/// [`ClassPortsError::InvalidParameters`] for a table the class rules refuse,
+/// [`ClassPortsError::NameCollision`] for overlapping port or parameter names, and
 /// [`ClassPortsError::Unresolvable`] if the constructed block cannot be named. Never panics.
 pub fn class_ports(
     class_path: &str,
@@ -120,17 +133,26 @@ pub fn class_ports(
             diagnostics: error.diagnostics,
         });
     }
-    let ports = oce_blocks::resolved_ports(entry.class_path, &table).map_err(|error| {
-        ClassPortsError::Unresolvable {
-            class_path: entry.class_path,
-            detail: error.to_string(),
-        }
-    })?;
+    let ports =
+        oce_blocks::resolved_ports(entry.class_path, &table).map_err(|error| match error {
+            oce_blocks::ResolvedPortsError::NameCollision { owner, name } => {
+                ClassPortsError::NameCollision {
+                    class_path: owner,
+                    name,
+                }
+            }
+            other => ClassPortsError::Unresolvable {
+                class_path: entry.class_path,
+                detail: other.to_string(),
+            },
+        })?;
     let project = |ports: Vec<oce_blocks::ResolvedPort>| -> Vec<ClassPort> {
         ports
             .into_iter()
             .map(|port| ClassPort {
                 name: port.name,
+                connector: port.connector,
+                rank: port.rank,
                 kind: match port.kind {
                     oce_blocks::PortKind::Real => CatalogPortKind::Real,
                     oce_blocks::PortKind::Integer => CatalogPortKind::Integer,

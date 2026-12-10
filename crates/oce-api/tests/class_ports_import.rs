@@ -1,7 +1,7 @@
 //! `class_ports` and `param_element_name` against hand-written CXF documents (GitHub #440).
 //!
 //! The G36 corpus exercises only vector connectors on a few classes. Each case here is a small
-//! document written by hand in the upstream flattened spelling (`u1`, `y2_1`, `yIdx3`, `index`,
+//! document written by hand in the upstream flattened spelling (`u_1`, `y_2_1`, `yIdx_3`, `index`,
 //! `table_2_3`) for a class group the corpus does not reach. The CXF import resolves it, and the
 //! local names of the connectors it bound at each port index must equal both the hand-written list
 //! and the names `class_ports` gives for the same parameters. Nothing here derives a connector
@@ -203,6 +203,314 @@ const R: &str = "Real";
 const I: &str = "Integer";
 const B: &str = "Boolean";
 
+fn require_port_name_mismatch(doc: &str) -> String {
+    let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+        oce_cxf::import_cxf(doc.as_bytes(), &Default::default())
+    else {
+        panic!("expected a port-name refusal");
+    };
+    let [diagnostic] = diagnostics.as_slice() else {
+        panic!("expected one port-name refusal, got {diagnostics:?}")
+    };
+    assert!(diagnostic.is_error());
+    assert_eq!(diagnostic.code, oce_api::DiagCode::PortNameMismatch);
+    assert_eq!(
+        diagnostic.subject.as_deref(),
+        Some("http://example.org#doc.blk")
+    );
+    assert!(diagnostic.message.len() < 512);
+    diagnostic.message.clone()
+}
+
+#[test]
+fn a_misnamed_scalar_on_either_side_is_refused_even_without_any_name_match() {
+    let leaf = |input, output| {
+        document(
+            "CDL.Reals.MultiplyByParameter",
+            &[Param::Real("k", 2.0)],
+            &[(input, R)],
+            &[(output, R)],
+        )
+    };
+    for (input, output) in [("u2", "y"), ("u", "y2"), ("out0", "y"), ("u", "in0")] {
+        require_port_name_mismatch(&leaf(input, output));
+    }
+    let positional = import(&leaf("in0", "out0"));
+    assert_eq!(positional.inputs, ["in0"]);
+    assert_eq!(positional.outputs, ["out0"]);
+}
+
+#[test]
+fn positional_and_mixed_vector_exports_reimport_with_the_same_wiring() {
+    for names in [["in0", "in1"], ["in0", "u_2"], ["u_1", "in1"]] {
+        let doc = document(
+            "CDL.Reals.MultiSum",
+            &[Param::Integer("nin", 2)],
+            &[(names[0], R), (names[1], R)],
+            &[("out0", R)],
+        );
+        let mut original = oce_api::Engine::new();
+        original.load_cxf(doc.as_bytes()).unwrap();
+        let exported = original.export_cxf().unwrap();
+        let bound = import(std::str::from_utf8(&exported.bytes).unwrap());
+        assert_eq!(bound.inputs, names);
+        assert_eq!(bound.outputs, ["out0"]);
+        let mut reimported = oce_api::Engine::new();
+        reimported.load_cxf(&exported.bytes).unwrap();
+        assert_eq!(
+            reimported.content_id().unwrap(),
+            original.content_id().unwrap()
+        );
+    }
+}
+
+#[test]
+fn a_partly_migrated_vector_cannot_bind_by_position() {
+    for names in [["u1", "u_2"], ["u_1", "u2"], ["in1", "u_2"], ["u_2", "in1"]] {
+        let doc = document(
+            "CDL.Reals.MultiSum",
+            &[Param::Integer("nin", 2)],
+            &names.map(|name| (name, R)),
+            &[("y", R)],
+        );
+        let message = require_port_name_mismatch(&doc);
+        let missing = if names.contains(&"u_2") { "u_1" } else { "u_2" };
+        assert!(
+            message.contains(&format!("expected `{missing}`")),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn invalid_vector_indices_are_refused_without_work_proportional_to_the_claimed_index() {
+    let long = format!("u_{}", "9".repeat(65_536));
+    let start = std::time::Instant::now();
+    for name in [
+        "u1",
+        "u_",
+        "u_0",
+        "u_01",
+        "u_1_",
+        "u_１",
+        "u_999999999",
+        "u_18446744073709551616",
+        &long,
+    ] {
+        let doc = document(
+            "CDL.Reals.MultiSum",
+            &[Param::Integer("nin", 1)],
+            &[("in0", R)],
+            &[("y", R)],
+        )
+        .replace(".blk.in0", &format!(".blk.{name}"));
+        require_port_name_mismatch(&doc);
+    }
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn a_port_and_parameter_with_distinct_iris_cannot_share_an_instance_local_name() {
+    for (class, inputs, collision) in [
+        ("CDL.Reals.Add", ["u1", "u2"], "u1"),
+        ("CDL.Reals.MultiSum", ["u_1", "u_2"], "u_1"),
+        ("CDL.Reals.MultiSum", ["u_1", "u_2"], "y"),
+    ] {
+        let mut params = vec![Param::Integer("shadow", 1)];
+        if class == "CDL.Reals.MultiSum" {
+            params.push(Param::Integer("nin", 2));
+        }
+        let doc = document(class, &params, &inputs.map(|name| (name, R)), &[("y", R)])
+            .replace(".blk.shadow", &format!(".elsewhere.{collision}"));
+        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+            oce_cxf::import_cxf(doc.as_bytes(), &Default::default())
+        else {
+            panic!("colliding parameter `{collision}` must be refused");
+        };
+        let [d] = diagnostics.as_slice() else {
+            panic!("{diagnostics:?}")
+        };
+        assert_eq!(d.code, oce_api::DiagCode::ArrayFlattenCollision);
+        assert_eq!(d.subject.as_deref(), Some("http://example.org#doc.blk"));
+        assert!(d.message.contains(&format!("`{collision}`")), "{d:?}");
+    }
+}
+
+#[test]
+fn reversing_colliding_layout_parameters_preserves_the_complete_diagnostic() {
+    let source = document(
+        "CDL.Reals.MultiSum",
+        &[
+            Param::Integer("nin", 2),
+            Param::Integer("first", 1),
+            Param::Integer("second", 1),
+        ],
+        &[("u_1", R), ("u_2", R)],
+        &[("y", R)],
+    )
+    .replace(".blk.first", ".elsewhere.u_1")
+    .replace(".blk.second", ".elsewhere.u_2");
+    let mut doc: serde_json::Value = serde_json::from_str(&source).unwrap();
+    let expected = oce_api::Diagnostic::error(
+        oce_api::DiagCode::ArrayFlattenCollision,
+        "`CDL.Reals.MultiSum`: colliding local name `u_1`",
+    )
+    .with_subject(format!("{BASE}.blk"));
+    let check = |doc: &serde_json::Value| {
+        let bytes = serde_json::to_vec(doc).unwrap();
+        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+            oce_cxf::import_cxf(&bytes, &Default::default())
+        else {
+            panic!("expected a layout namespace collision");
+        };
+        assert_eq!(diagnostics.as_slice(), std::slice::from_ref(&expected));
+    };
+    check(&doc);
+    doc["@graph"][1]["S231:hasParameter"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    check(&doc);
+}
+
+#[test]
+fn binding_errors_display_the_owner_as_an_identifier() {
+    let owner = format!("{BASE}.{}\u{200b}{}", "a".repeat(80), "b".repeat(520));
+    let mismatch = document("CDL.Reals.Add", &[], &[("bad", R), ("u2", R)], &[("y", R)]);
+    let collision = document(
+        "CDL.Reals.Add",
+        &[Param::Integer("shadow", 1)],
+        &[("u1", R), ("u2", R)],
+        &[("y", R)],
+    )
+    .replace(".blk.shadow", ".elsewhere.u1");
+    let shown = format!("{}…", &owner[..509]).replace('\u{200b}', "\\u{200B}");
+    for (doc, code) in [
+        (mismatch, oce_api::DiagCode::PortNameMismatch),
+        (collision, oce_api::DiagCode::ArrayFlattenCollision),
+    ] {
+        let doc = doc.replace(&format!("{BASE}.blk"), &owner);
+        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+            oce_cxf::import_cxf(doc.as_bytes(), &Default::default())
+        else {
+            panic!("expected a binding refusal")
+        };
+        let [finding] = diagnostics.as_slice() else {
+            panic!("{diagnostics:?}")
+        };
+        assert_eq!(finding.code, code);
+        assert_eq!(finding.subject.as_deref(), Some(shown.as_str()));
+    }
+}
+
+#[test]
+fn hand_wired_weighted_sum_preserves_indices_boundary_values_and_identity() {
+    let inputs = [("u_1", R), ("u_2", R)];
+    let mut doc: serde_json::Value = serde_json::from_str(&document(
+        "CDL.Reals.MultiSum",
+        &[
+            Param::Integer("nin", 2),
+            Param::Array("k[2]", "(2)", vec![2.0, 5.0]),
+        ],
+        &inputs,
+        &[("y", R)],
+    ))
+    .unwrap();
+    // Driver identities and the boundary name are independent of the connector spelling.
+    let mut text = doc.to_string();
+    for ((name, _), driver) in inputs.iter().zip(["cold", "warm"]) {
+        text = text.replace(&format!("drv_{name}"), driver);
+    }
+    doc = serde_json::from_str(&text).unwrap();
+    let nodes = doc["@graph"].as_array_mut().unwrap();
+    for node in nodes.iter_mut() {
+        match node["@id"].as_str().unwrap() {
+            "http://example.org#doc.cold.k" => node["S231:value"] = 3.0.into(),
+            "http://example.org#doc.warm.k" => node["S231:value"] = 7.0.into(),
+            "http://example.org#doc" => {
+                node["S231:hasOutput"] = serde_json::json!({"@id": "http://example.org#doc.total"})
+            }
+            "http://example.org#doc.blk.y" => {
+                node["S231:isConnectedTo"] =
+                    serde_json::json!({"@id": "http://example.org#doc.total"})
+            }
+            _ => {}
+        }
+    }
+    nodes.push(serde_json::json!({"@id": "http://example.org#doc.total", "@type": "S231:RealOutput", "S231:isOfDataType":{"@id":"S231:Real"}}));
+    let mut engine = oce_api::Engine::new();
+    engine.load_cxf(&serde_json::to_vec(&doc).unwrap()).unwrap();
+    let topology = engine.topology();
+    let block = topology
+        .blocks
+        .iter()
+        .find(|b| b.class_iri.as_ref() == "CDL.Reals.MultiSum")
+        .unwrap();
+    for (index, driver) in ["cold", "warm"].iter().enumerate() {
+        let edge = topology
+            .connections
+            .iter()
+            .find(|edge| edge.to == block.inputs[index])
+            .unwrap();
+        assert_eq!(edge.from.as_ref(), format!("{BASE}.{driver}.y"));
+    }
+    let frame = engine.prepare_frame(0.0, &[]).unwrap();
+    engine.execute_frame(frame).unwrap();
+    assert!(matches!(
+        engine.get_output("http://example.org#doc.total"),
+        Ok(Value::Real(41.0))
+    ));
+    assert_eq!(
+        engine.content_id().unwrap().to_string(),
+        "oce:canon1:493952a55a6efd2005da8813802d0c57b4cc5d9e56c3ad944ab3437711a8fbf6"
+    );
+    let named = doc.to_string();
+    let mixed = named.replace(".blk.u_2\"", ".blk.in1\"");
+    let markers = mixed
+        .replace(".blk.u_1\"", ".blk.in0\"")
+        .replace(".y\"", ".out0\"");
+    for spelling in [mixed, markers] {
+        let mut other = oce_api::Engine::new();
+        other.load_cxf(spelling.as_bytes()).unwrap();
+        assert_eq!(other.content_id().unwrap(), engine.content_id().unwrap());
+    }
+}
+
+#[test]
+fn lexicographically_sorted_vector_inputs_bind_in_numeric_order() {
+    let names: Vec<_> = (1..=10).map(|i| format!("u_{i}")).collect();
+    let mut written: Vec<_> = names.iter().map(|n| (n.as_str(), R)).collect();
+    written.sort_unstable();
+    assert_eq!(written[1].0, "u_10");
+    let imported = import(&document(
+        "CDL.Reals.MultiSum",
+        &[Param::Integer("nin", 10)],
+        &written,
+        &[("y", R)],
+    ));
+    assert_eq!(imported.inputs, names);
+}
+
+#[test]
+fn singleton_time_table_requires_its_vector_element_name() {
+    let migrated = include_str!(
+        "../../oce-cxf/tests/fixtures/composite_contract/accepted/leaf_array_parameter_conditional_member.jsonld"
+    );
+    let mut engine = oce_api::Engine::new();
+    engine.load_cxf(migrated.as_bytes()).unwrap();
+    let old = migrated.replace(".con.y_1\"", ".con.y\"");
+    let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+        oce_cxf::import_cxf(old.as_bytes(), &Default::default())
+    else {
+        panic!("legacy singleton must be refused");
+    };
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.code == oce_api::DiagCode::PortNameMismatch)
+    );
+}
+
 #[test]
 fn vector_replicators_name_their_output_matrix_row_major() {
     for (class, kind) in [
@@ -213,14 +521,14 @@ fn vector_replicators_name_their_output_matrix_row_major() {
         check(
             class,
             &[Param::Integer("nin", 2), Param::Integer("nout", 3)],
-            &[("u1", kind), ("u2", kind)],
+            &[("u_1", kind), ("u_2", kind)],
             &[
-                ("y1_1", kind),
-                ("y1_2", kind),
-                ("y2_1", kind),
-                ("y2_2", kind),
-                ("y3_1", kind),
-                ("y3_2", kind),
+                ("y_1_1", kind),
+                ("y_1_2", kind),
+                ("y_2_1", kind),
+                ("y_2_2", kind),
+                ("y_3_1", kind),
+                ("y_3_2", kind),
             ],
         );
     }
@@ -229,12 +537,12 @@ fn vector_replicators_name_their_output_matrix_row_major() {
 #[test]
 fn matrix_reductions_name_their_input_matrix_and_reduced_vector() {
     let cells = [
-        ("u1_1", R),
-        ("u1_2", R),
-        ("u1_3", R),
-        ("u2_1", R),
-        ("u2_2", R),
-        ("u2_3", R),
+        ("u_1_1", R),
+        ("u_1_2", R),
+        ("u_1_3", R),
+        ("u_2_1", R),
+        ("u_2_2", R),
+        ("u_2_3", R),
     ];
     for (class, flag) in [
         ("CDL.Reals.MatrixMax", "rowMax"),
@@ -247,12 +555,12 @@ fn matrix_reductions_name_their_input_matrix_and_reduced_vector() {
                 Param::Boolean(flag, by_row),
             ]
         };
-        check(class, &shape(true), &cells, &[("y1", R), ("y2", R)]);
+        check(class, &shape(true), &cells, &[("y_1", R), ("y_2", R)]);
         check(
             class,
             &shape(false),
             &cells,
-            &[("y1", R), ("y2", R), ("y3", R)],
+            &[("y_1", R), ("y_2", R), ("y_3", R)],
         );
     }
 }
@@ -262,14 +570,14 @@ fn sort_names_both_output_vectors() {
     check(
         "CDL.Reals.Sort",
         &[Param::Integer("nin", 3)],
-        &[("u1", R), ("u2", R), ("u3", R)],
+        &[("u_1", R), ("u_2", R), ("u_3", R)],
         &[
-            ("y1", R),
-            ("y2", R),
-            ("y3", R),
-            ("yIdx1", I),
-            ("yIdx2", I),
-            ("yIdx3", I),
+            ("y_1", R),
+            ("y_2", R),
+            ("y_3", R),
+            ("yIdx_1", I),
+            ("yIdx_2", I),
+            ("yIdx_3", I),
         ],
     );
 }
@@ -284,7 +592,7 @@ fn extractors_lead_with_the_index_input() {
         check(
             class,
             &[Param::Integer("nin", 3)],
-            &[("index", I), ("u1", kind), ("u2", kind), ("u3", kind)],
+            &[("index", I), ("u_1", kind), ("u_2", kind), ("u_3", kind)],
             &[("y", kind)],
         );
     }
@@ -304,8 +612,8 @@ fn vector_filters_and_extract_signals_name_both_vectors() {
                 Param::Integer("nout", 2),
                 Param::Boolean("msk_2", false),
             ],
-            &[("u1", kind), ("u2", kind), ("u3", kind)],
-            &[("y1", kind), ("y2", kind)],
+            &[("u_1", kind), ("u_2", kind), ("u_3", kind)],
+            &[("y_1", kind), ("y_2", kind)],
         );
     }
     for (class, kind) in [
@@ -320,8 +628,8 @@ fn vector_filters_and_extract_signals_name_both_vectors() {
                 Param::Integer("extract_1", 2),
                 Param::Integer("extract_3", 1),
             ],
-            &[("u1", kind), ("u2", kind)],
-            &[("y1", kind), ("y2", kind), ("y3", kind)],
+            &[("u_1", kind), ("u_2", kind)],
+            &[("y_1", kind), ("y_2", kind), ("y_3", kind)],
         );
     }
 }
@@ -331,26 +639,26 @@ fn integer_sums_and_logical_reductions_name_the_input_vector() {
     check(
         "CDL.Integers.MultiSum",
         &[Param::Integer("nin", 2)],
-        &[("u1", I), ("u2", I)],
+        &[("u_1", I), ("u_2", I)],
         &[("y", I)],
     );
     check(
         "CDL.Logical.MultiAnd",
         &[Param::Integer("nin", 3)],
-        &[("u1", B), ("u2", B), ("u3", B)],
+        &[("u_1", B), ("u_2", B), ("u_3", B)],
         &[("y", B)],
     );
     check(
         "CDL.Routing.IntegerScalarReplicator",
         &[Param::Integer("nout", 2)],
         &[("u", I)],
-        &[("y1", I), ("y2", I)],
+        &[("y_1", I), ("y_2", I)],
     );
 }
 
 #[test]
 fn time_tables_name_one_output_per_value_column() {
-    // A 2 x 3 table: a time column and two value columns, so outputs `y1`, `y2`.
+    // A 2 x 3 table: a time column and two value columns, so outputs `y_1`, `y_2`.
     let table = |values: [f64; 4]| {
         vec![
             Param::Real("table_1_1", 0.0),
@@ -365,7 +673,7 @@ fn time_tables_name_one_output_per_value_column() {
         "CDL.Reals.Sources.TimeTable",
         &table([0.5, 1.5, 2.5, 3.5]),
         &[],
-        &[("y1", R), ("y2", R)],
+        &[("y_1", R), ("y_2", R)],
     );
     for (class, kind, values) in [
         ("CDL.Integers.Sources.TimeTable", I, [1.0, 2.0, 3.0, 4.0]),
@@ -373,7 +681,7 @@ fn time_tables_name_one_output_per_value_column() {
     ] {
         let mut params = table(values);
         params.push(Param::Real("period", 10.0));
-        check(class, &params, &[], &[("y1", kind), ("y2", kind)]);
+        check(class, &params, &[], &[("y_1", kind), ("y_2", kind)]);
     }
 }
 
@@ -387,7 +695,7 @@ fn preserved_arrays_import_under_the_expanded_template_names() {
             Param::Integer("nin", 3),
             Param::Array("k[3]", "(3)", vec![0.5, 1.5, 2.5]),
         ],
-        &[("u1", R), ("u2", R), ("u3", R)],
+        &[("u_1", R), ("u_2", R), ("u_3", R)],
         &[("y", R)],
     ));
     let minted: Vec<&str> = k
@@ -408,8 +716,8 @@ fn preserved_arrays_import_under_the_expanded_template_names() {
             "(2, 3)",
             vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
         )],
-        &[("u1", R), ("u2", R), ("u3", R)],
-        &[("y1", R), ("y2", R)],
+        &[("u_1", R), ("u_2", R), ("u_3", R)],
+        &[("y_1", R), ("y_2", R)],
     ));
     let minted: Vec<&str> = gain
         .params
@@ -432,7 +740,7 @@ fn preserved_arrays_import_under_the_expanded_template_names() {
             "(2, 3)",
             vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
         )],
-        &[("u1", R), ("u2", R), ("u3", R)],
-        &[("y1", R), ("y2", R)],
+        &[("u_1", R), ("u_2", R), ("u_3", R)],
+        &[("y_1", R), ("y_2", R)],
     );
 }

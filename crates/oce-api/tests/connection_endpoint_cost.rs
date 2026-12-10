@@ -132,7 +132,7 @@ fn document(shape: Shape, l: usize, n: usize) -> Vec<u8> {
             }
         }
         Shape::FanIn => {
-            let ports: Vec<String> = (1..=n).map(|i| format!("urn:m.u{i}")).collect();
+            let ports: Vec<String> = (1..=n).map(|i| format!("urn:m.u_{i}")).collect();
             for (c, input) in short("c").into_iter().zip(&ports) {
                 constant(&c, &wired_to(std::slice::from_ref(input)), &mut nodes);
                 blocks.push(c);
@@ -141,7 +141,7 @@ fn document(shape: Shape, l: usize, n: usize) -> Vec<u8> {
             blocks.push("p:m".into());
         }
         Shape::Between => {
-            let ports: Vec<String> = (1..=n).map(|i| format!("urn:m.u{i}")).collect();
+            let ports: Vec<String> = (1..=n).map(|i| format!("urn:m.u_{i}")).collect();
             constant("p:c", &wired_to(&ports), &mut nodes);
             multi_sum("q:m", &ports, &mut nodes);
             blocks.extend(["p:c".into(), "q:m".into()]);

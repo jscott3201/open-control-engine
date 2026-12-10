@@ -76,6 +76,41 @@ pub fn node_mut<'a>(doc: &'a mut Value, id: &str) -> &'a mut Value {
         .unwrap()
 }
 
+/// Original and reversed input lists of the same Add; connections and connector nodes stay put.
+pub fn add_input_orders(source: &str) -> [Vec<u8>; 2] {
+    let mut doc: Value = serde_json::from_str(source).unwrap();
+    node_mut(&mut doc, "m:M.branch.aSum")["S231:hasInput"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    [
+        source.as_bytes().to_vec(),
+        serde_json::to_vec(&doc).unwrap(),
+    ]
+}
+
+/// Both Add instances used to load when no input name matched. Ruling 2 removes that fallback.
+pub fn assert_misnamed_adds(diagnostics: &[oce_diag::Diagnostic]) {
+    let mut actual: Vec<_> = diagnostics
+        .iter()
+        .map(|d| (d.code, d.subject.as_deref()))
+        .collect();
+    actual.sort_by_key(|(_, subject)| *subject);
+    assert_eq!(
+        actual,
+        [
+            (
+                oce_diag::DiagCode::PortNameMismatch,
+                Some("urn:order:M.branch.aSum")
+            ),
+            (
+                oce_diag::DiagCode::PortNameMismatch,
+                Some("urn:order:M.tail")
+            ),
+        ]
+    );
+}
+
 /// Deliberately bypass serde_json's map iteration order while leaving every array untouched.
 pub fn reverse_object_keys(value: &Value) -> String {
     match value {

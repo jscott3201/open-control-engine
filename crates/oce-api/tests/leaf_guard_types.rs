@@ -50,8 +50,8 @@ const PID: Leaf<'static> = Leaf {
 const VECTOR_FILTER: Leaf<'static> = Leaf {
     class: "CDL.Routing.RealVectorFilter",
     signal: "Real",
-    inputs: &["u1", "u2"],
-    output: "y1",
+    inputs: &["u_1", "u_2"],
+    output: "y_1",
     guard: "msk_1",
 };
 

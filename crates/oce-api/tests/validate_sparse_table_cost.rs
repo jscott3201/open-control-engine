@@ -66,13 +66,13 @@ fn sparse_tables(blocks: usize, rows: usize) -> Vec<u8> {
         let id = format!("{ROOT}.t{index}");
         [
             format!(
-                r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.TimeTable","S231:hasParameter":{{"@id":"{id}.{cell}"}},"S231:hasOutput":{{"@id":"{id}.y"}}}}"#
+                r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.TimeTable","S231:hasParameter":{{"@id":"{id}.{cell}"}},"S231:hasOutput":{{"@id":"{id}.y_1"}}}}"#
             ),
             format!(
                 r#"{{"@id":"{id}.{cell}","@type":"S231:Parameter","S231:isOfDataType":{{"@id":"S231:Real"}},"S231:value":1.0}}"#
             ),
             format!(
-                r#"{{"@id":"{id}.y","@type":"S231:RealOutput","S231:isOfDataType":{{"@id":"S231:Real"}}}}"#
+                r#"{{"@id":"{id}.y_1","@type":"S231:RealOutput","S231:isOfDataType":{{"@id":"S231:Real"}}}}"#
             ),
         ]
     };

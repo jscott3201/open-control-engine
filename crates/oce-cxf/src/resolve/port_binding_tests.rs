@@ -1,14 +1,15 @@
 //! Port-identity matching: which document port belongs at which signature position.
 
 use super::port_binding::{Binding, apply, match_names};
+use oce_blocks::PortSide;
 use oce_model::ConnectorId;
 
 /// `Permuted(order)` or the test fails naming what it got instead.
 fn order_of(iris: &[&str], names: &[&str]) -> Vec<usize> {
-    match match_names(iris, names) {
+    match match_names(PortSide::Input, iris, names) {
         Binding::Permuted(order) => order,
         Binding::Positional => panic!("expected a name match, got Positional"),
-        Binding::Partial { matched, total } => {
+        Binding::Partial { matched, total, .. } => {
             panic!("expected a full name match, got Partial {matched}/{total}")
         }
     }
@@ -78,6 +79,7 @@ fn authored_and_canonical_positional_names_bind_together() {
 fn an_ambiguous_partial_name_match_is_reported_not_guessed() {
     assert!(matches!(
         match_names(
+            PortSide::Input,
             &[
                 "http://ex.org#loop.pid.u_s",
                 "http://ex.org#loop.pid.unknown"
@@ -86,7 +88,8 @@ fn an_ambiguous_partial_name_match_is_reported_not_guessed() {
         ),
         Binding::Partial {
             matched: 1,
-            total: 2
+            total: 2,
+            missing: 1
         }
     ));
 }
@@ -100,12 +103,14 @@ fn an_ambiguous_partial_name_match_is_reported_not_guessed() {
 fn duplicate_local_names_do_not_double_bind() {
     assert!(matches!(
         match_names(
+            PortSide::Input,
             &["http://ex.org#a.u_s", "http://ex.org#b.u_s"],
             &["u_s", "u_m"],
         ),
         Binding::Partial {
             matched: 1,
-            total: 2
+            total: 2,
+            missing: 1
         }
     ));
 }
@@ -114,11 +119,16 @@ fn duplicate_local_names_do_not_double_bind() {
 #[test]
 fn count_disagreement_defers_to_the_arity_guard() {
     assert!(matches!(
-        match_names(&["http://ex.org#loop.pid.u_s"], &["u_s", "u_m"]),
+        match_names(
+            PortSide::Input,
+            &["http://ex.org#loop.pid.u_s"],
+            &["u_s", "u_m"]
+        ),
         Binding::Positional
     ));
     assert!(matches!(
         match_names(
+            PortSide::Input,
             &[
                 "http://ex.org#a.u_s",
                 "http://ex.org#a.u_m",
@@ -130,13 +140,38 @@ fn count_disagreement_defers_to_the_arity_guard() {
     ));
 }
 
-/// An IRI with no dotted local segment matches nothing, so an unfamiliar shape degrades to today's
-/// positional behavior rather than erroring.
 #[test]
-fn iris_without_a_local_segment_fall_back_to_position() {
+fn positional_markers_must_match_both_side_and_position() {
+    for (side, iris) in [
+        (PortSide::Input, ["out0", "out1"]),
+        (PortSide::Output, ["in0", "in1"]),
+        (PortSide::Input, ["in1", "in0"]),
+        (PortSide::Output, ["out1", "out0"]),
+    ] {
+        assert!(matches!(
+            match_names(side, &iris, &["u_1", "u_2"]),
+            Binding::Partial {
+                matched: 0,
+                total: 2,
+                missing: 0
+            }
+        ));
+    }
+    assert!(
+        matches!(match_names(PortSide::Output,&["out0","y_2"],&["y_1","y_2"]), Binding::Permuted(order) if order == [0,1])
+    );
+}
+
+/// An unfamiliar local name never falls back to its ordinal.
+#[test]
+fn unknown_iris_do_not_fall_back_to_position() {
     assert!(matches!(
-        match_names(&["urn:a", "urn:b"], &["u_s", "u_m"]),
-        Binding::Positional
+        match_names(PortSide::Input, &["urn:a", "urn:b"], &["u_s", "u_m"]),
+        Binding::Partial {
+            matched: 0,
+            total: 2,
+            missing: 0
+        }
     ));
 }
 
@@ -183,7 +218,10 @@ fn a_wide_permutation_maps_every_position() {
 /// An empty side is trivially bound, and a class with no inputs does not trip the matcher.
 #[test]
 fn an_empty_side_binds_trivially() {
-    assert!(matches!(match_names(&[], &[]), Binding::Positional));
+    assert!(matches!(
+        match_names(PortSide::Input, &[], &[]),
+        Binding::Positional
+    ));
 }
 
 /// The reference generator's real output, verbatim.

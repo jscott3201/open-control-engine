@@ -606,17 +606,11 @@ pub(crate) fn resolve(
             diags.raise(|| constructed_too_large(&inst.node.id, requested));
             break;
         }
-        let want = {
-            let sig = probe.resolved_signature();
-            (sig.inputs.len(), sig.outputs.len())
-        };
-        drop(probe);
         let (derived_in, derived_out) = port_views(&derivation, inst);
         port_binding::check_and_bind(
             &mut blocks[idx],
-            &class_path,
+            &probe.resolved_signature(),
             &inst.node.id,
-            want,
             (&derived_in, &derived_out),
             &mut diags,
         );

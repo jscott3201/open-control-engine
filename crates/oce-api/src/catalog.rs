@@ -50,12 +50,13 @@ pub enum CatalogValueKind {
     },
 }
 
-/// How the resolved ports of a class are addressed.
+/// How the default catalog describes a class's ports. Use [`crate::class_ports()`] for the
+/// declared or generated names of the configured interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPortNaming {
     /// Stable scalar CDL declaration names.
     Named,
-    /// Positional ports whose arity may depend on a table shape.
+    /// The catalog lists positions; the configured table determines the vector element names.
     Positional,
     /// Parameters drive port width or structure.
     WidthDriven,

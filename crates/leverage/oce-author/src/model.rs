@@ -566,7 +566,7 @@ pub enum Endpoint {
     Port {
         /// The block instance name.
         block: Identifier,
-        /// The port's contract name (`u`, `u2`, `y1_1`).
+        /// The port's contract name (`u`, literal `u2`, `u_2`, `y_1_1`).
         port: Identifier,
     },
 }

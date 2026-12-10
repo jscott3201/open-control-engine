@@ -29,7 +29,7 @@
       "S231:hasInput": [
         { "@id": "http://example.org#cc.leaf_array_parameter_conditional_member.con.uHol" }
       ],
-      "S231:hasOutput": { "@id": "http://example.org#cc.leaf_array_parameter_conditional_member.con.y" }
+      "S231:hasOutput": { "@id": "http://example.org#cc.leaf_array_parameter_conditional_member.con.y_1" }
     },
     {
       "@id": "http://example.org#cc.leaf_array_parameter_conditional_member.con.table",
@@ -58,7 +58,7 @@
       "S231:conditionalExpression": "extrapolation == Buildings.Controls.OBC.CDL.Types.Extrapolation.Periodic"
     },
     {
-      "@id": "http://example.org#cc.leaf_array_parameter_conditional_member.con.y",
+      "@id": "http://example.org#cc.leaf_array_parameter_conditional_member.con.y_1",
       "@type": "S231:RealOutput",
       "S231:isOfDataType": { "@id": "S231:Real" },
       "S231:isConnectedTo": { "@id": "http://example.org#cc.leaf_array_parameter_conditional_member.y" }

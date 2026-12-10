@@ -211,6 +211,9 @@ pub use oce_diag::DiagCode;
 /// Re-export of the shared diagnostic type: the element type of [`LoadReport::warnings`], so a
 /// binder owns it as `oce_api::Diagnostic`.
 pub use oce_diag::Diagnostic;
+/// Render an identifier for a diagnostic, using the reader's 512-byte limit before escaping
+/// invisible characters. Use the original identifier for lookup and identity comparisons.
+pub use oce_diag::quoted_identifier;
 /// Re-export of the plain-data resolved-model DTOs carried by [`LoadedModel`] (`08` §11 R-PUB-1).
 /// They are defined in `oce-model` so that this facade and the storage port share them without
 /// depending on each other; no storage trait or backend type is ever re-exported here.

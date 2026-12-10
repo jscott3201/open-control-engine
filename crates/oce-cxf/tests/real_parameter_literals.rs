@@ -42,6 +42,11 @@ fn typed(lexical: &str, datatype: &str) -> String {
 /// A root `S` holding one source block `blk` of `class` with `params`, its one output wired to
 /// the root output. `root_params` are parameter nodes declared on the root (name, members).
 fn document(class: &str, signal: &str, params: &[Param<'_>], root_params: &[Param<'_>]) -> String {
+    let output = if class == "CDL.Reals.Sources.TimeTable" {
+        "y_1"
+    } else {
+        "y"
+    };
     let refs = |owner: &str, list: &[Param<'_>]| {
         list.iter()
             .map(|param| {
@@ -76,8 +81,8 @@ fn document(class: &str, signal: &str, params: &[Param<'_>], root_params: &[Para
 {root_nodes}    {{ "@id": "http://example.org#S.blk",
       "@type": "http://example.org#Buildings.Controls.OBC.{class}",
       "S231:hasParameter": [ {refs} ],
-      "S231:hasOutput": {{ "@id": "http://example.org#S.blk.y" }} }},
-{nodes}    {{ "@id": "http://example.org#S.blk.y",
+      "S231:hasOutput": {{ "@id": "http://example.org#S.blk.{output}" }} }},
+{nodes}    {{ "@id": "http://example.org#S.blk.{output}",
       "@type": "S231:{signal}Output",
       "S231:isOfDataType": {{ "@id": "S231:{signal}" }},
       "S231:isConnectedTo": {{ "@id": "http://example.org#S.out" }} }},

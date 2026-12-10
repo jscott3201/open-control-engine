@@ -84,7 +84,7 @@ fn time_table(extra: &[(&'static str, f64)]) -> String {
         ("table_2_2", 2.0),
     ];
     params.extend_from_slice(extra);
-    document("CDL.Reals.Sources.TimeTable", &params, &[], &["y1"])
+    document("CDL.Reals.Sources.TimeTable", &params, &[], &["y_1"])
 }
 
 fn refusal(document: &str) -> Option<Vec<String>> {
@@ -129,7 +129,7 @@ fn canonical_spellings_load_and_have_a_content_id() {
         document(
             "CDL.Reals.MultiSum",
             &[("nin", 2.0), ("k_1", 1.0), ("k_2", 2.0)],
-            &["u1", "u2"],
+            &["u_1", "u_2"],
             &["y"],
         ),
         document(
@@ -140,8 +140,8 @@ fn canonical_spellings_load_and_have_a_content_id() {
                 ("K_2_1", 0.0),
                 ("K_2_2", 1.0),
             ],
-            &["u1", "u2"],
-            &["y1", "y2"],
+            &["u_1", "u_2"],
+            &["y_1", "y_2"],
         ),
     ] {
         assert_eq!(refusal(&document), None, "{document}");
@@ -172,7 +172,7 @@ fn an_aliased_table_cell_is_refused_alone_or_beside_its_canonical_spelling() {
             ("table_2_2", 2.0),
         ],
         &[],
-        &["y1"],
+        &["y_1"],
     );
     assert_spelling_refused(&alone, "table_01_2");
 }
@@ -191,7 +191,7 @@ fn a_width_driven_and_a_matrix_element_alias_are_refused() {
         let doc = document(
             "CDL.Reals.MultiSum",
             &[("nin", 2.0), ("k_1", 1.0), ("k_2", 2.0), (name, 3.0)],
-            &["u1", "u2"],
+            &["u_1", "u_2"],
             &["y"],
         );
         assert_spelling_refused(&doc, name);
@@ -205,8 +205,8 @@ fn a_width_driven_and_a_matrix_element_alias_are_refused() {
             ("K_2_2", 1.0),
             ("K_01_1", 7.0),
         ],
-        &["u1", "u2"],
-        &["y1", "y2"],
+        &["u_1", "u_2"],
+        &["y_1", "y_2"],
     );
     assert_spelling_refused(&doc, "K_01_1");
 }

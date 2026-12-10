@@ -212,6 +212,7 @@ fn moving_an_inactive_child_and_removing_its_nodes_preserves_the_active_order() 
 
 #[test]
 fn named_ports_and_composite_declarations_normalize_without_moving_ids() {
+    // Compact and expanded IRIs are equivalent, but port leaves are fixed under ruling 2.
     for source in [COMPACT, EXPANDED] {
         let mut doc: Json = serde_json::from_str(source).unwrap();
         for node in doc["@graph"].as_array_mut().unwrap() {
@@ -231,9 +232,26 @@ fn named_ports_and_composite_declarations_normalize_without_moving_ids() {
 }
 
 #[test]
-fn unnamed_ports_remain_positional_even_when_all_kinds_match() {
-    // Renaming all Add inputs removes name binding, without changing either type or topology.
-    let source = COMPACT.replace(".u1", ".inLeft").replace(".u2", ".inRight");
+fn add_input_order_preserves_declared_bindings_and_misnamed_inputs_identify_both_owners() {
+    // The facade's composition_identity test checks the content ID of these same imports.
+    for bytes in documents::add_input_orders(COMPACT) {
+        assert_authored_order(&import(&bytes));
+    }
+    let misnamed = COMPACT.replace(".u1", ".inLeft").replace(".u2", ".inRight");
+    for bytes in documents::add_input_orders(&misnamed) {
+        let Err(oce_cxf::CxfError::Validation(diagnostics)) =
+            import_cxf(&bytes, &ResolveOptions::default())
+        else {
+            panic!("unrecognized Add leaves must not bind positionally");
+        };
+        documents::assert_misnamed_adds(&diagnostics);
+    }
+}
+
+#[test]
+fn positional_markers_bind_only_at_their_own_indices_even_when_all_kinds_match() {
+    // COMPACT writes u2 first, then u1. Only the exporter's own position names are valid.
+    let source = COMPACT.replace(".u2", ".in0").replace(".u1", ".in1");
     let mut doc: Json = serde_json::from_str(&source).unwrap();
     let before = import_json(&doc);
     assert_eq!(
@@ -248,16 +266,17 @@ fn unnamed_ports_remain_positional_even_when_all_kinds_match() {
         .as_array_mut()
         .unwrap()
         .reverse();
-    let after = import_json(&doc);
-    assert_eq!(
-        after.blocks[1]
-            .inputs
+    let Err(oce_cxf::CxfError::Validation(diagnostics)) = import_cxf(
+        &serde_json::to_vec(&doc).unwrap(),
+        &ResolveOptions::default(),
+    ) else {
+        panic!("misplaced positional markers must be refused");
+    };
+    assert!(
+        diagnostics
             .iter()
-            .map(|id| id.0)
-            .collect::<Vec<_>>(),
-        [5, 0]
+            .any(|d| d.code.as_str() == "port-name-mismatch")
     );
-    assert_eq!(edges(&before), edges(&after));
 }
 
 #[test]

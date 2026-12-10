@@ -23,7 +23,7 @@ CDL.Reals.Sources.CalendarTime
   out (6) year:Integer month:Integer day:Integer hour:Integer minute:Real weekDay:Integer
 CDL.Reals.Sources.TimeTable
   in  (0)
-  out (1) y1:Real
+  out (1) y_1:Real
 CDL.Reals.Add
   in  (2) u1:Real u2:Real
   out (1) y:Real
@@ -103,14 +103,14 @@ CDL.Reals.MultiSum
   in  (0)
   out (1) y:Real
 CDL.Reals.MatrixGain
-  in  (2) u1:Real u2:Real
-  out (2) y1:Real y2:Real
+  in  (2) u_1:Real u_2:Real
+  out (2) y_1:Real y_2:Real
 CDL.Reals.MatrixMax
-  in  (1) u1_1:Real
-  out (1) y1:Real
+  in  (1) u_1_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMin
-  in  (1) u1_1:Real
-  out (1) y1:Real
+  in  (1) u_1_1:Real
+  out (1) y_1:Real
 CDL.Reals.Sort
   in  (0)
   out (0)
@@ -176,7 +176,7 @@ CDL.Logical.Sources.Pulse
   out (1) y:Boolean
 CDL.Logical.Sources.TimeTable
   in  (0)
-  out (1) y1:Boolean
+  out (1) y_1:Boolean
 CDL.Logical.And
   in  (2) u1:Boolean u2:Boolean
   out (1) y:Boolean
@@ -275,7 +275,7 @@ CDL.Integers.Sources.Pulse
   out (1) y:Integer
 CDL.Integers.Sources.TimeTable
   in  (0)
-  out (1) y1:Integer
+  out (1) y_1:Integer
 CDL.Integers.Abs
   in  (1) u:Integer
   out (1) y:Integer
@@ -340,50 +340,50 @@ CDL.Integers.Stage
   in  (1) u:Real
   out (1) y:Integer
 CDL.Routing.BooleanExtractSignal
-  in  (1) u1:Boolean
-  out (1) y1:Boolean
+  in  (1) u_1:Boolean
+  out (1) y_1:Boolean
 CDL.Routing.BooleanExtractor
-  in  (2) index:Integer u1:Boolean
+  in  (2) index:Integer u_1:Boolean
   out (1) y:Boolean
 CDL.Routing.BooleanScalarReplicator
   in  (1) u:Boolean
-  out (1) y1:Boolean
+  out (1) y_1:Boolean
 CDL.Routing.BooleanVectorFilter
   in  (0)
   out (0)
 CDL.Routing.BooleanVectorReplicator
-  in  (1) u1:Boolean
-  out (1) y1_1:Boolean
+  in  (1) u_1:Boolean
+  out (1) y_1_1:Boolean
 CDL.Routing.IntegerExtractSignal
-  in  (1) u1:Integer
-  out (1) y1:Integer
+  in  (1) u_1:Integer
+  out (1) y_1:Integer
 CDL.Routing.IntegerExtractor
-  in  (2) index:Integer u1:Integer
+  in  (2) index:Integer u_1:Integer
   out (1) y:Integer
 CDL.Routing.IntegerScalarReplicator
   in  (1) u:Integer
-  out (1) y1:Integer
+  out (1) y_1:Integer
 CDL.Routing.IntegerVectorFilter
   in  (0)
   out (0)
 CDL.Routing.IntegerVectorReplicator
-  in  (1) u1:Integer
-  out (1) y1_1:Integer
+  in  (1) u_1:Integer
+  out (1) y_1_1:Integer
 CDL.Routing.RealExtractSignal
-  in  (1) u1:Real
-  out (1) y1:Real
+  in  (1) u_1:Real
+  out (1) y_1:Real
 CDL.Routing.RealExtractor
-  in  (2) index:Integer u1:Real
+  in  (2) index:Integer u_1:Real
   out (1) y:Real
 CDL.Routing.RealScalarReplicator
   in  (1) u:Real
-  out (1) y1:Real
+  out (1) y_1:Real
 CDL.Routing.RealVectorFilter
   in  (0)
   out (0)
 CDL.Routing.RealVectorReplicator
-  in  (1) u1:Real
-  out (1) y1_1:Real
+  in  (1) u_1:Real
+  out (1) y_1_1:Real
 CDL.Discrete.FirstOrderHold
   in  (1) u:Real
   out (1) y:Real
@@ -415,320 +415,320 @@ CDL.Utilities.SunRiseSet
 ## Width-driven classes at widths 1, 2 and the maximum
 
 CDL.Reals.MultiMax nin=1
-  in  (1) u1:Real
+  in  (1) u_1:Real
   out (1) y:Real
 CDL.Reals.MultiMax nin=2
-  in  (2) u1:Real u2:Real
+  in  (2) u_1:Real u_2:Real
   out (1) y:Real
 CDL.Reals.MultiMax nin=1048576
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
   out (1) y:Real
 CDL.Reals.MultiMin nin=1
-  in  (1) u1:Real
+  in  (1) u_1:Real
   out (1) y:Real
 CDL.Reals.MultiMin nin=2
-  in  (2) u1:Real u2:Real
+  in  (2) u_1:Real u_2:Real
   out (1) y:Real
 CDL.Reals.MultiMin nin=1048576
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
   out (1) y:Real
 CDL.Reals.MultiSum nin=1
-  in  (1) u1:Real
+  in  (1) u_1:Real
   out (1) y:Real
 CDL.Reals.MultiSum nin=2
-  in  (2) u1:Real u2:Real
+  in  (2) u_1:Real u_2:Real
   out (1) y:Real
 CDL.Reals.MultiSum nin=1048576
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
   out (1) y:Real
 CDL.Integers.MultiSum nin=1
-  in  (1) u1:Integer
+  in  (1) u_1:Integer
   out (1) y:Integer
 CDL.Integers.MultiSum nin=2
-  in  (2) u1:Integer u2:Integer
+  in  (2) u_1:Integer u_2:Integer
   out (1) y:Integer
 CDL.Integers.MultiSum nin=1048576
-  in  (1048576) u1:Integer u2:Integer u3:Integer ... u1048574:Integer u1048575:Integer u1048576:Integer
+  in  (1048576) u_1:Integer u_2:Integer u_3:Integer ... u_1048574:Integer u_1048575:Integer u_1048576:Integer
   out (1) y:Integer
 CDL.Logical.MultiAnd nin=1
-  in  (1) u1:Boolean
+  in  (1) u_1:Boolean
   out (1) y:Boolean
 CDL.Logical.MultiAnd nin=2
-  in  (2) u1:Boolean u2:Boolean
+  in  (2) u_1:Boolean u_2:Boolean
   out (1) y:Boolean
 CDL.Logical.MultiAnd nin=1048576
-  in  (1048576) u1:Boolean u2:Boolean u3:Boolean ... u1048574:Boolean u1048575:Boolean u1048576:Boolean
+  in  (1048576) u_1:Boolean u_2:Boolean u_3:Boolean ... u_1048574:Boolean u_1048575:Boolean u_1048576:Boolean
   out (1) y:Boolean
 CDL.Logical.MultiOr nin=1
-  in  (1) u1:Boolean
+  in  (1) u_1:Boolean
   out (1) y:Boolean
 CDL.Logical.MultiOr nin=2
-  in  (2) u1:Boolean u2:Boolean
+  in  (2) u_1:Boolean u_2:Boolean
   out (1) y:Boolean
 CDL.Logical.MultiOr nin=1048576
-  in  (1048576) u1:Boolean u2:Boolean u3:Boolean ... u1048574:Boolean u1048575:Boolean u1048576:Boolean
+  in  (1048576) u_1:Boolean u_2:Boolean u_3:Boolean ... u_1048574:Boolean u_1048575:Boolean u_1048576:Boolean
   out (1) y:Boolean
 CDL.Reals.MatrixGain K_1_1=0
-  in  (1) u1:Real
-  out (1) y1:Real
+  in  (1) u_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixGain K_2_2=0
-  in  (2) u1:Real u2:Real
-  out (2) y1:Real y2:Real
+  in  (2) u_1:Real u_2:Real
+  out (2) y_1:Real y_2:Real
 CDL.Reals.MatrixGain K_1_1048576=0
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
-  out (1) y1:Real
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixGain K_1048576_1=0
-  in  (1) u1:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  in  (1) u_1:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Reals.MatrixMax nRow=1 nCol=1 rowMax=true
-  in  (1) u1_1:Real
-  out (1) y1:Real
+  in  (1) u_1_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMax nRow=1 nCol=1 rowMax=false
-  in  (1) u1_1:Real
-  out (1) y1:Real
+  in  (1) u_1_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMax nRow=2 nCol=3 rowMax=true
-  in  (6) u1_1:Real u1_2:Real u1_3:Real u2_1:Real u2_2:Real u2_3:Real
-  out (2) y1:Real y2:Real
+  in  (6) u_1_1:Real u_1_2:Real u_1_3:Real u_2_1:Real u_2_2:Real u_2_3:Real
+  out (2) y_1:Real y_2:Real
 CDL.Reals.MatrixMax nRow=2 nCol=3 rowMax=false
-  in  (6) u1_1:Real u1_2:Real u1_3:Real u2_1:Real u2_2:Real u2_3:Real
-  out (3) y1:Real y2:Real y3:Real
+  in  (6) u_1_1:Real u_1_2:Real u_1_3:Real u_2_1:Real u_2_2:Real u_2_3:Real
+  out (3) y_1:Real y_2:Real y_3:Real
 CDL.Reals.MatrixMax nRow=1048576 nCol=1 rowMax=true
-  in  (1048576) u1_1:Real u2_1:Real u3_1:Real ... u1048574_1:Real u1048575_1:Real u1048576_1:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  in  (1048576) u_1_1:Real u_2_1:Real u_3_1:Real ... u_1048574_1:Real u_1048575_1:Real u_1048576_1:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Reals.MatrixMax nRow=1048576 nCol=1 rowMax=false
-  in  (1048576) u1_1:Real u2_1:Real u3_1:Real ... u1048574_1:Real u1048575_1:Real u1048576_1:Real
-  out (1) y1:Real
+  in  (1048576) u_1_1:Real u_2_1:Real u_3_1:Real ... u_1048574_1:Real u_1048575_1:Real u_1048576_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMax nRow=1 nCol=1048576 rowMax=true
-  in  (1048576) u1_1:Real u1_2:Real u1_3:Real ... u1_1048574:Real u1_1048575:Real u1_1048576:Real
-  out (1) y1:Real
+  in  (1048576) u_1_1:Real u_1_2:Real u_1_3:Real ... u_1_1048574:Real u_1_1048575:Real u_1_1048576:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMax nRow=1 nCol=1048576 rowMax=false
-  in  (1048576) u1_1:Real u1_2:Real u1_3:Real ... u1_1048574:Real u1_1048575:Real u1_1048576:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  in  (1048576) u_1_1:Real u_1_2:Real u_1_3:Real ... u_1_1048574:Real u_1_1048575:Real u_1_1048576:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Reals.MatrixMin nRow=1 nCol=1 rowMin=true
-  in  (1) u1_1:Real
-  out (1) y1:Real
+  in  (1) u_1_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMin nRow=1 nCol=1 rowMin=false
-  in  (1) u1_1:Real
-  out (1) y1:Real
+  in  (1) u_1_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMin nRow=2 nCol=3 rowMin=true
-  in  (6) u1_1:Real u1_2:Real u1_3:Real u2_1:Real u2_2:Real u2_3:Real
-  out (2) y1:Real y2:Real
+  in  (6) u_1_1:Real u_1_2:Real u_1_3:Real u_2_1:Real u_2_2:Real u_2_3:Real
+  out (2) y_1:Real y_2:Real
 CDL.Reals.MatrixMin nRow=2 nCol=3 rowMin=false
-  in  (6) u1_1:Real u1_2:Real u1_3:Real u2_1:Real u2_2:Real u2_3:Real
-  out (3) y1:Real y2:Real y3:Real
+  in  (6) u_1_1:Real u_1_2:Real u_1_3:Real u_2_1:Real u_2_2:Real u_2_3:Real
+  out (3) y_1:Real y_2:Real y_3:Real
 CDL.Reals.MatrixMin nRow=1048576 nCol=1 rowMin=true
-  in  (1048576) u1_1:Real u2_1:Real u3_1:Real ... u1048574_1:Real u1048575_1:Real u1048576_1:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  in  (1048576) u_1_1:Real u_2_1:Real u_3_1:Real ... u_1048574_1:Real u_1048575_1:Real u_1048576_1:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Reals.MatrixMin nRow=1048576 nCol=1 rowMin=false
-  in  (1048576) u1_1:Real u2_1:Real u3_1:Real ... u1048574_1:Real u1048575_1:Real u1048576_1:Real
-  out (1) y1:Real
+  in  (1048576) u_1_1:Real u_2_1:Real u_3_1:Real ... u_1048574_1:Real u_1048575_1:Real u_1048576_1:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMin nRow=1 nCol=1048576 rowMin=true
-  in  (1048576) u1_1:Real u1_2:Real u1_3:Real ... u1_1048574:Real u1_1048575:Real u1_1048576:Real
-  out (1) y1:Real
+  in  (1048576) u_1_1:Real u_1_2:Real u_1_3:Real ... u_1_1048574:Real u_1_1048575:Real u_1_1048576:Real
+  out (1) y_1:Real
 CDL.Reals.MatrixMin nRow=1 nCol=1048576 rowMin=false
-  in  (1048576) u1_1:Real u1_2:Real u1_3:Real ... u1_1048574:Real u1_1048575:Real u1_1048576:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  in  (1048576) u_1_1:Real u_1_2:Real u_1_3:Real ... u_1_1048574:Real u_1_1048575:Real u_1_1048576:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Reals.Sort nin=1
-  in  (1) u1:Real
-  out (2) y1:Real yIdx1:Integer
+  in  (1) u_1:Real
+  out (2) y_1:Real yIdx_1:Integer
 CDL.Reals.Sort nin=2
-  in  (2) u1:Real u2:Real
-  out (4) y1:Real y2:Real yIdx1:Integer yIdx2:Integer
+  in  (2) u_1:Real u_2:Real
+  out (4) y_1:Real y_2:Real yIdx_1:Integer yIdx_2:Integer
 CDL.Reals.Sort nin=1048576
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
-  out (2097152) y1:Real y2:Real y3:Real ... yIdx1048574:Integer yIdx1048575:Integer yIdx1048576:Integer
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
+  out (2097152) y_1:Real y_2:Real y_3:Real ... yIdx_1048574:Integer yIdx_1048575:Integer yIdx_1048576:Integer
 CDL.Routing.BooleanExtractSignal nin=1 nout=1
-  in  (1) u1:Boolean
-  out (1) y1:Boolean
+  in  (1) u_1:Boolean
+  out (1) y_1:Boolean
 CDL.Routing.BooleanExtractor nin=1
-  in  (2) index:Integer u1:Boolean
+  in  (2) index:Integer u_1:Boolean
   out (1) y:Boolean
 CDL.Routing.BooleanScalarReplicator nout=1
   in  (1) u:Boolean
-  out (1) y1:Boolean
+  out (1) y_1:Boolean
 CDL.Routing.BooleanVectorFilter nin=1 nout=1
-  in  (1) u1:Boolean
-  out (1) y1:Boolean
+  in  (1) u_1:Boolean
+  out (1) y_1:Boolean
 CDL.Routing.BooleanExtractSignal nin=2 nout=2
-  in  (2) u1:Boolean u2:Boolean
-  out (2) y1:Boolean y2:Boolean
+  in  (2) u_1:Boolean u_2:Boolean
+  out (2) y_1:Boolean y_2:Boolean
 CDL.Routing.BooleanExtractor nin=2
-  in  (3) index:Integer u1:Boolean u2:Boolean
+  in  (3) index:Integer u_1:Boolean u_2:Boolean
   out (1) y:Boolean
 CDL.Routing.BooleanScalarReplicator nout=2
   in  (1) u:Boolean
-  out (2) y1:Boolean y2:Boolean
+  out (2) y_1:Boolean y_2:Boolean
 CDL.Routing.BooleanVectorFilter nin=2 nout=2
-  in  (2) u1:Boolean u2:Boolean
-  out (2) y1:Boolean y2:Boolean
+  in  (2) u_1:Boolean u_2:Boolean
+  out (2) y_1:Boolean y_2:Boolean
 CDL.Routing.BooleanExtractSignal nin=1048576 nout=1048576
-  in  (1048576) u1:Boolean u2:Boolean u3:Boolean ... u1048574:Boolean u1048575:Boolean u1048576:Boolean
-  out (1048576) y1:Boolean y2:Boolean y3:Boolean ... y1048574:Boolean y1048575:Boolean y1048576:Boolean
+  in  (1048576) u_1:Boolean u_2:Boolean u_3:Boolean ... u_1048574:Boolean u_1048575:Boolean u_1048576:Boolean
+  out (1048576) y_1:Boolean y_2:Boolean y_3:Boolean ... y_1048574:Boolean y_1048575:Boolean y_1048576:Boolean
 CDL.Routing.BooleanExtractor nin=1048576
-  in  (1048577) index:Integer u1:Boolean u2:Boolean ... u1048574:Boolean u1048575:Boolean u1048576:Boolean
+  in  (1048577) index:Integer u_1:Boolean u_2:Boolean ... u_1048574:Boolean u_1048575:Boolean u_1048576:Boolean
   out (1) y:Boolean
 CDL.Routing.BooleanScalarReplicator nout=1048576
   in  (1) u:Boolean
-  out (1048576) y1:Boolean y2:Boolean y3:Boolean ... y1048574:Boolean y1048575:Boolean y1048576:Boolean
+  out (1048576) y_1:Boolean y_2:Boolean y_3:Boolean ... y_1048574:Boolean y_1048575:Boolean y_1048576:Boolean
 CDL.Routing.BooleanVectorFilter nin=1048576 nout=1048576
-  in  (1048576) u1:Boolean u2:Boolean u3:Boolean ... u1048574:Boolean u1048575:Boolean u1048576:Boolean
-  out (1048576) y1:Boolean y2:Boolean y3:Boolean ... y1048574:Boolean y1048575:Boolean y1048576:Boolean
+  in  (1048576) u_1:Boolean u_2:Boolean u_3:Boolean ... u_1048574:Boolean u_1048575:Boolean u_1048576:Boolean
+  out (1048576) y_1:Boolean y_2:Boolean y_3:Boolean ... y_1048574:Boolean y_1048575:Boolean y_1048576:Boolean
 CDL.Routing.BooleanVectorFilter nin=3 nout=2 msk_2=false
-  in  (3) u1:Boolean u2:Boolean u3:Boolean
-  out (2) y1:Boolean y2:Boolean
+  in  (3) u_1:Boolean u_2:Boolean u_3:Boolean
+  out (2) y_1:Boolean y_2:Boolean
 CDL.Routing.BooleanVectorReplicator nin=1 nout=1
-  in  (1) u1:Boolean
-  out (1) y1_1:Boolean
+  in  (1) u_1:Boolean
+  out (1) y_1_1:Boolean
 CDL.Routing.BooleanVectorReplicator nin=2 nout=2
-  in  (2) u1:Boolean u2:Boolean
-  out (4) y1_1:Boolean y1_2:Boolean y2_1:Boolean y2_2:Boolean
+  in  (2) u_1:Boolean u_2:Boolean
+  out (4) y_1_1:Boolean y_1_2:Boolean y_2_1:Boolean y_2_2:Boolean
 CDL.Routing.BooleanVectorReplicator nin=2 nout=3
-  in  (2) u1:Boolean u2:Boolean
-  out (6) y1_1:Boolean y1_2:Boolean y2_1:Boolean y2_2:Boolean y3_1:Boolean y3_2:Boolean
+  in  (2) u_1:Boolean u_2:Boolean
+  out (6) y_1_1:Boolean y_1_2:Boolean y_2_1:Boolean y_2_2:Boolean y_3_1:Boolean y_3_2:Boolean
 CDL.Routing.BooleanVectorReplicator nin=1048576 nout=1
-  in  (1048576) u1:Boolean u2:Boolean u3:Boolean ... u1048574:Boolean u1048575:Boolean u1048576:Boolean
-  out (1048576) y1_1:Boolean y1_2:Boolean y1_3:Boolean ... y1_1048574:Boolean y1_1048575:Boolean y1_1048576:Boolean
+  in  (1048576) u_1:Boolean u_2:Boolean u_3:Boolean ... u_1048574:Boolean u_1048575:Boolean u_1048576:Boolean
+  out (1048576) y_1_1:Boolean y_1_2:Boolean y_1_3:Boolean ... y_1_1048574:Boolean y_1_1048575:Boolean y_1_1048576:Boolean
 CDL.Routing.BooleanVectorReplicator nin=1 nout=1048576
-  in  (1) u1:Boolean
-  out (1048576) y1_1:Boolean y2_1:Boolean y3_1:Boolean ... y1048574_1:Boolean y1048575_1:Boolean y1048576_1:Boolean
+  in  (1) u_1:Boolean
+  out (1048576) y_1_1:Boolean y_2_1:Boolean y_3_1:Boolean ... y_1048574_1:Boolean y_1048575_1:Boolean y_1048576_1:Boolean
 CDL.Routing.IntegerExtractSignal nin=1 nout=1
-  in  (1) u1:Integer
-  out (1) y1:Integer
+  in  (1) u_1:Integer
+  out (1) y_1:Integer
 CDL.Routing.IntegerExtractor nin=1
-  in  (2) index:Integer u1:Integer
+  in  (2) index:Integer u_1:Integer
   out (1) y:Integer
 CDL.Routing.IntegerScalarReplicator nout=1
   in  (1) u:Integer
-  out (1) y1:Integer
+  out (1) y_1:Integer
 CDL.Routing.IntegerVectorFilter nin=1 nout=1
-  in  (1) u1:Integer
-  out (1) y1:Integer
+  in  (1) u_1:Integer
+  out (1) y_1:Integer
 CDL.Routing.IntegerExtractSignal nin=2 nout=2
-  in  (2) u1:Integer u2:Integer
-  out (2) y1:Integer y2:Integer
+  in  (2) u_1:Integer u_2:Integer
+  out (2) y_1:Integer y_2:Integer
 CDL.Routing.IntegerExtractor nin=2
-  in  (3) index:Integer u1:Integer u2:Integer
+  in  (3) index:Integer u_1:Integer u_2:Integer
   out (1) y:Integer
 CDL.Routing.IntegerScalarReplicator nout=2
   in  (1) u:Integer
-  out (2) y1:Integer y2:Integer
+  out (2) y_1:Integer y_2:Integer
 CDL.Routing.IntegerVectorFilter nin=2 nout=2
-  in  (2) u1:Integer u2:Integer
-  out (2) y1:Integer y2:Integer
+  in  (2) u_1:Integer u_2:Integer
+  out (2) y_1:Integer y_2:Integer
 CDL.Routing.IntegerExtractSignal nin=1048576 nout=1048576
-  in  (1048576) u1:Integer u2:Integer u3:Integer ... u1048574:Integer u1048575:Integer u1048576:Integer
-  out (1048576) y1:Integer y2:Integer y3:Integer ... y1048574:Integer y1048575:Integer y1048576:Integer
+  in  (1048576) u_1:Integer u_2:Integer u_3:Integer ... u_1048574:Integer u_1048575:Integer u_1048576:Integer
+  out (1048576) y_1:Integer y_2:Integer y_3:Integer ... y_1048574:Integer y_1048575:Integer y_1048576:Integer
 CDL.Routing.IntegerExtractor nin=1048576
-  in  (1048577) index:Integer u1:Integer u2:Integer ... u1048574:Integer u1048575:Integer u1048576:Integer
+  in  (1048577) index:Integer u_1:Integer u_2:Integer ... u_1048574:Integer u_1048575:Integer u_1048576:Integer
   out (1) y:Integer
 CDL.Routing.IntegerScalarReplicator nout=1048576
   in  (1) u:Integer
-  out (1048576) y1:Integer y2:Integer y3:Integer ... y1048574:Integer y1048575:Integer y1048576:Integer
+  out (1048576) y_1:Integer y_2:Integer y_3:Integer ... y_1048574:Integer y_1048575:Integer y_1048576:Integer
 CDL.Routing.IntegerVectorFilter nin=1048576 nout=1048576
-  in  (1048576) u1:Integer u2:Integer u3:Integer ... u1048574:Integer u1048575:Integer u1048576:Integer
-  out (1048576) y1:Integer y2:Integer y3:Integer ... y1048574:Integer y1048575:Integer y1048576:Integer
+  in  (1048576) u_1:Integer u_2:Integer u_3:Integer ... u_1048574:Integer u_1048575:Integer u_1048576:Integer
+  out (1048576) y_1:Integer y_2:Integer y_3:Integer ... y_1048574:Integer y_1048575:Integer y_1048576:Integer
 CDL.Routing.IntegerVectorFilter nin=3 nout=2 msk_2=false
-  in  (3) u1:Integer u2:Integer u3:Integer
-  out (2) y1:Integer y2:Integer
+  in  (3) u_1:Integer u_2:Integer u_3:Integer
+  out (2) y_1:Integer y_2:Integer
 CDL.Routing.IntegerVectorReplicator nin=1 nout=1
-  in  (1) u1:Integer
-  out (1) y1_1:Integer
+  in  (1) u_1:Integer
+  out (1) y_1_1:Integer
 CDL.Routing.IntegerVectorReplicator nin=2 nout=2
-  in  (2) u1:Integer u2:Integer
-  out (4) y1_1:Integer y1_2:Integer y2_1:Integer y2_2:Integer
+  in  (2) u_1:Integer u_2:Integer
+  out (4) y_1_1:Integer y_1_2:Integer y_2_1:Integer y_2_2:Integer
 CDL.Routing.IntegerVectorReplicator nin=2 nout=3
-  in  (2) u1:Integer u2:Integer
-  out (6) y1_1:Integer y1_2:Integer y2_1:Integer y2_2:Integer y3_1:Integer y3_2:Integer
+  in  (2) u_1:Integer u_2:Integer
+  out (6) y_1_1:Integer y_1_2:Integer y_2_1:Integer y_2_2:Integer y_3_1:Integer y_3_2:Integer
 CDL.Routing.IntegerVectorReplicator nin=1048576 nout=1
-  in  (1048576) u1:Integer u2:Integer u3:Integer ... u1048574:Integer u1048575:Integer u1048576:Integer
-  out (1048576) y1_1:Integer y1_2:Integer y1_3:Integer ... y1_1048574:Integer y1_1048575:Integer y1_1048576:Integer
+  in  (1048576) u_1:Integer u_2:Integer u_3:Integer ... u_1048574:Integer u_1048575:Integer u_1048576:Integer
+  out (1048576) y_1_1:Integer y_1_2:Integer y_1_3:Integer ... y_1_1048574:Integer y_1_1048575:Integer y_1_1048576:Integer
 CDL.Routing.IntegerVectorReplicator nin=1 nout=1048576
-  in  (1) u1:Integer
-  out (1048576) y1_1:Integer y2_1:Integer y3_1:Integer ... y1048574_1:Integer y1048575_1:Integer y1048576_1:Integer
+  in  (1) u_1:Integer
+  out (1048576) y_1_1:Integer y_2_1:Integer y_3_1:Integer ... y_1048574_1:Integer y_1048575_1:Integer y_1048576_1:Integer
 CDL.Routing.RealExtractSignal nin=1 nout=1
-  in  (1) u1:Real
-  out (1) y1:Real
+  in  (1) u_1:Real
+  out (1) y_1:Real
 CDL.Routing.RealExtractor nin=1
-  in  (2) index:Integer u1:Real
+  in  (2) index:Integer u_1:Real
   out (1) y:Real
 CDL.Routing.RealScalarReplicator nout=1
   in  (1) u:Real
-  out (1) y1:Real
+  out (1) y_1:Real
 CDL.Routing.RealVectorFilter nin=1 nout=1
-  in  (1) u1:Real
-  out (1) y1:Real
+  in  (1) u_1:Real
+  out (1) y_1:Real
 CDL.Routing.RealExtractSignal nin=2 nout=2
-  in  (2) u1:Real u2:Real
-  out (2) y1:Real y2:Real
+  in  (2) u_1:Real u_2:Real
+  out (2) y_1:Real y_2:Real
 CDL.Routing.RealExtractor nin=2
-  in  (3) index:Integer u1:Real u2:Real
+  in  (3) index:Integer u_1:Real u_2:Real
   out (1) y:Real
 CDL.Routing.RealScalarReplicator nout=2
   in  (1) u:Real
-  out (2) y1:Real y2:Real
+  out (2) y_1:Real y_2:Real
 CDL.Routing.RealVectorFilter nin=2 nout=2
-  in  (2) u1:Real u2:Real
-  out (2) y1:Real y2:Real
+  in  (2) u_1:Real u_2:Real
+  out (2) y_1:Real y_2:Real
 CDL.Routing.RealExtractSignal nin=1048576 nout=1048576
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Routing.RealExtractor nin=1048576
-  in  (1048577) index:Integer u1:Real u2:Real ... u1048574:Real u1048575:Real u1048576:Real
+  in  (1048577) index:Integer u_1:Real u_2:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
   out (1) y:Real
 CDL.Routing.RealScalarReplicator nout=1048576
   in  (1) u:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Routing.RealVectorFilter nin=1048576 nout=1048576
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
-  out (1048576) y1:Real y2:Real y3:Real ... y1048574:Real y1048575:Real y1048576:Real
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
+  out (1048576) y_1:Real y_2:Real y_3:Real ... y_1048574:Real y_1048575:Real y_1048576:Real
 CDL.Routing.RealVectorFilter nin=3 nout=2 msk_2=false
-  in  (3) u1:Real u2:Real u3:Real
-  out (2) y1:Real y2:Real
+  in  (3) u_1:Real u_2:Real u_3:Real
+  out (2) y_1:Real y_2:Real
 CDL.Routing.RealVectorReplicator nin=1 nout=1
-  in  (1) u1:Real
-  out (1) y1_1:Real
+  in  (1) u_1:Real
+  out (1) y_1_1:Real
 CDL.Routing.RealVectorReplicator nin=2 nout=2
-  in  (2) u1:Real u2:Real
-  out (4) y1_1:Real y1_2:Real y2_1:Real y2_2:Real
+  in  (2) u_1:Real u_2:Real
+  out (4) y_1_1:Real y_1_2:Real y_2_1:Real y_2_2:Real
 CDL.Routing.RealVectorReplicator nin=2 nout=3
-  in  (2) u1:Real u2:Real
-  out (6) y1_1:Real y1_2:Real y2_1:Real y2_2:Real y3_1:Real y3_2:Real
+  in  (2) u_1:Real u_2:Real
+  out (6) y_1_1:Real y_1_2:Real y_2_1:Real y_2_2:Real y_3_1:Real y_3_2:Real
 CDL.Routing.RealVectorReplicator nin=1048576 nout=1
-  in  (1048576) u1:Real u2:Real u3:Real ... u1048574:Real u1048575:Real u1048576:Real
-  out (1048576) y1_1:Real y1_2:Real y1_3:Real ... y1_1048574:Real y1_1048575:Real y1_1048576:Real
+  in  (1048576) u_1:Real u_2:Real u_3:Real ... u_1048574:Real u_1048575:Real u_1048576:Real
+  out (1048576) y_1_1:Real y_1_2:Real y_1_3:Real ... y_1_1048574:Real y_1_1048575:Real y_1_1048576:Real
 CDL.Routing.RealVectorReplicator nin=1 nout=1048576
-  in  (1) u1:Real
-  out (1048576) y1_1:Real y2_1:Real y3_1:Real ... y1048574_1:Real y1048575_1:Real y1048576_1:Real
+  in  (1) u_1:Real
+  out (1048576) y_1_1:Real y_2_1:Real y_3_1:Real ... y_1048574_1:Real y_1048575_1:Real y_1048576_1:Real
 
 ## TimeTable shapes (positional; one output per value column)
 
 CDL.Reals.Sources.TimeTable table=2x2
   in  (0)
-  out (1) y1:Real
+  out (1) y_1:Real
 CDL.Reals.Sources.TimeTable table=3x3
   in  (0)
-  out (2) y1:Real y2:Real
+  out (2) y_1:Real y_2:Real
 CDL.Reals.Sources.TimeTable table=2x4
   in  (0)
-  out (3) y1:Real y2:Real y3:Real
+  out (3) y_1:Real y_2:Real y_3:Real
 CDL.Integers.Sources.TimeTable table=2x2
   in  (0)
-  out (1) y1:Integer
+  out (1) y_1:Integer
 CDL.Integers.Sources.TimeTable table=3x3
   in  (0)
-  out (2) y1:Integer y2:Integer
+  out (2) y_1:Integer y_2:Integer
 CDL.Integers.Sources.TimeTable table=2x4
   in  (0)
-  out (3) y1:Integer y2:Integer y3:Integer
+  out (3) y_1:Integer y_2:Integer y_3:Integer
 CDL.Logical.Sources.TimeTable table=2x2
   in  (0)
-  out (1) y1:Boolean
+  out (1) y_1:Boolean
 CDL.Logical.Sources.TimeTable table=3x3
   in  (0)
-  out (2) y1:Boolean y2:Boolean
+  out (2) y_1:Boolean y_2:Boolean
 CDL.Logical.Sources.TimeTable table=2x4
   in  (0)
-  out (3) y1:Boolean y2:Boolean y3:Boolean
+  out (3) y_1:Boolean y_2:Boolean y_3:Boolean
 
 ## Descriptions and parameters (`name: type = default`; `-` marks a parameter an author may not set)
 

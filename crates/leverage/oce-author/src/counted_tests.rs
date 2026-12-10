@@ -99,7 +99,7 @@ fn fan_in(n: usize, misnamed: bool) -> Sequence {
         let port = if misnamed {
             format!("sum.v{}", i + 1)
         } else {
-            format!("sum.u{}", i + 1)
+            format!("sum.u_{}", i + 1)
         };
         s.connections.push(Connection::new(
             Endpoint::parse(&format!("u{i}")),

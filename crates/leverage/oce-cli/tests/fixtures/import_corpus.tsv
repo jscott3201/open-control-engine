@@ -11,7 +11,7 @@ same-id	-	0	0	crates/leverage/oce-author/tests/fixtures/emit/reheat_overrides.cx
 refused	namespace-mismatch	-	-	crates/leverage/oce-author/tests/fixtures/previous_layout/reheat_overrides.cxf.json
 same-id	-	0	0	crates/leverage/oce-author/tests/fixtures/v0/ahu_0005.cxf.json
 same-id	-	0	0	crates/leverage/oce-author/tests/fixtures/v0/ahu_0027.cxf.json
-same-id	-	0	0	crates/leverage/oce-author/tests/fixtures/v0/width_max_min.cxf.json
+no-id	unknown-port	0	0	crates/leverage/oce-author/tests/fixtures/v0/width_max_min.cxf.json
 same-id	-	0	0	crates/leverage/oce-cli/tests/fixtures/inputs/verify/identical_mutant/copy.cxf.json
 no-id	class-not-found	0	0	crates/leverage/oce-cli/tests/fixtures/inputs/verify/unknown_class.cxf.json
 same-id	-	0	0	crates/leverage/oce-verify/tests/fixtures/AHU-0016/mutants/late_alarm.cxf.json

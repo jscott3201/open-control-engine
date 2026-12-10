@@ -11,18 +11,13 @@
 //!
 //! - **Scalar connectors keep their CDL declaration name** (`u`, `index`, `y`, `u_s`). For the 108
 //!   fixed-arity classes these come straight from [`crate::port_names`].
-//! - **A vector connector `u[n]` flattens to `u1`, `u2`, …, `un`**: the base name, then the
-//!   1-based element index with no separator. This is the spelling the conformance corpus and the
-//!   CXF import already use for flattened vector connectors (`mulSum.u1`, `booRep.y4`), and the
-//!   import binds those ports by position in exactly this order.
-//! - **A matrix connector `y[r, c]` flattens row-major to `y1_1`, `y1_2`, …, `yr_c`**: the base,
-//!   the 1-based row, `_`, the 1-based column, last index fastest — the order every matrix block
+//! - **A vector connector `u[n]` flattens to `u_1`, `u_2`, …, `u_n`** (OBC §8.6).
+//! - **A matrix connector `y[r, c]` flattens row-major to `y_1_1`, `y_1_2`, …, `y_r_c`**: the
+//!   base and each one-based index separated by `_`, last index fastest — the order every matrix block
 //!   in this crate lowers its ports in (`CDL.Reals.MatrixMax` inputs, `CDL.Routing.*Replicator`
 //!   outputs).
 //!
-//! Parameter arrays use a different, older spelling (`k_1`, `K_1_2`); see
-//! [`crate::ParamNameTemplate`]. The two are deliberately separate: port names are what the corpus
-//! writes, parameter names are what the import mints.
+//! Parameter arrays use the same separators (`k_1`, `K_1_2`); see [`crate::ParamNameTemplate`].
 //!
 //! # How a name is resolved
 //!
@@ -48,9 +43,12 @@ use crate::{DefaultLiteral, DefaultSource, PortKind, port_names, registry};
 /// One resolved port: its contract name and its signal kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedPort {
-    /// Contract name: a scalar CDL name (`u_s`), a flattened vector element (`u3`) or a flattened
-    /// matrix element (`y2_1`). Unique within one side of one class instance.
+    /// Contract name: a scalar CDL name (`u_s`), vector element (`u_3`) or matrix cell (`y_2_1`).
     pub name: String,
+    /// The declared connector name, before flattening; literal scalar suffixes are retained.
+    pub connector: &'static str,
+    /// Declared number of dimensions: zero for a scalar, one for a vector, two for a matrix.
+    pub rank: u8,
     /// Signal kind, identical to the resolved signature's kind at this index.
     pub kind: PortKind,
 }
@@ -85,6 +83,13 @@ pub enum ResolvedPortsError {
     /// shipped (a test resolves every class); reported rather than guessed if a class is added
     /// without one.
     NoLayout,
+    /// A flattened connector shares its local name with another port or a parameter.
+    NameCollision {
+        /// Class that owns this interface.
+        owner: &'static str,
+        /// Colliding local name.
+        name: String,
+    },
     /// The constructed block's arity on `side` cannot be laid out by the class's declared
     /// connectors (for example an odd output count for `CDL.Reals.Sort`, whose `y[nin]` and
     /// `yIdx[nin]` must be equally wide).
@@ -101,6 +106,7 @@ impl core::fmt::Display for ResolvedPortsError {
         match self {
             Self::UnknownClass => f.write_str("the class path is not registered"),
             Self::NoLayout => f.write_str("the class declares no port layout"),
+            Self::NameCollision { .. } => f.write_str("the class has colliding local names"),
             Self::LayoutMismatch { side, resolved } => write!(
                 f,
                 "{resolved} resolved {} port(s) do not fit the class's declared connectors",
@@ -127,6 +133,23 @@ enum Connector {
         base: &'static str,
         cols: MatrixCols,
     },
+}
+
+impl Connector {
+    fn base(&self) -> &'static str {
+        match *self {
+            Self::Scalar(base) | Self::Vector(base) | Self::Matrix { base, .. } => base,
+        }
+    }
+
+    fn may_name(&self, name: &str) -> bool {
+        match self {
+            Self::Scalar(base) => *base == name,
+            _ => name
+                .strip_prefix(self.base())
+                .is_some_and(|suffix| suffix.starts_with('_')),
+        }
+    }
 }
 
 /// Where a matrix connector's column count comes from.
@@ -232,7 +255,7 @@ pub(crate) fn layout(class_path: &str) -> Option<&'static Layout> {
 ///
 /// Builds the block with the class's registry constructor (the same call a load makes), reads
 /// [`crate::Block::resolved_signature`], and names each resolved port: a scalar connector by its
-/// CDL name, a vector `u[n]` as `u1`…`un`, a matrix `y[r, c]` as `y1_1`…`yr_c` row-major (the
+/// CDL name, a vector `u[n]` as `u_1`…`u_n`, a matrix `y[r, c]` as `y_1_1`…`y_r_c` row-major (the
 /// engine's port-naming contract, `docs/cdl-coverage.md`). Pure: the same class and table always
 /// give the same names, and nothing is cached. Allocates one `String` per port, so cost is linear
 /// in the resolved arity, which every constructor bounds by [`crate::MAX_RESOLVED_ARITY`].
@@ -241,7 +264,8 @@ pub(crate) fn layout(class_path: &str) -> Option<&'static Layout> {
 ///
 /// [`ResolvedPortsError::UnknownClass`] for an unregistered path; [`ResolvedPortsError::NoLayout`]
 /// for a registered class with neither declared names nor a layout;
-/// [`ResolvedPortsError::LayoutMismatch`] when the constructed arity cannot be named exactly.
+/// [`ResolvedPortsError::LayoutMismatch`] when the constructed arity cannot be named exactly;
+/// [`ResolvedPortsError::NameCollision`] when ports or parameter nodes share a local name.
 /// Never panics.
 pub fn resolved_ports(
     class_path: &str,
@@ -249,20 +273,32 @@ pub fn resolved_ports(
 ) -> Result<ResolvedPorts, ResolvedPortsError> {
     let entry = registry::lookup(class_path).ok_or(ResolvedPortsError::UnknownClass)?;
     let block = (entry.make)(params);
-    let signature = block.resolved_signature();
-    let declared = match port_names::port_names(entry.class_path) {
+    ports_for_signature(&block.resolved_signature(), params)
+}
+
+/// Name the ports of an already constructed block without allocating a second block.
+/// `signature` and `params` must come from the same instance.
+///
+/// # Errors
+/// Returns the same naming and collision errors as [`resolved_ports`]. Never panics.
+pub fn ports_for_signature(
+    signature: &crate::ResolvedBlockSignature<'_>,
+    params: &ParamTable,
+) -> Result<ResolvedPorts, ResolvedPortsError> {
+    let class_path = signature.class_path;
+    let declared = match port_names::port_names(class_path) {
         Some(names) => Declared::Names(names.inputs, names.outputs),
-        None => Declared::Layout(layout(entry.class_path)),
+        None => Declared::Layout(layout(class_path)),
     };
     let (inputs, outputs) = name_signature(
-        entry.class_path,
+        class_path,
         declared,
         params,
         &signature.inputs,
         &signature.outputs,
     )?;
     Ok(ResolvedPorts {
-        class_path: entry.class_path,
+        class_path,
         inputs,
         outputs,
     })
@@ -289,10 +325,18 @@ pub(crate) fn name_signature(
     output_kinds: &[PortKind],
 ) -> Result<(Vec<ResolvedPort>, Vec<ResolvedPort>), ResolvedPortsError> {
     match declared {
-        Declared::Names(inputs, outputs) => Ok((
-            named_side(inputs, input_kinds, PortSide::Input)?,
-            named_side(outputs, output_kinds, PortSide::Output)?,
-        )),
+        Declared::Names(inputs, outputs) => {
+            port_names::ClassPortNames {
+                class_path,
+                inputs,
+                outputs,
+            }
+            .check_namespace(params)?;
+            Ok((
+                named_side(inputs, input_kinds, PortSide::Input)?,
+                named_side(outputs, output_kinds, PortSide::Output)?,
+            ))
+        }
         Declared::Layout(layout) => {
             let layout = layout.ok_or(ResolvedPortsError::NoLayout)?;
             let shape = SideShape {
@@ -305,11 +349,82 @@ pub(crate) fn name_signature(
                 shape.names(layout.inputs, PortSide::Input, None)?;
             let (output_names, _) =
                 shape.names(layout.outputs, PortSide::Output, input_vector_width)?;
+            layout.check_namespace(class_path, &input_names, &output_names, params)?;
             Ok((
                 zip_kinds(input_names, input_kinds),
                 zip_kinds(output_names, output_kinds),
             ))
         }
+    }
+}
+
+impl Layout {
+    fn check_namespace(
+        &self,
+        owner: &'static str,
+        inputs: &[ElementName],
+        outputs: &[ElementName],
+        params: &ParamTable,
+    ) -> Result<(), ResolvedPortsError> {
+        // Within one declaration, the index tuple identifies the element uniquely. In the
+        // usual (disjoint-base) case no per-element index is needed, even at maximum width.
+        let connectors = || self.inputs.iter().chain(self.outputs);
+        let may_overlap = connectors().enumerate().any(|(i, a)| {
+            connectors()
+                .skip(i + 1)
+                .any(|b| a.base() == b.base() || a.may_name(b.base()) || b.may_name(a.base()))
+        });
+        let parameters = params
+            .values
+            .iter()
+            .map(|(name, _)| name.as_ref())
+            .filter(|name| connectors().any(|c| c.may_name(name)));
+        if !may_overlap && parameters.clone().next().is_none() {
+            return Ok(());
+        }
+        let mut names: Vec<_> = inputs
+            .iter()
+            .chain(outputs)
+            .map(|(name, _, _)| name.as_str())
+            .collect();
+        names.sort_unstable();
+        let duplicate = names.windows(2).find(|w| w[0] == w[1]).map(|w| w[0]);
+        if let Some(name) = duplicate.or_else(|| {
+            parameters
+                .filter(|name| names.binary_search(name).is_ok())
+                .min()
+        }) {
+            return Err(ResolvedPortsError::NameCollision {
+                owner,
+                name: name.into(),
+            });
+        }
+        Ok(())
+    }
+}
+
+impl port_names::ClassPortNames {
+    /// Check the local namespace of this fixed interface without constructing owned port names.
+    ///
+    /// # Errors
+    /// Returns [`ResolvedPortsError::NameCollision`] if two ports or a port and parameter
+    /// would own the same local name. Never panics.
+    pub fn check_namespace(&self, params: &ParamTable) -> Result<(), ResolvedPortsError> {
+        let names = self.inputs.iter().chain(self.outputs).copied();
+        for (index, name) in names.clone().enumerate() {
+            if names.clone().skip(index + 1).any(|other| other == name)
+                || params
+                    .values
+                    .iter()
+                    .any(|(param, _)| param.as_ref() == name)
+            {
+                return Err(ResolvedPortsError::NameCollision {
+                    owner: self.class_path,
+                    name: name.into(),
+                });
+            }
+        }
+        Ok(())
     }
 }
 
@@ -329,16 +444,25 @@ fn named_side(
         .zip(kinds)
         .map(|(name, kind)| ResolvedPort {
             name: String::from(*name),
+            connector: name,
+            rank: 0,
             kind: *kind,
         })
         .collect())
 }
 
-fn zip_kinds(names: Vec<String>, kinds: &[PortKind]) -> Vec<ResolvedPort> {
+type ElementName = (String, &'static str, u8);
+
+fn zip_kinds(names: Vec<ElementName>, kinds: &[PortKind]) -> Vec<ResolvedPort> {
     names
         .into_iter()
         .zip(kinds)
-        .map(|(name, kind)| ResolvedPort { name, kind: *kind })
+        .map(|((name, connector, rank), kind)| ResolvedPort {
+            name,
+            connector,
+            rank,
+            kind: *kind,
+        })
         .collect()
 }
 
@@ -358,7 +482,7 @@ impl SideShape<'_> {
         connectors: &[Connector],
         side: PortSide,
         input_vector_width: Option<usize>,
-    ) -> Result<(Vec<String>, Option<usize>), ResolvedPortsError> {
+    ) -> Result<(Vec<ElementName>, Option<usize>), ResolvedPortsError> {
         let resolved = match side {
             PortSide::Input => self.input_count,
             PortSide::Output => self.output_count,
@@ -388,14 +512,15 @@ impl SideShape<'_> {
         let mut names = Vec::with_capacity(resolved);
         for connector in connectors {
             match *connector {
-                Connector::Scalar(name) => names.push(String::from(name)),
+                Connector::Scalar(name) => names.push((String::from(name), name, 0)),
                 Connector::Vector(base) => {
-                    names.extend((1..=vector_width).map(|i| format!("{base}{i}")));
+                    names.extend((1..=vector_width).map(|i| (format!("{base}_{i}"), base, 1)));
                 }
                 Connector::Matrix { base, .. } => {
                     let (rows, cols) = matrix_shape;
                     for row in 1..=rows {
-                        names.extend((1..=cols).map(|col| format!("{base}{row}_{col}")));
+                        names
+                            .extend((1..=cols).map(|col| (format!("{base}_{row}_{col}"), base, 2)));
                     }
                 }
             }

@@ -195,6 +195,8 @@ fn named_default_ports(class_path: &str) -> Option<ClassPorts> {
             .map(|p| {
                 p.name.map(|name| oce_api::ClassPort {
                     name: name.to_owned(),
+                    connector: name,
+                    rank: 0,
                     kind: p.kind,
                 })
             })

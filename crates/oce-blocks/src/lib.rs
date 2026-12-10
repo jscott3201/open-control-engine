@@ -115,7 +115,7 @@ pub use param_templates::{
 };
 #[cfg(feature = "std")]
 pub use resolved_ports::{
-    PortSide, ResolvedPort, ResolvedPorts, ResolvedPortsError, resolved_ports,
+    PortSide, ResolvedPort, ResolvedPorts, ResolvedPortsError, ports_for_signature, resolved_ports,
 };
 mod routing;
 mod routing_boolean;

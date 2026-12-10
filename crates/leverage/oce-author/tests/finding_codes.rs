@@ -556,7 +556,7 @@ fn unknown_port_follows_the_configured_width() {
         s.inputs.push(Boundary::new(id("u"), SignalType::Real));
         s.connections.push(Connection::new(
             Endpoint::parse("u"),
-            Endpoint::parse("sum.u3"),
+            Endpoint::parse("sum.u_3"),
         ));
         s
     };

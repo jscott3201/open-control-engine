@@ -27,14 +27,13 @@
 //!
 //! # What is deliberately absent
 //!
-//! [`port_names`] returns `None` for 28 of the 136 registered classes, and absence means "bind
-//! positionally, as before" — never "this class has no ports":
+//! [`port_names`] returns `None` for 28 of the 136 registered classes. Their names depend on
+//! the configured shape; [`crate::resolved_ports()`] supplies them in signature order:
 //!
 //! - **25 width-driven classes.** Upstream declares one array connector (`u[nin]`) where this
 //!   engine carries N flattened scalars, so there is no 1:1 name correspondence to record.
 //! - **The three `Sources.TimeTable` classes.** Upstream declares an array output `y[nout]` while
-//!   the registry carries a single output, so naming that port `y` would assert a scalar interface
-//!   upstream does not have.
+//!   the configured class has one element per value column, including `y_1` for a singleton.
 //!
 //! `CDL.Logical.TrueHoldWithReset` is named, and it is the one entry with no upstream source to
 //! check against — the class is absent from current Buildings master, so no vendored `.mo` exists
@@ -635,7 +634,7 @@ static PORT_NAMES: &[ClassPortNames] = &[
     },
 ];
 
-/// Declared port names for `class_path`, or `None` when the class binds positionally.
+/// Fixed port names for `class_path`, or `None` when it has no fixed-name entry.
 ///
 /// `None` is a routine answer, not an error — see the module header for the 28 classes that return
 /// it and why. Linear scan, matching [`crate::lookup`]; it runs once per block instance at BUILD,

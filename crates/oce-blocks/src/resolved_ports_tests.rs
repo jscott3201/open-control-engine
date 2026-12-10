@@ -159,6 +159,26 @@ fn scalar_connectors_refuse_too_few_or_unaccounted_ports() {
 }
 
 #[test]
+fn generated_names_cannot_shadow_a_scalar_or_parameter_of_the_same_owner() {
+    static SHADOW: Layout = Layout {
+        inputs: &[Connector::Vector("u")],
+        outputs: &[Connector::Scalar("u_1")],
+    };
+    for (layout, params) in [
+        (&SHADOW, ParamTable::default()),
+        (&VECTOR_IN_SCALAR_OUT, flag("u_1", true)),
+    ] {
+        assert_eq!(
+            name("test.Owner", Declared::Layout(Some(layout)), &params, 1, 1),
+            Err(ResolvedPortsError::NameCollision {
+                owner: "test.Owner",
+                name: "u_1".into()
+            })
+        );
+    }
+}
+
+#[test]
 fn fixed_names_refuse_a_different_arity() {
     let empty = ParamTable::default();
     let names = Declared::Names(&["u1", "u2"], &["y"]);
@@ -174,4 +194,24 @@ fn fixed_names_refuse_a_different_arity() {
         name("CDL.Reals.Add", names, &empty, 2, 1),
         Ok((vec!["u1".into(), "u2".into()], vec!["y".into()]))
     );
+}
+
+#[test]
+fn a_scalar_leaf_cannot_also_name_a_parameter_or_the_opposite_port() {
+    for (declaration, params) in [
+        (
+            Declared::Layout(Some(&VECTOR_IN_SCALAR_OUT)),
+            flag("y", true),
+        ),
+        (Declared::Names(&["u"], &["y"]), flag("y", true)),
+        (Declared::Names(&["y"], &["y"]), ParamTable::default()),
+    ] {
+        assert_eq!(
+            name("test.Owner", declaration, &params, 1, 1),
+            Err(ResolvedPortsError::NameCollision {
+                owner: "test.Owner",
+                name: "y".into()
+            })
+        );
+    }
 }

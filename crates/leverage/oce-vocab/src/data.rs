@@ -97,7 +97,7 @@ impl Side {
 }
 
 /// One connector of a class: a declared CDL connector, not a resolved port. A vector connector
-/// `u[nin]` is one entry with `dims == 1`; the engine's ports `u1` … `un` are its elements
+/// `u[nin]` is one entry with `dims == 1`; the engine's ports `u_1` … `u_n` are its elements
 /// (see [`crate::port_element`]).
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]

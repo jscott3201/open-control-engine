@@ -61,7 +61,7 @@ oce validate econ_enable.oce                 # report on stdout, exit 0 / 1 / 2
 oce emit econ_enable.oce -o econ_enable.cxf.json # writes the CXF atomically, report on stdout
 oce fmt --check econ_enable.oce              # exit 1 when not canonical
 oce fmt econ_enable.json > econ_enable.oce   # wire to text
-oce catalog CDL.Reals.MultiSum --param nin=3 # ports u1, u2, u3
+oce catalog CDL.Reals.MultiSum --param nin=3 # ports u_1, u_2, u_3
 oce catalog CDL.Logical.TrueDelay --param delayTime=5
 ```
 
@@ -696,8 +696,8 @@ from the facade's catalog; the meanings come from the block vocabulary
   default today, so no output changed.
 - **`description`** is what the parameter or port means, **`unit`** and **`quantity`** what the CDL
   source declares, in Modelica spelling (`s`, `K`, `1`; `Time`). `unit` and `quantity` are `""`
-  where the source declares none, which is most ports. A port's text is its connector's: `u1`,
-  `u2` and `u3` of a `MultiSum` all carry the vector connector `u`'s.
+  where the source declares none, which is most ports. A port's text is its connector's: `u_1`,
+  `u_2` and `u_3` of a `MultiSum` all carry the vector connector `u`'s.
 - **`range`** is a list of strings, one per catalog rule that constrains the parameter's value,
   `[]` when there is none: a bound (`Ti >= 1e-13`), a relation, listed for both parameters
   (`uLow <= uHigh`), a relation the engine only warns about (`uLow == uHigh warns`; `validate`

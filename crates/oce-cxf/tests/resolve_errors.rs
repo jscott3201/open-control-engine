@@ -33,12 +33,12 @@ const BASE: &str = r#"{
       "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
       "S231:hasParameter": { "@id": "http://example.org#M.c2.k" },
       "S231:hasInput": { "@id": "http://example.org#M.c2.u" },
-      "S231:hasOutput": { "@id": "http://example.org#M.c2.y2" } },
+      "S231:hasOutput": { "@id": "http://example.org#M.c2.y" } },
     { "@id": "http://example.org#M.c2.k",
       "S231:value": { "@value": "2.0", "@type": "http://www.w3.org/2001/XMLSchema#double" } },
     { "@id": "http://example.org#M.c2.u", "@type": "S231:RealInput",
       "S231:isOfDataType": { "@id": "S231:Real" } },
-    { "@id": "http://example.org#M.c2.y2", "@type": "S231:RealOutput",
+    { "@id": "http://example.org#M.c2.y", "@type": "S231:RealOutput",
       "S231:isOfDataType": { "@id": "S231:Real" } }
   ]
 }"#;
@@ -71,7 +71,7 @@ fn add_boundary_input(doc: &mut Value, datatype: &str) {
     }));
 }
 
-/// Add a composite boundary output driven by `M.c2.y2`.
+/// Add a composite boundary output driven by `M.c2.y`.
 fn add_boundary_output(doc: &mut Value, datatype: &str) {
     node_mut(doc, "#M")["S231:hasOutput"] = json!({ "@id": "http://example.org#M.boundaryOutput" });
     doc["@graph"].as_array_mut().unwrap().push(json!({
@@ -79,7 +79,7 @@ fn add_boundary_output(doc: &mut Value, datatype: &str) {
         "@type": "S231:OutputConnector",
         "S231:isOfDataType": { "@id": datatype }
     }));
-    node_mut(doc, "M.c2.y2")["S231:isConnectedTo"] =
+    node_mut(doc, "M.c2.y")["S231:isConnectedTo"] =
         json!({ "@id": "http://example.org#M.boundaryOutput" });
 }
 
@@ -214,10 +214,10 @@ fn an_input_subject_is_an_orientation_and_is_judged_on_the_model_it_denotes() {
     let mut doc = base();
     // Anchoring an edge on the input is legal authoring, not a violation: CXF §8.2 admits either
     // endpoint as the subject and CDL states `connect` argument order does not matter. So this
-    // denotes `c2.y2 → c2.u`. The document is still REJECTED — `c1.y` already drives `c2.u`, making
+    // denotes `c2.y → c2.u`. The document is still REJECTED — `c1.y` already drives `c2.u`, making
     // this a second driver — and the code is now the one that names what is actually wrong.
     node_mut(&mut doc, "M.c2.u")["S231:isConnectedTo"] =
-        json!({ "@id": "http://example.org#M.c2.y2" });
+        json!({ "@id": "http://example.org#M.c2.y" });
     assert_error_code(&doc, DiagCode::SingleAssignment);
 }
 
@@ -228,7 +228,7 @@ fn a_direction_violation_survives_reorientation() {
     // property `input_driving_output_is_direction_mismatch` was really guarding: a pair that names
     // two drivers, or two driven ends, is a direction error however the document phrases it.
     node_mut(&mut doc, "M.c1.y")["S231:isConnectedTo"] =
-        json!({ "@id": "http://example.org#M.c2.y2" });
+        json!({ "@id": "http://example.org#M.c2.y" });
     assert_error_code(&doc, DiagCode::DirectionMismatch);
 }
 
@@ -236,8 +236,8 @@ fn a_direction_violation_survives_reorientation() {
 fn self_loop_output_to_itself_is_direction_mismatch_no_hang() {
     let mut doc = base();
     // An output connected to itself: to-endpoint is an Out → DirectionMismatch, and must not hang.
-    node_mut(&mut doc, "M.c2.y2")["S231:isConnectedTo"] =
-        json!({ "@id": "http://example.org#M.c2.y2" });
+    node_mut(&mut doc, "M.c2.y")["S231:isConnectedTo"] =
+        json!({ "@id": "http://example.org#M.c2.y" });
     assert_error_code(&doc, DiagCode::DirectionMismatch);
 }
 
@@ -281,7 +281,7 @@ fn integer_boundary_input_driving_real_child_input_is_rejected() {
 #[test]
 fn boolean_child_output_driving_real_boundary_output_is_rejected() {
     let mut doc = base();
-    let child = node_mut(&mut doc, "M.c2.y2");
+    let child = node_mut(&mut doc, "M.c2.y");
     child["@type"] = json!("S231:BooleanOutput");
     child["S231:isOfDataType"] = json!({ "@id": "S231:Boolean" });
     add_boundary_output(&mut doc, "S231:Real");
@@ -289,7 +289,7 @@ fn boolean_child_output_driving_real_boundary_output_is_rejected() {
         &doc,
         DiagCode::TypeMismatch,
         "connected types differ: Boolean → Real",
-        "http://example.org#M.c2.y2",
+        "http://example.org#M.c2.y",
     );
 }
 
@@ -301,7 +301,7 @@ fn real_child_output_driving_integer_boundary_output_is_rejected() {
         &doc,
         DiagCode::TypeMismatch,
         "connected types differ: Real → Integer",
-        "http://example.org#M.c2.y2",
+        "http://example.org#M.c2.y",
     );
 }
 
@@ -394,7 +394,7 @@ fn nodeless_boundary_output_is_rejected_once_with_boundary_subject() {
     let mut doc = base();
     node_mut(&mut doc, "#M")["S231:hasOutput"] =
         json!({ "@id": "http://example.org#M.missingOutput" });
-    node_mut(&mut doc, "M.c2.y2")["S231:isConnectedTo"] =
+    node_mut(&mut doc, "M.c2.y")["S231:isConnectedTo"] =
         json!({ "@id": "http://example.org#M.missingOutput" });
     let diags = assert_error_code(&doc, DiagCode::UnresolvedReference);
     let matching: Vec<&Diagnostic> = diags
@@ -762,9 +762,9 @@ fn real_bound_on_integer_connector_is_malformed() {
     // The Integer connector-bound path (`int_connector_bound`): a Real-valued bound on an Integer
     // connector is malformed. A connector typed `S231:Integer`
     // still classifies as `ValueType::Integer`, so the path is reachable. Retype the model output
-    // c2.y2 Integer and give it a Real (1.5) min — assert the Integer-bound diagnostic fires.
+    // c2.y Integer and give it a Real (1.5) min — assert the Integer-bound diagnostic fires.
     let mut doc = base();
-    let y = node_mut(&mut doc, "M.c2.y2");
+    let y = node_mut(&mut doc, "M.c2.y");
     y["@type"] = json!("S231:IntegerOutput");
     y["S231:isOfDataType"] = json!({ "@id": "S231:Integer" });
     y["S231:min"] = json!(1.5);
