@@ -64,7 +64,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - Match diagnostic instants one-to-one by class and stable warning code, with optional exact
   instance path and message. Pairing honors specificity, declaration order and emission order
   under a run-wide work limit. Vector and commissioning receipts retain warning identity;
-  a code-less expectation must be migrated. (issue #523)
+  a code-less expectation must be migrated. (GitHub #969, issue #523)
 
 - The [checked-execution measurements](docs/benchmarks.md#checked-and-reference-execution)
   record the cost of retryable numeric refusal and the decision to make Checked the host-facade
