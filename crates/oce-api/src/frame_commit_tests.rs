@@ -466,36 +466,8 @@ fn raw_inspection_views_expose_partial_writes_after_an_unwind() {
     assert_eq!(exec.time(), None);
 }
 
-#[test]
-fn a_checked_warning_sink_unwind_taints_the_committed_frame_until_restore() {
-    let mut engine = Engine::with_execution_mode(crate::ExecutionMode::Checked);
-    engine
-        .load_cxf(include_bytes!("../tests/fixtures/assertion_model.jsonld"))
-        .unwrap();
-    let checkpoint = engine.checkpoint().unwrap();
-    let plan = engine
-        .prepare_frame(1.0, &[("urn:assert#u", Value::Boolean(false))])
-        .unwrap();
-    crate::observations::INTERRUPT_DELIVERY.set(true);
-    let panic =
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.execute_frame(plan)))
-            .unwrap_err();
-    assert_eq!(
-        panic.downcast_ref::<&str>(),
-        Some(&"interrupted facade warning delivery")
-    );
-    assert_eq!(engine.accepted_frame_sequence, 1);
-    assert_tainted(engine.prepare_frame(1.0, &[]));
-    assert_tainted(engine.checkpoint());
-    assert_tainted(engine.state_snapshot());
-    engine.restore_checkpoint(&checkpoint).unwrap();
-    let slots = engine.frame_slots().unwrap();
-    let frame = engine
-        .execute_slots(&slots, 1.0, &[Value::Boolean(true)])
-        .unwrap();
-    assert_eq!(frame.sequence(), 2);
-    assert!(frame.diagnostics().is_empty());
-}
+#[path = "warning_delivery_tests.rs"]
+mod warning_delivery;
 
 #[test]
 fn blob_warning_unwind_requires_a_fresh_executable() {
