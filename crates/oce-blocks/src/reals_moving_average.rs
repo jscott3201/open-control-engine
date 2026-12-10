@@ -48,7 +48,7 @@ const MAX_SLOTS: usize = 131_072;
 /// `slots + 3` (see [`MovingAverage`]); one more slot absorbs floating-point rounding.
 const SLACK_SLOTS: usize = 4;
 
-const COALESCED_WARNING: &str = "MovingAverage: ticks arrived closer than the window history resolution; \
+pub(crate) const COALESCED_WARNING: &str = "MovingAverage: ticks arrived closer than the window history resolution; \
      checkpoints coalesced (window still spans delta)";
 
 /// Resolved ring geometry for one `delta`.

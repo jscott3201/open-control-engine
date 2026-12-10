@@ -341,10 +341,26 @@ impl Engine {
     /// `FrameExtraInputs`, refused before any value is read; then, per slot in slot order,
     /// `InputType`, `InputNonFinite` (only under [`crate::NonFiniteInputPolicy::Refuse`]) and
     /// `InputDomain`, each naming the slot's canonical path; finally `FrameSequenceExhausted`.
-    /// Every returned error precedes mutation: run state, clock, sequence, restore readiness and
-    /// latest-state views are unchanged. Panic, allocation failure and process death are
+    /// After admission, checked mode can return [`OcError::Numeric`] on a boundary input or
+    /// during evaluation in its reserved candidate. On refusal the accepted state, clock,
+    /// sequence, restore readiness and latest-state views are unchanged. Panic, allocation failure and process death are
     /// excluded; nothing here panics on caller input.
     pub fn execute_slots(
+        &mut self,
+        slots: &FrameSlots,
+        time: f64,
+        values: &[Value],
+    ) -> Result<SlotFrame<'_>, OcError> {
+        if self.checked.is_some() {
+            self.execute_slot_values::<true>(slots, time, values)
+        } else {
+            self.execute_slot_values::<false>(slots, time, values)
+        }
+    }
+
+    // The slot path has the same outer dispatch and reference result type as the prepared path.
+    #[inline(never)]
+    fn execute_slot_values<const CHECKED: bool>(
         &mut self,
         slots: &FrameSlots,
         time: f64,
@@ -363,7 +379,7 @@ impl Engine {
             events: RefCell::new(&mut self.slot_warnings),
             len: Cell::new(0),
         };
-        let accepted = FrameDriver {
+        let mut driver = FrameDriver {
             model: &self.model,
             schedule: &self.schedule,
             blocks: &self.blocks,
@@ -371,10 +387,28 @@ impl Engine {
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
             tainted: &mut self.frame_tainted,
-        }
-        .execute(time, &inputs, self.non_finite_input_policy, &collector);
-        let warnings = collector.len.get();
-        let sequence = accepted.map_err(|refusal| self.frame_refusal(refusal))?;
+        };
+        let policy = self.non_finite_input_policy;
+        let (sequence, warnings) = if CHECKED {
+            let accepted = self
+                .checked
+                .as_mut()
+                .and_then(|w| w.candidate.as_mut())
+                .expect("loaded checked engine has a candidate")
+                .execute(&mut driver, time, &inputs, policy, &collector);
+            let warnings = collector.len.get();
+            (
+                accepted.map_err(|error| self.execution_refusal(error))?,
+                warnings,
+            )
+        } else {
+            let accepted = driver.execute(time, &inputs, policy, &collector);
+            let warnings = collector.len.get();
+            (
+                accepted.map_err(|error| self.frame_refusal(error))?,
+                warnings,
+            )
+        };
         // An accepted frame is the first mutation boundary: it closes startup restore.
         self.durable_restore_ready = false;
         #[cfg(test)]

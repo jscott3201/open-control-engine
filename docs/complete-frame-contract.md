@@ -100,6 +100,7 @@ are specified below; execution retains this prevalidation boundary.
 | Time outside loaded-block representability | Refuse under the existing model-time limits, not by executing first. |
 | Stale loaded-executable or IO compatibility context | Refuse frames and references from a superseded successful load; no implicit rebinding. |
 | Accepted-frame sequence exhausted | Refuse before staging; never wrap or reset the sequence. |
+| Checked execution observes a non-finite Real after admission | Refuse with the first numeric fault; preserve the accepted frame and its clock. |
 | All checks pass, including equal finite time | Accept exactly one HostTick v1 transition. |
 
 For **every ordinary refused frame**, the entire observable engine execution/replay image MUST
@@ -318,11 +319,13 @@ time checks, then every input's type, non-finite policy and domain against the p
 (the incarnation token binds the plan to the definitions, so only the policy check can newly
 refuse), then sequence capacity.
 
-After preflight, the core driver stages the entire plan, calls the existing infallible evaluator
-once with the Warning collector, updates `prev_t` and increments the accepted-frame sequence; the
-facade then closes durable restore, refreshes latest-state inspection and captures the result. All ordinary returned errors
-are before this boundary. No storage operation, host callback, shadow RunState, undo log or rollback
-is involved. Allocation failure remains excluded, including during result capture.
+After preflight, reference mode stages the entire plan and evaluates once in place.
+`Engine::with_execution_mode(ExecutionMode::Checked)` uses the same admission checks and
+equations. It checks admitted Real inputs, stages and evaluates in a reserved copy, and
+buffers warnings until commit. A numeric refusal identifies the first observation and
+leaves the accepted state, sequence, clock and restore window unchanged. A successful
+commit advances `prev_t` and sequence, closes durable restore, and exposes the result.
+Allocation failure during result capture remains excluded.
 
 `CompletedFrame` is owned, Clone + Debug + Send + Sync, with private fields and read-only
 `time()`, `sequence()`, `inputs()`, `outputs()` and `diagnostics()` accessors. Inputs and outputs are `(String, Value)`

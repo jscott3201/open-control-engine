@@ -351,9 +351,11 @@ The decisions stand; where one could not be built as written, the gap is named.
   and refused rows included. Observations on refused or skipped rows still count as the latest
   observed sample for a later hold.
 - **Engine refusals.** A refusal row stores a closed `EngineRefusal` class (input type, non-finite,
-  domain, the time classes, or `Run`) in the canonical bytes and keeps the facade's message text in
+  domain, the time classes, `Run`, or the checked-frame classes `Numeric` and `WarningStorage`)
+  in the canonical bytes and keeps the facade's message text in
   memory only. A `Run` refusal (a state precondition, `FrameSequenceExhausted`, a stale slot map) is
-  about the run, not the frame, so it stops the run even under `RecordAndContinue`.
+  about the run, not the frame, so it stops the run even under `RecordAndContinue`. The
+  two checked-frame classes follow the ordinary stop-or-continue policy.
 - **Decision 21 as built.** The facade exposes no lookup from an enum class to its class path. An
   Enum input column carries the class path its source declares, recorded as an unverified label; an
   Enum output keeps the facade's process-local class index in memory only, and the canonical bytes

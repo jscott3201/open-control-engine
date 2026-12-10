@@ -6,7 +6,7 @@ use super::*;
 /// Every `EngineRefusal`, in declaration (tag) order. The match in `tag_of` is exhaustive, so a
 /// new class does not compile until it is listed here, in `engine_refusal_class` and in
 /// `ENGINE_REFUSAL_CLASSES`.
-const EVERY_REFUSAL: [EngineRefusal; 9] = [
+const EVERY_REFUSAL: [EngineRefusal; 11] = [
     EngineRefusal::InputType,
     EngineRefusal::InputNonFinite,
     EngineRefusal::InputDomain,
@@ -16,6 +16,8 @@ const EVERY_REFUSAL: [EngineRefusal; 9] = [
     EngineRefusal::NonFiniteTimeStep,
     EngineRefusal::ModelTimeUnrepresentable,
     EngineRefusal::Run,
+    EngineRefusal::Numeric,
+    EngineRefusal::WarningStorage,
 ];
 
 fn tag_of(refusal: EngineRefusal) -> u8 {
@@ -29,6 +31,8 @@ fn tag_of(refusal: EngineRefusal) -> u8 {
         EngineRefusal::NonFiniteTimeStep => 6,
         EngineRefusal::ModelTimeUnrepresentable => 7,
         EngineRefusal::Run => 8,
+        EngineRefusal::Numeric => 9,
+        EngineRefusal::WarningStorage => 10,
     }
 }
 

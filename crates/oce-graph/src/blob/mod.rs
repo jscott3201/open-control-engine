@@ -78,9 +78,10 @@
 //!
 //! So a blob of `n` bytes peaks within `64 n` bytes and 96 MiB, and nothing else in the blob
 //! can raise it.
-//! The internal checked executable additionally reserves `8 * state_words` bytes and
+//! [`CheckedExecutable`] additionally reserves `8 * state_words` bytes and
 //! `size_of::<Value>() * connectors` bytes after decode, plus a private copy of the input-gather
-//! and event-shadow workspace. Its construction peak is the larger of the reference decoder
+//! and event-shadow workspace, warning records and their source and message bytes.
+//! Its construction peak is the larger of the reference decoder
 //! peak and the retained executable plus those buffers. Both paths
 //! admit the same model sizes; failure to reserve the extra storage is a typed load refusal.
 //!
@@ -153,8 +154,7 @@ pub use error::{
     BlobError, ConnectionFault, ConnectorFault, EncodeFault, InputFault, InstanceField,
     MalformedFault, OutputFault, ScheduleFault,
 };
-#[cfg(test)]
-pub(crate) use executable::checked::CheckedExecutable;
+pub use executable::checked::{CheckedBlobError, CheckedExecutable, CheckedStateWordsError};
 pub use executable::{Executable, StateWordsRefusal};
 
 /// The structural and numeric checks both precede installation of a proposed continuation.

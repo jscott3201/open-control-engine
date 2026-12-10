@@ -320,6 +320,7 @@ impl Engine {
             // CoW the model at rest (off-tick; refcount is 1, so `make_mut` does not clone). Re-fold
             // edits, keeping each replaced value so a refused rebuild can put it back, then rebuild
             // blocks/state/outputs via the shared helpers.
+            let execution_mode = self.execution_mode();
             let model = std::sync::Arc::make_mut(&mut self.model);
             let mut replaced: Vec<(usize, usize, Value)> = Vec::new();
             for (row, e) in self.params.entries.iter().enumerate() {
@@ -353,10 +354,11 @@ impl Engine {
                     );
                     return Err(OcError::ParamStructural { path });
                 }
-                let state = allocate_state(model, &blocks)?;
-                Ok((blocks, state))
+                let mut state = allocate_state(model, &blocks)?;
+                let candidate = execution_mode.build(model, &blocks, &mut state)?;
+                Ok((blocks, state, candidate))
             })();
-            let (blocks, state) = match rebuilt {
+            let (blocks, state, candidate) = match rebuilt {
                 Ok(rebuilt) => rebuilt,
                 Err(error) => {
                     for (row, slot, old) in replaced.into_iter().rev() {
@@ -368,6 +370,9 @@ impl Engine {
             };
             self.blocks = blocks;
             self.state = state;
+            if let Some(workspace) = self.checked.as_mut() {
+                workspace.candidate = candidate;
+            }
             self.prev_t = None;
             self.params_dirty = false;
             self.durable_restore_ready = false;

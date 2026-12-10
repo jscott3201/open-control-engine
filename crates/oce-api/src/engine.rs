@@ -32,6 +32,8 @@ use crate::projection::project_resolved_model;
 /// Fields are `pub(crate)`: the split-out method modules (`params`/`frame`/`io`) and the
 /// in-crate test harness read engine state directly, but nothing escapes the crate.
 pub struct Engine {
+    /// Allocated only by the checked constructor. Loads replace its candidate at commit.
+    pub(crate) checked: Option<Box<crate::execution_mode::CheckedWorkspace>>,
     /// Host admission policy, independent of the loaded model and continuation state.
     pub(crate) cxf_byte_limit: usize,
     /// Host frame-admission policy for non-finite Real inputs; outside run state and its codecs.
@@ -86,7 +88,15 @@ impl Engine {
     /// Load CXF with [`Engine::load_cxf`], then prepare and execute frames. Never panics.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_execution_mode(crate::ExecutionMode::Reference)
+    }
+
+    /// Construct an empty engine with a fixed execution mode. All loads and parameter rebuilds
+    /// use this mode. To change it, restore a compatible continuation in a new target engine.
+    #[must_use]
+    pub fn with_execution_mode(mode: crate::ExecutionMode) -> Self {
         Self {
+            checked: (mode == crate::ExecutionMode::Checked).then(Box::default),
             cxf_byte_limit: crate::MAX_CXF_BYTES,
             non_finite_input_policy: crate::NonFiniteInputPolicy::default(),
             model: Arc::new(ModelGraph::new()),
@@ -190,8 +200,9 @@ impl Engine {
             // BUILD (off the tick): schedule + state. `?` on `compile` maps `BuildError` → `OcError`.
             capture.enter(DiagnosticStage::Schedule);
             let schedule = compile(&model, &blocks).map_err(|err| capture.build_refusal(err))?;
-            let state =
+            let mut state =
                 allocate_state(&model, &blocks).map_err(|err| capture.build_refusal(err))?;
+            let candidate = self.execution_mode().build(&model, &blocks, &mut state)?;
             let params = ParamTable::build_at_load(&model);
             capture.enter(DiagnosticStage::Semantics);
             let semantics = oce_semantics::resolve(&model).map_err(|err| OcError::Load {
@@ -228,6 +239,9 @@ impl Engine {
             self.blocks = blocks;
             self.schedule = schedule;
             self.state = state;
+            if let Some(workspace) = self.checked.as_mut() {
+                workspace.candidate = candidate;
+            }
             self.io = io;
             self.params = params;
             self.mode = RunMode::Running;

@@ -7,7 +7,7 @@
 //! `TrueHoldWithReset` and `VariablePulse`'s hold). A host frame clock whose period is not a
 //! power of two cannot hold its instants exactly, so the frame a whole-frame duration names is
 //! often a rounding short of the computed expiry, and an exact comparison then answers one frame
-//! late. [`dwell_reached`] is the one comparison all of those classes make instead:
+//! late. [`dwell_reached_with_probe`] is the one comparison all of those classes make instead:
 //!
 //! ```text
 //! value >= target   or   target - value <= min(1e-9 * d + 4 * ulp(max(|t|, |target|)), d / 4)
@@ -50,6 +50,7 @@ const CAP: f64 = 0.25;
 /// On a clock at or above zero the answer, once true, stays true as `value` grows with `t`. On a
 /// negative clock the scale shrinks toward zero, so that does not hold across a power of two
 /// (design note, section 2.4). Never panics.
+#[cfg(test)]
 pub(crate) fn dwell_reached(value: f64, target: f64, duration: f64, t: f64) -> bool {
     dwell_reached_with_probe(crate::numeric::Probe::default(), value, target, duration, t)
 }

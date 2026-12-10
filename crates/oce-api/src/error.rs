@@ -6,6 +6,11 @@
 
 use oce_diag::Diagnostic;
 
+/// Render an optional authored subject only at the display boundary.
+pub(crate) fn display_subject(subject: Option<&str>) -> String {
+    subject.map_or_else(|| "<unknown>".into(), oce_diag::quoted_identifier)
+}
+
 /// Opaque diagnostics retained across a failed load's stage boundary.
 ///
 /// [`OcError::all_diagnostics`] exposes the complete stream without cloning the terminal error's
@@ -33,6 +38,29 @@ impl std::error::Error for LoadErrorContext {
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum OcError {
+    /// Checked initialization failed before installation of the new model.
+    #[error("checked load at {}: {reason}", display_subject(.subject.as_deref()))]
+    CheckedLoad {
+        /// Authored instance IRI when the refusal names a block.
+        subject: Option<std::sync::Arc<str>>,
+        /// Specific checked construction refusal.
+        reason: crate::CheckedLoadError,
+    },
+    /// Checked evaluation refused the frame. The clock and last accepted image are unchanged.
+    #[error("numeric fault at {}: {fault}", display_subject(.subject.as_deref()))]
+    Numeric {
+        /// Canonical boundary path or authored block IRI when available.
+        subject: Option<std::sync::Arc<str>>,
+        /// Numeric classification and first observation.
+        fault: crate::NumericFault,
+    },
+    /// The attempted frame exceeded its warning reservation without publishing anything.
+    #[error("checked frame exceeded its warning reservation")]
+    #[non_exhaustive]
+    WarningStorage,
+    /// A checked driver refusal without a more specific facade translation.
+    #[error("checked frame refused: {0}")]
+    CheckedFrame(oce_graph::frame::CheckedFrameError),
     /// Serialized CXF exceeded the engine's byte limit, before parsing or engine mutation.
     /// Carries counts only, never input content; has no source or structured diagnostics.
     #[error("serialized CXF size {actual_bytes} bytes exceeds limit {limit_bytes} bytes")]

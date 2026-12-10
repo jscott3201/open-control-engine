@@ -66,7 +66,7 @@ outputs and D emitted warnings (these cases have at most one):
 Preparation uses N+2 buffers for nonempty N. Historical commit capture used B+1 buffers for nonempty B, with
 `B * size_of::<(String, Value)>() + sum(path_bytes)` bytes; zero B allocates none. Each warning
 copies its source/message and grows a Vec geometrically (one warning uses four event slots).
-Value cloning preserves bits and shares immutable String payloads. This budget is structural:
+Value cloning preserves bits and shares immutable String payloads. This reference-mode budget is structural:
 no shadow RunState, whole-engine copy or rollback. Existing evaluator allocations, notably wide
 Sort, remain a separate baseline cost; this fixture census does not erase them.
 

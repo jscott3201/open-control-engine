@@ -162,7 +162,7 @@ impl Block for Derivative {
         if (t_raw.is_nan() || t_raw < MIN_PARAM) && region[DERIVATIVE_T_WARNED_WORD] == 0 {
             ctx.warn(
                 "CDL.Reals.Derivative",
-                "Derivative: time-constant input T is NaN or below the 100*eps floor; clamping T_nonZero to 1e-13",
+                crate::warning_budget::DERIVATIVE_WARNING,
             );
             region[DERIVATIVE_T_WARNED_WORD] = 1;
         }

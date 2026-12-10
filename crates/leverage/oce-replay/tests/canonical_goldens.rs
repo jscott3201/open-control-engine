@@ -66,8 +66,7 @@ pub const CSV_INSTANTS: &str = "stamp,TZon,TSet,comment\n\
 2026-11-08T05:30:15+05:30,294.5,NA,NA TSet is held\n\
 2026-11-08T00:00:20.5Z,295.25,295.15,fraction\n";
 
-fn csv_instants() -> Trace {
-    let engine = load("generic_time_suppression");
+fn csv_instants(engine: oce_api::Engine) -> Trace {
     let specs = [
         ColumnSpec::new("TZon", ColumnKind::Real),
         ColumnSpec::new("TSet", ColumnKind::Real),
@@ -134,7 +133,7 @@ fn the_every_status_trace_matches_its_golden() {
 
 #[test]
 fn the_csv_instants_trace_matches_its_golden() {
-    let trace = csv_instants();
+    let trace = csv_instants(load("generic_time_suppression"));
     let times: Vec<f64> = trace.times().to_vec();
     assert_eq!(times, [0.0, 5.0, 10.0, 15.0, 20.5]);
     assert_eq!(trace.status(), [0, 0, 1, 1, 0]);
@@ -144,6 +143,90 @@ fn the_csv_instants_trace_matches_its_golden() {
         Some("2026-11-08T00:00:00Z")
     );
     check("csv_instants", &trace);
+}
+
+#[test]
+fn finite_replay_from_a_reference_checkpoint_differs_only_in_the_mode_byte() {
+    use oce_api::{Engine, ExecutionMode, Value};
+    let mut reference = load("generic_time_suppression");
+    let slots = reference.frame_slots().unwrap();
+    let initial = [Value::Real(292.0), Value::Real(296.0)];
+    assert_eq!(
+        reference
+            .execute_slots(&slots, -1.0, &initial)
+            .unwrap()
+            .sequence(),
+        1
+    );
+    let checkpoint = reference.checkpoint().unwrap();
+    let mut checked = Engine::with_execution_mode(ExecutionMode::Checked);
+    checked
+        .load_cxf(&fixtures::g36_bytes("generic_time_suppression"))
+        .unwrap();
+    checked.restore_checkpoint(&checkpoint).unwrap();
+    let reference = csv_instants(reference);
+    let checked = csv_instants(checked);
+    assert_eq!(reference.status(), [0, 0, 1, 1, 0]);
+    assert_eq!(checked.status(), reference.status());
+    assert_eq!(reference.meta().execution_mode, ExecutionMode::Reference);
+    assert_eq!(checked.meta().execution_mode, ExecutionMode::Checked);
+    let (a, b) = (reference.canonical_bytes(), checked.canonical_bytes());
+    assert_eq!(a.len(), b.len());
+    assert_eq!(
+        a.iter().zip(&b).filter(|(a, b)| a != b).collect::<Vec<_>>(),
+        [(&0, &1)]
+    );
+}
+
+#[test]
+fn checked_replay_records_a_numeric_refusal_then_executes_the_next_row() {
+    use oce_api::{Engine, ExecutionMode, Value};
+    use oce_replay::{EngineRefusal, OnRefusal, RefusalCause};
+
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Checked);
+    engine
+        .load_cxf(include_bytes!(
+            "../../../../tests/fixtures/checked_execution/divide_stage.jsonld"
+        ))
+        .unwrap();
+    let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
+    let frames = vec![
+        (
+            0.0,
+            vec![Value::Real(0.0), Value::Boolean(false), Value::Real(1.0)],
+        ),
+        (
+            1.0,
+            vec![Value::Real(1.0), Value::Boolean(false), Value::Real(0.5)],
+        ),
+    ];
+    let source = fixtures::columnar(&map, &frames);
+    let mut options = ReplayOptions::new(TimeBase::Recorded);
+    options.on_refusal = OnRefusal::RecordAndContinue;
+    let (_, trace) = Replay::new(engine, map, source, options)
+        .unwrap()
+        .run()
+        .unwrap();
+    assert_eq!(trace.status(), [4, 0]);
+    let [row] = trace.refusals() else {
+        panic!("expected one refusal")
+    };
+    assert_eq!(row.frame, 0);
+    assert!(matches!(
+        row.cause,
+        RefusalCause::Engine {
+            refusal: EngineRefusal::Numeric,
+            ..
+        }
+    ));
+    assert_eq!(
+        trace
+            .diagnostics()
+            .iter()
+            .map(|w| (w.frame, w.message.as_str()))
+            .collect::<Vec<_>>(),
+        [(1, "first"), (1, "second")]
+    );
 }
 
 #[test]

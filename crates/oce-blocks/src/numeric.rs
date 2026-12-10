@@ -5,7 +5,7 @@ use core::cell::Cell;
 
 #[path = "numeric_expression.rs"]
 mod expression;
-pub use expression::Expression;
+pub use expression::{Expression, NumericExpression};
 
 #[path = "numeric_state.rs"]
 mod state;

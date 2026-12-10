@@ -336,7 +336,8 @@ never change a receipt byte. After the run, in order:
 1. a refusal about the run rather than the frame (`EngineRefusal::Run`) is the error
    `run-refused`;
 2. any other refused frame fails the scenario with one `frame-refused` record at its tick, with
-   the refusal's kebab-case class (`input-domain` and the eight others, `ENGINE_REFUSAL_CLASSES`).
+   the refusal's kebab-case class (for example, `input-domain`, from
+   `REFERENCE_ENGINE_REFUSAL_CLASSES`).
    Instants before it are compared and counted; instants at and after it are not, and coverage is
    not checked;
 3. otherwise every window must hold an executed tick (`window-uncovered` if one does not, which

@@ -80,6 +80,14 @@ fn model_id_prefix(model_id: &str) -> &str {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EngineStateError {
+    /// A structurally valid continuation contained non-finite live numeric state.
+    #[error("numeric restore fault at {}: {fault}", crate::error::display_subject(.subject.as_deref()))]
+    Numeric {
+        /// Authored IRI of the instance, when present.
+        subject: Option<std::sync::Arc<str>>,
+        /// First invalid live observation, relative to the target executable.
+        fault: crate::NumericFault,
+    },
     /// A frame unwound during staging or evaluation. Frames, `get_output`, `watch` and state
     /// capture refuse until a successful reload or compatible full restore.
     #[error("a previous frame unwound during evaluation; reload or restore known-good state")]
@@ -568,6 +576,19 @@ impl Engine {
         // A clock beyond the frame-time limit would refuse every later frame; refuse it here.
         if state_t.abs() > crate::MAX_FRAME_TIME_MAGNITUDE {
             return invalid_global("model time exceeds MAX_FRAME_TIME_MAGNITUDE");
+        }
+        if self.checked.is_some() {
+            oce_graph::frame::Candidate::check_restore(
+                &self.model,
+                &self.blocks,
+                &self.state,
+                &image.words,
+                &values,
+            )
+            .map_err(|fault| EngineStateError::Numeric {
+                subject: self.numeric_subject(fault),
+                fault,
+            })?;
         }
         Ok(PreparedRestore {
             values,

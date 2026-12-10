@@ -44,6 +44,7 @@ fn trace(outputs: Vec<(String, TraceColumn)>, kinds: &[TraceKind]) -> Trace {
             duplicate_time: DuplicateTime::Refuse,
             on_refusal: OnRefusal::Stop,
             non_finite: NonFiniteInputPolicy::Refuse,
+            execution_mode: oce_api::ExecutionMode::Reference,
             retains_inputs: false,
             snapshot_every: None,
             snapshot_at: Vec::new(),
@@ -126,6 +127,23 @@ fn the_frame_section_encodes_each_column_in_order_with_its_width() {
     let at = bytes.len() - tail - frame.len();
     assert_eq!(&bytes[at..bytes.len() - tail], &frame[..]);
     assert_eq!(&bytes[bytes.len() - tail..], &[0_u8; 24]);
+}
+
+#[test]
+fn mode_byte_immediately_follows_boundary_policy() {
+    let mut empty = trace(Vec::new(), &[]);
+    // Magic and version, two empty schemas, time base and two times, duplicate and refusal.
+    let policy_at = 12 + 16 + 17 + 2;
+    for (mode, tag) in [
+        (oce_api::ExecutionMode::Reference, 0),
+        (oce_api::ExecutionMode::Checked, 1),
+    ] {
+        empty.meta.execution_mode = mode;
+        assert_eq!(
+            &empty.canonical_bytes()[policy_at..policy_at + 3],
+            &[1, tag, 0]
+        );
+    }
 }
 
 #[test]

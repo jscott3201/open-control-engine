@@ -46,9 +46,14 @@ use oce_model::{ConnectorId, Model, Value, enum_descriptor};
 
 use crate::{EvalContext, RunState, Schedule, eval_tick};
 
-// The public mode selector follows in the next slice of #653.
-#[allow(dead_code, reason = "the checked driver has no public caller yet")]
 pub(crate) mod candidate;
+mod numeric;
+#[doc(hidden)]
+pub use candidate::Candidate;
+pub use numeric::{
+    CheckedFrameError, CheckedLoadError, NumericExpression, NumericFault, NumericKind,
+    NumericOrigin, NumericPass, NumericSite,
+};
 
 /// The largest accepted frame-time magnitude in model seconds: `f64::MAX / 4` (exactly
 /// `2^1022 · (1 − 2^−53)`), about 4.49e307.

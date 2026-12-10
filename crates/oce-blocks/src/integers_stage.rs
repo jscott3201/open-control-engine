@@ -9,7 +9,7 @@ use alloc::string::String;
 
 use oce_model::{ParamTable, Value};
 
-use crate::dwell::{dwell_reached, dwell_reached_with_probe};
+use crate::dwell::dwell_reached_with_probe;
 use crate::dynamics::{PREV_T_UNSET, is_first_tick};
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind};
 
@@ -59,7 +59,7 @@ fn stage_check(probe: Probe<'_>, pre_check: bool, u: f64, threshold: f64, h: f64
 }
 
 /// The source's `when` condition, `time >= pre(tNext) and (checkUpper or not checkLower)`, with
-/// the time comparison made by the dwell-expiry rule ([`dwell_reached`]) for the authored hold
+/// the time comparison made by the dwell-expiry rule ([`dwell_reached_with_probe`]) for the authored hold
 /// `hold`: true at or after `tNext`, and within the tolerance before it.
 ///
 /// After every update the stored condition word is this function of the stored time, `tNext`
@@ -244,6 +244,19 @@ struct StageState {
 }
 
 impl IntegerStage {
+    /// What emission consulted: no deadline on an initial or already-latched firing,
+    /// otherwise the deadline result. Only `Some(true)` reads the input in emission.
+    fn emission_deadline(
+        self,
+        probe: Probe<'_>,
+        region: &[u64],
+        pre: StageState,
+        t: f64,
+    ) -> Option<bool> {
+        (!is_first_tick(region[PREV_T_WORD]) && !pre.prev_when_condition)
+            .then(|| deadline_reached(probe, t, pre.t_next, self.hold_duration))
+    }
+
     /// The stage count the block computes with: `n`, or 1 for an `n` below 1, which only a
     /// direct construction can hold (the registry clamps it, and the loader refuses it).
     pub(crate) fn safe_n(self) -> i64 {
@@ -331,9 +344,9 @@ impl IntegerStage {
         let t = ctx.t();
         let pre = self.stored_or_initial(ctx, region);
         let hold = self.hold_duration;
-        let emit_tested_deadline = !is_first_tick(region[PREV_T_WORD]) && !pre.prev_when_condition;
+        let deadline = self.emission_deadline(Probe::default(), region, pre, t);
         // Emit read the input only if the previous condition could rise at this instant.
-        let emit_read_input = emit_tested_deadline && dwell_reached(t, pre.t_next, hold, t);
+        let emit_read_input = deadline == Some(true);
         let u = if emit_read_input {
             crate::read_real(inputs, 0)
         } else {
@@ -364,7 +377,7 @@ impl IntegerStage {
             pre.lower_threshold,
             self.h,
         );
-        let condition = if emit_tested_deadline {
+        let condition = if deadline.is_some() {
             emit_read_input && (check_upper || !check_lower)
         } else {
             when_condition(t, pre.t_next, check_upper, check_lower, hold, ctx.numeric)
@@ -478,10 +491,7 @@ impl Block for IntegerStage {
         // checks that solely determine the continuation belong to the update pass.
         let pre = self.stored_or_initial(ctx, region);
         let mut y = pre.y;
-        if !is_first_tick(region[PREV_T_WORD])
-            && !pre.prev_when_condition
-            && deadline_reached(ctx.numeric, ctx.t(), pre.t_next, self.hold_duration)
-        {
+        if self.emission_deadline(ctx.numeric, region, pre, ctx.t()) == Some(true) {
             let u = ctx.real_input(inputs, 0);
             if stage_check(
                 ctx.numeric,

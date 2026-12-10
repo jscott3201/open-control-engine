@@ -1,9 +1,171 @@
 //! Closed vocabulary of intermediate Real operations.
 
+/// Public identifier for an intermediate on the active equation path, interpreted with
+/// the class and engine version in the diagnostic. Existing numeric IDs do not move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct NumericExpression(Expression);
+
+impl core::fmt::Display for NumericExpression {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl From<Expression> for NumericExpression {
+    fn from(value: Expression) -> Self {
+        Self(value)
+    }
+}
+
+macro_rules! names {
+    ($($site:ident => $label:literal),+ $(,)?) => {
+        impl NumericExpression {
+            /// All identifiers in ID order.
+            pub const ALL: &'static [Self] = &[$(Self(Expression::$site)),+];
+            /// Stable diagnostic spelling.
+            #[must_use]
+            pub const fn as_str(self) -> &'static str {
+                match self.0 { $(Expression::$site => $label),+ }
+            }
+            /// Numeric diagnostic identifier.
+            #[must_use]
+            pub const fn id(self) -> u8 { self.0 as u8 }
+        }
+    }
+}
+
+names! {
+    AngularFrequency => "angular-frequency",
+    CheckpointDifference => "checkpoint-difference",
+    CheckpointFraction => "checkpoint-fraction",
+    CheckpointIncrement => "checkpoint-increment",
+    ClockTolerance => "clock-tolerance",
+    CycleIndex => "cycle-index",
+    DecimalFactor => "decimal-factor",
+    DelayElapsedTime => "delay-elapsed-time",
+    DelayThreshold => "delay-threshold",
+    DelayedTime => "delayed-time",
+    DerivativeDifference => "derivative-difference",
+    DerivativeGain => "derivative-gain",
+    DerivativeScale => "derivative-scale",
+    DerivativeSeed => "derivative-seed",
+    DerivativeSeedOffset => "derivative-seed-offset",
+    DerivativeSeedProduct => "derivative-seed-product",
+    DerivativeTerm => "derivative-term",
+    DerivativeTime => "derivative-time",
+    DryAirEnthalpy => "dry-air-enthalpy",
+    DryBulbTerm => "dry-bulb-term",
+    DutyChange => "duty-change",
+    DwellGap => "dwell-gap",
+    ElapsedTime => "elapsed-time",
+    ElapsedWindows => "elapsed-windows",
+    EndTime => "end-time",
+    FallingStep => "falling-step",
+    FilterIncrement => "filter-increment",
+    FilterNumerator => "filter-numerator",
+    FilterStepRatio => "filter-step-ratio",
+    FilteredValue => "filtered-value",
+    FoldedPhase => "folded-phase",
+    HoldElapsedTime => "hold-elapsed-time",
+    HoldIncrement => "hold-increment",
+    HoldTimer => "hold-timer",
+    HumidityRatio => "humidity-ratio",
+    HumiditySquareRoot => "humidity-square-root",
+    HumidityToPower15 => "humidity-to-power-15",
+    IcePressureExponent => "ice-pressure-exponent",
+    IcePressurePowerNegative125 => "ice-pressure-power-negative-125",
+    IcePressurePowerNegative15 => "ice-pressure-power-negative-15",
+    IcePressureTermNegative125 => "ice-pressure-term-negative-125",
+    IcePressureTermNegative15 => "ice-pressure-term-negative-15",
+    IceSublimationPressure => "ice-sublimation-pressure",
+    IntegerTableEntry => "integer-table-entry",
+    IntegralIncrement => "integral-increment",
+    IntegralSum => "integral-sum",
+    Intercept => "intercept",
+    InterpolatedIntegral => "interpolated-integral",
+    InterpolatedValue => "interpolated-value",
+    InterpolationFraction => "interpolation-fraction",
+    LiquidPressureExponentTerm => "liquid-pressure-exponent-term",
+    LiquidSaturationPressure => "liquid-saturation-pressure",
+    LogVaporPressure => "log-vapor-pressure",
+    LowerHysteresisThreshold => "lower-hysteresis-threshold",
+    MinimumCyclePeriod => "minimum-cycle-period",
+    MoistureContribution => "moisture-contribution",
+    Multiple => "multiple",
+    NormalizedError => "normalized-error",
+    OffsetTime => "offset-time",
+    PercentHumidity => "percent-humidity",
+    PeriodicRange => "periodic-range",
+    PeriodicTableTime => "periodic-table-time",
+    Phase => "phase",
+    PhaseAdvance => "phase-advance",
+    PressureDifference => "pressure-difference",
+    PreviousMaximum => "previous-maximum",
+    ProofTimerElapsedTime => "proof-timer-elapsed-time",
+    ProportionalPlusDerivative => "proportional-plus-derivative",
+    ProportionalTerm => "proportional-term",
+    Quotient => "quotient",
+    RampIncrement => "ramp-increment",
+    RampProduct => "ramp-product",
+    ResetIntegralTerm => "reset-integral-term",
+    Rise => "rise",
+    RisingStep => "rising-step",
+    Run => "run",
+    SampleBoundary => "sample-boundary",
+    SampleBoundaryOffset => "sample-boundary-offset",
+    SampleClockTolerance => "sample-clock-tolerance",
+    SampleElapsedTime => "sample-elapsed-time",
+    SampleIndex => "sample-index",
+    SamplePhase => "sample-phase",
+    SamplePhaseMultiple => "sample-phase-multiple",
+    SamplePhaseQuotient => "sample-phase-quotient",
+    SampleSum => "sample-sum",
+    ScaledInput => "scaled-input",
+    ScaledPhase => "scaled-phase",
+    ScaledTableTime => "scaled-table-time",
+    SegmentDuration => "segment-duration",
+    SegmentElapsedTime => "segment-elapsed-time",
+    SetpointMinusMeasurement => "setpoint-minus-measurement",
+    ShiftInPeriods => "shift-in-periods",
+    Slope => "slope",
+    SlopeTimesLimitedInput => "slope-times-limited-input",
+    SlopeTimesX2 => "slope-times-x2",
+    SolarEventSeconds => "solar-event-seconds",
+    SolarEventTime => "solar-event-time",
+    StageDeadline => "stage-deadline",
+    Sum => "sum",
+    TableDifference => "table-difference",
+    TableElapsedTime => "table-elapsed-time",
+    TableIncrement => "table-increment",
+    TemperaturePlusHumidity => "temperature-plus-humidity",
+    TimeSinceAnchor => "time-since-anchor",
+    TimerThreshold => "timer-threshold",
+    UnixTime => "unix-time",
+    UnlimitedOutput => "unlimited-output",
+    UpperHysteresisThreshold => "upper-hysteresis-threshold",
+    VaporEnthalpy => "vapor-enthalpy",
+    VaporPressure => "vapor-pressure",
+    WeightedFilterInput => "weighted-filter-input",
+    WeightedSum => "weighted-sum",
+    WeightedTerm => "weighted-term",
+    WholePeriods => "whole-periods",
+    WindowClockTolerance => "window-clock-tolerance",
+    WindowIntegral => "window-integral",
+    IntegralSlope => "integral-slope",
+    AntiWindupNumerator => "anti-windup-numerator",
+    AntiWindupDenominator => "anti-windup-denominator",
+    AntiWindupCorrection => "anti-windup-correction",
+    CorrectedIntegralError => "corrected-integral-error",
+    IntegralGain => "integral-gain",
+    SampleDifference => "sample-difference",
+    FirstSampleCutoff => "first-sample-cutoff",
+}
+
 /// Identifies an arithmetic site independently of its address or diagnostic spelling.
 /// Values are explicit: adding an operation does not renumber an existing site.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Expression {
     /// `angular frequency`.
     AngularFrequency = 0,
