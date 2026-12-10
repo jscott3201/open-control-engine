@@ -120,7 +120,11 @@ impl RingGeometry {
         let too_close = count >= 2 && t - self.point(region, count - 2).0 < 2.0 * self.resolution;
         if too_close || count >= self.capacity {
             if region[COALESCED_WORD] == 0 {
-                ctx.warn("CDL.Reals.MovingAverage", COALESCED_WARNING);
+                ctx.warn(
+                    "CDL.Reals.MovingAverage",
+                    crate::RuntimeWarningCode::MovingAverageCoalesced,
+                    COALESCED_WARNING,
+                );
                 region[COALESCED_WORD] = 1;
             }
             self.write(ctx.numeric, region, count - 1, t, mu);

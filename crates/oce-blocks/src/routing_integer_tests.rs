@@ -11,14 +11,14 @@ use super::{
 
 #[derive(Default)]
 struct CapturingDiagnostics {
-    events: RefCell<Vec<(String, String, Time)>>,
+    events: RefCell<Vec<(String, String, Time, crate::RuntimeWarningCode)>>,
 }
 
 impl Diagnostics for CapturingDiagnostics {
-    fn warn(&self, source: &str, message: &str, t: Time) {
+    fn warn(&self, source: &str, _: u32, code: crate::RuntimeWarningCode, message: &str, t: Time) {
         self.events
             .borrow_mut()
-            .push((source.to_string(), message.to_string(), t));
+            .push((source.to_string(), message.to_string(), t, code));
     }
 }
 
@@ -190,6 +190,11 @@ fn integer_extractor_warns_and_clamps_runtime_index_without_real_coercion() {
 
     let events = diag.events.borrow();
     assert_eq!(events.len(), 2);
+    assert!(
+        events
+            .iter()
+            .all(|event| event.3 == crate::RuntimeWarningCode::ExtractorIndexClamped)
+    );
     assert_eq!(events[0].0, "CDL.Routing.IntegerExtractor");
     assert_eq!(events[0].1, "The extract index is out of the range.");
     assert_eq!(events[0].2.to_bits(), 12.5f64.to_bits());
@@ -211,6 +216,10 @@ fn integer_extractor_zero_width_direct_construction_warns_and_emits_zero() {
     });
     assert_values(&out, &[i(0)]);
     assert_eq!(diag.events.borrow().len(), 1);
+    assert_eq!(
+        diag.events.borrow()[0].3,
+        crate::RuntimeWarningCode::ExtractorEmpty
+    );
 }
 
 #[test]

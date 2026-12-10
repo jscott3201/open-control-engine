@@ -1,7 +1,7 @@
 1|0000000000000000
-CDL.Utilities.Assert|freezestat tripped|0000000000000000|Warning
-CDL.Utilities.Assert|second warning|0000000000000000|Warning
+CDL.Utilities.Assert|0|assert-condition-false|freezestat tripped|0000000000000000|Warning
+CDL.Utilities.Assert|2|assert-condition-false|second warning|0000000000000000|Warning
 2|0000000000000000
 3|0000000000000000
-CDL.Utilities.Assert|freezestat tripped|0000000000000000|Warning
-CDL.Utilities.Assert|second warning|0000000000000000|Warning
+CDL.Utilities.Assert|0|assert-condition-false|freezestat tripped|0000000000000000|Warning
+CDL.Utilities.Assert|2|assert-condition-false|second warning|0000000000000000|Warning

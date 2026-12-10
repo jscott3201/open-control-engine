@@ -120,6 +120,7 @@ pub use resolved_ports::{
 mod routing;
 mod routing_boolean;
 mod routing_integer;
+mod runtime_warning;
 mod settled;
 mod source_pulse;
 mod source_timetable;
@@ -129,6 +130,7 @@ mod state_contract_sample_clock;
 mod state_contract_stage;
 mod utilities;
 mod warning_budget;
+pub use runtime_warning::RuntimeWarningCode;
 #[doc(hidden)]
 pub use warning_budget::warning_message_bytes;
 
@@ -329,13 +331,21 @@ impl<'a> ResolvedBlockSignature<'a> {
 /// A diagnostics sink for `Utilities.Assert` and unit warnings — injected by the scheduler,
 /// never a global, to keep the crate store-free and side-effect-explicit (`03` §2.4).
 pub trait Diagnostics {
-    /// Emit a warning attributed to `source` at model time `t`.
-    fn warn(&self, source: &str, message: &str, t: Time);
+    /// Emit an advisory at model time `t`; `block_index` is local to the executing model.
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: RuntimeWarningCode,
+        message: &str,
+        t: Time,
+    );
 }
 
 /// Per-tick block execution context. The scheduler owns the diagnostics sink and supplies the
 /// model time; blocks read time through [`Ctx::t`] and report warnings through [`Ctx::warn`].
 pub struct Ctx<'a> {
+    block_index: u32,
     t: Time,
     diag: &'a dyn Diagnostics,
     initial: bool,
@@ -350,6 +360,7 @@ impl<'a> Ctx<'a> {
         Self {
             t,
             diag,
+            block_index: 0,
             initial: false,
             numeric: numeric::Probe::default(),
         }
@@ -360,6 +371,15 @@ impl<'a> Ctx<'a> {
     pub fn with_numeric(mut self, probe: numeric::Probe<'a>) -> Self {
         self.numeric = probe;
         self
+    }
+
+    /// Scope this firing to its executable block. Direct single-block contexts default to index 0.
+    #[must_use]
+    pub fn for_block(&self, block: oce_model::BlockId) -> Self {
+        Self {
+            block_index: block.0,
+            ..*self
+        }
     }
 
     /// Re-evaluate feedthrough maths already observed during emit, for the same inputs
@@ -401,8 +421,9 @@ impl<'a> Ctx<'a> {
     }
 
     /// Emit a warning at this context's model time.
-    pub fn warn(&self, source: &str, message: &str) {
-        self.diag.warn(source, message, self.t);
+    pub fn warn(&self, source: &str, code: RuntimeWarningCode, message: &str) {
+        self.diag
+            .warn(source, self.block_index, code, message, self.t);
     }
 }
 
@@ -410,7 +431,7 @@ impl<'a> Ctx<'a> {
 pub struct NoopDiagnostics;
 
 impl Diagnostics for NoopDiagnostics {
-    fn warn(&self, _source: &str, _message: &str, _t: Time) {}
+    fn warn(&self, _: &str, _: u32, _: RuntimeWarningCode, _: &str, _: Time) {}
 }
 
 /// The core elementary-block contract (CDL §7.6) — the **arena model** (`01` §7/§9, the binding

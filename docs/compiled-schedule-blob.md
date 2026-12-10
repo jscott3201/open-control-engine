@@ -66,6 +66,10 @@ never by the run-local class id. Reals travel as their IEEE-754 bits.
   display units, point-list, trend and semantic metadata stay on the host; they are
   non-computational (§7.17 of the OpenBuildingControl (OBC) specification; ANSI/ASHRAE 231-2026
   §5.13). The `SemanticPoint` payload slots exist for them and the decoder never reads them.
+  A warning from a bare blob identifies its class, cause and executable-local block index.
+  For an authored IRI, use the source map from that compilation. Authenticate both blob and
+  map in a deployment manifest: a namespace rename can leave the blob bytes identical.
+  With no matching map, report the index and code alone.
 - **The CXF document and its parameter expressions.** Bindings are already evaluated.
 - **Host policy.** The non-finite input policy, diagnostics handling, cadence and every
   [host responsibility](host-responsibilities.md) stay with the host.
@@ -482,12 +486,13 @@ still apply.
 The round trip is the standing test that a blob encoded on one machine runs the same everywhere it
 is decoded (issue #403). `crates/oce-conformance/tests/blob_round_trip.rs`, for each of the 47 determinism
 fixtures: load the CXF through the facade, `compile_blob`, decode with `Executable::from_blob`, run
-the same frames through both (the shared 160-frame firmware schedule for the 46 G36 fixtures,
+the same frames through named frames, slots and the decoded blob (the shared 160-frame firmware schedule for the 46 G36 fixtures,
 nine summed 0.1 s frames for `stage_holds`), and
 compare bit for bit after every frame:
 
 - every boundary output, by tag and raw bits (Reals as IEEE-754 hex, never formatted);
-- every warning the frame emitted, in order: source, message and time bits;
+- every warning the frame emitted, in order: class, executable-local block index, cause code,
+  exact message, time bits and Warning level;
 - the raw state words, `Engine::state_words` against `Executable::state_words`, after load and
   after every frame. The portable snapshot is not part of the blob path and is not compared here.
 
@@ -531,7 +536,7 @@ words<TAB><w>                                     state words per snapshot
 load<TAB><word>...                                w words after load
 frame<TAB><k><TAB><time bits><TAB><sequence>      per frame, k from 0
 out<TAB><value>...                                n boundary outputs, slot order
-warn<TAB><source><TAB><message><TAB><time bits>   zero or more, emission order
+warn<TAB><source><TAB><message><TAB><block index><TAB><code><TAB>warning<TAB><time bits>
 state<TAB><word>...                               w words after the frame
 end<TAB><frames>
 ```

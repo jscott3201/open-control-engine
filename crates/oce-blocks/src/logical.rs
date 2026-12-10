@@ -646,7 +646,11 @@ impl Block for SampleTrigger {
         // the whole index range: from `i64::MIN` to the last representable index, `k - last_k`
         // would overflow.
         if flags & SAMPLE_TRIGGER_WARNED == 0 && k > last_k.saturating_add(1) {
-            ctx.warn("CDL.Logical.Sources.SampleTrigger", SAMPLE_SPAN_WARNING);
+            ctx.warn(
+                "CDL.Logical.Sources.SampleTrigger",
+                crate::RuntimeWarningCode::SampleTriggerSpan,
+                SAMPLE_SPAN_WARNING,
+            );
             region[SAMPLE_TRIGGER_FLAGS_WORD] = flags | SAMPLE_TRIGGER_WARNED;
         }
         // Snap to the latest crossed boundary (fire-once).

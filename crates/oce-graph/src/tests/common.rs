@@ -61,14 +61,34 @@ impl Block for TestBlock {
 
 #[derive(Default)]
 pub(super) struct CapturingDiagnostics {
-    pub(super) events: RefCell<Vec<(String, String, f64)>>,
+    pub(super) events: RefCell<Vec<CapturedWarning>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CapturedWarning {
+    pub(super) source: String,
+    pub(super) block_index: u32,
+    pub(super) code: oce_blocks::RuntimeWarningCode,
+    pub(super) message: String,
+    pub(super) time_bits: u64,
 }
 
 impl Diagnostics for CapturingDiagnostics {
-    fn warn(&self, source: &str, message: &str, t: f64) {
-        self.events
-            .borrow_mut()
-            .push((source.to_string(), message.to_string(), t));
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        t: f64,
+    ) {
+        self.events.borrow_mut().push(CapturedWarning {
+            source: source.to_owned(),
+            block_index,
+            code,
+            message: message.to_owned(),
+            time_bits: t.to_bits(),
+        });
     }
 }
 
@@ -96,7 +116,11 @@ impl Block for WarningSource {
         _inputs: &[Value],
         _emit: &mut dyn FnMut(usize, Value),
     ) {
-        ctx.warn("test.WarningSource", "init and tick warning");
+        ctx.warn(
+            "test.WarningSource",
+            oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+            "init and tick warning",
+        );
     }
 }
 

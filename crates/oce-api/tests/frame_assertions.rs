@@ -68,8 +68,10 @@ fn events() -> String {
         for event in report.diagnostics() {
             writeln!(
                 rendered,
-                "{}|{}|{:016x}|{:?}",
+                "{}|{}|{}|{}|{:016x}|{:?}",
                 event.block,
+                event.block_index,
+                event.code.as_str(),
                 event.message,
                 event.t.to_bits(),
                 event.level

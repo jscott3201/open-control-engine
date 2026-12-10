@@ -140,8 +140,11 @@ correlation, including two successes at the same time and an intervening refused
 assertion diagnostics follow the existing **Warning-only** law: warnings do not reject or roll back
 a transition, escalate to an Error level, or implement an interlock. Collection covers execution
 diagnostics, not load/export receipt history, host quality assessments or persistence/write errors.
-Diagnostic source semantics are preserved; no new instance-identity promise is inferred. Wall-clock
-latency measurements are not deterministic replay identity.
+Each warning retains its class, executable-local block index, stable cause code, exact message,
+model-time bits and level. Both `CompletedFrame::instance_path` and `SlotFrame::instance_path`
+resolve the index through that frame's immutable generation of the model's authored IRIs.
+An absent IRI stays absent. A reload cannot relabel a retained result; a recompile may renumber
+blocks, so compare authored paths across compilations. Wall-clock latency is not replay identity.
 
 Producing or retaining an output frame means computation completed, not that an adapter persisted it
 or equipment received it. Execution performs no storage write and has no post-write error path.

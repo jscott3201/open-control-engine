@@ -25,19 +25,41 @@ pub(crate) struct CandidateUnavailable;
 #[derive(Default)]
 struct Warnings {
     // Two successive UTF-8 spans per record; offsets remain valid when the buffer moves.
-    // For instance attribution (#523), carry the block index alongside the record;
-    // the facade resolves its path, as for NumericFault. Do not budget or copy IRI text.
     text: String,
-    records: Vec<(usize, usize, f64)>,
+    records: Vec<WarningRecord>,
     unavailable: bool,
     record_limit: usize,
     text_limit: usize,
 }
 
+struct WarningRecord {
+    split: usize,
+    end: usize,
+    time: f64,
+    block_index: u32,
+    code: oce_blocks::RuntimeWarningCode,
+}
+
+// Keep the checked-warning reservation in the host budgets tied to both built image layouts.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(size_of::<WarningRecord>() == 32);
+#[cfg(all(
+    target_pointer_width = "32",
+    any(target_arch = "arm", target_arch = "riscv32")
+))]
+const _: () = assert!(size_of::<WarningRecord>() == 24);
+
 struct WarningBuffer<'a>(RefCell<&'a mut Warnings>);
 
 impl Diagnostics for WarningBuffer<'_> {
-    fn warn(&self, source: &str, message: &str, time: f64) {
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        time: f64,
+    ) {
         let mut warnings = self.0.borrow_mut();
         if warnings.unavailable {
             return;
@@ -56,7 +78,13 @@ impl Diagnostics for WarningBuffer<'_> {
         let split = warnings.text.len();
         warnings.text.push_str(message);
         let end = warnings.text.len();
-        warnings.records.push((split, end, time));
+        warnings.records.push(WarningRecord {
+            split,
+            end,
+            time,
+            block_index,
+            code,
+        });
     }
 }
 
@@ -76,9 +104,15 @@ impl Warnings {
 
     fn deliver(&self, sink: &dyn Diagnostics) {
         let mut start = 0;
-        for &(split, end, time) in &self.records {
-            sink.warn(&self.text[start..split], &self.text[split..end], time);
-            start = end;
+        for record in &self.records {
+            sink.warn(
+                &self.text[start..record.split],
+                record.block_index,
+                record.code,
+                &self.text[record.split..record.end],
+                record.time,
+            );
+            start = record.end;
         }
     }
 

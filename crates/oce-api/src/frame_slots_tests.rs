@@ -102,7 +102,7 @@ fn inject(cause: &str, engine: &mut Engine, slots: &mut FrameSlots) -> f64 {
                 .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
                 .unwrap();
         }
-        "stale" => slots.generation = Arc::new(()),
+        "stale" => slots.generation = Arc::default(),
         "nan" => time = f64::NAN,
         "infinity" => time = f64::INFINITY,
         "negative-infinity" => time = f64::NEG_INFINITY,
@@ -137,7 +137,7 @@ fn named_refusal(cause: &str, advanced: bool) -> OcError {
     let mut slots = engine.frame_slots().unwrap();
     frame.time = inject(cause, &mut engine, &mut slots);
     if cause == "stale" {
-        frame.generation = Arc::new(());
+        frame.generation = Arc::default();
     }
     engine.execute_frame(frame).unwrap_err()
 }

@@ -12,28 +12,34 @@ use syn::{
 // callers of the same emitting helper, so pin the callers as well as the statement.
 const SITES: &[(&str, &str)] = &[
     // Ctx::warn forwards to the sink; this is not an additional per-instance record.
-    ("lib.rs", "self.diag.warn(source,message,self.t);"),
+    (
+        "lib.rs",
+        "self.diag.warn(source,self.block_index,code,message,self.t);",
+    ),
     (
         "logical.rs",
-        r#"ctx.warn("CDL.Logical.Sources.SampleTrigger",SAMPLE_SPAN_WARNING);"#,
+        r#"ctx.warn("CDL.Logical.Sources.SampleTrigger",crate::RuntimeWarningCode::SampleTriggerSpan,SAMPLE_SPAN_WARNING);"#,
     ),
     (
         "reals_filters.rs",
-        r#"ctx.warn("CDL.Reals.Derivative",crate::warning_budget::DERIVATIVE_WARNING);"#,
+        r#"ctx.warn("CDL.Reals.Derivative",crate::RuntimeWarningCode::DerivativeTimeConstantClamped,crate::warning_budget::DERIVATIVE_WARNING);"#,
     ),
     (
         "reals_moving_average.rs",
-        r#"ctx.warn("CDL.Reals.MovingAverage",COALESCED_WARNING);"#,
+        r#"ctx.warn("CDL.Reals.MovingAverage",crate::RuntimeWarningCode::MovingAverageCoalesced,COALESCED_WARNING);"#,
     ),
     (
         "reals_sources.rs",
-        "ctx.warn(self.signature().class_path,crate::warning_budget::CALENDAR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::CalendarTimeUnavailable,crate::warning_budget::CALENDAR_WARNING);",
     ),
     (
         "reals_transcendental.rs",
-        r#"ctx.warn("CDL.Reals.Atan2",crate::warning_budget::ATAN2_WARNING);"#,
+        r#"ctx.warn("CDL.Reals.Atan2",crate::RuntimeWarningCode::Atan2BothZero,crate::warning_budget::ATAN2_WARNING);"#,
     ),
-    ("reals_transcendental.rs", "ctx.warn(class_path,message);"),
+    (
+        "reals_transcendental.rs",
+        "ctx.warn(class_path,crate::RuntimeWarningCode::LogDomain,message);",
+    ),
     (
         "reals_transcendental.rs",
         r#"warn_if_not_positive(ctx,"CDL.Reals.Log",LOG_DOMAIN_WARNING,u);"#,
@@ -44,35 +50,35 @@ const SITES: &[(&str, &str)] = &[
     ),
     (
         "routing.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorEmpty,EXTRACTOR_WARNING);",
     ),
     (
         "routing.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorIndexClamped,EXTRACTOR_WARNING);",
     ),
     (
         "routing_boolean.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorEmpty,EXTRACTOR_WARNING);",
     ),
     (
         "routing_boolean.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorIndexClamped,EXTRACTOR_WARNING);",
     ),
     (
         "routing_integer.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorEmpty,EXTRACTOR_WARNING);",
     ),
     (
         "routing_integer.rs",
-        "ctx.warn(self.signature().class_path,EXTRACTOR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::ExtractorIndexClamped,EXTRACTOR_WARNING);",
     ),
     (
         "utilities.rs",
-        "ctx.warn(self.signature().class_path,crate::warning_budget::SOLAR_WARNING);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::SunRiseSetUnavailable,crate::warning_budget::SOLAR_WARNING);",
     ),
     (
         "utilities.rs",
-        "ctx.warn(self.signature().class_path, &self.message);",
+        "ctx.warn(self.signature().class_path,crate::RuntimeWarningCode::AssertConditionFalse, &self.message);",
     ),
 ];
 
@@ -206,6 +212,88 @@ fn warning_statements_and_shared_helper_callers_match_the_reservation_inventory(
         .collect();
     expected.sort();
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn runtime_warning_names_are_exact_and_reserved_only_for_their_producers() {
+    use crate::RuntimeWarningCode::{self, *};
+    let entries = [
+        (
+            MovingAverageCoalesced,
+            "moving-average-coalesced",
+            &["CDL.Reals.MovingAverage"][..],
+        ),
+        (
+            DerivativeTimeConstantClamped,
+            "derivative-time-constant-clamped",
+            &["CDL.Reals.Derivative"],
+        ),
+        (Atan2BothZero, "atan2-both-zero", &["CDL.Reals.Atan2"]),
+        (
+            LogDomain,
+            "log-domain",
+            &["CDL.Reals.Log", "CDL.Reals.Log10"],
+        ),
+        (
+            ExtractorEmpty,
+            "extractor-empty",
+            &[
+                "CDL.Routing.BooleanExtractor",
+                "CDL.Routing.RealExtractor",
+                "CDL.Routing.IntegerExtractor",
+            ],
+        ),
+        (
+            ExtractorIndexClamped,
+            "extractor-index-clamped",
+            &[
+                "CDL.Routing.BooleanExtractor",
+                "CDL.Routing.RealExtractor",
+                "CDL.Routing.IntegerExtractor",
+            ],
+        ),
+        (
+            CalendarTimeUnavailable,
+            "calendar-time-unavailable",
+            &["CDL.Reals.Sources.CalendarTime"],
+        ),
+        (
+            SunRiseSetUnavailable,
+            "sun-rise-set-unavailable",
+            &["CDL.Utilities.SunRiseSet"],
+        ),
+        (
+            AssertConditionFalse,
+            "assert-condition-false",
+            &["CDL.Utilities.Assert"],
+        ),
+        (
+            SampleTriggerSpan,
+            "sample-trigger-span",
+            &["CDL.Logical.Sources.SampleTrigger"],
+        ),
+    ];
+    for (code, spelling, _) in entries {
+        assert_eq!(code.as_str(), spelling);
+        assert_eq!(RuntimeWarningCode::parse(spelling), Some(code));
+    }
+    for entry in crate::registry::all_entries() {
+        let expected: Vec<_> = entries
+            .iter()
+            .filter(|(_, _, classes)| classes.contains(&entry.class_path))
+            .map(|e| e.0)
+            .collect();
+        assert_eq!(
+            RuntimeWarningCode::for_class(entry.class_path),
+            expected,
+            "{}",
+            entry.class_path
+        );
+    }
+    assert!(RuntimeWarningCode::for_class("Unregistered").is_empty());
+    for text in ["", "Log-Domain", "log-domain "] {
+        assert_eq!(RuntimeWarningCode::parse(text), None);
+    }
 }
 
 #[test]

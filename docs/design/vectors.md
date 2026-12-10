@@ -73,14 +73,16 @@ declared instants; `TimeBase::Grid { t0, step }` ticks at `t0 + k * step` and st
 passes the last source row; `Trace::check_coverage` counts executed rows only; a `DiagnosticRow` is
 `frame`, `block`, `message`, `time`, `level`; an engine refusal is the closed `EngineRefusal` class.
 
-**Run-time warnings carry no code.** `oce_api::AssertEvent` is `block`, `message`, `t` and `level`
+**Warning identity at the time of this design.** The original `oce_api::AssertEvent` contained `block`, `message`, `t` and `level`
 (`crates/oce-api/src/observations.rs`), and `AssertLevel` has one variant, `Warning`. Its rustdoc
 calls `block` the "Producer-supplied diagnostic source, currently class-level rather than instance
 identity": the class path (`CDL.Utilities.Assert`, `CDL.Reals.MovingAverage`), never the instance
 that warned.
 `message` is free text, the authored `message` parameter for `CDL.Utilities.Assert` and an
-engine-written sentence otherwise. Only load-time diagnostics carry a code
-(`oce_diag::DiagCode::as_str`, kebab-case).
+engine-written sentence otherwise. At that point only load-time diagnostics carried a code.
+The [runtime warning contract](runtime-warnings.md) adds a cause and executable-local index
+to emitted events, and the historical trace also retains the optional authored path. The
+class/message vector matcher described here is unchanged by that execution change.
 
 **The CLI** (GitHub #491). `Exit` is `Yes` 0, `No` 1, `Error` 2. Stdout carries one document, the
 command's product or the `oce-report/1` report, and `Outcome::document` is built only with

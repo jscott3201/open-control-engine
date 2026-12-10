@@ -51,7 +51,7 @@
 //! load<TAB><word>...                        w words after load
 //! frame<TAB><k><TAB><time bits><TAB><sequence>  per frame, k from 0
 //! out<TAB><value>...                        n boundary outputs, slot order
-//! warn<TAB><source><TAB><message><TAB><time bits>   zero or more, emission order
+//! warn<TAB><source><TAB><message><TAB><block index><TAB><code><TAB>warning<TAB><time bits>
 //! state<TAB><word>...                       w words after the frame
 //! end<TAB><frames>
 //! ```

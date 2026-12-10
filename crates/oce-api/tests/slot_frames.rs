@@ -208,6 +208,10 @@ fn the_slot_entry_allocates_nothing_per_frame_once_the_map_exists() {
                 );
                 growing += 1;
                 on_growing += census.count_total;
+                println!(
+                    "{name} frame {k}: {} allocations / {} bytes",
+                    census.count_total, census.bytes_total
+                );
             } else {
                 assert_eq!(census.count_total, 0, "{name}: frame {k}: {census:?}");
                 assert_eq!(census.bytes_total, 0, "{name}: frame {k}: {census:?}");
@@ -236,4 +240,129 @@ fn the_slot_entry_allocates_nothing_per_frame_once_the_map_exists() {
     // records once, on its first warning frame, and never again.
     assert!(warning_fixtures > 0, "the census exercises warning records");
     assert_eq!(growing_total, warning_fixtures);
+}
+
+/// Two independently driven Asserts share the exact same message. Only the local index
+/// and the authored path can distinguish their warnings.
+fn paired_asserts(east: &str, west: &str, reverse: bool) -> Vec<u8> {
+    use serde_json::json;
+    let order = if reverse { [west, east] } else { [east, west] };
+    let mut graph = vec![json!({
+        "@id":"urn:pair", "@type":"S231:Block",
+        "S231:containsBlock": order.map(|id| json!({"@id":id})),
+        "S231:hasInput":[{"@id":"urn:e"},{"@id":"urn:w"}]
+    })];
+    for (id, input) in [(east, "urn:e"), (west, "urn:w")] {
+        let port = format!("{id}.u");
+        let message = format!("{id}.message");
+        graph.extend([
+            json!({"@id":id, "@type":"http://example.org#Buildings.Controls.OBC.CDL.Utilities.Assert",
+                "S231:hasInput":{"@id":port}, "S231:hasParameter":{"@id":message}}),
+            json!({"@id":port, "@type":"S231:BooleanInput", "S231:isOfDataType":{"@id":"S231:Boolean"}}),
+            json!({"@id":message, "@type":"S231:Parameter", "S231:isOfDataType":{"@id":"S231:String"}, "S231:value":"\"alarm\""}),
+            json!({"@id":input, "@type":"S231:BooleanInput", "S231:isOfDataType":{"@id":"S231:Boolean"}, "S231:isConnectedTo":{"@id":port}}),
+        ]);
+    }
+    serde_json::to_vec(&json!({"@context":{"S231":"http://data.ashrae.org/S231#"}, "@graph":graph}))
+        .unwrap()
+}
+
+#[test]
+fn identical_warnings_keep_their_own_map_across_reorder_and_reload() {
+    let mut engine = oce_api::Engine::new();
+    let mut retained = Vec::new();
+    for reverse in [false, true] {
+        engine
+            .load_cxf(&paired_asserts("urn:east", "urn:west", reverse))
+            .unwrap();
+        let plan = engine
+            .prepare_frame(
+                0.0,
+                &[
+                    ("urn:e", Value::Boolean(false)),
+                    ("urn:w", Value::Boolean(false)),
+                ],
+            )
+            .unwrap();
+        let frame = engine.execute_frame(plan).unwrap();
+        let slots = engine.frame_slots().unwrap();
+        retained.push((reverse, frame, slots));
+    }
+    for (reverse, frame, _) in &retained {
+        let paths = if *reverse {
+            ["urn:west", "urn:east"]
+        } else {
+            ["urn:east", "urn:west"]
+        };
+        assert_eq!(frame.diagnostics().len(), paths.len());
+        for (i, (row, path)) in frame.diagnostics().iter().zip(paths).enumerate() {
+            assert_eq!(row.block_index, i as u32);
+            assert_eq!(row.code, oce_api::RuntimeWarningCode::AssertConditionFalse);
+            assert_eq!(row.message, "alarm");
+            assert_eq!(frame.instance_path(row.block_index), Some(path));
+        }
+        assert_eq!(frame.instance_path(u32::MAX), None);
+    }
+    assert!(matches!(
+        engine.execute_slots(
+            &retained[0].2,
+            0.0,
+            &[Value::Boolean(false), Value::Boolean(false)]
+        ),
+        Err(oce_api::OcError::StalePreparedFrame)
+    ));
+    let blob = engine.compile_blob().unwrap();
+    let decoded = oce_graph::blob::decode(&blob.bytes).unwrap();
+    assert!(
+        decoded
+            .model
+            .blocks
+            .iter()
+            .all(|b| b.instance_iri.is_none())
+    );
+    // A blob digest alone cannot select even between two maps for byte-identical blobs.
+    engine
+        .load_cxf(&paired_asserts("urn:other:east", "urn:west", true))
+        .unwrap();
+    assert_eq!(blob.bytes, engine.compile_blob().unwrap().bytes);
+    let slots = engine.frame_slots().unwrap();
+    let current = engine
+        .execute_slots(&slots, 0.0, &[Value::Boolean(false), Value::Boolean(false)])
+        .unwrap();
+    assert_eq!(current.instance_path(1), Some("urn:other:east"));
+    assert_eq!(retained[1].1.instance_path(1), Some("urn:east"));
+}
+
+#[test]
+fn alternating_long_authored_paths_do_not_grow_slot_warning_records() {
+    let east = format!("urn:{}", "e".repeat(2048));
+    let west = format!("urn:{}", "w".repeat(4096));
+    let mut engine = oce_api::Engine::new();
+    engine
+        .load_cxf(&paired_asserts(&east, &west, false))
+        .unwrap();
+    let slots = engine.frame_slots().unwrap();
+    for k in 0..32 {
+        let west_warns = k % 2 == 1;
+        let values = [Value::Boolean(west_warns), Value::Boolean(!west_warns)];
+        let expected = if west_warns { &west } else { &east };
+        let allocations = measure(|| {
+            let frame = engine.execute_slots(&slots, 0.0, &values).unwrap();
+            let [row] = frame.diagnostics() else {
+                panic!("one warning")
+            };
+            assert_eq!(
+                frame.instance_path(row.block_index),
+                Some(expected.as_str())
+            );
+        });
+        if k == 0 {
+            println!(
+                "alternating long paths: first frame {} allocations / {} bytes",
+                allocations.count_total, allocations.bytes_total
+            );
+        } else {
+            assert_eq!((allocations.count_total, allocations.bytes_total), (0, 0));
+        }
+    }
 }

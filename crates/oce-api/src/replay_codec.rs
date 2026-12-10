@@ -72,6 +72,8 @@ fn content(
         match event.level {
             AssertLevel::Warning => w.write(&[0])?,
         }
+        w.string(event.code.as_str())?;
+        w.write(&event.block_index.to_le_bytes())?;
     }
     Ok(())
 }
@@ -156,29 +158,7 @@ fn body(bytes: &[u8], own: bool) -> Result<ReplayData, ReplayError> {
     }
     let inputs = values(&mut r, own)?;
     let outputs = values(&mut r, own)?;
-    let count = r.count(17)?;
-    let mut diagnostics = if own {
-        Vec::with_capacity(count)
-    } else {
-        Vec::new()
-    };
-    for _ in 0..count {
-        let block = r.string()?;
-        let message = r.string()?;
-        let t = f64::from_bits(r.u64()?);
-        let level = match r.u8()? {
-            0 => AssertLevel::Warning,
-            tag => return Err(ReplayError::UnknownSeverity { tag }),
-        };
-        if own {
-            diagnostics.push(AssertEvent {
-                block: block.into(),
-                message: message.into(),
-                t,
-                level,
-            });
-        }
-    }
+    let diagnostics = warning_rows(&mut r, own)?;
     if r.at != bytes.len() {
         return Err(ReplayError::Noncanonical { offset: r.at });
     }
@@ -194,6 +174,39 @@ fn body(bytes: &[u8], own: bool) -> Result<ReplayData, ReplayError> {
         outputs,
         diagnostics,
     })
+}
+
+fn warning_rows(r: &mut Reader<'_>, own: bool) -> Result<Vec<AssertEvent>, ReplayError> {
+    let count = r.count(25)?;
+    let mut diagnostics = if own {
+        Vec::with_capacity(count)
+    } else {
+        Vec::new()
+    };
+    for _ in 0..count {
+        let block = r.string()?;
+        let message = r.string()?;
+        let t = f64::from_bits(r.u64()?);
+        let level = match r.u8()? {
+            0 => AssertLevel::Warning,
+            tag => return Err(ReplayError::UnknownSeverity { tag }),
+        };
+        let offset = r.at;
+        let code = crate::RuntimeWarningCode::parse(r.string()?)
+            .ok_or(ReplayError::UnknownWarningCode { offset })?;
+        let block_index = r.u32()?;
+        if own {
+            diagnostics.push(AssertEvent {
+                block_index,
+                code,
+                block: block.into(),
+                message: message.into(),
+                t,
+                level,
+            });
+        }
+    }
+    Ok(diagnostics)
 }
 
 fn values(r: &mut Reader<'_>, own: bool) -> Result<Vec<(String, Value)>, ReplayError> {
@@ -217,4 +230,30 @@ fn values(r: &mut Reader<'_>, own: bool) -> Result<Vec<(String, Value)>, ReplayE
         }
     }
     Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::replay_wire::MAX_WORKSPACE;
+
+    #[test]
+    fn warning_scan_charges_the_code_and_accepts_the_last_workspace_byte() {
+        // One diagnostic with empty source/message, Warning at +0, code and maximum index.
+        let bytes = [
+            b"\x01\0\0\0".as_slice(),
+            &[0; 17],
+            b"\x0a\0\0\0log-domain",
+            &[255; 4],
+        ]
+        .concat();
+        let scan = |prior| {
+            let mut r = Reader::new(&bytes, 0);
+            r.charge(prior).unwrap();
+            warning_rows(&mut r, false).map(|_| r.at)
+        };
+        let prior = MAX_WORKSPACE - 64 - "log-domain".len();
+        assert_eq!(scan(prior), Ok(bytes.len()));
+        assert_eq!(scan(prior + 1), Err(ReplayError::WorkspaceLimit));
+    }
 }

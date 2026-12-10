@@ -16,8 +16,10 @@
 //! [`Trace::bytes_per_frame`] computes it from the metadata and [`Trace::frame_bytes`] from the
 //! columns' actual lengths; the two agree for every run (`rows × bytes_per_frame`), which the
 //! crate's tests assert for every corpus fixture. Sparse rows count as follows toward
-//! `max_trace_bytes` ([`Trace::byte_size`]): a diagnostic row 24 bytes plus its two strings, a
-//! refusal row 16 bytes plus its message (or input path), a snapshot 16 bytes plus its encoding.
+//! `max_trace_bytes` ([`Trace::byte_size`]): a diagnostic row costs 24 bytes plus class and
+//! message bytes, 8 plus code bytes, 4 for its block index, 1 for path presence, and 8 plus
+//! path bytes when present. A refusal costs 16 bytes plus its message (or input path);
+//! a snapshot costs 16 bytes plus its encoding.
 
 use oce_api::{AssertLevel, EngineStateSnapshot, NonFiniteInputPolicy, OcError, Value};
 
@@ -159,6 +161,12 @@ impl TraceColumn {
 /// One warning the engine emitted on an accepted frame (the engine emits Warning only).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiagnosticRow {
+    /// Executable-local block index.
+    pub block_index: u32,
+    /// Stable warning cause.
+    pub code: oce_api::RuntimeWarningCode,
+    /// Authored IRI from the executing facade, when available.
+    pub instance_path: Option<String>,
     /// The trace row.
     pub frame: u64,
     /// The producing block's diagnostic source.

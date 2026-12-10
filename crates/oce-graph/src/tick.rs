@@ -483,6 +483,7 @@ pub(crate) fn eval_frame<const CHECKED: bool>(
 
     // PASS 1 — emit (atomic block firing: all of a block's outputs are produced in one call).
     for &bid in &schedule.order {
+        let cx = cx.for_block(bid);
         let blk = &model.blocks[bid.0 as usize];
         let blk_impl = blocks[bid.0 as usize].as_ref();
         let view = ShadowView {
@@ -561,7 +562,7 @@ pub(crate) fn eval_frame<const CHECKED: bool>(
         let inputs = &scratch[..n];
         let slot = slots[slot_of[bid.0 as usize]];
         let region = &mut words[slot.offset..slot.offset + slot.len];
-        blk_impl.update_state(&cx, inputs, region);
+        blk_impl.update_state(&cx.for_block(bid), inputs, region);
         finish_firing(probe, bid, Pass::Update)?;
     }
     Ok(())

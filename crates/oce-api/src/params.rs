@@ -316,7 +316,7 @@ impl Engine {
     pub fn resume(&mut self) -> Result<(), OcError> {
         if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
-            self.frame_generation = std::sync::Arc::new(());
+            self.frame_generation = std::sync::Arc::new((*self.frame_generation).clone());
             // CoW the model at rest (off-tick; refcount is 1, so `make_mut` does not clone). Re-fold
             // edits, keeping each replaced value so a refused rebuild can put it back, then rebuild
             // blocks/state/outputs via the shared helpers.
