@@ -148,7 +148,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
   Under Checked, `NonFiniteInputPolicy::Admit` moves the refusal of an otherwise admissible
   NaN or infinity from `InputNonFinite` to a `NumericFault` with origin `BoundaryInput { slot }`.
   To propagate it through the equations, select both `Admit` and Reference. Production
-  firmware continues to use the Reference blob executable (issue #653).
+  firmware continues to use the Reference blob executable (GitHub #968, issue #653).
 - **Breaking:** Facade point paths follow the migrated document's connector IRIs. Hosts
   storing a path such as `sum.u1` for a vector input must update it to `sum.u_1`
   (GitHub #960, issue #528).
