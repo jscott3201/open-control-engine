@@ -254,11 +254,11 @@ First-cause refusal precedence is:
 5. The first canonical input with a bad value: `InputType`, then `InputNonFinite` (only under
    `NonFiniteInputPolicy::Refuse`), then `InputDomain` for that input.
 
-This precedence is independent of entry order. Refusals do not accumulate a report. Under the
-opt-in `NonFiniteInputPolicy::Admit`, unbounded Real values retain NaN payloads/infinities; a
-declared comparison bound has to hold, so any bound rejects NaN and finite bounds reject the
-respective infinity. In the default Checked mode, `Admit` moves an otherwise admissible
-non-finite input's refusal from `InputNonFinite` to `OcError::Numeric` with a `NumericFault`
+This precedence is independent of entry order. Refusals do not accumulate a report. In
+Reference mode with `NonFiniteInputPolicy::Admit`, unbounded Real inputs retain NaN payloads
+and infinities. In either mode a declared comparison bound has to hold, so any bound rejects
+NaN and finite bounds reject the respective infinity. In the default Checked mode, `Admit`
+moves an otherwise admissible non-finite input's refusal from `InputNonFinite` to `OcError::Numeric` with a `NumericFault`
 of origin `BoundaryInput { slot }`. To run that input through the equations, select both
 `Admit` and Reference. Under the default `NonFiniteInputPolicy::Refuse`, every
 non-finite Real value, bounded or not, is refused with `InputNonFinite`, so none reaches a block

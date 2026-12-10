@@ -5,9 +5,9 @@
 //!   list) runs the shared 160-frame schedule of `oce-graph`'s `tests/support/frame_schedule.rs`
 //!   (the schedule the blob goldens, run digests and dual-entry tests use, defined for every
 //!   fixture) through `ColumnarSource` and through `StepSource` (change-only lists). Every row
-//!   must be `Executed`, its time bits the schedule's, and its output bits those the facade's
-//!   named path (`prepare_frame`/`execute_frame`) returns for the same frame; the two sources'
-//!   canonical traces must be byte-identical.
+//!   must be `Executed` under the host default, its time bits the schedule's, and its output
+//!   bits those the explicit Reference named path (`prepare_frame`/`execute_frame`) returns.
+//!   The two sources' canonical traces must be byte-identical.
 //! * **Trace size is the formula.** For every fixture the frame columns hold exactly
 //!   `rows × (9 + Σ width(output) [+ mask] [+ Σ width(input)])` bytes, with the widths derived
 //!   here from the oracle's output values, for outputs only and with inputs retained. The table
