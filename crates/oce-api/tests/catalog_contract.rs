@@ -193,9 +193,19 @@ fn all_catalog_metadata_changes_affect_content_identity() {
     );
 }
 
+/// A catalog fixture with one parameter default, so each test can vary its name and payload.
+fn constant_entry() -> oce_api::CatalogEntry {
+    catalog()
+        .iter()
+        .find(|entry| entry.class_path == "CDL.Reals.Sources.Constant")
+        .expect("registered constant source")
+        .clone()
+}
+
 #[test]
 fn default_payloads_names_absence_and_escaping_remain_distinct() {
-    let mut entry = catalog()[0].clone();
+    let mut entry = constant_entry();
+    entry.param_defaults[0].name = "quoted\"\nname";
     let defaults = [
         CatalogDefault::Real(0.0),
         CatalogDefault::Real(-0.0),
@@ -213,10 +223,7 @@ fn default_payloads_names_absence_and_escaping_remain_distinct() {
     ];
     let mut ids = Vec::new();
     for default in defaults {
-        entry.param_defaults = vec![oce_api::CatalogParamDefault {
-            name: "quoted\"\nname",
-            default,
-        }];
+        entry.param_defaults[0].default = default;
         let bytes = catalog_to_json(&[entry.clone()]);
         let value: Value = serde_json::from_str(&bytes).unwrap();
         assert_eq!(
@@ -236,9 +243,8 @@ fn default_payloads_names_absence_and_escaping_remain_distinct() {
 
 #[test]
 fn real_literals_and_bounds_keep_signed_zero_nonfinite_and_nan_payload_bits() {
-    let mut entry = catalog()[0].clone();
-    entry.param_defaults.clear();
-    entry.param_rules.clear();
+    let mut entry = constant_entry();
+    entry.param_defaults[0].name = "literal";
     let mut previous = Vec::new();
     for bits in [
         0,
@@ -250,10 +256,7 @@ fn real_literals_and_bounds_keep_signed_zero_nonfinite_and_nan_payload_bits() {
         0x7ff8000000000002,
         0xfff8000000000001,
     ] {
-        entry.param_defaults = vec![oce_api::CatalogParamDefault {
-            name: "literal",
-            default: CatalogDefault::Real(f64::from_bits(bits)),
-        }];
+        entry.param_defaults[0].default = CatalogDefault::Real(f64::from_bits(bits));
         entry.param_rules = vec![CatalogRule::RealGreaterThan {
             name: "bound",
             min: f64::from_bits(bits),

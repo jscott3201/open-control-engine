@@ -41,6 +41,7 @@ use oce_model::{ParamTable, Value};
 use crate::{DefaultLiteral, DefaultSource, PortKind, port_names, registry};
 
 /// One resolved port: its contract name and its signal kind.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedPort {
     /// Contract name: a scalar CDL name (`u_s`), vector element (`u_3`) or matrix cell (`y_2_1`).
@@ -54,6 +55,7 @@ pub struct ResolvedPort {
 }
 
 /// The resolved interface of one class at one parameter table, in signature index order.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedPorts {
     /// Canonical registered class path.

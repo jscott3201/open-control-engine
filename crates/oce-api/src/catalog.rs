@@ -10,6 +10,7 @@ use crate::catalog_json::rule_json;
 use crate::stable_hash::StableHash;
 
 /// Signal kind in a default-parameter port or a TimeTable output column.
+/// Deliberately exhaustive (#367): consumers must handle every signal kind they render.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPortKind {
     /// IEEE-754 binary64 Real.
@@ -31,6 +32,7 @@ impl CatalogPortKind {
 }
 
 /// Semantic type required by a class parameter, with durable enum identity.
+/// Deliberately exhaustive (#367): consumers must account for every parameter type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CatalogValueKind {
     /// Binary64 Real; CDL parameter validation may widen Integer literals.
@@ -52,17 +54,20 @@ pub enum CatalogValueKind {
 
 /// How the default catalog describes a class's ports. Use [`crate::class_ports()`] for the
 /// declared or generated names of the configured interface.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPortNaming {
     /// Stable scalar CDL declaration names.
     Named,
-    /// The catalog lists positions; the configured table determines the vector element names.
+    /// The `TimeTable` default row has one unnamed output and `width_driven: false`.
+    /// A configured table binds outputs by name (`y_1`, `y_2`, …), one per value column.
     Positional,
     /// Parameters drive port width or structure.
     WidthDriven,
 }
 
 /// One default-parameter resolved port, in declaration/index order.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogPort {
     /// Declaration name for named ports; absent for positional/width-driven ports.
@@ -72,6 +77,7 @@ pub struct CatalogPort {
 }
 
 /// Authored parameter-default payload. Real literals retain all binary64 bits.
+/// Deliberately exhaustive (#367): each default needs its own canonical representation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CatalogDefault {
     /// Real literal (including signed zero); canonical JSON records its bits.
@@ -91,6 +97,7 @@ pub enum CatalogDefault {
 }
 
 /// One parameter-default declaration, in registry declaration order.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogParamDefault {
     /// CDL name or template using `<i>`, `<row>`, or `<col>` for shape expansion.
@@ -104,6 +111,7 @@ pub struct CatalogParamDefault {
 /// Port counts describe default parameters; statefulness is a conservative class hint.
 /// Resolved instance behavior remains authoritative. Units and quantities are not available
 /// in this catalog. Strings are static source metadata; vectors may be cloned and owned freely.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogEntry {
     /// Canonical registered class identity.
