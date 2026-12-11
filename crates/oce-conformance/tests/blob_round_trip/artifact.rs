@@ -178,9 +178,7 @@ pub fn render(fixture: &str, blob: &[u8], trace: &Trace) -> String {
             escape(&warning.source, &mut out);
             out.push('\t');
             escape(&warning.message, &mut out);
-            let level = match warning.level {
-                oce_api::AssertLevel::Warning => "warning",
-            };
+            let level = warning.level.as_str();
             out.push_str(&format!(
                 "\t{}\t{}\t{level}\t{:016x}\n",
                 warning.block_index,

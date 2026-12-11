@@ -26,6 +26,7 @@ pub use oce_model::resolved_model::{PointDirection, PointValueType, TrendInterva
 /// [`oce_model::resolved_model::PointType`],
 /// whose variants are `Ai/Ao/Di/Do/Mode`). Derive set matches `08` §6 (no `Hash` — counted by
 /// `match`, never used as a map key).
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum IoClass {
     /// A physical analog input (sensor).
@@ -103,6 +104,7 @@ mod frame_alias_tests {
 
 /// Sensor | Actuator | SoftwarePoint (CDL req 5.2.7/5.2.8). `oce-api`-owned. The current default is
 /// `SoftwarePoint` everywhere; sensor/actuator classification belongs to the semantic projection.
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PhysicalKind {
     /// A physical sensor input.

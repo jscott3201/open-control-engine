@@ -32,7 +32,7 @@
 //! snapshots:   count; per snapshot: u64 frame, u64 length, the snapshot's bytes
 //! ```
 
-use oce_api::{AssertLevel, NonFiniteInputPolicy, Value};
+use oce_api::{NonFiniteInputPolicy, Value};
 
 use crate::{DuplicateTime, MissingPolicy, OnRefusal, RefusalCause, TimeBase, Trace, TraceColumn};
 
@@ -69,9 +69,7 @@ impl Writer {
     fn warning(&mut self, row: &crate::DiagnosticRow) {
         self.u64(row.frame);
         self.f64(row.time);
-        self.u8(match row.level {
-            AssertLevel::Warning => 0,
-        });
+        self.u8(row.level.canonical_tag());
         self.str(&row.block);
         self.str(&row.message);
         self.str(row.code.as_str());
@@ -272,7 +270,7 @@ mod tests {
             let row = crate::DiagnosticRow {
                 frame: 0,
                 time: -0.0,
-                level: AssertLevel::Warning,
+                level: oce_api::AssertLevel::Warning,
                 block: String::new(),
                 message: String::new(),
                 code: oce_api::RuntimeWarningCode::LogDomain,

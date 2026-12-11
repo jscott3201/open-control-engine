@@ -265,6 +265,7 @@ impl fmt::Display for CompatibilityDescriptor {
 ///
 /// Equality is required, never inferred from SemVer ranges. These causes describe public facts
 /// only; they are not state restore errors or security decisions. Display text is explanatory.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompatibilityMismatch {
     /// Either descriptor revision is unsupported (not 1).

@@ -156,6 +156,13 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Facade
 
+- **Breaking:** Construct `InputDefinition` with `new(path, value_type, min, max)`,
+  `ValidationError` with `from_diagnostics`, and `Diagnostic` with its existing constructors.
+  Out-of-tree struct literals no longer compile; fields remain readable. Exhaustive matches on
+  `ReplayError`, `CompatibilityMismatch`, `DiagnosticStage`, `DiagnosticSubject`, `ContractDomain`,
+  `IoClass`, `PhysicalKind`, `RunMode`, `ReplayExactness` and `AssertLevel` now need a wildcard.
+  `AssertLevel::Warning` exposes its existing canonical tag (`0`) and spelling (`"warning"`);
+  replay and receipt bytes are unchanged (GitHub #974, issue #367).
 - **Breaking:** The `oce-api` records `ClassPort`, `ClassPorts`, `AssertEvent`, `PointInfo`,
   `TrendCfg`, `ParamAttrs`, `IoSummary`, `CatalogEntry`, `CatalogPort`, `CatalogParamDefault`,
   `ClassMetadata`, `ClassParameter` and `ContractDescriptor`, the `CatalogPortNaming` enum,

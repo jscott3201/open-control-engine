@@ -69,9 +69,7 @@ fn content(
         w.string(&event.block)?;
         w.string(&event.message)?;
         w.write(&event.t.to_bits().to_le_bytes())?;
-        match event.level {
-            AssertLevel::Warning => w.write(&[0])?,
-        }
+        w.write(&[event.level.canonical_tag()])?;
         w.string(event.code.as_str())?;
         w.write(&event.block_index.to_le_bytes())?;
     }

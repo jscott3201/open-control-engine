@@ -11,6 +11,7 @@ pub const DIAGNOSTIC_SCHEMA_REVISION: u32 = 1;
 ///
 /// These are facade pipeline boundaries; CXF import includes the resolver's internal passes.
 /// Ranks are explicit and do not derive from code strings or diagnostic prose.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DiagnosticStage {
     /// CXF parse and resolution.
@@ -49,6 +50,7 @@ impl DiagnosticStage {
 }
 
 /// Facade-owned diagnostic severity; codes remain extensible strings.
+/// Deliberately exhaustive (#367): a fourth severity needs an explicit authoring policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DiagnosticSeverity {
     /// A shall-level error.
@@ -79,6 +81,7 @@ impl DiagnosticSeverity {
 /// CXF reader, validator and exporter, subjects and identifiers fit 512 bytes before escaping;
 /// free text fits 64. Each includes `…` within that limit on truncation, then escapes control
 /// and format characters. Distinct authored identities can have the same display.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DiagnosticSubject {
     /// The producer supplied no subject. Sorts before every present subject.

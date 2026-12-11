@@ -312,12 +312,12 @@ fn csv_plan(columns: &[PlannedColumn]) -> Result<CsvPlan, SourceError> {
         // file has at most 4,096 columns.
         let path = format!("c{index:05}");
         cells.push(CsvCell::Slot(inputs.len()));
-        inputs.push(InputDefinition {
-            path: path.clone(),
-            value_type: ValueType::Real,
-            min: None,
-            max: None,
-        });
+        inputs.push(InputDefinition::new(
+            path.clone(),
+            ValueType::Real,
+            None,
+            None,
+        ));
         specs.push(ColumnSpec::new(name.clone(), ColumnKind::Real));
         map.entries.push((name.clone(), path));
     }

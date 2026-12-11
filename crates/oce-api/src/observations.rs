@@ -26,11 +26,30 @@ pub struct AssertEvent {
 }
 
 /// Supported warning-only severity; not Modelica AssertionLevel or a safety interlock.
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum AssertLevel {
     /// Advisory warning; the transition completes.
     #[default]
     Warning,
+}
+
+impl AssertLevel {
+    /// Stable byte used for this level in canonical replay encodings.
+    #[must_use]
+    pub const fn canonical_tag(self) -> u8 {
+        match self {
+            Self::Warning => 0,
+        }
+    }
+
+    /// Stable lowercase spelling used in text recordings.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Warning => "warning",
+        }
+    }
 }
 
 #[derive(Default)]

@@ -1,6 +1,7 @@
 //! Packaged, versioned shape and semantic descriptors for the supported host facade.
 
 /// Independently versioned facade contract domain.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContractDomain {
     /// Class catalog DTOs and canonical JSON.

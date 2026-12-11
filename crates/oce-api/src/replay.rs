@@ -10,7 +10,9 @@ use crate::{
 /// Inclusive canonical per-record byte limit: 64 MiB. Hosts also bound transport/envelope buffering.
 pub const MAX_REPLAY_BYTES: usize = 64 * 1024 * 1024;
 
-/// Closed replay comparison policy. This is not a conformance tolerance or platform qualification.
+/// Replay comparison policy. Revision 1 accepts only [`Self::ExactBits`].
+/// This is not a conformance tolerance or platform qualification.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplayExactness {
     /// Every native value and diagnostic field agrees exactly; Real values compare raw bits.
@@ -41,6 +43,7 @@ impl fmt::Display for ReplayContentId {
 /// Compatibility checks descriptor fields in canonical order, then target. Comparison checks
 /// compatibility/placement, time, inputs, outputs, then diagnostics (each in stored order).
 /// Index-bearing mismatches name the first unequal row, or the common length on count mismatch.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReplayError {
     /// Supplied or encoded bytes exceed the inclusive public bound.

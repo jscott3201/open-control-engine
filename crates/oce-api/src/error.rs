@@ -398,12 +398,9 @@ mod tests {
 
     #[test]
     fn context_preserves_the_terminal_lower_level_source_chain() {
-        let terminal = OcError::Validate(oce_validate::ValidationError {
-            diagnostics: vec![Diagnostic::error(
-                DiagCode::UnitQuantityMismatch,
-                "terminal error",
-            )],
-        });
+        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
+            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
+        ]));
         let error = terminal.with_load_context(vec![warning("first")]);
         let terminal = error
             .source()
@@ -415,12 +412,9 @@ mod tests {
 
     #[test]
     fn attaching_context_flattens_the_stream_and_keeps_terminal_diagnostics_once() {
-        let terminal = OcError::Validate(oce_validate::ValidationError {
-            diagnostics: vec![Diagnostic::error(
-                DiagCode::UnitQuantityMismatch,
-                "terminal error",
-            )],
-        });
+        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
+            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
+        ]));
         let nested = terminal.with_load_context(vec![warning("second")]);
         let error = nested.with_load_context(vec![warning("first")]);
         let OcError::LoadContext(context) = &error else {
@@ -451,12 +445,9 @@ mod tests {
 
     #[test]
     fn complete_diagnostic_iteration_allocates_nothing() {
-        let terminal = OcError::Validate(oce_validate::ValidationError {
-            diagnostics: vec![Diagnostic::error(
-                DiagCode::UnitQuantityMismatch,
-                "terminal error",
-            )],
-        });
+        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
+            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
+        ]));
         let error = terminal.with_load_context(vec![warning("first")]);
         let mut count = 0;
 

@@ -41,6 +41,7 @@ pub use quoting::{
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
 /// advisory (e.g. `displayUnit` divergence is a should-warning per §7.10, never a hard error).
+/// Deliberately exhaustive (#367): a new severity needs an explicit load and authoring policy.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Severity {
     /// A hard `shall`-level violation: the load fails.
@@ -459,6 +460,7 @@ impl fmt::Display for DiagCode {
 /// One diagnostic: a [`Severity`], a stable [`DiagCode`], a human-readable `message`, and an
 /// optional `subject` — the IRI of the CXF node/connector the diagnostic concerns, so a host can
 /// navigate back to the source.
+#[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Diagnostic {
     /// How severe this diagnostic is.
