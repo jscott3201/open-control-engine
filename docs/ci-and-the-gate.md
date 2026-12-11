@@ -1056,8 +1056,9 @@ byte pin on `release.yml` (whose comment names the split) and review.
    `gh release create v0.x.0 --verify-tag --latest --notes-file <notes-file>`, marking the new
    milestone release **Latest**. Take the notes from that tag's version section in `CHANGELOG.md`.
    If the section exceeds GitHub's 125,000-character body limit, use a short summary and a link
-   to the full section **at the tag**. Every release tag gets a GitHub Release (owner decision
-   of 2026-12-08, including the backfill for v0.3.0 through v0.7.0).
+   to the full section **at the tag**. Reserve GitHub Releases for larger releases and milestone
+   close-outs, including the 0.9.0 API pass; small batches do not warrant a release PR
+   ([owner decision of 2026-12-10](https://github.com/jscott3201/open-control-engine/issues/935#issuecomment-7599932438)).
 5. Sync `main` back into `development` **by merge commit, never by squash** (GitHub #876,
    #918). The merge makes the tagged commit an ancestor of `development` even when the trees
    already match.

@@ -111,7 +111,7 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 
 ```toml
 [dependencies]
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.8.0" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.9.0" }
 ```
 
 ## The `oce` command-line tool
@@ -180,9 +180,10 @@ anything to a physical output.
 
 ## Status and roadmap
 
-The current release is **v0.8.0** (December 2026), an interim release that corrects clock
-rounding at pulse edges, the first full moving-average window and periodic sample instants.
-`development` carries **0.9.0** for the pre-publish API pass. Library integration (M3b) is also planned.
+The current release is **v0.9.0** (December 2026), the API pass before the WebAssembly and
+Python bindings. Hosts upgrading from 0.8.0 must recompile blobs, use canonical CDL port
+names and account for Checked execution by default. The [0.9.0 upgrade notes](CHANGELOG.md#090)
+cover warnings, diagnostics and Rust API changes.
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 
@@ -194,8 +195,8 @@ rounding at pulse edges, the first full moving-average window and periodic sampl
 | Verification (M3) | Replay vectors with receipts and mutant scores, tolerance funnels, commissioning against trends, content ids, diff | Released, v0.6.0 |
 | 0.7.0 Correctness and reader hardening | `SampleTrigger` before `t = 0`, `Stage` that follows its input, dwell expiry within a rounding tolerance, a CXF reader that refuses repeated members and holds the worst case found under 200 MB | Released, v0.7.0 |
 | 0.8.0 Clock tolerance | Pulse edges tolerate clock rounding, `MovingAverage` switches divisors on the first full-window frame, and periodic samples use the clock spacing at each boundary | Released, v0.8.0 |
+| 0.9.0 API stabilization | Checked host execution, canonical port names, coded warnings and constructors for caller-built records | Released, v0.9.0 |
 | Library integration (M3b) | Fetch sequences from the library by index; check that ids agree | Planned |
-| API stabilization | Settle the public API before the bindings are built on it | Planned |
 | WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
 | Python (M5) | Python wheels; replay and receipts from a notebook | Planned |
 | Reference host (M6) | Cadence, staleness limits and safe-state outputs as tested host code | Planned |

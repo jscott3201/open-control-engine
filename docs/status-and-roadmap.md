@@ -10,9 +10,9 @@ design notes and crate READMEs linked below hold the detail.
 
 Work is planned as GitHub milestones and cut into issues. Each milestone has a tracking issue that
 lists the order, the hard dependencies and the gate that closes it. A release is a `v0.x` git tag
-cut from `main` at the end of a milestone. From v0.8.0 each tag gets a GitHub Release with its
-`CHANGELOG.md` section as the notes; v0.3.0 to v0.7.0 were backfilled with a summary and a link
-to the section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
+cut from `main`. Larger releases and milestone close-outs get a GitHub Release, with the tagged
+changelog as the notes. The v0.3.0 to v0.7.0 pages were backfilled with a summary and a link to
+the section ([cutting a release](ci-and-the-gate.md#cutting-a-release)).
 
 Nothing is published to crates.io. The facade package is `oce-api`, which a host depends on
 through git, pinned to a commit. `open-control-engine` is a name reserved for a future umbrella
@@ -28,8 +28,8 @@ release, not a current alias.
 | **M3** Verification product | Canonical content id, the vector format, an `oce-verify` replayer with receipts and a mutant score, a funnel-style tolerance mode, on the `oce-replay` historical replay crate | Released as v0.6.0 ([below](#v060-the-verification-product-m3-december-2026)) |
 | **0.7.0** Correctness and reader hardening | An interim milestone between M3 and the next two (owner decision of 2026-12-02): one staging hazard, one start-time divergence, a dwell expiry that came a frame late on some clocks, and the CXF reader hardening left open when M3 closed | Released as v0.7.0 ([below](#v070-correctness-and-reader-hardening-december-2026)) |
 | **0.8.0** Post-0.7.0 clock tolerance | Pulse edges, the first full moving-average window and periodic sample instants on clocks that round a frame short of a boundary | Released as v0.8.0 ([below](#v080-clock-tolerance-december-2026)) |
+| **0.9.0** API pass | Settle execution defaults, port and warning identities, and construction of public types before the bindings wrap them | Released as v0.9.0 ([below](#v090-the-api-pass-december-2026)) |
 | **M3b** Registry and library integration | A bundle index from the library, `oce fetch`, the library re-stamp and the "ids agree" gate; split from M3 by owner decision of 2026-11-09 | Planned |
-| **API stabilization** (the "API pass" milestone) | The public surface settled after M3 and before M4 and M5 (owner decision of 2026-11-09): `non_exhaustive` types and private fields, refusing non-finite inputs by default, validation gaps, panic taint, and the authoring gaps that block ten G36 fixtures | Planned |
 | **M4** WASM | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned, in parallel with M5 |
 | **M5** Python | `oce-py` wheels (PyO3, abi3) over the same surface; replay and receipts from a notebook | Planned, in parallel with M4 |
 | **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | Planned, in parallel with M7 |
@@ -37,12 +37,31 @@ release, not a current alias.
 | **M8** Semantics | `SemanticPoint` records (Brick, 223P, QUDT, Haystack) carried through import and export without the tick ever reading them; `oce-bind` matches a building graph to a sequence | Planned |
 | **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | Planned |
 
-The M3b and API-pass rows restate their GitHub milestones' descriptions. Sequences, routines and
-their test vectors live in the separate
+The next open GitHub milestone after the API pass is
+[M3b, registry and library integration](https://github.com/jscott3201/open-control-engine/milestone/5).
+The bindings milestones, M4 (WebAssembly) and M5 (Python), are planned in parallel on the
+0.9.0 surface. Sequences, routines and their test vectors live in the separate
 [open-control-library](https://github.com/jscott3201/open-control-library); this repository keeps
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.9.0: the API pass (December 2026)
+
+The [API pass](https://github.com/jscott3201/open-control-engine/issues/935) settles the surface
+that bindings and the reference host will wrap. A host now starts in Checked mode: a live
+non-finite result refuses the attempted frame and preserves the last accepted state for retry.
+Reference execution remains available explicitly. Rebuild compiled blobs from source and start
+a fresh run rather than restoring a 0.8.0 snapshot. The [upgrade notes](../CHANGELOG.md#090)
+cover the canonical OBC §8.6 port names, coded warnings and required vector `code`, diagnostic
+excerpts and constructor changes.
+
+The authoring layer now preserves conditional declarations and connections, and `port`
+statements can set per-instance numeric `min` and `max`. Of the 46 G36 documents, 40 now
+round-trip through both authoring forms with their committed content IDs. The engine also
+rejects conflicting port claims at nested boundaries, detects a wire driving a frame input,
+and refuses reads, frames and state capture after an interrupted evaluation until recovery.
+The native comparison and blob round trip now exercise `Stage` holds alongside the G36 corpus.
 
 ### v0.8.0: clock tolerance (December 2026)
 
@@ -240,9 +259,10 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-`development` carries 0.9.0 ahead of the API pass (issues #935 and #949, standing rule 10).
-The bump changes no layout or execution behaviour. Format revisions stay at 1; blobs and
-snapshots from release 0.8.0 are refused with `EngineVersionMismatch`. The changelog's
+After the `v0.9.0` tag, `development` carries 0.9.0 until the first change to a format's bytes
+or meaning bumps the workspace to the next milestone's version (standing rule 10). The format
+revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
+requires explicit owner authorization. The changelog's
 [unreleased section](../CHANGELOG.md#unreleased) lists what has merged since the tag.
 
 ## Open follow-ups
@@ -255,14 +275,26 @@ port; file-backed series for a vector's inputs and its `of` (#685); the conforma
 (#825, #826); and, on milestone M3b, re-vendoring the two library rules (#517) and loading a
 vector document once per set (#569).
 
-From 0.7.0: on the API pass milestone, the facade branches no load can reach now that every
-loaded model has a content id and a durable snapshot (#845). Blocks: `SunRiseSet`'s next instant
-at or before `time` (#884). Evidence:
+From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
-the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), a `Stage` in the
-cross-architecture fixture set (#903), and bounding a restored snapshot's clock, design note
-first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
+the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and bounding a restored
+snapshot's clock, design note first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
 (#858), a node's `@id` expanded through a `@context` term match and the rest of #612's open
-decisions (#863), more headroom under the 200 MB target and a proven bound (#886), the two
-nested-boundary cases left after #907 (#912), and bounding and escaping the remaining authored
-strings in diagnostics (#915).
+decisions (#863), and more headroom under the 200 MB target and a proven bound (#886).
+
+From the 0.9.0 API pass:
+
+- **Execution and diagnostics:** remove the numeric-probe cost from Reference execution (#964);
+  give blob hosts a block-index-to-instance-IRI map (#967); report Checked-load refusals with
+  a code in load receipts and `oce check` (#971); and harden diagnostic list closure, validator
+  identity copies and the reader's source map (#970).
+- **Authoring and verification:** decide which parameter expressions to preserve, including
+  trim's delay sum (#942); share the OBC §8.6 element-name formatter and parser (#962); and
+  correct the commissioning and diagnostic-selector prose left by the warning change (#977).
+- **CI and maintenance:** run sealing doctests and `oce-store` without default features on PRs
+  (#975); address facade per-frame allocation (#933) and split the source files near the line
+  cap (#934).
+- **Library hand-off:** engine [#961](https://github.com/jscott3201/open-control-engine/issues/961)
+  adds `oce replay` to print a canonical trace. Restoring the library's dataset replay to CI
+  ([library #176](https://github.com/jscott3201/open-control-library/issues/176)) waits for that
+  command and a library pin that includes it.
