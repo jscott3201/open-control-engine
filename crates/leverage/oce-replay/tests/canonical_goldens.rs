@@ -173,7 +173,9 @@ fn the_csv_instants_trace_matches_its_golden() {
 #[test]
 fn finite_replay_from_a_reference_checkpoint_differs_only_in_the_mode_byte() {
     use oce_api::{Engine, ExecutionMode, Value};
-    let mut reference = load("generic_time_suppression");
+    let bytes = fixtures::g36_bytes("generic_time_suppression");
+    let mut reference = Engine::with_execution_mode(ExecutionMode::Reference);
+    reference.load_cxf(&bytes).unwrap();
     let slots = reference.frame_slots().unwrap();
     let initial = [Value::Real(292.0), Value::Real(296.0)];
     assert_eq!(
@@ -185,9 +187,7 @@ fn finite_replay_from_a_reference_checkpoint_differs_only_in_the_mode_byte() {
     );
     let checkpoint = reference.checkpoint().unwrap();
     let mut checked = Engine::with_execution_mode(ExecutionMode::Checked);
-    checked
-        .load_cxf(&fixtures::g36_bytes("generic_time_suppression"))
-        .unwrap();
+    checked.load_cxf(&bytes).unwrap();
     checked.restore_checkpoint(&checkpoint).unwrap();
     let reference = csv_instants(reference);
     let checked = csv_instants(checked);

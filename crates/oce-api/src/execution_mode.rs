@@ -15,9 +15,9 @@ use std::sync::Arc;
 #[repr(u8)]
 pub enum ExecutionMode {
     /// Preserve the reference equations' IEEE results.
-    #[default]
     Reference = 0,
-    /// Refuse the first live non-finite value without committing the attempted frame.
+    /// The host default: refuse the first live non-finite value without committing the frame.
+    #[default]
     Checked = 1,
 }
 

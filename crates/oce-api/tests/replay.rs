@@ -13,7 +13,7 @@ const ADD: &[u8] = include_bytes!("fixtures/legacy_frame_add.jsonld");
 
 #[test]
 fn accepted_inputs_survive_execution_reload_and_caller_buffer_reuse() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     // The owned receipt must preserve the caller's NaN payload bit for bit.
     engine.set_non_finite_input_policy(oce_api::NonFiniteInputPolicy::Admit);
     engine.load_cxf(ADD).unwrap();

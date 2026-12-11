@@ -40,6 +40,13 @@ pub fn load(name: &str) -> Engine {
     load_bytes(&g36_bytes(name))
 }
 
+/// A reference-equation control for comparison with ordinary replay.
+pub fn load_reference(name: &str) -> Engine {
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    engine.load_cxf(&g36_bytes(name)).unwrap();
+    engine
+}
+
 /// The column kind that carries `value_type`.
 pub fn kind_of(value_type: ValueType) -> ColumnKind {
     match value_type {

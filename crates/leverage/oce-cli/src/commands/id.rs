@@ -43,7 +43,7 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-use oce_api::{ContentId, Engine, LoadReport};
+use oce_api::{ContentId, Engine, ExecutionMode, LoadReport};
 use oce_author::{DOCUMENT_TOO_LARGE, EmitError, EmitOptions, Severity, Validated, emit_validated};
 use serde_json::Value;
 
@@ -281,9 +281,10 @@ impl Unnamed {
     }
 }
 
-/// Load and name `cxf` in a fresh engine. `subject` names the document in a load refusal.
+/// Load and name `cxf` under Reference; identity and inspection do not require a Checked host.
+/// `subject` names the document in a load refusal.
 pub(crate) fn load(cxf: &[u8], subject: &str) -> Result<(Engine, LoadReport, ContentId), Unnamed> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     match engine.load_cxf(cxf) {
         Ok((report, _)) => {
             let id = content_id(&engine)?;

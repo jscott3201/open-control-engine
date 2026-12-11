@@ -101,7 +101,7 @@ fn relief_fan_group_inputs(t: f64) -> Vec<(String, Value)> {
 }
 
 fn load_relief_fan_group() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(RELIEF_FAN_GROUP.as_bytes())
         .expect("source-transcribed G36 ReliefFanGroup fixture loads");

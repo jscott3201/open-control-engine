@@ -217,7 +217,7 @@ fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_c
 
 #[test]
 fn fanout_tail_and_native_passthrough_bits_reach_only_the_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(include_bytes!(
             "../../oce-cxf/tests/fixtures/boundary_fanout.jsonld"

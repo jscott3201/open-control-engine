@@ -161,7 +161,7 @@ const CASES: &[Case] = &[
 ];
 
 fn load_high_limit(case: Case) -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(case.fixture.as_bytes())
         .unwrap_or_else(|err| panic!("{} fixture loads: {err}", case.name));

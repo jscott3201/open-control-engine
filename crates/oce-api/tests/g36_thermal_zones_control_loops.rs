@@ -142,7 +142,7 @@ fn reference_inputs(reference: &ReferenceTable, t: f64) -> Vec<(String, Value)> 
 }
 
 fn load_control_loops() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(CONTROL_LOOPS.as_bytes())
         .expect("source-verified G36 ThermalZones ControlLoops fixture loads");

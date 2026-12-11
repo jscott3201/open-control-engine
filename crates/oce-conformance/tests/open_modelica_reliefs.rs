@@ -61,7 +61,7 @@ fn declared_roots_match_openmodelica_and_all_independent_bits() {
 
 #[test]
 fn topology_binds_declared_roots_to_min_and_max_drivers() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine.load_cxf(scoped::CXF.as_bytes()).unwrap();
     assert!(report.warnings.is_empty());
     let topology = engine.topology();

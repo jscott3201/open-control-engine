@@ -59,7 +59,7 @@ fn document(period: &str) -> String {
 
 /// The trigger, the sample and the frame warnings at frames 0, 1, ..., 7 s, with `u = 10 + t`.
 fn run(period: &str) -> (Vec<bool>, Vec<f64>, Vec<usize>) {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(document(period).as_bytes())
         .expect("the model loads");

@@ -246,7 +246,7 @@ pub(crate) fn stage_load_warnings(hold: &str) -> Vec<&'static str> {
 /// The engine's `y` at the twenty frames, loaded from the run's document and fed `u`.
 fn engine_outputs(run: &Run, u: &[f64]) -> Vec<f64> {
     let case = &run.case;
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     // One reference run feeds Stage a NaN to compare its latch with OpenModelica's.
     engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
     let (report, _) = engine

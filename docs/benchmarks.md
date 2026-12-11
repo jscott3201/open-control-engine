@@ -28,11 +28,10 @@ place. See [the copy and refusal contract](design/internal-nonfinite.md#what-an-
 
 **[Owner rulings, 2026-12-10 (#653)](https://github.com/jscott3201/open-control-engine/issues/653#issuecomment-7600488632):**
 
-1. **Checked will become the host-facade default.** Conformance and oracle runs will select
+1. **Checked is the host-facade default.** Conformance and oracle runs select
    Reference explicitly; production firmware keeps selecting Reference at compile time.
-   The qualification leaves the default unchanged. The switch follows in a separate PR
-   after [#523](https://github.com/jscott3201/open-control-engine/issues/523)'s PR A merges,
-   because both changes update the same four canonical `oce-replay` traces.
+   The switch follows [#965](https://github.com/jscott3201/open-control-engine/pull/965)
+   so its replay trace change can be measured independently of the new warning fields.
 2. **The standing Reference cost is not accepted as permanent and does not block 0.9.0.**
    The release ships with the cost documented below.
    [#964](https://github.com/jscott3201/open-control-engine/issues/964) tracks compiling

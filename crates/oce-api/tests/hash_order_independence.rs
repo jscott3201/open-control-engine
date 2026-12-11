@@ -174,7 +174,7 @@ fn frame_value(definition: &InputDefinition, step: u32) -> Value {
 
 /// Load, export, step and snapshot one document, digesting every observed output.
 fn observe_document(stem: &str, bytes: &[u8]) -> Fingerprint {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (receipt, loaded) = engine
         .load_cxf_with_receipt(bytes)
         .unwrap_or_else(|failure| panic!("{stem} loads: {:?}", failure.error()));
@@ -273,7 +273,9 @@ const REFUSALS: [&str; 4] = [
 const REFUSAL_COMPONENTS: [&str; 2] = ["load error", "load failure receipt"];
 
 fn observe_refusal(stem: &str, bytes: &[u8]) -> Fingerprint {
-    let failure = match Engine::new().load_cxf_with_receipt(bytes) {
+    let failure = match Engine::with_execution_mode(oce_api::ExecutionMode::Reference)
+        .load_cxf_with_receipt(bytes)
+    {
         Ok(_) => panic!("{stem} must refuse to load"),
         Err(failure) => failure,
     };

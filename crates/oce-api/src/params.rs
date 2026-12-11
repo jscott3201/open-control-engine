@@ -309,8 +309,11 @@ impl Engine {
     /// state-sizing parameters push the re-seeded `[S]` state past
     /// [`oce_graph::MAX_STATE_WORDS`], or [`oce_graph::BuildError::ConstructedTooLarge`] if the
     /// re-instantiated blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`] (unreachable while no
-    /// editable parameter sizes a block's buffers: the loaded model was within the budget). Any
-    /// of these leaves the engine halted with its edits pending and otherwise unchanged: its
+    /// editable parameter sizes a block's buffers: the loaded model was within the budget).
+    /// A Checked rebuild can return [`OcError::CheckedLoad`] for an empty extremum
+    /// (`EmptyExtremum`), workspace reservation failure (`Reservation`) or non-finite
+    /// re-seeded value or source firing (`Numeric`). Any of these leaves the engine halted
+    /// with its edits pending and otherwise unchanged: its
     /// model, blocks, run state and schedule are the ones it had before the call, so a host can
     /// `set_param` the offending value back and resume. Never panics (R-ERR-1).
     pub fn resume(&mut self) -> Result<(), OcError> {

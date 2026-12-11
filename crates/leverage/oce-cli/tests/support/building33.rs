@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use oce_api::{Engine, Value};
+use oce_api::{Engine, ExecutionMode, Value};
 
 use super::commission::VERIFY_FIXTURES;
 use super::{crate_dir, scratch};
@@ -103,7 +103,7 @@ pub fn oracle_rows() -> Vec<OracleRow> {
 
 /// Whether the engine, loaded with `cxf`, gives every oracle frame's valve signal bit for bit.
 pub fn matches_oracle(cxf: &[u8]) -> bool {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     engine.load_cxf(cxf).expect("the CXF loads");
     let names = ["TSup", "TSupSet", "TOut", "uFanFee", "uFanSta", "yCooVal"]
         .map(|name| format!("{ROOT}{name}"));

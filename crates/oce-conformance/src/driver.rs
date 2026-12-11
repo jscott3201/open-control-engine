@@ -326,7 +326,7 @@ pub fn drive_trace_with_options(
     config.validate()?;
     validate_reference_shape(reference)?;
 
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     // The reference corpus supplies NaN and infinities to measure the blocks' own propagation.
     engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
     let (load_report, _) = engine.load_cxf(cxf).map_err(DriverError::Load)?;

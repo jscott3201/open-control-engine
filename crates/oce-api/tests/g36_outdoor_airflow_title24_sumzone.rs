@@ -136,7 +136,7 @@ fn gate(enabled: bool, value: f64) -> f64 {
 }
 
 fn load_outdoor_airflow_title24_sumzone() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(OUTDOOR_AIRFLOW_TITLE24_SUMZONE.as_bytes())
         .expect("source-verified G36 OutdoorAirFlow Title24 SumZone fixture loads");

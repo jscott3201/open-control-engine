@@ -168,7 +168,7 @@ fn buildings_line(x1: f64, f1: f64, x2: f64, f2: f64, u: f64) -> f64 {
 }
 
 fn load_economizer_limits_common() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(ECONOMIZER_LIMITS_COMMON.as_bytes())
         .expect("source-verified G36 Economizers.Subsequences.Limits.Common fixture loads");

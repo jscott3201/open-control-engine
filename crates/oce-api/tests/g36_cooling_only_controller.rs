@@ -248,7 +248,7 @@ fn reference_inputs(reference: &ReferenceTable, t: f64) -> Vec<(String, Value)> 
 }
 
 fn load_controller() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(FIXTURE.as_bytes())
         .expect("source-transcribed G36 CoolingOnly.Controller fixture loads");
