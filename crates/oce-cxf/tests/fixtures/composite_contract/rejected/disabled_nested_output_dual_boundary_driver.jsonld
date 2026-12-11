@@ -1,0 +1,52 @@
+{
+  "@context": { "S231": "http://data.ashrae.org/S231#" },
+  "@graph": [
+    {
+      "@id": "http://example.org#p", "@type": "S231:Block",
+      "S231:containsBlock": { "@id": "http://example.org#p.outer" }
+    },
+    {
+      "@id": "http://example.org#p.outer", "@type": "S231:Block",
+      "S231:hasParameter": { "@id": "http://example.org#p.outer.have" },
+      "S231:containsBlock": { "@id": "http://example.org#p.outer.inner" },
+      "S231:hasInput": { "@id": "http://example.org#p.outer.u" },
+      "S231:hasOutput": { "@id": "http://example.org#p.outer.yd" }
+    },
+    {
+      "@id": "http://example.org#p.outer.have", "@type": "S231:Parameter",
+      "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:value": false
+    },
+    {
+      "@id": "http://example.org#p.outer.u", "@type": "S231:RealInput",
+      "S231:isConnectedTo": { "@id": "http://example.org#p.outer.yd" }
+    },
+    {
+      "@id": "http://example.org#p.outer.yd", "@type": "S231:RealOutput",
+      "S231:isConditionalComponent": true, "S231:conditionalExpression": "have"
+    },
+    {
+      "@id": "http://example.org#p.outer.inner", "@type": "S231:Block",
+      "S231:hasParameter": { "@id": "http://example.org#p.outer.inner.have" },
+      "S231:containsBlock": { "@id": "http://example.org#p.outer.inner.c" },
+      "S231:hasInput": { "@id": "http://example.org#p.outer.inner.p" },
+      "S231:hasOutput": { "@id": "http://example.org#p.outer.inner.p" }
+    },
+    {
+      "@id": "http://example.org#p.outer.inner.have", "@type": "S231:Parameter",
+      "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:value": false
+    },
+    {
+      "@id": "http://example.org#p.outer.inner.p", "@type": "S231:RealOutput",
+      "S231:isConditionalComponent": true, "S231:conditionalExpression": "have",
+      "S231:isConnectedTo": { "@id": "http://example.org#p.outer.yd" }
+    },
+    {
+      "@id": "http://example.org#p.outer.inner.c",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasParameter": { "@id": "http://example.org#p.outer.inner.c.k" },
+      "S231:hasOutput": { "@id": "http://example.org#p.outer.inner.c.y" }
+    },
+    { "@id": "http://example.org#p.outer.inner.c.k", "@type": "S231:Parameter", "S231:value": 1 },
+    { "@id": "http://example.org#p.outer.inner.c.y", "@type": "S231:RealOutput" }
+  ]
+}

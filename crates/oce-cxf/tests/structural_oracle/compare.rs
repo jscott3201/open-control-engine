@@ -235,8 +235,7 @@ pub fn canon_endpoint(flat: &Flat, canon_path: &dyn Fn(&str) -> String, ep: &str
         Some(ports) if !ports.contains(port) => {
             // vector-port element: strip trailing digits only when the oracle's own
             // inventory declares the stem (never strip blindly)
-            let stem = port.trim_end_matches(|c: char| c.is_ascii_digit());
-            if !stem.is_empty() && stem != port && ports.contains(stem) {
+            if let Some(stem) = array_stem(port).filter(|s| ports.contains(s)) {
                 format!("{ccont}.{stem}")
             } else {
                 format!("{ccont}.{port}")

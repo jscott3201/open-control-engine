@@ -34,6 +34,30 @@ const INTEGER_TYPES: [&str; 3] = [
 /// The XML Schema datatype of a Boolean typed literal.
 const BOOLEAN_TYPE: &str = "http://www.w3.org/2001/XMLSchema#boolean";
 
+/// The declared type of a sequence parameter and, for a constant package, the row
+/// used to read its Integer literal. Reading a guard needs only the type, never the value.
+pub(super) fn sequence_type(
+    iri: &str,
+    node: &Map<String, Value>,
+) -> Result<(ParameterType, Option<&'static EnumerationClass>), ImportError> {
+    let declared = declared_type(iri, node)?.ok_or_else(|| {
+        refuse(
+            iri,
+            Kind::MissingKey {
+                key: "S231:isOfDataType".to_owned(),
+            },
+        )
+    })?;
+    match data_type(iri, declared)? {
+        DataType::Scalar(signal) => Ok((signal.into(), None)),
+        DataType::Named(row) if row.kind == EnumerationKind::Enumeration => {
+            Ok((ParameterType::Enum(row.type_name().to_owned()), None))
+        }
+        DataType::Named(row) => Ok((ParameterType::Integer, Some(row))),
+        DataType::String => Err(refuse(iri, Kind::UnknownDatatype)),
+    }
+}
+
 /// A scalar literal under `key`: a typed literal, a JSON number or a Boolean. `None` when `value`
 /// is none of those (a string, a list or `null`, read elsewhere).
 pub(super) fn literal(
@@ -242,11 +266,24 @@ pub(super) fn check_value_shapes(
     Ok(())
 }
 
-/// A boundary bound under `key` on a connector of type `signal`: a number literal, never a
-/// reference or an expression. On a Real boundary every bound is read as the engine reads it, a
-/// Real (an Integer token converted with `as f64`); on an Integer boundary it must be an Integer;
-/// a Boolean boundary takes none.
-pub(super) fn bound(
+/// A root boundary bound uses the engine's Real conversion, including rounding an Integer token.
+pub(super) fn boundary_bound(
+    subject: &str,
+    key: &str,
+    signal: SignalType,
+    value: &Value,
+) -> Result<Bound, ImportError> {
+    let bound = instance_bound(subject, key, signal, value)?;
+    match (signal, bound) {
+        (SignalType::Real, Bound::Integer(v)) => Ok(Bound::Real(v as f64)),
+        _ => Ok(bound),
+    }
+}
+
+/// A numeric bound on an instance connector. Exact Integer tokens on a Real connector
+/// become Reals; an Integer outside the exact range stays an Integer so stage 1 can refuse it.
+/// An Integer connector requires an Integer token, and a Boolean connector takes no bound.
+pub(super) fn instance_bound(
     subject: &str,
     key: &str,
     signal: SignalType,
@@ -265,7 +302,11 @@ pub(super) fn bound(
     })?;
     match (signal, read) {
         (SignalType::Real, Literal::Real(v)) => Ok(Bound::Real(v)),
-        (SignalType::Real, Literal::Integer(v)) => Ok(Bound::Real(v as f64)),
+        (SignalType::Real, Literal::Integer(v)) if crate::validate::exact_as_real(v) => {
+            Ok(Bound::Real(v as f64))
+        }
+        // Keep the integer token: stage 1 must see the inexact value, not its rounded Real.
+        (SignalType::Real, Literal::Integer(v)) => Ok(Bound::Integer(v)),
         (SignalType::Integer, Literal::Integer(v)) => Ok(Bound::Integer(v)),
         _ => Err(refuse(subject, Kind::DatatypeMismatch)),
     }

@@ -314,7 +314,15 @@ mod sample_trigger_rule {
     #[derive(Default)]
     struct Count(Cell<usize>);
     impl Diagnostics for Count {
-        fn warn(&self, _source: &str, _message: &str, _t: Time) {
+        fn warn(
+            &self,
+            _source: &str,
+            _: u32,
+            code: crate::RuntimeWarningCode,
+            _message: &str,
+            _t: Time,
+        ) {
+            assert_eq!(code, crate::RuntimeWarningCode::SampleTriggerSpan);
             self.0.set(self.0.get() + 1);
         }
     }

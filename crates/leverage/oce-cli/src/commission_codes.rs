@@ -1,7 +1,7 @@
 //! The codes `oce verify --commission` passes through from `oce-verify`'s commissioning readers,
 //! each with a one-line meaning, in the order of `oce_verify::SPEC_ERROR_CODES`,
 //! `oce_verify::SOURCE_ERROR_CODES`, `oce_verify::UNIT_ERROR_CODES` and
-//! `oce_verify::ENGINE_REFUSAL_CLASSES` (pinned by the unit tests below), so that no refusal the verb prints carries a code `oce vocab` does not list
+//! `oce_verify::REFERENCE_ENGINE_REFUSAL_CLASSES` (pinned by the unit tests below), so that no refusal the verb prints carries a code `oce vocab` does not list
 //! (commissioning note, "Rust API sketch": "Every code ... reaches `oce vocab`").
 //!
 //! Every one is exit `2`. A spec reader's code is an error's `code` for a spec that does not
@@ -288,7 +288,7 @@ pub(crate) const UNIT_MEANINGS: &[(&str, &str)] = &[
 ];
 
 /// The classes of an engine refusal of a frame, the cause of `frame-refused`, and their
-/// meanings, in `oce_verify::ENGINE_REFUSAL_CLASSES` order.
+/// meanings, in `oce_verify::REFERENCE_ENGINE_REFUSAL_CLASSES` order.
 pub(crate) const ENGINE_REFUSAL_MEANINGS: &[(&str, &str)] = &[
     (
         "input-type",
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(codes(UNIT_MEANINGS), oce_verify::UNIT_ERROR_CODES);
         assert_eq!(
             codes(ENGINE_REFUSAL_MEANINGS),
-            oce_verify::ENGINE_REFUSAL_CLASSES
+            oce_verify::REFERENCE_ENGINE_REFUSAL_CLASSES
         );
     }
 

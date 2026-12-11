@@ -46,7 +46,7 @@ use crate::{AssertEvent, AssertLevel, Engine, InputDefinition, OcError};
 /// the boundary; reading it allocates nothing. Debug prints counts only.
 #[derive(Clone)]
 pub struct FrameSlots {
-    generation: Arc<()>,
+    generation: Arc<crate::engine::FrameGeneration>,
     inputs: Vec<InputDefinition>,
     targets: Vec<Vec<ConnectorId>>,
     outputs: Vec<String>,
@@ -84,8 +84,8 @@ impl FrameSlots {
     /// Each entry is the declared type of the connector that drives the output (for a
     /// pass-through declared output, the type of the boundary input it copies), fixed at load and
     /// known before the first frame. It is the type alone, as [`InputDefinition::value_type`] is on
-    /// the input side: no unit, bound or other attribute, and no projection-carrier coercion. An
-    /// Enum output is [`ValueType::Enum`] with its exact class identity, never `Integer`.
+    /// the input side: no unit, bound or other attribute, and no projection-carrier coercion.
+    /// The registry currently admits Real, Integer and Boolean boundary signals.
     ///
     /// Invariant: for every frame accepted in the load incarnation this map was built from,
     /// through either entry, the `j`-th output value has exactly this type; `frame.output(j)`
@@ -136,6 +136,7 @@ pub struct SlotFrame<'a> {
     state: &'a RunState,
     outputs: &'a [(String, ConnectorId)],
     diagnostics: &'a [AssertEvent],
+    generation: &'a crate::engine::FrameGeneration,
 }
 
 impl fmt::Debug for SlotFrame<'_> {
@@ -193,6 +194,12 @@ impl<'a> SlotFrame<'a> {
     pub fn diagnostics(&self) -> &'a [AssertEvent] {
         self.diagnostics
     }
+
+    /// Look up an executable-local block index in this frame's authored instance map.
+    #[must_use]
+    pub fn instance_path(&self, block_index: u32) -> Option<&'a str> {
+        self.generation.instance_path(block_index)
+    }
 }
 
 /// A slot frame's values beside the map's targets and the engine's definitions, as the core
@@ -234,11 +241,22 @@ struct ReusingCollector<'a> {
 }
 
 impl Diagnostics for ReusingCollector<'_> {
-    fn warn(&self, source: &str, message: &str, t: f64) {
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        t: f64,
+    ) {
+        #[cfg(test)]
+        crate::observations::interrupt_warning_delivery();
         let mut events = self.events.borrow_mut();
         let len = self.len.get();
         if let Some(event) = events.get_mut(len) {
             event.block.clear();
+            event.code = code;
+            event.block_index = block_index;
             event.block.push_str(source);
             event.message.clear();
             event.message.push_str(message);
@@ -246,6 +264,8 @@ impl Diagnostics for ReusingCollector<'_> {
             event.level = AssertLevel::Warning;
         } else {
             events.push(AssertEvent {
+                block_index,
+                code,
                 block: source.to_owned(),
                 message: message.to_owned(),
                 t,
@@ -270,7 +290,7 @@ impl Engine {
     /// `State(NoLoadedModel)` before a successful load, or `State(PendingParameterEdits)` while
     /// edits await resume. Does not panic.
     pub fn frame_slots(&self) -> Result<FrameSlots, OcError> {
-        self.frame_preconditions()?;
+        self.capture_preconditions()?;
         let definitions = &self.io.frame_definitions;
         let targets = definitions
             .iter()
@@ -332,7 +352,8 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// First cause: `State(NoLoadedModel)`, `State(PendingParameterEdits)`, `StalePreparedFrame`
+    /// First cause: `State(FrameTainted)` until reload or a compatible restore after an unwind,
+    /// `State(NoLoadedModel)`, `State(PendingParameterEdits)`, `StalePreparedFrame`
     /// (`slots` belongs to another engine or a superseded incarnation), `NonFiniteTime`,
     /// `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, `ModelTimeUnrepresentable`;
     /// then the value count: fewer values than slots is `FrameMissingInput` naming the first
@@ -340,10 +361,26 @@ impl Engine {
     /// `FrameExtraInputs`, refused before any value is read; then, per slot in slot order,
     /// `InputType`, `InputNonFinite` (only under [`crate::NonFiniteInputPolicy::Refuse`]) and
     /// `InputDomain`, each naming the slot's canonical path; finally `FrameSequenceExhausted`.
-    /// Every returned error precedes mutation: run state, clock, sequence, restore readiness and
-    /// latest-state views are unchanged. Panic, allocation failure and process death are
+    /// After admission, checked mode can return [`OcError::Numeric`] on a boundary input or
+    /// during evaluation in its reserved candidate. On refusal the accepted state, clock,
+    /// sequence, restore readiness and latest-state views are unchanged. Panic, allocation failure and process death are
     /// excluded; nothing here panics on caller input.
     pub fn execute_slots(
+        &mut self,
+        slots: &FrameSlots,
+        time: f64,
+        values: &[Value],
+    ) -> Result<SlotFrame<'_>, OcError> {
+        if self.checked.is_some() {
+            self.execute_slot_values::<true>(slots, time, values)
+        } else {
+            self.execute_slot_values::<false>(slots, time, values)
+        }
+    }
+
+    // The slot path has the same outer dispatch and reference result type as the prepared path.
+    #[inline(never)]
+    fn execute_slot_values<const CHECKED: bool>(
         &mut self,
         slots: &FrameSlots,
         time: f64,
@@ -362,22 +399,42 @@ impl Engine {
             events: RefCell::new(&mut self.slot_warnings),
             len: Cell::new(0),
         };
-        let accepted = FrameDriver {
+        let mut driver = FrameDriver {
             model: &self.model,
             schedule: &self.schedule,
             blocks: &self.blocks,
             state: &mut self.state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
-        }
-        .execute(time, &inputs, self.non_finite_input_policy, &collector);
-        let warnings = collector.len.get();
-        let sequence = accepted.map_err(|refusal| self.frame_refusal(refusal))?;
+            tainted: &mut self.frame_tainted,
+        };
+        let policy = self.non_finite_input_policy;
+        let (sequence, warnings) = if CHECKED {
+            let accepted = self
+                .checked
+                .as_mut()
+                .and_then(|w| w.candidate.as_mut())
+                .expect("loaded checked engine has a candidate")
+                .execute(&mut driver, time, &inputs, policy, &collector);
+            let warnings = collector.len.get();
+            (
+                accepted.map_err(|error| self.execution_refusal(error))?,
+                warnings,
+            )
+        } else {
+            let accepted = driver.execute(time, &inputs, policy, &collector);
+            let warnings = collector.len.get();
+            (
+                accepted.map_err(|error| self.frame_refusal(error))?,
+                warnings,
+            )
+        };
         // An accepted frame is the first mutation boundary: it closes startup restore.
         self.durable_restore_ready = false;
         #[cfg(test)]
         crate::frame::count_transition();
         Ok(SlotFrame {
+            generation: &self.frame_generation,
             time,
             sequence,
             state: &self.state,

@@ -123,7 +123,7 @@ fn each_kind_of_identity_is_refused_where_it_is_charged() {
     // A byte short of the padded outputs: the calendar is refused before lowering, and nothing
     // after it is read.
     let refusal = read_with(charges[0].1 - 1, &document).expect_err("refused");
-    assert_eq!(refused(&refusal), [calendar.as_str()]);
+    assert_eq!(refused(&refusal), [oce_diag::quoted_identifier(&calendar)]);
     assert_eq!(refusal.len(), 1, "{refusal:?}");
     assert!(refusal[0].message.starts_with(&format!(
         "padded output identities of {} byte(s)",
@@ -133,7 +133,11 @@ fn each_kind_of_identity_is_refused_where_it_is_charged() {
     // nothing, so both boundary inputs, shorter together than it, still fit.
     assert!(bytes(3..5) < charges[2].1);
     let refusal = read_with(bytes(0..3) - 1, &document).expect_err("refused");
-    assert_eq!(refused(&refusal), [charges[2].0.as_str()], "{refusal:?}");
+    assert_eq!(
+        refused(&refusal),
+        [oce_diag::quoted_identifier(&charges[2].0)],
+        "{refusal:?}"
+    );
     assert!(
         refusal[0]
             .message
@@ -307,7 +311,7 @@ fn twelve_driven(sum: &str) -> Vec<u8> {
     let boundary: Vec<String> = (0..12)
         .map(|k| {
             format!(
-                r#"{{"@id":"urn:M.u{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}},"S231:isConnectedTo":{{"@id":"{sum}.u{}"}}}}"#,
+                r#"{{"@id":"urn:M.u{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}},"S231:isConnectedTo":{{"@id":"{sum}.u_{}"}}}}"#,
                 k + 1
             )
         })
@@ -319,12 +323,12 @@ fn twelve_driven(sum: &str) -> Vec<u8> {
     let ports: Vec<String> = (1..=12)
         .map(|k| {
             format!(
-                r#"{{"@id":"{sum}.u{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}}}}"#
+                r#"{{"@id":"{sum}.u_{k}","@type":"S231:RealInput","S231:isOfDataType":{{"@id":"S231:Real"}}}}"#
             )
         })
         .collect();
     let inputs = (1..=12)
-        .map(|k| format!(r#"{{"@id":"{sum}.u{k}"}}"#))
+        .map(|k| format!(r#"{{"@id":"{sum}.u_{k}"}}"#))
         .collect::<Vec<_>>()
         .join(",");
     format!(

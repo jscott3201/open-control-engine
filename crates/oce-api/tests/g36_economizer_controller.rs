@@ -115,7 +115,7 @@ fn economizer_controller_inputs(t: f64) -> Vec<(String, Value)> {
 }
 
 fn load_economizer_controller() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(ECONOMIZER_CONTROLLER.as_bytes())
         .expect("source-verified G36 Economizers.Controller fixture loads");

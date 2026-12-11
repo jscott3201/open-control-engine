@@ -20,8 +20,29 @@ pub const PARAM_ROW_PLACEHOLDER: &str = "<row>";
 pub const PARAM_COL_PLACEHOLDER: &str = "<col>";
 
 /// A catalog parameter name, classified by how many flattened indices it carries.
+///
+/// ```compile_fail,E0004
+/// use oce_blocks::ParamNameTemplate::{self, *};
+/// fn inspect(value: ParamNameTemplate<'_>) {
+///     match value {
+///         Scalar(..) | Vector { .. } | Matrix { .. } => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_blocks::ParamNameTemplate::{self, *};
+/// fn inspect(value: ParamNameTemplate<'_>) {
+///     match value {
+///         Scalar(..) | Vector { .. } | Matrix { .. } => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParamNameTemplate<'a> {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A scalar parameter, named verbatim (`nin`, `k`).
     Scalar(&'a str),
     /// A vector parameter `base[n]`, written `base_<i>`.

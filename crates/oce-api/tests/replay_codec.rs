@@ -50,6 +50,10 @@ fn hand_authored_values_decode_every_domain_without_normalization() {
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].block, "α");
         assert_eq!(events[0].message, "x\0\n");
+        assert_eq!(events[0].code, oce_api::RuntimeWarningCode::ExtractorEmpty);
+        assert_eq!(events[0].block_index, 0x1020_3040);
+        assert_eq!(events[1].code, oce_api::RuntimeWarningCode::LogDomain);
+        assert_eq!(events[1].block_index, u32::MAX);
         assert_eq!(events[0].t.to_bits(), (-0.0_f64).to_bits());
         assert_eq!(events[1].t.to_bits(), 0x7ff8_0000_0000_0042);
         assert_eq!(events[0].level, oce_api::AssertLevel::Warning);
@@ -140,8 +144,30 @@ fn rechecksummed_tags_boolean_enum_utf8_time_counts_and_suffix_are_not_canonical
                 offset: value(b'g') + 1,
             },
         ),
-        (bytes.len() - 17, 1, ReplayError::UnknownSeverity { tag: 1 }),
+        (
+            offset(&bytes, b"log-domain") - 5,
+            1,
+            ReplayError::UnknownSeverity { tag: 1 },
+        ),
     ];
+    let code = offset(&bytes, b"extractor-empty");
+    for at in [code, code + "extractor-empty".len()] {
+        let mut changed = bytes.clone();
+        changed[at] ^= 1;
+        refuses(&changed, ReplayError::Integrity);
+    }
+    cases.push((code, 255, ReplayError::Utf8 { offset: code }));
+    cases.push((
+        code - 4,
+        0,
+        ReplayError::UnknownWarningCode { offset: code - 4 },
+    ));
+    cases.push((code - 1, 255, ReplayError::Length { offset: code }));
+    cases.push((
+        code,
+        b'X',
+        ReplayError::UnknownWarningCode { offset: code - 4 },
+    ));
     for tag in 5..=255 {
         cases.push((value(b'a'), tag, ReplayError::UnknownValue { tag }));
     }
@@ -219,14 +245,14 @@ fn malformed_descriptor_fields_refuse_instead_of_becoming_ignored_extensions() {
         DESCRIPTOR.replace("io-schema:1", "io-schema:4294967296"),
         DESCRIPTOR.replace("792b6a02", "792B6A02"),
         DESCRIPTOR.replace("HostTick-v1", "arbitrary"),
-        DESCRIPTOR.replace("0.8.0", "08.8.0"),
-        DESCRIPTOR.replace("0.8.0", "0.8.0-01"),
-        DESCRIPTOR.replace("0.8.0", "0.8.0+"),
+        DESCRIPTOR.replace("0.9.0", "09.9.0"),
+        DESCRIPTOR.replace("0.9.0", "0.9.0-01"),
+        DESCRIPTOR.replace("0.9.0", "0.9.0+"),
         DESCRIPTOR.replace("content:none", "content:"),
         // The descriptor release 0.4.0 wrote under this same revision number (its last three
         // lines differ): the `export` line is refused by the grammar, never read as content.
         DESCRIPTOR.replace(
-            "execution-profile-schema:1\noce-api-version:0.8.0\ncontent:none",
+            "execution-profile-schema:1\noce-api-version:0.9.0\ncontent:none",
             "execution-profile-schema:2\noce-api-version:0.4.0\nexport:none",
         ),
         DESCRIPTOR.replace("content:none", "export:none"),
@@ -307,8 +333,8 @@ fn every_public_fact_has_an_ordered_typed_eligibility_refusal() {
             CompatibilityMismatch::ExecutionProfile,
         ),
         (
-            "0.8.0",
-            "0.8.0-next.1+build.01",
+            "0.9.0",
+            "0.9.0-next.1+build.01",
             CompatibilityMismatch::Build,
         ),
         (

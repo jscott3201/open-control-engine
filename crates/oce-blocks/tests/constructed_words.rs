@@ -386,12 +386,8 @@ struct HoldsWithoutReporting {
 
 impl Block for HoldsWithoutReporting {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "Test.HoldsWithoutReporting",
-            inputs: &[],
-            outputs: &[PortKind::Real],
-            stateful: false,
-        };
+        static SIG: BlockSignature =
+            BlockSignature::new("Test.HoldsWithoutReporting", &[], &[PortKind::Real], false);
         &SIG
     }
 
@@ -409,12 +405,8 @@ struct ReportsWithoutHolding;
 
 impl Block for ReportsWithoutHolding {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "Test.ReportsWithoutHolding",
-            inputs: &[],
-            outputs: &[PortKind::Real],
-            stateful: false,
-        };
+        static SIG: BlockSignature =
+            BlockSignature::new("Test.ReportsWithoutHolding", &[], &[PortKind::Real], false);
         &SIG
     }
 

@@ -35,13 +35,16 @@
 
 use std::collections::hash_map::Entry;
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 use oce_model::Dir;
 
 use super::super::composite::MAX_COMPOSITE_NESTING_DEPTH;
 use super::super::inactive_edges::listed_port_members;
 use super::endpoints::{Endpoint, LoweringEndpoints};
 use super::*;
+
+pub(super) const UNDIRECTED_PORT: &str = "inactive conditional port is declared both an input and \
+    an output, so a connection to it has no direction";
 
 impl CompositeOrientation {
     /// Index each pruned node's port claims (its `hasInput` and `hasOutput`, and a pruned
@@ -434,13 +437,14 @@ pub(super) enum Sideless {
 ///
 /// `declared` is [`declared_dirs`](super::super::inactive_edges::declared_dirs) of the document
 /// for its root: `Some(None)` is a port whose declarations disagree. Refused as
-/// `direction-mismatch` with the port as subject, once per port, in authored order. Each
+/// `direction-mismatch` with the port as subject, once per port, in authored order, unless a
+/// conflicting active declaration already accounts for it (see [`Endpoint::malformed_port_claim`]). Each
 /// distinct inactive end is looked up once, so a long `@id` authored on many edges is hashed
 /// once, not once an edge.
 pub(in crate::resolve) fn refuse_undirected_inactive_ends(
     canonical: &CanonicalConnections<'_>,
     declared: &HashMap<&str, Option<Dir>>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let endpoints = &canonical.endpoints;
     let mut seen = vec![false; endpoints.len()];
@@ -457,14 +461,10 @@ pub(in crate::resolve) fn refuse_undirected_inactive_ends(
             continue;
         }
         let port = endpoints.get(inactive);
-        if declared.get(port.iri) == Some(&None) {
+        if !port.malformed_port_claim() && declared.get(port.iri) == Some(&None) {
             diags.raise(|| {
-                Diagnostic::error(
-                    DiagCode::DirectionMismatch,
-                    "inactive conditional port is declared both an input and an output, so a \
-                     connection to it has no direction",
-                )
-                .with_subject(port.iri.to_owned())
+                Diagnostic::error(DiagCode::DirectionMismatch, UNDIRECTED_PORT)
+                    .with_subject(port.iri.to_owned())
             });
         }
     }

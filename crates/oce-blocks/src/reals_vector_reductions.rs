@@ -4,6 +4,7 @@
 //! vectors are source-legal: Modelica reduction identities produce `0` for `MultiSum`, `+Inf` for
 //! `MultiMin`, and `-Inf` for `MultiMax`.
 
+use crate::numeric::Expression;
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
@@ -70,16 +71,26 @@ impl Block for MultiSum {
         out_idx == 0 && in_idx < self.inputs.len()
     }
 
-    fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        let y = self
-            .gains
-            .iter()
-            .enumerate()
-            .fold(0.0_f64, |acc, (idx, gain)| {
-                acc + gain * read_real(inputs, idx)
-            });
-        emit_real(0, y, emit);
+    fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
+        if let Some(y) = weighted_sum(ctx, &self.gains, inputs) {
+            emit_real(0, y, emit);
+        }
     }
+}
+
+/// One vector (or matrix row) in canonical column order; stop at the first faulty term or sum.
+pub(crate) fn weighted_sum(ctx: &Ctx<'_>, gains: &[f64], inputs: &[Value]) -> Option<f64> {
+    let mut sum = 0.0;
+    for (col, gain) in gains.iter().enumerate() {
+        let term = ctx
+            .numeric
+            .real(Expression::WeightedTerm, gain * read_real(inputs, col));
+        sum = ctx.numeric.real(Expression::WeightedSum, sum + term);
+        if ctx.numeric.is_faulted() {
+            return None;
+        }
+    }
+    Some(sum)
 }
 
 /// `CDL.Reals.MultiMin` computes `y = min(u)` over the resolved vector input.

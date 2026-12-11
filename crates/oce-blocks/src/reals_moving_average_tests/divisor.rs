@@ -12,6 +12,7 @@ fn first_window_decisions_match_the_shared_cases() {
             panic!("expected t, start, delta and full: {row}");
         };
         let actual = super::first_window_full(
+            super::Probe::default(),
             t.parse().unwrap(),
             start.parse().unwrap(),
             delta.parse().unwrap(),

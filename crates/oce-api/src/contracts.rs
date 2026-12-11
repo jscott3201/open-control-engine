@@ -1,8 +1,31 @@
 //! Packaged, versioned shape and semantic descriptors for the supported host facade.
 
 /// Independently versioned facade contract domain.
+///
+/// ```compile_fail,E0004
+/// use oce_api::ContractDomain::{self, *};
+/// fn inspect(value: ContractDomain) {
+///     match value {
+///         Catalog | Diagnostics | Io | Values | Parameters | Assertions
+///         | ExecutionProfile => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_api::ContractDomain::{self, *};
+/// fn inspect(value: ContractDomain) {
+///     match value {
+///         Catalog | Diagnostics | Io | Values | Parameters | Assertions
+///         | ExecutionProfile => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContractDomain {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Class catalog DTOs and canonical JSON.
     Catalog,
     /// Immutable producer-stage load/export receipts and machine ordering.
@@ -24,6 +47,17 @@ pub enum ContractDomain {
 /// Catalog uses JSON Schema 2020-12 for its canonical JSON. Other domains describe actual Rust
 /// shapes and semantics in JSON; they do not introduce JSON codecs. Schema revisions are separate
 /// from state wire, execution ABI, registry fingerprint, or host build-compatibility identity.
+///
+/// ```compile_fail,E0639
+/// use oce_api::ContractDescriptor;
+/// fn rebuild(row: ContractDescriptor) { let _ = ContractDescriptor { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ContractDescriptor;
+/// fn inspect(row: ContractDescriptor) { let ContractDescriptor { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContractDescriptor {
     /// Domain whose shapes and semantics are described.

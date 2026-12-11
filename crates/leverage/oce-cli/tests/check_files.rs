@@ -17,7 +17,7 @@ mod support;
 
 use std::fs;
 
-use oce_api::{Engine, Value as EngineValue, ValueType};
+use oce_api::{Engine, ExecutionMode, Value as EngineValue, ValueType};
 use oce_cli::MAX_CHECK_REPORT_BYTES;
 use serde_json::{Value, json};
 use support::{
@@ -164,7 +164,7 @@ fn label(text: Option<&str>) -> Value {
 /// The load keys `check` must print for `cxf`, read from a fresh engine; `Err` with the
 /// engine's diagnostic codes when it refuses the document.
 fn expected(cxf: &[u8]) -> Result<Value, Vec<String>> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     let report = match engine.load_cxf(cxf) {
         Ok((report, _)) => report,
         Err(error) => {
@@ -305,6 +305,25 @@ fn every_key_is_its_facade_accessor_over_every_tracked_cxf_document() {
 }
 
 #[test]
+fn a_zero_input_maximum_validates_and_has_the_same_id_in_check_and_id() {
+    let text = b"sequence empty_max\nderived_from none\nout y : Real\n\
+                 block maximum = CDL.Reals.MultiMax(nin = 0)\nmaximum.y -> y\n";
+    let validated = oce(&["validate", "-", "--from", "text"], text);
+    assert_eq!(validated.code, 0, "{}", validated.transcript());
+    assert_eq!(validated.report()["stages"], json!(["author", "engine"]));
+
+    let checked = oce(&["check", "-", "--from", "text"], text);
+    assert_eq!(checked.code, 0, "{}", checked.transcript());
+    let checked = report(&checked);
+    assert_eq!(checked["block_count"], 1);
+    assert_eq!(checked["inputs"], json!([]));
+    let id = oce(&["id", "-", "--from", "text"], text);
+    assert_eq!(id.code, 0, "{}", id.transcript());
+    assert!(id.stdout_text().starts_with("oce:canon1:"));
+    assert_eq!(checked["content_id"], id.stdout_text().trim_end());
+}
+
+#[test]
 fn check_and_id_agree_over_every_tracked_authored_fixture() {
     let fixtures = authored_fixtures();
     let (mut loads, mut answered_no, mut refused) = (0, 0, 0);
@@ -408,7 +427,7 @@ fn a_document_whose_parameter_rows_would_spell_one_path_does_not_load() {
     // The engine refuses the document, so no report lists two rows of one path; the sort that
     // would keep them in entry order is pinned by the crate's unit tests.
     let text = "sequence dup\nderived_from none\nin a : Real\nin b : Real\nout y : Real\n\
-                block g = CDL.Reals.MultiSum(nin = 2, k = [1.0, 2.0])\na -> g.u1\nb -> g.u2\ng.y -> y\n";
+                block g = CDL.Reals.MultiSum(nin = 2, k = [1.0, 2.0])\na -> g.u_1\nb -> g.u_2\ng.y -> y\n";
     let sequence = oce_author::parse_text(text).expect("the text parses");
     let cxf = oce_author::emit(&sequence, &oce_author::EmitOptions::new()).expect("emits");
     let mut document: Value = serde_json::from_slice(&cxf).expect("JSON");

@@ -122,8 +122,8 @@ pub(crate) fn check_durable_snapshot(
     } else {
         format!("{length} bytes")
     };
-    Err(OcError::Validate(ValidationError {
-        diagnostics: vec![Diagnostic::error(
+    Err(OcError::Validate(ValidationError::from_diagnostics(vec![
+        Diagnostic::error(
             DiagCode::ResourceLimitExceeded,
             format!(
                 "the model's durable state snapshot would take {length} once a frame has \
@@ -131,8 +131,8 @@ pub(crate) fn check_durable_snapshot(
                  block's IRI in every connector key and a boundary input's IRI in every input it \
                  drives)"
             ),
-        )],
-    }))
+        ),
+    ])))
 }
 
 #[cfg(test)]

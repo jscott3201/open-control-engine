@@ -72,7 +72,7 @@ extensions, reserved flags, alignment gaps, compression, serde encodings or trai
 | Model time | u64 raw binary64 bits, finite seconds; signed zero is retained |
 | Inputs | u32 count; each row is `str canonical_path`, native value |
 | Outputs | u32 count; each row is `str canonical_path`, native value |
-| Diagnostics | u32 count; each row is `str block`, `str message`, u64 raw time bits, u8 severity (0 = Warning only) |
+| Diagnostics | u32 count; each row is `str block` (class), `str message`, u64 raw time bits, u8 severity (0 = Warning only), `str code` (canonical `RuntimeWarningCode::as_str()`), u32 executable-local block index |
 | Trailer | u128 FNV-1a-128 over all preceding header/body bytes |
 
 Input/output paths are nonempty and **strictly increasing lexical UTF-8 bytes**, separately in
@@ -80,6 +80,11 @@ each section. Duplicate keys refuse even if values agree. Diagnostic order is em
 identical repeated diagnostics are allowed. Source/message strings can be empty and include NUL or
 LF; diagnostic times preserve all bits, without adding a new producer-time restriction. Native frame
 model time remains finite. Severity is closed Warning-only: never Error, escalation or interlock.
+The emitting branch chooses the code. Unknown spellings refuse with `UnknownWarningCode`.
+All `u32` indices are representable; a standalone record cannot validate a model's block table.
+Paths are host enrichment and do not enter these bytes. A historical `oce-replay` trace instead
+records the code, index and a path-presence byte followed, when present, by its length-prefixed
+UTF-8 path. An absent path and a present empty path have distinct encodings.
 
 Target labels contain 1..64 ASCII lowercase letters, digits or underscores; capture uses Rust
 `std::env::consts::ARCH` and `OS`. Structurally valid foreign labels can decode for inspection but
@@ -104,10 +109,15 @@ value/catalog contract, not a new extension registry. The codec covers every clo
 detached full-domain probes do not add String/enum signal ports to the live CXF profile. Playback
 preparation retains its executable-specific input-domain checks, including CDL Integer bounds.
 
-The host's `NonFiniteInputPolicy` is not recorded. A record captured under the default `Admit` can
-carry a non-finite Real input; it decodes, but replaying it on an engine that selects `Refuse` is
-refused at preparation with `InputNonFinite`, so replay such a record on an `Admit` engine. The
-policy only decides which frames are accepted, so an accepted replay is bit-identical under either.
+The host's `NonFiniteInputPolicy` is not recorded. A record captured under `Admit` can
+carry a non-finite Real input; it decodes, but replaying it under the default `Refuse` is
+refused at preparation with `InputNonFinite`. To reproduce an accepted non-finite input,
+select both `Admit` and `Engine::with_execution_mode(ExecutionMode::Reference)`: the
+default Checked engine refuses live non-finite values even after admission. The facade
+replay record does not carry `ExecutionMode` either. For a reference frame with finite inputs
+but a non-finite internal result, selecting Reference alone suffices. An `oce-replay` trace records the loaded engine's mode in
+`TraceMeta.execution_mode`; its canonical bytes encode it immediately after the input policy
+(0 reference, 1 checked).
 
 ### Public descriptor grammar
 
@@ -137,7 +147,8 @@ algorithm to **all canonical bytes including the trailer**; Display is
 with catalog or canonical content identity. Both FNV hashes are noncryptographic, collision-prone accidental-content
 checks. An attacker can recompute them. Only exact host-authenticated bytes are the trust boundary.
 
-Exact means `Value::bit_eq` and exact diagnostic source/message, severity and time bits, in order.
+Exact means `Value::bit_eq` and exact diagnostic class, code, block index, message, severity and
+time bits, in order. Changing even an authored message changes a warning-bearing replay ID.
 Time uses `to_bits`, not numeric equality: +0 and -0 differ; matching NaN payloads agree as signal
 values. No epsilon, funnel, tolerance class or conformance comparison is reused. A record result is
 computation evidence, never sensor quality, freshness, actuator delivery or security authority.
@@ -147,7 +158,7 @@ computation evidence, never sensor quality, freshness, actuator delivery or secu
 `MAX_REPLAY_BYTES` is **67,108,864 inclusive**, counting header, body and trailer. Above-limit
 input refuses before header inspection and allocation. In addition, canonical decoded-work charge
 is at most **134,217,728 inclusive**: 64 bytes per input/output/diagnostic row, every encoded string's
-UTF-8 length (including enum paths), plus 24 bytes per String value for Arc metadata/alignment.
+UTF-8 length (including warning codes and enum paths), plus 24 bytes per String value for Arc metadata/alignment.
 These charges are fixed across architectures; compile-time layout guards ensure the Rust row/Arc
 representation does not outgrow them. Counts also have to fit the remaining raw minimum row bytes.
 All sums/products and slice boundaries are checked.

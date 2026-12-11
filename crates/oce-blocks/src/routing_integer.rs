@@ -15,7 +15,7 @@ use crate::{
     ResolvedBlockSignature, read_int,
 };
 
-const EXTRACTOR_WARNING: &str = "The extract index is out of the range.";
+use crate::warning_budget::EXTRACTOR_WARNING;
 
 fn integer_kinds(width: usize) -> Vec<PortKind> {
     PortShape::new(PortKind::Integer, width).to_kinds()
@@ -159,7 +159,11 @@ impl Block for IntegerExtractor {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let index = read_int(inputs, 0);
         if self.nin == 0 {
-            ctx.warn(self.signature().class_path, EXTRACTOR_WARNING);
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::ExtractorEmpty,
+                EXTRACTOR_WARNING,
+            );
             emit(0, Value::Integer(0));
             return;
         }
@@ -173,7 +177,11 @@ impl Block for IntegerExtractor {
                 .unwrap_or(self.nin)
         };
         if usize::try_from(index).ok() != Some(clamped) {
-            ctx.warn(self.signature().class_path, EXTRACTOR_WARNING);
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::ExtractorIndexClamped,
+                EXTRACTOR_WARNING,
+            );
         }
         emit(0, Value::Integer(read_int(inputs, clamped)));
     }

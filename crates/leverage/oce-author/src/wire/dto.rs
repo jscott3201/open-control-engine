@@ -23,7 +23,7 @@ use serde::de::{self, MapAccess, Visitor};
 use crate::identifier::{Identifier, ProvenanceId};
 use crate::model::{
     Assignment, Block, Bound, Boundary, Connection, Endpoint, Literal, MemberRef, ParamValue,
-    ParameterType, SemanticPoint, Sequence, SequenceParameter, SignalType,
+    ParameterType, PortBounds, SemanticPoint, Sequence, SequenceParameter, SignalType,
 };
 
 use super::WireError;
@@ -36,6 +36,8 @@ use super::WireError;
 pub(crate) struct WireSequence {
     /// The sequence name: an identifier (`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes).
     sequence: String,
+    /// The dot-separated local qualifier before the root name, or "".
+    root_prefix: String,
     /// The provenance id this sequence derives from (`<format>:<id>`), or "" for none.
     derived_from: String,
     /// Sequence-level parameters, in authored order; block parameters may reference them.
@@ -90,6 +92,8 @@ pub(crate) struct WireBoundary {
     /// The connector type.
     #[serde(rename = "type")]
     value_type: WireType,
+    /// A Boolean declaration guard using sequence parameters, or "".
+    guard: String,
     /// The CXF quantity (for example "ThermodynamicTemperature"), or "".
     quantity: String,
     /// The CXF display unit (for example "degC"), or "".
@@ -137,9 +141,25 @@ pub(crate) struct WireBlock {
     #[serde(rename = "class")]
     #[schemars(schema_with = "crate::schema::class_schema")]
     class_path: String,
+    /// A Boolean declaration guard using sequence parameters, or "".
+    guard: String,
+    /// Sparse overrides of this configured block's input or output bounds.
+    ports: Vec<WirePortBounds>,
     /// Parameter assignments, in authored order; an array parameter is one assignment per
     /// element, named by the catalog template ("k_1", "K_1_2").
     params: Vec<WireAssignment>,
+}
+
+/// The numeric bounds of one configured instance port. At least one bound must be present.
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename = "PortBounds")]
+pub(crate) struct WirePortBounds {
+    /// The configured port name.
+    name: String,
+    /// An array containing the minimum in port units, or empty if no minimum is set.
+    min: WireBound,
+    /// An array containing the maximum in port units, or empty if no maximum is set.
+    max: WireBound,
 }
 
 /// One block parameter assignment.
@@ -394,6 +414,7 @@ impl WireBoundary {
     fn model(self) -> Boundary {
         let s = self.semantic;
         let mut boundary = Boundary::new(Identifier::unchecked(self.name), self.value_type.model());
+        boundary.guard = optional(self.guard);
         boundary.quantity = optional(self.quantity);
         boundary.display_unit = optional(self.display_unit);
         boundary.min = self.min.0;
@@ -452,6 +473,12 @@ impl WireSequence {
             .into_iter()
             .map(|b| {
                 let mut block = Block::new(Identifier::unchecked(b.name), b.class_path);
+                block.guard = optional(b.guard);
+                block.ports = b
+                    .ports
+                    .into_iter()
+                    .map(|p| PortBounds::new(Identifier::unchecked(p.name), p.min.0, p.max.0))
+                    .collect();
                 block.assignments = b
                     .params
                     .into_iter()
@@ -467,6 +494,7 @@ impl WireSequence {
             .map(|(index, text)| connection_of(index, text))
             .collect::<Result<_, _>>()?;
         let mut sequence = Sequence::new(Identifier::unchecked(self.sequence));
+        sequence.root_prefix = self.root_prefix;
         sequence.derived_from = optional(self.derived_from).map(ProvenanceId::unchecked);
         sequence.params = params;
         sequence.inputs = self.inputs.into_iter().map(WireBoundary::model).collect();

@@ -1,5 +1,6 @@
 //! Formula, edge, registry, and determinism tests for `CDL.Psychrometrics` blocks.
 
+use crate::numeric::Expression;
 use std::sync::Arc;
 
 use oce_model::Value;
@@ -10,9 +11,35 @@ use super::{
 };
 use crate::ParamTable;
 use crate::math;
+use crate::numeric::{Fault, NonFinite, Probe, Site};
 
 const CANONICAL_NAN_BITS: u64 = 0x7ff8_0000_0000_0000;
 const KELVIN_OFFSET: f64 = 273.15;
+
+#[test]
+fn ice_branch_ignores_a_singular_liquid_curve_but_checks_its_own_powers() {
+    let block = SpecificEnthalpyTDryBulPhi::default();
+    for (temperature, expected) in [
+        // The discarded liquid quotient divides by zero. The active ice curve is finite.
+        (35.719, None),
+        // At zero kelvin the first ice power overflows before the exponent becomes NaN.
+        (
+            0.0,
+            Some(Fault {
+                site: Site::Expression(Expression::IcePressurePowerNegative15),
+                kind: NonFinite::PositiveInfinity,
+            }),
+        ),
+    ] {
+        let cell = core::cell::Cell::new(None);
+        let ctx = Ctx::new(0.0, &NoopDiagnostics).with_numeric(Probe::recording(&cell));
+        let inputs = [Value::Real(temperature), Value::Real(0.5)];
+        block.step_algebraic(&ctx, &inputs, &mut |_, _| {});
+        assert_eq!(cell.get(), expected);
+        let reference = real_out(&block, temperature, 0.5);
+        assert_eq!(reference.is_finite(), expected.is_none());
+    }
+}
 
 fn real_out(block: &dyn Block, t_dry_bulb: f64, phi: f64) -> f64 {
     let diag = NoopDiagnostics;

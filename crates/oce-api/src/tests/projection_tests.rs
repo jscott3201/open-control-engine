@@ -8,7 +8,7 @@ use oce_model::{
     ParamTable, RealAttrs, Value, ValueType,
 };
 use oce_semantics::{
-    EffectivePoint, PointKey, PointType as SemanticPointType, ResolvedSemantics,
+    PointKey, PointType as SemanticPointType, ResolvedSemantics,
     TrendInterval as SemanticTrendInterval, TrendSpec,
 };
 
@@ -20,6 +20,29 @@ const PROJECTION_GOLDEN: &str = include_str!("fixtures/golden/projection.resolve
 const MINIMAL_LOOP_PROJECTION_GOLDEN: &str =
     include_str!("fixtures/golden/minimal_loop.resolved_model.json");
 const MINIMAL_LOOP: &str = include_str!("../../../oce-cxf/tests/fixtures/minimal_loop.jsonld");
+
+#[test]
+fn a_loaded_pass_through_has_a_synthetic_projection_key() {
+    let mut engine = Engine::new();
+    let (_, loaded) = engine
+        .load_cxf(include_bytes!(
+            "../../tests/fixtures/content_id/pass_through.jsonld"
+        ))
+        .unwrap();
+    let lowered = engine
+        .model
+        .blocks
+        .iter()
+        .find(|b| b.instance_iri.is_none())
+        .unwrap();
+    let block = loaded
+        .model
+        .blocks
+        .iter()
+        .find(|b| b.class_iri == lowered.class_iri.as_ref())
+        .unwrap();
+    assert_eq!(block.key.as_str(), format!("block#{}", lowered.id.0));
+}
 
 #[test]
 fn projection_maps_effective_metadata_to_resolved_model_golden() {
@@ -120,6 +143,14 @@ fn iri_keyed_projection_is_deterministic_and_coherent_with_io_inventory() {
             .all(|path| path.starts_with("http://example.org#")),
         "IRI-bearing models must keep source connector IRIs as point keys"
     );
+}
+
+#[test]
+fn domain_key_serializes_as_its_text_alone() {
+    let key = DomainKey::new("urn:ahu#supply");
+    let wire = r#""urn:ahu#supply""#;
+    assert_eq!(serde_json::to_string(&key).unwrap(), wire);
+    assert_eq!(serde_json::from_str::<DomainKey>(wire).unwrap(), key);
 }
 
 #[test]
@@ -442,100 +473,21 @@ fn fully_populated_projection_fixture() -> (ModelGraph, ResolvedSemantics) {
         boundary_inputs: vec![],
         boundary_outputs: vec![],
     };
-    let semantics = ResolvedSemantics {
-        points: vec![
-            effective_point(0, "http://example.org#ahu.sat", SemanticPointType::Ai)
-                .hardwired(true)
-                .trend(0, true)
-                .quantity("ThermodynamicTemperature")
-                .unit("K")
-                .display_unit("degC")
-                .description("Supply air temperature")
-                .build(),
-            effective_point(1, "http://example.org#ahu.mode", SemanticPointType::Mode)
-                .trend(60, true)
-                .controlled_device("AHU-1")
-                .description("Operating mode")
-                .build(),
-            effective_point(2, "http://example.org#ahu.enable", SemanticPointType::Di)
-                .trend(5, false)
-                .pointlist(false)
-                .build(),
-            effective_point(3, "http://example.org#ahu.command", SemanticPointType::Do)
-                .hardwired(true)
-                .build(),
-        ],
-        diagnostics: Vec::new(),
+    let mut semantics = oce_semantics::resolve(&model).expect("fixture semantics resolve");
+    let [sat, mode, enable, command] = semantics.points.as_mut_slice() else {
+        panic!("expected the four non-String connectors in arena order");
     };
+    sat.hardwired = true;
+    sat.trend = TrendSpec::from_interval_seconds(0, true);
+    sat.description = Some(Arc::from("Supply air temperature"));
+    mode.point_type = SemanticPointType::Mode;
+    mode.trend = TrendSpec::from_interval_seconds(60, true);
+    mode.controlled_device = Some(Arc::from("AHU-1"));
+    mode.description = Some(Arc::from("Operating mode"));
+    enable.trend = TrendSpec::from_interval_seconds(5, false);
+    enable.in_pointlist = false;
+    command.hardwired = true;
     (model, semantics)
-}
-
-fn effective_point(id: u32, iri: &str, point_type: SemanticPointType) -> EffectivePointBuilder {
-    EffectivePointBuilder {
-        point: EffectivePoint {
-            key: PointKey::Iri(Arc::from(iri)),
-            connector_id: ConnectorId(id),
-            point_type,
-            hardwired: false,
-            trend: TrendSpec::default(),
-            quantity: None,
-            unit: None,
-            display_unit: None,
-            in_pointlist: true,
-            controlled_device: None,
-            description: None,
-        },
-    }
-}
-
-struct EffectivePointBuilder {
-    point: EffectivePoint,
-}
-
-impl EffectivePointBuilder {
-    fn hardwired(mut self, hardwired: bool) -> Self {
-        self.point.hardwired = hardwired;
-        self
-    }
-
-    fn trend(mut self, interval: u32, enabled: bool) -> Self {
-        self.point.trend = TrendSpec::from_interval_seconds(interval, enabled);
-        self
-    }
-
-    fn pointlist(mut self, in_pointlist: bool) -> Self {
-        self.point.in_pointlist = in_pointlist;
-        self
-    }
-
-    fn quantity(mut self, quantity: &str) -> Self {
-        self.point.quantity = Some(Arc::from(quantity));
-        self
-    }
-
-    fn unit(mut self, unit: &str) -> Self {
-        self.point.unit = Some(Arc::from(unit));
-        self
-    }
-
-    fn display_unit(mut self, display_unit: &str) -> Self {
-        self.point.display_unit = Some(Arc::from(display_unit));
-        self
-    }
-
-    fn controlled_device(mut self, controlled_device: &str) -> Self {
-        self.point.controlled_device = Some(Arc::from(controlled_device));
-        self
-    }
-
-    fn description(mut self, description: &str) -> Self {
-        self.point.description = Some(Arc::from(description));
-        self
-    }
-
-    fn build(self) -> EffectivePoint {
-        self.point
-    }
 }
 
 fn string_only_model() -> ModelGraph {

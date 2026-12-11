@@ -61,7 +61,14 @@ fn goldens() -> Vec<(String, Vec<u8>)> {
 struct CountingSink(Cell<u64>);
 
 impl Diagnostics for CountingSink {
-    fn warn(&self, _source: &str, _message: &str, _t: f64) {
+    fn warn(
+        &self,
+        _source: &str,
+        _: u32,
+        _: oce_blocks::RuntimeWarningCode,
+        _message: &str,
+        _t: f64,
+    ) {
         self.0.set(self.0.get() + 1);
     }
 }

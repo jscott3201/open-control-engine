@@ -242,16 +242,15 @@ default parameters only; the 25 width-driven classes and the three `TimeTable` s
 ports only once their parameters are bound, so an authoring tool must ask the engine rather than
 derive the names itself. The names are part of the engine's contract:
 
-- A scalar connector keeps its CDL name (`u`, `index`, `u_s`).
-- A vector connector `u[n]` is `u1`, `u2`, …, `un`: the base name and the 1-based index with no
-  separator. This is the spelling the G36 corpus already uses (`mulSum.u1`, `booRep.y4`), and the
-  CXF import binds those ports by position in exactly this order.
-- A matrix connector `y[r, c]` is `y1_1`, `y1_2`, …, `yr_c`, row-major with the last index
+- A scalar connector keeps its declared CDL name, including digits (`add.u1`).
+- Following OBC §8.6, vector elements use an underscore before each one-based index:
+  `mulSum.u_1`, `mulSum.u_2`, … . This includes a vector of length one.
+- A matrix connector `y[r, c]` is `y_1_1`, `y_1_2`, …, `y_r_c`, row-major with the last index
   fastest — the order every matrix block lowers its ports in (`CDL.Reals.MatrixMax` inputs,
   `CDL.Routing.*VectorReplicator` outputs).
-- `CDL.Routing.*Extractor` lists `index` before `u1`…`un`, and `CDL.Reals.Sort` lists `y1`…`yn`
-  before `yIdx1`…`yIdxn`, as upstream declares them. A `TimeTable` source has one output per value
-  column of its table: a `rows x (n + 1)` table gives `y1`…`yn`.
+- `CDL.Routing.*Extractor` lists `index` before `u_1`…`u_n`, and `CDL.Reals.Sort` lists `y_1`…`y_n`
+  before `yIdx_1`…`yIdx_n`, as upstream declares them. A `TimeTable` source has one output per value
+  column of its table: a `rows x (n + 1)` table gives `y_1`…`y_n`.
 
 The names are synthesized over the block the registry constructor builds from the parameters
 (`oce_blocks::resolved_ports`), so they cannot disagree with the ports a load of the same block
@@ -259,6 +258,12 @@ would have. `class_ports` first checks the parameters with the load gate's own p
 (`oce_validate::validate_block_parameters`) and refuses a table a load would refuse with
 `ClassPortsError::InvalidParameters`, so a width past the cap is refused rather than named at the
 clamped width; an unknown class is `ClassPortsError::UnknownClass`. Neither panics.
+
+For path-based hosts, resolve each configured block with `class_ports`, then update stored point
+paths, connection endpoints and subscriptions by side and index. A blanket substitution of digit
+suffixes would also change genuine scalars such as `add.u1`. The CXF loader no longer has a
+zero-match positional fallback. Only the exporter's `in{k}` and `out{k}` markers can identify a
+port by position, on their own side at their own zero-based index.
 
 Array **parameters** keep the older import spelling, with an underscore before every index: the
 catalog lists `k_<i>` and `K_<row>_<col>` once, and `oce_api::param_element_name` expands them to the
@@ -496,11 +501,11 @@ block reads when it fires, but that the output does not depend on under CDL. The
 then has no cycle, so CDL's model of computation (OBC §7.16; ANSI/ASHRAE 231-2026 §5.12) is
 satisfied, but there is no single point at which the block can fire all its outputs.
 
-The reproduction is `CDL.Routing.RealExtractSignal` with `nin = nout = 2`, so `y1 = u1` and
-`y2 = u2`, where `y1` reaches the block's own `u2` through a gain:
+The reproduction is `CDL.Routing.RealExtractSignal` with `nin = nout = 2`, so `y_1 = u_1` and
+`y_2 = u_2`, where `y_1` reaches the block's own `u_2` through a gain:
 
 ```text
-u -> sel.u1;  sel.y1 -> gai.u;  gai.y -> sel.u2;  sel.y2 -> y
+u -> sel.u_1;  sel.y_1 -> gai.u;  gai.y -> sel.u_2;  sel.y_2 -> y
 ```
 
 The load fails at stage `Schedule` with `BuildError::BlockAlgebraicLoop`. The load receipt holds one
@@ -558,8 +563,8 @@ not on the same block:
 - **Split the routing block or matrix reduction.** Replace it with separate blocks whose input
   vectors hold only the elements each output uses. For a matrix reduction, that means one
   single-output reduction per row or column on the loop. In the reproduction, a
-  `RealExtractSignal` with `nin = 1` would read `u1` and produce `y1`, and a second block would
-  carry `u2` to `y2`. When the selection is fixed, you can also connect the selected element
+  `RealExtractSignal` with `nin = 1` would read the first source at `u_1` and produce `y_1`;
+  a second single-input block could do the same for the second source. When the selection is fixed, you can also connect the selected element
   directly.
 - **Drop the reset input of a proportional-only reset PID.** In P mode `trigger` has no effect,
   so `CDL.Reals.PID` with `controllerType = P` computes the same output without it.

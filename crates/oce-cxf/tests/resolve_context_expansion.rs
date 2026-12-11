@@ -419,7 +419,10 @@ fn bare_scheme_node_id_is_refused_even_though_its_scheme_is_rfc_valid() {
         let diags = import_value(&document).expect_err("empty/whitespace remainder must reject");
         assert_eq!(diags.len(), 1, "{id:?}: {diags:?}");
         assert_eq!(diags[0].code, DiagCode::RelativeIri);
-        assert_eq!(diags[0].subject.as_deref(), Some(id));
+        assert_eq!(
+            diags[0].subject.as_deref(),
+            Some(id.replace('\n', "\\u{000A}").as_str())
+        );
     }
 }
 

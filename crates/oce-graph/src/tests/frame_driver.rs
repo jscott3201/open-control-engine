@@ -15,6 +15,9 @@ use crate::frame::{
 };
 use oce_model::EnumClassId;
 
+mod checked;
+mod unwind;
+
 /// An executable with a sampled delay (so time representability bites) and an adder, its slot
 /// table and its clock.
 struct Rig {
@@ -24,6 +27,7 @@ struct Rig {
     state: RunState,
     prev_t: Option<f64>,
     sequence: u64,
+    tainted: bool,
     slots: Vec<(Vec<ConnectorId>, Option<Value>, Option<Value>)>,
     delay_out: ConnectorId,
     sum_out: ConnectorId,
@@ -48,6 +52,7 @@ fn rig() -> Rig {
         state,
         prev_t: None,
         sequence: 0,
+        tainted: false,
         slots: vec![
             (
                 vec![delay_in[0], add_in[0]],
@@ -101,6 +106,7 @@ impl Rig {
             state: &mut self.state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.sequence,
+            tainted: &mut self.tainted,
         }
         .execute(
             time,
@@ -157,7 +163,7 @@ fn an_accepted_frame_stages_every_target_evaluates_once_and_advances_clock_and_s
     assert_eq!(rig.state.t.to_bits(), 2.0_f64.to_bits());
     // The sink is the caller's: one warning per evaluation, stamped with the frame time.
     assert_eq!(sink.events.borrow().len(), 1);
-    assert_eq!(sink.events.borrow()[0].2.to_bits(), 2.0_f64.to_bits());
+    assert_eq!(sink.events.borrow()[0].time_bits, 2.0_f64.to_bits());
     // The delay emits its seed on the first sample, then the latched input on the next one.
     assert!(rig.state.values[rig.delay_out.0 as usize].bit_eq(&real(0.0)));
     assert_eq!(
@@ -385,6 +391,24 @@ fn every_refusal_comes_in_the_documented_order_and_precedes_any_mutation() {
 }
 
 #[test]
+fn taint_refuses_before_frame_validation_and_survives_the_refusal() {
+    let mut rig = rig();
+    advanced(&mut rig);
+    rig.tainted = true;
+    let before = rig.image();
+    let sink = CapturingDiagnostics::default();
+    for time in [f64::NAN, 5.0] {
+        assert_eq!(
+            rig.execute(time, &[real(2.0), real(3.0)], REFUSE, &sink),
+            Err(FrameRefusal::FrameTainted)
+        );
+    }
+    assert!(rig.tainted);
+    assert_eq!(rig.image(), before);
+    assert!(sink.events.borrow().is_empty());
+}
+
+#[test]
 fn the_last_sequence_position_is_accepted_once() {
     let mut rig = rig();
     rig.sequence = u64::MAX - 1;
@@ -504,6 +528,7 @@ fn typed_rig(value_type: ValueType) -> (Rig, ConnectorId) {
         state,
         prev_t: None,
         sequence: 0,
+        tainted: false,
         slots: vec![(vec![input], None, None)],
         // No delay and no adder here: both name the constant's output, which no test reads.
         delay_out: out[0],

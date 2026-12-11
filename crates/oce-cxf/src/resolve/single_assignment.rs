@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Connection, Connector, ConnectorId, Dir};
 
@@ -21,7 +21,7 @@ pub(super) fn check(
     connectors: &[Connector],
     connections: &[Connection],
     external_inputs: &[ConnectorId],
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let mut in_degree: HashMap<ConnectorId, u32> = HashMap::new();
     for connection in connections {

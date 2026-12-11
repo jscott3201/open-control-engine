@@ -32,16 +32,25 @@ exit: 1
         "warnings": [
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 0.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 60.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 120.0
           }
@@ -76,10 +85,10 @@ exit: 1
     "mode": "exact"
   },
   "content_id": "oce:canon1:5b61075c708fb6a68e8abc35f5d6952874fdabd3cf7817eac0559e8a2b5cd9d0",
-  "engine_version": "0.8.0",
+  "engine_version": "0.9.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:0a237bc6ab2b666e21085153def20d78",
+  "receipt_id": "receipt:fnv1a128:cba1910530bf44580681811711c066af",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:40ac3b9b1ee436da4f0585571b9bc75f",
   "timings": {

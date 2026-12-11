@@ -39,6 +39,267 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 Nothing yet.
 
+## 0.9.0
+
+Prepared 2026-12-10 on `development`; the release date is the date the `v0.9.0` tag is cut from
+`main`. Every workspace member is 0.9.0, since GitHub #954 (issue #949). Nothing is published to
+crates.io.
+
+0.9.0 settles the public API before the WebAssembly and Python bindings and the reference host
+wrap it (tracking issue #935). **For a host upgrading from 0.8.0:**
+
+- **Recompile blobs from source and start a fresh run.** The decoder refuses a 0.8.0 blob and
+  restore refuses a 0.8.0 snapshot with `EngineVersionMismatch`. The [upgrade tests](crates/oce-api/tests/engine_0_8_0_artefacts.rs)
+  pin both refusals against artefacts from the tag. Format revisions stay at 1 (GitHub #954, issue #949).
+- **Migrate stored port paths and CXF documents.** OBC §8.6 gives vector and matrix elements
+  one-based names: `sum.u1` becomes `sum.u_1`, `rep.y1_2` becomes `rep.y_1_2`. A declared
+  scalar like `add.u1` keeps its name. Misnamed ports no longer bind by position (GitHub #960, issue #528).
+- **Handle a refused frame.** `Engine::new()` and `Engine::default()` use Checked execution:
+  a live non-finite result refuses the attempted frame without committing its state or warnings.
+  Correct the input and retry from the last accepted frame. To run the reference equations,
+  construct `Engine::with_execution_mode(ExecutionMode::Reference)` (GitHub #968, issue #653).
+  Non-finite boundary inputs are refused by default in either mode; propagating one through
+  the equations requires both Reference and `NonFiniteInputPolicy::Admit` (GitHub #943, issue #363).
+- **Match warnings by cause.** A runtime warning carries a stable code and an executable-local
+  block index; a host with the source map can also resolve the instance IRI (GitHub #965, issue #523).
+  In vectors, every diagnostic expectation must now state `code` beside the block class. Narrow
+  the match with `instance_path` or `message` if needed; the index is evidence for this build,
+  not a selector across builds (GitHub #969, issue #523).
+- **Treat diagnostic text as display text.** The reader, validator and exporter truncate
+  identifiers to 512 bytes and free text to 64, including the ellipsis, *before* escaping.
+  Lookup uses the full identity. Replace `oce_diag::excerpt` with `identifier_excerpt` or
+  `reader_text_excerpt` as appropriate (GitHub #950, issue #915; GitHub #966, issue #958).
+- **Use constructors for caller-built records.** For example, use `InputDefinition::new` and
+  `ValidationError::from_diagnostics`. Read engine-produced records through their fields; add
+  `..` to non-exhaustive struct patterns and a wildcard when matching an open enum. The Facade,
+  Storage port, Semantics, CXF import and Execution core entries below name the affected types
+  (GitHub #972, #973, #974 and #976; issue #367).
+
+The engine now refuses a wire into a frame-driven input and conflicting port claims at nested
+boundaries. A frame interrupted by a panic taints the driver until recovery. In Reference
+execution `VariablePulse` now follows the source cycle-end comparison for non-finite duty.
+The [product contract](docs/product-contract.md) moved from document revision 31 to 35. The
+divergence register is byte-identical to `v0.8.0`: 17 entries, 11 open and six resolved.
+
+**Goldens since `v0.8.0`:** all 46 G36 whole-sequence traces and all 431 Tier-A provenance
+records are byte-identical, as is the entire `tools/golden-gen/goldens` tree. Outside that
+tree, the 46 G36 blobs changed only in their engine-version byte and checksum. The version
+bump also re-blessed all 46 blob summaries and all 20 pre-existing receipts: each receipt's
+`engine_version` and `receipt_id` changed (GitHub #954, issue #949).
+
+The native determinism and blob round-trip checks cover the 46 G36 fixtures plus `stage_holds`.
+The 47 content IDs in [`pin.tsv`](crates/oce-api/tests/fixtures/content_id/pin.tsv) cover the
+46 G36 fixtures plus `member_list_interface`. Every ID stayed the same; the §8.6 rename changed
+port inventories and exports. Replay traces gained an execution-mode byte. The later warning
+changes re-blessed warning-bearing replay and receipt goldens to record the warning's identity.
+
+### Release
+
+- **0.9.0 close-out** (GitHub #978, issue #935). The changelog, README and roadmap name the
+  release; this PR changes no version or golden. Of the 31 first-parent merges since `v0.8.0`,
+  26 already had changelog entries. Four design notes preceded the entries for their
+  implementations: port names (GitHub #939, issue #528), warning codes (GitHub #940, issue #523),
+  Checked execution (GitHub #938, issue #653), and conditional declarations and port bounds
+  (GitHub #941, issues #486 and #487). The v0.8.0 sync-back (GitHub #932, issue #928) had
+  identical trees on both sides. Seven existing entries were reworded for this release:
+  - **#954** moved here from below Semantics and now says the version bump itself left layout
+    and execution unchanged, distinguishing it from the later API changes.
+  - **#963** now describes how its measurements informed the Checked default, since #968
+    shipped the switch the entry described as pending.
+  - **#959** says hosts can select Checked, because “opt into” no longer describes the facade
+    default after #968.
+  - **#956, #951 and #946** now describe retryable frames, live-state checks and algebraic
+    detection as steps toward Checked execution. Their interim descriptions of the mode as
+    internal and execution as unchanged no longer apply after #968.
+  - **#937** adds `issue #363` to its #943 citation and scopes the non-finite `VariablePulse`
+    result to Reference, because Checked refuses the frame instead.
+- The workspace bump changed no layout or execution behaviour. Blobs and state snapshots from
+  release 0.8.0 are refused with `EngineVersionMismatch`; format revisions stay at 1
+  (GitHub #954, issue #949).
+
+### Storage port
+
+- **Breaking:** Out-of-tree adapters must use named constructors instead of struct literals for
+  `PointSample`, `PointWrite`, `EquipmentDto`, `RelationDto`, `SemanticPayloadDto`, `PointListRow`,
+  `RetrievalHit` and `TemplatePointReq`; fields remain public and struct patterns need `..`.
+  `PointListRow::new` requires the commissioned hardwired flag and trend interval; only the
+  controlled device and description are optional. Exhaustive matches on `ElementKind`,
+  `PointStatus`, `RelationKind` and `SemanticQuery` now
+  require a wildcard. `Durability` remains exhaustive and adapters can still mint `PointHandle`s.
+  The serialized forms are unchanged (GitHub #973, issue #367).
+
+### Diagnostics
+
+- Validator and CXF export findings now use the reader’s limits: 512 bytes for identifiers
+  and 64 for free text, including `…` and before escaping. Each list charges the displayed
+  message and subject; its closing error repeats the displayed subject. `oce_diag::excerpt`
+  was removed; use `identifier_excerpt` for identifiers or `reader_text_excerpt` for free
+  text (GitHub #966, issue #958).
+
+### Authoring
+
+- **Breaking:** Authoring text and wire endpoints, `class_ports` and `oce diff` now use the
+  declared element spelling (`sum.u_1`); a literal scalar such as `add.u1` keeps its name
+  (GitHub #960, issue #528).
+- Leaf blocks and root inputs and outputs can carry an `@if` guard. Import, wire and text
+  preserve inactive alternatives, their connections and the local root qualifier; the engine
+  evaluates the guards at load. Authoring diffs report root renames using the same qualified
+  names as loaded CXF diffs (GitHub #955, issue #487).
+- `port block.port` carries numeric `min` and `max` on configured block inputs and outputs.
+  **Breaking authoring change:** `port` is now reserved. A sequence, parameter, boundary or
+  block previously named `port` must be renamed.
+  With conditional declarations, 40 of 46 G36 documents now round-trip through both author
+  forms with their original content IDs. The revision-1 wire shape requires `root_prefix`,
+  `guard` and block `ports`; previous-shape documents are refused (GitHub #955, issue #486).
+
+### Semantics
+
+- **Breaking:** Match `PointKey` with a fallback. Obtain `EffectivePoint` and
+  `ResolvedSemantics` from the resolver, and use the existing `TrendSpec` construction paths;
+  exhaustive field patterns on these records now need `..` (GitHub #976, issue #367).
+
+### Verification
+
+- Match diagnostic instants one-to-one by class and stable warning code, with optional exact
+  instance path and message. Pairing honors specificity, declaration order and emission order
+  under a run-wide work limit. Vector and commissioning receipts retain warning identity;
+  a code-less expectation must be migrated. An explicitly empty instance path is refused
+  with `empty-name`. (GitHub #969, issue #523)
+
+- The [checked-execution measurements](docs/benchmarks.md#checked-and-reference-execution)
+  record the cost of retryable numeric refusal and informed the decision to make Checked the
+  host-facade default (GitHub #963, issue #653).
+- The composite contract now includes loader fixtures for conditional drivers, consumers and
+  root ports, including both bindings of multiply driven targets (GitHub #952, issue #487).
+- The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
+  fixtures plus `stage_holds`, which exercises both on-grid and off-grid `CDL.Integers.Stage` holds.
+  One recording contains 47 blobs and 47 traces (GitHub #944, issue #903).
+
+### CXF import
+
+- **Breaking:** `ValidationReport` is non-exhaustive. Read its public fields and use `..` in
+  field patterns. The editable CXF wire tree still supports literals (GitHub #976, issue #367).
+- **Breaking:** CXF import and export use OBC §8.6 names for vector and matrix elements:
+  `sum.u_1` is the first vector input and `rep.y_1_2` is matrix row 1, column 2
+  (GitHub #960, issue #528).
+- **Breaking:** CXF import refuses misnamed ports on every class with `port-name-mismatch`.
+  The positional fallback is gone; an `in{k}` or `out{k}` marker binds only on its own side
+  at its own index (GitHub #960, issue #528).
+- **Breaking:** CXF import refuses ports and parameters that share a local name in the
+  flattened instance namespace with `array-flatten-collision`, even when their full `@id`s
+  differ (GitHub #960, issue #528).
+- Refuse conflicting active declarations on an inactive port at a nested boundary, including
+  when the root and a nested composite list the same port in the same direction. Report one
+  `malformed-document` on the port, except when the root declares it both ways and it has an
+  active peer: that port keeps its single `direction-mismatch` (GitHub #957, issue #953).
+- Refuse conflicting active owners of an inactive port connected to a nested boundary. Refuse
+  a pruned interior port declared both ways only if counting it as a dropped driver of a disabled
+  output changes the decision for a same-composite input. A live outside driver of the input
+  preserves the pass-through. Both refusals name the conflicting port as `malformed-document`
+  (GitHub #947, issue #912).
+- Reader and resolver diagnostics escape authored text. Subjects and identifiers (node and
+  connector IRIs, enum type IRIs, qualified enum references, class paths, instance and parameter
+  names) fit 512 bytes before escaping; literals, labels, unqualified member text, literal units and
+  other free text fit 64. Both limits include the ellipsis when text is cut. Lookup still uses
+  the complete identity. A warning-only document previously refused solely because its diagnostic
+  text exceeded 8 MiB now loads when all its bounded warnings fit. The budget charges the
+  displayed (escaped) message and subject; escape growth on hostile text can close the
+  list and refuse the load with `resource-limit-exceeded`. Full IRI property keys use the
+  identifier limit. The public helpers are `oce_diag::{IDENTIFIER_BYTES, identifier_excerpt,
+  reader_text_excerpt, quoted_identifier}`, `oce_diag::DiagnosticList::with_displayed_subjects`
+  and `oce_expr::parse_with_excerpts` (GitHub #950, issue #915).
+
+### Execution core
+
+- **Breaking:** Block, graph and model inspection records are non-exhaustive; use `..` in
+  field patterns and a fallback when matching open vocabularies. Use `BlockSignature::new`,
+  `ResolvedBlockSignature::new` or `from_static`, `numeric::Fault::new`, `StateSlot::new` and
+  `EnumDescriptor::new` for caller-built descriptors. Construct `DomainKey` with `new` and
+  read it with `as_str`; its serialized form remains a string (GitHub #976, issue #367).
+- Runtime warnings identify the emitting block by executable-local index and stable cause code.
+  Named and slot frames resolve the optional authored IRI from the emitting model. Exact replay
+  compares the index and code; historical traces retain both and the resolved path. Warning-bearing
+  replay records have different bytes and therefore different content IDs; `Trace::canonical_bytes()`
+  also changes for warning rows. The signatures of `Diagnostics::warn` and `Ctx::warn` and the public
+  fields of `AssertEvent` and `DiagnosticRow` change. Authored Assert messages, warning order and
+  blob bytes are unchanged (GitHub #965, issue #523).
+
+- Hosts can select Checked with `Engine::with_execution_mode` or the blob `CheckedExecutable`.
+  A numeric refusal identifies the first live non-finite value and
+  preserves the last accepted frame for capture or retry. Checked loads and rebuilds reserve
+  candidate state and per-model warning storage before installation. Replay traces record
+  the loaded mode; inserting one mode byte changes the four canonical traces and their
+  digests (GitHub #959, issue #653).
+
+- Numeric refusal in the internal checked driver leaves the accepted frame intact and drops
+  its buffered warnings, so the frame can be corrected and retried. The extra connector and
+  word arrays are reserved by the internal checked loader. This preceded the public mode
+  (GitHub #956, issue #653).
+- Internal non-finite detection now covers seeded state, persisted connectors and occupied
+  history at continuation entry and restore, and live state writes in the update pass. Tests
+  pin the existing property that `PIDWithReset` retains its derivative history across reset
+  (GitHub #951, issue #653).
+- The evaluator can detect the first live non-finite Real in algebraic arithmetic,
+  source seeding and scheduled outputs. This was the first part of Checked execution
+  (GitHub #946, issue #653).
+- `oce-validate` now reports `single-assignment` when a connection drives a declared external
+  input in a host-built graph. Previously the wire silently displaced the frame's value
+  (GitHub #936, issue #476).
+- Under the default `Refuse` policy (GitHub #943, issue #363), an external non-finite duty ratio
+  is refused before `CDL.Logical.VariablePulse` runs. In Reference, a non-finite `u` produced
+  inside the graph or admitted by a host that selects `Admit` now reads as in `VariablePulse.mo`: `+inf` is
+  true for a finite positive adjusted period and a finite cycle index; `-inf` and NaN are
+  false. An overflowed period or index reads false for every duty. The minimum hold still
+  applies (GitHub #937, issue #921).
+
+### Facade
+
+- **Breaking:** Construct `InputDefinition` with `new(path, value_type, min, max)`,
+  `ValidationError` with `from_diagnostics`, and `Diagnostic` with its existing constructors.
+  Out-of-tree struct literals no longer compile; fields remain readable, and exhaustive field
+  patterns such as `ValidationError { diagnostics, .. }` need the `..`. Exhaustive matches on
+  `ReplayError`, `CompatibilityMismatch`, `DiagnosticStage`, `DiagnosticSubject`, `ContractDomain`,
+  `IoClass`, `PhysicalKind`, `RunMode`, `ReplayExactness` and `AssertLevel` now need a wildcard.
+  `AssertLevel` encodes and decodes its existing `Warning` tag (`0`) and spelling (`"warning"`);
+  replay and receipt bytes are unchanged (GitHub #974, issue #367).
+- **Breaking:** The `oce-api` records `ClassPort`, `ClassPorts`, `AssertEvent`, `PointInfo`,
+  `TrendCfg`, `ParamAttrs`, `IoSummary`, `CatalogEntry`, `CatalogPort`, `CatalogParamDefault`,
+  `ClassMetadata`, `ClassParameter` and `ContractDescriptor`, the `CatalogPortNaming` enum,
+  and the `oce-blocks` records `ResolvedPort` and `ResolvedPorts` are now `#[non_exhaustive]`.
+  Out-of-tree struct literals no longer compile; exhaustive field patterns need `..` and
+  exhaustive matches on `CatalogPortNaming` need a wildcard. All fields remain readable
+  (GitHub #972, issue #367).
+- **Breaking:** `Engine::new()` and `Engine::default()` use Checked execution. A plain host
+  may now refuse frames, restores or loads that previously ran. Hosts that need the old
+  equations must select `Engine::with_execution_mode(ExecutionMode::Reference)` before loading.
+  Under Checked, `NonFiniteInputPolicy::Admit` moves the refusal of an otherwise admissible
+  NaN or infinity from `InputNonFinite` to a `NumericFault` with origin `BoundaryInput { slot }`.
+  To propagate it through the equations, select both `Admit` and Reference. Production
+  firmware continues to use the Reference blob executable. The default engine reserves about
+  twice the state arena plus warning storage and pays for an O(state) copy and numeric checks
+  on each attempted frame ([benchmarks](docs/benchmarks.md#checked-and-reference-execution)).
+  `oce id`, `check`, `diff`, authoring stage 2 (`validate` and `emit`), and `verify` use
+  Reference; success there does not establish that a Checked host can load the document
+  (GitHub #968, issue #653).
+- **Breaking:** Facade point paths follow the migrated document's connector IRIs. Hosts
+  storing a path such as `sum.u1` for a vector input must update it to `sum.u_1`
+  (GitHub #960, issue #528).
+- **Breaking for struct literals and exhaustive field patterns:** `ClassPort` and `ResolvedPort`
+  now expose `connector` and `rank`. The API also adds `oce_blocks::ports_for_signature`,
+  `ResolvedPortsError::NameCollision`, `ClassPortsError::NameCollision` and the
+  `oce_api::quoted_identifier` re-export (GitHub #960, issue #528).
+- After a frame unwinds during staging or evaluation, frames, `get_output`, `watch` and state
+  capture refuse with `FrameTainted`. Reload or restore known-good state; blob targets require
+  a fresh decode (GitHub #945, issue #371).
+
+- Frame admission now refuses NaN and infinite Real inputs by default on the facade and on
+  blob targets. The host chooses a finite replacement or holds the frame. Select `Admit`
+  explicitly to pass non-finite values to unbounded inputs (GitHub #943, issue #363).
+
+- `CompiledBlob::content_id` is now a `ContentId`. Every successful facade compilation returns
+  the ID it writes in the blob header; callers inspecting arbitrary blob bytes still receive an
+  `Option<ContentId>`. The blob and snapshot formats are unchanged (GitHub #948, issue #845).
+
 ## 0.8.0
 
 Prepared 2026-12-08 on `development`; the release date is the date the `v0.8.0` tag is cut from

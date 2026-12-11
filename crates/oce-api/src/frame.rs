@@ -1,4 +1,4 @@
-//! Complete input preparation and one in-place HostTick transition with an owned outcome.
+//! Complete input preparation and one HostTick transition with an owned outcome.
 //!
 //! The HostTick v1 rules themselves (time checks, per-input type/non-finite/domain checks, the
 //! accepted-frame sequence, staging, evaluation and the previous-time update) live once in the core
@@ -33,7 +33,7 @@ use crate::{AssertEvent, Engine, EngineStateError, InputDefinition, OcError};
 /// }
 /// ```
 pub struct PreparedInputFrame {
-    pub(crate) generation: Arc<()>,
+    pub(crate) generation: Arc<crate::engine::FrameGeneration>,
     pub(crate) time: f64,
     inputs: Vec<(Vec<ConnectorId>, Value)>,
 }
@@ -61,7 +61,7 @@ pub struct PreparedInputFrame {
 #[derive(Clone)]
 pub struct CompletedFrame {
     // Retain the allocation, but never expose even its Debug representation as an identity.
-    _generation: Arc<()>,
+    generation: Arc<crate::engine::FrameGeneration>,
     time: f64,
     sequence: u64,
     inputs: Vec<(String, Value)>,
@@ -113,11 +113,18 @@ impl CompletedFrame {
     }
 
     /// Owned warning records borrowed in deterministic evaluator emission order, without sorting
-    /// or deduplication. Sources keep producer semantics (currently class-level, not instances).
+    /// or deduplication. Each row identifies the class and the executable-local instance.
     /// Warnings neither refuse execution nor escalate to an error or equipment interlock.
     #[must_use]
     pub fn diagnostics(&self) -> &[AssertEvent] {
         &self.diagnostics
+    }
+
+    /// Resolve an executable-local block index to its authored IRI, if present.
+    /// This lookup uses the frame's own immutable map, including after engine reload.
+    #[must_use]
+    pub fn instance_path(&self, block_index: u32) -> Option<&str> {
+        self.generation.instance_path(block_index)
     }
 }
 
@@ -163,7 +170,7 @@ impl fmt::Debug for PreparedInputFrame {
 }
 
 impl Engine {
-    /// Consume a prepared submission and commit exactly one HostTick v1 transition in place.
+    /// Consume a prepared submission and commit exactly one HostTick v1 transition.
     ///
     /// Rechecks readiness, incarnation and time, then the [`crate::NonFiniteInputPolicy`] in force
     /// against the plan's Real values, then sequence capacity, before any mutation.
@@ -175,7 +182,9 @@ impl Engine {
     /// orchestration are host responsibilities, not alternative execution profiles.
     ///
     /// Allocation/copy costs beyond normal evaluation scale with boundary inputs/outputs and emitted
-    /// warnings; staging scales with prepared fan-out. There is no run-state clone or rollback.
+    /// warnings; staging scales with prepared fan-out. Reference mode evaluates in place.
+    /// Checked mode also copies the accepted arenas and evaluator workspace into its reserved
+    /// candidate. Only a clean evaluation commits and delivers its buffered warnings.
     /// Placement capture scans block classes using the state portability policy.
     ///
     /// ```
@@ -196,17 +205,32 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// First cause: `State(NoLoadedModel)`, `State(PendingParameterEdits)`, `StalePreparedFrame`,
+    /// An unwind during frame staging or evaluation leaves the engine tainted until a successful
+    /// reload or compatible restore. First cause: `State(FrameTainted)`, `State(NoLoadedModel)`,
+    /// `State(PendingParameterEdits)`, `StalePreparedFrame`,
     /// `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`,
     /// `ModelTimeUnrepresentable`, `InputNonFinite` (only under
     /// [`crate::NonFiniteInputPolicy::Refuse`], for the first such input in canonical order),
     /// `FrameSequenceExhausted`.
-    /// Every returned error precedes mutation: the entire execution image, restore readiness,
-    /// sequence and retained results remain unchanged. The moved plan is consumed even on refusal.
-    /// No ordinary recoverable operation remains after preflight under validated BUILD invariants.
+    /// After admission, checked execution can return [`OcError::Numeric`] naming the first live
+    /// non-finite observation. Every refusal preserves the accepted image, restore readiness,
+    /// sequence and retained results. The moved plan is consumed even on refusal.
     /// Panic, process death, allocation failure, cancellation and concurrency outside the existing
     /// exclusive-borrow guarantee are excluded. No persistence/actuator atomicity is promised.
     pub fn execute_frame(&mut self, frame: PreparedInputFrame) -> Result<CompletedFrame, OcError> {
+        if self.checked.is_some() {
+            self.execute_prepared::<true>(frame)
+        } else {
+            self.execute_prepared::<false>(frame)
+        }
+    }
+
+    // Keep checked transaction setup and fault translation out of the reference frame body.
+    #[inline(never)]
+    fn execute_prepared<const CHECKED: bool>(
+        &mut self,
+        frame: PreparedInputFrame,
+    ) -> Result<CompletedFrame, OcError> {
         self.check_incarnation(&frame)?;
         let collector = crate::observations::AssertCollector::default();
         // The core driver rechecks time, then every input against the plan's own targets and the
@@ -218,27 +242,34 @@ impl Engine {
             definitions: &self.io.frame_definitions,
             inputs: &frame.inputs,
         };
-        let accepted = FrameDriver {
+        let mut driver = FrameDriver {
             model: &self.model,
             schedule: &self.schedule,
             blocks: &self.blocks,
             state: &mut self.state,
             prev_t: &mut self.prev_t,
             sequence: &mut self.accepted_frame_sequence,
-        }
-        .execute(
-            frame.time,
-            &planned,
-            self.non_finite_input_policy,
-            &collector,
-        );
-        let sequence = accepted.map_err(|refusal| self.frame_refusal(refusal))?;
+            tainted: &mut self.frame_tainted,
+        };
+        let policy = self.non_finite_input_policy;
+        let sequence = if CHECKED {
+            self.checked
+                .as_mut()
+                .and_then(|w| w.candidate.as_mut())
+                .expect("loaded checked engine has a candidate")
+                .execute(&mut driver, frame.time, &planned, policy, &collector)
+                .map_err(|error| self.execution_refusal(error))?
+        } else {
+            driver
+                .execute(frame.time, &planned, policy, &collector)
+                .map_err(|error| self.frame_refusal(error))?
+        };
         // An accepted frame is the first mutation boundary: it closes startup restore.
         self.durable_restore_ready = false;
         #[cfg(test)]
         count_transition();
         Ok(CompletedFrame {
-            _generation: frame.generation,
+            generation: frame.generation,
             time: frame.time,
             sequence,
             inputs: self
@@ -278,7 +309,7 @@ impl Engine {
     /// Returns `State(NoLoadedModel)` before a successful load, or `State(PendingParameterEdits)`
     /// while edits await resume. Does not panic on caller input.
     pub fn input_definitions(&self) -> Result<Vec<crate::InputDefinition>, OcError> {
-        self.frame_preconditions()?;
+        self.capture_preconditions()?;
         Ok(self.io.frame_definitions.clone())
     }
 
@@ -287,9 +318,9 @@ impl Engine {
     /// `time` is finite nondecreasing model seconds; equal time is allowed. Keys use the same
     /// canonical identity resolver as the input definitions; only executable boundary inputs are
     /// accepted here. All values are required exactly once, with exact types and declared domains.
-    /// Under the default [`crate::NonFiniteInputPolicy::Admit`], unbounded Real signals admit
+    /// Under [`crate::NonFiniteInputPolicy::Admit`], unbounded Real signals admit
     /// nonfinite values; a declared bound requires its comparison to hold (thus rejects NaN).
-    /// Under [`crate::NonFiniteInputPolicy::Refuse`] (recommended for production hosts) every
+    /// Under the default [`crate::NonFiniteInputPolicy::Refuse`], every
     /// non-finite Real value, bounded or not, is refused with `InputNonFinite`.
     /// Values are never coerced through projection carriers.
     /// `|time|` must not exceed [`crate::MAX_FRAME_TIME_MAGNITUDE`] (`TimeOutOfRange`; see its bounds on
@@ -313,7 +344,7 @@ impl Engine {
     /// ```
     ///
     /// # Errors
-    /// Deterministic precedence: unloaded, pending edits, nonfinite/out-of-range/regressing time,
+    /// Deterministic precedence: `State(FrameTainted)`, unloaded, pending edits, nonfinite/out-of-range/regressing time,
     /// nonfinite time step, unrepresentable time; then unknown/non-boundary keys in lexical UTF-8
     /// order; duplicate canonical input; missing canonical input; finally type/non-finite/domain
     /// in canonical input order (type, then `InputNonFinite` under the `Refuse` policy, then
@@ -397,14 +428,17 @@ impl Engine {
         Ok(frame)
     }
 
-    pub(crate) fn frame_preconditions(&self) -> Result<(), OcError> {
-        if !self.loaded {
-            return Err(EngineStateError::NoLoadedModel.into());
-        }
-        if self.params_dirty {
-            return Err(EngineStateError::PendingParameterEdits.into());
+    /// An interrupted frame may have written only part of the connector and word arenas.
+    pub(crate) fn ensure_frame_untainted(&self) -> Result<(), EngineStateError> {
+        if self.frame_tainted {
+            return Err(EngineStateError::FrameTainted);
         }
         Ok(())
+    }
+
+    pub(crate) fn frame_preconditions(&self) -> Result<(), EngineStateError> {
+        self.ensure_frame_untainted()?;
+        self.capture_preconditions()
     }
 
     /// Readiness and incarnation preflight: no name rebinding, time check or mutation.
@@ -433,6 +467,7 @@ impl Engine {
                 .map_or_else(String::new, |definition| definition.path.clone())
         };
         match refusal {
+            FrameRefusal::FrameTainted => EngineStateError::FrameTainted.into(),
             FrameRefusal::NonFiniteTime { now } => OcError::NonFiniteTime { now },
             FrameRefusal::TimeOutOfRange { now, limit } => OcError::TimeOutOfRange { now, limit },
             FrameRefusal::TimeRegression { now, prev } => OcError::TimeRegression { now, prev },

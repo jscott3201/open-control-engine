@@ -1,5 +1,6 @@
 //! Vector-reduction `CDL.Reals` tests.
 
+use crate::numeric::Expression;
 use std::sync::Arc;
 
 use oce_model::{ParamTable, Value};
@@ -27,6 +28,41 @@ fn real_inputs(xs: &[f64]) -> Vec<Value> {
 fn assert_real_bits(block: &dyn Block, inputs: &[f64], expected_bits: u64) {
     let y = real_out(block, &real_inputs(inputs));
     assert_eq!(y.to_bits(), expected_bits, "actual={y:?}");
+}
+
+#[test]
+fn weighted_reductions_name_the_first_bad_product_or_accumulator() {
+    use crate::numeric::{Fault, NonFinite, Probe, Site};
+
+    for (gains, expected, reference) in [
+        ([2.0, -2.0], Some(Expression::WeightedTerm), f64::NAN),
+        ([1.0, 1.0], Some(Expression::WeightedSum), f64::INFINITY),
+        ([1.0, -1.0], None, 0.0),
+    ] {
+        let sum = MultiSum::new(gains.to_vec());
+        let matrix = crate::MatrixGain::new(2, 1, gains.to_vec());
+        let inputs = real_inputs(&[f64::MAX, f64::MAX]);
+        for block in [&sum as &dyn Block, &matrix] {
+            let cell = core::cell::Cell::new(None);
+            let ctx = Ctx::new(0.0, &NoopDiagnostics).with_numeric(Probe::recording(&cell));
+            let mut emitted = Vec::new();
+            block.step_algebraic(&ctx, &inputs, &mut |_, v| emitted.push(v));
+            assert_eq!(
+                cell.get(),
+                expected.map(|site| Fault {
+                    site: Site::Expression(site),
+                    kind: NonFinite::PositiveInfinity,
+                })
+            );
+            if expected.is_none() {
+                assert_eq!(emitted.len(), 1);
+                assert!(emitted[0].bit_eq(&Value::Real(0.0)));
+            } else {
+                assert!(emitted.is_empty());
+            }
+            assert_eq!(real_out(block, &inputs).to_bits(), reference.to_bits());
+        }
+    }
 }
 
 #[test]

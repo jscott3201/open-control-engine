@@ -23,8 +23,10 @@ fn render(frame: &CompletedFrame) -> String {
     for event in frame.diagnostics() {
         writeln!(
             text,
-            "{}|{}|{:016x}|{:?}",
+            "{}|{}|{}|{}|{:016x}|{:?}",
             event.block,
+            event.block_index,
+            event.code.as_str(),
             event.message,
             event.t.to_bits(),
             event.level
@@ -215,7 +217,7 @@ fn sampled_delay_matches_hand_recurrence_and_retained_frames_survive_lifecycle_c
 
 #[test]
 fn fanout_tail_and_native_passthrough_bits_reach_only_the_boundary() {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(include_bytes!(
             "../../oce-cxf/tests/fixtures/boundary_fanout.jsonld"
@@ -240,6 +242,8 @@ fn fanout_tail_and_native_passthrough_bits_reach_only_the_boundary() {
             "../../oce-cxf/tests/fixtures/pass_through_miniature.jsonld"
         ))
         .unwrap();
+    // The pass-through must preserve signed zero, NaN payloads and both infinities.
+    engine.set_non_finite_input_policy(oce_api::NonFiniteInputPolicy::Admit);
     for real in [
         -0.0,
         0.0,

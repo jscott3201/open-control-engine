@@ -75,8 +75,58 @@ fn outcome_line(rel: &str, bytes: &[u8]) -> String {
 
 #[test]
 fn every_tracked_fixture_imports_byte_identically() {
-    let corpus = corpus();
-    // The workspace tracks 231 `.jsonld` files; a walk that silently shrinks fails here. One of
+    // The nested-boundary, conditional-driver and port-claim fixtures have separate ledgers. Partition
+    // the tracked documents so each is compared exactly once and the original golden stays intact.
+    let (controls, corpus): (Vec<_>, Vec<_>) = corpus().into_iter().partition(|(rel, _)| {
+        matches!(
+            rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/"),
+            Some(
+                "accepted/disabled_nested_output_with_outside_driver.jsonld"
+                    | "accepted/undirected_interior_port_with_outside_driver.jsonld"
+                    | "accepted/nested_input_distinct_output_owners.jsonld"
+                    | "rejected/disabled_nested_output_without_outside_driver.jsonld"
+                    | "rejected/nested_input_one_active_owner_dropped.jsonld"
+                    | "rejected/nested_input_shared_active_output.jsonld"
+                    | "rejected/disabled_nested_output_undirected_driver.jsonld"
+            )
+        )
+    });
+    let (conditional, corpus): (Vec<_>, Vec<_>) = corpus.into_iter().partition(|(rel, _)| {
+        matches!(
+            rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/"),
+            Some(
+                "accepted/conditional_alternatives.jsonld"
+                    | "accepted/conditional_fan_out.jsonld"
+                    | "accepted/conditional_leaf_target.jsonld"
+                    | "accepted/conditional_root_slots.jsonld"
+                    | "accepted/conditional_root_target.jsonld"
+                    | "rejected/conditional_edge_direction.jsonld"
+                    | "rejected/conditional_edge_type.jsonld"
+                    | "rejected/conditional_edge_unresolved.jsonld"
+                    | "rejected/conditional_input_lost_driver.jsonld"
+                    | "rejected/conditional_leaf_target.jsonld"
+                    | "rejected/conditional_output_lost_driver.jsonld"
+                    | "rejected/conditional_root_target.jsonld"
+            )
+        )
+    });
+    let (port_claims, corpus): (Vec<_>, Vec<_>) = corpus.into_iter().partition(|(rel, _)| {
+        matches!(
+            rel.strip_prefix("crates/oce-cxf/tests/fixtures/composite_contract/rejected/"),
+            Some(
+                "conditional_nested_output_shared_with_leaf.jsonld"
+                    | "disabled_nested_output_dual_boundary_driver.jsonld"
+                    | "nested_input_dual_port_pruned_by_lister.jsonld"
+                    | "nested_input_dual_port_with_guard.jsonld"
+                    | "root_dual_port_claimed_by_leaf.jsonld"
+                    | "root_dual_port_claimed_by_nested_composite.jsonld"
+                    | "root_dual_port_to_disabled_nested_input.jsonld"
+                    | "root_shares_disabled_nested_input.jsonld"
+                    | "root_shares_disabled_nested_output.jsonld"
+            )
+        )
+    });
+    // The original corpus tracks 231 `.jsonld` files; a walk that silently shrinks fails here. One of
     // them, the vendored `cxf-core/CXF-Core.jsonld` (issue #499), is the upstream class library
     // rather than a sequence; its import outcome is pinned like every other file's. Two are the
     // extension-block refusal fixtures under `invalid/` (issue #537). One is the vendored
@@ -84,6 +134,29 @@ fn every_tracked_fixture_imports_byte_identically() {
     // snapshot model of `oce-api`'s settled-value tests (issue #800). Four are the
     // `Utilities.OptimalStart` specializations under `fixtures/utilities/` (GitHub #832).
     assert_eq!(corpus.len(), 231, "fixture corpus size changed");
+    assert_eq!(controls.len(), 7, "nested-boundary fixture count changed");
+    compare_corpus(&corpus, &golden_path());
+    compare_corpus(
+        &controls,
+        &golden_path().with_file_name("nested_boundary_import.txt"),
+    );
+    assert_eq!(
+        conditional.len(),
+        12,
+        "conditional fixture corpus size changed"
+    );
+    compare_corpus(
+        &conditional,
+        &golden_path().with_file_name("conditional_driver_import.txt"),
+    );
+    assert_eq!(port_claims.len(), 9, "port-claim fixture count changed");
+    compare_corpus(
+        &port_claims,
+        &golden_path().with_file_name("port_claim_import.txt"),
+    );
+}
+
+fn compare_corpus(corpus: &[(String, PathBuf)], golden: &Path) {
     let actual: String = corpus
         .iter()
         .map(|(rel, path)| {
@@ -92,10 +165,10 @@ fn every_tracked_fixture_imports_byte_identically() {
         })
         .collect();
     if bless::enabled() {
-        std::fs::write(golden_path(), &actual).expect("write golden");
+        std::fs::write(golden, &actual).expect("write golden");
         return;
     }
-    let expected = std::fs::read_to_string(golden_path())
+    let expected = std::fs::read_to_string(golden)
         .expect("golden missing — regenerate deliberately with OCE_BLESS=1");
     for (want, got) in expected.lines().zip(actual.lines()) {
         assert_eq!(got, want, "fixture import outcome changed");

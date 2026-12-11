@@ -38,7 +38,7 @@
 //! refusal or a replay error is an error, as for the subject. Against a subject that did not
 //! pass, the section is `not_run` and no mutant runs.
 
-use oce_api::{Engine, InputDefinition, ValueType};
+use oce_api::{Engine, ExecutionMode, InputDefinition, ValueType};
 
 use crate::bind;
 use crate::compare::{self, Caps};
@@ -153,7 +153,7 @@ fn try_edits(
     edits: &[(&str, ReceiptValue)],
 ) -> Result<(), VerifyError> {
     let place = format!("mutants[{index}]");
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     engine
         .load_cxf(mutant.bytes)
         .map_err(|error| bind::setup_failed(&place, "a fresh load of the mutant", &error))?;
@@ -167,7 +167,7 @@ fn validate_one<'a>(
     subject: &SubjectBoundary<'_>,
 ) -> Result<BoundMutant<'a>, VerifyError> {
     let place = format!("mutants[{index}]");
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     if let Err(error) = engine.load_cxf(bytes) {
         return Err(VerifyError::new(
             Kind::MutantLoadFailed,
@@ -273,10 +273,10 @@ fn first_difference(
 ///
 /// # Errors
 /// Any refusal a run of a scenario on a mutant meets, as for the subject: `run-refused`,
-/// `replay-failed`, or a refusal binding has already ruled out (a mutant that no longer loads,
-/// an edit it refuses).
+/// `replay-failed`, `compare-refused` (including exhaustion of the shared pairing budget), or
+/// a refusal binding has already ruled out (a mutant that no longer loads, an edit it refuses).
 pub(crate) fn score(
-    runs: &Runs<'_>,
+    runs: &mut Runs<'_>,
     mutants: &[BoundMutant<'_>],
     subject_passed: bool,
 ) -> Result<MutantSection, VerifyError> {
@@ -322,7 +322,7 @@ pub(crate) fn score(
 
 /// Run the scenarios on `mutant` in file order up to the first that fails on it.
 fn first_catch(
-    runs: &Runs<'_>,
+    runs: &mut Runs<'_>,
     index: usize,
     mutant: &BoundMutant<'_>,
 ) -> Result<Option<MutantCatch>, VerifyError> {
@@ -340,9 +340,8 @@ fn first_catch(
             &ran.trace,
             ran.refused,
             &bound.expectations,
-            runs.outputs,
+            runs,
             caps,
-            runs.envelopes(),
             &subject,
         )?;
         let failed = ran.refused.is_some() || compared.instants.failed > 0;

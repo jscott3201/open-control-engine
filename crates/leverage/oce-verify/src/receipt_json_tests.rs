@@ -85,6 +85,8 @@ fn a_failure_record_is_shaped_by_its_code() {
         ["actual", "code", "expectation", "expected", "output", "t"]
     );
     let with_message = Failure::DiagnosticMissing {
+        instance_path: None,
+        warning_code: oce_api::RuntimeWarningCode::AssertConditionFalse,
         expectation: 2,
         t: 60.0,
         block: "CDL.Utilities.Assert".to_owned(),
@@ -92,9 +94,18 @@ fn a_failure_record_is_shaped_by_its_code() {
     };
     assert_eq!(
         keys(&with_message),
-        ["block", "code", "expectation", "message", "t"]
+        [
+            "block",
+            "code",
+            "expectation",
+            "message",
+            "t",
+            "warning_code"
+        ]
     );
     let without_message = Failure::DiagnosticMissing {
+        instance_path: None,
+        warning_code: oce_api::RuntimeWarningCode::AssertConditionFalse,
         expectation: 2,
         t: 60.0,
         block: "CDL.Utilities.Assert".to_owned(),
@@ -102,8 +113,20 @@ fn a_failure_record_is_shaped_by_its_code() {
     };
     assert_eq!(
         keys(&without_message),
-        ["block", "code", "expectation", "t"]
+        ["block", "code", "expectation", "t", "warning_code"]
     );
+    let with_path = Failure::DiagnosticMissing {
+        instance_path: Some("urn:test#top.first".to_owned()),
+        warning_code: oce_api::RuntimeWarningCode::AssertConditionFalse,
+        expectation: 2,
+        t: 60.0,
+        block: "CDL.Utilities.Assert".to_owned(),
+        message: None,
+    };
+    let record: serde_json::Value =
+        serde_json::from_str(&super::failure(&with_path).to_document()).expect("failure JSON");
+    assert_eq!(record["instance_path"], "urn:test#top.first");
+    assert!(record.get("message").is_none());
     // A refused frame reached no expectation, so its record has no `expectation`.
     let refused = Failure::FrameRefused {
         t: 120.0,
@@ -114,6 +137,26 @@ fn a_failure_record_is_shaped_by_its_code() {
         super::failure(&refused).to_document(),
         "{\n  \"code\": \"frame-refused\",\n  \"refusal\": \"input-domain\",\n  \"t\": 120.0\n}\n"
     );
+}
+
+#[test]
+fn a_warning_record_includes_only_a_resolved_instance_path() {
+    for path in [None, Some("urn:test#top.second")] {
+        let warning = UnmatchedWarning {
+            code: oce_api::RuntimeWarningCode::AssertConditionFalse,
+            block_index: 1,
+            instance_path: path.map(str::to_owned),
+            t: 60.0,
+            block: "CDL.Utilities.Assert".to_owned(),
+            message: "b is false".to_owned(),
+        };
+        let record: serde_json::Value =
+            serde_json::from_str(&super::warning(&warning).to_document()).expect("warning JSON");
+        assert_eq!(
+            record.get("instance_path"),
+            path.map(serde_json::Value::from).as_ref()
+        );
+    }
 }
 
 #[test]

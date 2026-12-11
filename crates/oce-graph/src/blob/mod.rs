@@ -78,6 +78,12 @@
 //!
 //! So a blob of `n` bytes peaks within `64 n` bytes and 96 MiB, and nothing else in the blob
 //! can raise it.
+//! [`CheckedExecutable`] additionally reserves `8 * state_words` bytes and
+//! `size_of::<Value>() * connectors` bytes after decode, plus a private copy of the input-gather
+//! and event-shadow workspace, warning records and their source and message bytes.
+//! Its construction peak is the larger of the reference decoder
+//! peak and the retained executable plus those buffers. Both paths
+//! admit the same model sizes; failure to reserve the extra storage is a typed load refusal.
 //!
 //! **The linear term** is everything sized from the bytes themselves. The framing and
 //! structural passes size every allocation from bytes already in hand, and the building pass
@@ -148,7 +154,15 @@ pub use error::{
     BlobError, ConnectionFault, ConnectorFault, EncodeFault, InputFault, InstanceField,
     MalformedFault, OutputFault, ScheduleFault,
 };
+pub use executable::checked::{CheckedBlobError, CheckedExecutable, CheckedStateWordsError};
 pub use executable::{Executable, StateWordsRefusal};
+
+/// The structural and numeric checks both precede installation of a proposed continuation.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RestoreFault {
+    Structural(StateWordsRefusal),
+    Numeric(crate::tick::EvaluationFault),
+}
 pub use summary::{Summary, SummaryClass, SummaryInstance, inspect};
 pub use wire::crc32c;
 
@@ -181,6 +195,8 @@ pub const TRAILER_BYTES: usize = 4;
 /// decoder accepts exactly its own ([`BlobError::EngineVersionMismatch`]): between release tags
 /// every build shares one version string, so a blob and the target that runs it come from the
 /// same build.
+///
+/// Literal construction is part of the API (#367): callers supply the version components.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineVersion {
     /// Major version.
@@ -245,6 +261,8 @@ fn any_class_target_bound<'a>(class_paths: impl IntoIterator<Item = &'a str>) ->
 /// One executable boundary input: the record the encoder writes and the decoder returns.
 ///
 /// The slot is the record's position in its list; the list is sorted by UTF-8 path bytes.
+///
+/// Literal construction is part of the API (#367): callers supply the input bindings.
 #[derive(Clone, Debug)]
 pub struct BlobInput<'a> {
     /// Canonical absolute identity (`InputDefinition::path` on the host).
@@ -265,6 +283,8 @@ pub struct BlobInput<'a> {
 }
 
 /// One executable boundary output: the record the encoder writes and the decoder returns.
+///
+/// Literal construction is part of the API (#367): callers supply the output bindings.
 #[derive(Clone, Debug)]
 pub struct BlobOutput<'a> {
     /// The executable boundary output identity.
@@ -277,6 +297,8 @@ pub struct BlobOutput<'a> {
 
 /// Everything [`encode()`] reads: a loaded executable plus the facade-only facts (content id and
 /// the boundary I/O table). Every borrowed list must describe the same model.
+///
+/// Literal construction is part of the API (#367): callers assemble the blob encoder's inputs.
 #[derive(Clone, Copy)]
 pub struct BlobSource<'a> {
     /// The flattened model the schedule was compiled from, with dense block and connector ids.
@@ -300,6 +322,17 @@ pub struct BlobSource<'a> {
 /// connector's `decl_order` equals its id, no instance or connector carries an IRI, connectors
 /// carry the default attributes of their value type, the model's boundary declarations are empty,
 /// and `schedule.connector_order` is empty (only trace tooling reads it).
+///
+/// ```compile_fail,E0639
+/// use oce_graph::blob::Decoded;
+/// fn rebuild(row: Decoded<'_>) { let _ = Decoded { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_graph::blob::Decoded;
+/// fn inspect(row: Decoded<'_>) { let Decoded { .. } = row; }
+/// ```
+#[non_exhaustive]
 pub struct Decoded<'a> {
     /// The model arena.
     pub model: Model,

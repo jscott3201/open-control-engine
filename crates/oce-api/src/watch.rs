@@ -26,9 +26,9 @@ impl Engine {
     /// compact and expanded spellings. An instance path identifies a block, not a connector,
     /// and is never a valid key.
     ///
-    /// Returned pairs echo the supplied keys, including duplicates; an empty `points` slice
-    /// returns `Ok` with an empty vector. If duplicate output paths exist in the model, the
-    /// first connector wins, matching [`Engine::get_output`]. Callers with owned
+    /// Returned pairs echo the supplied keys, including duplicates; on an untainted engine an
+    /// empty `points` slice returns `Ok` with an empty vector. If duplicate output paths exist
+    /// in the model, the first connector wins, matching [`Engine::get_output`]. Callers with owned
     /// `String` paths can create a key slice with
     /// `paths.iter().map(String::as_str).collect::<Vec<_>>()`.
     ///
@@ -119,9 +119,11 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// Returns [`OcError::UnknownPoint`] naming the first unresolvable key in caller order.
-    /// This method never panics.
+    /// Returns [`crate::EngineStateError::FrameTainted`] inside [`OcError::State`] after an
+    /// interrupted frame, even for an empty slice. Otherwise [`OcError::UnknownPoint`] names
+    /// the first unresolvable key in caller order. This method never panics.
     pub fn watch(&self, points: &[&str]) -> Result<Vec<(String, Value)>, OcError> {
+        self.ensure_frame_untainted()?;
         let connectors = points
             .iter()
             .map(|point| {

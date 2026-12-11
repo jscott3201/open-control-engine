@@ -23,9 +23,9 @@
 //! Beside the vocabulary it holds what every producer needs to keep a refusal a bounded answer:
 //! [`DiagnosticList`], a list held to [`MAX_DIAGNOSTIC_TEXT_BYTES`] of message and subject text
 //! that closes with one [`DiagCode::ResourceLimitExceeded`] error (issues #695 and #726), and the
-//! quoting its closing error and the producers' messages share: [`excerpt`] cuts a quotation to
-//! [`EXCERPT_BYTES`] and [`visible`] escapes each Unicode format or control character
-//! ([`is_format_or_control`]).
+//! quoting its closing error and the producers' messages share: [`identifier_excerpt`] and
+//! [`reader_text_excerpt`] include the marker within the field limit, and [`visible`] escapes
+//! each Unicode format or control character ([`is_format_or_control`]).
 
 use std::fmt;
 use std::sync::Arc;
@@ -35,11 +35,14 @@ mod quoting;
 
 pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 pub use quoting::{
-    EXCERPT_BYTES, FORMAT_RANGES, excerpt, is_format, is_format_or_control, visible,
+    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_format,
+    is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
 };
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
 /// advisory (e.g. `displayUnit` divergence is a should-warning per §7.10, never a hard error).
+///
+/// Deliberately exhaustive (#367): a new severity needs an explicit load and authoring policy.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Severity {
     /// A hard `shall`-level violation: the load fails.
@@ -83,7 +86,8 @@ impl fmt::Display for Severity {
 #[non_exhaustive]
 pub enum DiagCode {
     // --- Resolve-time `shall`-errors (oce-cxf, doc 04 §9.1) ---
-    /// Two `@graph` nodes share an `@id` (§9.1.1).
+    /// Two `@graph` nodes share an `@id` (§9.1.1). Distinct IDs can still collide in
+    /// the flattened local namespace; see [`DiagCode::ArrayFlattenCollision`].
     DuplicateId,
     /// A connector node in a CXF document has no authored `@id`.
     MissingConnectorId,
@@ -117,7 +121,9 @@ pub enum DiagCode {
     ExtensionBlockUnsupported,
     /// An overlay node's trailing `.member` did not match a member of the owning instance (§9.1.4).
     OverlayTargetNotFound,
-    /// A flattened array name (e.g. `A_1`) collided with an existing instance name (§9.1.7).
+    /// Two members share a name in an instance's flattened namespace (§9.1.7): for example,
+    /// `u[1]` generates `u_1` beside a parameter named `u_1`. Literal port and parameter
+    /// names must also remain distinct in this namespace.
     ArrayFlattenCollision,
     /// A parameter binding could not be ground to a literal in `Ground` mode (§9.1.8) — e.g. an
     /// `oce-expr` evaluation failure or an unresolved symbol, or a typed literal whose datatype
@@ -152,10 +158,8 @@ pub enum DiagCode {
     UnresolvedPolymorphism,
     /// A construct outside the CDL elementary subset appeared (rejected pre-build; exit #2).
     NonSubsetConstruct,
-    /// A block's port list named some of its class's declared ports and not the rest, so it can be
-    /// read neither by name nor by position. Ordering is a renderer's choice — a document that
-    /// consistently uses declared port names binds by name, and one that uses none binds by
-    /// position; only the mixture is unreadable.
+    /// A block's port list did not bind every declared port on that side exactly once. Each
+    /// entry must name the port or use `in{k}` / `out{k}` on its own side at its own index.
     PortNameMismatch,
     /// The JSON-LD document was structurally malformed for CXF (e.g. missing `@graph`, bad shape).
     MalformedDocument,
@@ -457,6 +461,17 @@ impl fmt::Display for DiagCode {
 /// One diagnostic: a [`Severity`], a stable [`DiagCode`], a human-readable `message`, and an
 /// optional `subject` — the IRI of the CXF node/connector the diagnostic concerns, so a host can
 /// navigate back to the source.
+///
+/// ```compile_fail,E0639
+/// use oce_diag::Diagnostic;
+/// fn rebuild(row: Diagnostic) { let _ = Diagnostic { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_diag::Diagnostic;
+/// fn inspect(row: Diagnostic) { let Diagnostic { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Diagnostic {
     /// How severe this diagnostic is.
@@ -465,7 +480,12 @@ pub struct Diagnostic {
     pub code: DiagCode,
     /// A human-readable explanation.
     pub message: String,
-    /// The IRI of the offending node/connector, if known.
+    /// The subject supplied by the producer, often the offending node or connector IRI.
+    /// In reader, validator and export findings, subjects and identifiers fit 512 bytes
+    /// before escaping and free text fits 64.
+    /// A truncated field ends on a UTF-8 boundary and includes `…` within that limit.
+    /// Escaping controls and format characters can then lengthen the displayed text.
+    /// Displayed subjects need not be unique.
     pub subject: Option<Arc<str>>,
 }
 

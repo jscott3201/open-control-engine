@@ -106,8 +106,8 @@ const S231: &str = "http://data.ashrae.org/S231#";
 /// The keys whose lists of node references the ordering contract
 /// (`docs/cxf-composite-subset.md`, "Ordering and identity contract") lets move without moving
 /// the loaded graph: the block order `containsBlock` assigns and the connection order
-/// `isConnectedTo` gives are loader order, which the content id ignores. A leaf's `hasInput` and
-/// `hasOutput` are not among them: unnamed ports bind by position, so reversing them rewires.
+/// `isConnectedTo` gives are loader order, which the content id ignores. The corpus test
+/// reverses the named input and output lists independently of these two relations.
 const UNORDERED: [&str; 2] = ["S231:containsBlock", "S231:isConnectedTo"];
 
 /// A document with its `@graph`, its `containsBlock` lists and its `isConnectedTo` lists in

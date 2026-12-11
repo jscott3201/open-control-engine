@@ -159,8 +159,14 @@ of which contains the next are no shared port: the innermost owns it (owner ruli
 stay shared even where that parent lists the port too. A port that has no side for more than one
 reason refuses the nested port once for each, whatever the order of its claimants in `@graph`:
 each claimant's walk is taken, none stopping at the first reason found. Only an end's side is read
-here, so an end its one pruned owner declares both ways is walked from that owner; its missing
-direction, and a port active nodes claim beside pruned ones, are left to issue #912. So `y` is
+here, so an end its one pruned owner declares both ways is walked from that owner. If it is inside
+the composite and `y` is disabled, its missing direction refuses the interior end as
+`malformed-document` only if at least one active input paired with `y` has no live outside
+driver and `y` has no other known interior driver apart from that input (issue #912). Counting
+the end as a dropped driver rather than a reader then changes the decision. Otherwise the pair
+keeps its ordinary outcome, including `direction-mismatch` on an already refused input.
+Independently, if two active nodes claim an inactive
+port connected to a nested port, the claimed port is malformed. For an underivable side, `y` is
 refused related to an active `u`, to a disabled input, or to no input of `C` at all, beside a live
 driver of `u` outside `C`, and when it only feeds such a node. Issue #855's dropped-driver pass
 refuses it, as it refuses an active nested port; this rule counts such an end neither way, and the

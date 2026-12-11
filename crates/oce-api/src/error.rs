@@ -6,6 +6,11 @@
 
 use oce_diag::Diagnostic;
 
+/// Render an optional authored subject only at the display boundary.
+pub(crate) fn display_subject(subject: Option<&str>) -> String {
+    subject.map_or_else(|| "<unknown>".into(), oce_diag::quoted_identifier)
+}
+
 /// Opaque diagnostics retained across a failed load's stage boundary.
 ///
 /// [`OcError::all_diagnostics`] exposes the complete stream without cloning the terminal error's
@@ -33,6 +38,29 @@ impl std::error::Error for LoadErrorContext {
 #[derive(thiserror::Error, Debug)]
 #[non_exhaustive]
 pub enum OcError {
+    /// Checked initialization failed before installation of the new model.
+    #[error("checked load at {}: {reason}", display_subject(.subject.as_deref()))]
+    CheckedLoad {
+        /// Authored instance IRI when the refusal names a block.
+        subject: Option<std::sync::Arc<str>>,
+        /// Specific checked construction refusal.
+        reason: crate::CheckedLoadError,
+    },
+    /// Checked evaluation refused the frame. The clock and last accepted image are unchanged.
+    #[error("numeric fault at {}: {fault}", display_subject(.subject.as_deref()))]
+    Numeric {
+        /// Canonical boundary path or authored block IRI when available.
+        subject: Option<std::sync::Arc<str>>,
+        /// Numeric classification and first observation.
+        fault: crate::NumericFault,
+    },
+    /// The attempted frame exceeded its warning reservation without publishing anything.
+    #[error("checked frame exceeded its warning reservation")]
+    #[non_exhaustive]
+    WarningStorage,
+    /// A checked driver refusal without a more specific facade translation.
+    #[error("checked frame refused: {0}")]
+    CheckedFrame(oce_graph::frame::CheckedFrameError),
     /// Serialized CXF exceeded the engine's byte limit, before parsing or engine mutation.
     /// Carries counts only, never input content; has no source or structured diagnostics.
     #[error("serialized CXF size {actual_bytes} bytes exceeds limit {limit_bytes} bytes")]
@@ -209,11 +237,11 @@ pub enum OcError {
         /// The number of values supplied.
         found: usize,
     },
-    /// A Real boundary input value was NaN (either sign, any payload) or infinite while the
-    /// host selected [`crate::NonFiniteInputPolicy::Refuse`]. Names the canonical input path;
+    /// A Real boundary input value was NaN (either sign, any payload) or infinite while
+    /// [`crate::NonFiniteInputPolicy::Refuse`] (the default) was in force. Names the canonical input path;
     /// nothing is staged and model time does not advance. The host substitutes a finite value
     /// (for example a sensor-fault fallback) or does not execute the frame. Never returned under
-    /// the default [`crate::NonFiniteInputPolicy::Admit`].
+    /// [`crate::NonFiniteInputPolicy::Admit`].
     #[error("non-finite Real value for input '{0}'; the host must substitute a finite value")]
     InputNonFinite(String),
     /// Exact type matched but the value violates the canonical input's declared domain.
@@ -370,12 +398,9 @@ mod tests {
 
     #[test]
     fn context_preserves_the_terminal_lower_level_source_chain() {
-        let terminal = OcError::Validate(oce_validate::ValidationError {
-            diagnostics: vec![Diagnostic::error(
-                DiagCode::UnitQuantityMismatch,
-                "terminal error",
-            )],
-        });
+        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
+            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
+        ]));
         let error = terminal.with_load_context(vec![warning("first")]);
         let terminal = error
             .source()
@@ -387,12 +412,9 @@ mod tests {
 
     #[test]
     fn attaching_context_flattens_the_stream_and_keeps_terminal_diagnostics_once() {
-        let terminal = OcError::Validate(oce_validate::ValidationError {
-            diagnostics: vec![Diagnostic::error(
-                DiagCode::UnitQuantityMismatch,
-                "terminal error",
-            )],
-        });
+        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
+            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
+        ]));
         let nested = terminal.with_load_context(vec![warning("second")]);
         let error = nested.with_load_context(vec![warning("first")]);
         let OcError::LoadContext(context) = &error else {
@@ -423,12 +445,9 @@ mod tests {
 
     #[test]
     fn complete_diagnostic_iteration_allocates_nothing() {
-        let terminal = OcError::Validate(oce_validate::ValidationError {
-            diagnostics: vec![Diagnostic::error(
-                DiagCode::UnitQuantityMismatch,
-                "terminal error",
-            )],
-        });
+        let terminal = OcError::Validate(oce_validate::ValidationError::from_diagnostics(vec![
+            Diagnostic::error(DiagCode::UnitQuantityMismatch, "terminal error"),
+        ]));
         let error = terminal.with_load_context(vec![warning("first")]);
         let mut count = 0;
 

@@ -230,7 +230,8 @@ One record per `ModelGraph::connections` edge: `(target block name, input port i
 target pair alone is already unique.
 
 A **port** is its index in the block's resolved input or output list, which is class-signature
-order for named ports and authored position for positional ones (the
+order. Named ports may be listed in any order; explicit exporter markers must occupy the
+indicated index on their own side (the
 [ordering contract](../cxf-composite-subset.md#ordering-and-identity-contract)). It is not the
 connector node's IRI and not the synthesized port name (decision 7).
 
@@ -569,7 +570,7 @@ B's `delayOnInit` sorts before `delayTime` because `O` (0x4f) precedes `T` (0x54
 - any parameter bit (a Real one ulp away, `-0.0` against `0.0`, an Integer ±1, an enum member);
 - binding a parameter to its default value, or removing that binding;
 - renaming a block, a boundary or the sequence;
-- rewiring a connection, including a same-kind port swap on a positional block;
+- rewiring a connection, including exchanging the targets of two same-kind wires;
 - a class change under the same name, or a change to a used class's signature in a new engine
   build;
 - a boundary type change; a `quantity`, `unit` or `displayUnit` change on a boundary; a change to an
@@ -648,8 +649,8 @@ hand-built model's "no id", and `compile_blob` refuses on any other. `ContentId`
 *Amended 2026-12-01 (issue #817, owner ruling of 2026-11-28).* A load fails closed on a model with
 no id: the load's canonical-encoding check, which builds the same records `content_id` hashes,
 refuses every minting failure but `TooLarge` (the budget's own refusal) with `OcError::ContentId`,
-before any block is constructed. So every loaded model has an id, `compile_blob`'s "no id" branch
-and the blob's 32 zero bytes are reached by no loaded model, and `content_id` refuses a loaded
+before any block is constructed. So every freshly loaded model has an id,
+the blob's 32 zero bytes are written for no loaded model, and `content_id` refuses a loaded
 model only with `TooLarge`, after a resume that lengthens a `String` parameter past `u32`.
 
 **Blob.**
@@ -657,8 +658,9 @@ model only with `TooLarge`, after a resume that lengthens a `String` parameter p
 - The 32-byte content-id field holds the SHA-256 digest bytes in output order, with no padding,
   and 32 zero bytes only when there is no id (a hand-built model). It is present for all 46
   fixtures, including the 13 with partial exports.
-- `CompiledBlob::content_id` becomes **`Option<ContentId>`**, typed rather than a string; `None`
-  only for a hand-built model.
+- `CompiledBlob::content_id` is **`ContentId`** (issue #845): a load admits only a model with an
+  id, and an encoding failure yields no blob. Inspection of arbitrary bytes still returns
+  `Option<ContentId>` because another writer may have used the zero field.
 - `oce_graph::blob::content_id_field(Option<u128>)` takes the 32 digest bytes instead.
 - `FORMAT_VERSION` stays at 1 until 1.0.0. The engine version in the header distinguishes layouts.
 - Both blob dumps regenerate: the worked example in the user-facing
@@ -762,8 +764,8 @@ present). Why: it is local, it survives export, and both namespaces in use end i
 encoding them as blocks (they have no instance IRI to name them). Why: the input-to-output edge is
 the whole of their meaning, and `Topology` already hides them.
 
-**7. Ports are indices in the resolved signature.** Rejected: connector node IRIs (a CXF spelling
-that the authoring layer never writes, and that positional binding ignores); synthesized port names
+**7. Ports are indices in the resolved signature.** Rejected: connector node IRIs (their namespace
+and the choice of a declared name or a valid positional marker need not change the wire); synthesized port names
 (they move with the class-ports golden for reasons unrelated to the document). Why: the index is
 what the executable binds, and the class signature hash already fixes what each index means.
 

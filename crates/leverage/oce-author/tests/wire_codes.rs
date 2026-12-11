@@ -15,21 +15,21 @@ use oce_author::{
 /// A one-line document with `connections` replaced by `connections`.
 fn with_connections(connections: &str) -> String {
     format!(
-        r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
+        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
     )
 }
 
 /// A one-line document whose one block has `value` as its one assignment's value.
 fn with_value(value: &str) -> String {
     format!(
-        r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
+        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","guard":"","ports":[],"class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
     )
 }
 
 /// A one-line document whose one input has `min` as its `min` list.
 fn with_min(min: &str) -> String {
     format!(
-        r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[{{"name":"u","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"semantic":{{"name":"","label":"","unit":"","brick":"","s223":"","qudt":"","haystack":[],"provisional":false}}}}],"outputs":[],"blocks":[],"connections":[]}}"#
+        r#"{{"sequence":"s","root_prefix":"","derived_from":"","params":[],"inputs":[{{"name":"u","guard":"","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"semantic":{{"name":"","label":"","unit":"","brick":"","s223":"","qudt":"","haystack":[],"provisional":false}}}}],"outputs":[],"blocks":[],"connections":[]}}"#
     )
 }
 

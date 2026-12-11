@@ -80,6 +80,18 @@ fn model_id_prefix(model_id: &str) -> &str {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EngineStateError {
+    /// A structurally valid continuation contained non-finite live numeric state.
+    #[error("numeric restore fault at {}: {fault}", crate::error::display_subject(.subject.as_deref()))]
+    Numeric {
+        /// Authored IRI of the instance, when present.
+        subject: Option<std::sync::Arc<str>>,
+        /// First invalid live observation, relative to the target executable.
+        fault: crate::NumericFault,
+    },
+    /// A frame unwound during staging or evaluation. Frames, `get_output`, `watch` and state
+    /// capture refuse until a successful reload or compatible full restore.
+    #[error("a previous frame unwound during evaluation; reload or restore known-good state")]
+    FrameTainted,
     /// Capture or restore was requested before a model loaded successfully.
     #[error("no model is loaded")]
     NoLoadedModel,
@@ -381,11 +393,12 @@ impl Engine {
     /// Capture an opaque process-local image that may later rewind a compatible engine.
     ///
     /// # Errors
-    /// Returns [`OcError::State`] when no model is loaded, parameter edits are pending, the loaded
-    /// state contract is incomplete, the current state is invalid, or the bounded image is too
+    /// Returns [`EngineStateError::FrameTainted`] inside [`OcError::State`] after a frame unwind;
+    /// a partial transition is not a recovery point. Also refuses when no model is loaded,
+    /// parameter edits are pending, the state contract is incomplete, the state is invalid, or the image is too
     /// large. The operation does not call the store or mutate the engine.
     pub fn checkpoint(&self) -> Result<EngineCheckpoint, OcError> {
-        self.capture_preconditions()?;
+        self.frame_preconditions()?;
         let built = crate::state_manifest::build_manifest(self, false)?;
         let image = self.capture_image(built)?;
         crate::state_codec::encoded_snapshot_len(&image, true)?;
@@ -398,6 +411,10 @@ impl Engine {
     ///
     /// Unlike durable restore, this operation may rewind a running engine. Validation is complete
     /// before any field changes; a refusal leaves engine and store state untouched.
+    ///
+    /// # Errors
+    /// Returns [`OcError::State`] if the target or checkpoint is incompatible. In Checked mode,
+    /// [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
     pub fn restore_checkpoint(&mut self, checkpoint: &EngineCheckpoint) -> Result<(), OcError> {
         self.restore_preconditions(false)?;
         let prepared = self.prepare_restore(&checkpoint.image, false)?;
@@ -410,8 +427,10 @@ impl Engine {
     /// Persistence, build qualification, authentication, freshness, generation fencing and actuator
     /// ownership remain host-owned; this method performs no store call or evaluation. Every success
     /// is accepted by the bounded canonical decoder; capture never returns an unparseable artifact.
+    /// After a frame unwind, capture refuses with [`EngineStateError::FrameTainted`] so a partial
+    /// transition cannot become a durable continuation.
     pub fn state_snapshot(&self) -> Result<EngineStateSnapshot, OcError> {
-        self.capture_preconditions()?;
+        self.frame_preconditions()?;
         let built = crate::state_manifest::build_manifest(self, true)?;
         let image = self.capture_image(built)?;
         let bytes = crate::state_codec::encode_snapshot(&image, false)?;
@@ -426,6 +445,10 @@ impl Engine {
     /// successful load. Preparation, refusal and clean resume leave this window open. Full
     /// validation precedes commit; every returned error preserves the engine. No
     /// evaluation or persistence call occurs. Panic/allocation failure and external effects are excluded.
+    ///
+    /// # Errors
+    /// Returns [`OcError::State`] if the target is no longer fresh or the snapshot is incompatible.
+    /// In Checked mode, [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
     pub fn restore_state(&mut self, snapshot: &EngineStateSnapshot) -> Result<(), OcError> {
         self.restore_preconditions(true)?;
         let prepared = self.prepare_restore(&snapshot.image, true)?;
@@ -562,6 +585,19 @@ impl Engine {
         if state_t.abs() > crate::MAX_FRAME_TIME_MAGNITUDE {
             return invalid_global("model time exceeds MAX_FRAME_TIME_MAGNITUDE");
         }
+        if self.checked.is_some() {
+            oce_graph::frame::Candidate::check_restore(
+                &self.model,
+                &self.blocks,
+                &self.state,
+                &image.words,
+                &values,
+            )
+            .map_err(|fault| EngineStateError::Numeric {
+                subject: self.numeric_subject(fault),
+                fault,
+            })?;
+        }
         Ok(PreparedRestore {
             values,
             words: image.words.clone(),
@@ -576,6 +612,7 @@ impl Engine {
         self.state.t = prepared.state_t;
         self.prev_t = prepared.prev_t;
         self.durable_restore_ready = false;
+        self.frame_tainted = false;
     }
 }
 

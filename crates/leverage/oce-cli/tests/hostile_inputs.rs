@@ -239,21 +239,21 @@ fn an_object_spelled_another_way_is_refused_by_every_reading_command_at_its_path
             "semantic.json",
             bundle.replacen(semantic, r#"["", "", "K", "", "", "", [], false]"#, 1),
             "inputs[0].semantic",
-            19,
+            21,
         ),
         (
             "type.json",
             bundle.replacen(
-                "\"type\": \"Real\",\n      \"quantity\"",
-                "\"type\": {\"Real\": null},\n      \"quantity\"",
+                "\"type\": \"Real\",\n      \"guard\"",
+                "\"type\": {\"Real\": null},\n      \"guard\"",
                 1,
             ),
             "inputs[0].type",
-            14,
+            15,
         ),
         (
             "root.json",
-            r#"["econ_enable", "", [], [], [], [], []]"#.to_owned(),
+            r#"["econ_enable", "", "", [], [], [], [], []]"#.to_owned(),
             "document",
             1,
         ),
@@ -296,17 +296,17 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
     // here. `Some((line, column))` is the span; `None` is `"span": null`.
     let with_connections = |connections: &str| {
         format!(
-            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections}}}"#
+            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[],"connections":{connections},"root_prefix":""}}"#
         )
     };
     let with_value = |value: &str| {
         format!(
-            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}]}}],"connections":[]}}"#
+            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[],"outputs":[],"blocks":[{{"name":"b","class":"CDL.Reals.Sources.Constant","params":[{{"name":"k","value":{value}}}],"guard":"","ports":[]}}],"connections":[],"root_prefix":""}}"#
         )
     };
     let with_min = |min: &str| {
         format!(
-            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[{{"name":"u","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"semantic":{{"name":"","label":"","unit":"","brick":"","s223":"","qudt":"","haystack":[],"provisional":false}}}}],"outputs":[],"blocks":[],"connections":[]}}"#
+            r#"{{"sequence":"s","derived_from":"","params":[],"inputs":[{{"name":"u","type":"Real","quantity":"","display_unit":"","min":{min},"max":[],"semantic":{{"name":"","label":"","unit":"","brick":"","s223":"","qudt":"","haystack":[],"provisional":false}},"guard":""}}],"outputs":[],"blocks":[],"connections":[],"root_prefix":""}}"#
         )
     };
     let plain = with_connections("[]");
@@ -390,8 +390,8 @@ fn every_wire_refusal_is_reported_under_its_published_code_detail_and_span() {
         (
             "missing-key",
             plain.replacen("\"derived_from\":\"\",", "", 1).into_bytes(),
-            "missing key `derived_from` at line 1 column 82",
-            Some((1, 82)),
+            "missing key `derived_from` at line 1 column 99",
+            Some((1, 99)),
         ),
         (
             "wrong-type",

@@ -53,7 +53,8 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList, excerpt};
+use crate::resolve::ResolverDiagnostics;
+use oce_diag::{DiagCode, Diagnostic, reader_text_excerpt as excerpt};
 use oce_model::Attrs;
 
 use crate::dto::{CxfDocument, Node};
@@ -82,7 +83,7 @@ pub(super) fn check(
     specialization: &Specialization,
     boundary: &CompositeOrientation,
     canonical: &CanonicalConnections<'_>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> NestedPortTypes {
     let mut declares = false;
     let mut declared = HashMap::new();
@@ -212,7 +213,7 @@ impl Declaration<'_> {
 fn refuse_disagreement(
     by_id: &HashMap<&str, &Node>,
     canonical: &CanonicalConnections<'_>,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let endpoints = &canonical.endpoints;
     let mut groups = Groups::of(endpoints.len());
@@ -239,7 +240,7 @@ fn refuse_disagreement(
         // is read, so nothing is raised for it again. A member of no derivable type declares
         // its terms and no bound.
         let mut unraised = FindingCount::default();
-        let values = match try_derive_value_type(node, &mut DiagnosticList::new()) {
+        let values = match try_derive_value_type(node, &mut ResolverDiagnostics::new()) {
             Some(value_type) => compared(&connector_attrs(node, value_type, &mut unraised)),
             None => {
                 let (unit, quantity) = untyped_terms(node, &mut unraised);

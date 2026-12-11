@@ -19,10 +19,10 @@ use crate::ground::GroundErr;
 use crate::parameter_reads::{
     InstanceReads, SiblingNames, StringBudgetRefusal, StringParameterBudget,
 };
+use crate::resolve::ResolverDiagnostics;
 use crate::resolve::local_name;
 use crate::scope_chain::{ParamScope, ScopeFrame};
 use crate::sibling_bindings::SiblingBindings;
-use oce_diag::DiagnosticList;
 
 /// Strip a trailing array-decoration `[...]` from a local name: `k[2]` → `k`, `k` → `k`. Total —
 /// used so the preserved encoding's decorated base (`k[2]`) yields the same `k` base the flattened
@@ -55,32 +55,47 @@ fn parse_size_dims(
         .trim()
         .strip_prefix('(')
         .and_then(|s| s.strip_suffix(')'))
-        .ok_or_else(|| format!("sizeOfDimensions {size:?} is not parenthesized"))?;
+        .ok_or_else(|| {
+            format!(
+                "sizeOfDimensions {:?} is not parenthesized",
+                oce_diag::reader_text_excerpt(size)
+            )
+        })?;
     let mut dims: Vec<usize> = Vec::new();
     for part in inner.split(',') {
         let term = part.trim();
         if term.is_empty() {
             return Err(format!(
-                "empty array dimension in sizeOfDimensions {size:?}"
+                "empty array dimension in sizeOfDimensions {:?}",
+                oce_diag::reader_text_excerpt(size)
             ));
         }
         // A bare non-negative integer literal first; else evaluate the term symbolically.
         let n: i64 = if let Ok(lit) = term.parse::<i64>() {
             lit
         } else {
-            match oce_expr::eval_str_finite(term, scope) {
+            // The whole term is expression text (64 bytes); evaluation separately quotes
+            // any unknown identifier in its detail using the 512-byte identifier limit.
+            match crate::ground::evaluate_finite(term, scope) {
                 Ok(EvalResult::Scalar(Value::Integer(v))) => v,
                 Ok(_) => {
                     return Err(format!(
-                        "array dimension {term:?} did not evaluate to an Integer"
+                        "array dimension {:?} did not evaluate to an Integer",
+                        oce_diag::reader_text_excerpt(term)
                     ));
                 }
-                Err(e) => return Err(format!("array dimension {term:?} did not evaluate: {e}")),
+                Err(e) => {
+                    return Err(format!(
+                        "array dimension {:?} did not evaluate: {e}",
+                        oce_diag::reader_text_excerpt(term)
+                    ));
+                }
             }
         };
         if n < 0 {
             return Err(format!(
-                "negative array dimension {n} in sizeOfDimensions {size:?}"
+                "negative array dimension {n} in sizeOfDimensions {:?}",
+                oce_diag::reader_text_excerpt(size)
             ));
         }
         dims.push(n as usize);
@@ -493,8 +508,8 @@ fn array_expression_elements<'e>(
 fn collides_with_sibling(
     siblings: &SiblingNames<'_>,
     ename: &str,
-    piri: &str,
-    diags: &mut DiagnosticList,
+    subject: &impl Fn() -> Arc<str>,
+    diags: &mut ResolverDiagnostics,
 ) -> bool {
     if !siblings.contains(ename) {
         return false;
@@ -503,10 +518,11 @@ fn collides_with_sibling(
         Diagnostic::error(
             DiagCode::ArrayFlattenCollision,
             format!(
-                "array element {ename:?} collides with an existing sibling parameter of the same name"
+                "array element {:?} collides with an existing sibling parameter of the same name",
+                oce_diag::identifier_excerpt(ename)
             ),
         )
-        .with_subject(piri.to_owned())
+        .with_subject(subject())
     });
     true
 }
@@ -532,7 +548,7 @@ fn mint_element(
     table: &mut SiblingBindings,
     at: &ElementOwner<'_>,
     strings: &mut StringParameterBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> Result<(), StringBudgetRefusal> {
     strings.take(&value)?;
     let value =
@@ -612,10 +628,10 @@ pub(crate) fn expand_array_param(
     table: &mut SiblingBindings,
     budget: &mut ArrayElementBudget,
     strings: &mut StringParameterBudget,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
-    let refuse = |diags: &mut DiagnosticList, code: DiagCode, message: String| {
-        diags.raise(|| Diagnostic::error(code, message).with_subject(piri.to_owned()));
+    let refuse = |diags: &mut ResolverDiagnostics, code: DiagCode, message: String| {
+        diags.raise_borrowed(|| (Diagnostic::error(code, message), piri));
     };
     let base = strip_array_label(local_name(piri));
     let Some(size) = pnode.size_dims.as_deref() else {
@@ -650,6 +666,18 @@ pub(crate) fn expand_array_param(
         owner,
         piri,
     };
+    let parameter_id = std::cell::OnceCell::new();
+    let owner_id = std::cell::OnceCell::new();
+    let subject = || Arc::clone(parameter_id.get_or_init(|| Arc::from(piri)));
+    let grounding = |error: &GroundErr| {
+        let (finding, _) = crate::ground::grounding_finding(error, piri, owner);
+        let id = if matches!(error, GroundErr::NonFinite { .. }) {
+            Arc::clone(owner_id.get_or_init(|| Arc::from(owner)))
+        } else {
+            subject()
+        };
+        finding.with_subject(id)
+    };
     match cxf_val {
         // Preserved per-element values as a JSON list of element literals.
         CxfValue::List(elems) => {
@@ -679,7 +707,7 @@ pub(crate) fn expand_array_param(
             let mut names = ElementNames::new(base, &dims);
             for k in 0..n {
                 let ename = names.next_name();
-                if collides_with_sibling(&reads.sibling_names, ename, piri, diags) {
+                if collides_with_sibling(&reads.sibling_names, ename, &subject, diags) {
                     continue;
                 }
                 let elem = if m == 1 { &elems[0] } else { &elems[k] };
@@ -690,7 +718,7 @@ pub(crate) fn expand_array_param(
                 let value = match &*grounded {
                     Ok(value) => value.clone(),
                     Err(e) => {
-                        diags.raise(|| crate::ground::ground_failure(e, piri, owner));
+                        diags.raise(|| grounding(e));
                         continue;
                     }
                 };
@@ -726,7 +754,7 @@ pub(crate) fn expand_array_param(
                     let mut names = ElementNames::new(base, &dims);
                     for v in av.as_slice() {
                         let ename = names.next_name();
-                        if collides_with_sibling(&reads.sibling_names, ename, piri, diags) {
+                        if collides_with_sibling(&reads.sibling_names, ename, &subject, diags) {
                             continue;
                         }
                         if let Err(refusal) =
@@ -736,7 +764,7 @@ pub(crate) fn expand_array_param(
                         }
                     }
                 }
-                Err(e) => diags.raise(|| crate::ground::ground_failure(&e, piri, owner)),
+                Err(e) => diags.raise(|| grounding(&e)),
             }
         }
         // A bare/typed scalar literal on an isArray parameter is malformed.

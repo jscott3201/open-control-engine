@@ -79,7 +79,7 @@ fn reference() -> CombiTimeTable {
 
 /// The engine's count at the reference's frames, fed the reference's `u` and `reset`.
 fn engine_counts() -> Vec<f64> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(document().as_bytes())
         .expect("the model loads");

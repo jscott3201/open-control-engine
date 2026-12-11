@@ -137,17 +137,8 @@ fn model(rev: u32) -> ResolvedModel {
 }
 
 fn write(key: &str, v: f64, durability: Durability) -> PointWrite {
-    let sample = PointSample {
-        value: OcValue::Real(v),
-        status: PointStatus::Ok,
-        at_unix_nanos: 7,
-    };
-    let key = DomainKey::new(key);
-    PointWrite {
-        key,
-        sample,
-        durability,
-    }
+    let sample = PointSample::new(OcValue::Real(v), PointStatus::Ok, 7);
+    PointWrite::new(DomainKey::new(key), sample, durability)
 }
 
 /// `TOut` first: recovery replays `TZon` into slot 0, so a resolve before `recover` would hand

@@ -4,10 +4,10 @@
 //! whatever its node order: nested composite, conditional component, expression value, port
 //! attribute, name. The CXF reader checks the first (a second root) when it finds the root; this
 //! pass checks the other four, class by class over the whole graph, before any value is read. The
-//! pass is lenient about structure it does not need (a malformed relation is skipped here and
-//! refused by the reader, which then reports it in reading order).
+//! pass skips malformed relations it does not need. If a conditional key is present, the root's
+//! ownership and parameter relations must be readable to establish guard placement and scope.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
@@ -24,15 +24,16 @@ pub(super) struct Graph<'a> {
 
 /// Check conditional components, expression values, port attributes and names, in that order.
 /// `context` says whether `qudt:hasUnit` is a port attribute in this document (issue #631).
-pub(super) fn check(
-    graph: &Graph<'_>,
+pub(super) fn check<'a>(
+    graph: &Graph<'a>,
     root: &str,
     context: &Context<'_>,
-) -> Result<(), ImportError> {
-    conditional(graph)?;
+) -> Result<BTreeMap<&'a str, Option<String>>, ImportError> {
+    let guards = conditional(graph, root)?;
     expression(graph, root)?;
     port_attribute(graph, root, context)?;
-    names(graph, root)
+    names(graph, root)?;
+    Ok(guards)
 }
 
 /// The `@id`s a relation names, skipping anything that is not a reference.
@@ -51,26 +52,91 @@ fn lenient<'a>(node: &'a Map<String, Value>, key: &str) -> Vec<&'a str> {
     }
 }
 
-fn conditional(graph: &Graph<'_>) -> Result<(), ImportError> {
-    for id in &graph.order {
-        if graph.nodes.get(id).is_some_and(|node| {
-            node.contains_key("S231:isConditionalComponent")
-                || node.contains_key("S231:conditionalExpression")
-        }) {
+fn conditional<'a>(
+    graph: &Graph<'a>,
+    root: &str,
+) -> Result<BTreeMap<&'a str, Option<String>>, ImportError> {
+    let mut conditional_nodes = graph
+        .order
+        .iter()
+        .filter_map(|&id| {
+            let node = graph.nodes[id];
+            let flag = node.get("S231:isConditionalComponent");
+            let expr = node.get("S231:conditionalExpression");
+            (flag.is_some() || expr.is_some()).then_some((id, flag, expr))
+        })
+        .peekable();
+    if conditional_nodes.peek().is_none() {
+        return Ok(BTreeMap::new());
+    }
+    let root_node = graph.nodes[root];
+    // A malformed ownership reference must not make a valid guard appear misplaced or
+    // its parameter undeclared. Read the relations needed to establish the scope strictly.
+    let mut permitted = BTreeSet::new();
+    for key in ["S231:containsBlock", "S231:hasInput", "S231:hasOutput"] {
+        permitted.extend(nodes::references(root, root_node, key)?);
+    }
+    let types: BTreeMap<_, _> = nodes::references(root, root_node, "S231:hasParameter")?
+        .into_iter()
+        .filter_map(|iri| {
+            let name = local_path(root, iri)?;
+            let ty = graph.nodes.get(iri).and_then(|node| {
+                super::values::sequence_type(iri, node)
+                    .ok()
+                    .map(|(ty, _)| ty)
+            });
+            Some((name, ty))
+        })
+        .collect();
+    let mut guards = BTreeMap::new();
+    for (id, flag, expr) in conditional_nodes {
+        if id == root || !permitted.contains(id) {
             return Err(refuse(id, Kind::ConditionalComponent));
         }
+        let guard = match (flag, expr) {
+            (Some(Value::Bool(false)), None) => None,
+            (Some(Value::Bool(true)), Some(Value::String(text))) => Some(
+                crate::guard::translate(text, crate::guard::Spelling::Cxf, &|name| {
+                    types
+                        .get(name)
+                        .map(Option::as_ref)
+                        .ok_or("unknown guard parameter")
+                })
+                .map_err(|_| refuse(id, Kind::ConditionalComponent))?,
+            ),
+            _ => return Err(refuse(id, Kind::ConditionalComponent)),
+        };
+        guards.insert(id, guard);
     }
-    Ok(())
+    Ok(guards)
 }
 
 fn expression(graph: &Graph<'_>, root: &str) -> Result<(), ImportError> {
-    let Some(root_node) = graph.nodes.get(root) else {
+    let Some(&root_node) = graph.nodes.get(root) else {
         return Ok(());
     };
     let params: Vec<&str> = lenient(root_node, "S231:hasParameter")
         .into_iter()
         .filter_map(|iri| local_path(root, iri))
         .collect();
+    for owner in std::iter::once(root_node).chain(
+        lenient(root_node, "S231:containsBlock")
+            .into_iter()
+            .filter_map(|id| graph.nodes.get(id).copied()),
+    ) {
+        for id in ["S231:hasInput", "S231:hasOutput"]
+            .into_iter()
+            .flat_map(|key| lenient(owner, key))
+        {
+            if let Some(node) = graph.nodes.get(id)
+                && ["S231:min", "S231:max"]
+                    .iter()
+                    .any(|&key| node.get(key).is_some_and(Value::is_string))
+            {
+                return Err(refuse(id, Kind::ExpressionValue));
+            }
+        }
+    }
     for id in &graph.order {
         let Some(value) = graph.nodes.get(id).and_then(|node| node.get("S231:value")) else {
             continue;

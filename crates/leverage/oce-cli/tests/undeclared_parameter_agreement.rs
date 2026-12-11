@@ -101,7 +101,7 @@ const PID: Doc<'static> = Doc {
 };
 const SUM: Doc<'static> = Doc {
     class: "CDL.Reals.MultiSum",
-    inputs: &[("u1", "Real"), ("u2", "Real")],
+    inputs: &[("u_1", "Real"), ("u_2", "Real")],
     output: "Real",
 };
 const NOT: Doc<'static> = Doc {

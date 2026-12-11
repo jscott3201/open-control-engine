@@ -346,7 +346,7 @@ fn number(value: &Value) -> f64 {
 
 /// The engine's outputs at the reference's frames, fed its input columns: one map per frame.
 fn run(doc: &Doc, reference: &CombiTimeTable) -> Vec<BTreeMap<String, f64>> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(doc.cxf().as_bytes())
         .expect("the pilot's model loads");

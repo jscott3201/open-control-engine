@@ -9,7 +9,9 @@
 //! they are driven here. Determinism (#4) is re-affirmed end-to-end: identical input ⇒ bit-identical
 //! trace and byte-identical diagnostic stream.
 
+mod conformance_conditional_pins;
 mod conformance_member_pins;
+mod conformance_port_claim_pins;
 
 use oce_api::{Engine, LoadReport, OcError, PointDirection};
 use oce_diag::DiagCode;
@@ -324,7 +326,43 @@ type CompositeWarning = (
     &'static [(DiagCode, Option<&'static str>, &'static str)],
 );
 
-const COMPOSITE_REJECTIONS: [CompositeRejection; 22] = [
+const COMPOSITE_REJECTIONS: [CompositeRejection; 26] = [
+    (
+        "disabled_nested_output_undirected_driver.jsonld",
+        None,
+        &[(
+            DiagCode::MalformedDocument,
+            Some("http://example.org#p.sub.d.y"),
+            "inactive conditional port is declared both an input and an output, so a connection to it has no direction",
+        )],
+    ),
+    (
+        "nested_input_shared_active_output.jsonld",
+        None,
+        &[(
+            DiagCode::MalformedDocument,
+            Some("http://example.org#p.p"),
+            "connector referenced by multiple instance ports",
+        )],
+    ),
+    (
+        "disabled_nested_output_without_outside_driver.jsonld",
+        None,
+        &[(
+            DiagCode::DirectionMismatch,
+            Some("http://example.org#p.sub.u"),
+            "connection between an input and an output of one nested composite cannot be read: it is a pass-through inside the composite or feedback outside it, and the composite's other connections do not decide which",
+        )],
+    ),
+    (
+        "nested_input_one_active_owner_dropped.jsonld",
+        None,
+        &[(
+            DiagCode::InactiveConditionalNode,
+            Some("http://example.org#p.sub.u"),
+            "nested composite input is driven only by inactive conditional nodes",
+        )],
+    ),
     (
         "multi_root.jsonld",
         Some("root-count"),
@@ -562,12 +600,13 @@ const COMPOSITE_REJECTIONS: [CompositeRejection; 22] = [
     ),
 ];
 
-/// Every rejected corpus fixture — the base rows plus the `hasInstance` member-interface slice
-/// rows — the one assembled table the rejection drivers consume.
+/// Every rejected corpus fixture, including the member-interface, conditional and port-claim rows.
 fn composite_rejections() -> Vec<CompositeRejection> {
     COMPOSITE_REJECTIONS
         .iter()
         .chain(conformance_member_pins::MEMBER_REJECTIONS.iter())
+        .chain(conformance_conditional_pins::REJECTIONS)
+        .chain(conformance_port_claim_pins::REJECTIONS)
         .copied()
         .collect()
 }
@@ -609,6 +648,16 @@ fn composite_contract_rejections_carry_their_pinned_tagged_triples_end_to_end() 
         let err = load_composite_fixture(&format!("rejected/{file}"))
             .expect_err("every rejected corpus fixture must fail to load");
         let signature = error_signature(&err);
+        if conformance_port_claim_pins::REJECTIONS
+            .iter()
+            .any(|(claim_fixture, ..)| *claim_fixture == file)
+        {
+            assert_eq!(
+                err.all_diagnostics().count(),
+                signature.len(),
+                "rejected/{file}: the port-claim error is the entire diagnostic vector: {err:?}"
+            );
+        }
         let expected: Vec<(DiagCode, Option<String>, String)> = expected
             .iter()
             .map(|(code, subject, message)| {

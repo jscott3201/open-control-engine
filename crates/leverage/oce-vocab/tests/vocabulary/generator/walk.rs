@@ -3,11 +3,11 @@
 //!
 //! A named class's connectors are its catalog ports. A width-driven or positional class has
 //! ports only at a parameter table, so it is resolved at its probe ([`crate::widths::probe`]) and
-//! the port names are folded back into connectors by the engine's naming contract: `u1`, `u2` is
-//! the vector connector `u`, `y1_1` … `y2_3` the matrix connector `y`.
+//! the port names are folded back into connectors by the engine's naming contract: `u_1`, `u_2` is
+//! the vector connector `u`, `y_1_1` … `y_2_3` the matrix connector `y`.
 
 use oce_api::{CatalogPortNaming, ClassPort, catalog, class_metadata, class_ports};
-use oce_vocab::{Side, parameter_base_name};
+use oce_vocab::{PortElement, Side, parameter_base_name, port_element};
 
 use super::GenerateError;
 use crate::widths;
@@ -96,34 +96,8 @@ fn probed_connectors(class_path: &str) -> Result<Vec<ConnectorWalk>, GenerateErr
     Ok(connectors)
 }
 
-/// A port name split into its connector name and one-based indices: `u` is `("u", [])`, `u3`
-/// is `("u", [3])`, `y2_1` is `("y", [2, 1])`.
-fn split_port(name: &str) -> (&str, Vec<usize>) {
-    let digits =
-        |text: &str| text.len() - text.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-    let last = digits(name);
-    if last == 0 || last == name.len() {
-        return (name, Vec::new());
-    }
-    let (head, column) = name.split_at(name.len() - last);
-    let Ok(column) = column.parse() else {
-        return (name, Vec::new());
-    };
-    if let Some(before) = head.strip_suffix('_') {
-        let row_digits = digits(before);
-        if row_digits > 0
-            && row_digits < before.len()
-            && let Ok(row) = before[before.len() - row_digits..].parse()
-        {
-            return (&before[..before.len() - row_digits], vec![row, column]);
-        }
-    }
-    (head, vec![column])
-}
-
 /// Fold one side's resolved ports into connectors, refusing any list the naming contract does
-/// not produce: a vector must be `1..=n` with `n >= 2` (the probe is two wide, so a lone `u1`
-/// is a scalar the contract cannot tell from an element), a matrix a complete row-major grid.
+/// not produce: a vector must be `1..=n`, a matrix a complete row-major grid.
 pub fn fold_ports(
     class_path: &str,
     side: Side,
@@ -131,7 +105,18 @@ pub fn fold_ports(
 ) -> Result<Vec<ConnectorWalk>, GenerateError> {
     let mut groups: Vec<(&str, Vec<Vec<usize>>)> = Vec::new();
     for port in ports {
-        let (base, indices) = split_port(&port.name);
+        let base = port.connector;
+        let indices = match port_element(base, port.rank, &port.name) {
+            Some(PortElement::Scalar) => Vec::new(),
+            Some(PortElement::Vector(index)) => vec![index],
+            Some(PortElement::Matrix { row, col }) => vec![row, col],
+            None => {
+                return Err(unreadable(
+                    class_path,
+                    "port disagrees with its declared connector rank",
+                ));
+            }
+        };
         match groups.last_mut() {
             Some((last, elements)) if *last == base => elements.push(indices),
             _ => {
@@ -150,13 +135,10 @@ pub fn fold_ports(
         let rank = elements[0].len();
         let well_formed = match rank {
             0 => elements.len() == 1,
-            1 => {
-                elements.len() >= 2
-                    && elements
-                        .iter()
-                        .enumerate()
-                        .all(|(at, element)| *element == [at + 1])
-            }
+            1 => elements
+                .iter()
+                .enumerate()
+                .all(|(at, element)| *element == [at + 1]),
             _ => {
                 let rows = elements
                     .iter()
@@ -167,8 +149,7 @@ pub fn fold_ports(
                     .map(|e| e.get(1).copied().unwrap_or(0))
                     .max();
                 let (rows, cols) = (rows.unwrap_or(0), cols.unwrap_or(0));
-                elements.len() >= 2
-                    && elements.len() == rows * cols
+                rows.checked_mul(cols) == Some(elements.len())
                     && elements
                         .iter()
                         .enumerate()

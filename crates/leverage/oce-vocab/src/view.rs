@@ -121,7 +121,7 @@ pub struct ClassVocab<'a> {
 
 impl<'a> ClassVocab<'a> {
     /// The connector on `side` that the resolved port `port_name` belongs to, and which element
-    /// of it the port is: `u3` of a `MultiSum` is element 3 of the vector connector `u`.
+    /// of it the port is: `u_3` of a `MultiSum` is element 3 of the vector connector `u`.
     ///
     /// `port_name` is a name `oce_api::class_ports` gives for this class. `None` when no
     /// connector on that side has such an element, or when more than one does (which the

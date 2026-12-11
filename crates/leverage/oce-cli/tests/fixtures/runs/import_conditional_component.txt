@@ -4,14 +4,14 @@ exit: 2
   "command": "import",
   "errors": [
     {
-      "at": "http://example.org#g36.source.multizone_vav_plant_requests.uCooCoiSet",
+      "at": "http://example.org#cc.inert_root_conditional_member.condm",
       "code": "conditional-component",
-      "detail": "a conditional component is outside the subset",
+      "detail": "unsupported conditional declaration or guard",
       "span": null
     }
   ],
   "findings": [],
-  "input": "../../oce-cxf/tests/fixtures/g36/multizone_vav_plant_requests.jsonld",
+  "input": "../../oce-cxf/tests/fixtures/composite_contract/accepted/inert_root_conditional_member.jsonld",
   "ok": false,
   "output_form": "text",
   "schema": "oce-report/1",

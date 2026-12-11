@@ -23,7 +23,8 @@ struct CapturingDiagnostics {
 }
 
 impl Diagnostics for CapturingDiagnostics {
-    fn warn(&self, source: &str, message: &str, t: f64) {
+    fn warn(&self, source: &str, _: u32, code: crate::RuntimeWarningCode, message: &str, t: f64) {
+        assert_eq!(crate::RuntimeWarningCode::for_class(source), &[code]);
         self.events
             .borrow_mut()
             .push((source.to_string(), message.to_string(), t));

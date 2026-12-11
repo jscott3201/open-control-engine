@@ -32,7 +32,7 @@ block sum3 = CDL.Reals.MultiSum(
 # above a connection
 # end-of-line on a connection
 TOut -> hys.u
-hys.y -> sum3.u1
+hys.y -> sum3.u_1
 
 # Trailing comment one.
 #Trailing comment two, after a blank.

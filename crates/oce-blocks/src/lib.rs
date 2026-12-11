@@ -70,6 +70,8 @@ mod logical_timing;
 mod logical_variable_pulse;
 mod lowering;
 mod math;
+#[doc(hidden)]
+pub mod numeric;
 mod param_kinds;
 mod param_templates;
 mod pid;
@@ -113,11 +115,12 @@ pub use param_templates::{
 };
 #[cfg(feature = "std")]
 pub use resolved_ports::{
-    PortSide, ResolvedPort, ResolvedPorts, ResolvedPortsError, resolved_ports,
+    PortSide, ResolvedPort, ResolvedPorts, ResolvedPortsError, ports_for_signature, resolved_ports,
 };
 mod routing;
 mod routing_boolean;
 mod routing_integer;
+mod runtime_warning;
 mod settled;
 mod source_pulse;
 mod source_timetable;
@@ -126,6 +129,10 @@ mod state_contract_registry;
 mod state_contract_sample_clock;
 mod state_contract_stage;
 mod utilities;
+mod warning_budget;
+pub use runtime_warning::RuntimeWarningCode;
+#[doc(hidden)]
+pub use warning_budget::warning_message_bytes;
 
 pub use conversions::{BooleanToInteger, BooleanToReal, IntegerToReal, RealToInteger};
 pub use discrete::{TriggeredMax, TriggeredMovingMean, TriggeredSampler, UnitDelay};
@@ -185,6 +192,8 @@ pub use utilities::{Assert, SunRiseSet};
 pub type Time = f64;
 
 /// The two execution classes — the whole ballgame (`03` §1.1).
+///
+/// Deliberately exhaustive (#367): each execution class needs an allocation policy.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum BlockKind {
     /// Stateless `[A]`: `y = f(p, t, u)`. Empty state.
@@ -197,6 +206,8 @@ pub enum BlockKind {
 /// (HostTick v1, `docs/execution-profile.md`). Such an input feeds through to the block's output,
 /// so feedback into it from that output is an algebraic loop; the role names the delay that breaks
 /// it. Reported by [`Block::event_input_role`] and used only to word load diagnostics.
+///
+/// Deliberately exhaustive (#367): feedback diagnostics depend on the event role.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum EventInputRole {
     /// A Boolean input whose false-to-true transition is the event (`trigger`, `reset`). A
@@ -210,6 +221,8 @@ pub enum EventInputRole {
 
 /// The kind of value a port carries on the hot path (Real/Integer/Boolean only; §7.8 admits no
 /// String connector, and enumerations are parameters not signals).
+///
+/// Deliberately exhaustive (#367): each port kind needs a signal representation.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PortKind {
     /// A `Real` (`f64`) port.
@@ -224,6 +237,17 @@ pub enum PortKind {
 /// for their BUILD-time port contract. Parameter-width blocks publish their default-width class
 /// descriptor here and override [`Block::resolved_signature`] for the authoritative instance
 /// signature. Carries no non-computational metadata (OBC §7.17).
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::BlockSignature;
+/// fn rebuild(row: BlockSignature) { let _ = BlockSignature { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::BlockSignature;
+/// fn inspect(row: BlockSignature) { let BlockSignature { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct BlockSignature {
     /// Canonical class path, e.g. `"CDL.Reals.PID"`.
@@ -235,6 +259,24 @@ pub struct BlockSignature {
     /// Static class-level state hint. For parameter-dependent classes, use [`Block::kind`] on the
     /// resolved instance for the authoritative `[A]`/`[S]` allocation decision.
     pub stateful: bool,
+}
+
+impl BlockSignature {
+    /// Describe a class with static, declaration-ordered port slices and its class-level state hint.
+    #[must_use]
+    pub const fn new(
+        class_path: &'static str,
+        inputs: &'static [PortKind],
+        outputs: &'static [PortKind],
+        stateful: bool,
+    ) -> Self {
+        Self {
+            class_path,
+            inputs,
+            outputs,
+            stateful,
+        }
+    }
 }
 
 /// Maximum resolved width of one vector-style CDL port accepted by native block constructors.
@@ -259,6 +301,17 @@ pub const MAX_RESOLVED_ARITY: usize = 2 * MAX_RESOLVED_PORT_WIDTH;
 /// The engine still stores and ticks one scalar [`oce_model::ConnectorId`] per element. A shape only
 /// tells the block constructor or validator how many consecutive scalar ports a source connector such
 /// as `u[nin]` expands to, in source declaration order.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::PortShape;
+/// fn rebuild(row: PortShape) { let _ = PortShape { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::PortShape;
+/// fn inspect(row: PortShape) { let PortShape { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PortShape {
     /// Scalar value kind for each flattened element.
@@ -299,6 +352,17 @@ impl PortShape {
 /// Fixed-width blocks borrow their static [`BlockSignature`] slices without allocation. Dynamic
 /// blocks can borrow vectors stored on the immutable block instance, so port expansion happens once
 /// at load and never on the tick.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::ResolvedBlockSignature;
+/// fn rebuild(row: ResolvedBlockSignature<'_>) { let _ = ResolvedBlockSignature { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::ResolvedBlockSignature;
+/// fn inspect(row: ResolvedBlockSignature<'_>) { let ResolvedBlockSignature { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct ResolvedBlockSignature<'a> {
     /// Canonical class path, e.g. `"CDL.Reals.PID"`.
@@ -310,9 +374,38 @@ pub struct ResolvedBlockSignature<'a> {
 }
 
 impl<'a> ResolvedBlockSignature<'a> {
+    /// Describe an instance with declaration-ordered ports, borrowing slices or taking owned vectors.
+    ///
+    /// ```
+    /// use std::borrow::Cow;
+    /// use oce_blocks::{BlockSignature, PortKind, ResolvedBlockSignature};
+    ///
+    /// static CLASS: BlockSignature =
+    ///     BlockSignature::new("Example", &[PortKind::Real], &[], false);
+    /// const FIXED: ResolvedBlockSignature<'static> = ResolvedBlockSignature::from_static(&CLASS);
+    /// assert_eq!(&*FIXED.inputs, &[PortKind::Real]);
+    ///
+    /// let inputs = [PortKind::Real, PortKind::Real];
+    /// let resolved = ResolvedBlockSignature::new(CLASS.class_path, &inputs[..], vec![PortKind::Real]);
+    /// assert!(matches!(resolved.inputs, Cow::Borrowed(ports) if ports.as_ptr() == inputs.as_ptr()));
+    /// assert!(matches!(resolved.outputs, Cow::Owned(ports) if ports == [PortKind::Real]));
+    /// ```
+    #[must_use]
+    pub fn new(
+        class_path: &'static str,
+        inputs: impl Into<Cow<'a, [PortKind]>>,
+        outputs: impl Into<Cow<'a, [PortKind]>>,
+    ) -> Self {
+        Self {
+            class_path,
+            inputs: inputs.into(),
+            outputs: outputs.into(),
+        }
+    }
+
     /// Borrow a fixed-width class signature as a resolved instance signature.
     #[must_use]
-    pub fn from_static(signature: &'static BlockSignature) -> Self {
+    pub const fn from_static(signature: &'static BlockSignature) -> Self {
         Self {
             class_path: signature.class_path,
             inputs: Cow::Borrowed(signature.inputs),
@@ -324,16 +417,25 @@ impl<'a> ResolvedBlockSignature<'a> {
 /// A diagnostics sink for `Utilities.Assert` and unit warnings — injected by the scheduler,
 /// never a global, to keep the crate store-free and side-effect-explicit (`03` §2.4).
 pub trait Diagnostics {
-    /// Emit a warning attributed to `source` at model time `t`.
-    fn warn(&self, source: &str, message: &str, t: Time);
+    /// Emit an advisory at model time `t`; `block_index` is local to the executing model.
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: RuntimeWarningCode,
+        message: &str,
+        t: Time,
+    );
 }
 
 /// Per-tick block execution context. The scheduler owns the diagnostics sink and supplies the
 /// model time; blocks read time through [`Ctx::t`] and report warnings through [`Ctx::warn`].
 pub struct Ctx<'a> {
+    block_index: u32,
     t: Time,
     diag: &'a dyn Diagnostics,
     initial: bool,
+    numeric: numeric::Probe<'a>,
 }
 
 impl<'a> Ctx<'a> {
@@ -344,8 +446,41 @@ impl<'a> Ctx<'a> {
         Self {
             t,
             diag,
+            block_index: 0,
             initial: false,
+            numeric: numeric::Probe::default(),
         }
+    }
+
+    /// Attach the scheduler's per-evaluation numeric instrument.
+    #[doc(hidden)]
+    pub fn with_numeric(mut self, probe: numeric::Probe<'a>) -> Self {
+        self.numeric = probe;
+        self
+    }
+
+    /// Scope this firing to its executable block. Direct single-block contexts default to index 0.
+    #[must_use]
+    pub fn for_block(&self, block: oce_model::BlockId) -> Self {
+        Self {
+            block_index: block.0,
+            ..*self
+        }
+    }
+
+    /// Re-evaluate feedthrough maths already observed during emit, for the same inputs
+    /// and prior state. Update-only arithmetic and state writes keep the original probe.
+    fn already_emitted(&self) -> Self {
+        Self {
+            numeric: numeric::Probe::default(),
+            ..*self
+        }
+    }
+
+    /// Read a Real input used by the active equation, before a floor, cast or comparison.
+    fn real_input(&self, inputs: &[Value], port: usize) -> f64 {
+        self.numeric
+            .observe(numeric::Site::Input(port), read_real(inputs, port))
     }
 
     /// The same context, marked as the initial frame when `initial` is true: the first frame after
@@ -372,8 +507,9 @@ impl<'a> Ctx<'a> {
     }
 
     /// Emit a warning at this context's model time.
-    pub fn warn(&self, source: &str, message: &str) {
-        self.diag.warn(source, message, self.t);
+    pub fn warn(&self, source: &str, code: RuntimeWarningCode, message: &str) {
+        self.diag
+            .warn(source, self.block_index, code, message, self.t);
     }
 }
 
@@ -381,7 +517,7 @@ impl<'a> Ctx<'a> {
 pub struct NoopDiagnostics;
 
 impl Diagnostics for NoopDiagnostics {
-    fn warn(&self, _source: &str, _message: &str, _t: Time) {}
+    fn warn(&self, _: &str, _: u32, _: RuntimeWarningCode, _: &str, _: Time) {}
 }
 
 /// The core elementary-block contract (CDL §7.6) — the **arena model** (`01` §7/§9, the binding
@@ -535,6 +671,8 @@ pub trait Block: Send + Sync {
 }
 
 /// Output-column kind expected for a flattened `CDL.*.Sources.TimeTable` matrix.
+///
+/// Deliberately exhaustive (#367): table evaluation dispatches on the stored signal type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeTableValues {
     /// Output columns are numeric Real values.
@@ -805,6 +943,17 @@ pub enum ParamRule {
 }
 
 /// A `&'static` registry entry mapping a class path to its block constructor (R-IMPL-2).
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::RegistryEntry;
+/// fn rebuild(row: RegistryEntry) { let _ = RegistryEntry { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::RegistryEntry;
+/// fn inspect(row: RegistryEntry) { let RegistryEntry { .. } = row; }
+/// ```
+#[non_exhaustive]
 pub struct RegistryEntry {
     /// Canonical (or accepted-alias) class path.
     pub class_path: &'static str,

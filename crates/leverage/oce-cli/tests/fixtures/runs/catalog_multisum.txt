@@ -11,11 +11,11 @@ parameters:
       Input gains
 
 inputs:
-  u1 : Real
+  u_1 : Real
       Input to multiplied by gain and then added
-  u2 : Real
+  u_2 : Real
       Input to multiplied by gain and then added
-  u3 : Real
+  u_3 : Real
       Input to multiplied by gain and then added
 
 outputs:

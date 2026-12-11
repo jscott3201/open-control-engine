@@ -39,7 +39,7 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
             "extract",
             1,
             "Real",
-            "y1",
+            "y_1",
             "2",
             "Integer",
         ),
@@ -49,7 +49,7 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
             "extract",
             1,
             "Integer",
-            "y1",
+            "y_1",
             "2",
             "Integer",
         ),
@@ -59,7 +59,7 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
             "extract",
             1,
             "Boolean",
-            "y1",
+            "y_1",
             "2",
             "Integer",
         ),
@@ -69,7 +69,7 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
             "msk",
             2,
             "Real",
-            "y1,y2",
+            "y_1,y_2",
             "true",
             "Boolean",
         ),
@@ -79,7 +79,7 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
             "msk",
             2,
             "Integer",
-            "y1,y2",
+            "y_1,y_2",
             "true",
             "Boolean",
         ),
@@ -89,7 +89,7 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
             "msk",
             2,
             "Boolean",
-            "y1,y2",
+            "y_1,y_2",
             "true",
             "Boolean",
         ),
@@ -102,7 +102,7 @@ fn an_array_element_past_its_length_meets_the_engines_parameter_out_of_range() {
         let element = format!("{base}_{}", n + 1);
         let mut text = format!(
             "sequence s\nderived_from none\nin u1 : {signal}\nin u2 : {signal}\n\
-             block b = {class}({length}{element} = {value})\nu1 -> b.u1\nu2 -> b.u2\n"
+             block b = {class}({length}{element} = {value})\nu1 -> b.u_1\nu2 -> b.u_2\n"
         );
         for output in outputs.split(',') {
             text.push_str(&format!(

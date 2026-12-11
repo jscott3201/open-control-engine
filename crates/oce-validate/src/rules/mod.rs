@@ -107,24 +107,26 @@ pub(super) fn in_degrees(model: &ModelGraph) -> Vec<u32> {
 // ---- deterministic diagnostic ordering ------------------------------------------------------
 
 /// Sort diagnostics into the pinned deterministic order: connector subjects by `ConnectorId.0`,
-/// then block subjects by `BlockId.0`, then other subjects, followed by `DiagCode` string and
-/// message tie-breakers. Synthetic `connector#N` and `block#N` subjects are parsed numerically so
+/// then block subjects by `BlockId.0`, then other subjects. Ties sort by full subject spelling,
+/// `DiagCode` string and message. Synthetic `connector#N` and `block#N` subjects are parsed numerically so
 /// IRI-less structural diagnostics never sort lexicographically (`#10` before `#3`). **Ported from
 /// `oce-cxf` `resolve.rs`** for connector subjects so the resolver's and the validator's diagnostic
 /// streams use one ordering discipline (`_spec/11-m1-cxf-plan.md` §2 determinism rule).
 pub(crate) fn finalize_diags(
     mut diags: Vec<Diagnostic>,
     conn_of_iri: &HashMap<&str, ConnectorId>,
+    sources: &HashMap<*const u8, Arc<str>>,
 ) -> Vec<Diagnostic> {
-    // Resolve a subject IRI to its `ConnectorId.0`: either via a real source IRI (in `conn_of_iri`)
-    // OR the synthetic `connector#N` form `subject_of` mints for an IRI-less connector. Both must
-    // map to the numeric id so the structural diagnostics (single-assignment / direction / type) —
-    // which are IRI-less in practice — sort by ascending `ConnectorId.0` per the pinned rule, not
-    // by lexicographic string order (where `connector#10` would precede `connector#3`).
-    let subject_key = |d: &Diagnostic| -> (u8, u32) {
-        let Some(s) = d.subject.as_deref() else {
+    fn source<'a>(d: &'a Diagnostic, sources: &'a HashMap<*const u8, Arc<str>>) -> Option<&'a str> {
+        let shown = d.subject.as_deref()?;
+        Some(sources.get(&shown.as_ptr()).map_or(shown, Arc::as_ref))
+    }
+    let subject_key = |s: Option<&str>| -> (u8, u32) {
+        let Some(s) = s else {
             return (2, u32::MAX);
         };
+        #[cfg(test)]
+        ordering_tests::LOOKUPS.with(|n| n.set(n.get() + 1));
         if let Some(c) = conn_of_iri.get(s) {
             return (0, c.0);
         }
@@ -142,12 +144,55 @@ pub(crate) fn finalize_diags(
         }
         (2, u32::MAX)
     };
-    diags.sort_by(|a, b| {
-        subject_key(a)
-            .cmp(&subject_key(b))
-            .then_with(|| a.subject.as_deref().cmp(&b.subject.as_deref()))
-            .then_with(|| a.code.as_str().cmp(b.code.as_str()))
+    let details = |a: &Diagnostic, b: &Diagnostic| {
+        a.code
+            .as_str()
+            .cmp(b.code.as_str())
             .then_with(|| a.message.cmp(&b.message))
-    });
+    };
+    // The standalone parameter pass can have thousands of separately allocated `block#0`
+    // subjects. If every displayed subject is its source and all are equal, only details sort.
+    if sources.is_empty()
+        && diags
+            .windows(2)
+            .all(|pair| pair[0].subject == pair[1].subject)
+    {
+        diags.sort_by(details);
+        return diags;
+    }
+
+    // Resolve each allocation once, then order just the distinct allocations by the original
+    // numeric key and full spelling. Equal spellings in separate allocations get the same
+    // rank. Addresses (including str length) identify live storage, never decide order.
+    let allocation = |s: Option<&str>| s.map(|s| (s.as_ptr(), s.len()));
+    let mut ranks = HashMap::new();
+    let mut subjects = Vec::new();
+    for diagnostic in &diags {
+        let s = source(diagnostic, sources);
+        ranks.entry(allocation(s)).or_insert_with(|| {
+            subjects.push((subject_key(s), s));
+            0
+        });
+    }
+    subjects.sort_unstable_by(|a, b| a.0.cmp(&b.0).then_with(|| compare_subject_text(a.1, b.1)));
+    let tied = |a: &(_, Option<&str>), b: &(_, Option<&str>)| {
+        a.0 == b.0 && compare_subject_text(a.1, b.1).is_eq()
+    };
+    for (rank, group) in subjects.chunk_by(tied).enumerate() {
+        for (_, subject) in group {
+            ranks.insert(allocation(*subject), rank);
+        }
+    }
+    let rank = |d: &Diagnostic| ranks[&allocation(source(d, sources))];
+    diags.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| details(a, b)));
     diags
 }
+
+fn compare_subject_text(left: Option<&str>, right: Option<&str>) -> std::cmp::Ordering {
+    #[cfg(test)]
+    ordering_tests::TEXT_COMPARISONS.with(|n| n.set(n.get() + 1));
+    left.cmp(&right)
+}
+
+#[cfg(test)]
+mod ordering_tests;

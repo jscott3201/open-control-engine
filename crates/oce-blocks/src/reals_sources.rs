@@ -4,6 +4,7 @@
 //! only from the scheduler-provided [`Ctx`]. They intentionally do not consult wall-clock or
 //! daylight-saving APIs.
 
+use crate::numeric::Expression;
 use oce_model::{Value, ZeroTime};
 
 use crate::math;
@@ -179,11 +180,14 @@ impl Default for CalendarTime {
 }
 
 impl CalendarTime {
-    fn output(self, t: f64) -> Option<CalendarFields> {
+    fn output(self, ctx: &Ctx<'_>) -> Option<CalendarFields> {
+        let t = ctx.t();
         if !t.is_finite() || !self.offset.is_finite() {
             return None;
         }
-        let unix = t + self.offset + self.time_offset()?;
+        let reference = self.time_offset()?;
+        let shifted = ctx.numeric.real(Expression::OffsetTime, t + self.offset);
+        let unix = ctx.numeric.real(Expression::UnixTime, shifted + reference);
         calendar_fields(unix)
     }
 
@@ -229,11 +233,12 @@ impl Block for CalendarTime {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        let fields = self.output(ctx.t());
+        let fields = self.output(ctx);
         if fields.is_none() {
             ctx.warn(
                 self.signature().class_path,
-                "CalendarTime: invalid reference time or timestamp outside 2010-01-01..2051-01-01",
+                crate::RuntimeWarningCode::CalendarTimeUnavailable,
+                crate::warning_budget::CALENDAR_WARNING,
             );
         }
         let fields = fields.unwrap_or(CalendarFields {
@@ -351,13 +356,24 @@ impl SourceRamp {
         }
     }
 
-    fn output(self, t: f64) -> f64 {
+    fn output(self, ctx: &Ctx<'_>) -> f64 {
+        let t = ctx.t();
         let duration = self.duration_eff();
         self.offset
             + if t < self.start_time {
                 0.0
-            } else if t < self.start_time + duration {
-                (t - self.start_time) * self.height / duration
+            } else if t < ctx
+                .numeric
+                .real(Expression::EndTime, self.start_time + duration)
+            {
+                let elapsed = ctx
+                    .numeric
+                    .real(Expression::ElapsedTime, t - self.start_time);
+                let product = ctx
+                    .numeric
+                    .real(Expression::RampProduct, elapsed * self.height);
+                ctx.numeric
+                    .real(Expression::RampIncrement, product / duration)
             } else {
                 self.height
             }
@@ -384,7 +400,7 @@ impl Block for SourceRamp {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        emit_real(0, self.output(ctx.t()), emit);
+        emit_real(0, self.output(ctx), emit);
     }
 }
 
@@ -422,16 +438,22 @@ impl Default for SourceSin {
 }
 
 impl SourceSin {
-    fn output(self, t: f64) -> f64 {
+    fn output(self, ctx: &Ctx<'_>) -> f64 {
+        let t = ctx.t();
         self.offset
             + if t < self.start_time {
                 0.0
             } else {
-                self.amplitude
-                    * math::sin(
-                        2.0 * core::f64::consts::PI * self.freq_hz * (t - self.start_time)
-                            + self.phase,
-                    )
+                let omega = ctx.numeric.real(
+                    Expression::AngularFrequency,
+                    2.0 * core::f64::consts::PI * self.freq_hz,
+                );
+                let elapsed = ctx
+                    .numeric
+                    .real(Expression::ElapsedTime, t - self.start_time);
+                let angle = ctx.numeric.real(Expression::PhaseAdvance, omega * elapsed);
+                let phase = ctx.numeric.real(Expression::Phase, angle + self.phase);
+                self.amplitude * math::sin(phase)
             }
     }
 }
@@ -456,6 +478,6 @@ impl Block for SourceSin {
     }
 
     fn step_algebraic(&self, ctx: &Ctx<'_>, _inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
-        emit_real(0, self.output(ctx.t()), emit);
+        emit_real(0, self.output(ctx), emit);
     }
 }

@@ -83,18 +83,18 @@ fn gain(name: &str, rows: u64, cols: u64) -> Leaf {
     let zeros = vec!["0"; usize::try_from(rows * cols).unwrap()].join(",");
     let mut nodes = vec![format!(
         r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.MatrixGain","S231:hasParameter":[{{"@id":"{id}.K"}}],"S231:hasInput":[{}],"S231:hasOutput":[{}]}}"#,
-        refs((1..=cols).map(|i| format!("{id}.u{i}"))),
-        refs((1..=rows).map(|i| format!("{id}.y{i}"))),
+        refs((1..=cols).map(|i| format!("{id}.u_{i}"))),
+        refs((1..=rows).map(|i| format!("{id}.y_{i}"))),
     )];
     nodes.push(format!(
         r#"{{"@id":"{id}.K","@type":"S231:Parameter","S231:isArray":true,"S231:numberDimensions":2,"S231:sizeOfDimensions":"({rows}, {cols})","S231:value":[{zeros}]}}"#
     ));
-    nodes.extend((1..=cols).map(|i| real(&format!("{id}.u{i}"), "Input", None)));
-    nodes.extend((1..=rows).map(|i| real(&format!("{id}.y{i}"), "Output", None)));
+    nodes.extend((1..=cols).map(|i| real(&format!("{id}.u_{i}"), "Input", None)));
+    nodes.extend((1..=rows).map(|i| real(&format!("{id}.y_{i}"), "Output", None)));
     Leaf {
         name: name.to_owned(),
         nodes,
-        real_inputs: (1..=cols).map(|i| format!("{id}.u{i}")).collect(),
+        real_inputs: (1..=cols).map(|i| format!("{id}.u_{i}")).collect(),
         boolean_inputs: Vec::new(),
     }
 }
@@ -105,15 +105,15 @@ fn sum(name: &str, nin: u64) -> Leaf {
     let id = format!("{ROOT}.{name}");
     let mut nodes = vec![format!(
         r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiSum","S231:hasParameter":{{"@id":"{id}.nin"}},"S231:hasInput":[{}],"S231:hasOutput":{{"@id":"{id}.y"}}}}"#,
-        refs((1..=nin).map(|i| format!("{id}.u{i}"))),
+        refs((1..=nin).map(|i| format!("{id}.u_{i}"))),
     )];
     nodes.push(integer(&format!("{id}.nin"), i64::try_from(nin).unwrap()));
-    nodes.extend((1..=nin).map(|i| real(&format!("{id}.u{i}"), "Input", None)));
+    nodes.extend((1..=nin).map(|i| real(&format!("{id}.u_{i}"), "Input", None)));
     nodes.push(real(&format!("{id}.y"), "Output", None));
     Leaf {
         name: name.to_owned(),
         nodes,
-        real_inputs: (1..=nin).map(|i| format!("{id}.u{i}")).collect(),
+        real_inputs: (1..=nin).map(|i| format!("{id}.u_{i}")).collect(),
         boolean_inputs: Vec::new(),
     }
 }
@@ -125,12 +125,12 @@ fn lone_corner_table(name: &str, cell: &str) -> Leaf {
         name: name.to_owned(),
         nodes: vec![
             format!(
-                r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.TimeTable","S231:hasParameter":{{"@id":"{id}.{cell}"}},"S231:hasOutput":{{"@id":"{id}.y1"}}}}"#
+                r#"{{"@id":"{id}","@type":"http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.TimeTable","S231:hasParameter":{{"@id":"{id}.{cell}"}},"S231:hasOutput":{{"@id":"{id}.y_1"}}}}"#
             ),
             format!(
                 r#"{{"@id":"{id}.{cell}","@type":"S231:Parameter","S231:isOfDataType":{{"@id":"S231:Real"}},"S231:value":0.0}}"#
             ),
-            real(&format!("{id}.y1"), "Output", None),
+            real(&format!("{id}.y_1"), "Output", None),
         ],
         real_inputs: Vec::new(),
         boolean_inputs: Vec::new(),

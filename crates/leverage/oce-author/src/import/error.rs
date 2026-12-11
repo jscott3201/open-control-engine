@@ -333,7 +333,7 @@ impl fmt::Display for ImportErrorKind {
             Self::InstanceMember => f.write_str("`hasInstance` is outside the subset"),
             Self::ConstantMember => f.write_str("`hasConstant` is outside the subset"),
             Self::ConditionalComponent => {
-                f.write_str("a conditional component is outside the subset")
+                f.write_str("unsupported conditional declaration or guard")
             }
             Self::ArrayConnector => f.write_str("an array connector is outside the subset"),
             Self::ArraySequenceParameter => {

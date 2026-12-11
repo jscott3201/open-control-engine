@@ -1,5 +1,5 @@
 //! A bounded deterministic mutation sweep over every document the importers read (importer note,
-//! "Test plan", hostile corpus): the 31 imported corpus fixtures as committed, every emitted
+//! "Test plan", hostile corpus): the imported corpus fixtures as committed, every emitted
 //! golden, and the three vendored v0 graphs. Every mutant returns a typed result; none panics
 //! (`catch_unwind` names the mutant). The sweep is split by document family so the runner spreads
 //! it over its threads; each family stays well inside the per-test time bound in a debug build.
@@ -147,24 +147,35 @@ fn corpus(keep: impl Fn(&str) -> bool) -> Vec<(String, Vec<u8>)> {
 /// The corpus families the sweep runs one test each over; together they are [`IMPORTED`].
 const FAMILIES: &[(&str, &[&str])] = &[
     (
-        "economizer high limits",
-        &["generic_air_economizer_high_limits_"],
+        "ASHRAE high limits",
+        &["generic_air_economizer_high_limits_ashrae_"],
     ),
     (
-        "terminal units and generic",
-        &["cooling_only_", "generic_time_", "reheat_"],
+        "Title 24 differential high limits",
+        &["generic_air_economizer_high_limits_title24_differential_"],
     ),
+    (
+        "Title 24 fixed high limits",
+        &["generic_air_economizer_high_limits_title24_fixed_"],
+    ),
+    ("cooling only", &["cooling_only_"]),
+    ("overrides and timers", &["reheat_", "generic_time_"]),
     ("economizer subsequences", &["multizone_vav_economizer_"]),
     (
-        "multizone setpoints",
-        &[
-            "multizone_vav_freeze_",
-            "multizone_vav_outdoor_",
-            "multizone_vav_relief_",
-            "multizone_vav_return_",
-        ],
+        "freeze and outdoor airflow",
+        &["multizone_vav_freeze_", "multizone_vav_outdoor_"],
     ),
-    ("zones", &["thermal_zones_", "ventilation_zones_"]),
+    ("relief", &["multizone_vav_relief_"]),
+    ("return fans", &["multizone_vav_return_"]),
+    (
+        "zones",
+        &["thermal_zones_", "ventilation_zones_", "vav_single_"],
+    ),
+    ("air handlers", &["ahu_"]),
+    (
+        "plant and supply",
+        &["multizone_vav_plant_", "multizone_vav_supply_"],
+    ),
 ];
 
 /// The committed corpus fixtures of the family named `family`.
@@ -194,13 +205,28 @@ fn the_families_partition_the_imported_corpus() {
 }
 
 #[test]
-fn a_sweep_over_the_economizer_high_limit_fixtures_never_panics() {
-    sweep_family("economizer high limits");
+fn a_sweep_over_the_ashrae_high_limits_never_panics() {
+    sweep_family("ASHRAE high limits");
 }
 
 #[test]
-fn a_sweep_over_the_terminal_unit_and_generic_fixtures_never_panics() {
-    sweep_family("terminal units and generic");
+fn a_sweep_over_the_title24_differential_high_limits_never_panics() {
+    sweep_family("Title 24 differential high limits");
+}
+
+#[test]
+fn a_sweep_over_the_title24_fixed_high_limits_never_panics() {
+    sweep_family("Title 24 fixed high limits");
+}
+
+#[test]
+fn a_sweep_over_the_cooling_only_fixtures_never_panics() {
+    sweep_family("cooling only");
+}
+
+#[test]
+fn a_sweep_over_the_override_and_timer_fixtures_never_panics() {
+    sweep_family("overrides and timers");
 }
 
 #[test]
@@ -209,8 +235,18 @@ fn a_sweep_over_the_economizer_subsequence_fixtures_never_panics() {
 }
 
 #[test]
-fn a_sweep_over_the_multizone_setpoint_fixtures_never_panics() {
-    sweep_family("multizone setpoints");
+fn a_sweep_over_the_freeze_and_outdoor_airflow_fixtures_never_panics() {
+    sweep_family("freeze and outdoor airflow");
+}
+
+#[test]
+fn a_sweep_over_the_relief_fixtures_never_panics() {
+    sweep_family("relief");
+}
+
+#[test]
+fn a_sweep_over_the_return_fan_fixtures_never_panics() {
+    sweep_family("return fans");
 }
 
 #[test]
@@ -219,13 +255,22 @@ fn a_sweep_over_the_zone_fixtures_never_panics() {
 }
 
 #[test]
-fn a_sweep_over_every_emitted_golden_never_panics() {
+fn a_sweep_over_the_air_handler_fixtures_never_panics() {
+    sweep_family("air handlers");
+}
+
+#[test]
+fn a_sweep_over_the_plant_and_supply_fixtures_never_panics() {
+    sweep_family("plant and supply");
+}
+
+fn emitted_goldens(huge: bool) -> Vec<(String, Vec<u8>)> {
     let mut paths: Vec<_> = std::fs::read_dir(fixture("emit"))
         .expect("goldens")
         .map(|e| e.expect("entry").path())
         .collect();
     paths.sort();
-    let documents: Vec<(String, Vec<u8>)> = paths
+    paths
         .iter()
         .map(|path| {
             let name = path
@@ -235,9 +280,18 @@ fn a_sweep_over_every_emitted_golden_never_panics() {
                 .to_owned();
             (name, std::fs::read(path).expect("golden"))
         })
-        .collect();
-    assert!(documents.len() >= 2);
-    assert!(sweep(import_cxf, &documents) > 10_000);
+        .filter(|(_, bytes)| (bytes.len() > 128 * 1024) == huge)
+        .collect()
+}
+
+#[test]
+fn a_sweep_over_the_largest_emitted_goldens_never_panics() {
+    assert!(sweep(import_cxf, &emitted_goldens(true)) > 800);
+}
+
+#[test]
+fn a_sweep_over_the_smaller_emitted_goldens_never_panics() {
+    assert!(sweep(import_cxf, &emitted_goldens(false)) > 9_200);
 }
 
 #[test]

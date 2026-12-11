@@ -230,7 +230,7 @@ fn every_term_written_by_its_iri_reads_a_well_formed_value_as_its_compact_spelli
             let mut node: Node = serde_json::from_str(&text).expect("the node reads");
             let before = (written(&node), format!("{node:?}"));
             let graph = authored(&text);
-            let mut diags = DiagnosticList::new();
+            let mut diags = AuthoredDiagnostics::new();
             rewrite(
                 &mut node,
                 &[Alias {
@@ -242,7 +242,7 @@ fn every_term_written_by_its_iri_reads_a_well_formed_value_as_its_compact_spelli
                 &|key| graph.value(0, key),
                 &mut diags,
             );
-            let (listed, _) = diags.into_parts();
+            let (listed, _) = diags.into_list().0.into_parts();
             match compact {
                 Ok(compact) => {
                     assert!(listed.is_empty(), "{key}, {place}: {listed:?}");
@@ -310,7 +310,7 @@ fn an_alias_with_no_value_as_written_is_refused_and_never_read_from_its_held_tex
     );
     let mut node: Node = serde_json::from_str(&text).expect("the node reads");
     let before = (written(&node), format!("{node:?}"));
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     let aliases = [Alias {
         key: format!("{S231_CONTEXT_IRI}min"),
         term: "min",
@@ -323,7 +323,7 @@ fn an_alias_with_no_value_as_written_is_refused_and_never_read_from_its_held_tex
         &|_| None,
         &mut diags,
     );
-    let (listed, _) = diags.into_parts();
+    let (listed, _) = diags.into_list().0.into_parts();
     let raised: Vec<&str> = listed.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(
         raised,
@@ -356,7 +356,7 @@ fn every_key_the_rewrite_moves_has_its_value_written_down() {
     };
     for key in &keys {
         let mut budget = ExpansionBudget::new();
-        let mut diags = DiagnosticList::new();
+        let mut diags = AuthoredDiagnostics::new();
         let moved = matches!(
             scope.meaning(key, &mut budget, &mut diags),
             KeyMeaning::Own(_)

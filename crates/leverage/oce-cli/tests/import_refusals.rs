@@ -156,7 +156,7 @@ fn one_document_per_code() -> Vec<(&'static str, String, Vec<u8>)> {
         (
             "port-attribute",
             at(".sub.u1"),
-            edited(|d| node(d, ".sub.u1")["S231:max"] = json!(1)),
+            edited(|d| node(d, ".sub.u1")["S231:quantity"] = json!("Pressure")),
         ),
         (
             "connector-attribute",

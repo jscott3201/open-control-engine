@@ -2,14 +2,15 @@
 //!
 //! Emit the sequence with the default namespace ([`crate::validate()`]), or take the bytes
 //! [`crate::emit_validated`] emitted under the caller's namespace, load them in a throwaway
-//! [`oce_api::Engine::new`] — never an engine a host runs — through the receipt path (the only
+//! [`oce_api::Engine`] in [`ExecutionMode::Reference`] through the receipt path (the only
 //! path that carries every coded diagnostic, the per-member `algebraic-loop` records included),
 //! and map each diagnostic back onto the model:
 //!
 //! - every subject is an IRI of the emitter's scheme, so stripping the root prefix yields the
 //!   model path: the root is the `sequence`, a declared name is itself, `block.param` is the
 //!   assignment (an array node names its first authored element's anchor), and `block.port` is
-//!   the first connection that drives it, else the first it drives, else the port path itself; a
+//!   the authored port override when present, else the first connection that drives it,
+//!   else the first it drives, else the port path itself; a
 //!   block-level message that backticks one of the block's assignments is about that assignment
 //!   (`hys.uLow`), as stage 1 reports it; a name no declaration has but a connection uses is that
 //!   connection;
@@ -33,7 +34,9 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 
-use oce_api::{ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubject, Engine};
+use oce_api::{
+    ClassPorts, DiagnosticRecord, DiagnosticSeverity, DiagnosticSubject, Engine, ExecutionMode,
+};
 
 use crate::emit::{EmitOptions, Scheme, write};
 use crate::identifier::Identifier;
@@ -92,8 +95,8 @@ pub(super) fn check(sequence: &Sequence, ports: &[Option<ClassPorts>]) -> Vec<Fi
 /// every diagnostic back onto the model ([`findings_of`]). A failed load always has an error
 /// finding.
 pub(crate) fn judge(sequence: &Sequence, bytes: &[u8], namespace: &str) -> Vec<Finding> {
-    let scheme = Scheme::new(namespace, sequence.name.as_str());
-    let mut engine = Engine::new();
+    let scheme = Scheme::new(namespace, &sequence.qualified_name());
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     match engine.load_cxf_with_receipt(bytes) {
         Ok((receipt, _)) => {
             let records = receipt.diagnostics().records().iter().map(Record::of);
@@ -134,6 +137,8 @@ impl<'a> Record<'a> {
             code: key.code(),
             subject: match key.subject() {
                 DiagnosticSubject::Opaque(raw) => Some(raw.as_str()),
+                DiagnosticSubject::Absent => None,
+                // Future subjects lose only their anchor; the finding is still reported.
                 _ => None,
             },
             message: record.message(),
@@ -315,6 +320,9 @@ fn locate(sequence: &Sequence, path: &str) -> (Anchor, String) {
     let block = &sequence.blocks[index];
     if let Some(j) = assignment_of(block, member) {
         return (Anchor::Block(index, Some(j)), path.to_owned());
+    }
+    if let Some(j) = block.ports.iter().position(|p| p.name.as_str() == member) {
+        return (Anchor::Port(index, j), path.to_owned());
     }
     let port = Endpoint::Port {
         block: block.name.clone(),

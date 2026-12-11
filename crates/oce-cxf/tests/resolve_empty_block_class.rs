@@ -77,11 +77,26 @@ fn a_type_with_an_empty_fragment_is_refused_at_import() {
             "{token}"
         );
     }
-    // A long type is quoted in 64 bytes.
+    // The final `#` explains the refusal; this 220-byte IRI is quoted whole.
     let long = format!("http://example.org/{}#", "x".repeat(200));
+    assert_eq!(long.len(), 220);
+    assert_eq!(refusal(&document(context(), &long)), [empty_class(&long)]);
+}
+
+#[test]
+fn a_long_economizer_class_path_is_shown_whole() {
+    let class = "ASHRAE.G36.AHUs.MultiZone.VAV.Economizers.Subsequences.Limits.Validation.Common_LoopDisable";
+    assert!(class.len() >= 90);
     assert_eq!(
-        refusal(&document(context(), &long)),
-        [empty_class(&format!("{}…", &long[..64]))]
+        refusal(&document(
+            context(),
+            &format!("ex:Buildings.Controls.OBC.{class}")
+        )),
+        [Diagnostic::error(
+            DiagCode::ClassNotFound,
+            format!("no registered block class for `{class}`")
+        )
+        .with_subject(CON)]
     );
 }
 

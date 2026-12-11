@@ -4,8 +4,8 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::refuse;
 use crate::dto::CxfDocument;
+use crate::resolve::ResolverDiagnostics;
 use crate::resolve::specialize::Specialization;
-use oce_diag::DiagnosticList;
 
 /// A document of one node typed as an extension block, and one that is no extension block.
 fn document(extension_block: bool) -> CxfDocument {
@@ -22,13 +22,13 @@ fn document(extension_block: bool) -> CxfDocument {
 }
 
 /// Whether `document` holds an active extension block, as `refuse` reports it on `list`.
-fn reported(document: &CxfDocument, list: &mut DiagnosticList) -> bool {
+fn reported(document: &CxfDocument, list: &mut ResolverDiagnostics) -> bool {
     refuse(document, &Specialization::default(), list)
 }
 
 /// A list that has ended: one diagnostic too large for any list was raised on it.
-fn ended_list() -> DiagnosticList {
-    let mut list = DiagnosticList::new();
+fn ended_list() -> ResolverDiagnostics {
+    let mut list = ResolverDiagnostics::new();
     list.push(Diagnostic::error(
         DiagCode::MalformedDocument,
         "m".repeat(8 * 1024 * 1024 + 1),
@@ -39,7 +39,7 @@ fn ended_list() -> DiagnosticList {
 
 #[test]
 fn an_extension_block_is_reported_whether_or_not_the_list_has_room_for_its_refusal() {
-    let mut open = DiagnosticList::new();
+    let mut open = ResolverDiagnostics::new();
     assert!(reported(&document(true), &mut open));
     assert_eq!(open.len(), 1);
     assert_eq!(open[0].code, DiagCode::ExtensionBlockUnsupported);
@@ -53,7 +53,7 @@ fn an_extension_block_is_reported_whether_or_not_the_list_has_room_for_its_refus
 
 #[test]
 fn a_document_without_an_extension_block_is_not_reported_on_an_open_or_an_ended_list() {
-    let mut open = DiagnosticList::new();
+    let mut open = ResolverDiagnostics::new();
     assert!(!reported(&document(false), &mut open));
     assert!(open.is_empty());
 

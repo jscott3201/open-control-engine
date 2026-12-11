@@ -93,7 +93,7 @@
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.8.0"
+      "S231:translationSoftwareVersion": "0.9.0"
     },
     {
       "@id": "urn:oce:author:every_element.kGain",
@@ -259,7 +259,7 @@
           "@id": "urn:oce:author:every_element.yCon"
         },
         {
-          "@id": "urn:oce:author:every_element.sum3.u3"
+          "@id": "urn:oce:author:every_element.sum3.u_3"
         }
       ]
     },
@@ -276,13 +276,13 @@
       ],
       "S231:hasInput": [
         {
-          "@id": "urn:oce:author:every_element.sum3.u1"
+          "@id": "urn:oce:author:every_element.sum3.u_1"
         },
         {
-          "@id": "urn:oce:author:every_element.sum3.u2"
+          "@id": "urn:oce:author:every_element.sum3.u_2"
         },
         {
-          "@id": "urn:oce:author:every_element.sum3.u3"
+          "@id": "urn:oce:author:every_element.sum3.u_3"
         }
       ],
       "S231:hasOutput": [
@@ -324,21 +324,21 @@
       ]
     },
     {
-      "@id": "urn:oce:author:every_element.sum3.u1",
+      "@id": "urn:oce:author:every_element.sum3.u_1",
       "@type": "S231:RealInput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
       }
     },
     {
-      "@id": "urn:oce:author:every_element.sum3.u2",
+      "@id": "urn:oce:author:every_element.sum3.u_2",
       "@type": "S231:RealInput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
       }
     },
     {
-      "@id": "urn:oce:author:every_element.sum3.u3",
+      "@id": "urn:oce:author:every_element.sum3.u_3",
       "@type": "S231:RealInput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
@@ -366,18 +366,18 @@
       ],
       "S231:hasInput": [
         {
-          "@id": "urn:oce:author:every_element.gain.u1"
+          "@id": "urn:oce:author:every_element.gain.u_1"
         },
         {
-          "@id": "urn:oce:author:every_element.gain.u2"
+          "@id": "urn:oce:author:every_element.gain.u_2"
         }
       ],
       "S231:hasOutput": [
         {
-          "@id": "urn:oce:author:every_element.gain.y1"
+          "@id": "urn:oce:author:every_element.gain.y_1"
         },
         {
-          "@id": "urn:oce:author:every_element.gain.y2"
+          "@id": "urn:oce:author:every_element.gain.y_2"
         }
       ]
     },
@@ -410,21 +410,21 @@
       ]
     },
     {
-      "@id": "urn:oce:author:every_element.gain.u1",
+      "@id": "urn:oce:author:every_element.gain.u_1",
       "@type": "S231:RealInput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
       }
     },
     {
-      "@id": "urn:oce:author:every_element.gain.u2",
+      "@id": "urn:oce:author:every_element.gain.u_2",
       "@type": "S231:RealInput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
       }
     },
     {
-      "@id": "urn:oce:author:every_element.gain.y1",
+      "@id": "urn:oce:author:every_element.gain.y_1",
       "@type": "S231:RealOutput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
@@ -436,7 +436,7 @@
       ]
     },
     {
-      "@id": "urn:oce:author:every_element.gain.y2",
+      "@id": "urn:oce:author:every_element.gain.y_2",
       "@type": "S231:RealOutput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
@@ -460,7 +460,7 @@
       ],
       "S231:hasOutput": [
         {
-          "@id": "urn:oce:author:every_element.tab.y1"
+          "@id": "urn:oce:author:every_element.tab.y_1"
         }
       ]
     },
@@ -501,7 +501,7 @@
       ]
     },
     {
-      "@id": "urn:oce:author:every_element.tab.y1",
+      "@id": "urn:oce:author:every_element.tab.y_1",
       "@type": "S231:RealOutput",
       "S231:isOfDataType": {
         "@id": "S231:Real"
@@ -708,10 +708,10 @@
           "@id": "urn:oce:author:every_element.conPID.u_m"
         },
         {
-          "@id": "urn:oce:author:every_element.sum3.u1"
+          "@id": "urn:oce:author:every_element.sum3.u_1"
         },
         {
-          "@id": "urn:oce:author:every_element.gain.u1"
+          "@id": "urn:oce:author:every_element.gain.u_1"
         }
       ]
     },
@@ -730,10 +730,10 @@
           "@id": "urn:oce:author:every_element.conPID.u_s"
         },
         {
-          "@id": "urn:oce:author:every_element.sum3.u2"
+          "@id": "urn:oce:author:every_element.sum3.u_2"
         },
         {
-          "@id": "urn:oce:author:every_element.gain.u2"
+          "@id": "urn:oce:author:every_element.gain.u_2"
         }
       ]
     },

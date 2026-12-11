@@ -1,4 +1,4 @@
-sequence reheat_overrides
+sequence reheat_overrides @rootPrefix g36.source
 derived_from none
 in oveDamPos : Integer
 in uDam : Real @unit 1

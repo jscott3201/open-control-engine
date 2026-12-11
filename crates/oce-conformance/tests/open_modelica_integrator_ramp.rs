@@ -87,7 +87,7 @@ fn frames() -> Vec<[f64; 5]> {
 /// the last frame with each frame's inputs held until the next.
 fn engine(step: f64) -> Vec<f64> {
     let frames = frames();
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(build_cxf(&RAMP).as_bytes())
         .expect("the block loads");

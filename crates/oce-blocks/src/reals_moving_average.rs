@@ -11,14 +11,16 @@
 //! [`MovingAverage`]), so the window always spans the full `delta`; the ring never evicts an
 //! in-window checkpoint.
 
+use crate::numeric::Expression;
 use alloc::string::String;
 use oce_model::{ParamTable, Value};
 
 use crate::dwell::ulp;
 use crate::dynamics::{PREV_T_UNSET, forward_euler_accumulate, is_first_tick, tick_dt};
 use crate::math;
+use crate::numeric::Probe;
 use crate::sample_lattice::RELATIVE;
-use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
+use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real};
 
 /// Upstream `delta(min=1E-5)`; also the internal positive floor for an unvalidated `delta`.
 const MIN_DELTA: f64 = 1e-5;
@@ -46,7 +48,7 @@ const MAX_SLOTS: usize = 131_072;
 /// `slots + 3` (see [`MovingAverage`]); one more slot absorbs floating-point rounding.
 const SLACK_SLOTS: usize = 4;
 
-const COALESCED_WARNING: &str = "MovingAverage: ticks arrived closer than the window history resolution; \
+pub(crate) const COALESCED_WARNING: &str = "MovingAverage: ticks arrived closer than the window history resolution; \
      checkpoints coalesced (window still spans delta)";
 
 /// Resolved ring geometry for one `delta`.
@@ -58,36 +60,43 @@ pub(crate) struct RingGeometry {
     pub(crate) resolution: f64,
 }
 
+fn checkpoint_indices(region: &[u64], logical: usize, capacity: usize) -> (usize, usize) {
+    let slot = (region[HEAD_WORD] as usize + logical) % capacity;
+    (META_WORDS + slot, META_WORDS + capacity + slot)
+}
+
+pub(crate) fn visit_history(region: &[u64], real: impl Fn(usize)) {
+    real(MU_WORD);
+    if !is_first_tick(region[PREV_T_WORD]) {
+        real(T_START_WORD);
+        real(PREV_T_WORD);
+    }
+    let capacity = (region.len() - META_WORDS) / 2;
+    for logical in 0..len(region) {
+        let (time, integral) = checkpoint_indices(region, logical, capacity);
+        real(time);
+        real(integral);
+    }
+}
+
 impl RingGeometry {
     /// Word count of the whole state region.
     pub(crate) fn state_words(self) -> usize {
         META_WORDS + 2 * self.capacity
     }
 
-    fn time_idx(self, slot: usize) -> usize {
-        META_WORDS + slot
-    }
-
-    fn mu_idx(self, slot: usize) -> usize {
-        META_WORDS + self.capacity + slot
-    }
-
-    fn physical(self, region: &[u64], logical: usize) -> usize {
-        (region[HEAD_WORD] as usize + logical) % self.capacity
-    }
-
     fn point(self, region: &[u64], logical: usize) -> (f64, f64) {
-        let slot = self.physical(region, logical);
+        let (time, integral) = checkpoint_indices(region, logical, self.capacity);
         (
-            f64::from_bits(region[self.time_idx(slot)]),
-            f64::from_bits(region[self.mu_idx(slot)]),
+            f64::from_bits(region[time]),
+            f64::from_bits(region[integral]),
         )
     }
 
-    fn write(self, region: &mut [u64], logical: usize, t: f64, mu: f64) {
-        let slot = self.physical(region, logical);
-        region[self.time_idx(slot)] = t.to_bits();
-        region[self.mu_idx(slot)] = mu.to_bits();
+    fn write(self, probe: Probe<'_>, region: &mut [u64], logical: usize, t: f64, mu: f64) {
+        let (time, integral) = checkpoint_indices(region, logical, self.capacity);
+        region[time] = probe.state_bits(time, t);
+        region[integral] = probe.state_bits(integral, mu);
     }
 
     /// Drop the oldest checkpoint while the next one is still at or before `cutoff`, so exactly
@@ -104,30 +113,36 @@ impl RingGeometry {
     /// touches logical slot 0, so the window start stays covered.
     fn store(self, region: &mut [u64], t: f64, mu: f64, ctx: &Ctx<'_>) {
         let count = len(region);
-        if count > 0 && region[self.time_idx(self.physical(region, count - 1))] == t.to_bits() {
-            self.write(region, count - 1, t, mu);
+        if count > 0 && self.point(region, count - 1).0.to_bits() == t.to_bits() {
+            self.write(ctx.numeric, region, count - 1, t, mu);
             return;
         }
         let too_close = count >= 2 && t - self.point(region, count - 2).0 < 2.0 * self.resolution;
         if too_close || count >= self.capacity {
             if region[COALESCED_WORD] == 0 {
-                ctx.warn("CDL.Reals.MovingAverage", COALESCED_WARNING);
+                ctx.warn(
+                    "CDL.Reals.MovingAverage",
+                    crate::RuntimeWarningCode::MovingAverageCoalesced,
+                    COALESCED_WARNING,
+                );
                 region[COALESCED_WORD] = 1;
             }
-            self.write(region, count - 1, t, mu);
+            self.write(ctx.numeric, region, count - 1, t, mu);
             return;
         }
-        self.write(region, count, t, mu);
+        self.write(ctx.numeric, region, count, t, mu);
         region[LEN_WORD] = (count + 1) as u64;
     }
 
     /// `mu` at `target` by linear interpolation over the retained checkpoints, closed by the
     /// current `(t_now, mu_now)` point.
-    fn mu_at(self, region: &[u64], target: f64, t_now: f64, mu_now: f64) -> f64 {
+    fn mu_at(self, ctx: &Ctx<'_>, region: &[u64], delta: f64, mu_now: f64) -> f64 {
         let count = len(region);
         if count == 0 {
             return mu_now;
         }
+        let t_now = ctx.t();
+        let target = ctx.numeric.real(Expression::DelayedTime, t_now - delta);
         let first = self.point(region, 0);
         if target <= first.0 {
             return first.1;
@@ -136,12 +151,12 @@ impl RingGeometry {
         for logical in 1..count {
             let next = self.point(region, logical);
             if target <= next.0 {
-                return interpolate(prev, next, target);
+                return interpolate(ctx.numeric, prev, next, target);
             }
             prev = next;
         }
         if target <= t_now {
-            interpolate(prev, (t_now, mu_now), target)
+            interpolate(ctx.numeric, prev, (t_now, mu_now), target)
         } else {
             mu_now
         }
@@ -152,12 +167,18 @@ fn len(region: &[u64]) -> usize {
     region[LEN_WORD] as usize
 }
 
-fn interpolate(prev: (f64, f64), next: (f64, f64), target: f64) -> f64 {
+fn interpolate(probe: Probe<'_>, prev: (f64, f64), next: (f64, f64), target: f64) -> f64 {
+    // A restored, ordered pair of finite clocks can span more than f64::MAX.
+    // Since t_start <= prev.0 <= next.0 <= t, ElapsedWindows sees that overflow
+    // later in this emission even if division by the infinite span gave zero.
     let den = next.0 - prev.0;
     if den == 0.0 {
         next.1
     } else {
-        prev.1 + (next.1 - prev.1) * ((target - prev.0) / den)
+        let difference = probe.real(Expression::CheckpointDifference, next.1 - prev.1);
+        let fraction = probe.real(Expression::CheckpointFraction, (target - prev.0) / den);
+        let increment = probe.real(Expression::CheckpointIncrement, difference * fraction);
+        probe.real(Expression::InterpolatedIntegral, prev.1 + increment)
     }
 }
 
@@ -240,7 +261,7 @@ impl MovingAverage {
     fn mu_now(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
         let mu = f64::from_bits(region[MU_WORD]);
         let dt = tick_dt(ctx.t(), region[PREV_T_WORD]);
-        forward_euler_accumulate(mu, read_real(inputs, 0), dt)
+        forward_euler_accumulate(ctx.numeric, mu, ctx.real_input(inputs, 0), dt)
     }
 
     fn output(self, ctx: &Ctx<'_>, inputs: &[Value], region: &[u64]) -> f64 {
@@ -252,24 +273,27 @@ impl MovingAverage {
         };
         let mu_now = self.mu_now(ctx, inputs, region);
         let delta = self.delta_eff();
-        let mu_del = self.geometry().mu_at(region, t - delta, t, mu_now);
-        let denom = if first_window_full(t, t_start, delta) {
+        let mu_del = self.geometry().mu_at(ctx, region, delta, mu_now);
+        let denom = if first_window_full(ctx.numeric, t, t_start, delta) {
             delta
         } else {
             t - t_start + 1e-3
         };
-        (mu_now - mu_del) / denom
+        ctx.numeric
+            .real(Expression::WindowIntegral, mu_now - mu_del)
+            / denom
     }
 }
 
 /// Whether the frame has reached the end of the first window, in units of its effective `delta`.
-fn first_window_full(t: f64, t_start: f64, delta: f64) -> bool {
+fn first_window_full(probe: Probe<'_>, t: f64, t_start: f64, delta: f64) -> bool {
     if !t.is_finite() || !t_start.is_finite() || !delta.is_finite() {
         return t >= t_start + delta;
     }
     let scale = t.abs().max(t_start.abs());
-    let tol = (RELATIVE + 4.0 * ulp(scale) / delta).min(0.25);
-    (t - t_start) / delta + tol >= 1.0
+    let units = probe.real(Expression::WindowClockTolerance, 4.0 * ulp(scale) / delta);
+    let tol = (RELATIVE + units).min(0.25);
+    probe.real(Expression::ElapsedWindows, (t - t_start) / delta) + tol >= 1.0
 }
 
 #[cfg(test)]
@@ -329,14 +353,14 @@ impl Block for MovingAverage {
 
     fn update_state(&self, ctx: &Ctx<'_>, inputs: &[Value], region: &mut [u64]) {
         let t = ctx.t();
-        let mu_now = self.mu_now(ctx, inputs, region);
+        let mu_now = self.mu_now(&ctx.already_emitted(), inputs, region);
         if is_first_tick(region[PREV_T_WORD]) {
-            region[T_START_WORD] = t.to_bits();
+            region[T_START_WORD] = ctx.numeric.state_bits(T_START_WORD, t);
         }
         let geometry = self.geometry();
         geometry.prune(region, t - self.delta_eff());
         geometry.store(region, t, mu_now, ctx);
-        region[MU_WORD] = mu_now.to_bits();
-        region[PREV_T_WORD] = t.to_bits();
+        region[MU_WORD] = ctx.numeric.state_bits(MU_WORD, mu_now);
+        region[PREV_T_WORD] = ctx.numeric.state_bits(PREV_T_WORD, t);
     }
 }

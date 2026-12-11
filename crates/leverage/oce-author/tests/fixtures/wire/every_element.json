@@ -1,5 +1,6 @@
 {
   "sequence": "every_element",
+  "root_prefix": "",
   "derived_from": "cxf:fnv1a128:00112233445566778899aabbccddeeff",
   "params": [
     {
@@ -48,6 +49,7 @@
     {
       "name": "TSup",
       "type": "Real",
+      "guard": "",
       "quantity": "ThermodynamicTemperature",
       "display_unit": "degC",
       "min": [
@@ -74,6 +76,7 @@
     {
       "name": "TSupSet",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -94,6 +97,7 @@
     {
       "name": "uEna",
       "type": "Boolean",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -114,6 +118,7 @@
     {
       "name": "yStage",
       "type": "Integer",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [
@@ -136,6 +141,7 @@
     {
       "name": "ySum",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [
@@ -156,6 +162,7 @@
     {
       "name": "yGain1",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -174,6 +181,7 @@
     {
       "name": "yGain2",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -192,6 +200,7 @@
     {
       "name": "yTab",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -210,6 +219,7 @@
     {
       "name": "yCon",
       "type": "Real",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -228,6 +238,7 @@
     {
       "name": "yMode",
       "type": "Integer",
+      "guard": "",
       "quantity": "",
       "display_unit": "",
       "min": [],
@@ -250,6 +261,8 @@
     {
       "name": "conPID",
       "class": "CDL.Reals.PID",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "controllerType",
@@ -284,6 +297,8 @@
     {
       "name": "sum3",
       "class": "CDL.Reals.MultiSum",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "nin",
@@ -308,6 +323,8 @@
     {
       "name": "gain",
       "class": "CDL.Reals.MatrixGain",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "K_1_1",
@@ -330,6 +347,8 @@
     {
       "name": "tab",
       "class": "CDL.Reals.Sources.TimeTable",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "smoothness",
@@ -358,6 +377,8 @@
     {
       "name": "staCon",
       "class": "CDL.Integers.Sources.Constant",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "k",
@@ -370,6 +391,8 @@
     {
       "name": "assMes",
       "class": "CDL.Utilities.Assert",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "message",
@@ -380,6 +403,8 @@
     {
       "name": "modCon",
       "class": "CDL.Integers.Sources.Constant",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "k",
@@ -392,6 +417,8 @@
     {
       "name": "occCon",
       "class": "CDL.Integers.Sources.Constant",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "k",
@@ -404,6 +431,8 @@
     {
       "name": "modMax",
       "class": "CDL.Integers.Max",
+      "guard": "",
+      "ports": [],
       "params": []
     }
   ],
@@ -411,15 +440,15 @@
     "TSupSet -> conPID.u_s",
     "TSup -> conPID.u_m",
     "conPID.y -> yCon",
-    "TSup -> sum3.u1",
-    "TSupSet -> sum3.u2",
-    "conPID.y -> sum3.u3",
+    "TSup -> sum3.u_1",
+    "TSupSet -> sum3.u_2",
+    "conPID.y -> sum3.u_3",
     "sum3.y -> ySum",
-    "TSup -> gain.u1",
-    "TSupSet -> gain.u2",
-    "gain.y1 -> yGain1",
-    "gain.y2 -> yGain2",
-    "tab.y1 -> yTab",
+    "TSup -> gain.u_1",
+    "TSupSet -> gain.u_2",
+    "gain.y_1 -> yGain1",
+    "gain.y_2 -> yGain2",
+    "tab.y_1 -> yTab",
     "staCon.y -> yStage",
     "modCon.y -> modMax.u1",
     "occCon.y -> modMax.u2",

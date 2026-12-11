@@ -25,8 +25,30 @@ use path_index::{PathBase, PathIndex};
 
 /// The engine's coarse lifecycle gate for tuning (`08` §4). `Running` is the post-load default;
 /// `set_param` is permitted only in `Halted` (CDL §7.4.2 — params never change while advancing).
+/// Hosts must treat an unrecognized mode as ineligible for tuning.
+///
+/// ```compile_fail,E0004
+/// use oce_api::RunMode::{self, *};
+/// fn inspect(value: RunMode) {
+///     match value {
+///         Halted | Running => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_api::RunMode::{self, *};
+/// fn inspect(value: RunMode) {
+///     match value {
+///         Halted | Running => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum RunMode {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Tune-at-rest window: `set_param` is permitted.
     Halted,
     /// Normal advancing state (the post-load default): `set_param` is rejected.
@@ -39,6 +61,17 @@ pub enum RunMode {
 /// class parameter rules where they can be represented as static single-parameter bounds; `unit`
 /// and `quantity` remain `None` until per-parameter attribute provenance is carried on
 /// `oce_model::ParamTable`. Surfaced as the third element of [`ParamTable::iter`].
+///
+/// ```compile_fail,E0639
+/// use oce_api::ParamAttrs;
+/// fn rebuild(row: ParamAttrs) { let _ = ParamAttrs { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ParamAttrs;
+/// fn inspect(row: ParamAttrs) { let ParamAttrs { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamAttrs {
     /// Structural type of the parameter.
@@ -309,17 +342,21 @@ impl Engine {
     /// state-sizing parameters push the re-seeded `[S]` state past
     /// [`oce_graph::MAX_STATE_WORDS`], or [`oce_graph::BuildError::ConstructedTooLarge`] if the
     /// re-instantiated blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`] (unreachable while no
-    /// editable parameter sizes a block's buffers: the loaded model was within the budget). Any
-    /// of these leaves the engine halted with its edits pending and otherwise unchanged: its
+    /// editable parameter sizes a block's buffers: the loaded model was within the budget).
+    /// A Checked rebuild can return [`OcError::CheckedLoad`] for an empty extremum
+    /// (`EmptyExtremum`), workspace reservation failure (`Reservation`) or non-finite
+    /// re-seeded value or source firing (`Numeric`). Any of these leaves the engine halted
+    /// with its edits pending and otherwise unchanged: its
     /// model, blocks, run state and schedule are the ones it had before the call, so a host can
     /// `set_param` the offending value back and resume. Never panics (R-ERR-1).
     pub fn resume(&mut self) -> Result<(), OcError> {
         if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
-            self.frame_generation = std::sync::Arc::new(());
+            self.frame_generation = std::sync::Arc::new((*self.frame_generation).clone());
             // CoW the model at rest (off-tick; refcount is 1, so `make_mut` does not clone). Re-fold
             // edits, keeping each replaced value so a refused rebuild can put it back, then rebuild
             // blocks/state/outputs via the shared helpers.
+            let execution_mode = self.execution_mode();
             let model = std::sync::Arc::make_mut(&mut self.model);
             let mut replaced: Vec<(usize, usize, Value)> = Vec::new();
             for (row, e) in self.params.entries.iter().enumerate() {
@@ -353,10 +390,11 @@ impl Engine {
                     );
                     return Err(OcError::ParamStructural { path });
                 }
-                let state = allocate_state(model, &blocks)?;
-                Ok((blocks, state))
+                let mut state = allocate_state(model, &blocks)?;
+                let candidate = execution_mode.build(model, &blocks, &mut state)?;
+                Ok((blocks, state, candidate))
             })();
-            let (blocks, state) = match rebuilt {
+            let (blocks, state, candidate) = match rebuilt {
                 Ok(rebuilt) => rebuilt,
                 Err(error) => {
                     for (row, slot, old) in replaced.into_iter().rev() {
@@ -368,6 +406,9 @@ impl Engine {
             };
             self.blocks = blocks;
             self.state = state;
+            if let Some(workspace) = self.checked.as_mut() {
+                workspace.candidate = candidate;
+            }
             self.prev_t = None;
             self.params_dirty = false;
             self.durable_restore_ready = false;

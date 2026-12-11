@@ -163,7 +163,18 @@ impl Paths<'_> {
         let slotted = self
             .slotted
             .execute_slots(&self.slots, time, values)
-            .map(|frame| (frame.sequence(), frame.outputs().cloned().collect()));
+            .map(|frame| {
+                if let Ok(named) = &facade {
+                    compare_warnings(named.diagnostics(), frame.diagnostics());
+                    for row in frame.diagnostics() {
+                        assert_eq!(
+                            frame.instance_path(row.block_index),
+                            named.instance_path(row.block_index)
+                        );
+                    }
+                }
+                (frame.sequence(), frame.outputs().cloned().collect())
+            });
         let core = &mut self.core;
         let collector = crate::observations::AssertCollector::default();
         let policy = core.non_finite_input_policy;
@@ -174,6 +185,7 @@ impl Paths<'_> {
             state: &mut core.state,
             prev_t: &mut core.prev_t,
             sequence: &mut core.accepted_frame_sequence,
+            tainted: &mut core.frame_tainted,
         }
         .execute(
             time,
@@ -184,9 +196,11 @@ impl Paths<'_> {
             policy,
             &collector,
         );
-        let entry = self
-            .entry
-            .execute_frame(time, entry_values, &oce_blocks::NoopDiagnostics);
+        let blob_warnings = crate::observations::AssertCollector::default();
+        let entry = self.entry.execute_frame(time, entry_values, &blob_warnings);
+        let expected = facade.as_ref().map_or(&[][..], |frame| frame.diagnostics());
+        compare_warnings(expected, &collector.events.into_inner());
+        compare_warnings(expected, &blob_warnings.events.into_inner());
         (facade, slotted, core_result, entry)
     }
 
@@ -225,9 +239,36 @@ impl Paths<'_> {
     }
 }
 
+fn compare_warnings(named: &[crate::AssertEvent], actual: &[crate::AssertEvent]) {
+    fn fields(
+        row: &crate::AssertEvent,
+    ) -> (
+        &str,
+        u32,
+        crate::RuntimeWarningCode,
+        &str,
+        u64,
+        crate::AssertLevel,
+    ) {
+        (
+            &row.block,
+            row.block_index,
+            row.code,
+            &row.message,
+            row.t.to_bits(),
+            row.level,
+        )
+    }
+    assert!(
+        named.iter().map(fields).eq(actual.iter().map(fields)),
+        "{named:?} vs {actual:?}"
+    );
+}
+
 /// A refusal as `(kind, slot or time bits)`, comparable across the facade and the core.
 fn refusal_key(refusal: &FrameRefusal) -> String {
     match refusal {
+        FrameRefusal::FrameTainted => "FrameTainted".into(),
         FrameRefusal::NonFiniteTime { now } => format!("NonFiniteTime {:x}", now.to_bits()),
         FrameRefusal::TimeOutOfRange { now, .. } => format!("TimeOutOfRange {:x}", now.to_bits()),
         FrameRefusal::TimeRegression { now, prev } => {
@@ -350,11 +391,11 @@ struct Exercised {
 /// comparison must then fail.
 fn drive(name: &str, perturb_at: Option<u32>) -> Result<Exercised, String> {
     let cxf = std::fs::read(fixture_dir().join(format!("{name}.jsonld"))).unwrap();
-    let mut facade = Engine::new();
+    let mut facade = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     facade.load_cxf(&cxf).unwrap();
-    let mut core = Engine::new();
+    let mut core = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     core.load_cxf(&cxf).unwrap();
-    let mut slotted = Engine::new();
+    let mut slotted = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     slotted.load_cxf(&cxf).unwrap();
     let slots = slotted.frame_slots().unwrap();
     let blob = facade.compile_blob().unwrap();

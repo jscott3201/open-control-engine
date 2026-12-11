@@ -13,12 +13,7 @@ struct ReportsWords(usize);
 
 impl Block for ReportsWords {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "test.ReportsWords",
-            inputs: &[],
-            outputs: &[],
-            stateful: false,
-        };
+        static SIG: BlockSignature = BlockSignature::new("test.ReportsWords", &[], &[], false);
         &SIG
     }
     fn constructed_words(&self) -> usize {

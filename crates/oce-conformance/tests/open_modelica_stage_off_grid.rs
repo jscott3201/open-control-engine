@@ -466,7 +466,7 @@ impl Pilot {
     /// The engine's `y` at every frame of a run, loaded from the run's document and fed `u`.
     fn engine_outputs(&self, trace: &Trace, run: &Run, clock: Clock, u: &[f64]) -> Vec<f64> {
         let case = trace.case(self, run);
-        let mut engine = Engine::new();
+        let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
         let (report, _) = engine
             .load_cxf(build_cxf(&case).as_bytes())
             .unwrap_or_else(|error| panic!("{} loads: {error:?}", case.slug));

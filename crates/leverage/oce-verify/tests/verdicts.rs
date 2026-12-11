@@ -26,7 +26,9 @@ fn window(output: &str, from_s: u32, to_s: u32, equals: &str) -> String {
 
 fn diagnostic(at_s: u32, message: Option<&str>) -> String {
     let message = message.map_or_else(String::new, |text| format!(r#", "message": "{text}""#));
-    format!(r#"{{"diagnostic": {{"block": "{ASSERT}"{message}}}, "at_s": {at_s}}}"#)
+    format!(
+        r#"{{"diagnostic": {{"block": "{ASSERT}", "code": "assert-condition-false"{message}}}, "at_s": {at_s}}}"#
+    )
 }
 
 /// The signals inputs with `b` false, so the assertion warns on every frame.
@@ -82,6 +84,8 @@ fn a_diagnostic_the_frame_did_not_emit_fails_with_its_record() {
             expectation,
             t,
             block,
+            warning_code,
+            instance_path,
             message: expected,
         } = &scenario.failures[0]
         else {
@@ -91,6 +95,8 @@ fn a_diagnostic_the_frame_did_not_emit_fails_with_its_record() {
             (*expectation, t.to_bits(), block.as_str()),
             (0, 60.0_f64.to_bits(), ASSERT)
         );
+        assert_eq!(warning_code.as_str(), "assert-condition-false");
+        assert_eq!(*instance_path, None);
         assert_eq!(expected.as_deref(), message);
     }
 }
@@ -477,7 +483,7 @@ fn two_expectations_take_the_two_equal_warnings_of_their_tick_one_each() {
         (scenario.instants.checked, scenario.instants.failed),
         (3, 1)
     );
-    // The two that name the message are paired first; the block-only one, first in the file,
+    // The two that name the message are paired first; the broader one, first in the file,
     // finds nothing left.
     assert!(matches!(
         scenario.failures[..],
@@ -522,4 +528,86 @@ fn a_refused_frame_keeps_its_record_when_earlier_mismatches_fill_the_list() {
     );
     let scenario = only_scenario(&receipt);
     assert_eq!((scenario.failures.len(), scenario.failures_total), (16, 31));
+}
+
+#[test]
+fn the_last_unit_of_pairing_work_is_inclusive_and_shared_between_scenarios() {
+    // Two identical rows eligible for all eight selectors at one tick. First two searches
+    // cost 3 + 5; each failed search visits three expectations and checks six candidates.
+    // Freezing the two successes costs four visits/assignments and one candidate check.
+    let dense = vec![diagnostic(0, None); 8].join(",");
+    let document = set_of(
+        &[
+            named("first", r#""b": false"#, &dense),
+            named("second", r#""b": false"#, &dense),
+        ]
+        .join(","),
+    );
+    let required = 2 * (3 + 5 + 6 * 9 + 5);
+    let run = |max_total_pairing_work| {
+        run_with(
+            &document,
+            &twins(),
+            &VerifyOptions {
+                limits: VerifyLimits {
+                    max_total_pairing_work,
+                    ..VerifyLimits::MAX
+                },
+                ..VerifyOptions::default()
+            },
+        )
+    };
+    let exact = run(required).expect("inclusive limit");
+    assert_eq!(
+        exact.receipt.to_canonical_json(),
+        run(VerifyLimits::MAX.max_total_pairing_work)
+            .expect("default limit")
+            .receipt
+            .to_canonical_json()
+    );
+    let refused = run(required - 1).expect_err("last tie-break assignment exceeds the budget");
+    assert_eq!(
+        (refused.code(), refused.cause(), refused.subject()),
+        (
+            "compare-refused",
+            Some("work-limit-exceeded"),
+            "scenarios[1]"
+        )
+    );
+}
+
+#[test]
+fn a_scored_mutant_spends_the_pairing_budget_left_by_the_subject() {
+    let document = one(r#""b":false"#, &diagnostic(0, None)).replacen(
+        '{',
+        r#"{"mutants":[{"path":"edited.json"}],"#,
+        1,
+    );
+    let cxf = twins();
+    let mutant = support::edited(&cxf, &[("b is false", "edited message")]);
+    let mutants = [("edited.json".to_owned(), mutant)];
+    let run = |max_total_pairing_work| {
+        support::run_mutants_with(
+            &document,
+            &cxf,
+            &mutants,
+            &VerifyOptions {
+                limits: VerifyLimits {
+                    max_total_pairing_work,
+                    ..VerifyLimits::MAX
+                },
+                ..VerifyOptions::default()
+            },
+        )
+    };
+    assert!(run(10).expect("five units each").receipt.header.passed);
+    let error = run(9).expect_err("the mutant does not get a fresh allowance");
+    assert_eq!(
+        (error.code(), error.cause(), error.subject()),
+        (
+            "compare-refused",
+            Some("work-limit-exceeded"),
+            "mutants[0].scenarios[0]"
+        )
+    );
 }

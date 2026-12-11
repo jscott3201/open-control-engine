@@ -185,13 +185,12 @@ pub(super) fn check_parameter_attribute(
 /// engine's keys, then the two S231 spellings modelica-json and CXF-Core write (issue #631).
 /// [`QUDT_HAS_UNIT`] is one more, checked last, in a document that binds `qudt`
 /// ([`port_attribute`]).
-pub(super) const PORT_ATTRIBUTES: [&str; 8] = [
+pub(super) const PORT_ATTRIBUTES: [&str; 7] = [
     "S231:unit",
     "S231:quantity",
     "S231:displayUnit",
-    "S231:min",
-    "S231:max",
     "S231:nominal",
+    "S231:unbounded",
     "S231:hasUnit",
     "S231:hasDisplayUnit",
 ];
@@ -228,6 +227,8 @@ impl NodeKind {
                 TRANSLATION_SOFTWARE_KEYS[1],
             ],
             Self::Block => &[
+                "S231:isConditionalComponent",
+                "S231:conditionalExpression",
                 "S231:hasParameter",
                 "S231:hasInput",
                 "S231:hasOutput",
@@ -260,6 +261,8 @@ impl NodeKind {
                 "S231:sizeOfDimensions",
             ],
             Self::Boundary => &[
+                "S231:isConditionalComponent",
+                "S231:conditionalExpression",
                 "S231:isOfDataType",
                 "S231:isConnectedTo",
                 "S231:unit",
@@ -270,7 +273,12 @@ impl NodeKind {
                 "S231:min",
                 "S231:max",
             ],
-            Self::Port => &["S231:isOfDataType", "S231:isConnectedTo"],
+            Self::Port => &[
+                "S231:isOfDataType",
+                "S231:isConnectedTo",
+                "S231:min",
+                "S231:max",
+            ],
         }
     }
 
@@ -509,8 +517,8 @@ pub(super) fn data_type(id: &str, iri: &str) -> Result<DataType, ImportError> {
     resolved.ok_or_else(|| refuse(id, Kind::UnknownDatatype))
 }
 
-/// The IRI scheme the document uses: the root `@id` is `{namespace}{sequence}`, where
-/// `sequence` is the trailing identifier, and every other node is `{root}.{local}`.
+/// The root `@id` includes the namespace, any local qualifier and the sequence name.
+/// Every other authored node is `{root}.{local}`.
 pub(super) struct Names<'a> {
     pub(super) root: &'a str,
 }
@@ -559,18 +567,23 @@ pub(super) fn check_parameter_type(
 
 /// The sequence name: the trailing identifier of the root `@id`.
 pub(super) fn sequence_name(root: &str) -> Result<&str, ImportError> {
-    // The byte just past the last character that cannot be part of an identifier; computed on
-    // character boundaries, so a multi-byte character never splits.
-    let start = root
-        .char_indices()
-        .rev()
-        .find(|(_, c)| !(c.is_ascii_alphanumeric() || *c == '_'))
-        .map_or(0, |(at, c)| at + c.len_utf8());
-    let name = root.get(start..).unwrap_or_default();
-    if start == 0 || check_identifier_syntax(name).is_err() {
+    let (_, name) = root_parts(root)?;
+    Ok(name)
+}
+
+pub(super) fn root_parts(root: &str) -> Result<(&str, &str), ImportError> {
+    let (_, local) = root
+        .rsplit_once(['#', '/', ':'])
+        .ok_or_else(|| refuse(root, Kind::InvalidName))?;
+    let (prefix, name) = match local.rsplit_once('.') {
+        Some(("", _)) => return Err(refuse(root, Kind::InvalidName)),
+        Some(parts) => parts,
+        None => ("", local),
+    };
+    if !crate::identifier::valid_root_prefix(prefix) || check_identifier_syntax(name).is_err() {
         return Err(refuse(root, Kind::InvalidName));
     }
-    Ok(name)
+    Ok((prefix, name))
 }
 
 /// A connector's type, read from its `@type` and `isOfDataType`, which must agree.

@@ -95,7 +95,7 @@ pub fn diff(base: &Sequence, head: &Sequence, options: &DiffOptions) -> Diff {
 
 fn reference(sequence: &Sequence) -> SequenceRef {
     SequenceRef {
-        sequence: sequence.name.as_str().to_owned(),
+        sequence: sequence.qualified_name(),
         derived_from: sequence
             .derived_from
             .as_ref()

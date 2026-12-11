@@ -106,13 +106,13 @@ fn a_nested_composite_is_refused() {
 }
 
 #[test]
-fn a_conditional_component_is_refused() {
+fn a_guard_on_an_unrepresented_member_is_refused() {
     case(
         "import_conditional_component",
         2,
         &[
             "import",
-            &cxf_fixture("g36/multizone_vav_plant_requests.jsonld"),
+            &cxf_fixture("composite_contract/accepted/inert_root_conditional_member.jsonld"),
         ],
         b"",
     );
@@ -136,7 +136,7 @@ fn a_block_port_attribute_is_refused() {
     case(
         "import_port_attribute",
         2,
-        &["import", &cxf_fixture("g36/ahu_economizer.jsonld")],
+        &["import", &cxf_fixture("connector_attrs.jsonld")],
         b"",
     );
 }
@@ -222,7 +222,7 @@ fn a_refusal_is_rendered_on_stderr_when_asked() {
         2,
         &[
             "import",
-            &cxf_fixture("g36/ahu_economizer.jsonld"),
+            &cxf_fixture("connector_attrs.jsonld"),
             "--render",
             "always",
         ],

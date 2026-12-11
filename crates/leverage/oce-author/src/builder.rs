@@ -24,6 +24,8 @@ use crate::validate::boundary_syntax_problems;
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BuildError {
+    /// The local qualifier is not a bounded list of dot-separated identifiers.
+    InvalidRootPrefix,
     /// A declared name is not a valid identifier.
     InvalidName {
         /// The name as given.
@@ -91,6 +93,7 @@ pub enum BuildError {
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidRootPrefix => write!(f, "invalid local root qualifier"),
             Self::InvalidName { name, error } => write!(f, "name `{name}`: {error}"),
             Self::DuplicateName { name } => write!(f, "name `{name}` is already declared"),
             Self::InvalidProvenanceId { id, error } => write!(f, "provenance id `{id}`: {error}"),
@@ -203,6 +206,18 @@ impl SequenceBuilder {
         Ok(self)
     }
 
+    /// Keep a local qualifier between the namespace and sequence name.
+    ///
+    /// # Errors
+    /// [`BuildError::InvalidRootPrefix`] for an invalid qualifier.
+    pub fn root_prefix(mut self, prefix: &str) -> Result<Self, BuildError> {
+        if !crate::identifier::valid_root_prefix(prefix) {
+            return Err(BuildError::InvalidRootPrefix);
+        }
+        self.sequence.root_prefix = prefix.to_owned();
+        Ok(self)
+    }
+
     /// Declare a sequence parameter of a [`SignalType`] or a [`ParameterType`] (an enumeration
     /// type name). Whether the type is known and the literal fits it is the validator's
     /// (`unknown-enum-type`, `parameter-kind-mismatch`, `unknown-enum-literal`), as is finiteness.
@@ -275,6 +290,43 @@ impl SequenceBuilder {
     pub fn block(mut self, name: &str, class_path: &str) -> Result<Self, BuildError> {
         let name = self.fresh(name)?;
         self.sequence.blocks.push(Block::new(name, class_path));
+        Ok(self)
+    }
+
+    /// Declare a conditional leaf. Stage 1 checks the expression against the complete sequence.
+    ///
+    /// # Errors
+    /// [`BuildError::InvalidName`] or [`BuildError::DuplicateName`].
+    pub fn guarded_block(
+        mut self,
+        name: &str,
+        class_path: &str,
+        guard: &str,
+    ) -> Result<Self, BuildError> {
+        let mut block = Block::new(self.fresh(name)?, class_path);
+        block.guard = Some(guard.to_owned());
+        self.sequence.blocks.push(block);
+        Ok(self)
+    }
+
+    /// Add sparse connector bounds in declaration order. Stage 1 checks the configured interface.
+    ///
+    /// # Errors
+    /// [`BuildError::UnknownBlock`] when the owner has not been declared.
+    pub fn port_bounds(
+        mut self,
+        block: &str,
+        bounds: crate::PortBounds,
+    ) -> Result<Self, BuildError> {
+        let owner = self
+            .sequence
+            .blocks
+            .iter_mut()
+            .find(|b| b.name.as_str() == block)
+            .ok_or_else(|| BuildError::UnknownBlock {
+                block: block.to_owned(),
+            })?;
+        owner.ports.push(bounds);
         Ok(self)
     }
 

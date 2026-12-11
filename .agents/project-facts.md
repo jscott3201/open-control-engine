@@ -162,7 +162,7 @@ determinism matrix: four native cells per PR, x86_64 on `ubuntu-latest` and aarc
 Its fan-in job compares a populated portable engine-state snapshot byte-for-byte across
 architectures and requires target-bound bytes to differ across architectures. Each architecture
 then parses and refuses the other's target-bound bytes through the public restore path, natively.
-The same fan-in requires the 46 compiled-schedule blobs each cell encodes (`OCE_BLOB_OUT`) to be
+The same fan-in requires the 47 compiled-schedule blobs (46 G36 and `stage_holds`) each cell encodes (`OCE_BLOB_OUT`) to be
 byte-identical in all four cells (GitHub #400), and portable and target-bound bytes and the
 round-trip recordings to match across debug/release codegen.
 The release-codegen cells ran only after the merge from issue #502 until issue #556: a release
@@ -171,7 +171,7 @@ built as a few binaries each. `bash .agents/gate.sh determinism` runs the subset
 codegen on your machine, to reproduce a red release cell; no PR owes it.
 The blob round trip (issue #403) rides on the same cells: each records
 `crates/oce-conformance/tests/blob_round_trip.rs` (facade against the `no_std` entry, every output,
-warning and raw state word after every frame of the 46 fixtures) into `OCE_ROUND_TRIP_OUT`, the
+warning and raw state word after every frame of the 47 determinism fixtures) into `OCE_ROUND_TRIP_OUT`, the
 fan-in requires the four cells' recordings identical and replays the x86_64 debug recording on aarch64
 through the aarch64 debug cell's archived suite, and `blob round trip (wasm32-wasip1 under wasmtime)` replays it on
 `wasm32-wasip1` under the wasmtime pinned in `scripts/ci/install-wasmtime.sh`. Locally,
@@ -183,7 +183,8 @@ PATH. The installer puts wasmtime in a user cache directory
 (`$OCE_WASMTIME_DIR`, else `${XDG_CACHE_HOME:-$HOME/.cache}/open-control-engine/wasmtime-bin`), not
 under `target/`, so the `cargo clean` at a merge boundary no longer deletes it and every worktree
 shares one copy (issue #545). A behaviour change that moves a run digest moves the recording
-with it; there is nothing extra to bless.
+with it. CI generates all 94 recording files on each run. The Stage fixture also has a checked-in
+trace and run digest; see [the blessing commands](../docs/compiled-schedule-blob.md#the-blob-round-trip).
 The standalone `cargo-deny` CI job runs `cargo deny check bans licenses sources` on every PR, and
 `.agents/gate.sh` runs it too.
 `advisories` is excluded from the script deliberately: it needs network and a writable
@@ -242,6 +243,10 @@ scan even where it compiles); the scripts install nothing, so add the three targ
 section). See [the architecture](../docs/architecture.md#no_std--alloc-the-core-four).
 
 ## The firmware image has a size budget, and runs only nightly
+
+The firmware's 64 KiB allocator is sized for the embedded 5,299-byte
+`multizone_vav_supply_fan` blob only. Larger corpus blobs can exhaust it in reference decode
+before a checked-frame candidate is even requested.
 
 `firmware/link` (package `oce-firmware-link`, `publish = false`, a workspace member through the
 `firmware/*` glob) links the core four into a bare-metal image that runs the
@@ -342,12 +347,17 @@ issue #683, with a 0.5.0 blob and a 0.5.0 snapshot; `tests/engine_0_6_0_artefact
 for a state layout that grew a word, issue #835, with a 0.6.0 blob and a 0.6.0 snapshot, and keeps
 a second 0.6.0 snapshot, of a `Stage` whose state words changed meaning in the same version, issue
 #874; `tests/engine_0_7_0_artefacts.rs` keeps the release-0.7.0 blob and snapshot for the
-version-only bump ahead of issue #919).
+version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does the same for
+release 0.8.0 ahead of the API pass, issue #949).
 A version bump is not a release: it cuts no tag
 and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
-`[workspace.dependencies]`) and `Cargo.lock`, the 46 blob goldens (version bytes
-and CRC) and their 46 summaries under `blob_summary/` (the `engine_version` line), `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
+`[workspace.dependencies]`) and `Cargo.lock`, the 47 determinism blob goldens (version bytes
+and CRC), the Stage trace header (the new blob hash), and the 46 G36 summaries under `blob_summary/`
+(the `engine_version` line). After the blob bless, regenerate the Stage trace and digest with
+`OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test blob_round_trip
+the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`; do not run this unfiltered.
+The version bump also moves `compatibility.txt` and `compatibility_export.txt`, the content-id pin's
 `# Engine version:` line (`content_id/pin.tsv`), the header table's engine-version row and the
 worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root `README.md` and in
 `docs/status-and-roadmap.md` that name the version `development` carries (also check the untested
@@ -361,16 +371,17 @@ value; the vectors beside the checksum are built there without the codec, so cop
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
-`state_before_settled_rule.hex`) and the blobs beside them
-(`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`, and the three 0.6.0
-development blobs kept for another refusal, `blob_trigger_scheduled_after_its_reader.oceb`,
+`state_engine_0_8_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
+(`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
+`blob_engine_0_8_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
+`blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
 show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 524,288 for 0.8.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 589,824 for 0.9.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
@@ -433,7 +444,7 @@ each. A DTO doc comment, a catalog class, a finding message or the canonical wri
 Regenerate with `OCE_BLESS_AUTHOR=1 cargo nextest run -p oce-author`, run it again without the
 switch, and say in the PR which files moved and why. Nothing else rewrites them.
 `tests/fixtures/emit/*.cxf.json` are the emitter's byte goldens (issue #464): the worked example,
-the every-element sequence and four of the 31 corpus fixtures the importer reads, each emitted under the
+the every-element sequence and four of the 40 corpus fixtures the importer reads, each emitted under the
 default namespace. They are named `.cxf.json`, not `.jsonld`, because `oce-cxf`'s
 `parameter_grounding_corpus` test pins the count of every tracked `.jsonld` file in the workspace and
 pins each one's import; a leverage golden must not move an engine census. The emitter's layout or
@@ -489,16 +500,17 @@ one of those goldens moves these transcripts and fails those tests until both ar
 Since issue #514 a new CXF fixture in any crate moves this crate too. `tests/import_corpus.rs`
 runs `oce import`, then `oce emit` and `oce id`, over every `.jsonld` and `.cxf.json` file git
 tracks under `crates/` and writes one row per document (its class, the class's detail, the
-importer's dropped and normalised counts, the path) to `tests/fixtures/import_corpus.tsv`. So
+importer's dropped and normalised counts, the path) to `tests/fixtures/import_corpus.tsv` or
+the separate `nested_boundary_import.tsv` and `conditional_driver_import.tsv` ledgers. So
 adding, removing or renaming a tracked CXF fixture in a crate fails that test until the table is
 re-blessed: `git add` the fixture (the corpus is `git ls-files`), run
 `OCE_BLESS_CLI=1 cargo nextest run -p oce-cli --test import_corpus`, run it again without the
 switch, read the new row and say in the PR what class the fixture landed in. Nothing else is
-edited by hand: the test counts only the G36 catalog's split (31 import, 15 refused), which moves
+edited by hand: the test counts the G36 catalog's split (40 import, 6 refused), which moves
 only when the importer's subset does. `third_party/` is not walked, so a pin advance does not
 touch this test. The run fails, and a bless does not help, when a round trip's content id
-differs for a reason other than the one the test knows (the root's name prefix): that is a
-finding to report, not a row. A change to what the importer accepts, to the emitter or to the
+differs from the original: both authoring forms preserve the local root qualifier. The separate
+47th document, `member_list_interface`, is refused as `instance-member`. A change to what the importer accepts, to the emitter or to the
 content id moves rows the same way. (Until issue #683 an Integer literal on a Real parameter was
 a second known reason, with a class of its own; the engine holds such a literal as a Real since
 0.6.0, so both spellings have one id.) The `import_*` transcripts read G36
@@ -692,6 +704,12 @@ trajectory, like the Tier-2 traces. Bless deliberately with
 `OCE_BLESS_FRAME_DIGESTS=1 cargo nextest run -p oce-api --lib -E 'test(/blob_dual_path/)'`, rerun
 both tests without the switch, and say in the PR which fixtures moved and why.
 
+`tests/fixtures/determinism/stage_holds.trace.tsv` and `stage_holds.digest.tsv` use a different
+schedule and writer. Bless them together with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p
+oce-conformance --locked --test blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`.
+Do not run this unfiltered: the full round trip reads the files that the filtered test writes.
+Rerun `blob_round_trip` with the switch unset to verify them.
+
 ## golden-gen hygiene is CI-only for now
 
 `tools/golden-gen` is its own cargo workspace, so the workspace fmt, clippy and test commands
@@ -767,6 +785,11 @@ Do not add `--all-features`. `oce-api` declares no features today, but the promi
 this repo gates on is that the *default* build links no database and no async
 runtime. Linting all features would check a configuration that never ships, and let a
 default-build regression through once any crate grows an optional feature.
+
+**Release latency measurements:** `oce-graph`'s dev-dependency enables `oce-blocks/test-probes`
+for fault injection. The hook enlarges `Probe` and can skew timings. Build only the release
+`oce-api` `frame_observations` test binary for paired measurements; `--workspace` and
+`--all-targets` can select that dev-dependency. The normal Clippy and test gates still apply.
 
 ## The no-secret gate rejects more than secrets
 

@@ -15,7 +15,8 @@
 //!          exposes no class-path lookup, and its in-memory class index is process-local)
 //! options: u8 time base (0 Recorded, 1 Grid), f64 t0, f64 step (0 bits when Recorded),
 //!          u8 duplicate (0 Refuse, 1 Allow), u8 on refusal (0 Stop, 1 RecordAndContinue),
-//!          u8 non-finite (0 Admit, 1 Refuse, 255 other), u8 retains inputs,
+//!          u8 non-finite (0 Admit, 1 Refuse, 255 other), u8 execution mode (0 Reference,
+//!          1 Checked), u8 retains inputs,
 //!          u8 has snapshot_every, u64 snapshot_every (0 when none), snapshot_at count + u64s,
 //!          limits: max_rows, max_columns, max_cell_bytes, max_source_bytes, max_steps,
 //!                  max_frames, max_trace_bytes, each u64,
@@ -23,14 +24,15 @@
 //! rows:    count; times (f64 each); status (u8 each); per output its cells (width each);
 //!          u8 has mask, then mask bytes (rows × ceil(N_in / 8)); u8 has inputs, then per input
 //!          its cells
-//! diagnostics: count; per row: u64 frame, f64 time, u8 level (0 Warning), block, message
+//! diagnostics: count; per row: u64 frame, f64 time, u8 level (0 Warning), block, message,
+//!              code string, u32 executable block index, u8 path presence, path string if present
 //! refusals:    count; per row: u64 frame, u8 cause (0 MissingInput, 1 Engine), then
 //!              MissingInput: u64 slot, path; Engine: u8 `EngineRefusal` tag (the facade's
 //!              message text is not encoded)
 //! snapshots:   count; per snapshot: u64 frame, u64 length, the snapshot's bytes
 //! ```
 
-use oce_api::{AssertLevel, NonFiniteInputPolicy, Value};
+use oce_api::{NonFiniteInputPolicy, Value};
 
 use crate::{DuplicateTime, MissingPolicy, OnRefusal, RefusalCause, TimeBase, Trace, TraceColumn};
 
@@ -63,6 +65,19 @@ impl Writer {
     }
     fn flag(&mut self, b: bool) {
         self.u8(u8::from(b));
+    }
+    fn warning(&mut self, row: &crate::DiagnosticRow) {
+        self.u64(row.frame);
+        self.f64(row.time);
+        self.u8(row.level.canonical_tag());
+        self.str(&row.block);
+        self.str(&row.message);
+        self.str(row.code.as_str());
+        self.u32(row.block_index);
+        self.flag(row.instance_path.is_some());
+        if let Some(path) = &row.instance_path {
+            self.str(path);
+        }
     }
     fn value(&mut self, value: &Value) {
         match value {
@@ -155,6 +170,7 @@ pub(crate) fn encode(trace: &Trace) -> Vec<u8> {
     w.flag(meta.duplicate_time == DuplicateTime::Allow);
     w.flag(meta.on_refusal == OnRefusal::RecordAndContinue);
     w.u8(non_finite_tag(meta.non_finite));
+    w.u8(meta.execution_mode as u8);
     w.flag(meta.retains_inputs);
     w.flag(meta.snapshot_every.is_some());
     w.u64(meta.snapshot_every.unwrap_or(0));
@@ -192,13 +208,7 @@ pub(crate) fn encode(trace: &Trace) -> Vec<u8> {
 
     w.len(trace.diagnostics.len());
     for row in &trace.diagnostics {
-        w.u64(row.frame);
-        w.f64(row.time);
-        w.u8(match row.level {
-            AssertLevel::Warning => 0,
-        });
-        w.str(&row.block);
-        w.str(&row.message);
+        w.warning(row);
     }
     w.len(trace.refusals.len());
     for row in &trace.refusals {
@@ -233,5 +243,43 @@ impl Trace {
     #[must_use]
     pub fn canonical_bytes(&self) -> Vec<u8> {
         encode(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absent_empty_and_authored_warning_paths_have_distinct_encodings() {
+        // Hand-encoded prefix: zero frame, negative zero, Warning, empty class/message,
+        // "log-domain", index 0x01020304. Only the path suffix may vary.
+        let prefix = [
+            &[0; 8][..],
+            &(-0.0_f64).to_bits().to_le_bytes(),
+            &[0; 17],
+            b"\x0a\0\0\0\0\0\0\0log-domain",
+            &[4, 3, 2, 1],
+        ]
+        .concat();
+        for (path, suffix) in [
+            (None, &[0][..]),
+            (Some(""), &b"\x01\0\0\0\0\0\0\0\0"[..]),
+            (Some("X"), &b"\x01\x01\0\0\0\0\0\0\0X"[..]),
+        ] {
+            let row = crate::DiagnosticRow {
+                frame: 0,
+                time: -0.0,
+                level: oce_api::AssertLevel::Warning,
+                block: String::new(),
+                message: String::new(),
+                code: oce_api::RuntimeWarningCode::LogDomain,
+                block_index: 0x0102_0304,
+                instance_path: path.map(str::to_owned),
+            };
+            let mut w = Writer(Vec::new());
+            w.warning(&row);
+            assert_eq!(w.0, [prefix.as_slice(), suffix].concat());
+        }
     }
 }

@@ -6,7 +6,7 @@ use alloc::vec;
 use oce_blocks::{BlockKind, Diagnostics};
 use oce_model::Value;
 
-use super::{BlobError, BlobInput, BlobOutput, Decoded, decode};
+use super::{BlobError, BlobInput, BlobOutput, Decoded, RestoreFault, decode};
 use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteInputPolicy};
 
 /// A compiled-schedule blob decoded into a runnable executable: what a bare-metal or WASM target
@@ -22,10 +22,9 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 /// slots once, at startup ([`Self::input_slot`], [`Self::output_slot`]), and passes one value per
 /// input slot each frame; no name is looked up at run time.
 ///
-/// The non-finite Real input policy starts at the default, [`NonFiniteInputPolicy::Admit`], as on
-/// the facade; a production host is recommended to select [`NonFiniteInputPolicy::Refuse`] with
-/// [`Self::set_non_finite_input_policy`] before its first frame. The policy is host
-/// configuration; the blob does not carry it.
+/// As on the facade, the default [`NonFiniteInputPolicy::Refuse`] rejects non-finite Real
+/// inputs. The host can change it with [`Self::set_non_finite_input_policy`]; the blob does
+/// not carry the policy.
 ///
 /// State is exposed as raw words ([`Self::state_words`], [`Self::restore_state_words`]): the
 /// stateful blocks' `RunState::words` in the decoded layout, with no portability tag, manifest or
@@ -57,7 +56,7 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 ///     use ::core::result::Result::{self, Err, Ok};
 ///     use ::oce_blocks::NoopDiagnostics;
 ///     use ::oce_graph::blob::{BlobError, Executable};
-///     use ::oce_graph::frame::{FrameRefusal, NonFiniteInputPolicy};
+///     use ::oce_graph::frame::FrameRefusal;
 ///     use ::oce_model::Value;
 ///
 ///     /// The blob, linked into flash as `.rodata`.
@@ -82,8 +81,7 @@ use crate::frame::{FrameDriver, FrameInputs, FrameRefusal, InputSlot, NonFiniteI
 ///
 ///     /// Decode once at boot, refuse non-finite inputs, and resolve the I/O slots by path.
 ///     pub fn boot() -> Result<Option<Controller>, BlobError> {
-///         let mut executable = Executable::from_blob(BLOB)?;
-///         executable.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
+///         let executable = Executable::from_blob(BLOB)?;
 ///         let (Some(t_ret), Some(t_cut)) =
 ///             (executable.input_slot(T_RET), executable.output_slot(T_CUT))
 ///         else {
@@ -128,12 +126,42 @@ pub struct Executable<'a> {
     decoded: Decoded<'a>,
     prev_t: Option<f64>,
     sequence: u64,
+    frame_tainted: bool,
     policy: NonFiniteInputPolicy,
 }
 
+#[path = "checked.rs"]
+pub(super) mod checked;
+
 /// Why [`Executable::restore_state_words`] refused a word slice. Nothing was written.
+///
+/// ```compile_fail,E0004
+/// use oce_graph::blob::StateWordsRefusal::{self, *};
+/// fn inspect(value: StateWordsRefusal) {
+///     match value {
+///         FrameTainted | LengthMismatch { .. } | NotInitial
+///         | NoStateContract { .. } | InvalidRegion { .. } => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_graph::blob::StateWordsRefusal::{self, *};
+/// fn inspect(value: StateWordsRefusal) {
+///     match value {
+///         FrameTainted | LengthMismatch { .. } | NotInitial
+///         | NoStateContract { .. } | InvalidRegion { .. } => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateWordsRefusal {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
+    /// A frame unwound during evaluation. Replacing words alone cannot repair the connectors
+    /// or clock; decode a fresh executable.
+    FrameTainted,
     /// The slice length differs from the decoded state layout's word count.
     LengthMismatch {
         /// The decoded layout's word count.
@@ -162,6 +190,9 @@ pub enum StateWordsRefusal {
 impl core::fmt::Display for StateWordsRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::FrameTainted => {
+                f.write_str("a previous frame unwound; decode a fresh executable")
+            }
             Self::LengthMismatch { expected, found } => {
                 write!(f, "{found} state words supplied for a layout of {expected}")
             }
@@ -210,7 +241,7 @@ impl FrameInputs for SlotValues<'_, '_> {
 
 impl<'a> Executable<'a> {
     /// Decode `bytes` ([`decode()`]) into an executable at model time zero, before its first
-    /// frame, with sequence zero and the default [`NonFiniteInputPolicy::Admit`].
+    /// frame, with sequence zero and the default [`NonFiniteInputPolicy::Refuse`].
     ///
     /// # Errors
     /// The decoder's [`BlobError`]; never a panic.
@@ -225,6 +256,7 @@ impl<'a> Executable<'a> {
             decoded,
             prev_t: None,
             sequence: 0,
+            frame_tainted: false,
             policy: NonFiniteInputPolicy::default(),
         }
     }
@@ -260,7 +292,7 @@ impl<'a> Executable<'a> {
             .ok()
     }
 
-    /// The non-finite Real input policy in force; [`NonFiniteInputPolicy::Admit`] until set.
+    /// The non-finite Real input policy in force; [`NonFiniteInputPolicy::Refuse`] until set.
     #[must_use]
     pub fn non_finite_input_policy(&self) -> NonFiniteInputPolicy {
         self.policy
@@ -274,7 +306,8 @@ impl<'a> Executable<'a> {
     /// Run one HostTick v1 frame at `time` model seconds with one value per input slot, and return
     /// its accepted sequence number (one for the first accepted frame).
     ///
-    /// The checks and their order are the frame driver's ([`crate::frame`]): time, then one value
+    /// A previous frame unwind refuses with [`FrameRefusal::FrameTainted`]; recover by decoding a
+    /// fresh executable. Otherwise the check order is the frame driver's ([`crate::frame`]): time, then one value
     /// per slot, then per slot its exact type, the non-finite policy and its domain, then the
     /// sequence. Every refusal precedes any mutation. On acceptance the values are staged into
     /// their targets, the schedule is evaluated once with `diagnostics` as the warning sink, and
@@ -288,6 +321,20 @@ impl<'a> Executable<'a> {
         inputs: &[Value],
         diagnostics: &dyn Diagnostics,
     ) -> Result<u64, FrameRefusal> {
+        let policy = self.policy;
+        let (mut driver, table) = self.frame_driver();
+        driver.execute(
+            time,
+            &SlotValues {
+                table,
+                values: inputs,
+            },
+            policy,
+            diagnostics,
+        )
+    }
+
+    fn frame_driver(&mut self) -> (FrameDriver<'_>, &[BlobInput<'a>]) {
         let Decoded {
             model,
             schedule,
@@ -296,27 +343,24 @@ impl<'a> Executable<'a> {
             inputs: table,
             ..
         } = &mut self.decoded;
-        FrameDriver {
-            model,
-            schedule,
-            blocks,
-            state,
-            prev_t: &mut self.prev_t,
-            sequence: &mut self.sequence,
-        }
-        .execute(
-            time,
-            &SlotValues {
-                table,
-                values: inputs,
+        (
+            FrameDriver {
+                model,
+                schedule,
+                blocks,
+                state,
+                prev_t: &mut self.prev_t,
+                sequence: &mut self.sequence,
+                tainted: &mut self.frame_tainted,
             },
-            self.policy,
-            diagnostics,
+            table,
         )
     }
 
     /// The value of output `slot`, borrowed from the run state; `None` past the last slot. Before
     /// the first frame it is the connector's seed (its type zero, or a source block's value).
+    /// After an interrupted frame it may reflect partial writes. It is for inspection only:
+    /// do not deliver it or use it as a recovery image.
     #[must_use]
     pub fn output(&self, slot: usize) -> Option<&Value> {
         let output = self.decoded.outputs.get(slot)?;
@@ -327,6 +371,8 @@ impl<'a> Executable<'a> {
     }
 
     /// Every output value in slot order, borrowed from the run state.
+    /// After an interrupted frame these values may reflect partial writes. They are for
+    /// inspection only: do not deliver them or use them as a recovery image.
     pub fn output_values(&self) -> impl ExactSizeIterator<Item = &Value> + '_ {
         self.decoded
             .outputs
@@ -362,12 +408,19 @@ impl<'a> Executable<'a> {
     }
 
     /// The decoded executable: model arena, schedule, blocks and run state, read-only.
+    /// After an interrupted frame the state may contain partial writes. It is for inspection
+    /// only: do not deliver its values or use it as a recovery image. `state.t` may already
+    /// be the aborted frame's time while [`Self::time`] still reports the last committed time.
+    /// Never pass words from a tainted executable to [`Self::restore_state_words`].
     #[must_use]
     pub fn decoded(&self) -> &Decoded<'a> {
         &self.decoded
     }
 
     /// The stateful blocks' state words in the decoded layout (`RunState::words`), raw.
+    /// After an interrupted frame these words may contain partial writes. They are for inspection
+    /// only: do not deliver them or use them as a recovery image, even on a fresh executable.
+    /// Never pass them to [`Self::restore_state_words`].
     #[must_use]
     pub fn state_words(&self) -> &[u64] {
         &self.decoded.state.words
@@ -389,6 +442,41 @@ impl<'a> Executable<'a> {
     /// # Errors
     /// A [`StateWordsRefusal`]; nothing was written.
     pub fn restore_state_words(&mut self, words: &[u64]) -> Result<(), StateWordsRefusal> {
+        self.restore_state_words_with_probe(words, oce_blocks::numeric::Probe::default())
+            .map_err(|fault| match fault {
+                RestoreFault::Structural(reason) => reason,
+                // A disabled probe cannot record a numeric fault.
+                RestoreFault::Numeric(fault) => StateWordsRefusal::InvalidRegion {
+                    block: fault.block.0,
+                },
+            })
+    }
+
+    pub(crate) fn restore_state_words_with_probe(
+        &mut self,
+        words: &[u64],
+        probe: oce_blocks::numeric::Probe<'_>,
+    ) -> Result<(), RestoreFault> {
+        self.validate_state_words(words)
+            .map_err(RestoreFault::Structural)?;
+        let state = &self.decoded.state;
+        crate::tick::check_continuation(
+            &self.decoded.model,
+            &self.decoded.blocks,
+            &state.slots,
+            words,
+            &state.values,
+            probe,
+        )
+        .map_err(RestoreFault::Numeric)?;
+        self.decoded.state.words.copy_from_slice(words);
+        Ok(())
+    }
+
+    fn validate_state_words(&self, words: &[u64]) -> Result<(), StateWordsRefusal> {
+        if self.frame_tainted {
+            return Err(StateWordsRefusal::FrameTainted);
+        }
         let state = &self.decoded.state;
         if words.len() != state.words.len() {
             return Err(StateWordsRefusal::LengthMismatch {
@@ -439,7 +527,6 @@ impl<'a> Executable<'a> {
                 }
             }
         }
-        self.decoded.state.words.copy_from_slice(words);
         Ok(())
     }
 }

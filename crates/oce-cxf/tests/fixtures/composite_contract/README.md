@@ -19,6 +19,14 @@ listing — adding, removing, or renaming a fixture without updating this file f
 
 | Fixture | Rules | Demonstrates | Expected outcome |
 | --- | --- | --- | --- |
+| `accepted/disabled_nested_output_with_outside_driver.jsonld` | 6 | A disabled interior driver has one direction and the active input has an outside driver. | Imports warning-free. |
+| `accepted/undirected_interior_port_with_outside_driver.jsonld` | 6 | The same interior port is declared both ways; its direction cannot change the reading while the outside driver is live. | Imports warning-free with the directed fixture's model graph. |
+| `accepted/nested_input_distinct_output_owners.jsonld` | 6 | A nested input is driven by one active source; the pruned source has its own distinct output. | Imports warning-free. |
+| `accepted/conditional_leaf_target.jsonld` | Active nodes | Two source outputs drive a disabled block's input. | Both edges disappear. |
+| `accepted/conditional_root_target.jsonld` | Active nodes | Two source outputs drive a disabled root output. | Neither edge produces a boundary output. |
+| `accepted/conditional_fan_out.jsonld` | Active nodes | One source drives active and disabled consumers. | Only the edge to `keep.u` survives. |
+| `accepted/conditional_alternatives.jsonld` | Active nodes | `have` and `!have` select between two sources. | Exactly one driver at either binding. |
+| `accepted/conditional_root_slots.jsonld` | Active nodes | An optional root input, consumer and output are disabled together. | Only `v` and `z` have frame slots. Keeping `u` active warns `unused-boundary-input`. |
 | `accepted/forward_sibling_reference.jsonld` | 1, 3, 5, 6 | The mutual own scope: the root's first parameter references a later-declared sibling parameter AND a sibling constant (`kDerived = kBase + cShift`) — declaration array order carries no meaning for a composite's own scope, and a parameter may read a sibling constant. | Imports warning-free; golden `composite_contract_forward_sibling_reference.modelgraph.txt`. |
 | `accepted/string_literal_sibling_name.jsonld` | 5 | Identifier-shaped text inside a String literal is data rather than a sibling reference: `a = "b"` beside own declaration `b = a` is an acyclic chain, not a mutual cycle. | Imports warning-free under every declaration order; golden `composite_contract_string_literal_sibling_name.modelgraph.txt`. |
 | `accepted/leaf_array_parameter_conditional_member.jsonld` | 1, 5 | A leaf carrying a legal array parameter (a `TimeTable`'s `table[2, 2]`, expanded per element) plus a conditional input whose guard compares the leaf's own `extrapolation` with another member, so it is false. The specialization pass grounds the leaf's chain for the guard, but its generic grounding machinery is non-emitting — the array binding's scalar-only grounding failure there no longer refuses the document. (Until issue #748 the leaf was a `Constant` carrying `holdSet[2]` and a Boolean `have_hol` its class does not declare; the load gate now refuses such names, so the fixture uses parameters its class declares.) | Imports warning-free (conditional input pruned); golden `composite_contract_leaf_array_parameter_conditional_member.modelgraph.txt`. |
@@ -62,7 +70,27 @@ listing — adding, removing, or renaming a fixture without updating this file f
 
 | Fixture | Rule | Demonstrates | Expected outcome |
 | --- | --- | --- | --- |
+| `rejected/conditional_leaf_target.jsonld` | Active nodes | Enable the same leaf as the accepted false-binding fixture. | `single-assignment` at `sink.u`. |
+| `rejected/conditional_root_target.jsonld` | Active nodes | Enable the same root output as the accepted false-binding fixture. | `single-assignment` at `y`. |
+| `rejected/conditional_input_lost_driver.jsonld` | Active nodes | Remove the only source of a required input. | `single-assignment` at `sink.u`. |
+| `rejected/conditional_output_lost_driver.jsonld` | Active nodes | Remove the only source of a root output. | `inactive-conditional-node` at `y`; never connecting the edge instead warns `undriven-boundary-output`. |
+| `rejected/conditional_edge_direction.jsonld` | Active nodes | Connect two outputs, one on a removed block. | `direction-mismatch` at `src.y`. |
+| `rejected/conditional_edge_type.jsonld` | Active nodes | A Real drives a removed Boolean input. | `type-mismatch` at `src.y`. |
+| `rejected/conditional_edge_unresolved.jsonld` | Active nodes | Remove a source whose target does not exist. | `unresolved-reference` at `unknown.u`. |
 | `rejected/multi_root.jsonld` | 2 | Two unreferenced composites (`#M`, `#M2`). | `composite/root-count` (`malformed-document`); candidates enumerated in `@graph` order, first candidate is the subject. |
+| `rejected/disabled_nested_output_without_outside_driver.jsonld` | 6 | A one-direction interior driver is dropped; the active input lacks an outside driver. | `direction-mismatch` on the input. |
+| `rejected/nested_input_one_active_owner_dropped.jsonld` | 6 | One active and one pruned claimant of the nested input's only driver. | `inactive-conditional-node` on the input. |
+| `rejected/nested_input_shared_active_output.jsonld` | 6 | Two active constants and a pruned constant claim the nested input's driver. | `malformed-document` on the shared connector. |
+| `rejected/nested_input_dual_port_pruned_by_lister.jsonld` | 6 | One active leaf lists a port both ways. A disabled sibling lists it too; it connects to both active and disabled nested inputs. | One `malformed-document` on `#p.p`. |
+| `rejected/nested_input_dual_port_with_guard.jsonld` | 6 | The leaf lists the port both ways, but the port now has its own false guard and no second claimant. | One `malformed-document` on `#p.p`. |
+| `rejected/disabled_nested_output_dual_boundary_driver.jsonld` | 6 | An inner composite lists its disabled port both ways; it meets a disabled output connected to the outer composite's input. | One `malformed-document` on `#p.outer.inner.p`. |
+| `rejected/conditional_nested_output_shared_with_leaf.jsonld` | 6 | A composite and a leaf both list the composite's disabled output, connected to another leaf's output. | One `malformed-document` on `#p.sub.p`. |
+| `rejected/root_dual_port_to_disabled_nested_input.jsonld` | 6 | The root declares its disabled port both ways. Its only peer is a disabled nested input. | One `malformed-document` on `#p.p`. |
+| `rejected/root_shares_disabled_nested_output.jsonld` | 6 | The root and a nested composite list the same disabled output, connected to an active leaf output. | One `malformed-document` on `#p.p`. |
+| `rejected/root_shares_disabled_nested_input.jsonld` | 6 | The root and a nested composite list the same disabled input, connected to a driven leaf input. | One `malformed-document` on `#p.p`. |
+| `rejected/root_dual_port_claimed_by_leaf.jsonld` | 6 | A leaf also claims the root's disabled, dual-declared port; its peer is an active nested input. | One `direction-mismatch` on `#p.p`. |
+| `rejected/root_dual_port_claimed_by_nested_composite.jsonld` | 6 | A nested composite also claims the root's disabled, dual-declared port; its peer is an active nested input. | One `direction-mismatch` on `#p.p`. |
+| `rejected/disabled_nested_output_undirected_driver.jsonld` | 6 | The pruned inner constant lists its port as both input and output. | `malformed-document` on that interior port. |
 | `rejected/pure_cycle.jsonld` | 2 | A pure `containsBlock` cycle `A→B→C→A` with no root at all. | `composite/root-count` (`malformed-document`) with **no subject** — zero candidate roots; never reported as a cycle. |
 | `rejected/reachable_cycle.jsonld` | 4 | A valid root reaching the cycle `A→B→C→A`. | `composite/contains-cycle` (`malformed-document`) naming all participants in path order, closing with the re-entered id `#A`, which is the subject. |
 | `rejected/self_loop.jsonld` | 4 | A composite containing itself (`A→A`). | `composite/contains-cycle` (`malformed-document`); the degenerate two-entry participant list `#A -> #A`. |

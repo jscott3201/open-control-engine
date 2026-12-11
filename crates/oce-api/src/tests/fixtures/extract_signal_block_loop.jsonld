@@ -15,7 +15,7 @@
       "@id": "http://example.org#ext.u",
       "@type": "S231:RealInput",
       "S231:isOfDataType": { "@id": "S231:Real" },
-      "S231:isConnectedTo": { "@id": "http://example.org#ext.sel.u1" }
+      "S231:isConnectedTo": { "@id": "http://example.org#ext.sel.u_1" }
     },
     {
       "@id": "http://example.org#ext.y",
@@ -30,12 +30,12 @@
         { "@id": "http://example.org#ext.sel.nout" }
       ],
       "S231:hasInput": [
-        { "@id": "http://example.org#ext.sel.u1" },
-        { "@id": "http://example.org#ext.sel.u2" }
+        { "@id": "http://example.org#ext.sel.u_1" },
+        { "@id": "http://example.org#ext.sel.u_2" }
       ],
       "S231:hasOutput": [
-        { "@id": "http://example.org#ext.sel.y1" },
-        { "@id": "http://example.org#ext.sel.y2" }
+        { "@id": "http://example.org#ext.sel.y_1" },
+        { "@id": "http://example.org#ext.sel.y_2" }
       ]
     },
     {
@@ -51,23 +51,23 @@
       "S231:value": 2
     },
     {
-      "@id": "http://example.org#ext.sel.u1",
+      "@id": "http://example.org#ext.sel.u_1",
       "@type": "S231:RealInput",
       "S231:isOfDataType": { "@id": "S231:Real" }
     },
     {
-      "@id": "http://example.org#ext.sel.u2",
+      "@id": "http://example.org#ext.sel.u_2",
       "@type": "S231:RealInput",
       "S231:isOfDataType": { "@id": "S231:Real" }
     },
     {
-      "@id": "http://example.org#ext.sel.y1",
+      "@id": "http://example.org#ext.sel.y_1",
       "@type": "S231:RealOutput",
       "S231:isOfDataType": { "@id": "S231:Real" },
       "S231:isConnectedTo": { "@id": "http://example.org#ext.gai.u" }
     },
     {
-      "@id": "http://example.org#ext.sel.y2",
+      "@id": "http://example.org#ext.sel.y_2",
       "@type": "S231:RealOutput",
       "S231:isOfDataType": { "@id": "S231:Real" },
       "S231:isConnectedTo": { "@id": "http://example.org#ext.y" }
@@ -94,7 +94,7 @@
       "@id": "http://example.org#ext.gai.y",
       "@type": "S231:RealOutput",
       "S231:isOfDataType": { "@id": "S231:Real" },
-      "S231:isConnectedTo": { "@id": "http://example.org#ext.sel.u2" }
+      "S231:isConnectedTo": { "@id": "http://example.org#ext.sel.u_2" }
     }
   ]
 }

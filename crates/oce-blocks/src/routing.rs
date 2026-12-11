@@ -16,7 +16,7 @@ use crate::{
     ResolvedBlockSignature, emit_real, read_int, read_real,
 };
 
-const EXTRACTOR_WARNING: &str = "The extract index is out of the range.";
+use crate::warning_budget::EXTRACTOR_WARNING;
 
 fn real_kinds(width: usize) -> Vec<PortKind> {
     PortShape::new(PortKind::Real, width).to_kinds()
@@ -160,7 +160,11 @@ impl Block for RealExtractor {
     fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let index = read_int(inputs, 0);
         if self.nin == 0 {
-            ctx.warn(self.signature().class_path, EXTRACTOR_WARNING);
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::ExtractorEmpty,
+                EXTRACTOR_WARNING,
+            );
             emit_real(0, 0.0, emit);
             return;
         }
@@ -174,7 +178,11 @@ impl Block for RealExtractor {
                 .unwrap_or(self.nin)
         };
         if usize::try_from(index).ok() != Some(clamped) {
-            ctx.warn(self.signature().class_path, EXTRACTOR_WARNING);
+            ctx.warn(
+                self.signature().class_path,
+                crate::RuntimeWarningCode::ExtractorIndexClamped,
+                EXTRACTOR_WARNING,
+            );
         }
         emit_real(0, read_real(inputs, clamped), emit);
     }

@@ -40,12 +40,12 @@ const BASE: &str = r#"{
       "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.MultiplyByParameter",
       "S231:hasParameter": { "@id": "http://example.org#M.c2.k" },
       "S231:hasInput": { "@id": "http://example.org#M.c2.u" },
-      "S231:hasOutput": { "@id": "http://example.org#M.c2.y2" } },
+      "S231:hasOutput": { "@id": "http://example.org#M.c2.y" } },
     { "@id": "http://example.org#M.c2.k",
       "S231:value": { "@value": "2.0", "@type": "http://www.w3.org/2001/XMLSchema#double" } },
     { "@id": "http://example.org#M.c2.u", "@type": "S231:RealInput",
       "S231:isOfDataType": { "@id": "S231:Real" } },
-    { "@id": "http://example.org#M.c2.y2", "@type": "S231:RealOutput",
+    { "@id": "http://example.org#M.c2.y", "@type": "S231:RealOutput",
       "S231:isOfDataType": { "@id": "S231:Real" } }
   ]
 }"#;
@@ -410,6 +410,24 @@ fn unclassifiable_member_rejection_is_tagged_with_the_member_subject() {
              declared parameter of `CDL.Logical.Not`",
         )],
         "the offending member is the subject and the instance derives no interface"
+    );
+}
+
+#[test]
+fn unclassifiable_member_names_longer_than_free_text_are_shown_whole() {
+    let name = "z".repeat(90);
+    let member = format!("http://example.org#M.c.{name}");
+    let mut doc = unsupported_instance_member_doc();
+    doc["@graph"][1]["S231:hasInstance"][2]["@id"] = json!(member);
+    assert_eq!(
+        reject(&doc),
+        vec![error_with_subject(
+            DiagCode::NonSubsetConstruct,
+            &member,
+            &format!(
+                "composite/unsupported-instance-member: `{name}` is neither a declared port nor a declared parameter of `CDL.Logical.Not`"
+            ),
+        )]
     );
 }
 

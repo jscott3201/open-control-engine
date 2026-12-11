@@ -1,4 +1,4 @@
-//! Boundary bounds (importer note, "Bounds on boundary declarations" and decision 6; issue #492).
+//! Bounds on root boundaries and configured instance ports (importer note, decision 6; issue #486).
 //!
 //! A bound is a number literal on a Real or Integer boundary. Stage 1 refuses, per bound: a
 //! non-finite Real (`non-finite-bound`, the engine's code); a bound on a Boolean boundary, a Real
@@ -16,10 +16,15 @@ use super::names::{MAX_EXACT_INTEGER, exact_as_real};
 use super::{CROSSED_BOUNDS, INVALID_BOUND, NON_FINITE_BOUND};
 
 /// What is wrong with one bound of `boundary`, if anything.
-fn bound_problem(boundary: &Boundary, side: &str, bound: Bound) -> Option<(&'static str, String)> {
-    let name = &boundary.name;
-    let kind = boundary.value_type.as_str();
-    match (boundary.value_type, bound) {
+fn bound_problem(
+    name: &str,
+    connector: &str,
+    signal: SignalType,
+    side: &str,
+    bound: Bound,
+) -> Option<(&'static str, String)> {
+    let kind = signal.as_str();
+    match (signal, bound) {
         (_, Bound::Real(value)) if !value.is_finite() => Some((
             NON_FINITE_BOUND,
             format!("`{side}` of `{name}` is {value}; a bound is finite"),
@@ -27,13 +32,13 @@ fn bound_problem(boundary: &Boundary, side: &str, bound: Bound) -> Option<(&'sta
         (SignalType::Real, Bound::Integer(value)) if !exact_as_real(value) => Some((
             INVALID_BOUND,
             format!(
-                "`{side}` of the Real boundary `{name}`: the Integer {value} exceeds 2^53 ({MAX_EXACT_INTEGER}) in magnitude, so its Real may round; write the Real you mean"
+                "`{side}` of the Real {connector} `{name}`: the Integer {value} exceeds 2^53 ({MAX_EXACT_INTEGER}) in magnitude, so its Real may round; write the Real you mean"
             ),
         )),
         (SignalType::Integer, Bound::Integer(value)) if i32::try_from(value).is_err() => Some((
             INVALID_BOUND,
             format!(
-                "`{side}` of the Integer boundary `{name}` is {value}, outside the engine's Integer range {}..={}; the engine would narrow it",
+                "`{side}` of the Integer {connector} `{name}` is {value}, outside the engine's Integer range {}..={}; the engine would narrow it",
                 i32::MIN,
                 i32::MAX
             ),
@@ -42,12 +47,12 @@ fn bound_problem(boundary: &Boundary, side: &str, bound: Bound) -> Option<(&'sta
         (SignalType::Integer, Bound::Real(value)) => Some((
             INVALID_BOUND,
             format!(
-                "`{side}` of the Integer boundary `{name}` is the Real {value:?}; an Integer boundary takes an Integer bound"
+                "`{side}` of the Integer {connector} `{name}` is the Real {value:?}; an Integer {connector} takes an Integer bound"
             ),
         )),
         _ => Some((
             INVALID_BOUND,
-            format!("`{name}` is a {kind} boundary, which takes no `{side}`"),
+            format!("`{name}` is a {kind} {connector}, which takes no `{side}`"),
         )),
     }
 }
@@ -71,20 +76,38 @@ fn spelled(bound: Bound) -> String {
 /// Every bound problem of one boundary as `(code, detail)`, `min` before `max`, then a crossed
 /// pair.
 pub(crate) fn boundary_bound_problems(boundary: &Boundary) -> Vec<(&'static str, String)> {
-    let sides = [("min", boundary.min), ("max", boundary.max)];
+    problems(
+        boundary.name.as_str(),
+        "boundary",
+        boundary.value_type,
+        boundary.min,
+        boundary.max,
+    )
+}
+
+pub(super) fn problems(
+    name: &str,
+    connector: &str,
+    signal: SignalType,
+    min: Option<Bound>,
+    max: Option<Bound>,
+) -> Vec<(&'static str, String)> {
+    let sides = [("min", min), ("max", max)];
     let problems: Vec<(&'static str, String)> = sides
         .iter()
-        .filter_map(|&(side, bound)| bound.and_then(|b| bound_problem(boundary, side, b)))
+        .filter_map(|&(side, bound)| {
+            bound.and_then(|b| bound_problem(name, connector, signal, side, b))
+        })
         .collect();
     if problems.is_empty()
-        && let (Some(min), Some(max)) = (boundary.min, boundary.max)
-        && crossed(boundary.value_type, min, max)
+        && let (Some(min), Some(max)) = (min, max)
+        && crossed(signal, min, max)
     {
         return vec![(
             CROSSED_BOUNDS,
             format!(
                 "`{}` declares `min` {} above `max` {}; no value lies between them",
-                boundary.name,
+                name,
                 spelled(min),
                 spelled(max)
             ),

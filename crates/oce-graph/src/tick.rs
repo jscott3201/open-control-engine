@@ -19,6 +19,7 @@
 //! two-tick delay instead of one for the canonical `Pre`/`UnitDelay` feedback loop.)
 
 use alloc::{boxed::Box, vec, vec::Vec};
+use oce_blocks::numeric::{Fault, Probe, Site};
 use oce_blocks::{Block, BlockKind, Ctx, NoopDiagnostics};
 use oce_model::{BlockId, BlockInstance, Model, Value};
 
@@ -28,6 +29,8 @@ use crate::{BuildError, MAX_STATE_WORDS, RunState, Schedule, ShadowSource, State
 /// The per-tick evaluation bundle (`01` §9): the frozen artifacts (`model`, `schedule`, immutable
 /// block impls) plus the sole mutable [`RunState`]. The block impls are `&` (not `&mut`): the arena
 /// model keeps every `Block` method `&self`, with all mutable `[S]` state in `RunState.words`.
+///
+/// Literal construction is part of the API (#367): the caller supplies the tick's execution context.
 pub struct EvalContext<'a> {
     /// The flattened model the schedule was compiled from.
     pub model: &'a Model,
@@ -91,8 +94,6 @@ pub fn allocate_state(model: &Model, blocks: &[Box<dyn Block>]) -> Result<RunSta
             let offset = words.len();
             // In budget and reserved above: `offset + len <= total <= MAX_STATE_WORDS`.
             words.resize(offset + len, 0);
-            // Seed from parameters — NOT a `start` attribute (none exists in CDL; §7 req 2).
-            blk_impl.init_state(&mut words[offset..offset + len], &blk.params);
             slot_of[blk.id.0 as usize] = slots.len();
             slots.push(StateSlot {
                 block: blk.id,
@@ -102,7 +103,20 @@ pub fn allocate_state(model: &Model, blocks: &[Box<dyn Block>]) -> Result<RunSta
         }
     }
 
-    let values = init_values(model, blocks);
+    let mut values = model
+        .connectors
+        .iter()
+        .map(|c| c.value_type.zero_value())
+        .collect::<Vec<_>>();
+    // The public build path does not install a fault recorder.
+    let _ = seed_state(
+        model,
+        blocks,
+        &slots,
+        &mut words,
+        &mut values,
+        Probe::default(),
+    );
     let scratch = vec![Value::Real(0.0); max_arity];
     // The settled-value shadow buffers (issue #800), only for a model that can need them.
     let (shadow_w, shadow_s, shadow_i, shadow_scratch) = if crate::needs_plan(blocks) {
@@ -154,32 +168,134 @@ fn state_words_needed(model: &Model, blocks: &[Box<dyn Block>]) -> Result<usize,
     Ok(total)
 }
 
-/// Seed the connector value array (`01` §7 req 3): every connector starts at its type-appropriate
-/// zero, then no-input `[A]` sources (e.g. `Constant`) are fired once so their outputs hold their
-/// value before tick 0 — a downstream block reading them through the alias map sees the right value
-/// pre-tick.
-fn init_values(model: &Model, blocks: &[Box<dyn Block>]) -> Vec<Value> {
-    let mut values: Vec<Value> = model
-        .connectors
-        .iter()
-        .map(|c| c.value_type.zero_value())
-        .collect();
+/// Seed each resolved state region and inspect its live fields before the source firings.
+pub(crate) fn seed_state(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+    slots: &[StateSlot],
+    words: &mut [u64],
+    values: &mut [Value],
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
+    for slot in slots {
+        let index = slot.block.0 as usize;
+        let region = &mut words[slot.offset..slot.offset + slot.len];
+        let params = &model.blocks[index].params;
+        let block = &blocks[index];
+        block.init_state(region, params);
+        if probe.enabled() {
+            oce_blocks::numeric::observe_live_state(
+                block.signature().class_path,
+                params,
+                region,
+                probe,
+            );
+            finish_firing(probe, slot.block, Pass::Seed)?;
+        }
+    }
+    seed_sources(model, blocks, values, probe)
+}
 
+/// Inspect the occupied history of a structurally validated continuation before installing it
+/// or entering recording on existing state. Never called by either per-frame pass.
+pub(crate) fn check_continuation(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+    slots: &[StateSlot],
+    words: &[u64],
+    values: &[Value],
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
+    if probe.enabled() {
+        for instance in &model.blocks {
+            for (ports, site) in [
+                (&instance.inputs, Site::Input as fn(usize) -> Site),
+                (&instance.outputs, Site::Output),
+            ] {
+                for (i, port) in ports.iter().enumerate() {
+                    if let Value::Real(value) = values[port.0 as usize] {
+                        probe.observe(site(i), value);
+                    }
+                }
+            }
+            finish_firing(probe, instance.id, Pass::StateEntry)?;
+        }
+        for slot in slots {
+            let index = slot.block.0 as usize;
+            oce_blocks::numeric::observe_live_state(
+                blocks[index].signature().class_path,
+                &model.blocks[index].params,
+                &words[slot.offset..slot.offset + slot.len],
+                probe,
+            );
+            finish_firing(probe, slot.block, Pass::StateEntry)?;
+        }
+    }
+    Ok(())
+}
+
+/// Fire no-input algebraic sources once into the pre-zeroed connector array (`01` §7 req 3),
+/// so downstream blocks see source values through the alias map before tick zero.
+pub(crate) fn seed_sources(
+    model: &Model,
+    blocks: &[Box<dyn Block>],
+    values: &mut [Value],
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
     let noop = NoopDiagnostics;
-    let cx = Ctx::new(0.0, &noop);
+    let cx = Ctx::new(0.0, &noop).with_numeric(probe);
     for blk in &model.blocks {
         let blk_impl = blocks[blk.id.0 as usize].as_ref();
         if blk_impl.kind() == BlockKind::Algebraic && blk.inputs.is_empty() {
-            blk_impl.step_algebraic(&cx, &[], &mut |o, v| {
-                debug_assert!(
-                    o < blk.outputs.len(),
-                    "source emitted out-of-range output {o}"
-                );
-                values[blk.outputs[o].0 as usize] = v;
-            });
+            blk_impl.step_algebraic(&cx, &[], &mut |o, v| store_output(blk, values, probe, o, v));
+            finish_firing(probe, blk.id, Pass::Seed)?;
         }
     }
-    values
+    Ok(())
+}
+
+/// A fault belongs to an instance (not a class), even for two identical blocks.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct EvaluationFault {
+    pub(crate) block: BlockId,
+    pub(crate) pass: Pass,
+    pub(crate) fault: Fault,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pass {
+    Seed,
+    StateEntry,
+    Emit,
+    Update,
+}
+
+fn finish_firing(probe: Probe<'_>, block: BlockId, pass: Pass) -> Result<(), EvaluationFault> {
+    if probe.is_faulted()
+        && let Some(fault) = probe.fault()
+    {
+        return Err(EvaluationFault { block, pass, fault });
+    }
+    Ok(())
+}
+
+fn store_output(
+    blk: &BlockInstance,
+    values: &mut [Value],
+    probe: Probe<'_>,
+    port: usize,
+    value: Value,
+) {
+    debug_assert!(port < blk.outputs.len(), "out-of-range output {port}");
+    if probe.enabled() {
+        if let Value::Real(real) = value {
+            probe.observe(Site::Output(port), real);
+        }
+        if probe.is_faulted() {
+            return;
+        }
+    }
+    values[blk.outputs[port].0 as usize] = value;
 }
 
 /// The shadow arrays of the settled-value rule: `w`, `s`, and `i` at the initial frame only.
@@ -313,6 +429,27 @@ fn shadow_step(
 /// (emit-then-separately-update) ordering and why it is required. This function does not panic when
 /// BUILD's validated model, schedule, block, and state-layout invariants hold.
 pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
+    // Reference execution: without a recorder no firing can return a numeric fault.
+    let _ = eval_frame::<false>(ctx, t_now, Probe::default(), None);
+}
+
+/// In-place instrumented evaluator. Refusal here is *not* an atomic frame operation.
+#[cfg(test)]
+pub(crate) fn eval_with_probe(
+    ctx: &mut EvalContext,
+    t_now: f64,
+    probe: Probe<'_>,
+) -> Result<(), EvaluationFault> {
+    eval_frame::<true>(ctx, t_now, probe, None)
+}
+
+/// A checked attempt owns all writable buffers but borrows the accepted state's slot directory.
+pub(crate) fn eval_frame<const CHECKED: bool>(
+    ctx: &mut EvalContext,
+    t_now: f64,
+    probe: Probe<'_>,
+    layout: Option<(&[StateSlot], &[usize])>,
+) -> Result<(), EvaluationFault> {
     let model = ctx.model;
     let schedule = ctx.schedule;
     let blocks = ctx.blocks;
@@ -330,8 +467,13 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
         shadow_scratch,
         t,
     } = &mut *ctx.state;
+    // Specialize the reference loop even in a host that links both execution modes.
+    let probe = if CHECKED { probe } else { Probe::default() };
+    let (slots, slot_of) = layout.unwrap_or((slots, slot_of));
     *t = t_now;
-    let cx = Ctx::new(t_now, diag).with_initial(initial);
+    let cx = Ctx::new(t_now, diag)
+        .with_initial(initial)
+        .with_numeric(probe);
     // The schedule must be tick-ready: `compile` fills `driver_of` (a bare `topo_sort` result does
     // not). Caught in debug so a direct `topo_sort` → `eval_tick` misuse fails loudly, not via an
     // out-of-range gather.
@@ -343,6 +485,7 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
 
     // PASS 1 — emit (atomic block firing: all of a block's outputs are produced in one call).
     for &bid in &schedule.order {
+        let cx = cx.for_block(bid);
         let blk = &model.blocks[bid.0 as usize];
         let blk_impl = blocks[bid.0 as usize].as_ref();
         let view = ShadowView {
@@ -359,28 +502,32 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
             scratch,
         );
         let inputs = &scratch[..n];
+        let mut emit = |o, v| {
+            // Blocks call this through dyn FnMut; specialize the callback itself as well.
+            let output_probe = if CHECKED { probe } else { Probe::default() };
+            store_output(blk, values, output_probe, o, v);
+        };
         match blk_impl.kind() {
             BlockKind::Algebraic => {
-                blk_impl.step_algebraic(&cx, inputs, &mut |o, v| {
-                    debug_assert!(
-                        o < blk.outputs.len(),
-                        "block emitted out-of-range output {o}"
-                    );
-                    values[blk.outputs[o].0 as usize] = v;
-                });
+                // Observe gathered Real wires before a comparison, reduction or cast.
+                // Stateful blocks can have feedback cuts: gathering is not a read by the equation.
+                if probe.enabled() {
+                    for (port, value) in inputs.iter().enumerate() {
+                        if let Value::Real(real) = value {
+                            probe.observe(Site::Input(port), *real);
+                            finish_firing(probe, bid, Pass::Emit)?;
+                        }
+                    }
+                }
+                blk_impl.step_algebraic(&cx, inputs, &mut emit);
             }
             BlockKind::Stateful => {
                 let slot = slots[slot_of[bid.0 as usize]];
                 let region = &words[slot.offset..slot.offset + slot.len];
-                blk_impl.emit_from_state(&cx, inputs, region, &mut |o, v| {
-                    debug_assert!(
-                        o < blk.outputs.len(),
-                        "block emitted out-of-range output {o}"
-                    );
-                    values[blk.outputs[o].0 as usize] = v;
-                });
+                blk_impl.emit_from_state(&cx, inputs, region, &mut emit);
             }
         }
+        finish_firing(probe, bid, Pass::Emit)?;
         // The event plan's shadow pass: a marked logic block's `w` and `s`, right after it emits
         // (its inputs' producers come earlier in the order).
         if let Some(sources) = schedule.events.step(bid.0 as usize) {
@@ -417,8 +564,10 @@ pub fn eval_tick(ctx: &mut EvalContext, t_now: f64) {
         let inputs = &scratch[..n];
         let slot = slots[slot_of[bid.0 as usize]];
         let region = &mut words[slot.offset..slot.offset + slot.len];
-        blk_impl.update_state(&cx, inputs, region);
+        blk_impl.update_state(&cx.for_block(bid), inputs, region);
+        finish_firing(probe, bid, Pass::Update)?;
     }
+    Ok(())
 }
 
 /// Public alias for [`eval_tick`] used by `06`/`08` (`01` §6.2: the same function).

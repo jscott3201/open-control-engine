@@ -4,8 +4,8 @@ use oce_diag::DiagCode;
 use oce_model::{BlockId, Connection, Connector, ConnectorId, Dir, ValueType};
 
 use super::AssignmentTracker;
+use crate::resolve::ResolverDiagnostics;
 use crate::resolve::connection_endpoints::EndpointId;
-use oce_diag::DiagnosticList;
 
 #[test]
 fn reassigned_child_inputs_are_refused_in_connector_order() {
@@ -16,7 +16,7 @@ fn reassigned_child_inputs_are_refused_in_connector_order() {
         assert!(tracker.record(ConnectorId(id), EndpointId(0), &target));
         assert!(!tracker.record(ConnectorId(id), EndpointId(0), &target));
     }
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     tracker.emit_diagnostics(&[], &[], &mut diags);
 
     let subjects: Vec<&str> = diags
@@ -39,7 +39,7 @@ fn single_assignments_pass_and_distinct_sources_are_named() {
     assert!(tracker.record(ConnectorId(9), EndpointId(1), "urn:child:p"));
     assert!(!tracker.record(ConnectorId(9), EndpointId(2), "urn:child:p"));
     assert!(tracker.record(ConnectorId(2), EndpointId(1), "urn:child:q"));
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     tracker.emit_diagnostics(&[], &[], &mut diags);
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].subject.as_deref(), Some("urn:child:p"));
@@ -71,7 +71,7 @@ fn a_boundary_reached_input_with_a_wire_from_an_output_is_refused_as_mixed() {
     let mut tracker = AssignmentTracker::default();
     assert!(tracker.record(ConnectorId(2), EndpointId(3), "urn:child:p"));
     assert!(tracker.record(ConnectorId(3), EndpointId(3), "urn:child:q"));
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     tracker.emit_diagnostics(&[wire(0, 2)], &wiring_table(), &mut diags);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].code, DiagCode::SingleAssignment);
@@ -88,7 +88,7 @@ fn the_mixed_refusal_takes_precedence_over_the_boundary_count() {
     let mut tracker = AssignmentTracker::default();
     assert!(tracker.record(ConnectorId(2), EndpointId(3), "urn:child:p"));
     assert!(!tracker.record(ConnectorId(2), EndpointId(4), "urn:child:p"));
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     tracker.emit_diagnostics(&[wire(0, 2)], &wiring_table(), &mut diags);
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(
@@ -102,7 +102,7 @@ fn a_wire_from_an_input_is_not_counted_as_a_driver() {
     // An input→input edge is Step 10's direction refusal, not a second driver.
     let mut tracker = AssignmentTracker::default();
     assert!(tracker.record(ConnectorId(2), EndpointId(3), "urn:child:p"));
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     tracker.emit_diagnostics(&[wire(1, 2)], &wiring_table(), &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -111,7 +111,7 @@ fn a_wire_from_an_input_is_not_counted_as_a_driver() {
 fn a_wire_into_an_input_no_boundary_reaches_is_not_this_pass() {
     let mut tracker = AssignmentTracker::default();
     assert!(tracker.record(ConnectorId(2), EndpointId(3), "urn:child:p"));
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     tracker.emit_diagnostics(&[wire(0, 3)], &wiring_table(), &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -120,7 +120,7 @@ fn a_wire_into_an_input_no_boundary_reaches_is_not_this_pass() {
 fn a_wire_whose_source_is_out_of_range_is_not_counted() {
     let mut tracker = AssignmentTracker::default();
     assert!(tracker.record(ConnectorId(2), EndpointId(3), "urn:child:p"));
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     tracker.emit_diagnostics(&[wire(99, 2)], &wiring_table(), &mut diags);
     assert!(diags.is_empty(), "{diags:?}");
 }
@@ -164,7 +164,7 @@ fn every_block_under_one_instance_iri_mints_its_own_identities() {
     )
     .expect("parses");
     let represented: HashSet<&str> = ["urn:a.m", "urn:a.in0"].into_iter().collect();
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     super::refuse_minted_aliases(
         &doc,
         &represented,
@@ -224,7 +224,7 @@ fn a_boundary_driven_input_listed_twice_mints_at_its_first_position_only() {
     )
     .expect("parses");
     let represented: HashSet<&str> = ["urn:a.in2", "urn:a.in0"].into_iter().collect();
-    let mut diags = DiagnosticList::new();
+    let mut diags = ResolverDiagnostics::new();
     super::refuse_minted_aliases(
         &doc,
         &represented,

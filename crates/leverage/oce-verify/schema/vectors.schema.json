@@ -27,13 +27,35 @@
           "description": "The class path of the block that warns, for example \"CDL.Utilities.Assert\". A class, not\nan instance.",
           "type": "string"
         },
+        "code": {
+          "description": "Stable runtime warning code.",
+          "enum": [
+            "moving-average-coalesced",
+            "derivative-time-constant-clamped",
+            "atan2-both-zero",
+            "log-domain",
+            "extractor-empty",
+            "extractor-index-clamped",
+            "calendar-time-unavailable",
+            "sun-rise-set-unavailable",
+            "assert-condition-false",
+            "sample-trigger-span"
+          ],
+          "type": "string"
+        },
+        "instance_path": {
+          "description": "The nonempty authored instance IRI, matched byte for byte when present.",
+          "minLength": 1,
+          "type": "string"
+        },
         "message": {
           "description": "The warning's message, matched byte for byte when present.",
           "type": "string"
         }
       },
       "required": [
-        "block"
+        "block",
+        "code"
       ],
       "type": "object"
     },

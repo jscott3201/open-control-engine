@@ -39,7 +39,7 @@ fn goldens() -> Vec<Golden> {
             name: "every_field",
             source: fixture_bytes("sets/every_field.json"),
             canonical: "canonical/every_field.json",
-            spec_id: "spec:fnv1a128:ee654a0cb554fd824490e4a43fe5afd7",
+            spec_id: "spec:fnv1a128:c69733ab1be247714bc1ac125dd843b9",
         },
         Golden {
             name: "tolerance_every_key",

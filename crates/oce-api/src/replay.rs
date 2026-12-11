@@ -10,9 +10,31 @@ use crate::{
 /// Inclusive canonical per-record byte limit: 64 MiB. Hosts also bound transport/envelope buffering.
 pub const MAX_REPLAY_BYTES: usize = 64 * 1024 * 1024;
 
-/// Closed replay comparison policy. This is not a conformance tolerance or platform qualification.
+/// Replay comparison policy. Revision 1 accepts only [`Self::ExactBits`].
+/// This is not a conformance tolerance or platform qualification.
+///
+/// ```compile_fail,E0004
+/// use oce_api::ReplayExactness::{self, *};
+/// fn inspect(value: ReplayExactness) {
+///     match value {
+///         ExactBits => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_api::ReplayExactness::{self, *};
+/// fn inspect(value: ReplayExactness) {
+///     match value {
+///         ExactBits => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplayExactness {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Every native value and diagnostic field agrees exactly; Real values compare raw bits.
     ExactBits,
 }
@@ -41,8 +63,43 @@ impl fmt::Display for ReplayContentId {
 /// Compatibility checks descriptor fields in canonical order, then target. Comparison checks
 /// compatibility/placement, time, inputs, outputs, then diagnostics (each in stored order).
 /// Index-bearing mismatches name the first unequal row, or the common length on count mismatch.
+///
+/// ```compile_fail,E0004
+/// use oce_api::ReplayError::{self, *};
+/// fn inspect(value: ReplayError) {
+///     match value {
+///         TooLarge { .. } | Header | UnsupportedFormat { .. } | Length { .. }
+///         | Integrity | WorkspaceLimit | UnsupportedExactness { .. }
+///         | UnknownPlacement { .. } | UnknownValue { .. } | UnknownSeverity { .. }
+///         | UnknownWarningCode { .. } | Utf8 { .. } | Noncanonical { .. }
+///         | MalformedDescriptor | EnumDomain { .. } | NonFiniteTime
+///         | DescriptorMismatch(..) | TargetMismatch | TimeMismatch
+///         | InputMismatch { .. } | OutputMismatch { .. }
+///         | DiagnosticMismatch { .. } => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_api::ReplayError::{self, *};
+/// fn inspect(value: ReplayError) {
+///     match value {
+///         TooLarge { .. } | Header | UnsupportedFormat { .. } | Length { .. }
+///         | Integrity | WorkspaceLimit | UnsupportedExactness { .. }
+///         | UnknownPlacement { .. } | UnknownValue { .. } | UnknownSeverity { .. }
+///         | UnknownWarningCode { .. } | Utf8 { .. } | Noncanonical { .. }
+///         | MalformedDescriptor | EnumDomain { .. } | NonFiniteTime
+///         | DescriptorMismatch(..) | TargetMismatch | TimeMismatch
+///         | InputMismatch { .. } | OutputMismatch { .. }
+///         | DiagnosticMismatch { .. } => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReplayError {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Supplied or encoded bytes exceed the inclusive public bound.
     #[error("replay record exceeds the byte limit")]
     TooLarge {
@@ -95,6 +152,12 @@ pub enum ReplayError {
     UnknownSeverity {
         /// Carried tag.
         tag: u8,
+    },
+    /// Unrecognized canonical runtime warning code.
+    #[error("unknown replay warning code at {offset}")]
+    UnknownWarningCode {
+        /// Start of the length-prefixed spelling.
+        offset: usize,
     },
     /// A length-delimited string is not UTF-8.
     #[error("invalid replay UTF-8 at {offset}")]
@@ -240,7 +303,7 @@ impl ReplayRecord {
         1
     }
 
-    /// Closed comparison policy, never a tolerance policy.
+    /// Replay comparison policy. Revision 1 accepts only [`ReplayExactness::ExactBits`].
     #[must_use]
     pub fn exactness(&self) -> ReplayExactness {
         ReplayExactness::ExactBits
@@ -338,6 +401,8 @@ impl ReplayRecord {
             .zip(actual)
             .position(|(a, b)| {
                 a.block != b.block
+                    || a.block_index != b.block_index
+                    || a.code != b.code
                     || a.message != b.message
                     || a.t.to_bits() != b.t.to_bits()
                     || a.level != b.level

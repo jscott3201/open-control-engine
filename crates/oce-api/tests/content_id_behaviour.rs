@@ -6,9 +6,7 @@
 //! schedule, which authored order may change.
 
 // Shared helper, declared once for this binary in its root `facade.rs`.
-use crate::content_id_corpus as corpus;
-#[path = "../../oce-graph/tests/support/frame_schedule.rs"]
-mod frame_schedule;
+use crate::{content_id_corpus as corpus, frame_schedule};
 
 use std::collections::BTreeMap;
 
@@ -55,7 +53,7 @@ enum Frame {
     Accepted {
         outputs: BTreeMap<String, String>,
         state: BTreeMap<String, Vec<u64>>,
-        warnings: Vec<String>,
+        warnings: Vec<(String, String, String, String, u64, String)>,
     },
 }
 
@@ -114,10 +112,19 @@ fn run(engine: &mut Engine, namespace: &str) -> Vec<Frame> {
                 (name, words[slot.offset..slot.offset + slot.len].to_vec())
             })
             .collect();
-        let mut warnings: Vec<String> = completed
+        let mut warnings: Vec<_> = completed
             .diagnostics()
             .iter()
-            .map(|event| normal(&format!("{event:?}")))
+            .map(|event| {
+                (
+                    normal(completed.instance_path(event.block_index).unwrap()),
+                    event.block.clone(),
+                    event.code.as_str().to_owned(),
+                    normal(&event.message),
+                    event.t.to_bits(),
+                    format!("{:?}", event.level),
+                )
+            })
             .collect();
         warnings.sort();
         frames.push(Frame::Accepted {

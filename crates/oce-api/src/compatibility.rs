@@ -56,7 +56,7 @@ impl fmt::Display for CatalogContentId {
 /// let receipt = oce_api::CompatibilityDescriptor::current(None);
 /// let bytes = receipt.to_string();
 /// assert!(bytes.starts_with("oce-compatibility:1\ncatalog-schema:1\n"));
-/// assert!(bytes.ends_with("oce-api-version:0.8.0\ncontent:none\n"));
+/// assert!(bytes.ends_with("oce-api-version:0.9.0\ncontent:none\n"));
 /// receipt.check_compatible(&receipt)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -261,12 +261,37 @@ impl fmt::Display for CompatibilityDescriptor {
     }
 }
 
-/// Closed first-cause outcome of [`CompatibilityDescriptor::check_compatible`].
+/// First-cause outcome of [`CompatibilityDescriptor::check_compatible`].
 ///
 /// Equality is required, never inferred from SemVer ranges. These causes describe public facts
 /// only; they are not state restore errors or security decisions. Display text is explanatory.
+///
+/// ```compile_fail,E0004
+/// use oce_api::CompatibilityMismatch::{self, *};
+/// fn inspect(value: CompatibilityMismatch) {
+///     match value {
+///         DescriptorRevision | CatalogSchema | CatalogContent | IoSchema
+///         | ValueSchema | ParameterSchema | ExecutionProfile | Build
+///         | ContentIdPresence | ContentIdMismatch => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_api::CompatibilityMismatch::{self, *};
+/// fn inspect(value: CompatibilityMismatch) {
+///     match value {
+///         DescriptorRevision | CatalogSchema | CatalogContent | IoSchema
+///         | ValueSchema | ParameterSchema | ExecutionProfile | Build
+///         | ContentIdPresence | ContentIdMismatch => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompatibilityMismatch {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Either descriptor revision is unsupported (not 1).
     DescriptorRevision,
     /// Canonical catalog schema revisions differ.

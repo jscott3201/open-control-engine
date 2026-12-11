@@ -176,7 +176,7 @@ fn a_long_token_is_quoted_as_an_excerpt_with_its_format_characters_escaped() {
         "@graph": [ { "@id": "urn:n", "S231:hasInput": { "@id": token } } ]
     }))
     .expect_err("past the budget");
-    let quoted = format!("p:\\u{{200B}}{}…", "k".repeat(59));
+    let quoted = format!("p:\\u{{200B}}{}", "k".repeat(200));
     let expanded = BUDGET + 3 + token.len() - 2;
     assert_eq!(refused.len(), 1);
     assert_eq!(
@@ -528,7 +528,7 @@ fn once_an_expansion_does_not_fit_no_later_one_is_made_and_nothing_more_is_raise
         node: Some("urn:n"),
     };
     let mut budget = ExpansionBudget::new();
-    let mut diags = DiagnosticList::new();
+    let mut diags = AuthoredDiagnostics::new();
     assert!(!budget.has_ended());
     assert_eq!(
         budget
@@ -561,20 +561,22 @@ fn once_an_expansion_does_not_fit_no_later_one_is_made_and_nothing_more_is_raise
 }
 
 #[test]
-fn a_node_whose_long_own_id_does_not_fit_is_the_subject_whole() {
-    // The message quotes 64 bytes of the token; the subject is the identity as written.
-    let token = format!("p:{}", "k".repeat(200));
+fn a_node_whose_long_own_id_does_not_fit_is_named_by_its_excerpt() {
+    // The override fits in the display prefix; the three-byte character crosses its 509-byte cut.
+    let lead = format!("p:\u{202e}{}", "k".repeat(503));
+    let token = format!("{lead}界{}", "k".repeat((1 << 20) - 511));
     let refused = expand(&json!({
         "@context": { "p": iri(BUDGET + 3) },
         "@graph": [ { "@id": token } ]
     }))
     .expect_err("past the budget");
     assert_eq!(refused.len(), 1);
-    assert_eq!(refused[0].subject.as_deref(), Some(token.as_str()));
+    let subject = format!("p:\\u{{202E}}{}…", "k".repeat(503));
+    assert_eq!(refused[0].subject.as_deref(), Some(subject.as_str()));
     assert!(
         refused[0]
             .message
-            .starts_with(&format!("@id `p:{}…` expands to ", "k".repeat(62))),
+            .starts_with(&format!("@id `{subject}` expands to ")),
         "{}",
         refused[0].message
     );

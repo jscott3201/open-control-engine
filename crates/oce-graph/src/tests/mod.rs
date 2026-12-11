@@ -1,6 +1,7 @@
 //! BUILD and TICK tests for `oce-graph`.
 
 mod build_schedule;
+mod checked_frames;
 mod common;
 mod constructed_budget;
 mod edge_counter_feedthrough;
@@ -9,6 +10,8 @@ mod feedthrough_stateful;
 mod frame_driver;
 mod integrator_loop_cut;
 mod mixed_feedthrough_block_loop;
+mod numeric_corpus;
+mod numeric_faults;
 mod pid_feedthrough;
 mod state_budget;
 mod tick_eval;

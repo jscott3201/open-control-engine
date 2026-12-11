@@ -3,8 +3,10 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 
+use crate::findings::Findings;
 use oce_blocks::{ParamRule, ParameterKindFault, lookup, parameter_kind_fault};
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use oce_diag::quoted_identifier;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, ModelGraph, ParamTable, Value, ValueType, enum_descriptor};
 
 use super::{block_subject_of, params_arrays, params_flattened, params_kinds};
@@ -13,7 +15,7 @@ use super::{block_subject_of, params_arrays, params_flattened, params_kinds};
 ///
 /// Unknown classes are skipped here for parity with `check_port_types`: `oce-api` owns the typed
 /// load error for unresolved block implementations.
-pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut DiagnosticList) {
+pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut Findings) {
     for blk in &model.blocks {
         let mut names = HashSet::with_capacity(blk.params.values.len());
         for (name, _) in &blk.params.values {
@@ -23,7 +25,8 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut DiagnosticList)
                         DiagCode::DuplicateParameter,
                         format!(
                             "block `{}` carries duplicate parameter name `{name}`",
-                            blk.class_iri
+                            quoted_identifier(&blk.class_iri),
+                            name = quoted_identifier(name.as_ref())
                         ),
                     )
                     .with_subject(block_subject_of(blk))
@@ -49,7 +52,8 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut DiagnosticList)
                     diags,
                     format!(
                         "enum parameter `{name}` on block `{}` is outside its canonical descriptor",
-                        blk.class_iri
+                        quoted_identifier(&blk.class_iri),
+                        name = quoted_identifier(name.as_ref())
                     ),
                 );
             }
@@ -71,7 +75,7 @@ pub(crate) fn check_block_params(model: &ModelGraph, diags: &mut DiagnosticList)
     }
 }
 
-fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut DiagnosticList) {
+fn check_rule(blk: &BlockInstance, rule: ParamRule, diags: &mut Findings) {
     match rule {
         ParamRule::Required { name, .. } if find_param(&blk.params, name).is_none() => {
             diags.push(
@@ -680,7 +684,7 @@ fn real_equal(left: f64, right: f64) -> bool {
     matches!(left.partial_cmp(&right), Some(Ordering::Equal))
 }
 
-fn push_range_error(blk: &BlockInstance, diags: &mut DiagnosticList, message: String) {
+fn push_range_error(blk: &BlockInstance, diags: &mut Findings, message: String) {
     diags.push(
         Diagnostic::error(DiagCode::ParameterOutOfRange, message)
             .with_subject(block_subject_of(blk)),

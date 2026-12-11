@@ -6,8 +6,8 @@ use std::sync::Arc;
 use oce_diag::{DiagCode, Diagnostic};
 use oce_model::ConnectorId;
 
+use super::super::ResolverDiagnostics;
 use super::finalize_diags;
-use oce_diag::DiagnosticList;
 
 /// Diagnostics whose subjects are drawn from `subjects` in a fixed interleaving.
 fn diagnostics(subjects: &[Arc<str>]) -> Vec<Diagnostic> {
@@ -41,16 +41,20 @@ fn shared_and_separate_subject_allocations_sort_identically() {
         ("urn:leaf:u", ConnectorId(1)),
     ]);
     let subjects: Vec<Arc<str>> = names.iter().map(|name| Arc::from(*name)).collect();
-    let shared = finalize_diags(diagnostics(&subjects).into_iter().collect(), &conn_of_iri);
-    let separate: DiagnosticList = diagnostics(&subjects)
-        .into_iter()
-        .map(|mut diagnostic| {
-            diagnostic.subject = diagnostic
-                .subject
-                .map(|subject| Arc::from(subject.to_string()));
-            diagnostic
-        })
-        .collect();
+    let mut list = ResolverDiagnostics::new();
+    for d in diagnostics(&subjects) {
+        list.push(d);
+    }
+    let shared = finalize_diags(list, &conn_of_iri);
+    let mut separate = ResolverDiagnostics::new();
+    for d in diagnostics(&subjects).into_iter().map(|mut diagnostic| {
+        diagnostic.subject = diagnostic
+            .subject
+            .map(|subject| Arc::from(subject.to_string()));
+        diagnostic
+    }) {
+        separate.push(d);
+    }
     let separate = finalize_diags(separate, &conn_of_iri);
     assert_eq!(shared, separate);
     let order: Vec<Option<&str>> = shared
@@ -60,7 +64,8 @@ fn shared_and_separate_subject_allocations_sort_identically() {
     let mut expected = vec![Some("urn:leaf:u"); 2];
     expected.push(Some("connector#2"));
     expected.push(Some("connector#2"));
-    expected.extend([Some(long.as_str()); 5]);
+    let shown = oce_diag::quoted_identifier(&long);
+    expected.extend([Some(shown.as_str()); 5]);
     expected.push(None);
     expected.push(Some("urn:other"));
     assert_eq!(order, expected);

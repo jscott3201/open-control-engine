@@ -98,21 +98,19 @@ pub(crate) fn run(args: &CheckArgs, streams: &mut Streams<'_>) -> Outcome {
         }
         Err(Stop::Refused) => return refused(report),
     };
-    let loaded = id::load(&cxf).and_then(|(engine, load)| {
-        id::content_id(&engine).map(|content_id| (engine, load, content_id))
-    });
+    let loaded = id::load(&cxf, "document");
     drop(cxf);
     let (engine, load, content_id) = match loaded {
         Ok(loaded) => loaded,
         Err(refusal) => {
-            refusal.record(&mut report);
+            refusal.record(&mut report, "input");
             return refused(report);
         }
     };
     let loaded = Loaded {
         engine: &engine,
         load: &load,
-        content_id,
+        content_id: content_id.to_string(),
     };
     match collect(&mut report, loaded, MAX_CHECK_REPORT_BYTES) {
         Ok(collected) => {

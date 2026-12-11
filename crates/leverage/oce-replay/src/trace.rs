@@ -16,8 +16,10 @@
 //! [`Trace::bytes_per_frame`] computes it from the metadata and [`Trace::frame_bytes`] from the
 //! columns' actual lengths; the two agree for every run (`rows × bytes_per_frame`), which the
 //! crate's tests assert for every corpus fixture. Sparse rows count as follows toward
-//! `max_trace_bytes` ([`Trace::byte_size`]): a diagnostic row 24 bytes plus its two strings, a
-//! refusal row 16 bytes plus its message (or input path), a snapshot 16 bytes plus its encoding.
+//! `max_trace_bytes` ([`Trace::byte_size`]): a diagnostic row costs 24 bytes plus class and
+//! message bytes, 8 plus code bytes, 4 for its block index, 1 for path presence, and 8 plus
+//! path bytes when present. A refusal costs 16 bytes plus its message (or input path);
+//! a snapshot costs 16 bytes plus its encoding.
 
 use oce_api::{AssertLevel, EngineStateSnapshot, NonFiniteInputPolicy, OcError, Value};
 
@@ -159,6 +161,12 @@ impl TraceColumn {
 /// One warning the engine emitted on an accepted frame (the engine emits Warning only).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DiagnosticRow {
+    /// Executable-local block index.
+    pub block_index: u32,
+    /// Stable warning cause.
+    pub code: oce_api::RuntimeWarningCode,
+    /// Authored IRI from the executing facade, when available.
+    pub instance_path: Option<String>,
     /// The trace row.
     pub frame: u64,
     /// The producing block's diagnostic source.
@@ -197,6 +205,10 @@ pub enum EngineRefusal {
     /// Later frames would be refused the same way, so it **stops the run** whatever
     /// [`crate::OnRefusal`] says.
     Run,
+    /// A checked frame encountered a non-finite boundary value, equation or state.
+    Numeric,
+    /// A checked frame exceeded its reserved warning storage.
+    WarningStorage,
 }
 
 impl EngineRefusal {
@@ -212,13 +224,15 @@ impl EngineRefusal {
             OcError::TimeRegression { .. } => Self::TimeRegression,
             OcError::NonFiniteTimeStep { .. } => Self::NonFiniteTimeStep,
             OcError::ModelTimeUnrepresentable { .. } => Self::ModelTimeUnrepresentable,
+            OcError::Numeric { .. } => Self::Numeric,
+            OcError::WarningStorage { .. } => Self::WarningStorage,
             _ => Self::Run,
         }
     }
 
     /// The canonical tag: the variants in declaration order from 0.
     #[must_use]
-    pub fn tag(self) -> u8 {
+    pub const fn tag(self) -> u8 {
         self as u8
     }
 }
@@ -295,6 +309,8 @@ pub struct TraceMeta {
     pub on_refusal: OnRefusal,
     /// The non-finite input policy the replay set on its engine (decision 12).
     pub non_finite: NonFiniteInputPolicy,
+    /// Execution mode of the loaded engine that produced these rows.
+    pub execution_mode: oce_api::ExecutionMode,
     /// Whether input columns are retained.
     pub retains_inputs: bool,
     /// Snapshot cadence, every N rows.

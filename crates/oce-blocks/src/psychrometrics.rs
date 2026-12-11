@@ -7,9 +7,11 @@
 //! panic-free; non-finite runtime values and singular pressure configurations fail closed to
 //! canonical NaN outputs instead of emitting plausible finite values.
 
+use crate::numeric::Expression;
 use oce_model::Value;
 
 use crate::math;
+use crate::numeric::Probe;
 use crate::{Block, BlockKind, BlockSignature, Ctx, PortKind, emit_real, read_real};
 
 const KELVIN_OFFSET: f64 = 273.15;
@@ -41,7 +43,7 @@ impl Block for DewPointTDryBulPhi {
         true
     }
 
-    fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
+    fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let t_dry_bulb = read_real(inputs, 0);
         let phi = read_real(inputs, 1);
         if !t_dry_bulb.is_finite() || !phi.is_finite() {
@@ -49,13 +51,18 @@ impl Block for DewPointTDryBulPhi {
             return;
         }
 
-        let p_w = phi * saturation_pressure(t_dry_bulb);
+        let p_w = ctx.numeric.real(
+            Expression::VaporPressure,
+            phi * saturation_pressure(ctx.numeric, t_dry_bulb),
+        );
         if !p_w.is_finite() || p_w <= 0.0 {
             emit_real(0, f64::NAN, emit);
             return;
         }
 
-        let alpha = math::log(p_w / 1000.0);
+        let alpha = ctx
+            .numeric
+            .real(Expression::LogVaporPressure, math::log(p_w / 1000.0));
         let dew_c = 6.54
             + 14.526 * alpha
             + 0.7389 * alpha * alpha
@@ -99,7 +106,7 @@ impl Block for SpecificEnthalpyTDryBulPhi {
         true
     }
 
-    fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
+    fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let t_dry_bulb = read_real(inputs, 0);
         let phi = read_real(inputs, 1);
         if !t_dry_bulb.is_finite()
@@ -112,15 +119,30 @@ impl Block for SpecificEnthalpyTDryBulPhi {
         }
 
         let t_c = t_dry_bulb - KELVIN_OFFSET;
-        let p_w = phi * saturation_pressure(t_dry_bulb);
-        let denominator = self.p_atm - p_w;
+        let p_w = ctx.numeric.real(
+            Expression::VaporPressure,
+            phi * saturation_pressure(ctx.numeric, t_dry_bulb),
+        );
+        let denominator = ctx
+            .numeric
+            .real(Expression::PressureDifference, self.p_atm - p_w);
         if !p_w.is_finite() || !denominator.is_finite() || denominator <= 0.0 {
             emit_real(0, f64::NAN, emit);
             return;
         }
 
-        let w = HUMIDITY_RATIO_COEFFICIENT * p_w / denominator;
-        let h = 1006.0 * t_c + w * (2_501_014.5 + 1860.0 * t_c);
+        let w = ctx.numeric.real(
+            Expression::HumidityRatio,
+            HUMIDITY_RATIO_COEFFICIENT * p_w / denominator,
+        );
+        let dry = ctx.numeric.real(Expression::DryAirEnthalpy, 1006.0 * t_c);
+        let vapor = ctx
+            .numeric
+            .real(Expression::VaporEnthalpy, 2_501_014.5 + 1860.0 * t_c);
+        let h = dry
+            + ctx
+                .numeric
+                .real(Expression::MoistureContribution, w * vapor);
         emit_real(0, h, emit);
     }
 }
@@ -149,7 +171,7 @@ impl Block for WetBulbTDryBulPhi {
         true
     }
 
-    fn step_algebraic(&self, _ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
+    fn step_algebraic(&self, ctx: &Ctx<'_>, inputs: &[Value], emit: &mut dyn FnMut(usize, Value)) {
         let t_dry_bulb = read_real(inputs, 0);
         let phi = read_real(inputs, 1);
         if !t_dry_bulb.is_finite() || !phi.is_finite() {
@@ -158,18 +180,27 @@ impl Block for WetBulbTDryBulPhi {
         }
 
         let t_c = t_dry_bulb - KELVIN_OFFSET;
-        let rh_per = 100.0 * phi;
+        let rh_per = ctx.numeric.real(Expression::PercentHumidity, 100.0 * phi);
         if !rh_per.is_finite() {
             emit_real(0, f64::NAN, emit);
             return;
         }
 
-        let wet_bulb = KELVIN_OFFSET
-            + t_c * math::atan(0.151_977 * math::sqrt(rh_per + 8.313_659))
-            + math::atan(t_c + rh_per)
-            - math::atan(rh_per - 1.676_331)
-            + 0.003_918_38 * math::pow(rh_per, 1.5) * math::atan(0.023_101 * rh_per)
-            - 4.686_035;
+        let root = ctx.numeric.real(
+            Expression::HumiditySquareRoot,
+            math::sqrt(rh_per + 8.313_659),
+        );
+        let dry = ctx
+            .numeric
+            .real(Expression::DryBulbTerm, t_c * math::atan(0.151_977 * root));
+        let argument = ctx
+            .numeric
+            .real(Expression::TemperaturePlusHumidity, t_c + rh_per);
+        let partial = KELVIN_OFFSET + dry + math::atan(argument) - math::atan(rh_per - 1.676_331);
+        let power = ctx
+            .numeric
+            .real(Expression::HumidityToPower15, math::pow(rh_per, 1.5));
+        let wet_bulb = partial + 0.003_918_38 * power * math::atan(0.023_101 * rh_per) - 4.686_035;
         emit_real(0, wet_bulb, emit);
     }
 }
@@ -183,35 +214,53 @@ const fn psychrometric_signature(class_path: &'static str) -> BlockSignature {
     }
 }
 
-fn saturation_pressure(t_sat: f64) -> f64 {
-    regularized_step(
-        t_sat - 273.16,
-        saturation_pressure_liquid(t_sat),
-        sublimation_pressure_ice(t_sat),
-        1.0,
+fn saturation_pressure(probe: Probe<'_>, t_sat: f64) -> f64 {
+    // The regularized step blends only within one kelvin of the triple point.
+    // Outside it, the discarded approximation has no bearing on the pressure.
+    let x = t_sat - 273.16;
+    if x > 1.0 {
+        return saturation_pressure_liquid(probe, t_sat);
+    }
+    if x < -1.0 {
+        return sublimation_pressure_ice(probe, t_sat);
+    }
+    let liquid = saturation_pressure_liquid(probe, t_sat);
+    let ice = sublimation_pressure_ice(probe, t_sat);
+    x * (x * x - 3.0) * (ice - liquid) / 4.0 + (liquid + ice) / 2.0
+}
+
+fn saturation_pressure_liquid(probe: Probe<'_>, t_sat: f64) -> f64 {
+    let term = probe.real(
+        Expression::LiquidPressureExponentTerm,
+        4102.99 / (t_sat - 35.719),
+    );
+    probe.real(
+        Expression::LiquidSaturationPressure,
+        611.657 * math::exp(17.2799 - term),
     )
 }
 
-fn saturation_pressure_liquid(t_sat: f64) -> f64 {
-    611.657 * math::exp(17.2799 - 4102.99 / (t_sat - 35.719))
-}
-
-fn sublimation_pressure_ice(t_sat: f64) -> f64 {
+fn sublimation_pressure_ice(probe: Probe<'_>, t_sat: f64) -> f64 {
     let r1 = t_sat / 273.16;
-    let exponent = -13.928_169_0 - (-13.928_169_0) * math::pow(r1, -1.5) + 34.707_823_8
-        - 34.707_823_8 * math::pow(r1, -1.25);
-    math::exp(exponent) * 611.657
-}
-
-fn regularized_step(x: f64, y1: f64, y2: f64, x_small: f64) -> f64 {
-    if x > x_small {
-        y1
-    } else if x < -x_small {
-        y2
-    } else if x_small > 0.0 {
-        let ratio = x / x_small;
-        ratio * (ratio * ratio - 3.0) * (y2 - y1) / 4.0 + (y1 + y2) / 2.0
-    } else {
-        (y1 + y2) / 2.0
-    }
+    let first_power = probe.real(Expression::IcePressurePowerNegative15, math::pow(r1, -1.5));
+    let first_term = probe.real(
+        Expression::IcePressureTermNegative15,
+        -13.928_169_0 * first_power,
+    );
+    let second_power = probe.real(
+        Expression::IcePressurePowerNegative125,
+        math::pow(r1, -1.25),
+    );
+    let second_term = probe.real(
+        Expression::IcePressureTermNegative125,
+        34.707_823_8 * second_power,
+    );
+    let exponent = probe.real(
+        Expression::IcePressureExponent,
+        -13.928_169_0 - first_term + 34.707_823_8 - second_term,
+    );
+    probe.real(
+        Expression::IceSublimationPressure,
+        math::exp(exponent) * 611.657,
+    )
 }

@@ -61,6 +61,7 @@ mod diagnostics;
 mod engine;
 mod enumerations;
 mod error;
+mod execution_mode;
 mod export;
 mod frame;
 mod frame_inputs;
@@ -122,10 +123,15 @@ pub use enumerations::{
     enumeration_types, enumerations,
 };
 pub use error::{LoadErrorContext, OcError, OcResult};
+pub use execution_mode::ExecutionMode;
 pub use export::{ExportIncomplete, ExportReport};
 pub use frame::{CompletedFrame, PreparedInputFrame};
 pub use frame_inputs::InputDefinition;
 pub use frame_slots::{FrameSlots, SlotFrame};
+pub use oce_graph::frame::{
+    CheckedLoadError, NumericExpression, NumericFault, NumericKind, NumericOrigin, NumericPass,
+    NumericSite,
+};
 // The HostTick v1 time limit and the non-finite input policy are the core frame driver's own
 // (`oce_graph::frame`), re-exported so the facade names no second copy.
 pub use io::{
@@ -134,6 +140,7 @@ pub use io::{
 };
 pub use loading::{LoadReport, LoadedModel};
 pub use observations::{AssertEvent, AssertLevel};
+pub use oce_blocks::RuntimeWarningCode;
 /// This build's engine version: the major, minor and patch of the workspace version that the core
 /// crates and `oce-api` share (`workspace.package.version`). A pre-release or build suffix is
 /// dropped, so `0.5.0-rc.1` and `0.5.0` are the same engine version.
@@ -205,6 +212,9 @@ pub use oce_diag::DiagCode;
 /// Re-export of the shared diagnostic type: the element type of [`LoadReport::warnings`], so a
 /// binder owns it as `oce_api::Diagnostic`.
 pub use oce_diag::Diagnostic;
+/// Render an identifier for a diagnostic, using the reader's 512-byte limit before escaping
+/// invisible characters. Use the original identifier for lookup and identity comparisons.
+pub use oce_diag::quoted_identifier;
 /// Re-export of the plain-data resolved-model DTOs carried by [`LoadedModel`] (`08` §11 R-PUB-1).
 /// They are defined in `oce-model` so that this facade and the storage port share them without
 /// depending on each other; no storage trait or backend type is ever re-exported here.

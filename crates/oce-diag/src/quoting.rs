@@ -1,10 +1,9 @@
 //! How a message quotes document text: bounded (GitHub issue #602) and with every character no
 //! reader can see written as an escape (GitHub #641; owner ruling of 2026-11-12).
 //!
-//! A refusal that names a key, a token or an `@id` the document wrote copies it into its message.
-//! A hostile document can write one of any length, so a message quotes at most [`EXCERPT_BYTES`]
-//! bytes of it ([`excerpt`]), and it can hide characters in one, so a message writes each Unicode
-//! format or control character as `\u{…}` ([`visible`]).
+//! Each diagnostic producer bounds authored identifiers ([`identifier_excerpt`]) and free text
+//! ([`reader_text_excerpt`]) before rendering it. [`visible`] escapes each Unicode format or
+//! control character as `\u{…}`. Both limits include the truncation marker.
 //!
 //! A character is a format or control character when its Unicode general category is `Cf`
 //! (format) or `Cc` (control):
@@ -26,22 +25,48 @@
 
 use std::borrow::Cow;
 
-/// The most bytes of one key, token or subject a message quotes.
+/// Maximum bytes of authored free text before escaping, including any truncation marker.
 pub const EXCERPT_BYTES: usize = 64;
 
-/// `text` whole when it is at most [`EXCERPT_BYTES`] bytes long, otherwise its longest prefix of
-/// at most that many bytes that ends on a character boundary, followed by `…`. Never panics; it
-/// allocates only when it cuts.
+/// Maximum bytes of a source subject or identifier before escaping, including any truncation marker.
+pub const IDENTIFIER_BYTES: usize = 512;
+
+/// A free-text field before escaping. On truncation the marker fits inside [`EXCERPT_BYTES`].
 #[must_use]
-pub fn excerpt(text: &str) -> Cow<'_, str> {
-    if text.len() <= EXCERPT_BYTES {
+pub fn reader_text_excerpt(text: &str) -> Cow<'_, str> {
+    bounded_excerpt(text, EXCERPT_BYTES)
+}
+
+/// An identifier before escaping. On truncation the marker fits inside [`IDENTIFIER_BYTES`].
+#[must_use]
+pub fn identifier_excerpt(text: &str) -> Cow<'_, str> {
+    bounded_excerpt(text, IDENTIFIER_BYTES)
+}
+
+/// Render an identifier for display, escaping controls and format characters after cutting
+/// on a UTF-8 boundary. The pre-escape text, including `…` when cut, fits [`IDENTIFIER_BYTES`]. Never
+/// use the returned text as a lookup key.
+#[must_use]
+pub fn quoted_identifier(text: &str) -> String {
+    let field = identifier_excerpt(text);
+    match visible(&field) {
+        Cow::Owned(escaped) => escaped,
+        Cow::Borrowed(_) => field.into_owned(),
+    }
+}
+
+fn bounded_excerpt(text: &str, limit: usize) -> Cow<'_, str> {
+    if text.len() <= limit {
         return Cow::Borrowed(text);
     }
-    let mut end = EXCERPT_BYTES;
+    let mut end = limit - '…'.len_utf8();
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    Cow::Owned(format!("{}…", &text[..end]))
+    let mut shown = String::with_capacity(end + '…'.len_utf8());
+    shown.push_str(&text[..end]);
+    shown.push('…');
+    Cow::Owned(shown)
 }
 
 /// The Unicode 17.0.0 general category `Cf`, as inclusive code-point ranges in ascending order.
@@ -121,20 +146,23 @@ pub fn is_format_or_control(c: char) -> bool {
 /// it allocates only when it escapes.
 #[must_use]
 pub fn visible(text: &str) -> Cow<'_, str> {
-    if !text.contains(is_format_or_control) {
+    use std::fmt::Write;
+    let mut hidden = text.match_indices(is_format_or_control).peekable();
+    if hidden.peek().is_none() {
         return Cow::Borrowed(text);
     }
-    Cow::Owned(
-        text.chars()
-            .map(|c| {
-                if is_format_or_control(c) {
-                    format!("\\u{{{:04X}}}", u32::from(c))
-                } else {
-                    c.to_string()
-                }
-            })
-            .collect(),
-    )
+    let mut shown = String::with_capacity(text.len());
+    let mut start = 0;
+    for (offset, matched) in hidden {
+        shown.push_str(&text[start..offset]);
+        for c in matched.chars() {
+            write!(shown, "\\u{{{:04X}}}", u32::from(c))
+                .expect("writing to a String is infallible");
+        }
+        start = offset + matched.len();
+    }
+    shown.push_str(&text[start..]);
+    Cow::Owned(shown)
 }
 
 #[cfg(test)]
@@ -142,24 +170,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_short_text_is_quoted_whole_and_a_long_one_is_cut_on_a_character_boundary() {
-        let at_limit = "k".repeat(EXCERPT_BYTES);
-        assert_eq!(excerpt(&at_limit), at_limit);
-        let over = "k".repeat(EXCERPT_BYTES + 1);
-        assert_eq!(excerpt(&over), format!("{}…", "k".repeat(EXCERPT_BYTES)));
-        // A two-byte character straddling the limit is left out whole, never split.
-        let straddling = format!("{}é", "k".repeat(EXCERPT_BYTES - 1));
-        assert_eq!(
-            excerpt(&straddling),
-            format!("{}…", "k".repeat(EXCERPT_BYTES - 1))
-        );
-        // A four-byte character ending exactly at the limit is kept.
-        let ending = format!("{}😀k", "k".repeat(EXCERPT_BYTES - 4));
-        assert_eq!(
-            excerpt(&ending),
-            format!("{}😀…", "k".repeat(EXCERPT_BYTES - 4))
-        );
-        assert_eq!(excerpt(""), "");
+    fn reader_fields_keep_fitting_text_and_include_the_marker_in_the_limit() {
+        for (limit, render) in [
+            (
+                EXCERPT_BYTES,
+                reader_text_excerpt as fn(&str) -> Cow<'_, str>,
+            ),
+            (IDENTIFIER_BYTES, identifier_excerpt),
+        ] {
+            for size in [limit - 1, limit] {
+                let fitting = "x".repeat(size);
+                assert_eq!(render(&fitting), fitting);
+            }
+            assert_eq!(
+                render(&"x".repeat(limit + 1)),
+                format!("{}…", "x".repeat(limit - 3))
+            );
+            let prefix = "x".repeat(limit - 4);
+            assert_eq!(render(&format!("{prefix}界yz")), format!("{prefix}…"));
+            let prefix = "x".repeat(limit - 6);
+            assert_eq!(render(&format!("{prefix}界wxyz")), format!("{prefix}界…"));
+        }
     }
 
     #[test]

@@ -426,14 +426,51 @@ pub(crate) fn output_point(case: &BlockCase, output_idx: usize) -> String {
     // the facade point path is that subject IRI.
     format!(
         "http://example.org#{}.block.{}",
-        case.slug, case.outputs[output_idx].name
+        case.slug,
+        resolved_ports(case).outputs[output_idx].name
     )
+}
+
+// Case port names belong to the independent oracle. Only the class and its parameters
+// determine the internal connector IRIs, even when an old column label happens to match.
+fn resolved_ports(case: &BlockCase) -> oce_api::ClassPorts {
+    use oce_api::Value;
+    let params: Vec<_> = case
+        .params
+        .iter()
+        .map(|p| {
+            let value = match p.value {
+                ParamValue::Real(v) => Value::Real(v.parse().unwrap()),
+                ParamValue::Integer(v) => Value::Integer(v.parse().unwrap()),
+                ParamValue::Boolean(v) => Value::Boolean(v.parse().unwrap()),
+                ParamValue::Member(v) => {
+                    let (path, member) = v.rsplit_once('.').unwrap();
+                    let class = oce_model::enum_class_id(path).unwrap();
+                    Value::Enum {
+                        class,
+                        ordinal: oce_model::enum_member_ordinal(class, member).unwrap(),
+                    }
+                }
+            };
+            (p.name, value)
+        })
+        .collect();
+    let ports = oce_api::class_ports(case.class_path, &params).unwrap();
+    assert_eq!(ports.inputs.len(), case.inputs.len(), "{}", case.slug);
+    assert_eq!(ports.outputs.len(), case.outputs.len(), "{}", case.slug);
+    ports
 }
 
 pub(crate) fn build_cxf(case: &BlockCase) -> String {
     let model_id = format!("http://example.org#{}", case.slug);
     let block_id = format!("{model_id}.block");
-    let output_ids: Vec<String> = case
+    let ports = resolved_ports(case);
+    let input_ids: Vec<_> = ports
+        .inputs
+        .iter()
+        .map(|p| format!("{block_id}.{}", p.name))
+        .collect();
+    let output_ids: Vec<String> = ports
         .outputs
         .iter()
         .map(|output| format!("{block_id}.{}", output.name))
@@ -446,11 +483,11 @@ pub(crate) fn build_cxf(case: &BlockCase) -> String {
     let mut nodes = Vec::new();
 
     nodes.push(model_node(case, &model_id, &block_id, &model_output_ids));
-    nodes.push(block_node(case, &block_id, &output_ids));
+    nodes.push(block_node(case, &block_id, &input_ids, &output_ids));
     nodes.extend(case.params.iter().map(|param| param_node(&block_id, param)));
-    for input in case.inputs {
-        nodes.push(block_input_node(&block_id, input));
-        nodes.push(model_input_node(case, &model_id, &block_id, input));
+    for (input, id) in case.inputs.iter().zip(&input_ids) {
+        nodes.push(block_input_node(id, input));
+        nodes.push(model_input_node(case, &model_id, id, input));
     }
     for (output, (output_id, model_output_id)) in case
         .outputs
@@ -507,7 +544,12 @@ fn model_node(
     object(fields)
 }
 
-fn block_node(case: &BlockCase, block_id: &str, output_ids: &[String]) -> String {
+fn block_node(
+    case: &BlockCase,
+    block_id: &str,
+    input_ids: &[String],
+    output_ids: &[String],
+) -> String {
     let mut fields = vec![
         format!(r#""@id": "{block_id}""#),
         format!(
@@ -529,16 +571,7 @@ fn block_node(case: &BlockCase, block_id: &str, output_ids: &[String]) -> String
         ));
     }
     if !case.inputs.is_empty() {
-        fields.push(format!(
-            r#""S231:hasInput": {}"#,
-            id_refs(
-                &case
-                    .inputs
-                    .iter()
-                    .map(|input| format!("{block_id}.{}", input.name))
-                    .collect::<Vec<_>>()
-            )
-        ));
+        fields.push(format!(r#""S231:hasInput": {}"#, id_refs(input_ids)));
     }
     fields.push(format!(r#""S231:hasOutput": {}"#, id_refs(output_ids)));
     object(fields)
@@ -558,9 +591,9 @@ fn param_node(block_id: &str, param: &Param) -> String {
     ])
 }
 
-fn block_input_node(block_id: &str, input: &Port) -> String {
+fn block_input_node(id: &str, input: &Port) -> String {
     object(vec![
-        format!(r#""@id": "{block_id}.{}""#, input.name),
+        format!(r#""@id": "{id}""#),
         format!(r#""@type": "{}""#, input.kind.cxf_type("input")),
         format!(
             r#""S231:isOfDataType": {{ "@id": "{}" }}"#,
@@ -569,7 +602,7 @@ fn block_input_node(block_id: &str, input: &Port) -> String {
     ])
 }
 
-fn model_input_node(case: &BlockCase, model_id: &str, block_id: &str, input: &Port) -> String {
+fn model_input_node(case: &BlockCase, model_id: &str, child_id: &str, input: &Port) -> String {
     object(vec![
         format!(r#""@id": "{}""#, input_point(case, input)),
         format!(r#""@type": "{}""#, input.kind.cxf_type("input")),
@@ -577,10 +610,7 @@ fn model_input_node(case: &BlockCase, model_id: &str, block_id: &str, input: &Po
             r#""S231:isOfDataType": {{ "@id": "{}" }}"#,
             input.kind.cxf_data_type()
         ),
-        format!(
-            r#""S231:isConnectedTo": {{ "@id": "{block_id}.{}" }}"#,
-            input.name
-        ),
+        format!(r#""S231:isConnectedTo": {{ "@id": "{child_id}" }}"#),
         format!(
             r#""S231:label": "{}.{}""#,
             model_id.rsplit('#').next().unwrap(),

@@ -2,8 +2,8 @@
   { "expect": [
       { "to_s": 4.3E0, "equals": -0, "from_s": 0.0, "output": "y.é" },
       { "at_s": 0.30000000000000004,
-        "diagnostic": { "message": "line one\nline \"two\" \\ \/ end 😀", "block": "CDL.Utilities.Assert" } },
-      { "diagnostic": { "block": "CDL.Reals.MovingAverage" }, "at_s": 0 },
+        "diagnostic": { "message": "line one\nline \"two\" \\ \/ end 😀", "block": "CDL.Utilities.Assert", "code": "assert-condition-false", "instance_path": "urn:example#top.assert" } },
+      { "diagnostic": { "block": "CDL.Reals.MovingAverage", "code": "moving-average-coalesced" }, "at_s": 0 },
       { "output": "z", "from_s": 4.25, "to_s": 43e-1, "equals": true },
       { "equals": 1e-4, "output": "ratio", "to_s": 0.5, "from_s": 5e-1 },
       { "output": "ratio", "from_s": 1, "to_s": 2, "equals": 0.00001 },

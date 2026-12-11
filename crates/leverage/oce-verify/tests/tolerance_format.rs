@@ -365,8 +365,8 @@ fn an_expectation_is_exactly_one_of_three_forms() {
         r#"{"output": "y", "from_s": 0, "to_s": 60, "equals": 1, "of": 1}"#,
         r#"{"output": "y", "from_s": 0, "to_s": 60, "within": {"atoly": 1}}"#,
         r#"{"output": "y", "from_s": 0, "to_s": 60, "of": 1}"#,
-        r#"{"diagnostic": {"block": "B"}, "at_s": 60, "when": ["b"]}"#,
-        r#"{"diagnostic": {"block": "B"}, "at_s": 60, "of": 1}"#,
+        r#"{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 60, "when": ["b"]}"#,
+        r#"{"diagnostic": {"block": "B", "code": "assert-condition-false"}, "at_s": 60, "of": 1}"#,
         r#"{"at_s": 60, "within": {"atoly": 1}}"#,
     ] {
         assert_eq!(

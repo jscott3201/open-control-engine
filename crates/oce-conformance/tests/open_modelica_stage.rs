@@ -45,15 +45,15 @@
 //! but what a relation answers for NaN is the tool's own: OpenModelica's run goes on to the top
 //! stage at the next sample, the engine (IEEE comparisons, every one false) fires to 0 and stays.
 //! That run is pinned as a difference ([`Expect::Differs`]), the one left. It is outside the
-//! recurrence, and was outside `DVG-000015` by the owner's ruling 3 of 2026-12-02: the
-//! non-finite policy of issues #363 and #653 decides it.
+//! recurrence, and was outside `DVG-000015` by the owner's ruling 3 of 2026-12-02. Observing
+//! it requires explicit admission: an ordinary host refuses this NaN at the frame boundary.
 //!
 //! This file is in the `conformance` binary, which no per-PR job runs (nightly
 //! `release-gate.yml` and `gate.sh full`).
 
 use std::collections::BTreeSet;
 
-use oce_api::{Engine, Value};
+use oce_api::{Engine, NonFiniteInputPolicy, Value};
 use oce_conformance::CombiTimeTable;
 
 use crate::block_harness::{BlockCase, I, Param, ParamValue, Port, R, build_cxf, case};
@@ -246,7 +246,9 @@ pub(crate) fn stage_load_warnings(hold: &str) -> Vec<&'static str> {
 /// The engine's `y` at the twenty frames, loaded from the run's document and fed `u`.
 fn engine_outputs(run: &Run, u: &[f64]) -> Vec<f64> {
     let case = &run.case;
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    // One reference run feeds Stage a NaN to compare its latch with OpenModelica's.
+    engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
     let (report, _) = engine
         .load_cxf(build_cxf(case).as_bytes())
         .unwrap_or_else(|error| panic!("{} loads: {error:?}", case.slug));

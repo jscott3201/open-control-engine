@@ -334,7 +334,7 @@ fn a_bare_name_a_term_binds_elsewhere_is_refused_naming_the_binding() {
             "http://example.org/v#minimum"
         )]
     );
-    // A megabyte binding is quoted in 64 bytes, and nothing it binds is joined to say so.
+    // The binding is an identifier, and nothing it binds is joined to report it.
     let long = format!("http://example.org/{}#", "p".repeat(1 << 20));
     let diags = refusal(&with(
         document(binding("unit", &long)),
@@ -342,12 +342,8 @@ fn a_bare_name_a_term_binds_elsewhere_is_refused_naming_the_binding() {
         "unit",
         json!("K"),
     ));
-    let quoted = format!(
-        "http://example.org/{}…",
-        "p".repeat(64 - "http://example.org/".len())
-    );
+    let quoted = format!("{}…", &long[..509]);
     assert_eq!(diags, [bare_bound(PORT, "unit", "unit", &quoted)]);
-    assert!(diags[0].message.len() < 512, "{}", diags[0].message.len());
 }
 
 #[test]

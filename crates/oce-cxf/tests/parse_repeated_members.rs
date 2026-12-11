@@ -417,7 +417,7 @@ fn a_nodes_own_long_or_hidden_key_is_quoted_as_an_excerpt_with_its_invisible_cha
     // whole and raw, over 1 MiB with the override in it, until issue #901.
     let long = format!("\\u202E{}", "k".repeat(1 << 20));
     let doc = on_node(PORT, &format!(r#""{long}": 1, "{long}": 2"#));
-    let quoted = format!("\\u{{202E}}{}…", "k".repeat(61));
+    let quoted = format!("\\u{{202E}}{}…", "k".repeat(58));
     let expected = (
         DiagCode::MalformedDocument,
         Some(PORT.to_owned()),

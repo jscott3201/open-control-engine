@@ -44,7 +44,8 @@
 use std::collections::BTreeMap;
 
 use oce_api::{
-    ENGINE_VERSION, Engine, EngineVersion, InputDefinition, LoadReport, OcError, Value, ValueType,
+    ENGINE_VERSION, Engine, EngineVersion, ExecutionMode, InputDefinition, LoadReport, OcError,
+    Value, ValueType,
 };
 use oce_replay::PathIndex;
 
@@ -109,6 +110,10 @@ pub(crate) enum BoundExpectation {
 
 /// A diagnostic expectation at one tick.
 pub(crate) struct BoundDiagnostic {
+    /// The required warning cause.
+    pub(crate) code: oce_api::RuntimeWarningCode,
+    /// Exact authored IRI, when requested.
+    pub(crate) instance_path: Option<String>,
     /// The tick.
     pub(crate) tick: u64,
     /// The class path to match.
@@ -130,7 +135,7 @@ pub(crate) fn load(subject: &[u8]) -> Result<(Engine, LoadReport), VerifyError> 
 /// # Errors
 /// `subject-load-failed`, as [`load`] gives it.
 pub(crate) fn load_at(subject: &[u8], place: &str) -> Result<(Engine, LoadReport), VerifyError> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
     match engine.load_cxf(subject) {
         Ok((report, _)) => Ok((engine, report)),
         Err(error) => Err(VerifyError::new(
@@ -479,6 +484,8 @@ fn bind_scenario(
                 &boundary.signal_index,
             )?),
             Expectation::Diagnostic(instant) => BoundExpectation::Diagnostic(BoundDiagnostic {
+                code: instant.code(),
+                instance_path: instant.instance_path().map(str::to_owned),
                 tick: instant.tick(),
                 block: instant.block().to_owned(),
                 message: instant.message().map(str::to_owned),

@@ -1,3 +1,4 @@
+use crate::numeric::Expression;
 use oce_model::{EnumClassId, ParamTable, Value};
 
 use crate::source_timetable::{
@@ -35,6 +36,30 @@ fn assert_reals(got: &[Value], want: &[f64]) {
             got.bit_eq(&Value::Real(*want)),
             "port {idx}: got {got:?}, want {want:?}; full output {got:?}"
         );
+    }
+}
+
+#[test]
+fn a_periodic_range_overflow_is_detected_before_the_table_falls_back_to_a_finite_row() {
+    use crate::numeric::{Fault, NonFinite, Probe, Site};
+    let overflow = Fault {
+        site: Site::Expression(Expression::PeriodicRange),
+        kind: NonFinite::PositiveInfinity,
+    };
+    for (extent, reference, expected_fault) in [(1.0, 5.0, None), (f64::MAX, 3.0, Some(overflow))] {
+        let values = table_params(&[(1, 1, -extent), (1, 2, 3.0), (2, 1, extent), (2, 2, 7.0)]);
+        let table = RealTimeTable::from_params(&ParamTable { values });
+        let cell = core::cell::Cell::new(None);
+        let ctx = Ctx::new(0.0, &NoopDiagnostics).with_numeric(Probe::recording(&cell));
+        let mut emitted = Vec::new();
+        table.step_algebraic(&ctx, &[], &mut |_, value| emitted.push(value));
+        assert_eq!(cell.get(), expected_fault);
+        if expected_fault.is_some() {
+            assert!(emitted.is_empty());
+        } else {
+            assert_reals(&emitted, &[reference]);
+        }
+        assert_reals(&outs_at(&table, 0.0), &[reference]);
     }
 }
 

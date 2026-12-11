@@ -1,0 +1,48 @@
+//! Per-instance payload of the registry's warning transaction.
+
+use oce_model::{ParamTable, Value};
+
+#[cfg(test)]
+#[path = "warning_budget_tests.rs"]
+mod tests;
+
+pub(crate) const ATAN2_WARNING: &str =
+    "Atan2: inputs u1 and u2 shall not both be zero; returning deterministic libm branch value";
+pub(crate) const CALENDAR_WARNING: &str =
+    "CalendarTime: invalid reference time or timestamp outside 2010-01-01..2051-01-01";
+pub(crate) const DERIVATIVE_WARNING: &str = "Derivative: time-constant input T is NaN or below the 100*eps floor; clamping T_nonZero to 1e-13";
+pub(crate) const EXTRACTOR_WARNING: &str = "The extract index is out of the range.";
+pub(crate) const SOLAR_WARNING: &str =
+    "SunRiseSet: invalid coordinates/timezone or no bounded sunrise/sunset solution";
+
+/// Maximum message bytes per attempted frame for a registry instance, or `None` if silent.
+/// Every emitting registry instance contributes one record and the length of its class path
+/// in addition to these bytes. Extractor warning branches are mutually exclusive; neither
+/// shadow firings nor seeding publish diagnostics. String lengths are UTF-8 byte counts.
+#[must_use]
+#[doc(hidden)]
+pub fn warning_message_bytes(class: &str, params: &ParamTable) -> Option<usize> {
+    let message = match class {
+        "CDL.Reals.Atan2" => ATAN2_WARNING,
+        "CDL.Reals.Log" => crate::reals_transcendental::LOG_DOMAIN_WARNING,
+        "CDL.Reals.Log10" => crate::reals_transcendental::LOG10_DOMAIN_WARNING,
+        "CDL.Reals.Sources.CalendarTime" => CALENDAR_WARNING,
+        "CDL.Routing.RealExtractor"
+        | "CDL.Routing.BooleanExtractor"
+        | "CDL.Routing.IntegerExtractor" => EXTRACTOR_WARNING,
+        "CDL.Reals.Derivative" => DERIVATIVE_WARNING,
+        "CDL.Reals.MovingAverage" => crate::reals_moving_average::COALESCED_WARNING,
+        "CDL.Logical.Sources.SampleTrigger" => crate::logical::SAMPLE_SPAN_WARNING,
+        "CDL.Utilities.SunRiseSet" => SOLAR_WARNING,
+        "CDL.Utilities.Assert" => params
+            .values
+            .iter()
+            .find_map(|(name, value)| match value {
+                Value::String(text) if name.as_ref() == "message" => Some(text.as_ref()),
+                _ => None,
+            })
+            .unwrap_or(""),
+        _ => return None,
+    };
+    Some(message.len())
+}

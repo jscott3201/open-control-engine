@@ -64,7 +64,7 @@ fn grafts() -> Vec<(&'static str, Graft)> {
             "port-attribute",
             Box::new(|d: &mut Document| {
                 let port = d.first_port();
-                d.put(&port, "S231:max", json!(1));
+                d.put(&port, "S231:quantity", json!("Temperature"));
                 port
             }),
         ),
@@ -176,7 +176,7 @@ fn the_notes_examples_follow_the_order() {
             "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
             "nested-composite",
         ),
-        ("trim_and_respond_have_hol_false", "conditional-component"),
+        ("trim_and_respond_have_hol_false", "expression-value"),
     ] {
         assert!(REFUSED.contains(&(name, code)), "{name}");
         let document = Document::read(&corpus_fixture(name));
@@ -199,6 +199,71 @@ fn a_sequence_name_longer_than_an_identifier_is_refused_never_truncated() {
             (code, Err(error)) => assert_eq!(error.code(), code),
             (code, Ok(_)) => panic!("{length}: expected {code}"),
         }
+    }
+}
+
+#[test]
+fn an_unreadable_root_parameter_list_cannot_establish_guard_scope() {
+    let mut document = host();
+    let root = document.root();
+    let (block, param) = document.first_block_parameter();
+    document.put(&block, "S231:isConditionalComponent", json!(true));
+    document.put(&block, "S231:conditionalExpression", json!("missing"));
+    document.put(&param, "S231:value", json!("a + b"));
+    document.put(&root, "S231:hasParameter", json!("unreadable"));
+    assert_eq!(refusal(&document), ("wrong-shape", root));
+}
+
+#[test]
+fn a_guard_on_a_declared_parameter_does_not_disguise_a_missing_type_as_an_unknown_name() {
+    let mut document = host();
+    let param = document.first("S231:hasParameter");
+    let block = document.first("S231:containsBlock");
+    let name = param
+        .strip_prefix(&format!("{}.", document.root()))
+        .unwrap();
+    document.remove(&param, "S231:isOfDataType");
+    document.put(&block, "S231:isConditionalComponent", json!(true));
+    document.put(&block, "S231:conditionalExpression", json!(name));
+    assert_eq!(refusal(&document), ("missing-key", param));
+    document.put(&block, "S231:conditionalExpression", json!("undeclared"));
+    assert_eq!(refusal(&document), ("conditional-component", block));
+}
+
+#[test]
+fn an_explicit_false_flag_is_reported_only_on_a_guardable_declaration() {
+    use oce_author::{DroppedProperty, EmitOptions, emit};
+
+    let mut document = host();
+    for relation in ["S231:containsBlock", "S231:hasInput", "S231:hasOutput"] {
+        let id = document.first(relation);
+        document.put(&id, "S231:isConditionalComponent", json!(false));
+        let read = import_cxf(&document.bytes(), &ImportOptions::new()).unwrap();
+        assert!(
+            read.report.dropped.iter().any(|entry| entry.subject == id
+                && entry.property == DroppedProperty::FalseConditionalFlag)
+        );
+        let emitted =
+            String::from_utf8(emit(&read.sequence, &EmitOptions::new()).unwrap()).unwrap();
+        assert!(!emitted.contains("S231:isConditionalComponent"));
+        assert!(!emitted.contains("S231:conditionalExpression"));
+        document.put(&id, "S231:conditionalExpression", json!("on"));
+        assert_eq!(refusal(&document), ("conditional-component", id.clone()));
+        document.remove(&id, "S231:isConditionalComponent");
+        assert_eq!(refusal(&document), ("conditional-component", id.clone()));
+        document.remove(&id, "S231:conditionalExpression");
+        document.put(&id, "S231:isConditionalComponent", json!("false"));
+        assert_eq!(refusal(&document), ("conditional-component", id.clone()));
+        document.remove(&id, "S231:isConditionalComponent");
+    }
+    for id in [
+        document.root(),
+        document.first_port(),
+        document.first("S231:hasParameter"),
+    ] {
+        document.put(&id, "S231:isConditionalComponent", json!(false));
+        assert_eq!(refusal(&document), ("conditional-component", id.clone()));
+        document.remove(&id, "S231:isConditionalComponent");
     }
 }
 

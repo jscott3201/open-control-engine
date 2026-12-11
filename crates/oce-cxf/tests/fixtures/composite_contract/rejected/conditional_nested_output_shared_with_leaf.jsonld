@@ -1,0 +1,52 @@
+{
+  "@context": { "S231": "http://data.ashrae.org/S231#" },
+  "@graph": [
+    {
+      "@id": "http://example.org#p", "@type": "S231:Block",
+      "S231:containsBlock": [
+        { "@id": "http://example.org#p.a" },
+        { "@id": "http://example.org#p.c" },
+        { "@id": "http://example.org#p.sub" }
+      ]
+    },
+    {
+      "@id": "http://example.org#p.sub", "@type": "S231:Block",
+      "S231:hasParameter": { "@id": "http://example.org#p.sub.k" },
+      "S231:containsBlock": { "@id": "http://example.org#p.sub.idle" },
+      "S231:hasOutput": { "@id": "http://example.org#p.sub.p" }
+    },
+    {
+      "@id": "http://example.org#p.sub.k", "@type": "S231:Parameter",
+      "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:value": false
+    },
+    {
+      "@id": "http://example.org#p.sub.p", "@type": "S231:RealOutput",
+      "S231:isConditionalComponent": true, "S231:conditionalExpression": "k",
+      "S231:isConnectedTo": { "@id": "http://example.org#p.c.y" }
+    },
+    {
+      "@id": "http://example.org#p.sub.idle",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasParameter": { "@id": "http://example.org#p.sub.idle.k" },
+      "S231:hasOutput": { "@id": "http://example.org#p.sub.idle.y" }
+    },
+    { "@id": "http://example.org#p.sub.idle.k", "@type": "S231:Parameter", "S231:value": 1 },
+    { "@id": "http://example.org#p.sub.idle.y", "@type": "S231:RealOutput" },
+    {
+      "@id": "http://example.org#p.a",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Logical.Sources.Constant",
+      "S231:hasParameter": { "@id": "http://example.org#p.a.k" },
+      "S231:hasOutput": [{ "@id": "http://example.org#p.a.y" }, { "@id": "http://example.org#p.sub.p" }]
+    },
+    { "@id": "http://example.org#p.a.k", "@type": "S231:Parameter", "S231:isOfDataType": { "@id": "S231:Boolean" }, "S231:value": false },
+    { "@id": "http://example.org#p.a.y", "@type": "S231:BooleanOutput" },
+    {
+      "@id": "http://example.org#p.c",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
+      "S231:hasParameter": { "@id": "http://example.org#p.c.k" },
+      "S231:hasOutput": { "@id": "http://example.org#p.c.y" }
+    },
+    { "@id": "http://example.org#p.c.k", "@type": "S231:Parameter", "S231:value": 1 },
+    { "@id": "http://example.org#p.c.y", "@type": "S231:RealOutput" }
+  ]
+}

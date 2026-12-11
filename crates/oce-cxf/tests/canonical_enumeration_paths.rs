@@ -330,7 +330,10 @@ fn a_hostile_written_path_is_quoted_by_its_excerpt_made_visible() {
         .collect();
     assert_eq!(named.len(), 1, "{diags:#?}");
     let message = &named[0].message;
-    assert!(message.len() < 512, "{} bytes", message.len());
+    assert!(
+        message.contains(&format!("`{}…`", "A".repeat(509))),
+        "{message}"
+    );
     assert!(message.contains(VENTILATION), "{message}");
     // A typing IRI carrying a long junk path before a known type name, likewise.
     let junk = format!("http://example.org#{}.ZeroTime", "B".repeat(10_000));
@@ -346,7 +349,13 @@ fn a_hostile_written_path_is_quoted_by_its_excerpt_made_visible() {
         .filter(|d| d.code == DiagCode::UnknownEnumType)
         .collect();
     assert_eq!(named.len(), 1, "{diags:#?}");
-    assert!(named[0].message.len() < 512, "{}", named[0].message.len());
+    assert!(
+        named[0]
+            .message
+            .contains(&format!("`{}…`", "B".repeat(509))),
+        "{}",
+        named[0].message
+    );
 }
 
 /// The relative paths modelica-json (pinned 85721b82) copies from a source as written:

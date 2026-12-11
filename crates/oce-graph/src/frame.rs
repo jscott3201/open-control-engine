@@ -14,6 +14,8 @@
 //! [`FrameDriver::execute`] refuses with the first failure in this order, and every refusal
 //! precedes any mutation of the run state, the previous time or the sequence:
 //!
+//! An earlier interrupted commit refuses first ([`FrameRefusal::FrameTainted`]). Otherwise:
+//!
 //! 1. time ([`check_time`]): finite ([`FrameRefusal::NonFiniteTime`]); magnitude at most
 //!    [`MAX_FRAME_TIME_MAGNITUDE`] ([`FrameRefusal::TimeOutOfRange`]); not before the previous
 //!    accepted time ([`FrameRefusal::TimeRegression`]); a finite step from it
@@ -44,6 +46,15 @@ use oce_model::{ConnectorId, Model, Value, enum_descriptor};
 
 use crate::{EvalContext, RunState, Schedule, eval_tick};
 
+pub(crate) mod candidate;
+mod numeric;
+#[doc(hidden)]
+pub use candidate::Candidate;
+pub use numeric::{
+    CheckedFrameError, CheckedLoadError, NumericExpression, NumericFault, NumericKind,
+    NumericOrigin, NumericPass, NumericSite,
+};
+
 /// The largest accepted frame-time magnitude in model seconds: `f64::MAX / 4` (exactly
 /// `2^1022 · (1 − 2^−53)`), about 4.49e307.
 ///
@@ -73,24 +84,24 @@ pub const MAX_FRAME_TIME_MAGNITUDE: f64 = f64::MAX / 4.0;
 /// configuration, not model or blob content: the facade keeps it across loads, reloads, parameter
 /// resumes and state restores, and no snapshot, checkpoint, replay record or blob carries it.
 ///
-/// The default is [`Self::Admit`], which preserves the existing contract that the bound
-/// strict-bit conformance evidence was captured under. **Production hosts are recommended to
-/// select [`Self::Refuse`]**, on the facade and on a target alike. The default is planned to
-/// become `Refuse` at the next native-evidence refresh (GitHub issue #363). Non-exhaustive so
-/// further policies can be added.
+/// The facade and target executable both default to [`Self::Refuse`]. The host chooses a
+/// finite replacement or holds the frame. Under the facade's default Checked execution,
+/// [`Self::Admit`] moves an otherwise admissible non-finite input's refusal from
+/// [`FrameRefusal::InputNonFinite`] to a [`NumericFault`] with [`NumericOrigin::BoundaryInput`].
+/// Select both `Admit` and Reference execution to pass those values through the equations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum NonFiniteInputPolicy {
-    /// Accept non-finite Real values on unbounded inputs and pass them to blocks unchanged; a
+    /// Admit non-finite Real values on unbounded inputs at the input gate; a
     /// declared comparison bound still refuses NaN and the infinity beyond it with
-    /// [`FrameRefusal::InputDomain`] (the facade's `OcError::InputDomain`). This is the default.
-    #[default]
+    /// [`FrameRefusal::InputDomain`] (the facade's `OcError::InputDomain`).
     Admit,
     /// Refuse every non-finite Real input value, bounded or not, with
     /// [`FrameRefusal::InputNonFinite`] (the facade's `OcError::InputNonFinite`, naming the
     /// canonical input). It is checked after the input's type and before its domain, at
     /// preparation and again at execution, so a facade plan prepared under `Admit` cannot carry a
     /// non-finite value past a later switch to `Refuse`.
+    #[default]
     Refuse,
 }
 
@@ -100,8 +111,12 @@ pub enum NonFiniteInputPolicy {
 /// Variants are listed in the driver's refusal order (see the [module documentation](self)).
 /// Times are the supplied and previous model seconds with their exact bits. The set is closed on
 /// purpose: a new refusal changes the HostTick v1 profile, so callers match it exhaustively.
+///
+/// Deliberately exhaustive (#367): each frame refusal needs an explicit host error mapping.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FrameRefusal {
+    /// A previous frame unwound during commit. Its partially written run state cannot advance.
+    FrameTainted,
     /// The frame time is NaN or infinite (CDL §7.16 time is a finite real).
     NonFiniteTime {
         /// The supplied time.
@@ -167,6 +182,7 @@ pub enum FrameRefusal {
 impl core::fmt::Display for FrameRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::FrameTainted => f.write_str("a previous frame unwound during evaluation"),
             Self::NonFiniteTime { now } => write!(f, "non-finite frame time: t_now={now}"),
             Self::TimeOutOfRange { now, limit } => {
                 write!(
@@ -204,6 +220,8 @@ impl core::fmt::Display for FrameRefusal {
 impl core::error::Error for FrameRefusal {}
 
 /// One boundary input slot as the driver checks and stages it.
+///
+/// Literal construction is part of the API (#367): callers supply frame input slots.
 #[derive(Clone, Copy, Debug)]
 pub struct InputSlot<'a> {
     /// Every input connector the value is staged into (at least one on a loaded or decoded
@@ -394,6 +412,8 @@ pub fn target_bound(blocks: &[Box<dyn Block>]) -> bool {
 /// with their invariants intact. `prev_t` is the previous accepted frame's time (`None` before the
 /// first) and `sequence` the number of frames accepted so far; the driver advances both on
 /// acceptance only. The facade keeps them as engine fields and the blob entry as its own.
+///
+/// Literal construction is part of the API (#367): callers assemble the driver over borrowed state.
 pub struct FrameDriver<'a> {
     /// The flattened model the schedule was compiled from.
     pub model: &'a Model,
@@ -407,6 +427,10 @@ pub struct FrameDriver<'a> {
     pub prev_t: &'a mut Option<f64>,
     /// The number of frames accepted so far; the next accepted frame is `sequence + 1`.
     pub sequence: &'a mut u64,
+    /// Set before staging. Commit clears it, as does a checked numeric or warning-storage
+    /// refusal after discarding the isolated attempt. An unwind leaves it set until trusted
+    /// replacement of the complete run state.
+    pub tainted: &'a mut bool,
 }
 
 impl FrameDriver<'_> {
@@ -427,21 +451,10 @@ impl FrameDriver<'_> {
         policy: NonFiniteInputPolicy,
         diagnostics: &dyn Diagnostics,
     ) -> Result<u64, FrameRefusal> {
-        check_time(self.blocks, self.state, *self.prev_t, time)?;
-        check_inputs(self.model, inputs, policy)?;
-        let next = self
-            .sequence
-            .checked_add(1)
-            .ok_or(FrameRefusal::SequenceExhausted)?;
-
-        // COMMIT: only infallible operations remain. Every target was bounds-checked by
-        // `accepts_type`.
-        for slot in 0..inputs.slot_count() {
-            let value = inputs.value(slot);
-            for target in inputs.slot(slot).targets {
-                self.state.values[target.0 as usize] = value.clone();
-            }
-        }
+        let next = self.admit(time, inputs, policy)?;
+        // Clear explicitly, never on Drop: an unwind can leave partial writes.
+        *self.tainted = true;
+        stage(&mut self.state.values, inputs);
         let mut ctx = EvalContext {
             model: self.model,
             schedule: self.schedule,
@@ -453,6 +466,32 @@ impl FrameDriver<'_> {
         eval_tick(&mut ctx, time);
         *self.prev_t = Some(time);
         *self.sequence = next;
+        *self.tainted = false;
         Ok(next)
+    }
+
+    fn admit<I: FrameInputs + ?Sized>(
+        &self,
+        time: f64,
+        inputs: &I,
+        policy: NonFiniteInputPolicy,
+    ) -> Result<u64, FrameRefusal> {
+        if *self.tainted {
+            return Err(FrameRefusal::FrameTainted);
+        }
+        check_time(self.blocks, self.state, *self.prev_t, time)?;
+        check_inputs(self.model, inputs, policy)?;
+        self.sequence
+            .checked_add(1)
+            .ok_or(FrameRefusal::SequenceExhausted)
+    }
+}
+
+fn stage<I: FrameInputs + ?Sized>(values: &mut [Value], inputs: &I) {
+    for slot in 0..inputs.slot_count() {
+        let value = inputs.value(slot);
+        for target in inputs.slot(slot).targets {
+            values[target.0 as usize] = value.clone();
+        }
     }
 }

@@ -23,7 +23,7 @@ use std::collections::HashSet;
 use oce_diag::{Diagnostic, Severity};
 
 use crate::dto::{CxfDocument, Node};
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::composite_rules::{ARRAY_CONNECTOR, ARRAY_INSTANCE};
 use super::instance_interface::{contains_block_referents, is_derivation_shaped};
@@ -41,7 +41,7 @@ use super::value_types::term_of;
 pub(super) fn reject_unsupported(
     doc: &CxfDocument,
     specialization: &Specialization,
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) {
     let contains_referents = contains_block_referents(doc);
     let mut connector_ids = HashSet::new();

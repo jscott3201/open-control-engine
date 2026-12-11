@@ -71,16 +71,18 @@ them; #517 tracks re-vendoring the two rules after it converts them. The two rou
 **`oce-replay` as built** (GitHub #462). `StepSource` rows are the union of step times and any
 declared instants; `TimeBase::Grid { t0, step }` ticks at `t0 + k * step` and stops once a tick
 passes the last source row; `Trace::check_coverage` counts executed rows only; a `DiagnosticRow` is
-`frame`, `block`, `message`, `time`, `level`; an engine refusal is the closed `EngineRefusal` class.
+`frame`, `block` (class), `block_index`, `code`, `instance_path` (optional authored IRI),
+`message`, `time`, `level`; an engine refusal is the closed `EngineRefusal` class.
 
-**Run-time warnings carry no code.** `oce_api::AssertEvent` is `block`, `message`, `t` and `level`
+**Warning identity at the time of this design.** The original `oce_api::AssertEvent` contained `block`, `message`, `t` and `level`
 (`crates/oce-api/src/observations.rs`), and `AssertLevel` has one variant, `Warning`. Its rustdoc
 calls `block` the "Producer-supplied diagnostic source, currently class-level rather than instance
 identity": the class path (`CDL.Utilities.Assert`, `CDL.Reals.MovingAverage`), never the instance
 that warned.
 `message` is free text, the authored `message` parameter for `CDL.Utilities.Assert` and an
-engine-written sentence otherwise. Only load-time diagnostics carry a code
-(`oce_diag::DiagCode::as_str`, kebab-case).
+engine-written sentence otherwise. At that point only load-time diagnostics carried a code.
+The [runtime warning contract](runtime-warnings.md) adds a cause and executable-local index
+to emitted events, and the historical trace also retains the optional authored path. Vectors use that cause and can select an authored path when the host resolved it.
 
 **The CLI** (GitHub #491). `Exit` is `Yes` 0, `No` 1, `Error` 2. Stdout carries one document, the
 command's product or the `oce-report/1` report, and `Outcome::document` is built only with
@@ -131,7 +133,8 @@ window and a `when`; `tests/fixtures/note/worked_example.json` is copied from it
       "expect": [
         { "output": "yFault", "from_s": 0, "to_s": 240, "equals": false },
         { "output": "yFault", "from_s": 360, "to_s": 1800, "equals": true },
-        { "diagnostic": { "block": "CDL.Utilities.Assert", "message": "Both valves open." },
+        { "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false",
+                          "instance_path": "urn:example#top.valveAssert", "message": "Both valves open." },
           "at_s": 360 }
       ]
     },
@@ -186,21 +189,19 @@ and takes effect at the first tick at or after it (zero-order hold). Every engin
 exactly one entry.
 
 **Names.** *(Amended 2026-11-10, with GitHub #541:)* no name is empty: an empty scenario name,
-input name, parameter path, output name or `diagnostic.block` is `empty-name` at load, so an
-empty name never reaches binding, where a suffix rule would have to give it a meaning. A
-`description` and a diagnostic `message` may be empty.
+input name, parameter path, output name or `diagnostic.block` is `empty-name` at load.
+`diagnostic.instance_path` may be omitted; if present, it must be nonempty (`empty-name`).
+A `description` and a diagnostic `message` may be empty.
 
 **Windows.** `0 <= from_s <= to_s <= horizon_s`, inclusive at both ends. Tick `k` is in the window
 when `from_s <= k * step_s <= to_s`, compared on the tick's value. Every tick in the window is
 checked, and a window that contains no tick is refused.
 
 **Diagnostic at an instant.** `at_s` must be on the cadence, by the rule above, and not after the
-horizon. The expectation holds when the frame at that tick emitted at least one warning whose
-`block` equals the given class path and, when `message` is present, whose `message` equals it byte
-for byte. *(Amended 2026-11-10, owner ruling with GitHub #558:)* matching is one to one: an
-expectation takes one warning and a warning is taken by at most one expectation, in the order
-[part 2's readings](#part-2s-readings) give (reading 7), and every warning no expectation took is
-unmatched.
+horizon. Require the producer class (`block`) and stable cause (`code`); an absent code is
+`missing-key` and an unrecognized spelling is `unknown-warning-code`. Optional `instance_path`
+and `message` match byte for byte. An unresolved IRI cannot satisfy a path selector, and
+`block_index` is never an input selector. Pair one to one as in reading 7 below.
 
 **Tolerance windows.** *(Added 2026-11-20, decisions 38 to 46; the build is #684, and until it
 lands `envelope`, `within`, `of` and `when` are `unknown-key`. As landed in GitHub #741, with
@@ -434,7 +435,7 @@ byte moved.
 | `instants` | object | always | `checked`, `passed`, `failed`, `masked`; `checked == passed + failed` |
 | `failures` | array | always | by tick, then by expectation index; at most 16 (`MAX_RECORDED_FAILURES`, pinned: *amended 2026-12-01, owner ruling of 2026-11-28, issue #563*); when a frame was refused, the last slot is kept for its `frame-refused` record *(amended 2026-11-10, owner ruling with GitHub #558)* |
 | `failures_total` | integer | always | the count before the cap |
-| `warnings` | array | always | unmatched run-time warnings as `{ "t", "block", "message" }`, in row then emission order; at most 16 (`MAX_RECORDED_WARNINGS`, pinned, issue #563) |
+| `warnings` | array | always | unmatched run-time warnings with `t`, `block`, `code`, `block_index`, optional `instance_path` and `message`, in row then emission order; at most 16 (`MAX_RECORDED_WARNINGS`, pinned, issue #563) |
 | `warnings_total` | integer | always | the count before the cap |
 
 **The two record caps are pinned** *(owner ruling of 2026-11-28, issue #563; amended
@@ -459,7 +460,7 @@ and the count is zero in a set with no `when` *(amended 2026-11-20, decision 46)
 | --- | --- |
 | `value-mismatch` | `expectation` (index), `output` (canonical path), `t`, `expected`, `actual` |
 | `tolerance-exceeded` | `expectation` (index), `output` (canonical path), `t`, `expected` (the value of `of` at that tick), `actual`, `exceedance` *(added 2026-11-20, decision 44)* |
-| `diagnostic-missing` | `expectation` (index), `t`, `block`, and `message` when the expectation gave one |
+| `diagnostic-missing` | `expectation` (index), `t`, `block`, `warning_code` and each requested `instance_path` or `message` |
 | `frame-refused` | `t`, `refusal` (the kebab-case `EngineRefusal` class, decision 25) |
 
 **Mutants.**
@@ -604,7 +605,7 @@ receipt.
 | `invalid-clock` | load | `step_s` not finite and positive, `horizon_s` not finite or negative |
 | `horizon-off-cadence`, `too-many-ticks` | load | a horizon no integer `k` reaches; more than 16,777,216 ticks |
 | `too-many-scenarios`, `too-many-expectations`, `too-many-mutants`, `too-many-parameters` | load | a set bound |
-| `duplicate-scenario`, `empty-name` | load | scenario names; `empty-name` is also an empty input name, parameter path, output name or `diagnostic.block` *(amended 2026-11-10)* |
+| `duplicate-scenario`, `empty-name` | load | scenario names; `empty-name` is also an empty input name, parameter path, output name, `diagnostic.block` or `diagnostic.instance_path` |
 | `step-list-empty`, `step-list-not-from-zero`, `step-times-not-increasing`, `step-after-horizon` | load | a step list |
 | `invalid-window`, `window-outside-clock`, `window-uncovered` | load | a window (the last also after a run with no refused frame) |
 | `ambiguous-expectation` | load | an expectation that is not exactly one of the two forms: also a window with both `equals` and `within`, one of `within` and `of` without the other, and a `when` on an instant |
@@ -612,6 +613,7 @@ receipt.
 | `invalid-tolerance` | load | a `within` with no name, a negative tolerance (a non-finite one is `non-finite-number`), or an `ltolx` above 1 |
 | `of-not-from-window-start`, `of-step-after-window` | load | an `of` step list whose first `t` is not `from_s`, or with a `t` after `to_s`; an empty list and times that do not increase reuse `step-list-empty` and `step-times-not-increasing` |
 | `when-empty`, `too-many-when-signals` | load | a `when` with no name, or with more than 16 |
+| `unknown-warning-code` | load | an unrecognized runtime warning code |
 | `instant-off-cadence` | load | a diagnostic `at_s` that is not a tick of the clock |
 | `mutant-path-invalid`, `duplicate-mutant` | load | a mutant path that is absolute, has a `..`, `.` or empty segment or a backslash, or repeats |
 | `subject-load-failed` | bind | a subject the engine refuses to load |
@@ -630,7 +632,7 @@ receipt.
 | `mutant-load-failed`, `mutant-boundary-differs`, `mutant-identical` | bind | an invalid mutant |
 | `mutant-param-refused` | bind | a mutant that refuses a parameter edit the subject admits, with the cause `param-range`, `param-type`, `param-structural` or `param-path-unknown` *(added 2026-11-11, owner ruling with part 3; amended 2026-11-22, issue #748: `param-structural` is unreachable here, since a block carries only the parameters its class declares and no parameter name is settable on one class and structural on another, so an edit the subject admits is never structural on a mutant)* |
 | `run-refused` | run | an `EngineRefusal::Run` refusal: about the run, not a frame |
-| `compare-refused` | run | a window the envelope gave no result for, with a `cause` from a closed table `oce-verify` owns: the funnel port's ten `CompareError` codes (`invalid-tolerance`, `length-mismatch`, `empty-series`, `too-many-points`, `non-finite-sample`, `x-not-non-decreasing`, `mismatched-endpoints`, `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope`) and `reference-outside-envelope`. A loaded set can reach four of them: `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope` and `reference-outside-envelope`; load and bind refuse the others first *(added 2026-11-20)* |
+| `compare-refused` | run | exhausted diagnostic pairing work (`work-limit-exceeded`), or a window the envelope gave no result for, with a `cause` from a closed table `oce-verify` owns: the funnel port's ten `CompareError` codes (`invalid-tolerance`, `length-mismatch`, `empty-series`, `too-many-points`, `non-finite-sample`, `x-not-non-decreasing`, `mismatched-endpoints`, `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope`) and `reference-outside-envelope`. A loaded set can reach four of them: `work-limit-exceeded`, `loop-removal-undefined`, `non-finite-envelope` and `reference-outside-envelope`; load and bind refuse the others first *(added 2026-11-20)* |
 | `replay-failed` | run | any other `ReplayError`, with `cause` from a closed kebab-case table `oce-verify` owns and pins (`trace-too-large`, `output-set-changed`, `grid-not-increasing`, `engine-setup`, `source`), never a Rust variant name; `engine-setup` also covers every replay error the table does not name *(amended 2026-11-10, reading 1)* |
 
 The first four rows reuse the spellings `oce-cli` already prints for the wire form, so `oce vocab`
@@ -670,6 +672,7 @@ pub struct VerifyLimits { pub max_bytes: u64, pub max_ticks: u64, pub max_scenar
                           pub max_expectations: u32, pub max_parameters: u32,
                           pub max_mutants: u32, pub max_mutant_bytes: u64,
                           pub max_total_frames: u64, pub max_total_instants: u64,
+                          pub max_total_pairing_work: u64,
                           pub max_total_load_bytes: u64, pub max_total_frame_bytes: u64,
                           pub max_when_signals: u32,      // 16; with `compare`, added by #684
                           pub compare: CompareLimits,     // two point caps, one work bound
@@ -883,18 +886,10 @@ frame was refused; a scenario with a refused frame fails instead and is not cove
 window running past the horizon (it would check fewer ticks than it states); checking coverage
 after a refused frame (it would turn decision 26's failure into an exit 2).
 
-**12. A diagnostic expectation matches `block` and, optionally, `message` at a tick.** That is all
-that exists to match: no code, and `block` is the class, not the instance. Two instances of one
-class are told apart only by `message`. Matching an engine-written message pins its wording, so
-the receipt reports the text and a vector should match `message` only for `CDL.Utilities.Assert`,
-whose text the author wrote. An unexpected warning is reported and never fails a scenario; the old
-verifier ignored warnings, so the rewritten corpus keeps its verdicts. Because the rows are capped
-at 16 per scenario, the body carries `warnings_total` per scenario and `totals.warnings` for the
-set, and `--deny-warnings` turns any of them into exit 1 without changing a receipt byte. A stable
-run-time code and an instance path on `AssertEvent` are a facade change, a named follow-up not
-designed here. Rejected: the sketch's code match (nothing to match); failing on any warning by
-default (`Reals.MovingAverage` warns on close ticks, and whether a corpus vector triggers it is
-unknown). *(Ruled 2026-11-09: accepted, with the totals and the exit-only flag.)*
+**12. Match warnings by class and cause.** The runtime-warning ruling supersedes the original
+class/message rule. Prefer a stable `code` over matching engine wording; `message` is useful
+for an authored Assert. Every unmatched warning is advisory; the 16-row cap preserves the
+full total for `--deny-warnings`, an exit-only flag.
 
 **13. Expected state is deferred.** No encoding exists: a snapshot is opaque bytes, and a digest of
 them would move with every state-format change. The follow-up issue is "vectors: assert named
@@ -971,8 +966,8 @@ its type, when it is present, its order and its bound. Counts are of instants, b
 checked" must mean zero ticks compared, and a diagnostic expectation is one instant.
 
 **23. A failure record is shaped by its code.** `value-mismatch` carries `expectation`, `output`,
-`t`, `expected`, `actual`; `diagnostic-missing` carries `expectation`, `t`, `block` and the
-expected `message`; `frame-refused` carries `t` and `refusal` and no `expectation`, since no
+`t`, `expected`, `actual`; `diagnostic-missing` carries `expectation`, `t`, `block`, `warning_code` and any
+requested `instance_path` or `message`; `frame-refused` carries `t` and `refusal` and no `expectation`, since no
 expectation was reached. In tick order, then expectation order; at most 16 per scenario with
 `failures_total` kept. The outline's `scenario` field is the enclosing object. Rejected: one flat
 shape with nulls; an unbounded list.
@@ -985,7 +980,7 @@ carries `DiagCode` spellings (a warning is reported, never a refusal). A refused
 `EngineRefusal` class, which has a numeric `tag()` and no name today, so `oce-verify` owns the
 kebab-case table (`input-type`, `input-non-finite`, `input-domain`, `non-finite-time`,
 `time-out-of-range`, `time-regression`, `non-finite-time-step`, `model-time-unrepresentable`,
-`run`), held complete by an exhaustive match. A run-time warning carries `block` and `message`.
+`run`), held complete by an exhaustive match. A run-time warning carries a distinct `RuntimeWarningCode`, class, executable-local index, optional resolved IRI and exact message.
 
 **26. Verdicts and exits.** A scenario is `fail` when a frame was refused or an instant failed,
 else `no_data` when no instant was checked, else `pass`. The set is `fail` when any scenario
@@ -1473,14 +1468,16 @@ consistent with the note. They are normative from here, so parts 3 and 4 inherit
 7. **Warnings match one to one** *(ruled by the owner).* A diagnostic expectation takes one
    warning, and a warning is taken by at most one expectation. Every warning no expectation took is
    unmatched: it is listed, counts in `warnings_total`, and `--deny-warnings` counts it. The
-   pairing order is fixed. Tick by tick, within a tick, first every expectation that names a
-   `message`, in expectation order, then every block-only expectation, in expectation order. Each
-   takes the earliest warning of its tick, in emission order, that it matches and that no
-   expectation has taken. Pairing the message-bearing expectations first matches as many
-   expectations as any pairing can. When fewer warnings can be matched than there are
-   expectations, the later expectations of each group fail with `diagnostic-missing`. So one
-   expectation at a tick where two instances of a class warn leaves the second warning unmatched,
-   and two expectations take one each.
+   pairing maximizes cardinality in each executed tick/class/code group. Among maxima it first
+   prefers matching expectations in descending number of optional selectors, then declaration
+   order. With that matched-bit vector fixed, minimize emission ordinals in the same order.
+   Equally specific path-only and message-only expectations therefore tie by declaration order.
+   `max_total_pairing_work` (default and ceiling 33,554,432) spans the subject and all scored
+   mutants. Charge one unit per candidate row examined, per search enqueue (root included),
+   per successful expectation visited to freeze its ordinal, and per assignment, including
+   tie-break retries. At the limit the result stands; the next unit refuses the comparison
+   (`compare-refused`, cause `work-limit-exceeded`) with no receipt. Generate candidates on
+   demand; groups, assignments and the reusable search queue are linear in rows plus expectations.
 8. **`param-refused` is found at bind** *(ruled by the owner).* Binding tries every scenario's
    effective edits, in file order, on a freshly loaded engine by decision 14's passes, before any
    frame of any scenario runs. *(Amended 2026-11-11, work-budget ruling 7: each distinct effective

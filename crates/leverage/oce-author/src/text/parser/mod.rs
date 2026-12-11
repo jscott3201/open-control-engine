@@ -18,7 +18,8 @@ pub(in crate::text) use values::template_base;
 
 use crate::identifier::{Identifier, ProvenanceId};
 use crate::location::Location;
-use crate::model::{Annotations, Sequence};
+use crate::model::{Annotations, PortBounds, Sequence};
+use std::collections::BTreeMap;
 
 use super::ParseError;
 use super::codes::{
@@ -35,6 +36,7 @@ pub(crate) struct Parser<'a> {
     sequence: Sequence,
     spans: SourceMap,
     pending: Annotations,
+    port_statements: Vec<(Identifier, PortBounds, Location)>,
 }
 
 impl<'a> Parser<'a> {
@@ -45,6 +47,7 @@ impl<'a> Parser<'a> {
             sequence: Sequence::new(Identifier::unchecked("")),
             spans: SourceMap::new(Location::new(1, 1)),
             pending: Annotations::default(),
+            port_statements: Vec::new(),
         }
     }
 
@@ -78,8 +81,35 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        self.attach_ports()?;
         self.sequence.trailing_comments = std::mem::take(&mut self.pending.comments);
         Ok((self.sequence, self.spans))
+    }
+
+    fn attach_ports(&mut self) -> Result<(), ParseError> {
+        if self.port_statements.is_empty() {
+            return Ok(());
+        }
+        let mut owners = BTreeMap::new();
+        for (index, block) in self.sequence.blocks.iter().enumerate() {
+            owners.entry(block.name.as_str()).or_insert(index);
+        }
+        let mut attached = Vec::with_capacity(self.port_statements.len());
+        for (owner, port, at) in self.port_statements.drain(..) {
+            let index = owners.get(owner.as_str()).ok_or_else(|| {
+                ParseError::new(
+                    MISPLACED_STATEMENT,
+                    at,
+                    format!("port override names undeclared block `{owner}`"),
+                )
+            })?;
+            attached.push((*index, port, at));
+        }
+        for (index, port, at) in attached {
+            self.sequence.blocks[index].ports.push(port);
+            self.spans.ports[index].push(at);
+        }
+        Ok(())
     }
 
     /// `sequence name` and `derived_from ( none | id )`, with the comments around them.
@@ -99,6 +129,10 @@ impl<'a> Parser<'a> {
         let (name, at) = self.name("the sequence name")?;
         self.sequence.name = name;
         self.spans.sequence = at;
+        if self.lx.peek()?.tok == Tok::Punct(b'@') {
+            self.tag_name("rootPrefix")?;
+            self.sequence.root_prefix = self.dotted("a root qualifier")?.0;
+        }
         self.end_header_statement()?;
 
         let keyword = self.skip_header_layout()?;
@@ -178,6 +212,10 @@ impl<'a> Parser<'a> {
                 self.lx.bump(&keyword);
                 self.block(keyword.at)
             }
+            "port" => {
+                self.lx.bump(&keyword);
+                self.port(keyword.at)
+            }
             _ => self.connection(keyword),
         }
     }
@@ -217,6 +255,19 @@ impl<'a> Parser<'a> {
 
     fn is_word(&self, token: &Token, word: &str) -> bool {
         token.tok == Tok::Word && token.text(self.lx.src()) == word
+    }
+
+    fn tag_name(&mut self, expected: &str) -> Result<(), ParseError> {
+        self.punct(b'@', "before the tag")?;
+        let token = self.lx.next()?;
+        if !self.is_word(&token, expected) {
+            return Err(ParseError::new(
+                super::codes::UNKNOWN_TAG,
+                token.at,
+                format!("expected `@{expected}`"),
+            ));
+        }
+        Ok(())
     }
 
     /// A name: any word, kept unchecked so the validator judges it (`invalid-name`).

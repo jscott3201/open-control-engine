@@ -39,7 +39,7 @@ pub(crate) const DELAY_FRAMES: [(f64, f64, f64); 2] = [(0.0, 0.5, 2.0), (1.0, 0.
 
 /// A freshly loaded [`DELAY_MODEL`], inside its durable restore window.
 pub(crate) fn delay_target() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine.load_cxf(DELAY_MODEL).unwrap();
     engine
 }

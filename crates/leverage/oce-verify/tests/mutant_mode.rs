@@ -52,6 +52,38 @@ fn outcomes(section: &MutantSection) -> Vec<Outcome<'_>> {
 }
 
 #[test]
+fn singleton_multiand_runs_as_both_the_subject_and_a_scored_mutant() {
+    let gate = subject("gate_multiand");
+    let higher_threshold = edited(&gate, &[(r#""5.0""#, r#""10.0""#)]);
+    for (original, mutant, expected) in [
+        (&gate, &higher_threshold, true),
+        (&higher_threshold, &gate, false),
+    ] {
+        let vectors = format!(
+            r#"{{"schema":"oce/vectors/v1","clock":{{"step_s":60,"horizon_s":60}},
+                "mutants":[{{"path":"other.cxf.json"}}],
+                "scenarios":[{{"name":"between_thresholds","inputs":{{"u":8.0}},
+                    "expect":[{{"output":"y","from_s":0,"to_s":60,"equals":{expected}}}]}}]}}"#
+        );
+        let run = run_mutants(
+            &vectors,
+            original,
+            &[("other.cxf.json".into(), mutant.clone())],
+        )
+        .expect("both singleton gates load and execute");
+        assert!(run.receipt.header.passed);
+        assert_eq!(
+            outcomes(section(&run.receipt)),
+            [(
+                "other.cxf.json",
+                MutantStatus::Caught,
+                Some(("between_thresholds", "value-mismatch", 0.0_f64.to_bits()))
+            )]
+        );
+    }
+}
+
+#[test]
 fn the_three_mutants_score_as_the_note_reads_them() {
     let receipt = scored();
     let section = section(&receipt);

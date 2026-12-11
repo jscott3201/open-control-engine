@@ -11,8 +11,31 @@ pub const DIAGNOSTIC_SCHEMA_REVISION: u32 = 1;
 ///
 /// These are facade pipeline boundaries; CXF import includes the resolver's internal passes.
 /// Ranks are explicit and do not derive from code strings or diagnostic prose.
+///
+/// ```compile_fail,E0004
+/// use oce_api::DiagnosticStage::{self, *};
+/// fn inspect(value: DiagnosticStage) {
+///     match value {
+///         Import | AttributeUnification | Validation | Instantiation | Schedule
+///         | Semantics | Projection | Export => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_api::DiagnosticStage::{self, *};
+/// fn inspect(value: DiagnosticStage) {
+///     match value {
+///         Import | AttributeUnification | Validation | Instantiation | Schedule
+///         | Semantics | Projection | Export => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DiagnosticStage {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// CXF parse and resolution.
     Import,
     /// Connector attribute unification.
@@ -49,6 +72,8 @@ impl DiagnosticStage {
 }
 
 /// Facade-owned diagnostic severity; codes remain extensible strings.
+///
+/// Deliberately exhaustive (#367): a fourth severity needs an explicit authoring policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DiagnosticSeverity {
     /// A shall-level error.
@@ -75,9 +100,33 @@ impl DiagnosticSeverity {
 ///
 /// A present string can identify authored or synthetic content, including class-level or
 /// positional subjects. No provenance is guessed from its spelling, code, or message. Hosts
-/// own authored-target mapping. Text is preserved exactly, with no URI/Unicode normalization.
+/// own authored-target mapping. Receipts copy the producer's displayed text exactly. In the
+/// CXF reader, validator and exporter, subjects and identifiers fit 512 bytes before escaping;
+/// free text fits 64. Each includes `…` within that limit on truncation, then escapes control
+/// and format characters. Distinct authored identities can have the same display.
+///
+/// ```compile_fail,E0004
+/// use oce_api::DiagnosticSubject::{self, *};
+/// fn inspect(value: DiagnosticSubject) {
+///     match value {
+///         Absent | Opaque(..) => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_api::DiagnosticSubject::{self, *};
+/// fn inspect(value: DiagnosticSubject) {
+///     match value {
+///         Absent | Opaque(..) => (),
+///         _ => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DiagnosticSubject {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// The producer supplied no subject. Sorts before every present subject.
     Absent,
     /// Complete opaque producer text, including a possibly empty string.
@@ -169,7 +218,7 @@ impl DiagnosticRecord {
 /// as a tie-breaker. The receipt itself drops, merges and remaps nothing. An empty failure
 /// receipt is valid: inspect [`OperationFailure::stage`] and its error/source context.
 ///
-/// One stage returns a bounded list. The CXF reader lists its diagnostics while their messages
+/// One stage returns a bounded list. The CXF reader lists its diagnostics while their displayed messages
 /// and subjects fit 8 MiB (8,388,608 bytes), a subject counted for every diagnostic that carries
 /// it, and ends a longer list with one `resource-limit-exceeded` error that counts the
 /// diagnostics it left out (GitHub issue #695). So the [`DiagnosticStage::Import`] records of a

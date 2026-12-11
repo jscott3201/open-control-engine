@@ -84,6 +84,11 @@ pub struct VerifyLimits {
     /// inside each window plus one per diagnostic expectation. Maximum 2^28 = 268,435,456; past it
     /// the refusal is `too-many-instants`, decided at bind's budget step.
     pub max_total_instants: u64,
+    /// Diagnostic pairing work across all scenarios and scored mutants. Maximum 2^25 units.
+    /// One unit per candidate row examined, search enqueue, matched expectation visited to
+    /// freeze its ordinal, and assignment (augmenting or freezing). All retries count.
+    /// Exhaustion refuses the whole comparison.
+    pub max_total_pairing_work: u64,
     /// Bytes one run may load into an engine, `D * (1 + e + s)`: `D` the subject's bytes and every
     /// supplied mutant's together, `e` the distinct non-empty effective edit lists, `s` the
     /// scenarios. Maximum 2^30 = 1,073,741,824; past it the refusal is `too-many-load-bytes`,
@@ -134,6 +139,7 @@ impl VerifyLimits {
         max_mutant_bytes: 64 * 1024 * 1024,
         max_total_frames: 1 << 24,
         max_total_instants: 1 << 28,
+        max_total_pairing_work: 1 << 25,
         max_total_load_bytes: 1 << 30,
         max_total_frame_bytes: 1 << 40,
         max_when_signals: 16,
@@ -157,6 +163,7 @@ impl VerifyLimits {
             max_mutant_bytes: self.max_mutant_bytes.min(max.max_mutant_bytes),
             max_total_frames: self.max_total_frames.min(max.max_total_frames),
             max_total_instants: self.max_total_instants.min(max.max_total_instants),
+            max_total_pairing_work: self.max_total_pairing_work.min(max.max_total_pairing_work),
             max_total_load_bytes: self.max_total_load_bytes.min(max.max_total_load_bytes),
             max_total_frame_bytes: self.max_total_frame_bytes.min(max.max_total_frame_bytes),
             max_when_signals: self.max_when_signals.min(max.max_when_signals),
@@ -207,6 +214,7 @@ mod tests {
         assert_eq!(limits.max_mutant_bytes, 67_108_864);
         assert_eq!(limits.max_total_frames, 16_777_216);
         assert_eq!(limits.max_total_instants, 268_435_456);
+        assert_eq!(limits.max_total_pairing_work, 33_554_432);
         assert_eq!(limits.max_total_load_bytes, 1_073_741_824);
         assert_eq!(limits.max_total_frame_bytes, 1_099_511_627_776);
         assert_eq!(limits.max_when_signals, 16);
@@ -233,6 +241,7 @@ mod tests {
             max_mutant_bytes: 6,
             max_total_frames: 5,
             max_total_instants: 8,
+            max_total_pairing_work: 7,
             max_total_load_bytes: 9,
             max_total_frame_bytes: 0,
             max_when_signals: 2,
@@ -263,6 +272,7 @@ mod tests {
             max_mutant_bytes: u64::MAX,
             max_total_frames: u64::MAX,
             max_total_instants: u64::MAX,
+            max_total_pairing_work: u64::MAX,
             max_total_load_bytes: u64::MAX,
             max_total_frame_bytes: u64::MAX,
             max_when_signals: u32::MAX,
@@ -296,6 +306,7 @@ mod tests {
             max_mutant_bytes: max.max_mutant_bytes + 1,
             max_total_frames: max.max_total_frames + 1,
             max_total_instants: max.max_total_instants + 1,
+            max_total_pairing_work: max.max_total_pairing_work + 1,
             max_total_load_bytes: max.max_total_load_bytes + 1,
             max_total_frame_bytes: max.max_total_frame_bytes + 1,
             max_when_signals: max.max_when_signals + 1,

@@ -67,7 +67,7 @@ fn ids(names: &[String]) -> String {
 }
 
 /// One block of `class` (`CDL.…`) with `params`, `inputs` boundary inputs `u1…` driving its
-/// inputs `u1…` and its outputs (`y`, or `y1…`) driving boundary outputs of the same names, all
+/// inputs `u_1…` and its outputs (`y`, or `y_1…`) driving boundary outputs of the same names, all
 /// of signal kind `kind`; `n` is the sequence parameter a [`Param::Reference`] names.
 fn document(
     class: &str,
@@ -120,7 +120,7 @@ fn document(
     let (mut root_inputs, mut block_inputs, mut block_outputs, mut root_outputs) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for i in 1..=inputs {
-        let (outer, inner) = (format!("{BASE}.u{i}"), format!("{block}.u{i}"));
+        let (outer, inner) = (format!("{BASE}.u{i}"), format!("{block}.u_{i}"));
         nodes.push(node(
             &outer,
             &format!(
@@ -262,7 +262,7 @@ fn templates() -> Vec<Template> {
             n: 1,
             signal,
             inputs: 2,
-            outputs: vec!["y1"],
+            outputs: vec!["y_1"],
             element: Lit::Integer(1),
         });
         // `nout = 2`: the two members inside the length default to `true`, which is the count.
@@ -274,7 +274,7 @@ fn templates() -> Vec<Template> {
             n: 2,
             signal,
             inputs: 2,
-            outputs: vec!["y1", "y2"],
+            outputs: vec!["y_1", "y_2"],
             element: Lit::Boolean(true),
         });
     }
@@ -396,7 +396,7 @@ fn an_omitted_length_takes_the_class_default() {
             ],
             signal,
             2,
-            &["y1"],
+            &["y_1"],
             2,
         );
         assert_eq!(refusal(&doc), vec![past(&class, "extract_2", 1)], "{class}");
@@ -417,7 +417,7 @@ fn a_required_length_left_out_is_refused_as_missing_and_judges_no_element() {
             ],
             signal,
             0,
-            &["y1"],
+            &["y_1"],
             2,
         );
         assert_eq!(
@@ -516,10 +516,10 @@ fn an_in_length_control_loads_and_uses_every_value_it_was_given() {
             ],
             signal,
             2,
-            &["y1"],
+            &["y_1"],
             2,
         );
-        one_output(&run(&extract, &inputs), "y1", &second, signal);
+        one_output(&run(&extract, &inputs), "y_1", &second, signal);
         let filter = document(
             &format!("CDL.Routing.{signal}VectorFilter"),
             &[
@@ -529,10 +529,10 @@ fn an_in_length_control_loads_and_uses_every_value_it_was_given() {
             ],
             signal,
             2,
-            &["y1"],
+            &["y_1"],
             2,
         );
-        one_output(&run(&filter, &inputs), "y1", &second, signal);
+        one_output(&run(&filter, &inputs), "y_1", &second, signal);
     }
 }
 
@@ -572,12 +572,12 @@ fn an_element_left_out_inside_the_length_takes_the_class_default() {
         ],
         "Real",
         2,
-        &["y1", "y2"],
+        &["y_1", "y_2"],
         2,
     );
     let found = run(&extract, &[Value::Real(1.0), Value::Real(2.0)]);
     assert_eq!(found.len(), 2, "{found:?}");
-    for (output, (name, value)) in ["y1", "y2"].iter().zip(&found) {
+    for (output, (name, value)) in ["y_1", "y_2"].iter().zip(&found) {
         assert_eq!(name, output);
         assert!(value.bit_eq(&Value::Real(1.0)), "{found:?}");
     }

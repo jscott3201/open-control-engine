@@ -162,6 +162,10 @@
           ],
           "type": "string"
         },
+        "guard": {
+          "description": "A Boolean declaration guard using sequence parameters, or \"\".",
+          "type": "string"
+        },
         "name": {
           "description": "The instance name, an identifier.",
           "type": "string"
@@ -172,11 +176,20 @@
             "$ref": "#/$defs/Assignment"
           },
           "type": "array"
+        },
+        "ports": {
+          "description": "Sparse overrides of this configured block's input or output bounds.",
+          "items": {
+            "$ref": "#/$defs/PortBounds"
+          },
+          "type": "array"
         }
       },
       "required": [
         "name",
         "class",
+        "guard",
+        "ports",
         "params"
       ],
       "type": "object"
@@ -187,6 +200,10 @@
       "properties": {
         "display_unit": {
           "description": "The CXF display unit (for example \"degC\"), or \"\".",
+          "type": "string"
+        },
+        "guard": {
+          "description": "A Boolean declaration guard using sequence parameters, or \"\".",
           "type": "string"
         },
         "max": {
@@ -223,6 +240,7 @@
       "required": [
         "name",
         "type",
+        "guard",
         "quantity",
         "display_unit",
         "min",
@@ -281,6 +299,36 @@
         }
       ],
       "description": "A block parameter value: a number (an Integer is written without a fraction or exponent), a boolean, a string (always text), a reference to a sequence parameter, or an enumeration member."
+    },
+    "PortBounds": {
+      "additionalProperties": false,
+      "description": "The numeric bounds of one configured instance port. At least one bound must be present.",
+      "properties": {
+        "max": {
+          "description": "An array containing the maximum in port units, or empty if no maximum is set.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "min": {
+          "description": "An array containing the minimum in port units, or empty if no minimum is set.",
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "The configured port name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "min",
+        "max"
+      ],
+      "type": "object"
     },
     "Reference": {
       "additionalProperties": false,
@@ -444,6 +492,10 @@
       },
       "type": "array"
     },
+    "root_prefix": {
+      "description": "The dot-separated local qualifier before the root name, or \"\".",
+      "type": "string"
+    },
     "sequence": {
       "description": "The sequence name: an identifier (`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes).",
       "type": "string"
@@ -451,6 +503,7 @@
   },
   "required": [
     "sequence",
+    "root_prefix",
     "derived_from",
     "params",
     "inputs",

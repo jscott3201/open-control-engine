@@ -17,22 +17,60 @@ use crate::io::{connector_path, shared_path_address};
 /// Retain values if useful, but refresh the definition after successful load/reconfiguration.
 /// Cloning allocates its path and shares any immutable `Value::String` storage. No persistence handles,
 /// generation tokens or connector indices are exposed. Reading/cloning has no engine side effects.
+///
+/// ```compile_fail,E0639
+/// use oce_api::InputDefinition;
+/// fn rebuild(row: InputDefinition) { let _ = InputDefinition { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::InputDefinition;
+/// fn inspect(row: InputDefinition) { let InputDefinition { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct InputDefinition {
     /// Expanded canonical authored identity. No compact-IRI expansion occurs at submission time.
     pub path: String,
     /// Exact native type, including enum class; no projection-carrier coercion.
     pub value_type: ValueType,
-    /// Inclusive lower bound in computation units, or absent. Real absence admits negative infinity.
+    /// Inclusive lower bound in computation units, or absent. The non-finite policy applies separately.
     pub min: Option<Value>,
-    /// Inclusive upper bound in computation units, or absent. Real absence admits positive infinity.
+    /// Inclusive upper bound in computation units, or absent. The non-finite policy applies separately.
     pub max: Option<Value>,
 }
 
-#[cfg(test)]
 impl InputDefinition {
+    /// Describe a host input using its exact path, native type and optional inclusive bounds.
+    /// Stores the supplied metadata unchanged; does not resolve paths, coerce values or validate a frame.
+    ///
+    /// ```
+    /// use oce_api::{InputDefinition, Value, ValueType};
+    ///
+    /// let input = InputDefinition::new("ahu:stage", ValueType::Integer, Some(Value::Integer(1)), None);
+    /// assert_eq!(input.path, "ahu:stage");
+    /// assert_eq!(input.value_type, ValueType::Integer);
+    /// assert!(matches!(input.min, Some(Value::Integer(1))));
+    /// assert!(input.max.is_none());
+    /// ```
+    #[must_use]
+    pub fn new(
+        path: impl Into<String>,
+        value_type: ValueType,
+        min: Option<Value>,
+        max: Option<Value>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            value_type,
+            min,
+            max,
+        }
+    }
+
     /// Test helper. Called only after exact type checking, including enum class: the core frame driver's
     /// domain rule ([`oce_graph::frame::accepts_domain`]) over this definition's bounds.
+    #[cfg(test)]
     pub(crate) fn accepts_domain(&self, value: &Value) -> bool {
         oce_graph::frame::accepts_domain(value, self.min.as_ref(), self.max.as_ref())
     }
@@ -109,12 +147,7 @@ pub(crate) fn build_inputs(
                 .get_mut(&path)
                 .expect("input path came from bindings");
             binding.boundary_index = Some(index);
-            let mut definition = InputDefinition {
-                path,
-                value_type: binding.value_type,
-                min: None,
-                max: None,
-            };
+            let mut definition = InputDefinition::new(path, binding.value_type, None, None);
             for target in &binding.targets {
                 add_bounds(&mut definition, &model.connectors[target.0 as usize].attrs);
             }
@@ -184,12 +217,7 @@ mod tests {
     #[test]
     fn intersected_bounds_cannot_discard_nan_or_accept_an_empty_domain() {
         for reverse in [false, true] {
-            let mut definition = InputDefinition {
-                path: "u".into(),
-                value_type: ValueType::Real,
-                min: None,
-                max: None,
-            };
+            let mut definition = InputDefinition::new("u", ValueType::Real, None, None);
             let mut bounds = [f64::NAN, 1.0];
             if reverse {
                 bounds.reverse();
@@ -205,12 +233,12 @@ mod tests {
             }
             assert!(!definition.accepts_domain(&Value::Real(2.0)));
         }
-        let definition = InputDefinition {
-            path: "u".into(),
-            value_type: ValueType::Real,
-            min: Some(Value::Real(2.0)),
-            max: Some(Value::Real(1.0)),
-        };
+        let definition = InputDefinition::new(
+            "u",
+            ValueType::Real,
+            Some(Value::Real(2.0)),
+            Some(Value::Real(1.0)),
+        );
         for value in [1.0, 1.5, 2.0, f64::NAN] {
             assert!(!definition.accepts_domain(&Value::Real(value)));
         }

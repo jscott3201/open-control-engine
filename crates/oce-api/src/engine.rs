@@ -22,6 +22,18 @@ use crate::loading::{LoadReport, LoadedModel};
 use crate::params::{ParamTable, RunMode};
 use crate::projection::project_resolved_model;
 
+/// Plans and results retain this load's identity and its immutable block index.
+#[derive(Clone, Default)]
+pub(crate) struct FrameGeneration {
+    paths: Arc<[Option<Arc<str>>]>,
+}
+
+impl FrameGeneration {
+    pub(crate) fn instance_path(&self, block_index: u32) -> Option<&str> {
+        self.paths.get(block_index as usize)?.as_deref()
+    }
+}
+
 /// The single owned facade handle: a plain struct with no storage backend and no type parameter
 /// (no database, D-OWNER-1). Durability is the host's, outside the engine.
 /// Not `Clone` (it owns mutable run state); intended to be shared across threads as `Arc<Engine>`.
@@ -32,6 +44,8 @@ use crate::projection::project_resolved_model;
 /// Fields are `pub(crate)`: the split-out method modules (`params`/`frame`/`io`) and the
 /// in-crate test harness read engine state directly, but nothing escapes the crate.
 pub struct Engine {
+    /// Allocated only by the checked constructor. Loads replace its candidate at commit.
+    pub(crate) checked: Option<Box<crate::execution_mode::CheckedWorkspace>>,
     /// Host admission policy, independent of the loaded model and continuation state.
     pub(crate) cxf_byte_limit: usize,
     /// Host frame-admission policy for non-finite Real inputs; outside run state and its codecs.
@@ -46,6 +60,8 @@ pub struct Engine {
     pub(crate) state: RunState,
     /// Previous tick's absolute model time — enforces the monotonic-`t_now` contract (CDL §7.16).
     pub(crate) prev_t: Option<f64>,
+    /// Runtime-only: an interrupted frame cannot be executed further or captured.
+    pub(crate) frame_tainted: bool,
     /// Stable durable identity of the loaded model projection.
     pub(crate) model_id: DomainKey,
     /// Should-level semantic diagnostics from the load-time resolver.
@@ -64,7 +80,7 @@ pub struct Engine {
     /// successful load, closed at the first mutation boundary. Snapshot-codec state, not storage.
     pub(crate) durable_restore_ready: bool,
     /// Process-local incarnation fence; retained artifacts keep old allocations alive (no ABA).
-    pub(crate) frame_generation: Arc<()>,
+    pub(crate) frame_generation: Arc<FrameGeneration>,
     /// Lifetime-local complete-frame correlation, deliberately outside run state and its codecs.
     pub(crate) accepted_frame_sequence: u64,
     /// Warning records reused in place by slot-indexed frames ([`Engine::execute_slots`]): the
@@ -81,17 +97,27 @@ impl Default for Engine {
 
 impl Engine {
     /// The constructor: an empty engine with no model loaded and **no database** (D-OWNER-1).
-    /// Load CXF with [`Engine::load_cxf`], then prepare and execute frames. Never panics.
+    /// Loads and frames use [`crate::ExecutionMode::Checked`]. To run the reference equations,
+    /// use [`Self::with_execution_mode`]. Never panics.
     #[must_use]
     pub fn new() -> Self {
+        Self::with_execution_mode(crate::ExecutionMode::default())
+    }
+
+    /// Construct an empty engine with a fixed execution mode. All loads and parameter rebuilds
+    /// use this mode. To change it, restore a compatible continuation in a new target engine.
+    #[must_use]
+    pub fn with_execution_mode(mode: crate::ExecutionMode) -> Self {
         Self {
+            checked: (mode == crate::ExecutionMode::Checked).then(Box::default),
             cxf_byte_limit: crate::MAX_CXF_BYTES,
-            non_finite_input_policy: crate::NonFiniteInputPolicy::Admit,
+            non_finite_input_policy: crate::NonFiniteInputPolicy::default(),
             model: Arc::new(ModelGraph::new()),
             schedule: Schedule::default(),
             blocks: Vec::new(),
             state: RunState::default(),
             prev_t: None,
+            frame_tainted: false,
             model_id: DomainKey::default(),
             semantic_warnings: Vec::new(),
             params: ParamTable::default(),
@@ -100,7 +126,7 @@ impl Engine {
             io: IoInventory::default(),
             loaded: false,
             durable_restore_ready: false,
-            frame_generation: Arc::new(()),
+            frame_generation: Arc::default(),
             accepted_frame_sequence: 0,
             slot_warnings: Vec::new(),
         }
@@ -187,8 +213,9 @@ impl Engine {
             // BUILD (off the tick): schedule + state. `?` on `compile` maps `BuildError` → `OcError`.
             capture.enter(DiagnosticStage::Schedule);
             let schedule = compile(&model, &blocks).map_err(|err| capture.build_refusal(err))?;
-            let state =
+            let mut state =
                 allocate_state(&model, &blocks).map_err(|err| capture.build_refusal(err))?;
+            let candidate = self.execution_mode().build(&model, &blocks, &mut state)?;
             let params = ParamTable::build_at_load(&model);
             capture.enter(DiagnosticStage::Semantics);
             let semantics = oce_semantics::resolve(&model).map_err(|err| OcError::Load {
@@ -225,6 +252,9 @@ impl Engine {
             self.blocks = blocks;
             self.schedule = schedule;
             self.state = state;
+            if let Some(workspace) = self.checked.as_mut() {
+                workspace.candidate = candidate;
+            }
             self.io = io;
             self.params = params;
             self.mode = RunMode::Running;
@@ -233,8 +263,16 @@ impl Engine {
             self.model_id = loaded.model_id.clone();
             self.semantic_warnings = semantic_warnings;
             self.loaded = true;
-            self.frame_generation = Arc::new(());
+            self.frame_generation = Arc::new(FrameGeneration {
+                paths: self
+                    .model
+                    .blocks
+                    .iter()
+                    .map(|block| block.instance_iri.clone())
+                    .collect(),
+            });
             self.durable_restore_ready = true;
+            self.frame_tainted = false;
             Ok(loaded)
         })();
         match result {
@@ -291,7 +329,9 @@ impl Engine {
     /// Only a hand-built model reaches either; no tracked CXF document does, so a document that
     /// loads always has an id and a snapshot. If a completed stage returned diagnostics before a
     /// later failure, [`OcError::LoadContext`] retains them and exposes the terminal variant
-    /// through [`std::error::Error::source`].
+    /// through [`std::error::Error::source`]. In Checked mode, [`OcError::CheckedLoad`] reports
+    /// a zero-input extremum (`EmptyExtremum`), workspace reservation failure (`Reservation`)
+    /// or a non-finite initialized value or source firing (`Numeric`).
     pub fn load_cxf(&mut self, bytes: &[u8]) -> Result<(LoadReport, LoadedModel), OcError> {
         self.load_cxf_pipeline(
             bytes,
@@ -313,7 +353,8 @@ impl Engine {
     /// of a refusal is the stage the load is in: [`DiagnosticStage::Validation`] for a model with
     /// no canonical content id ([`OcError::ContentId`]) and [`DiagnosticStage::Projection`] for
     /// one no durable snapshot can be taken of ([`OcError::State`]), as for the canonical and the
-    /// snapshot size budgets beside them (issue #817).
+    /// snapshot size budgets beside them (issue #817). As in [`Self::load_cxf`], Checked mode
+    /// can refuse with [`OcError::CheckedLoad`] (`EmptyExtremum`, `Reservation` or `Numeric`).
     pub fn load_cxf_with_receipt(
         &mut self,
         bytes: &[u8],

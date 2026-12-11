@@ -3,9 +3,11 @@
 
 use oce_api::{Engine, LoadReport};
 
-/// The 31 G36 corpus fixtures inside the M2 authoring subset that the importer reads, all of
+/// The 40 G36 corpus fixtures inside the authoring subset that the importer reads, all of
 /// which round-trip (gate item 1; importer note, "Where the corpus stands"). Sorted.
 pub const IMPORTED: &[&str] = &[
+    "ahu_economizer",
+    "ahu_supply_air_temp_reset",
     "cooling_only_active_air_flow",
     "cooling_only_alarms",
     "cooling_only_dampers",
@@ -27,51 +29,36 @@ pub const IMPORTED: &[&str] = &[
     "multizone_vav_economizer_limits_common",
     "multizone_vav_economizer_modulations_reliefs",
     "multizone_vav_economizer_modulations_return_fan",
+    "multizone_vav_economizer_modulations_return_fan_relief_damper",
     "multizone_vav_freeze_protection",
+    "multizone_vav_outdoor_airflow_ahu",
     "multizone_vav_outdoor_airflow_sumzone",
+    "multizone_vav_outdoor_airflow_title24_ahu",
+    "multizone_vav_outdoor_airflow_title24_sumzone",
+    "multizone_vav_plant_requests",
     "multizone_vav_relief_damper",
     "multizone_vav_relief_fan_group",
     "multizone_vav_return_fan_airflow_tracking",
     "multizone_vav_return_fan_direct_pressure",
+    "multizone_vav_supply_signals",
     "reheat_overrides",
     "thermal_zones_control_loops",
     "thermal_zones_zone_states",
+    "vav_single_zone",
     "ventilation_zones_ashrae62_1_setpoints",
 ];
 
-/// The 15 other corpus fixtures, each with the [`oce_author::ImportErrorKind::code`] it is
-/// refused with under the fixed precedence (nested composite, conditional component, expression
-/// value, port attribute, name): 4 nested composites, 7 conditional components, 1 expression
-/// value (12 outside the M2 subset) and the 3 hand-written fixtures with block-port bounds
-/// (decision 8). Sorted.
+/// The four nested composites and two expression-valued documents outside the authoring subset.
 pub const REFUSED: &[(&str, &str)] = &[
-    ("ahu_economizer", "port-attribute"),
-    ("ahu_supply_air_temp_reset", "port-attribute"),
     ("cooling_only_controller", "nested-composite"),
     (
         "multizone_vav_economizer_controller_single_damper_relief_damper_fixed_21",
         "nested-composite",
     ),
-    (
-        "multizone_vav_economizer_modulations_return_fan_relief_damper",
-        "conditional-component",
-    ),
-    ("multizone_vav_outdoor_airflow_ahu", "conditional-component"),
-    (
-        "multizone_vav_outdoor_airflow_title24_ahu",
-        "conditional-component",
-    ),
-    (
-        "multizone_vav_outdoor_airflow_title24_sumzone",
-        "conditional-component",
-    ),
-    ("multizone_vav_plant_requests", "conditional-component"),
     ("multizone_vav_relief_fan", "expression-value"),
     ("multizone_vav_supply_fan", "nested-composite"),
-    ("multizone_vav_supply_signals", "conditional-component"),
     ("multizone_vav_supply_temperature", "nested-composite"),
-    ("trim_and_respond_have_hol_false", "conditional-component"),
-    ("vav_single_zone", "port-attribute"),
+    ("trim_and_respond_have_hol_false", "expression-value"),
 ];
 
 /// The path of a committed G36 corpus fixture.
@@ -116,10 +103,7 @@ pub fn identity(engine: &Engine) -> String {
 pub fn executable(engine: &Engine) -> Vec<u8> {
     let blob = engine.compile_blob().expect("blob");
     let mut bytes = blob.bytes;
-    assert!(
-        blob.content_id.is_some(),
-        "a loaded model's blob records its id"
-    );
+    assert_eq!(&bytes[20..52], blob.content_id.digest());
     bytes[20..52].fill(0);
     let len = bytes.len();
     bytes[len - 4..].fill(0);

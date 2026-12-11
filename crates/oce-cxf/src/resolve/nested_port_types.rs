@@ -31,7 +31,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::resolve::ResolverDiagnostics;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::ValueType;
 
 use super::composite_orientation::{CanonicalConnections, EndpointIx, SharedIris};
@@ -115,7 +116,7 @@ impl NestedPortTypes {
     pub(super) fn refuse_disagreement(
         &self,
         peer_type: impl Fn(&str) -> Option<ValueType>,
-        diags: &mut DiagnosticList,
+        diags: &mut ResolverDiagnostics,
     ) {
         let types: Vec<Option<ValueType>> = self
             .ends

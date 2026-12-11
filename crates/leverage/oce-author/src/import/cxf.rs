@@ -20,21 +20,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use oce_api::{EnumerationKind, MAX_CXF_BYTES, param_element_name};
+use oce_api::{MAX_CXF_BYTES, param_element_name};
 use serde_json::{Map, Value};
 
 use crate::identifier::Identifier;
 use crate::model::{
-    Assignment, Block, Boundary, Connection, Endpoint, ParameterType, Sequence, SequenceParameter,
+    Assignment, Block, Boundary, Connection, Endpoint, PortBounds, Sequence, SequenceParameter,
 };
 use crate::validate::catalog::{is_template, lookup_class};
 
 use super::context::Context;
 use super::error::{ImportError, ImportErrorKind as Kind, SourceForm};
 use super::nodes::{
-    DISPLAY_UNIT, DataType, Described, Names, NodeKind, OBC_PACKAGE, UNIT, check_keys,
-    check_parameter_attribute, check_parameter_type, connector_type, data_type, declared_type,
-    references, refuse, sequence_name, spelled, term_attribute, text_attribute, unit_attribute,
+    DISPLAY_UNIT, Described, Names, NodeKind, OBC_PACKAGE, UNIT, check_keys,
+    check_parameter_attribute, check_parameter_type, connector_type, references, refuse,
+    root_parts, spelled, term_attribute, text_attribute, unit_attribute,
 };
 use super::precedence::{self, Graph};
 use super::report::{Dropped, DroppedProperty, ImportOptions, ImportReport, Imported, Normalised};
@@ -131,8 +131,8 @@ pub(super) fn import(bytes: &[u8], options: &ImportOptions) -> Result<Imported, 
         [_, second, ..] => return Err(refuse(second, Kind::NestedComposite)),
     };
     let graph = Graph { nodes, order };
-    precedence::check(&graph, root_id, &context)?;
-    let mut imported = Reader::new(&graph, root_id, &context)?.read()?;
+    let guards = precedence::check(&graph, root_id, &context)?;
+    let mut imported = Reader::new(&graph, root_id, &context, guards)?.read()?;
     imported
         .sequence
         .derived_from
@@ -152,6 +152,7 @@ struct Reader<'a> {
     /// Every node the subset accounts for; any other node is refused.
     claimed: BTreeSet<&'a str>,
     report: ImportReport,
+    guards: BTreeMap<&'a str, Option<String>>,
 }
 
 impl<'a> Reader<'a> {
@@ -159,6 +160,7 @@ impl<'a> Reader<'a> {
         graph: &'a Graph<'a>,
         root_id: &'a str,
         context: &'a Context<'a>,
+        guards: BTreeMap<&'a str, Option<String>>,
     ) -> Result<Self, ImportError> {
         let root = graph
             .nodes
@@ -172,6 +174,7 @@ impl<'a> Reader<'a> {
             root,
             names: Names { root: root_id },
             context,
+            guards,
             claimed: BTreeSet::from([root_id]),
             report: ImportReport::new(SourceForm::Cxf),
         })
@@ -221,7 +224,7 @@ impl<'a> Reader<'a> {
 
     fn read(mut self) -> Result<Imported, ImportError> {
         check_keys(self.root_id, self.root, NodeKind::Root, self.context)?;
-        let name = sequence_name(self.root_id)?;
+        let (prefix, name) = root_parts(self.root_id)?;
         match self.root.get("@type") {
             None => {}
             Some(Value::String(t)) if t == "S231:Block" => {}
@@ -239,6 +242,7 @@ impl<'a> Reader<'a> {
         }
         self.label(self.root_id, self.root, name)?;
         let mut sequence = Sequence::new(Identifier::unchecked(name));
+        sequence.root_prefix = prefix.to_owned();
         for iri in references(self.root_id, self.root, "S231:hasParameter")? {
             let node = self.node(self.root_id, iri)?;
             let param = self.sequence_parameter(iri, node)?;
@@ -355,23 +359,7 @@ impl<'a> Reader<'a> {
         check_keys(iri, node, NodeKind::SequenceParameter, self.context)?;
         check_parameter_type(iri, node)?;
         let local = self.single_local(iri)?;
-        let declared = declared_type(iri, node)?.ok_or_else(|| {
-            refuse(
-                iri,
-                Kind::MissingKey {
-                    key: "S231:isOfDataType".to_owned(),
-                },
-            )
-        })?;
-        let (value_type, package) = match data_type(iri, declared)? {
-            DataType::Scalar(signal) => (ParameterType::from(signal), None),
-            DataType::Named(row) if row.kind == EnumerationKind::Enumeration => {
-                (ParameterType::Enum(row.type_name().to_owned()), None)
-            }
-            DataType::Named(row) => (ParameterType::Integer, Some(row)),
-            // The model has no String sequence parameter.
-            DataType::String => return Err(refuse(iri, Kind::UnknownDatatype)),
-        };
+        let (value_type, package) = values::sequence_type(iri, node)?;
         let value = node.get("S231:value").ok_or_else(|| {
             refuse(
                 iri,
@@ -403,18 +391,41 @@ impl<'a> Reader<'a> {
             return Err(refuse(iri, Kind::DrivingSink));
         }
         let mut boundary = Boundary::new(Identifier::unchecked(local), typed.signal);
+        boundary.guard = self.guard(iri);
         boundary.semantic.unit = unit_attribute(iri, node, UNIT, self.context)?;
         boundary.quantity = term_attribute(iri, node, "S231:quantity")?.map(str::to_owned);
         boundary.display_unit = unit_attribute(iri, node, DISPLAY_UNIT, self.context)?;
         if let Some(value) = node.get("S231:min") {
-            boundary.min = Some(values::bound(iri, "S231:min", typed.signal, value)?);
+            boundary.min = Some(values::boundary_bound(
+                iri,
+                "S231:min",
+                typed.signal,
+                value,
+            )?);
         }
         if let Some(value) = node.get("S231:max") {
-            boundary.max = Some(values::bound(iri, "S231:max", typed.signal, value)?);
+            boundary.max = Some(values::boundary_bound(
+                iri,
+                "S231:max",
+                typed.signal,
+                value,
+            )?);
         }
         self.normalised(iri, typed.package, typed.signal);
         self.label(iri, node, local)?;
         Ok(boundary)
+    }
+
+    fn guard(&mut self, iri: &str) -> Option<String> {
+        let guard = self.guards.remove(iri)?;
+        if guard.is_none() {
+            self.drop(
+                iri,
+                DroppedProperty::FalseConditionalFlag,
+                &Value::Bool(false),
+            );
+        }
+        guard
     }
 
     fn normalised(&mut self, iri: &str, package: Option<&str>, signal: crate::model::SignalType) {
@@ -459,6 +470,7 @@ impl<'a> Reader<'a> {
         };
         self.label(iri, node, name)?;
         let mut block = Block::new(Identifier::unchecked(name), class_path);
+        block.guard = self.guard(iri);
         for param_iri in references(iri, node, "S231:hasParameter")? {
             let param = self.node(iri, param_iri)?;
             let local = self.member(iri, name, param_iri)?;
@@ -471,6 +483,18 @@ impl<'a> Reader<'a> {
                 let local = self.member(iri, name, port_iri)?;
                 check_keys(port_iri, port, NodeKind::Port, self.context)?;
                 let typed = connector_type(port_iri, port, side)?;
+                let bound = |key| {
+                    port.get(key)
+                        .map(|value| values::instance_bound(port_iri, key, typed.signal, value))
+                        .transpose()
+                };
+                let min = bound("S231:min")?;
+                let max = bound("S231:max")?;
+                if min.is_some() || max.is_some() {
+                    block
+                        .ports
+                        .push(PortBounds::new(Identifier::unchecked(local), min, max));
+                }
                 if side == "Input" && port.contains_key("S231:isConnectedTo") {
                     return Err(refuse(port_iri, Kind::DrivingSink));
                 }

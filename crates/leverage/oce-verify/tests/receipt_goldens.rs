@@ -84,6 +84,13 @@ fn goldens() -> Vec<Golden> {
             mutants: ahu_mutants(),
             receipt: "receipts/AHU-0016.mutants.receipt.json",
         },
+        Golden {
+            name: "diagnostic_missing",
+            set: fixture_bytes("receipts/diagnostic_missing.vectors.json"),
+            subject: support::subject("twin_asserts"),
+            mutants: Vec::new(),
+            receipt: "receipts/diagnostic_missing.receipt.json",
+        },
         tolerance("tolerance_pass"),
         tolerance("tolerance_fail"),
         tolerance("tolerance_masked"),
@@ -521,19 +528,19 @@ fn each_tolerance_receipt_id_is_the_one_derived_outside_the_crate() {
     for (name, id) in [
         (
             "tolerance_pass",
-            "receipt:fnv1a128:9ebf7e995d4b1752ab34dcb7b64a693d",
+            "receipt:fnv1a128:e7374fab7116af645b23a1247d0cc652",
         ),
         (
             "tolerance_fail",
-            "receipt:fnv1a128:1e89f9d2e64a94d53c01ec795f2d5b80",
+            "receipt:fnv1a128:df94d7536d376bf77231444bc4de9df5",
         ),
         (
             "tolerance_masked",
-            "receipt:fnv1a128:f0cfcacc16fbf5ad5c142251ea1754c2",
+            "receipt:fnv1a128:96957550310761d4530f9dbd0879e4b1",
         ),
         (
             "tolerance_no_data",
-            "receipt:fnv1a128:eb54d097b0a2a437aa49aa56725fab02",
+            "receipt:fnv1a128:65aeb9a6872d2567c7e3f7cb4b0cfafd",
         ),
     ] {
         let receipt = run(&tolerance(name), &VerifyOptions::default());

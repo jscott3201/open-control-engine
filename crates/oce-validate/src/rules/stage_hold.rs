@@ -28,7 +28,7 @@
 //! none, and the tolerance of a positive hold is capped at a quarter of it.
 //!
 //! How many can warn. Each warning holds its message (315 bytes: the class, then `CONSEQUENCE`)
-//! and its subject in the pass's [`DiagnosticList`], whose text is bounded at
+//! and its subject in the pass's [`oce_diag::DiagnosticList`], whose text is bounded at
 //! [`oce_diag::MAX_DIAGNOSTIC_TEXT_BYTES`], so `floor(8 MiB / (315 + subject bytes))` instances
 //! warn and one more refuses the model with [`DiagCode::ResourceLimitExceeded`]: 21,788 at
 //! 70-byte subjects, the shortest a CXF document reaches the bound with. The count is pinned here
@@ -37,7 +37,8 @@
 
 use std::cmp::Ordering;
 
-use oce_diag::{DiagCode, Diagnostic, DiagnosticList};
+use crate::findings::Findings;
+use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{BlockInstance, Value};
 
 use super::block_subject_of;
@@ -61,7 +62,7 @@ const CONSEQUENCE: &str = "so `y` can latch for good and stop following `u`, as 
 /// Reads only the bound value: an absent, non-numeric or negative `holdDuration` is the class
 /// rules' finding, and a non-finite one is refused before any class rule runs. Allocates the
 /// message only when it warns. Total and panic-free.
-pub(crate) fn check_stage_zero_hold(blk: &BlockInstance, diags: &mut DiagnosticList) {
+pub(crate) fn check_stage_zero_hold(blk: &BlockInstance, diags: &mut Findings) {
     if blk.class_iri.as_ref() != STAGE_CLASS || !holds_zero(blk) {
         return;
     }

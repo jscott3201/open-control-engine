@@ -636,7 +636,21 @@ pub enum ExprError {
 /// parser entries or the completed AST exceed [`MAX_NESTING_DEPTH`], and
 /// [`ExprError::ExpressionTooLarge`] before constructing more than [`MAX_EXPR_NODES`] nodes.
 pub fn parse(text: &str) -> Result<ExprAst, ExprError> {
-    parse::parse(text)
+    parse_with_excerpts(text, |s| s.into(), |s| s.into())
+}
+
+/// Parse as [`parse()`], letting a diagnostic consumer excerpt names and literals before
+/// they are formatted inside parse-error details. Neither callback changes a parsed token
+/// or a name used for lookup. Debug quotations escape the returned text once.
+///
+/// # Errors
+/// Returns the same typed errors as [`parse()`].
+pub fn parse_with_excerpts(
+    text: &str,
+    name: fn(&str) -> alloc::borrow::Cow<'_, str>,
+    literal: fn(&str) -> alloc::borrow::Cow<'_, str>,
+) -> Result<ExprAst, ExprError> {
+    parse::parse(text, name, literal)
 }
 
 /// Evaluate an [`ExprAst`] to a ground value against a [`Scope`]. Total: never panics, always

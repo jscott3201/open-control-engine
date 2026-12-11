@@ -101,6 +101,49 @@ fn a_level_only_model_needs_no_plan_and_gets_none() {
 }
 
 #[test]
+fn clamping_extractor_in_a_pulse_cone_warns_only_for_the_real_firing() {
+    let mut b = ModelBuilder::default();
+    let (_, _, pulse) = real_block(&mut b, "CDL.Logical.Change");
+    let (_, _, zero) = b.block_real(make(
+        "CDL.Integers.Sources.Constant",
+        &[("k", Value::Integer(0))],
+    ));
+    let (extract, inputs, outputs) = b.block_real(make(
+        "CDL.Routing.BooleanExtractor",
+        &[("nin", Value::Integer(1))],
+    ));
+    b.connect(zero[0], inputs[0]);
+    b.connect(pulse[0], inputs[1]);
+    let (_, trigger) = counter(&mut b);
+    b.connect(outputs[0], trigger[0]);
+    let (schedule, plan) = plan(&b);
+    assert!(plan.step(extract.0 as usize).is_some());
+    let diagnostics = CapturingDiagnostics::default();
+    let mut state = allocate_state(&b.model, &b.blocks).unwrap();
+    for initial in [true, false] {
+        eval_tick(
+            &mut EvalContext {
+                model: &b.model,
+                blocks: &b.blocks,
+                schedule: &schedule,
+                state: &mut state,
+                diagnostics: &diagnostics,
+                initial,
+            },
+            0.0,
+        );
+        let rows = diagnostics.events.take();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].source, "CDL.Routing.BooleanExtractor");
+        assert_eq!(rows[0].block_index, extract.0);
+        assert_eq!(
+            rows[0].code,
+            oce_blocks::RuntimeWarningCode::ExtractorIndexClamped
+        );
+    }
+}
+
+#[test]
 fn not_of_a_pulse_is_an_active_cone_with_one_step() {
     let mut b = ModelBuilder::default();
     let (_, _, cha_out) = real_block(&mut b, "CDL.Logical.Change");

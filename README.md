@@ -111,7 +111,7 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 
 ```toml
 [dependencies]
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.8.0" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.9.0" }
 ```
 
 ## The `oce` command-line tool
@@ -167,9 +167,12 @@ host layer has to answer for:
   before any state changes; there is no sparse staging, implicit zero or hold-last execution.
 - **Typed values are not sensor-quality evidence.** Frame preparation checks types and declared
   ranges, not freshness, plausibility or permission to command. Stored samples are not consulted.
-- **Non-finite Real inputs are admitted by default.** A NaN or infinity reaches the blocks unless
-  the host selects `NonFiniteInputPolicy::Refuse`, as production hosts should; one NaN can latch a
-  `PID` until reload ([details](docs/host-responsibilities.md#refuse-non-finite-real-inputs)).
+- **Non-finite Real inputs are refused by default.** `InputNonFinite` names the input; the host
+  substitutes a finite observation or holds the frame
+  ([details](docs/host-responsibilities.md#refuse-non-finite-real-inputs)).
+- **Frames use Checked arithmetic by default.** A live NaN or infinity produced inside the
+  model refuses the attempted frame and leaves the last accepted frame intact. To run the
+  reference equations, construct `Engine::with_execution_mode(ExecutionMode::Reference)`.
 
 Staleness limits, fault reactions and safe-state fallback belong in the host above the engine.
 **[Host responsibilities](docs/host-responsibilities.md)** is the checklist; read it before wiring
@@ -177,9 +180,10 @@ anything to a physical output.
 
 ## Status and roadmap
 
-The current release is **v0.8.0** (December 2026), an interim release that corrects clock
-rounding at pulse edges, the first full moving-average window and periodic sample instants.
-Library integration (M3b) and the pre-publish API pass are next.
+The current release is **v0.9.0** (December 2026), the API pass before the WebAssembly and
+Python bindings. Hosts upgrading from 0.8.0 must recompile blobs, use canonical CDL port
+names and account for Checked execution by default. The [0.9.0 upgrade notes](CHANGELOG.md#090)
+cover warnings, diagnostics and Rust API changes.
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 
@@ -191,8 +195,8 @@ Library integration (M3b) and the pre-publish API pass are next.
 | Verification (M3) | Replay vectors with receipts and mutant scores, tolerance funnels, commissioning against trends, content ids, diff | Released, v0.6.0 |
 | 0.7.0 Correctness and reader hardening | `SampleTrigger` before `t = 0`, `Stage` that follows its input, dwell expiry within a rounding tolerance, a CXF reader that refuses repeated members and holds the worst case found under 200 MB | Released, v0.7.0 |
 | 0.8.0 Clock tolerance | Pulse edges tolerate clock rounding, `MovingAverage` switches divisors on the first full-window frame, and periodic samples use the clock spacing at each boundary | Released, v0.8.0 |
+| 0.9.0 API stabilization | Checked host execution, canonical port names, coded warnings and constructors for caller-built records | Released, v0.9.0 |
 | Library integration (M3b) | Fetch sequences from the library by index; check that ids agree | Planned |
-| API stabilization | Settle the public API before the bindings are built on it | Planned |
 | WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
 | Python (M5) | Python wheels; replay and receipts from a notebook | Planned |
 | Reference host (M6) | Cadence, staleness limits and safe-state outputs as tested host code | Planned |

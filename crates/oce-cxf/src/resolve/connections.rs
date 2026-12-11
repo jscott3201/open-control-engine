@@ -19,7 +19,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use oce_model::{Connection, Connector, ConnectorId, Dir};
 
 use crate::dto::Node;
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 use super::boundary_inputs::AssignmentTracker;
 use super::connection_endpoints::{EndpointId, EndpointLookups, EndpointTable};
@@ -97,7 +97,7 @@ pub(super) fn collect<'a>(
     edges: impl Iterator<Item = (&'a str, &'a str)>,
     lookups: EndpointLookups<'a>,
     connectors: &mut [Connector],
-    diags: &mut DiagnosticList,
+    diags: &mut ResolverDiagnostics,
 ) -> CollectedConnections<'a> {
     let mut table = EndpointTable::new(lookups);
     let mut connections: Vec<Connection> = Vec::new();

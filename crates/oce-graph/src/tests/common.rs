@@ -36,12 +36,7 @@ struct TestBlock {
 
 impl Block for TestBlock {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "test.TestBlock",
-            inputs: &[],
-            outputs: &[],
-            stateful: false,
-        };
+        static SIG: BlockSignature = BlockSignature::new("test.TestBlock", &[], &[], false);
         &SIG
     }
     fn kind(&self) -> BlockKind {
@@ -61,14 +56,34 @@ impl Block for TestBlock {
 
 #[derive(Default)]
 pub(super) struct CapturingDiagnostics {
-    pub(super) events: RefCell<Vec<(String, String, f64)>>,
+    pub(super) events: RefCell<Vec<CapturedWarning>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct CapturedWarning {
+    pub(super) source: String,
+    pub(super) block_index: u32,
+    pub(super) code: oce_blocks::RuntimeWarningCode,
+    pub(super) message: String,
+    pub(super) time_bits: u64,
 }
 
 impl Diagnostics for CapturingDiagnostics {
-    fn warn(&self, source: &str, message: &str, t: f64) {
-        self.events
-            .borrow_mut()
-            .push((source.to_string(), message.to_string(), t));
+    fn warn(
+        &self,
+        source: &str,
+        block_index: u32,
+        code: oce_blocks::RuntimeWarningCode,
+        message: &str,
+        t: f64,
+    ) {
+        self.events.borrow_mut().push(CapturedWarning {
+            source: source.to_owned(),
+            block_index,
+            code,
+            message: message.to_owned(),
+            time_bits: t.to_bits(),
+        });
     }
 }
 
@@ -76,12 +91,7 @@ pub(super) struct WarningSource;
 
 impl Block for WarningSource {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "test.WarningSource",
-            inputs: &[],
-            outputs: &[],
-            stateful: false,
-        };
+        static SIG: BlockSignature = BlockSignature::new("test.WarningSource", &[], &[], false);
         &SIG
     }
     fn kind(&self) -> BlockKind {
@@ -96,7 +106,11 @@ impl Block for WarningSource {
         _inputs: &[Value],
         _emit: &mut dyn FnMut(usize, Value),
     ) {
-        ctx.warn("test.WarningSource", "init and tick warning");
+        ctx.warn(
+            "test.WarningSource",
+            oce_blocks::RuntimeWarningCode::AssertConditionFalse,
+            "init and tick warning",
+        );
     }
 }
 
@@ -178,7 +192,7 @@ impl ModelBuilder {
         &mut self,
         blk: Box<dyn Block>,
     ) -> (BlockId, Vec<ConnectorId>, Vec<ConnectorId>) {
-        let sig = blk.signature(); // &'static — does not borrow blk
+        let sig = blk.resolved_signature();
         let id = BlockId(self.model.blocks.len() as u32);
         let push = |this: &mut Self, kind: PortKind, dir: Dir| {
             let cid = ConnectorId(this.next_conn);
@@ -208,6 +222,7 @@ impl ModelBuilder {
             decl_order: id.0,
             instance_iri: None,
         });
+        drop(sig);
         self.blocks.push(blk);
         (id, inputs, outputs)
     }
@@ -219,14 +234,17 @@ impl ModelBuilder {
 
 /// Construct a real block via the `oce-blocks` registry from a class path + named parameters.
 pub(super) fn make(class: &str, params: &[(&str, Value)]) -> Box<dyn Block> {
-    let table = ParamTable {
+    let entry = lookup(class).unwrap_or_else(|| panic!("no registry entry for {class}"));
+    (entry.make)(&param_table(params))
+}
+
+pub(super) fn param_table(params: &[(&str, Value)]) -> ParamTable {
+    ParamTable {
         values: params
             .iter()
             .map(|(n, v)| (Arc::from(*n), v.clone()))
             .collect(),
-    };
-    let entry = lookup(class).unwrap_or_else(|| panic!("no registry entry for {class}"));
-    (entry.make)(&table)
+    }
 }
 
 /// Evaluate one tick (scopes the [`EvalContext`] so `state` is readable afterwards).

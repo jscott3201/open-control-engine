@@ -42,6 +42,12 @@ Every rejection is a diagnostic with three parts:
 - an optional **subject** (the `@id` of the offending node, where one exists),
 - a **message**.
 
+Before escaping, the reader limits subjects and identifiers (including class paths, qualified
+enum references and instance or parameter names) to 512 bytes, and literals, labels, literal units and
+unqualified member text to 64. It includes `…` within that limit only when it truncates, then
+escapes format and control characters. Use the displayed subject to locate candidates in the
+source; different complete identities can have the same displayed subject.
+
 The *rejecting* rules below — except Rule 6, whose rejections are generic diagnostics with no
 tag — are contract rules: their messages begin with a
 stable machine-readable tag of the form `composite/<rule-id>: ` (note the single trailing space
@@ -175,10 +181,26 @@ port. Before, the port was skipped, and a document every reading refuses (`d1.y`
 `sub.d1`, also listed by a disabled `d2` at the root, driving `sub.yd`) loaded with only the
 warnings its missing wiring left. Where the claims also disagree on the port's direction and the
 relation's other end is active, the port itself is refused as `direction-mismatch` (issue #849)
-and nothing is added for the nested port. A shared port that meets no nested port keeps its
-outcome. A port that active nodes claim as well as pruned ones is outside this rule, and so is the
-direction of a port its one pruned owner declares both an input and an output where its side is
-derived: both load today and are left to issue #912. The three tags are written into the message, as
+and nothing is added for the nested port. A port shared by pruned nodes that meets no nested port
+keeps its outcome. If distinct active nodes claim an inactive port connected to a nested boundary
+port, the importer refuses the claimed port as `malformed-document`, "connector referenced by multiple
+instance ports", as for an active connector. The same refusal applies when one active non-root
+node lists the port as both input and output. If the inactive port is itself a nested boundary
+port, a connection to a leaf also exposes either conflict, even when the root lists that same
+port in the same direction. A root that lists an inactive port as both input and output gets
+one `direction-mismatch` on the port if **any** peer is active, even if another node claims it
+or another peer is disabled. If its only peer is a disabled nested port, the dual declaration
+instead gets the `malformed-document` above. The importer reports a claim conflict once per
+port, regardless of the number of claimants or connections. With one active claimant declaring
+one direction the dropped-driver rule still applies.
+If a disabled output is related to an active input of its own composite, an
+interior port that its pruned owner declares both ways cannot be counted as a driver or a reader.
+If counting it as a dropped driver would change the decision for that input, the importer
+refuses the interior port as `malformed-document`, "inactive conditional port is
+declared both an input and an output, so a connection to it has no direction" (issue #912).
+A live outside driver of the input settles the reading either way. If another known interior
+driver already requires refusal, the input keeps `direction-mismatch`. Both `malformed-document`
+messages are untagged. The three containment tags are written into the message, as
 the containment walk's own `composite/nesting-too-deep` is, and none is a rule of the catalog below.
 
 These refusals reach a **disabled** boundary port of a nested composite too, input or output:
@@ -193,6 +215,18 @@ composite decide how a relation with an input of the same composite reads
 ([Rule 6](#rule-6--boundary-elision-rejects-generic-diagnostics)), and such a node can be counted
 neither inside nor outside. Before, it was not counted, and the document loaded with only the
 warnings its missing wiring left; a disabled input was not held to the rule until issue #907.
+
+The [conditional wiring fixtures](../crates/oce-cxf/tests/fixtures/composite_contract/README.md)
+exercise these rules with flat declarations. `conditional_leaf_target` and `conditional_root_target`
+each have two unconditional drivers: the `accepted/` binding removes their target; changing only
+the guard parameter to true (`rejected/`) produces `single-assignment` at that target.
+`conditional_fan_out` retains one consumer; `conditional_alternatives` selects one of two drivers.
+`conditional_input_lost_driver` refuses the active input; `conditional_output_lost_driver` refuses
+the active root output with `inactive-conditional-node`. Removing the latter's authored edge
+instead gives `undriven-boundary-output`. `conditional_root_slots` exposes only the surviving
+ports; keeping the guarded root input active while its reader is removed gives `unused-boundary-input`.
+`conditional_edge_direction`, `conditional_edge_type` and `conditional_edge_unresolved` pin the
+checks that still apply to a dropped edge.
 
 ## Rule 1 — Composite discriminator (non-rejecting)
 
@@ -299,7 +333,7 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 | `@graph` node array | Order-bearing | Authored instance connector nodes receive `ConnectorId` and connector `decl_order` in surviving node order. Boundary definitions follow boundary node order; synthesized connector groups use owner node position. Moving only a leaf's node does not replace `containsBlock` as the source of block order. Root-count candidates also follow node order. |
 | `containsBlock` | Order-bearing | Active leaves lower depth-first in child array order, assigning `BlockId` and block `decl_order`. Permuting siblings can change schedule tie-breaks, export, state compatibility and replay content. Authored connector node positions do not move merely because containment order changes, but their block owners can receive different IDs. |
 | Named leaf `hasInput` / `hasOutput` | Normalized | When all ports on a side name the class's declared ports, they bind in **class-signature order**, regardless of member-array order. Dense connector IDs still follow `@graph`. Partial name matches refuse rather than guessing. |
-| Positional/unnamed leaf ports | Order-bearing | When no declared names match, ports bind positionally; classes without declared names also bind positionally. A same-kind swap can change meaning without changing arity or types. |
+| Exporter positional markers | Index-bearing | `in0`, `in1`, … and `out0`, `out1`, … are valid only on their own side at that zero-based index. A side can mix markers with declared names if every index binds exactly once. An unknown, duplicate, wrong-side or misplaced name is refused, even if no other names match. Named vector and matrix elements use the [§8.6 spelling](cdl-coverage.md#port-names-are-an-engine-contract). |
 | Composite own `hasParameter` + `hasConstant` | Normalized for accepted scopes | One mutual dependency-ordered scope, including forward references across the two lists. Permutations preserve the accepted graph and guard decisions. Rejected cycles/duplicates retain rule IDs and participant sets, not necessarily subjects or message order; see Rule 5. |
 | Leaf values and dimensions | Order-bearing where Rule 5 specifies | Leaf declaration chains are not composite mutual scopes. Values use enclosing-first lookup, earlier sibling fallback and no forward sibling grounding; dimensions use nearest-wins lookup. Do not generalize composite declaration-order independence to leaf chains. |
 | `isConnectedTo` | Order-bearing, with orientation normalization | Authored connection sources follow `@graph`; targets follow each source's array. Re-anchored relations follow the orientation rules in Rule 6; node-less derived sources follow authored sources in derived connector order. Direct target permutations can alter export content while leaving executable compatibility unchanged because the state manifest canonicalizes the edge set. |
@@ -314,8 +348,8 @@ an expanded IRI/name maintained by the producer and used by the host, not an arr
 
 Emit deterministic `@graph`, `containsBlock`, positional ports, leaf declaration chains and
 connection arrays; preserve those orders across exports of the same source. Do not run a generic
-RDF/set sort over them and assume it is executable-neutral. Prefer declared port names over
-positional binding. Compare both authored-name inventories and the order-sensitive executable
+RDF/set sort over them and assume it is executable-neutral. Use declared port names for authored
+leaves; the zero-match positional fallback has been removed. Compare both authored-name inventories and the order-sensitive executable
 contract; identical names alone do not qualify a state restore or replay. Boundary fanout and
 named-port normalization are specific rules, not permission to reorder every array.
 
@@ -788,7 +822,7 @@ the same files and drivers.
   diagnostic vectors. These are OCE profile expectations, not an external numerical oracle.
 - Public identity: [`composition_identity.rs`](../crates/oce-api/tests/composition_identity.rs)
   checks the canonical content id and public state-restore compatibility. Normalized permutations,
-  containment, `@graph` and positional-port transpositions and direct fanout permutations keep the
+  containment and `@graph` transpositions and direct fanout permutations keep the
   content id; the transpositions still move dense ids and so refuse a snapshot, while the fanout
   permutation preserves executable compatibility. It neither exposes
   private fingerprints nor changes format revisions.

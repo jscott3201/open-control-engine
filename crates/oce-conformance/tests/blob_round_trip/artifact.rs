@@ -178,7 +178,13 @@ pub fn render(fixture: &str, blob: &[u8], trace: &Trace) -> String {
             escape(&warning.source, &mut out);
             out.push('\t');
             escape(&warning.message, &mut out);
-            out.push_str(&format!("\t{:016x}\n", warning.time));
+            let level = warning.level.as_str();
+            out.push_str(&format!(
+                "\t{}\t{}\t{level}\t{:016x}\n",
+                warning.block_index,
+                warning.code.as_str(),
+                warning.time
+            ));
         }
         render_words("state", &frame.words, &mut out);
     }
@@ -428,11 +434,16 @@ fn parse_lines(fixture: &str, text: &str) -> Result<(usize, String, Trace), Line
             .collect::<Result<_, _>>()?;
         let mut warnings = Vec::new();
         while lines.peek_tag() == Some("warn") {
-            let (line, warn) = lines.fields("warn", 3)?;
+            let (line, warn) = lines.fields("warn", 6)?;
             warnings.push(Warning {
                 source: at(line, unescape(warn[0]))?,
                 message: at(line, unescape(warn[1]))?,
-                time: at(line, hex64(warn[2]))?,
+                block_index: at(line, decimal(warn[2]))?,
+                code: oce_api::RuntimeWarningCode::parse(warn[3])
+                    .ok_or_else(|| (line, "unknown warning code".to_owned()))?,
+                level: oce_api::AssertLevel::parse(warn[4])
+                    .ok_or_else(|| (line, "unknown warning level".to_owned()))?,
+                time: at(line, hex64(warn[5]))?,
             });
         }
         let (line, state) = lines.expect("state")?;

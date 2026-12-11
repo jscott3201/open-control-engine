@@ -260,9 +260,32 @@ pub(crate) struct DiagnosticDto {
     /// The class path of the block that warns, for example "CDL.Utilities.Assert". A class, not
     /// an instance.
     pub(crate) block: String,
+    /// Stable runtime warning code.
+    #[schemars(schema_with = "warning_code_schema")]
+    pub(crate) code: String,
+    /// The nonempty authored instance IRI, matched byte for byte when present.
+    #[schemars(default, length(min = 1))]
+    pub(crate) instance_path: Optional<String>,
     /// The warning's message, matched byte for byte when present.
     #[schemars(default)]
     pub(crate) message: Optional<String>,
+}
+
+fn warning_code_schema(_: &mut SchemaGenerator) -> Schema {
+    use oce_api::RuntimeWarningCode::*;
+    let codes = [
+        MovingAverageCoalesced,
+        DerivativeTimeConstantClamped,
+        Atan2BothZero,
+        LogDomain,
+        ExtractorEmpty,
+        ExtractorIndexClamped,
+        CalendarTimeUnavailable,
+        SunRiseSetUnavailable,
+        AssertConditionFalse,
+        SampleTriggerSpan,
+    ];
+    json_schema!({ "type": "string", "enum": codes.map(oce_api::RuntimeWarningCode::as_str) })
 }
 
 /// The schema of the `schema` key: a string with one allowed value.

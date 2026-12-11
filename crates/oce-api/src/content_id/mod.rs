@@ -153,16 +153,16 @@ pub(crate) fn check_canonical_encoding(
     } else {
         format!("{length} bytes")
     };
-    Err(OcError::Validate(oce_validate::ValidationError {
-        diagnostics: vec![oce_diag::Diagnostic::error(
+    Err(OcError::Validate(
+        oce_validate::ValidationError::from_diagnostics(vec![oce_diag::Diagnostic::error(
             oce_diag::DiagCode::ResourceLimitExceeded,
             format!(
                 "the model's canonical encoding, which its content id hashes, would take \
                  {length}, more than the {MAX_CANONICAL_ENCODING_BYTES} bytes a model may take \
                  (it spells a block's name in every record that names it)"
             ),
-        )],
-    }))
+        )]),
+    ))
 }
 
 #[cfg(test)]

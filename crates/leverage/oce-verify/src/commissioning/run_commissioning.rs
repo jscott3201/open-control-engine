@@ -395,16 +395,13 @@ pub fn run_commissioning(
             .count(),
     )
     .unwrap_or(u64::MAX);
-    let warnings: Vec<UnmatchedWarning> = trace
+    let warnings_total = u64::try_from(trace.diagnostics().len()).unwrap_or(u64::MAX);
+    let warnings = trace
         .diagnostics()
         .iter()
-        .map(|row| UnmatchedWarning {
-            t: row.time,
-            block: row.block.clone(),
-            message: row.message.clone(),
-        })
+        .take(MAX_RUN_WARNINGS)
+        .map(UnmatchedWarning::from)
         .collect();
-    let (warnings, warnings_total) = capped(warnings, MAX_RUN_WARNINGS);
     let (unverified_outputs, unverified_outputs_total) =
         capped(bound.unverified, MAX_UNVERIFIED_OUTPUTS);
     let findings: Vec<FindingRecord> = spec

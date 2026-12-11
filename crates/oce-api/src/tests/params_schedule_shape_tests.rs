@@ -129,7 +129,8 @@ fn every_value_that_changes_a_block_s_schedule_shape_is_refused_by_set_param() {
         };
         let reference = shape((lookup(class_path).unwrap().make)(&base_table).as_ref());
         let fresh = || {
-            let mut engine = Engine::new();
+            // Sweep the full reference catalog, including empty extrema.
+            let mut engine = Engine::with_execution_mode(crate::ExecutionMode::Reference);
             engine
                 .build_model_in_memory(model(class_path, base_table.clone()), Some("urn:sweep"))
                 .ok()

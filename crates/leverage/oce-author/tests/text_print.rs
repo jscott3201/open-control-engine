@@ -31,6 +31,26 @@ fn unspellable(model: &Sequence, subject: &str, needle: &str) {
 }
 
 #[test]
+fn overlong_root_qualifiers_format_but_fail_stage_one() {
+    let segment = "a".repeat(MAX_IDENTIFIER_BYTES);
+    for prefix in [format!("{segment}a"), [segment.as_str(); 4].join(".")] {
+        let source = format!(
+            "sequence S @rootPrefix {prefix}\nderived_from none\nblock abs = CDL.Reals.Abs\n"
+        );
+        let model = parse_text(&source).expect("dotted words parse");
+        assert_eq!(model.root_prefix, prefix);
+        assert_eq!(
+            fmt_text(&source).expect("parsed words are spellable"),
+            source
+        );
+        assert_eq!(
+            support::codes(&validate_author_side(&model)),
+            [("invalid-name", "sequence".into())]
+        );
+    }
+}
+
+#[test]
 fn a_name_with_a_line_feed_cannot_inject_a_statement() {
     // The reviewer's case: a wire name that would print as a second statement.
     let mut s = econ_enable();

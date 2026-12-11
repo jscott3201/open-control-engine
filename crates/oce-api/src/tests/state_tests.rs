@@ -166,6 +166,43 @@ fn anonymous_hand_built_model_is_refused_at_load() {
 }
 
 #[test]
+fn only_local_checkpoints_can_key_an_unnamed_block_and_connector() {
+    use crate::state::BlockKey;
+
+    let mut engine = Engine::new();
+    engine.load_cxf(MINIMAL_LOOP).unwrap();
+    // Bypass admission one identity at a time, so neither durable refusal masks the other.
+    let model = Arc::make_mut(&mut engine.model);
+    let connector = model.blocks[0].outputs[0];
+    model.connectors[connector.0 as usize].iri = None;
+    assert!(matches!(
+        engine.state_snapshot(),
+        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+            if detail == "durable connector has no authored host-visible path"
+    ));
+    Arc::make_mut(&mut engine.model).blocks[0].instance_iri = None;
+    assert!(matches!(
+        engine.state_snapshot(),
+        Err(OcError::State(EngineStateError::IneligibleModel { detail, .. }))
+            if detail == "durable block has no authored identity"
+    ));
+    let checkpoint = engine.checkpoint().unwrap();
+    let manifest = &checkpoint.image.manifest;
+    let block = manifest
+        .blocks
+        .iter()
+        .find(|b| b.key == BlockKey::Dense(0))
+        .unwrap();
+    let row = manifest
+        .connectors
+        .iter()
+        .find(|c| c.key == block.outputs[0])
+        .unwrap();
+    assert_eq!(row.path.as_ref(), format!("conn#{}", connector.0));
+    engine.restore_checkpoint(&checkpoint).unwrap();
+}
+
+#[test]
 fn durable_restore_refuses_an_advanced_target() {
     let mut source = Engine::new();
     source.load_cxf(MINIMAL_LOOP).unwrap();
@@ -585,13 +622,13 @@ fn empty_authored_model_has_pinned_durable_bytes_and_fingerprint() {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     // Both pins carry the engine version (the header field, and the fingerprint and trailer that
-    // cover it), so they move with every workspace version bump: these are for 0.8.0.
+    // cover it), so they move with every workspace version bump: these are for 0.9.0.
     assert_eq!(
         fingerprint,
-        317_458_675_739_299_201_348_422_033_817_686_886_540
+        133_404_829_700_070_225_238_242_844_474_215_963_015
     );
     assert_eq!(
         actual,
-        "4f43455354415400010000000100000000000800000076000000000000008cc8fd44d0daf844c77f02062551d4ee1400000075726e3a746573743a656d7074792d6d6f64656c0000000000000000002d0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000b0dc894c075827e8757e2d6d98e4e312"
+        "4f43455354415400010000000100000000000900000076000000000000008719e72cdfc548a99a6d247debd55c641400000075726e3a746573743a656d7074792d6d6f64656c0000000000000000002d00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001ef157c9e5077f5d421b09695ab33104"
     );
 }

@@ -44,12 +44,7 @@ fn typed_map() -> InputMap {
         ("m.x", ValueType::Real),
     ]
     .into_iter()
-    .map(|(path, value_type)| InputDefinition {
-        path: path.to_owned(),
-        value_type,
-        min: None,
-        max: None,
-    })
+    .map(|(path, value_type)| InputDefinition::new(path, value_type, None, None))
     .collect();
     let specs = [
         ColumnSpec::new("b", ColumnKind::Boolean),

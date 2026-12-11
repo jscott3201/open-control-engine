@@ -318,7 +318,9 @@ pub use receipt::{
     ReceiptKind, ReceiptValue, ScenarioCounts, ScenarioReceipt, ScenarioStatus, ScoreStatus,
     Timings, Totals, UnmatchedWarning, VECTOR_FUNNEL_REFERENCE, VectorBody,
 };
-pub use refusal_classes::{ENGINE_REFUSAL_CLASSES, engine_refusal_class};
+pub use refusal_classes::{
+    ENGINE_REFUSAL_CLASSES, REFERENCE_ENGINE_REFUSAL_CLASSES, engine_refusal_class,
+};
 pub use run::{VectorInputs, VectorRun, VerifyOptions, run_vectors};
 pub use schema::{SCHEMA_PROFILE_KEYWORDS, VECTORS_JSON_SCHEMA, vectors_json_schema};
 pub use vector_set::VectorSet;

@@ -11,13 +11,14 @@ use oce_model::EnumClassId;
 
 use crate::artifact::{self, ArtifactError, Recorded};
 use crate::trace::{self, FrameRecord, Place, RECORDED_VS_CURRENT, Trace, Warning};
-use crate::{Mode, fixture_cxf, mode_from, workspace_root};
+use crate::{Mode, Schedule, fixture_bytes, mode_from, workspace_root};
 
 /// A fixture whose Real outputs and state words move, for the perturbation controls.
 const VARIED: &str = "ahu_economizer";
 
 fn run(name: &str) -> (Trace, Vec<u8>) {
-    let (trace, blob, _) = trace::run_facade(&fixture_cxf(name)).unwrap_or_else(|e| panic!("{e}"));
+    let (trace, blob, _) = trace::run_facade(&fixture_bytes(name), Schedule::for_fixture(name))
+        .unwrap_or_else(|e| panic!("{e}"));
     (trace, blob)
 }
 
@@ -115,6 +116,9 @@ fn a_one_bit_flip_in_a_recorded_blob_is_refused_by_its_header_and_named_by_byte_
 /// A trace that uses every value form, every escape and the integer extremes.
 fn synthetic() -> (Trace, Vec<u8>) {
     let warning = |source: &str, message: &str, time: f64| Warning {
+        block_index: 5,
+        code: oce_api::RuntimeWarningCode::AssertConditionFalse,
+        level: oce_api::AssertLevel::Warning,
         source: source.into(),
         message: message.into(),
         time: time.to_bits(),
@@ -488,6 +492,26 @@ fn a_removed_recorded_warning_names_the_frame_and_both_warning_counts() {
             count - 1
         )
     );
+}
+
+#[test]
+fn a_different_warning_code_or_block_index_fails_even_with_the_same_message() {
+    let (current, blob) = run(WARNING);
+    let frame = first_warning_frame(&current);
+    for change_code in [true, false] {
+        let mut changed = current.clone();
+        let row = &mut changed.frames[frame].warnings[0];
+        if change_code {
+            assert_ne!(row.code, oce_blocks::RuntimeWarningCode::LogDomain);
+            row.code = oce_blocks::RuntimeWarningCode::LogDomain;
+        } else {
+            row.block_index ^= 1;
+        }
+        let parsed = reparse(WARNING, &blob, &changed).unwrap();
+        let mismatch =
+            trace::compare(WARNING, RECORDED_VS_CURRENT, &parsed.trace, &current).unwrap_err();
+        assert_eq!(mismatch.place, Place::Warning { frame, index: 0 });
+    }
 }
 
 #[test]

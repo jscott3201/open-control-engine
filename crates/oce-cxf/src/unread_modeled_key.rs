@@ -72,11 +72,11 @@
 //! under `data.ashrae.org` that ends in a modeled name in some letter case, or one that ends in
 //! `hasUnit` in another case, is read whole, through the document's expansion budget.
 //!
-//! Every message quotes authored text as an excerpt of at most 64 bytes with each format or
-//! control character escaped ([`visible`] of [`excerpt`]); the node is the subject and is not
-//! repeated in the message.
+//! Messages quote a compact or bare key in 64 bytes and a full IRI key, namespace or binding IRI in 512 bytes, before
+//! escaping format and control characters. The node is the subject.
 
-use oce_diag::{DiagCode, Diagnostic, excerpt, visible};
+use crate::excerpt::quoted_key;
+use oce_diag::{DiagCode, Diagnostic};
 
 use super::property_keys::{MODELED_TERMS, QUDT_HAS_UNIT, S231_SPELLINGS};
 use super::token_expansion::Iri;
@@ -104,24 +104,18 @@ fn s231_names() -> impl Iterator<Item = &'static str> {
         .chain(S231_SPELLINGS.into_iter().map(|(written, _)| written))
 }
 
-/// Authored text as a message quotes it.
-fn quoted(text: &str) -> String {
-    visible(&excerpt(text)).into_owned()
-}
-
 /// The first format or control character of the key `key`, if it carries one.
 pub(super) fn invisible(key: &str) -> Option<char> {
     first_format_or_control(key)
 }
 
-/// The refusal of the key `key` on the node `subject` for carrying `found`.
-pub(super) fn invisible_refusal(key: &str, found: char, subject: &str) -> Diagnostic {
+/// The refusal of an already displayed key on the node `subject` for carrying `found`.
+pub(super) fn invisible_refusal(shown: &str, found: char, subject: &str) -> Diagnostic {
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
-            "property key `{}` carries {}, which no reader can see; write the key without format \
+            "property key `{shown}` carries {}, which no reader can see; write the key without format \
              or control characters",
-            quoted(key),
             describe(found)
         ),
     )
@@ -284,7 +278,7 @@ pub(super) fn expansion_case_refusal(key: &str, modeled: &str, subject: &str) ->
             "property key `{}` is, once expanded, the IRI of `{modeled}`, the key of a modeled \
              property, in another letter case; an IRI is read in its exact case, so what the key \
              carries would be left unread; write it as `{modeled}`",
-            quoted(key)
+            quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())
@@ -307,7 +301,7 @@ pub(super) fn cased_has_unit_near_qudt(iri: &str) -> Option<String> {
                 && differs_in_case_only(miss.local.chars(), QUDT_HAS_UNIT)
         })
         .filter(|miss| !left_to_the_case_rule(miss, iri))
-        .map(|miss| quoted(miss.written))
+        .map(|miss| oce_diag::quoted_identifier(miss.written))
 }
 
 /// Whether the near miss `miss` of the expanded key `iri` is the case rule's and not a namespace
@@ -341,7 +335,7 @@ pub(super) fn bare_modeled_name(key: &str) -> Option<&'static str> {
 
 /// The refusal of the key `key` on the node `subject`, which has no prefix and is the modeled
 /// name `name` in some letter case. `binding` is what the `@context` term of that name binds,
-/// where one does: the refusal then quotes it, in at most 64 bytes, and does not tell the author
+/// where one does: the refusal then quotes the binding as an identifier, and does not tell the author
 /// only to write the modeled term they may not have meant (issue #830).
 pub(super) fn bare_refusal(
     key: &str,
@@ -349,8 +343,8 @@ pub(super) fn bare_refusal(
     binding: Option<&str>,
     subject: &str,
 ) -> Diagnostic {
-    let key = quoted(key);
-    let message = match binding.map(quoted) {
+    let key = quoted_key(key);
+    let message = match binding.map(oce_diag::quoted_identifier) {
         None => format!(
             "property key `{key}` has no prefix, and no `@context` term of that name binds a \
              modeled property, so what it carries would be left unread; it is the modeled term \
@@ -370,7 +364,7 @@ pub(super) fn bare_refusal(
 /// What a key with no prefix that is the modeled name `name` is, for the message of a key that
 /// is one only once its surrounding whitespace is trimmed; `binding` as for [`bare_refusal`].
 pub(super) fn bare_described(name: &str, binding: Option<&str>) -> String {
-    match binding.map(quoted) {
+    match binding.map(oce_diag::quoted_identifier) {
         None => format!("it is the modeled term `{name}` without its namespace"),
         Some(binding) => format!(
             "it is the `@context` term that binds `{binding}`, and the modeled term `{name}` in \
@@ -388,7 +382,7 @@ pub(super) fn case_refusal(key: &str, modeled: &str, subject: &str) -> Diagnosti
             "property key `{}` differs only in letter case from `{modeled}`, the key of a modeled \
              property; a key is read in its exact case, so what it carries would be left unread; \
              write it as `{modeled}`",
-            quoted(key)
+            quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())
@@ -448,7 +442,7 @@ pub(super) fn s231_namespace_near_miss(iri: &str) -> Option<NamespaceMiss> {
     Some(NamespaceMiss {
         name,
         cased: miss.local != name,
-        written: quoted(miss.written),
+        written: oce_diag::quoted_identifier(miss.written),
     })
 }
 
@@ -475,7 +469,7 @@ impl NamespaceMiss {
             format!(
                 "property `{}` {}; the S231 vocabulary is read only in `{S231_CONTEXT_IRI}`; \
                  write it as `S231:{}`",
-                quoted(key),
+                quoted_key(key),
                 self.described(),
                 self.name
             ),
@@ -493,7 +487,7 @@ pub(super) fn whitespace_refusal(key: &str, without: &str, subject: &str) -> Dia
         format!(
             "property key `{}` carries surrounding whitespace; without it, {without}, which is \
              not read either; write the modeled key exactly",
-            quoted(key)
+            quoted_key(key)
         ),
     )
     .with_subject(subject.to_owned())

@@ -270,7 +270,7 @@ fn a_long_key_is_named_as_an_excerpt_and_the_id_whole() {
     let mut doc = constant_root();
     let graph = doc["@graph"].as_array_mut().expect("@graph");
     graph[1]["S231:hasOutput"] =
-        json!({ "@id": id, &format!("{}ü{}", "k".repeat(63), "z".repeat(1 << 20)): 1 });
+        json!({ "@id": id, &format!("{}ü{}", "k".repeat(60), "z".repeat(1 << 20)): 1 });
     graph[3]["@id"] = json!(id);
     assert_eq!(
         refusal(&doc),
@@ -278,7 +278,7 @@ fn a_long_key_is_named_as_an_excerpt_and_the_id_whole() {
             "http://example.org#R.con",
             "S231:hasOutput",
             &id,
-            &format!("the key `{}…`", "k".repeat(63)),
+            &format!("the key `{}…`", "k".repeat(60)),
         )]
     );
 }
@@ -551,7 +551,7 @@ fn in_every_loading_fixture_the_first_reference_of_each_property_is_refused_with
         });
         assert_eq!(refusal(&doc), expected, "{}", path.display());
     }
-    // The census pins 132 loading fixtures; every property is exercised by at least one.
-    assert_eq!(loading, 132, "loading fixtures");
+    // Includes three accepted nested-boundary controls and five accepted conditional fixtures.
+    assert_eq!(loading, 140, "loading fixtures");
     assert_eq!(covered.len(), REFERENCE_SLOTS.len(), "{covered:?}");
 }

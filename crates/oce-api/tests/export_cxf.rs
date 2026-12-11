@@ -82,7 +82,7 @@ fn export_bytes_are_unchanged_by_the_canonical_id() {
     let exported = engine.export_cxf().expect("fixture exports");
     assert_eq!(
         independent_fnv1a128(&exported.bytes),
-        0xccf8_db12_8185_dab5_853f_586f_ccaa_2dfc
+        0x6994_1b64_0d2f_f88b_e099_a2db_4b1e_a0ef
     );
 }
 
@@ -187,8 +187,8 @@ fn a_warning_bearing_export_is_incomplete_while_the_content_id_stays_defined() {
         .expect("a partial export still has a content id");
     assert_eq!(engine.content_id().unwrap(), id);
     assert_eq!(
-        engine.compile_blob().unwrap().content_id.as_ref(),
-        Some(&id),
+        engine.compile_blob().unwrap().content_id,
+        id,
         "the blob records the same id"
     );
 }
@@ -251,11 +251,11 @@ fn content_id_is_independent_of_authored_graph_order() {
     // exactly as the retired order-bearing export tags did (issue #338).
     assert_eq!(
         independent_fnv1a128(&export_a),
-        0xc91b_6eb0_0a6c_f764_4a36_f9f4_ec60_af28
+        0x7697_e1dc_138c_f7d6_8210_2669_3dc4_7f4d
     );
     assert_eq!(
         independent_fnv1a128(&export_b),
-        0x0f51_02fe_10c6_0f6b_4750_7d93_9474_08fc
+        0xa6f3_3efc_4cac_6268_b8e6_931a_c5ab_d935
     );
     // The canonical id names the loaded graph, so authored order no longer moves it.
     assert_eq!(id_a, id_b);

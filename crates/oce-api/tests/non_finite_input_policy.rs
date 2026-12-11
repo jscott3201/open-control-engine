@@ -1,11 +1,11 @@
-//! The host-selected `NonFiniteInputPolicy`: the default `Admit` keeps the existing contract
-//! (non-finite Real values on unbounded inputs flow to blocks unchanged), `Refuse` is opt-in, and
+//! The host-selected `NonFiniteInputPolicy`: `Refuse` is the default, `Admit` with Reference execution lets
+//! non-finite Real values on unbounded inputs flow to blocks unchanged, and
 //! switching between frames is safe — including a plan prepared under one policy and executed
 //! under the other. The exhaustive `Refuse` sweep lives in `finite_frame_inputs.rs`.
 //!
 //! Expectations are hand-derived from the authored fixture (an `IntegratorWithReset`, a `Timer`,
 //! an `IntegerToReal` and an `Add`); the only engine-against-engine comparisons are controls
-//! between a default engine and one whose policy was touched, which must be bit-identical.
+//! between policies on accepted frames, which must be bit-identical.
 
 use oce_api::{CompletedFrame, Engine, NonFiniteInputPolicy, OcError, ReplayRecord, Value};
 
@@ -38,6 +38,14 @@ fn loaded() -> Engine {
     engine
 }
 
+/// These cases need a non-finite frame to reach the blocks or survive preparation as a plan.
+fn admitting() -> Engine {
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    engine.load_cxf(MODEL).unwrap();
+    engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
+    engine
+}
+
 fn entries(u: f64, reset: f64, trigger: bool, n: i64) -> Vec<(&'static str, Value)> {
     vec![
         (U, Value::Real(u)),
@@ -66,24 +74,26 @@ fn snapshot(engine: &Engine) -> Vec<u8> {
 }
 
 #[test]
-fn the_default_policy_is_admit_before_and_after_load() {
-    assert_eq!(NonFiniteInputPolicy::default(), NonFiniteInputPolicy::Admit);
+fn the_default_policy_is_refuse_before_and_after_load() {
+    assert_eq!(
+        NonFiniteInputPolicy::default(),
+        NonFiniteInputPolicy::Refuse
+    );
     assert_eq!(
         Engine::new().non_finite_input_policy(),
-        NonFiniteInputPolicy::Admit
+        NonFiniteInputPolicy::Refuse
     );
     assert_eq!(
         loaded().non_finite_input_policy(),
-        NonFiniteInputPolicy::Admit
+        NonFiniteInputPolicy::Refuse
     );
-    assert_ne!(NonFiniteInputPolicy::Admit, NonFiniteInputPolicy::Refuse);
 }
 
 #[test]
-fn admit_passes_every_non_finite_unbounded_input_through_bit_exactly() {
+fn reference_with_admit_passes_every_non_finite_unbounded_input_through_bit_exactly() {
     for bits in NON_FINITE {
         let bad = f64::from_bits(bits);
-        let mut engine = loaded();
+        let mut engine = admitting();
         let frame = run(&mut engine, 0.0, &entries(bad, 0.0, false, 2));
         assert_eq!(frame.sequence(), 1);
         // The accepted input keeps its exact bits, payload and sign included.
@@ -107,7 +117,7 @@ fn admit_passes_every_non_finite_unbounded_input_through_bit_exactly() {
 
 #[test]
 fn admit_keeps_declared_bounds_refusing_with_input_domain() {
-    let engine = loaded();
+    let engine = admitting();
     // `reset` is bounded to [-10, 10]: NaN fails both comparisons, each infinity one of them.
     for bits in NON_FINITE {
         assert!(
@@ -121,7 +131,7 @@ fn admit_keeps_declared_bounds_refusing_with_input_domain() {
 }
 
 #[test]
-fn an_explicit_admit_is_bit_identical_to_the_untouched_default() {
+fn switching_back_to_admit_preserves_non_finite_outputs_and_state() {
     // Includes non-finite samples, so the comparison covers the NaN-latching path too.
     let script = [
         (0.0, entries(2.0, 0.0, false, 1)),
@@ -130,22 +140,22 @@ fn an_explicit_admit_is_bit_identical_to_the_untouched_default() {
         (2.0, entries(-1.0, -4.0, false, 0)),
         (5.5, entries(f64::NEG_INFINITY, 0.0, true, -3)),
     ];
-    let mut default = loaded();
-    let mut explicit = loaded();
+    let mut control = admitting();
+    let mut explicit = admitting();
     explicit.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
     explicit.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
     for (time, frame) in &script {
-        let expected = run(&mut default, *time, frame);
+        let expected = run(&mut control, *time, frame);
         let actual = run(&mut explicit, *time, frame);
         assert_eq!(output_bits(&actual), output_bits(&expected), "t={time}");
         assert_eq!(actual.sequence(), expected.sequence());
-        assert_eq!(snapshot(&explicit), snapshot(&default), "t={time}");
+        assert_eq!(snapshot(&explicit), snapshot(&control), "t={time}");
     }
 }
 
 #[test]
 fn switching_policy_between_frames_governs_only_later_frames() {
-    let mut engine = loaded();
+    let mut engine = admitting();
     let nan = entries(f64::NAN, 0.0, false, 1);
     assert_eq!(run(&mut engine, 0.0, &nan).sequence(), 1);
 
@@ -175,7 +185,7 @@ fn switching_policy_between_frames_governs_only_later_frames() {
 fn a_plan_prepared_under_admit_cannot_execute_a_non_finite_value_under_refuse() {
     for bits in NON_FINITE {
         let bad = f64::from_bits(bits);
-        let mut engine = loaded();
+        let mut engine = admitting();
         run(&mut engine, 0.0, &entries(1.0, 0.0, false, 1));
         let before = snapshot(&engine);
         let plan = engine
@@ -200,7 +210,7 @@ fn a_plan_prepared_under_admit_cannot_execute_a_non_finite_value_under_refuse() 
 fn finite_plans_pass_the_execution_recheck_in_either_direction() {
     // Only unbounded `u` can carry a non-finite value under Admit; a bounded one is refused at
     // preparation already. A plan with finite values passes the recheck in either direction.
-    let mut engine = loaded();
+    let mut engine = admitting();
     let finite = engine
         .prepare_frame(0.0, &entries(-0.0, 10.0, true, 4))
         .unwrap();
@@ -253,9 +263,8 @@ fn snapshots_do_not_carry_the_policy_and_restore_keeps_the_host_choice() {
         (0.0, entries(2.0, 0.0, false, 1)),
         (1.5, entries(-3.0, 0.0, true, 2)),
     ];
-    let mut admit = loaded();
+    let mut admit = admitting();
     let mut refuse = loaded();
-    refuse.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
     for (time, frame) in &script {
         assert_eq!(
             output_bits(&run(&mut admit, *time, frame)),
@@ -294,8 +303,8 @@ fn snapshots_do_not_carry_the_policy_and_restore_keeps_the_host_choice() {
 }
 
 #[test]
-fn a_replay_record_with_a_non_finite_input_replays_only_under_admit() {
-    let mut source = loaded();
+fn reference_replay_of_a_record_with_a_non_finite_input_requires_admit() {
+    let mut source = admitting();
     run(&mut source, 0.0, &entries(1.0, 0.0, false, 1));
     let completed = run(&mut source, 1.0, &entries(f64::NEG_INFINITY, 0.0, false, 1));
     let record = ReplayRecord::from_bytes(completed.replay_record().unwrap().as_bytes()).unwrap();
@@ -306,7 +315,7 @@ fn a_replay_record_with_a_non_finite_input_replays_only_under_admit() {
         .collect();
 
     let replay_target = |policy| {
-        let mut engine = Engine::new();
+        let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
         engine.set_non_finite_input_policy(policy);
         engine.load_cxf(MODEL).unwrap();
         run(&mut engine, 0.0, &entries(1.0, 0.0, false, 1));
@@ -388,6 +397,8 @@ fn execution_recheck_names_the_first_canonical_non_finite_input() {
             }
             let mut engine = Engine::new();
             engine.load_cxf(TWO_INPUTS).unwrap();
+            // Prepare the non-finite plan before testing its execution under Refuse.
+            engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
             let plan = engine.prepare_frame(0.0, &entries).expect("Admit prepares");
             engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
             let error = engine.execute_frame(plan).unwrap_err();
@@ -408,7 +419,7 @@ fn execution_recheck_names_the_first_canonical_non_finite_input() {
 fn incarnation_and_time_refusals_precede_the_execution_recheck() {
     let nan_frame = entries(f64::NAN, 0.0, false, 1);
     // Stale: a successful reload supersedes the plan's incarnation.
-    let mut engine = loaded();
+    let mut engine = admitting();
     let plan = engine.prepare_frame(0.0, &nan_frame).unwrap();
     engine.load_cxf(MODEL).unwrap();
     engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse);
@@ -421,7 +432,7 @@ fn incarnation_and_time_refusals_precede_the_execution_recheck() {
     // the crate-private preflight matrix, which can inject them into a non-finite plan.
 
     // Time regression: a later finite plan executes first.
-    let mut engine = loaded();
+    let mut engine = admitting();
     let early = engine.prepare_frame(1.0, &nan_frame).unwrap();
     let late = engine
         .prepare_frame(2.0, &entries(1.0, 0.0, false, 1))

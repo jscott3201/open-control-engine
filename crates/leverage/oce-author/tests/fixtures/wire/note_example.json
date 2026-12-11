@@ -1,5 +1,6 @@
 {
   "sequence": "econ_enable",
+  "root_prefix": "",
   "derived_from": "",
   "params": [
     {
@@ -12,6 +13,7 @@
     {
       "name": "TOut",
       "type": "Real",
+      "guard": "",
       "quantity": "ThermodynamicTemperature",
       "display_unit": "degC",
       "min": [],
@@ -33,6 +35,8 @@
     {
       "name": "hys",
       "class": "CDL.Reals.Hysteresis",
+      "guard": "",
+      "ports": [],
       "params": [
         {
           "name": "uLow",

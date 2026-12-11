@@ -204,7 +204,8 @@ impl Block for Atan2 {
         if u1 == 0.0 && u2 == 0.0 {
             ctx.warn(
                 "CDL.Reals.Atan2",
-                "Atan2: inputs u1 and u2 shall not both be zero; returning deterministic libm branch value",
+                crate::RuntimeWarningCode::Atan2BothZero,
+                crate::warning_budget::ATAN2_WARNING,
             );
         }
         emit_real(0, math::atan2(u1, u2), emit);
@@ -305,14 +306,14 @@ const fn unary_signature(class_path: &'static str) -> BlockSignature {
     }
 }
 
-const LOG_DOMAIN_WARNING: &str =
+pub(crate) const LOG_DOMAIN_WARNING: &str =
     "Log: input u must be greater than zero; returning deterministic libm value";
-const LOG10_DOMAIN_WARNING: &str =
+pub(crate) const LOG10_DOMAIN_WARNING: &str =
     "Log10: input u must be greater than zero; returning deterministic libm value";
 
 fn warn_if_not_positive(ctx: &Ctx<'_>, class_path: &'static str, message: &'static str, u: f64) {
     if u > 0.0 {
         return;
     }
-    ctx.warn(class_path, message);
+    ctx.warn(class_path, crate::RuntimeWarningCode::LogDomain, message);
 }

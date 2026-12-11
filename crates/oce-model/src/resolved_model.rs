@@ -20,8 +20,20 @@ use serde::{Deserialize, Serialize};
 /// every [`PointDto`] it owns) is held once however many name it (issue #811). It compares,
 /// hashes and serializes as the text alone, exactly as an owned string would, so the
 /// serialized bytes of every DTO are those of a key held as `Box<str>`.
+///
+/// ```compile_fail,E0616
+/// use oce_model::resolved_model::DomainKey;
+/// let key = DomainKey::new("urn:ahu");
+/// let _ = key.0;
+/// ```
+///
+/// ```
+/// use oce_model::resolved_model::DomainKey;
+/// let key = DomainKey::new("urn:ahu");
+/// assert_eq!(key.as_str(), "urn:ahu");
+/// ```
 #[derive(Clone, Default, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct DomainKey(pub Arc<str>);
+pub struct DomainKey(Arc<str>);
 
 impl DomainKey {
     /// Construct a domain key from any string-like value. Copies the text once; clones of the
@@ -38,6 +50,8 @@ impl DomainKey {
 
 /// The runtime value of a point or the ground value of a parameter — the store-facing form of the
 /// `oce-model` value lattice. DB-free; adapters map it onto their own value union (Part 1 §2).
+///
+/// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum OcValue {
     /// Boolean.
@@ -61,6 +75,8 @@ pub enum OcValue {
 }
 
 /// Direction of a point.
+///
+/// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum PointDirection {
     /// Input.
@@ -70,6 +86,8 @@ pub enum PointDirection {
 }
 
 /// The signal value type of a point.
+///
+/// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum PointValueType {
     /// Real.
@@ -81,6 +99,8 @@ pub enum PointValueType {
 }
 
 /// The point type (§7.7.5; `Mode` is an open-control extension).
+///
+/// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum PointType {
     /// Analog input.
@@ -97,6 +117,8 @@ pub enum PointType {
 
 /// Trend interval (§7.11). `OnChange` is the `interval=0` COV sentinel — never coerced to a
 /// periodic interval (Part 1 §2.1).
+///
+/// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum TrendInterval {
     /// Record on every change (COV).
@@ -106,6 +128,8 @@ pub enum TrendInterval {
 }
 
 /// The kind of a resolved block class.
+///
+/// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum BlockKind {
     /// Built-in elementary block.
@@ -117,6 +141,8 @@ pub enum BlockKind {
 }
 
 /// A resolved block-class DTO.
+///
+/// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockClassDto {
     /// The class IRI (UNIQUE identity).
@@ -130,6 +156,8 @@ pub struct BlockClassDto {
 }
 
 /// A resolved block-instance DTO. Parameters are typed properties on the block (D5).
+///
+/// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockInstanceDto {
     /// The `instance_path` identity.
@@ -144,6 +172,8 @@ pub struct BlockInstanceDto {
 
 /// A resolved point (connector) DTO carrying effective (post-propagation) metadata, resolved
 /// once at ingest (OBC §7.7.5/§7.11/§7.17.1).
+///
+/// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PointDto {
     /// The connector dotted-path identity.
@@ -183,6 +213,8 @@ pub struct PointDto {
 }
 
 /// A connection (output→input) DTO.
+///
+/// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ConnectionDto {
     /// The driving output connector.
@@ -193,6 +225,8 @@ pub struct ConnectionDto {
 
 /// A fully resolved sequence model ready to schedule — the durable projection of the flat
 /// `oce-model` graph (D1). Self-contained and serde-serializable so any adapter can persist it.
+///
+/// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResolvedModel {
     /// Identity of this loaded sequence model.

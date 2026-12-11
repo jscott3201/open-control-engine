@@ -76,7 +76,10 @@ pub(crate) fn parse_err(msg: impl Into<String>) -> ExprError {
 }
 
 /// Tokenize `text`, rejecting characters outside the scalar subset with a typed error.
-pub(crate) fn lex(text: &str) -> Result<Vec<Tok>, ExprError> {
+pub(crate) fn lex(
+    text: &str,
+    literal: fn(&str) -> alloc::borrow::Cow<'_, str>,
+) -> Result<Vec<Tok>, ExprError> {
     let bytes: Vec<char> = text.chars().collect();
     let mut i = 0;
     let mut out = Vec::new();
@@ -85,7 +88,7 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Tok>, ExprError> {
         match c {
             ' ' | '\t' | '\r' | '\n' => i += 1,
             '0'..='9' => {
-                let (tok, next) = lex_number(&bytes, i)?;
+                let (tok, next) = lex_number(&bytes, i, literal)?;
                 out.push(tok);
                 i = next;
             }
@@ -188,7 +191,11 @@ pub(crate) fn lex(text: &str) -> Result<Vec<Tok>, ExprError> {
 
 /// Lex a Modelica `UNSIGNED_NUMBER`: integer part, optional `.frac`, optional `e[+|-]exp`.
 /// Integer iff it has neither a fractional part nor an exponent.
-fn lex_number(bytes: &[char], start: usize) -> Result<(Tok, usize), ExprError> {
+fn lex_number(
+    bytes: &[char],
+    start: usize,
+    literal: fn(&str) -> alloc::borrow::Cow<'_, str>,
+) -> Result<(Tok, usize), ExprError> {
     let mut i = start;
     let mut is_real = false;
     while i < bytes.len() && bytes[i].is_ascii_digit() {
@@ -219,7 +226,7 @@ fn lex_number(bytes: &[char], start: usize) -> Result<(Tok, usize), ExprError> {
     let tok = if is_real {
         Tok::Real(
             text.parse::<f64>()
-                .map_err(|_| parse_err(format!("malformed real literal {text:?}")))?,
+                .map_err(|_| parse_err(format!("malformed real literal {:?}", literal(&text))))?,
         )
     } else {
         match text.parse::<i64>() {
@@ -227,7 +234,7 @@ fn lex_number(bytes: &[char], start: usize) -> Result<(Tok, usize), ExprError> {
             Err(_) if text.parse::<u64>() == Ok(i64::MIN.unsigned_abs()) => {
                 Tok::IntMinMagnitude(text)
             }
-            Err(_) => return Err(int_out_of_range(&text)),
+            Err(_) => return Err(int_out_of_range(&literal(&text))),
         }
     };
     Ok((tok, i))

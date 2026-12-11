@@ -52,6 +52,15 @@ pub(super) use inactive::refuse_undirected_inactive_ends;
 /// two indices are equal exactly when the `@id`s are byte-equal.
 type NodeIx = usize;
 
+/// Active declarations of one connector, before specialization erases its edges.
+#[derive(Clone, Copy, Debug)]
+struct ActiveClaim {
+    /// Owner and input direction if every declaration agrees on both.
+    unique: Option<(NodeIx, bool)>,
+    /// An active non-root composite lists this connector, even if the root also lists it.
+    nested: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Role {
     BoundaryInput(NodeIx),
@@ -88,7 +97,7 @@ pub(super) struct CompositeOrientation {
     pub(super) top_outputs: HashSet<String>,
     root: Option<NodeIx>,
     composite_nodes: HashSet<NodeIx>,
-    owners: HashMap<String, Option<(NodeIx, bool)>>,
+    owners: HashMap<String, ActiveClaim>,
     roles: HashMap<String, Option<Role>>,
     parents: HashMap<String, NodeIx>,
     node_parents: HashMap<NodeIx, NodeIx>,
@@ -138,12 +147,13 @@ impl CompositeOrientation {
                 continue;
             };
             let composite = is_runtime_composite(node);
+            let nested = composite && node.id != root;
             if composite {
                 index.composites.insert(node.id.clone());
                 index.composite_nodes.insert(owner);
             }
             for input in node.has_input.iter().map(|port| port.id.as_str()) {
-                index.claim(input, owner, true);
+                index.claim(input, owner, true, nested);
                 if composite {
                     index.inputs.insert(input.to_owned());
                     if node.id == root {
@@ -152,7 +162,7 @@ impl CompositeOrientation {
                 }
             }
             for output in node.has_output.iter().map(|port| port.id.as_str()) {
-                index.claim(output, owner, false);
+                index.claim(output, owner, false, nested);
                 if composite {
                     index.outputs.insert(output.to_owned());
                     if node.id == root {
@@ -168,7 +178,7 @@ impl CompositeOrientation {
                     {
                         index.synthesized_order.push(member.clone());
                     }
-                    index.claim(&member, owner, input);
+                    index.claim(&member, owner, input, false);
                 }
             }
             if composite {
@@ -211,8 +221,8 @@ impl CompositeOrientation {
             clippy::iter_over_hash_type,
             reason = "builds the `roles` lookup map, one insert per distinct port; visit order is unobservable"
         )]
-        for (port, owner) in &index.owners {
-            let role = owner.map(|(owner, input)| {
+        for (port, claim) in &index.owners {
+            let role = claim.unique.map(|(owner, input)| {
                 if index.composite_nodes.contains(&owner) {
                     if input {
                         Role::BoundaryInput(owner)
@@ -230,16 +240,21 @@ impl CompositeOrientation {
         index
     }
 
-    fn claim(&mut self, port: &str, owner: NodeIx, input: bool) {
-        match self.owners.get_mut(port) {
-            None => {
-                self.owners.insert(port.to_owned(), Some((owner, input)));
+    fn claim(&mut self, port: &str, owner: NodeIx, input: bool, nested: bool) {
+        let declaration = Some((owner, input));
+        if let Some(claim) = self.owners.get_mut(port) {
+            claim.nested |= nested;
+            if claim.unique != declaration {
+                claim.unique = None;
             }
-            Some(claim) => {
-                if *claim != Some((owner, input)) {
-                    *claim = None;
-                }
-            }
+        } else {
+            self.owners.insert(
+                port.to_owned(),
+                ActiveClaim {
+                    unique: declaration,
+                    nested,
+                },
+            );
         }
     }
 
@@ -287,6 +302,7 @@ impl CompositeOrientation {
                 let authored_target =
                     endpoints.intern(authored_target, self, by_id, specialization);
                 authored.push((authored_source, authored_target));
+                endpoints.record_peers(authored_source, authored_target);
                 let (source, target, verdict) =
                     self.canonical_pair(&endpoints, authored_source, authored_target);
                 if source_crosses || self.is_non_root_boundary(endpoints.get(authored_target)) {
@@ -398,8 +414,7 @@ impl CompositeOrientation {
     /// node no port claim names.
     fn location(&self, iri: &str) -> Option<NodeIx> {
         match self.owners.get(iri) {
-            Some(Some((owner, _))) => Some(*owner),
-            Some(None) => None,
+            Some(claim) => claim.unique.map(|(owner, _)| owner),
             None => self.positions.get(iri).copied(),
         }
     }

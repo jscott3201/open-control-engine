@@ -8,21 +8,21 @@ exit: 0
       {
         "description": "Input to multiplied by gain and then added",
         "kind": "Real",
-        "name": "u1",
+        "name": "u_1",
         "quantity": "",
         "unit": ""
       },
       {
         "description": "Input to multiplied by gain and then added",
         "kind": "Real",
-        "name": "u2",
+        "name": "u_2",
         "quantity": "",
         "unit": ""
       },
       {
         "description": "Input to multiplied by gain and then added",
         "kind": "Real",
-        "name": "u3",
+        "name": "u_3",
         "quantity": "",
         "unit": ""
       }

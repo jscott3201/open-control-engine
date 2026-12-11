@@ -500,7 +500,7 @@ fn a_kelvin_sign_against_the_letter_k_is_printed_as_an_escape() {
         [mismatch(
             INNER_INPUT,
             "unit",
-            &format!("`K`, `{}…`", "\\u{212a}".repeat(21))
+            &format!("`K`, `{}…`", "\\u{212a}".repeat(20))
         )]
     );
     // A backquote, a backslash and a letter outside ASCII in a value are escaped too.

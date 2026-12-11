@@ -29,7 +29,7 @@ fn unhex(text: &str) -> Vec<u8> {
 }
 
 pub(crate) fn loaded() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine.load_cxf(MODEL.as_bytes()).expect("loads");
     engine
 }
@@ -47,6 +47,13 @@ pub(crate) fn frame(engine: &mut Engine, t: f64, u: bool) -> (i64, bool, f64, us
         )
         .expect("prepares");
     let done = engine.execute_frame(prepared).expect("executes");
+    for warning in done.diagnostics() {
+        assert_eq!(warning.code, oce_api::RuntimeWarningCode::SampleTriggerSpan);
+        assert_eq!(
+            done.instance_path(warning.block_index),
+            Some("http://example.org#pulse_snapshot.s1")
+        );
+    }
     let get = |name: &str| {
         done.outputs()
             .iter()

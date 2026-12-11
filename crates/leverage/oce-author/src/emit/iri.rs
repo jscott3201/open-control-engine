@@ -1,7 +1,7 @@
 //! The IRI scheme (authoring note, "Identity"; decisions 6 and 10).
 //!
-//! Every node the emitter writes is named `{namespace}{sequence}` (the root) or
-//! `{namespace}{sequence}.{local}`, where `local` is a declared name, `block.param` or
+//! The root is the namespace followed by the optionally qualified sequence name. Every other
+//! node is named `{root}.{local}`, where `local` is a declared name, `block.param` or
 //! `block.port`. Stripping the root prefix from an engine diagnostic's subject therefore yields
 //! the model path, which is how stage 2 maps a diagnostic back ([`Scheme::model_path`]). Block
 //! classes are named under the fixed class base [`CLASS_BASE`], independent of the instance

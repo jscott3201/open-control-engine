@@ -10,7 +10,9 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 
-use oce_api::{Engine, OcError, PointDirection, PointInfo, PointValueType, Value};
+use oce_api::{
+    Engine, NonFiniteInputPolicy, OcError, PointDirection, PointInfo, PointValueType, Value,
+};
 
 use crate::{CombiTimeTable, ConfigError, CsvError, Series, Tolerances, ValueKind, VerifyConfig};
 
@@ -324,7 +326,9 @@ pub fn drive_trace_with_options(
     config.validate()?;
     validate_reference_shape(reference)?;
 
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    // The reference corpus supplies NaN and infinities to measure the blocks' own propagation.
+    engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
     let (load_report, _) = engine.load_cxf(cxf).map_err(DriverError::Load)?;
     let plan = Plan::new(&engine, config, reference)?;
     let (trace, drive_mode) = match &options.cadence {

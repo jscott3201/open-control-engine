@@ -25,11 +25,13 @@ fn image(engine: &Engine) -> Vec<String> {
     let Engine {
         cxf_byte_limit,
         non_finite_input_policy,
+        checked,
         model,
         schedule,
         blocks,
         state,
         prev_t,
+        frame_tainted,
         model_id,
         semantic_warnings,
         params,
@@ -44,7 +46,14 @@ fn image(engine: &Engine) -> Vec<String> {
         slot_warnings: _,
     } = engine;
     vec![
-        format!("{cxf_byte_limit} {non_finite_input_policy:?}"),
+        format!(
+            "{cxf_byte_limit} {non_finite_input_policy:?} {:?}",
+            engine.execution_mode()
+        ),
+        format!(
+            "checked workspace installed: {}",
+            checked.as_ref().is_some_and(|w| w.candidate.is_some())
+        ),
         format!("{:p}", Arc::as_ptr(frame_generation)),
         format!("{accepted_frame_sequence}"),
         format!("{:p} {model:?} {model_id:?}", Arc::as_ptr(model)),
@@ -70,7 +79,7 @@ fn image(engine: &Engine) -> Vec<String> {
                 .collect::<Vec<_>>()
         ),
         format!("{io:?}"),
-        format!("{loaded} {durable_restore_ready}"),
+        format!("{loaded} {durable_restore_ready} {frame_tainted}"),
     ]
 }
 
@@ -216,7 +225,8 @@ fn successful_reload_replaces_model_bound_caches_but_not_host_policy() {
     let mut engine = prepared(2);
     let old_model = Arc::clone(&engine.model);
     engine.set_cxf_byte_limit(64 * 1024).unwrap();
-    engine.set_non_finite_input_policy(crate::NonFiniteInputPolicy::Refuse);
+    // A non-default policy makes a reset to the default during reload observable.
+    engine.set_non_finite_input_policy(crate::NonFiniteInputPolicy::Admit);
     let (report, loaded) = engine.load_cxf(ANALOG_WARNING.as_bytes()).unwrap();
     let mut fresh = Engine::new();
     let (fresh_report, fresh_loaded) = fresh.load_cxf(ANALOG_WARNING.as_bytes()).unwrap();
@@ -267,7 +277,7 @@ fn successful_reload_replaces_model_bound_caches_but_not_host_policy() {
     assert_eq!(engine.cxf_byte_limit(), 64 * 1024);
     assert_eq!(
         engine.non_finite_input_policy(),
-        crate::NonFiniteInputPolicy::Refuse
+        crate::NonFiniteInputPolicy::Admit
     );
     assert!(matches!(
         engine.get_output("http://example.org#MinLoop.yAlarm"),

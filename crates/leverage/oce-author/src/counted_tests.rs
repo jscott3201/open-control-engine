@@ -99,7 +99,7 @@ fn fan_in(n: usize, misnamed: bool) -> Sequence {
         let port = if misnamed {
             format!("sum.v{}", i + 1)
         } else {
-            format!("sum.u{}", i + 1)
+            format!("sum.u_{}", i + 1)
         };
         s.connections.push(Connection::new(
             Endpoint::parse(&format!("u{i}")),
@@ -259,7 +259,8 @@ fn a_counted_key_orders_as_its_value_and_counts_each_comparison() {
 
 #[test]
 fn stage_one_compares_names_near_linearly_in_the_document() {
-    // 30,000 blocks fill most of the 4 MiB wire bound (`tests/validate_cost.rs`).
+    // Exercise the in-memory index up to 30,000 blocks. `tests/validate_cost.rs` separately
+    // checks a chain sized to fit the 4 MiB wire bound.
     for n in [1_875, 30_000] {
         // A clean chain: every endpoint resolved against the block index and the port sets, every
         // target entered in the single-assignment index [measured: 259,363 and 6,061,407].

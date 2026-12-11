@@ -109,7 +109,7 @@ impl ModelStore for MemStore {
             .keys()
             .cloned()
             .collect();
-        ids.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        ids.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
         Ok(ids)
     }
     fn delete_model(&self, model_id: &DomainKey) -> StoreResult<()> {
@@ -205,11 +205,7 @@ mod tests {
     }
 
     fn sample(v: f64) -> PointSample {
-        PointSample {
-            value: OcValue::Real(v),
-            status: PointStatus::Ok,
-            at_unix_nanos: 42,
-        }
+        PointSample::new(OcValue::Real(v), PointStatus::Ok, 42)
     }
 
     /// Compile-time proof MemStore satisfies the full umbrella (incl. the new `Durable` bound).
@@ -235,7 +231,7 @@ mod tests {
             store.save_model(&model(id)).unwrap();
         }
         let mut expected: Vec<DomainKey> = ids.iter().map(|id| DomainKey::new(*id)).collect();
-        expected.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        expected.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
         assert_eq!(store.list_models().unwrap(), expected);
         assert_eq!(expected[0], DomainKey::new("seq:ahu1"));
         assert_eq!(expected[1], DomainKey::new("seq:ahu10"));
@@ -274,16 +270,8 @@ mod tests {
 
         let written = store
             .write_points(&[
-                PointWrite {
-                    key: k0.clone(),
-                    sample: sample(1.5),
-                    durability: Durability::Critical,
-                },
-                PointWrite {
-                    key: k1.clone(),
-                    sample: sample(2.5),
-                    durability: Durability::Telemetry,
-                },
+                PointWrite::new(k0.clone(), sample(1.5), Durability::Critical),
+                PointWrite::new(k1.clone(), sample(2.5), Durability::Telemetry),
             ])
             .unwrap();
         assert_eq!(written, 2);
@@ -302,11 +290,11 @@ mod tests {
         let store = MemStore::new();
         let k = DomainKey::new("pt:new");
         let n = store
-            .write_points(&[PointWrite {
-                key: k.clone(),
-                sample: sample(7.0),
-                durability: Durability::Critical,
-            }])
+            .write_points(&[PointWrite::new(
+                k.clone(),
+                sample(7.0),
+                Durability::Critical,
+            )])
             .unwrap();
         assert_eq!(n, 1);
         assert_eq!(
@@ -329,11 +317,11 @@ mod tests {
         {
             let store = MemStore::new();
             store
-                .write_points(&[PointWrite {
-                    key: key.clone(),
-                    sample: sample(9.0),
-                    durability: Durability::Critical,
-                }])
+                .write_points(&[PointWrite::new(
+                    key.clone(),
+                    sample(9.0),
+                    Durability::Critical,
+                )])
                 .unwrap();
             assert_eq!(
                 store.snapshot().unwrap().read_by_key(&key).unwrap().value,
@@ -347,14 +335,31 @@ mod tests {
     }
 
     #[test]
+    fn snapshots_preserve_sample_quality_without_promoting_it() {
+        let store = MemStore::new();
+        let key = DomainKey::new("ahu.TZon");
+        let handle = store.resolve_points(std::slice::from_ref(&key)).unwrap()[0];
+        for status in [
+            PointStatus::Ok,
+            PointStatus::Stale,
+            PointStatus::Override,
+            PointStatus::Fault,
+            PointStatus::Uninitialized,
+        ] {
+            let sample = PointSample::new(OcValue::Real(7.0), status, 42);
+            store
+                .write_points(&[PointWrite::new(key.clone(), sample, Durability::Telemetry)])
+                .unwrap();
+            let snap = store.snapshot().unwrap();
+            assert_eq!(snap.read_resolved(handle).unwrap().status, status);
+            assert_eq!(snap.read_by_key(&key).unwrap().status, status);
+        }
+    }
+
+    #[test]
     fn semantic_store_methods_return_typed_deferral_errors() {
         let store = MemStore::new();
-        let equipment = EquipmentDto {
-            key: DomainKey::new("equip:ahu"),
-            subtype: Some("AHU".to_owned()),
-            tags_json: "{}".to_owned(),
-            embedding: None,
-        };
+        let equipment = EquipmentDto::new(DomainKey::new("equip:ahu")).with_subtype("AHU");
         let upsert_err = store.upsert_equipment(&equipment).unwrap_err();
         assert_eq!(
             upsert_err.to_string(),
@@ -365,23 +370,23 @@ mod tests {
             StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED)
         ));
 
-        let relation = RelationDto {
-            src: DomainKey::new("equip:ahu"),
-            dst: DomainKey::new("point:sat"),
-            kind: RelationKind::HasPoint,
-        };
+        let relation = RelationDto::new(
+            DomainKey::new("equip:ahu"),
+            DomainKey::new("point:sat"),
+            RelationKind::HasPoint,
+        );
         assert!(matches!(
             store.add_relation(&relation),
             Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
         ));
 
-        let payload = SemanticPayloadDto {
-            subject: DomainKey::new("equip:ahu"),
-            language: "Brick".to_owned(),
-            mime: "application/ld+json".to_owned(),
-            version: Some("1.3".to_owned()),
-            payload: "{}".to_owned(),
-        };
+        let payload = SemanticPayloadDto::new(
+            DomainKey::new("equip:ahu"),
+            "Brick",
+            "application/ld+json",
+            "{}",
+        )
+        .with_version("1.3");
         assert!(matches!(
             store.put_semantic_payload(&payload),
             Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))
@@ -406,11 +411,10 @@ mod tests {
             ))
         ));
 
-        let required = [TemplatePointReq {
-            quantity: Some("Temperature".to_owned()),
-            value_type: PointValueType::Real,
-            direction: PointDirection::Out,
-        }];
+        let required = [
+            TemplatePointReq::new(PointValueType::Real, PointDirection::Out)
+                .with_quantity("Temperature"),
+        ];
         assert!(matches!(
             store.match_template(&required),
             Err(StoreError::Unsupported(SEMANTIC_GRAPH_DEFERRED))

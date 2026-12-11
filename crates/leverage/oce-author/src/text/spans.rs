@@ -31,6 +31,7 @@ pub struct SourceMap {
     pub(super) outputs: Vec<Location>,
     pub(super) blocks: Vec<Location>,
     pub(super) assignments: Vec<Vec<Location>>,
+    pub(super) ports: Vec<Vec<Location>>,
     pub(super) connections: Vec<Location>,
 }
 
@@ -44,6 +45,7 @@ impl SourceMap {
             outputs: Vec::new(),
             blocks: Vec::new(),
             assignments: Vec::new(),
+            ports: Vec::new(),
             connections: Vec::new(),
         }
     }
@@ -136,6 +138,15 @@ impl<'a> Index<'a> {
                 add(
                     Cow::Owned(format!("{}.{}", block.name, a.name)),
                     Anchor::Block(i, Some(j)),
+                    *at,
+                );
+            }
+        }
+        for (i, (block, spans)) in sequence.blocks.iter().zip(&map.ports).enumerate() {
+            for (j, (port, at)) in block.ports.iter().zip(spans).enumerate() {
+                add(
+                    Cow::Owned(format!("{}.{}", block.name, port.name)),
+                    Anchor::Port(i, j),
                     *at,
                 );
             }

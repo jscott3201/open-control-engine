@@ -4,7 +4,7 @@
 //! refusal is `WireError::WrongType` at the path of the offending value.
 //!
 //! The sweeps replace one value of a fixture at a time and keep every other byte, over every wire
-//! fixture and the note's hand-formatted example (plus, for the list sweep, the 31 corpus fixtures
+//! fixture and the note's hand-formatted example (plus, for the list sweep, the 40 corpus fixtures
 //! the importer reads, written in the wire form). Which JSON types a position takes comes from the published schema, so a DTO added
 //! later is swept by construction, and `every_schema_object_is_swept` fails until a fixture
 //! carries it.
@@ -267,6 +267,7 @@ fn every_schema_object_is_swept() {
             "Block",
             "Boundary",
             "Member",
+            "PortBounds",
             "Reference",
             "SemanticPoint",
             "Sequence",
@@ -291,6 +292,7 @@ fn listed(text: &str, path: &str) -> WireError {
 fn each_derived_struct_names_its_schema_object_when_given_a_list() {
     let econ = std::fs::read_to_string(fixture("wire/econ_enable.json")).expect("econ");
     let every = std::fs::read_to_string(fixture("wire/every_element.json")).expect("every");
+    let defects = std::fs::read_to_string(fixture("wire/defects.json")).expect("defects");
     let value_shapes = r#"a number, a boolean, a string, {"ref": …} or {"member": …}"#;
     let cases = [
         (&econ, "document", "a Sequence object".to_owned()),
@@ -308,6 +310,11 @@ fn each_derived_struct_names_its_schema_object_when_given_a_list() {
             "a SemanticPoint object".to_owned(),
         ),
         (&econ, "blocks[0]", "a Block object".to_owned()),
+        (
+            &defects,
+            "blocks[0].ports[0]",
+            "a PortBounds object".to_owned(),
+        ),
         (
             &econ,
             "blocks[1].params[0]",
@@ -338,18 +345,18 @@ fn the_refusal_is_placed_at_the_value_it_names() {
     let econ = std::fs::read_to_string(fixture("wire/econ_enable.json")).expect("econ");
     let error = listed(&econ, "inputs[0].semantic");
     // `serde_json` places a refused list at the byte before its `[`: the `[` of
-    // `"semantic": [` is column 19 of line 19.
+    // `"semantic": [` is column 19 of line 21.
     assert_eq!(
         error,
         WireError::WrongType {
             detail: "invalid type: sequence, expected a SemanticPoint object".to_owned(),
             path: "inputs[0].semantic".to_owned(),
-            at: oce_author::Location::new(19, 18),
+            at: oce_author::Location::new(21, 18),
         }
     );
     assert_eq!(
         error.to_string(),
-        "invalid type: sequence, expected a SemanticPoint object at inputs[0].semantic, line 19 \
+        "invalid type: sequence, expected a SemanticPoint object at inputs[0].semantic, line 21 \
          column 18"
     );
 }

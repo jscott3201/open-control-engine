@@ -56,11 +56,11 @@ pub(crate) fn typed(lexical: &str, datatype: &str) -> String {
     format!(r#"{{ "@value": "{lexical}", "@type": "{XSD}{datatype}" }}"#)
 }
 
-/// The shape of one document: the block's class, its output type, and its inputs by name and
+/// The shape of one document: the block's class, its output by name and type, and its inputs by name and
 /// type, each driven by a root input of the same name.
 pub(crate) struct Shape<'a> {
     pub(crate) class: &'a str,
-    pub(crate) output: &'a str,
+    pub(crate) output: (&'a str, &'a str),
     pub(crate) inputs: &'a [(&'a str, &'a str)],
 }
 
@@ -68,10 +68,16 @@ pub(crate) struct Shape<'a> {
 pub(crate) fn source<'a>(class: &'a str, output: &'a str) -> Shape<'a> {
     Shape {
         class,
-        output,
+        output: ("y", output),
         inputs: &[],
     }
 }
+
+pub(crate) const TIME_TABLE: Shape<'static> = Shape {
+    class: "CDL.Reals.Sources.TimeTable",
+    output: ("y_1", "Real"),
+    inputs: &[],
+};
 
 const NS: &str = "http://example.org#";
 
@@ -93,7 +99,7 @@ pub(crate) fn document(shape: &Shape<'_>, params: &[Param], root: &[Param]) -> S
             })
             .collect::<String>()
     };
-    let output = shape.output;
+    let (port, output) = shape.output;
     let list = |owner: &str| {
         shape
             .inputs
@@ -134,8 +140,8 @@ pub(crate) fn document(shape: &Shape<'_>, params: &[Param], root: &[Param]) -> S
 {root_nodes}{input_nodes}    {{ "@id": "{NS}S.blk",
       "@type": "{NS}Buildings.Controls.OBC.{class}",
       "S231:hasParameter": [ {block_refs} ]{block_input},
-      "S231:hasOutput": {{ "@id": "{NS}S.blk.y" }} }},
-{block_nodes}    {{ "@id": "{NS}S.blk.y", "@type": "S231:{output}Output",
+      "S231:hasOutput": {{ "@id": "{NS}S.blk.{port}" }} }},
+{block_nodes}    {{ "@id": "{NS}S.blk.{port}", "@type": "S231:{output}Output",
       "S231:isOfDataType": {{ "@id": "S231:{output}" }},
       "S231:isConnectedTo": {{ "@id": "{NS}S.out" }} }},
     {{ "@id": "{NS}S.out", "@type": "S231:{output}Output",

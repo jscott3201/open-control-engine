@@ -334,8 +334,8 @@ pub(crate) fn rooted_gain(root: &str, rows: usize, cols: usize) -> Vec<u8> {
             .collect::<Vec<_>>()
             .join(",")
     };
-    let inputs: Vec<String> = (1..=cols).map(|i| format!("{id}.u{i}")).collect();
-    let outputs: Vec<String> = (1..=rows).map(|i| format!("{id}.y{i}")).collect();
+    let inputs: Vec<String> = (1..=cols).map(|i| format!("{id}.u_{i}")).collect();
+    let outputs: Vec<String> = (1..=rows).map(|i| format!("{id}.y_{i}")).collect();
     let port = |port: &str, kind: &str| {
         format!(
             "{{\"@id\":\"{port}\",\"@type\":\"S231:Real{kind}\",\"S231:isOfDataType\":{{\"@id\":\"S231:Real\"}}}}"

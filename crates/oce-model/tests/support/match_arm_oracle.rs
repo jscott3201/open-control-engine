@@ -127,11 +127,7 @@ pub fn enum_descriptor(class: EnumClassId) -> Option<EnumDescriptor> {
         ),
         _ => return None,
     };
-    Some(EnumDescriptor {
-        id: class,
-        class_path,
-        members,
-    })
+    Some(EnumDescriptor::new(class, class_path, members))
 }
 
 /// Resolve a canonical durable enum class path.

@@ -11,9 +11,9 @@ and loads only throwaway engines of its own (validation stage 2), never one a ho
 | `SequenceBuilder` | A checked builder; refuses with a typed `BuildError` what it can see without the catalog. |
 | `from_wire_str`, `from_wire_bytes`, `to_wire_string` | The strict-JSON wire form: closed objects, every key required, absent values `""`/`[]`/`false` (never `null`), an object read from a JSON object only (never from the list of its values; any other type is `WireError::WrongType` with the path of the value, GitHub #544), connections as `"a.y -> b.u"`, boundary bounds as a list of at most one number (`"min": []` or `[0]`; a second item is `WireError::BoundListTooLong`). Reads are bounded (4 MiB, depth 8, 65,536 entries per list, 4,096-byte strings) and refuse hostile input with a typed `WireError`, which names itself with a stable `code()` (`WIRE_CODES`, sixteen codes, pinned in order) and gives its `location()`; see [below](#wire-refusal-codes). Writes are canonical and byte-stable. |
 | `WIRE_SCHEMA`, `wire_schema()` | The JSON Schema (draft 2020-12) derived from the wire DTOs with `schemars`, published at [`schema/sequence.schema.json`](schema/sequence.schema.json) and pinned byte for byte; the `class` enum is the catalog's authorable class paths and a sequence parameter's `type` enum is `parameter_type_names()` (`Real`, `Integer`, `Boolean` and every enumeration of `oce_api::enumeration_types()`, never a constant package). Strict profile: closed objects, all required, `anyOf` only over the value shapes. |
-| `validate`, `validate_author_side`, `Finding` | The two-stage validator. Stage 1 (`validate_author_side`): twenty-six finding codes (`STAGE_ONE_CODES`) from the model and the catalog, a repeated connection target (`single-assignment`), a unit suffix against the parameter's declared unit and against its value (`unit-suffix-mismatch`, through `oce-vocab`), an Integer above 2^53 on a Real parameter, enumeration types and members (`unknown-enum-type`, `unknown-enum-literal`) and boundary bounds (`invalid-bound`, `non-finite-bound`, `crossed-bounds`) included. Stage 2, only when stage 1 is clean: emit, load in a throwaway `Engine::new()` and map every engine diagnostic back through the IRI scheme — every warning is an error finding with the engine's code (decision 14), `origin = engine`, except `stage-zero-hold` (a `Stage` at `holdDuration = 0`, which CDL admits), a `Severity::Warning` finding that refuses nothing (decision 14 as amended, issue #879; the table is `validate/engine_severity.rs`, held to the engine's sources by its test); a subject the scheme cannot name is attached to `sequence` with the raw subject in `detail`. Findings are sorted by authored position, code and detail. |
+| `validate`, `validate_author_side`, `Finding` | Stage 1 checks the model and catalog (`STAGE_ONE_CODES`, 27 codes), including guard syntax and declared types (`invalid-guard`), repeated unconditional drivers of an unconditional target (`single-assignment`), unit suffixes, exact integers, enumeration members and numeric bounds on root and instance ports. Stage 2 emits and loads a clean model in a throwaway engine, then maps diagnostics to authored subjects. Every engine warning becomes an error finding except `stage-zero-hold`, which remains advisory (decision 14, issue #879). A subject outside the IRI scheme maps to `sequence` with the raw subject in `detail`. Findings are sorted by authored position, code and detail. |
 | `emit_validated`, `Validated` | Emit under the caller's `EmitOptions` and run both validation stages over exactly the bytes returned: stage 2 loads those bytes and maps each diagnostic back by the caller's namespace (issue #677; `validate` judges the emission under the default namespace, so a namespace whose IRIs the engine refuses, or one that moves the document past `oce_api::MAX_CXF_BYTES`, went unseen). Refuses as `emit` does, in its order; an error finding in `Validated::findings` is stage 2's and the bytes must not be used. `oce emit`, `oce id` and `oce check` use it. |
-| `emit`, `EmitOptions`, `EmitError` | The emitter to flat CXF: authored order, never sorted; IRIs `{namespace}{sequence}.{local}` (default `urn:oce:author:`, an override must start with a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`, `-` or `.`, the engine's absolute-IRI rule, issue #677) and end in `#`, `/` or `:`); block `@type` under the fixed class base `http://example.org#Buildings.Controls.OBC.`; only the assignments the author wrote; arrays in the CXF array form (element by element under the flattened names when the author left a gap); an enumeration-typed sequence parameter with its class IRI as `isOfDataType` and the full member path as value, and a library constant with its package IRI as `isOfDataType`, as the corpus writes them; boundary `unit`, `quantity`, `displayUnit`, `min` and `max` and no semantic record; a canonical writer (fixed key order, two-space indentation, ASCII, shortest round-trip reals); the `S231` context bound to `http://data.ashrae.org/S231#`, and on the root node the translation-software label `S231:translationSoftware` (`open-control-engine`) and `S231:translationSoftwareVersion` (the workspace version; OBC §8.4), which no importer reads back and which changes every emitted document when the workspace version does; refuses stage-1 errors (`EmitError::Invalid`), a malformed namespace (`EmitError::InvalidNamespace`) and anything above `oce_api::MAX_CXF_BYTES` (`EmitError::TooLarge`). |
+| `emit`, `EmitOptions`, `EmitError` | The emitter to flat CXF: authored order, never sorted; member IRIs `{root}.{local}`, where `root` includes the namespace, any local qualifier, and the sequence name. The default namespace is `urn:oce:author:`; an override must start with a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`, `-` or `.`, issue #677) and end in `#`, `/` or `:`. Block `@type` uses the fixed class base `http://example.org#Buildings.Controls.OBC.`. The emitter writes only authored assignments; arrays use the CXF array form (element by element under the flattened names when the author left a gap). An enumeration-typed sequence parameter uses its class IRI as `isOfDataType` and the full member path as value; a library constant uses its package IRI as `isOfDataType`. The emitter writes boundary `unit`, `quantity`, `displayUnit`, `min` and `max`, instance-port bounds, and declaration guards. It omits the semantic record. The canonical writer uses fixed key order, two-space indentation, ASCII and shortest round-trip reals. It binds `S231` to `http://data.ashrae.org/S231#` and writes `S231:translationSoftware` (`open-control-engine`) and `S231:translationSoftwareVersion` (the workspace version; OBC §8.4) on the root; these labels change with the workspace version and are not read back. Refuses stage-1 errors (`EmitError::Invalid`), a malformed namespace (`EmitError::InvalidNamespace`) and documents above `oce_api::MAX_CXF_BYTES` (`EmitError::TooLarge`). |
 | `import_cxf`, `import_graph_v0`, `ImportOptions`, `Imported`, `ImportReport`, `ImportError` | The importer (importer note [`docs/design/importer.md`](../../../docs/design/importer.md), issue #496): the in-subset library CXF and the frozen prototype's v0 graph JSON into the model, a report of what was read and not carried, and a closed `ImportErrorKind` with a stable `code()` for every refusal; see below. |
 | `parse_text`, `parse_text_bytes`, `print_text`, `fmt_text`, `ParseError`, `PrintError` | The text form (issue #482): a hand-written recursive-descent parser over `&str` or raw bytes, bounded at parse, refusing each malformed construct with one typed `ParseError { code, location, detail }` (`PARSE_CODES`, thirty-one codes, pinned in order); a canonical printer that is total or refusing (`PrintError::Unspellable`); `fmt_text` = parse then print, idempotent. See below. |
 | `validate_text`, `parse_text_with_spans`, `SourceMap` | Validation of a text document: both stages, with every finding's `span` set to its subject's line and column. |
@@ -21,13 +21,14 @@ and loads only throwaway engines of its own (validation stage 2), never one a ho
 ## The importer
 
 Two pure functions, one per source form, each returning `Imported { sequence, report }`: the
-sequence in the source's own order and an `ImportReport` of what was read and not carried. Neither
-validates nor evaluates; names are carried, never repaired, for the validator to judge.
+sequence in the source's own order and an `ImportReport` of what was read and not carried. Import
+checks whether the source can be represented. It never specializes a guard or runs the sequence.
 
 - **`import_cxf(bytes, &ImportOptions)`** reads one flat, single-root CXF document (the library
   dialect): leaf blocks; boundaries with `unit`, `quantity`, `displayUnit`, `min` and `max` (a bound
-  converted exactly as the loader converts it: a typed literal's text with `str::parse`, untrimmed,
-  an Integer on a Real boundary with `as f64`; a `unit` read under `S231:unit`, `S231:hasUnit` or
+  read from a number or an untrimmed typed literal; on a Real boundary an Integer token converts
+  to Real as in the loader, while on an instance port an inexact Integer stays an Integer for
+  stage 1 to diagnose; a `unit` read under `S231:unit`, `S231:hasUnit` or
   `qudt:hasUnit` and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, the
   spellings the loader reads, each a string or an IRI node read through the loader's closed unit
   table, `oce_api::unit_of_iri`, so `{"@id": "unit:K"}` is `K`); sequence parameters of a scalar or enumeration type;
@@ -44,8 +45,8 @@ validates nor evaluates; names are carried, never repaired, for the validator to
 - **`ImportReport`** lists, in reading order, every `Dropped { subject, property, value }` (closed
   `DroppedProperty`: the CXF root's `@type` when it is not `S231:Block`, an `S231:label` that
   differs from the local name, a parameter's descriptive `unit`, `quantity`, `displayUnit`, `min`
-  and `max` — the engine uses none of them, and both readers refuse one of a malformed shape
-  (issue #559) — and a v0 `unit` or `description`), every
+  and `max` (both readers refuse a malformed shape, issue #559), an explicit false conditional
+  flag on an unconditional declaration, and a v0 `unit` or `description`), every
   `Normalised` connector (one typed by a constant package, `S231:IntegerInput` with
   `isOfDataType …G36.Types.OperationModes`, read as the Integer the engine reads; importer note,
   decision 21) and every `Truncated` v0 comment line. An emitted document re-imports with an empty
@@ -68,17 +69,31 @@ on one node, `S231:unit` beside `qudt:hasUnit`), `driving-sink`, `class-outside-
 constructs is refused for the first of nested composite, conditional component, expression value,
 port attribute and name, whatever its node order.
 
-**Gate item 1 is met** (`tests/library_round_trip.rs`): 31 of the 34 G36 fixtures inside the M2
-subset import, emit under `urn:oce:library:`, load warning-free and have the canonical content id
-of the committed fixture re-stamped and loaded directly; their exports match byte for byte wherever
-block order agrees. The other 15 are refused with their kind:
+Of the 46 G36 catalog fixtures, 40 import and load warning-free through both author forms
+(`tests/library_round_trip.rs`). Both emissions and the unedited original match the committed
+content ID. The six refusals are:
 
 | Kind | Fixtures |
 | --- | --- |
 | `nested-composite` (out of subset) | 4 |
-| `conditional-component` (out of subset; post-M2 design pass #487) | 7 |
-| `expression-value` (out of subset) | 1 |
-| `port-attribute` (block-port bounds, not authorable in M2; #486) | 3 |
+| `expression-value` (trim's delay sum and relief-fan's parameter expression) | 2 |
+
+A root such as `g36.source.reheat_overrides` carries `g36.source` as `root_prefix`.
+Both serializations retain guarded blocks, guarded root ports and every authored connection.
+
+Use the names `oce_api::class_ports` returns when writing a block endpoint in either form.
+For example, `sum.u_1` names the first `MultiSum.u` element; `add.u1` names a literal scalar.
+A matrix element takes an underscore before each one-based index (`rep.y_1_2`).
+Stage 1 checks names and declared types in guards; the engine evaluates them at load.
+Use Boolean parameters (`have`, `!have`), `and`, `or`, parentheses, and enum comparisons
+such as `mode != OutdoorAirSection.SingleDamper`. Emitter and importer translate between
+`Type.Member` and the catalog's full CXF member path.
+
+`port abs.u @min -2 @max 2` sets bounds on this configured instance port. Inputs and outputs
+use the boundary bound rules. An input bound can tighten the domain of a connected root input;
+an output bound is checked at load and does not clamp the tick. Other instance-port attributes
+are refused. Wire sequences require `root_prefix`, blocks and root ports require `guard`, and
+blocks require `ports` (respectively `""`, `""`, `[]` when unused).
 
 The three v0 golden pairs vendored from the prototype (`tests/fixtures/v0/`, provenance in its
 `PROVENANCE.md`) each import and load to the content id of the CXF the prototype wrote.
@@ -203,19 +218,20 @@ hys.y -> ecoEna
 
 ```text
 file        = sequence-stmt derived-from-stmt { statement }
-sequence-stmt = "sequence" name
+sequence-stmt = "sequence" name [ "@rootPrefix" path ]
 derived-from-stmt = "derived_from" ( "none" | provenance-id )
-statement   = param-stmt | in-stmt | out-stmt | block-stmt | connection
+statement   = param-stmt | in-stmt | out-stmt | block-stmt | port-stmt | connection
 param-stmt  = "param" name ":" ( type | name ) "=" scalar   (a name: an enumeration type)
 in-stmt     = "in" name ":" type { tag }        (out-stmt alike, with "out")
-block-stmt  = "block" name "=" path [ "(" [ assign { "," assign } ] ")" ]
+block-stmt  = "block" name "=" path [ "(" [ assign { "," assign } ] ")" ] [ "@if" string ]
+port-stmt   = "port" name "." name { "@min" number | "@max" number }
 assign      = name "=" ( scalar | list )
 connection  = path "->" path                    (an endpoint: name or block.port)
 scalar      = number [ suffix ] | "true" | "false" | string | path
 list        = "[" item { "," item } "]"         (items scalars, or rows of scalars)
 tag         = "@unit" atom | "@quantity" atom | "@displayUnit" atom | "@min" number
             | "@max" number | "@brick" atom | "@s223" atom | "@qudt" atom
-            | "@haystack" atom | "@name" string | "@label" string | "@provisional"
+            | "@haystack" atom | "@name" string | "@label" string | "@provisional" | "@if" string
 type        = "Real" | "Integer" | "Boolean"
 path        = name { "." name }
 number      = [ "-" ] ( "0" | [1-9][0-9]* ) [ "." [0-9]+ ] [ ( "e" | "E" ) [ "+" | "-" ] [0-9]+ ]
@@ -252,7 +268,8 @@ comment     = "#" to the end of the line, anywhere
 - A sequence parameter's type is `Real`, `Integer`, `Boolean` or any other word, read as an
   enumeration type name the validator resolves; a boundary's type is one of the three
   (`unknown-type`). `@min` and `@max` take one number token and nothing after it but another tag,
-  a comment or the end of the line (a unit suffix is `stray-token`).
+  a comment or the end of the line (a unit suffix is `stray-token`). A `port` statement with
+  neither bound parses, then stage 1 reports `invalid-bound`.
 - An integer token is a `Literal::Integer` and never becomes a Real; a token with a fraction or an
   exponent is a `Literal::Real`. A leading `+` or a leading zero is **refused**
   (`malformed-number`), not normalized; `-0` reads as the Integer `0`, as on the wire.

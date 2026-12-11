@@ -18,8 +18,8 @@
 use std::fmt;
 
 use crate::model::{
-    Annotations, Bound, Boundary, Endpoint, Literal, MemberRef, ParamValue, ParameterType,
-    SemanticPoint, Sequence,
+    Annotations, Bound, Endpoint, Literal, MemberRef, ParamValue, ParameterType, SemanticPoint,
+    Sequence,
 };
 
 use super::codes::{MAX_COMMENT_BYTES, MAX_STATEMENTS_PER_KIND, MAX_STRING_BYTES, MAX_TOKEN_BYTES};
@@ -54,7 +54,15 @@ impl fmt::Display for PrintError {
 impl std::error::Error for PrintError {}
 
 /// The words that start a statement: a connection source cannot begin with one.
-const STATEMENT_WORDS: &[&str] = &["sequence", "derived_from", "param", "in", "out", "block"];
+const STATEMENT_WORDS: &[&str] = &[
+    "sequence",
+    "derived_from",
+    "param",
+    "in",
+    "out",
+    "block",
+    "port",
+];
 
 type Checked = Result<(), String>;
 
@@ -173,13 +181,23 @@ fn parameter_type(value_type: &ParameterType) -> Checked {
 }
 
 /// A boundary's bounds: each finite.
-fn bounds(b: &Boundary) -> Checked {
-    for (side, bound) in [("min", b.min), ("max", b.max)] {
+fn bounds(min: Option<Bound>, max: Option<Bound>) -> Checked {
+    for (side, bound) in [("min", min), ("max", max)] {
         if let Some(Bound::Real(v)) = bound
             && !v.is_finite()
         {
             return Err(format!("the `{side}` bound {v} is not finite"));
         }
+    }
+    Ok(())
+}
+
+fn guard(text: Option<&str>) -> Checked {
+    if let Some(text) = text {
+        if text.trim().is_empty() {
+            return Err("a written guard cannot be blank".into());
+        }
+        string(text)?;
     }
     Ok(())
 }
@@ -254,6 +272,10 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
         ("inputs", s.inputs.len()),
         ("outputs", s.outputs.len()),
         ("blocks", s.blocks.len()),
+        (
+            "port overrides",
+            s.blocks.iter().map(|b| b.ports.len()).sum(),
+        ),
         ("connections", s.connections.len()),
     ];
     if let Some((kind, len)) = kinds.iter().find(|(_, len)| *len > MAX_STATEMENTS_PER_KIND) {
@@ -275,6 +297,9 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
         .and_then(|()| comment_lines(&s.annotations.comments))
         .and_then(|()| comment_lines(&s.trailing_comments))
         .map_err(at("sequence"))?;
+    if !s.root_prefix.is_empty() {
+        dotted(&s.root_prefix).map_err(at("sequence"))?;
+    }
     if let Some(id) = &s.derived_from {
         let id = id.as_str();
         let ok = !id.is_empty()
@@ -306,16 +331,39 @@ pub(super) fn check(s: &Sequence) -> Result<(), PrintError> {
         let name = b.name.as_str();
         word(name)
             .and_then(|()| semantic(&b.semantic, b.quantity.as_ref(), b.display_unit.as_ref()))
-            .and_then(|()| bounds(b))
+            .and_then(|()| bounds(b.min, b.max))
+            .and_then(|()| guard(b.guard.as_deref()))
             .and_then(|()| annotations(&b.annotations))
             .map_err(at(name))?;
     }
+    // An override names its owner, not its ordinal. The text reader attaches it to
+    // the first block of that name even when stage 1 will report a duplicate.
+    let mut port_owners = s
+        .blocks
+        .iter()
+        .any(|b| !b.ports.is_empty())
+        .then(std::collections::BTreeSet::new);
     for b in &s.blocks {
         let name = b.name.as_str();
+        if let Some(owners) = &mut port_owners
+            && !owners.insert(name)
+            && !b.ports.is_empty()
+        {
+            return Err(at(name)(
+                "a port override would attach to the first block of this name".into(),
+            ));
+        }
         word(name)
             .and_then(|()| dotted(&b.class_path))
+            .and_then(|()| guard(b.guard.as_deref()))
             .and_then(|()| annotations(&b.annotations))
             .map_err(at(name))?;
+        for port in &b.ports {
+            word(port.name.as_str())
+                .and_then(|()| bounds(port.min, port.max))
+                .and_then(|()| annotations(&port.annotations))
+                .map_err(at(&format!("{name}.{}", port.name)))?;
+        }
         for a in &b.assignments {
             let path = format!("{name}.{}", a.name);
             word(a.name.as_str())

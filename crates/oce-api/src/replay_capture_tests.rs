@@ -9,7 +9,7 @@ mod oracle;
 fn receipt() -> CompletedFrame {
     let record = ReplayRecord::from_bytes(&oracle::values()).unwrap();
     CompletedFrame {
-        _generation: Arc::new(()),
+        generation: Arc::default(),
         sequence: 99,
         time: record.time(),
         target_bound: false,
@@ -28,8 +28,9 @@ fn independently_authored_full_domain_bytes_are_the_capture_encoding_too() {
     let mut both = frame.clone();
     both.outputs.clone_from(&both.inputs);
     let payload = oracle::hex(include_str!("../tests/fixtures/replay_values.hex"));
-    // The tail is a zero output count (4) followed by two diagnostics (4 + 22 + 17).
-    let end = payload.len() - 47;
+    // Empty outputs, diagnostic count, then two fixed rows and their code/index suffixes.
+    let end =
+        payload.len() - (4 + 4 + 22 + 8 + "extractor-empty".len() + 17 + 8 + "log-domain".len());
     let expected = oracle::assemble(
         oracle::DESCRIPTOR,
         None,
@@ -85,6 +86,8 @@ fn diagnostic_fields_order_duplicates_counts_and_value_identity_are_exact() {
     let mutations: &[fn(&mut CompletedFrame)] = &[
         |f| f.diagnostics[0].block.push('x'),
         |f| f.diagnostics[0].message.push('x'),
+        |f| f.diagnostics[0].block_index ^= 1,
+        |f| f.diagnostics[0].code = crate::RuntimeWarningCode::LogDomain,
         |f| f.diagnostics[0].t = 0.0,
         |f| f.diagnostics.swap(0, 1),
         |f| {

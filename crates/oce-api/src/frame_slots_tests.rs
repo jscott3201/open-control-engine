@@ -102,7 +102,7 @@ fn inject(cause: &str, engine: &mut Engine, slots: &mut FrameSlots) -> f64 {
                 .set_param("urn:frame:delay.samplePeriod", Value::Real(2.0))
                 .unwrap();
         }
-        "stale" => slots.generation = Arc::new(()),
+        "stale" => slots.generation = Arc::default(),
         "nan" => time = f64::NAN,
         "infinity" => time = f64::INFINITY,
         "negative-infinity" => time = f64::NEG_INFINITY,
@@ -137,7 +137,7 @@ fn named_refusal(cause: &str, advanced: bool) -> OcError {
     let mut slots = engine.frame_slots().unwrap();
     frame.time = inject(cause, &mut engine, &mut slots);
     if cause == "stale" {
-        frame.generation = Arc::new(());
+        frame.generation = Arc::default();
     }
     engine.execute_frame(frame).unwrap_err()
 }
@@ -505,6 +505,27 @@ fn output_model() -> Engine {
         .build_model_in_memory(model, Some("urn:probe:outputs"))
         .unwrap();
     engine
+}
+
+#[test]
+fn output_slots_preserve_string_and_exact_enum_class_from_the_driver() {
+    let mut engine = output_model();
+    // Bypass the registry's port types without running these mismatched blocks. The slot map
+    // reads the drivers in boundary-path order, including both aliases of driver 1.
+    let model = Arc::make_mut(&mut engine.model);
+    let enumeration = ValueType::Enum(EnumClassId::SIMPLE_CONTROLLER);
+    model.connectors[0].value_type = ValueType::String;
+    model.connectors[1].value_type = enumeration;
+    let slots = engine.frame_slots().unwrap();
+    assert_eq!(
+        slots.output_types(),
+        [
+            enumeration,
+            enumeration,
+            ValueType::Boolean,
+            ValueType::String
+        ]
+    );
 }
 
 #[test]

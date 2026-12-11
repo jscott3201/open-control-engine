@@ -6,7 +6,8 @@
 //! each refusal it returns becomes a finding with the engine's code ([`oce_api::DiagCode::as_str`]).
 //! Every code a finding carries is in [`super::STAGE_ONE_CODES`]: an engine code outside that list
 //! (none is reachable through `class_ports` today) is reported as `parameter-out-of-range` with the
-//! engine's code named in the detail, `ClassPortsError::UnknownClass` as `class-not-found`, and any
+//! engine's code named in the detail, `ClassPortsError::UnknownClass` as `class-not-found`,
+//! `ClassPortsError::NameCollision` as `duplicate-name`, and any
 //! other `class_ports` refusal (a table whose ports cannot be named) as `parameter-out-of-range`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,7 +26,7 @@ use super::members::{constant_member, enum_ordinal, parameter_enum, parameter_pr
 use super::names::{exact_as_real, inexact_detail};
 use super::suffixes;
 use super::{
-    Anchor, CLASS_NOT_AUTHORABLE, CLASS_NOT_FOUND, DUPLICATE_PARAMETER, Findings,
+    Anchor, CLASS_NOT_AUTHORABLE, CLASS_NOT_FOUND, DUPLICATE_NAME, DUPLICATE_PARAMETER, Findings,
     NON_FINITE_PARAMETER, PARAMETER_KIND_MISMATCH, PARAMETER_NOT_SETTABLE, PARAMETER_OUT_OF_RANGE,
     STAGE_ONE_CODES, UNIT_SUFFIX_MISMATCH, UNKNOWN_ENUM_LITERAL, UNKNOWN_PARAMETER,
     UNKNOWN_PARAMETER_REFERENCE,
@@ -145,6 +146,16 @@ fn check_block(
                     "block `{}` names class `{class_path}`, which the catalog does not register",
                     block.name
                 ),
+            );
+            None
+        }
+        Err(collision @ ClassPortsError::NameCollision { .. }) => {
+            let owner = oce_api::quoted_identifier(block.name.as_str());
+            findings.error(
+                block_position,
+                DUPLICATE_NAME,
+                block.name.as_str(),
+                format!("block `{owner}` of class {collision}"),
             );
             None
         }

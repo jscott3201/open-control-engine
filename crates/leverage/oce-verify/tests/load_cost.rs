@@ -174,7 +174,7 @@ fn a_clock_at_the_tick_bound_costs_what_a_clock_of_two_ticks_costs() {
     // Nothing is materialised per tick: the cadence, a window and an instant are arithmetic.
     let expectations = |horizon: &str| {
         format!(
-            "{{\"output\":\"y\",\"from_s\":0,\"to_s\":{horizon},\"equals\":0}},{{\"diagnostic\":{{\"block\":\"B\"}},\"at_s\":{horizon}}}"
+            "{{\"output\":\"y\",\"from_s\":0,\"to_s\":{horizon},\"equals\":0}},{{\"diagnostic\":{{\"block\":\"B\",\"code\":\"assert-condition-false\"}},\"at_s\":{horizon}}}"
         )
     };
     let scenario = |horizon: &str| {

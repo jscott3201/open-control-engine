@@ -566,6 +566,8 @@ fn the_text_parser_refuses_every_malformed_bound() {
         ("in u : Real @min -inf\n", "stray-token"),
         ("in u : Real @min - 1\n", "stray-token"),
         ("in u : Real @min 1e999\n", "non-finite-number"),
+        ("port abs.u @min NaN\n", "non-finite-number"),
+        ("port abs.y @max Infinity\n", "non-finite-number"),
         ("in u : Real @min +1\n", "malformed-number"),
         ("in u : Real @min 01\n", "malformed-number"),
         ("in u : Real @min 1.\n", "malformed-number"),

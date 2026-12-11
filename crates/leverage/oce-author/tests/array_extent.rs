@@ -44,7 +44,7 @@ fn templates() -> Vec<Template> {
             len: "nout",
             n: 1,
             signal,
-            outputs: &["y1"],
+            outputs: &["y_1"],
             value: "2",
         });
         // `nout = 2`: the members inside the length default to `true`, which is the count.
@@ -55,7 +55,7 @@ fn templates() -> Vec<Template> {
             len: "nin",
             n: 2,
             signal,
-            outputs: &["y1", "y2"],
+            outputs: &["y_1", "y_2"],
             value: "true",
         });
     }
@@ -82,7 +82,7 @@ impl Template {
             text.push_str("# padding\n");
         }
         text.push_str(&block);
-        text.push_str("\nu1 -> b.u1\nu2 -> b.u2\n");
+        text.push_str("\nu1 -> b.u_1\nu2 -> b.u_2\n");
         for output in self.outputs {
             text.push_str(&format!("b.{output} -> {output}\n"));
         }

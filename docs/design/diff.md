@@ -768,12 +768,10 @@ building decisions 3, 8 and 15 against the facade as it stands, not a new decisi
   and cannot be diffed at this level until GitHub #717.
 - **Ports are named by index**, from `oce_api::class_ports` over the class and the ground
   parameters, never from a path; a block whose ports cannot be named so is the refusal
-  `unresolved-ports`, which no loaded document reaches. Where a leaf's ports are unnamed (vector
-  ports) they bind by position under the ordering contract, so reversing that block's `hasInput`
-  or `hasOutput` rewires it and the adapter reports the rewiring; named ports bind in
-  class-signature order whatever the list order. Reversing every port list of the 47 corpus
-  documents keeps the id and an empty diff for 44 and moves both for 3, never one without the
-  other.
+  `unresolved-ports`, which no loaded document reaches. Fixed ports and named vector or matrix
+  elements bind in class-signature order whatever the list order. Reversing every port list
+  keeps all 47 corpus IDs and produces an empty diff. Swapping the drivers of two vector
+  inputs changes the ID and reports a rewire at each canonical target.
 - **The unnamed block.** A path of `b` and decimal digits is never matched by name, only by the
   rename pass, and adds the note `unnamed-blocks`; it is reached by editing a topology.
 - **Ground values follow the authoring level's rules.** A value on one side only is

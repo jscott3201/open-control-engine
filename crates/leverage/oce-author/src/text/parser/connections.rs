@@ -23,7 +23,7 @@ impl Parser<'_> {
                 UNKNOWN_KEYWORD,
                 first.at,
                 format!(
-                    "`{source}` is not a statement keyword; the statements are `param`, `in`, `out`, `block` and connections `a.y -> b.u`"
+                    "`{source}` is not a statement keyword; the statements are `param`, `in`, `out`, `block`, `port` and connections `a.y -> b.u`"
                 ),
             ));
         }

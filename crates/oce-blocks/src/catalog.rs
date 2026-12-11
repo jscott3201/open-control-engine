@@ -12,21 +12,32 @@ use crate::{ParamRule, PortKind, port_names, registry};
 use oce_model::ParamTable;
 
 /// How a class's resolved scalar ports are identified.
+///
+/// Deliberately exhaustive (#367): the catalog hashes each naming policy explicitly.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PortNaming {
     /// Every resolved port has a stable declaration name.
     Named,
-    /// Ports are fixed-position but cannot be represented by scalar CDL names.
-    ///
-    /// The three `Sources.TimeTable` classes use this form; their resolved arity follows the table
-    /// parameter shape.
+    /// The default catalog row lists ports by position. Each `Sources.TimeTable` row has one
+    /// unnamed output and `width_driven: false`; configured tables bind by name (`y_1`, `y_2`, …).
     Positional,
     /// Port arity or structure is driven by class parameters.
     WidthDriven,
 }
 
 /// One resolved port in declaration/index order.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::PortInfo;
+/// fn rebuild(row: PortInfo) { let _ = PortInfo { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::PortInfo;
+/// fn inspect(row: PortInfo) { let PortInfo { .. } = row; }
+/// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct PortInfo {
     /// Stable declaration name when [`PortNaming::Named`], otherwise `None`.
     pub name: Option<&'static str>,
@@ -35,6 +46,8 @@ pub struct PortInfo {
 }
 
 /// A const-friendly parameter default literal.
+///
+/// Deliberately exhaustive (#367): each literal needs an explicit catalog encoding.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DefaultLiteral {
     /// A real literal.
@@ -50,6 +63,8 @@ pub enum DefaultLiteral {
 }
 
 /// The authored source of a parameter's default.
+///
+/// Deliberately exhaustive (#367): the catalog distinguishes how each default is obtained.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DefaultSource {
     /// A source literal.
@@ -68,7 +83,18 @@ pub enum DefaultSource {
 /// Width-indexed names use `<i>`, `<row>`, and `<col>` templates expanded according to the
 /// corresponding width parameter or, for `CDL.Reals.Sources.TimeTable`, the resolved table
 /// shape.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::ParamDefault;
+/// fn rebuild(row: ParamDefault) { let _ = ParamDefault { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::ParamDefault;
+/// fn inspect(row: ParamDefault) { let ParamDefault { .. } = row; }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ParamDefault {
     /// CDL parameter name or width-indexed name template.
     pub name: &'static str,
@@ -77,7 +103,18 @@ pub struct ParamDefault {
 }
 
 /// Host-facing metadata for one registered block class.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::CatalogEntry;
+/// fn rebuild(row: CatalogEntry) { let _ = CatalogEntry { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::CatalogEntry;
+/// fn inspect(row: CatalogEntry) { let CatalogEntry { .. } = row; }
+/// ```
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct CatalogEntry {
     /// Canonical registered class path.
     pub class_path: &'static str,

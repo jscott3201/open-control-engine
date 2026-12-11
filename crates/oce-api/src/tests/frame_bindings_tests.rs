@@ -1,6 +1,76 @@
-//! Load-time fan-out type invariants and complete-frame staging of every target.
+//! Load-time input bindings and block identity on complete frames.
 
 use super::common::*;
+
+#[test]
+fn an_unnamed_pass_through_keeps_its_place_before_a_warning_source() {
+    use oce_model::{Attrs, BoundaryOutput};
+
+    const SOURCE: &str = "urn:probe:alarm";
+    let mut builder = Mb::new();
+    let (_, pass_inputs, pass_outputs) = builder.block(
+        "urn:oce:lowering#PassThrough.Boolean",
+        &[ValueType::Boolean],
+        &[ValueType::Boolean],
+        vec![],
+    );
+    let (_, assert_inputs, _) = builder.block(
+        "CDL.Utilities.Assert",
+        &[ValueType::Boolean],
+        &[],
+        vec![(Arc::from("message"), Value::String(Arc::from("alarm")))],
+    );
+    let mut model = builder.finish();
+    assert!(model.blocks[0].instance_iri.is_none());
+    model.blocks[1].instance_iri = Some(Arc::from(SOURCE));
+    model
+        .external_inputs
+        .extend([pass_inputs[0], assert_inputs[0]]);
+    model.boundary_outputs.push(BoundaryOutput {
+        iri: Arc::from("conn#1"),
+        source: pass_outputs[0],
+        attrs: Attrs::default_for(ValueType::Boolean),
+    });
+
+    let mut engine = Engine::new();
+    engine.build_model_in_memory(model, None).unwrap();
+    let slots = engine.frame_slots().unwrap();
+    let named = advance(
+        &mut engine,
+        0.0,
+        &[
+            ("conn#0", Value::Boolean(false)),
+            ("conn#2", Value::Boolean(false)),
+        ],
+    )
+    .unwrap();
+    let slot = engine
+        .execute_slots(&slots, 1.0, &[Value::Boolean(false), Value::Boolean(false)])
+        .unwrap();
+    for (warnings, unnamed, source) in [
+        (
+            named.diagnostics(),
+            named.instance_path(0),
+            named.instance_path(1),
+        ),
+        (
+            slot.diagnostics(),
+            slot.instance_path(0),
+            slot.instance_path(1),
+        ),
+    ] {
+        let [warning] = warnings else {
+            panic!("expected one Assert: {warnings:?}")
+        };
+        assert_eq!(
+            warning.code,
+            crate::RuntimeWarningCode::AssertConditionFalse
+        );
+        assert_eq!(warning.block_index, 1);
+        assert_eq!(unnamed, None);
+        assert_eq!(source, Some(SOURCE));
+    }
+}
 
 #[test]
 fn scrambled_connector_ids_refuse_before_execution() {

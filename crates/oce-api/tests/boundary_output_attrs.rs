@@ -1,6 +1,6 @@
 //! End-to-end projection of declared boundary-output attributes onto their driver.
 
-use oce_api::{Engine, ExportIncomplete, IoSummary, PointDirection};
+use oce_api::{Engine, ExportIncomplete, PointDirection};
 use serde_json::{Map, Value};
 
 const FIXTURE: &str =
@@ -59,17 +59,12 @@ fn declared_attrs_reach_driver_export_and_host_projections() {
 
     let mut engine = Engine::new();
     let (report, loaded) = engine.load_cxf(FIXTURE.as_bytes()).expect("fixture loads");
-    assert_eq!(
-        report.io,
-        IoSummary {
-            analog_inputs: 18,
-            analog_outputs: 13,
-            digital_inputs: 5,
-            digital_outputs: 3,
-            network: 0,
-            total: 39,
-        }
-    );
+    assert_eq!(report.io.analog_inputs, 18);
+    assert_eq!(report.io.analog_outputs, 13);
+    assert_eq!(report.io.digital_inputs, 5);
+    assert_eq!(report.io.digital_outputs, 3);
+    assert_eq!(report.io.network, 0);
+    assert_eq!(report.io.total, 39);
 
     let driver = engine
         .io()

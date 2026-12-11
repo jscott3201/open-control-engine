@@ -74,8 +74,13 @@ fn the_default_namespace_and_an_override_both_load() {
     ] {
         for (name, sequence) in goldens() {
             let text = emitted(&sequence, &EmitOptions::new().with_namespace(namespace));
+            let local = if sequence.root_prefix.is_empty() {
+                sequence.name.to_string()
+            } else {
+                format!("{}.{}", sequence.root_prefix, sequence.name)
+            };
             assert!(
-                text.contains(&format!("\"{namespace}{}\"", sequence.name)),
+                text.contains(&format!("\"{namespace}{local}\"")),
                 "{name} under {namespace}"
             );
             load_clean(text.as_bytes());
@@ -205,8 +210,12 @@ fn every_golden_loads_to_the_models_topology() {
         let emitted = nodes(&text);
         let engine = load_clean(text.as_bytes());
         let topology = engine.topology();
-        let iri =
-            |local: &str| format!("{}{}.{local}", oce_author::DEFAULT_NAMESPACE, sequence.name);
+        let root = format!(
+            "{}{}",
+            oce_author::DEFAULT_NAMESPACE,
+            sequence.qualified_name()
+        );
+        let iri = |local: &str| format!("{root}.{local}");
         // Blocks, in authored order, with their classes.
         let blocks: Vec<(String, String)> = topology
             .blocks

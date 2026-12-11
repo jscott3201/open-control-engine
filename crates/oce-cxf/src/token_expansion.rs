@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use oce_diag::{EXCERPT_BYTES, excerpt};
+use oce_diag::IDENTIFIER_BYTES;
 
 /// Declared `@context` prefix/term substitutions: term → IRI.
 ///
@@ -118,17 +118,17 @@ impl<'a> Iri<'a> {
         self.head.contains(char::is_whitespace) || self.tail.contains(char::is_whitespace)
     }
 
-    /// The IRI as a message quotes authored text: [`excerpt`] of it joined, built from at most
-    /// one character more than [`EXCERPT_BYTES`] bytes of it.
+    /// The IRI as a message quotes authored text: an escaped excerpt of it joined, built from at most
+    /// one character more than [`IDENTIFIER_BYTES`] bytes of it.
     pub(super) fn excerpt(self) -> String {
         let mut lead = String::new();
         for c in self.head.chars().chain(self.tail.chars()) {
             lead.push(c);
-            if lead.len() > EXCERPT_BYTES {
+            if lead.len() > IDENTIFIER_BYTES {
                 break;
             }
         }
-        excerpt(&lead).into_owned()
+        oce_diag::quoted_identifier(&lead)
     }
 
     /// The IRI joined into one string of exactly its length: a copy of both pieces. The caller

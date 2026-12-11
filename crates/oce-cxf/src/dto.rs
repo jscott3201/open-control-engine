@@ -1,4 +1,6 @@
 //! Layer A — the **lossless** JSON-LD DTO (doc 04 §6).
+//! Editing tools assemble the wire tree with record literals and enum variants (#367);
+//! passthrough JSON uses the public construction paths on [`JsonMembers`] and [`JsonText`].
 //!
 //! Layer A mirrors the CXF JSON-LD 1:1. Its contract (RT-1): `parse_document` then serialize
 //! **reproduces the input losslessly**, modulo JSON key ordering / whitespace — editing tools and
@@ -48,6 +50,7 @@ use crate::json_text::JsonText;
 
 /// The top-level CXF document: a `@context` and a flat `@graph` of [`Node`]s, plus any other
 /// top-level keys (rare) preserved for lossless round-trip.
+/// Editors can construct this document directly from its fields.
 #[derive(Serialize, Clone, Debug)]
 pub struct CxfDocument {
     /// The JSON-LD `@context` (prefix → IRI map, an array of maps, or a string IRI).
@@ -63,6 +66,7 @@ pub struct CxfDocument {
 
 /// The JSON-LD `@context`: a single prefix→IRI map, an array of such, or a bare string IRI
 /// (modeled permissively, R-2/R-3).
+/// Editors choose the variant matching the authored context.
 #[derive(Serialize, Clone, Debug)]
 #[serde(untagged)]
 pub enum Context {
@@ -77,6 +81,7 @@ pub enum Context {
 /// One `@graph` node — a flat, relational record (R-1: never a nested block tree). Every
 /// structural edge is a [`OneOrMany`] of [`IriRef`] cross-references; scalars/overlays are
 /// optional; everything unmodeled flows through `other` (R-8).
+/// Editors can construct and update nodes with field literals.
 ///
 /// **Size.** A node is held whole whatever the document writes on it, so its size is the
 /// reader's cost of every `@graph` element, even `{}` (issue #808). The seven value and term
@@ -322,6 +327,7 @@ pub struct Node {
 /// resolver reads a reference as its `@id` alone and refuses one that carries any of them: a
 /// direct `@context` before identity expansion, as a scoped context, matching the same rule on
 /// [`Node::other`]; any other key at the `@id` index, as `non-subset-construct` (issue #588).
+/// Editors can construct references with an authored ID and extra members.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct IriRef {
     /// The referenced node's IRI.
@@ -338,6 +344,7 @@ pub struct IriRef {
 /// array, held with no spare room; serialize `One` as a scalar/object (**not** a 1-element array,
 /// to match producer byte style) and `Many` as an array. [`OneOrMany::None`] is the field default and is skipped on
 /// serialization via `skip_serializing_if = "OneOrMany::is_empty"`.
+/// Editors choose the variant that preserves the authored cardinality.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum OneOrMany<T> {
     /// Absent (the field default).
@@ -414,6 +421,7 @@ impl<T: Serialize> Serialize for OneOrMany<T> {
 /// arm larger than a string, is boxed (issue #864; it was 72 bytes, every arm the size of the
 /// typed literal's two strings and map; the boxed literal is 56 bytes since issue #875). `Debug` prints the typed literal as it printed before,
 /// `Typed { value: …, datatype: …, extra: … }`.
+/// Editors construct the variant for the required wire representation.
 #[derive(Serialize, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum CxfValue {
@@ -442,6 +450,7 @@ pub enum CxfValue {
 
 /// The typed literal of [`CxfValue::Typed`]: `{"@value": "...", "@type": "..."}` and any other
 /// keys of the object.
+/// Editors can supply all three fields directly.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct TypedLiteral {
     /// The literal lexical form.
@@ -519,6 +528,8 @@ impl std::fmt::Debug for CxfValue {
 /// carrying the connector IRI (the same NO-SILENT-FAILURE discipline as a malformed bound).
 ///
 /// [`as_term`]: TermAttr::as_term
+///
+/// Editors can construct the term's wire variant directly.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(untagged)]
 pub enum TermAttr {

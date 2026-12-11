@@ -350,6 +350,22 @@ pub fn to_wire_string(sequence: &Sequence) -> String {
             Json::obj([
                 ("name", Json::str(b.name.as_str())),
                 ("class", Json::str(&b.class_path)),
+                ("guard", text(b.guard.as_ref())),
+                (
+                    "ports",
+                    Json::Arr(
+                        b.ports
+                            .iter()
+                            .map(|p| {
+                                Json::obj([
+                                    ("name", Json::str(p.name.as_str())),
+                                    ("min", bound(p.min)),
+                                    ("max", bound(p.max)),
+                                ])
+                            })
+                            .collect(),
+                    ),
+                ),
                 ("params", Json::Arr(assignments)),
             ])
         })
@@ -361,6 +377,7 @@ pub fn to_wire_string(sequence: &Sequence) -> String {
         .collect();
     Json::obj([
         ("sequence", Json::str(sequence.name.as_str())),
+        ("root_prefix", Json::str(&sequence.root_prefix)),
         (
             "derived_from",
             Json::str(sequence.derived_from.as_ref().map_or("", |id| id.as_str())),
@@ -408,6 +425,7 @@ fn boundaries(list: &[Boundary]) -> Json {
                 Json::obj([
                     ("name", Json::str(b.name.as_str())),
                     ("type", Json::str(b.value_type.as_str())),
+                    ("guard", text(b.guard.as_ref())),
                     ("quantity", text(b.quantity.as_ref())),
                     ("display_unit", text(b.display_unit.as_ref())),
                     ("min", bound(b.min)),

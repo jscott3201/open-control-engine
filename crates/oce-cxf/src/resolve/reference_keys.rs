@@ -11,7 +11,7 @@
 //! The engine reads none of it, so it refuses the document as `non-subset-construct` rather than
 //! load a reading the author did not write.
 //!
-//! The message names the property, the reference's canonical `@id` (whole) and up to four of the
+//! The message names the property, the reference's canonical `@id` (up to 512 bytes) and up to four of the
 //! keys, each cut to an excerpt ([`crate::excerpt`]), then counts the rest.
 //!
 //! The check runs on the expanded document (every `@id` canonical) with the `@id` index, before
@@ -24,34 +24,37 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use crate::dto::{CxfDocument, IriRef};
 use crate::excerpt::named_keys;
-use oce_diag::DiagnosticList;
+use crate::resolve::ResolverDiagnostics;
 
 /// Refuse every reference object of `doc` that carries a key beside its `@id`: one error per
 /// reference, subject the node that holds it (`connector at @graph[N]` for a node without an
 /// `@id`, as the index step names it), in `@graph` order and then property order.
-pub(super) fn refuse(doc: &CxfDocument, diags: &mut DiagnosticList) {
+pub(super) fn refuse(doc: &CxfDocument, diags: &mut ResolverDiagnostics) {
     for (index, node) in doc.graph.iter().enumerate() {
-        let mut subject: Option<Arc<str>> = None;
+        let mut owner = None;
         let mut refuse_one = |slot: &str, reference: &IriRef| {
-            let subject = Arc::clone(subject.get_or_insert_with(|| {
-                if node.id.is_empty() {
-                    Arc::from(format!("connector at @graph[{index}]"))
-                } else {
-                    Arc::from(node.id.as_str())
-                }
-            }));
             diags.raise(|| {
+                let (subject, shown) = owner.get_or_insert_with(|| {
+                    let subject: Arc<str> = if node.id.is_empty() {
+                        Arc::from(format!("connector at @graph[{index}]"))
+                    } else {
+                        Arc::from(node.id.as_str())
+                    };
+                    let shown = oce_diag::quoted_identifier(&subject);
+                    (subject, shown)
+                });
                 Diagnostic::error(
                     DiagCode::NonSubsetConstruct,
                     format!(
-                        "{slot} reference `{}` on node `{subject}` carries {} beside its `@id`; a \
+                        "{slot} reference `{}` on node `{}` carries {} beside its `@id`; a \
                          reference is read as its `@id` alone, so the engine would drop it \
                          without effect: state it on the referenced node instead",
-                        reference.id,
+                        oce_diag::quoted_identifier(&reference.id),
+                        shown,
                         named_keys(&reference.other),
                     ),
                 )
-                .with_subject(subject)
+                .with_subject(Arc::clone(subject))
             });
         };
         for (slot, references) in [

@@ -39,9 +39,8 @@ stateful transition independent of its prior state or imply unrestricted cross-b
   `Int`, and omits strings. It cannot by itself establish the required executable input set.
 - Type seeds, previously staged values, held stored samples, absent quality metadata and host
   substitutions MUST NOT become implicit defaults. Engine-level optionality is executable schema
-  semantics, not permission for OCE to invent sensor quality, freshness or fallback policy. This
-  contract adds no blanket finite-Real or plausibility rule for signal values; finite **time** is
-  a separate requirement.
+  semantics, not permission for OCE to invent sensor quality, freshness or fallback policy.
+  Real frame inputs must be finite by default; finite **time** is required under either policy.
 - Native preparation and transition MUST use only the supplied values and engine execution
   context, with no storage reads, writes or host callbacks that add hidden input determinants.
   A host or convenience adapter can obtain observations before submission; it owns their coherence
@@ -93,7 +92,7 @@ are specified below; execution retains this prevalidation boundary.
 | Duplicate boundary input | Refuse even if both values are bit-identical; do not use first-wins or last-wins. Fan-out is not a duplicate. |
 | Missing required input | Refuse; no hold-last, zero/false seed or stored-sample fill-in. Apply only explicit executable omission semantics. |
 | Wrong type or declared domain | Refuse the complete candidate, including any otherwise valid prefix. |
-| NaN or either infinite Real input value, bounded or not, while the host selects `NonFiniteInputPolicy::Refuse` | Refuse with `InputNonFinite(path)`; the host substitutes a finite value. Under the default `Admit`, unbounded inputs accept it and bounded inputs refuse it as a domain violation. The default becomes `Refuse` at the next native-evidence refresh (GitHub issue #363). |
+| NaN or either infinite Real input value, bounded or not | By default, refuse with `InputNonFinite(path)`; the host substitutes a finite value or holds the frame. Under explicit `Admit`, unbounded inputs accept it and declared bounds must still hold. |
 | NaN or either infinite model time | Refuse. |
 | Finite model time whose magnitude exceeds `MAX_FRAME_TIME_MAGNITUDE` (`f64::MAX / 4`) | Refuse, whatever blocks the model contains. |
 | Finite time below the preceding accepted model time | Refuse. |
@@ -101,6 +100,7 @@ are specified below; execution retains this prevalidation boundary.
 | Time outside loaded-block representability | Refuse under the existing model-time limits, not by executing first. |
 | Stale loaded-executable or IO compatibility context | Refuse frames and references from a superseded successful load; no implicit rebinding. |
 | Accepted-frame sequence exhausted | Refuse before staging; never wrap or reset the sequence. |
+| Checked execution observes a non-finite Real after admission | Refuse with the first numeric fault; preserve the accepted frame and its clock. |
 | All checks pass, including equal finite time | Accept exactly one HostTick v1 transition. |
 
 For **every ordinary refused frame**, the entire observable engine execution/replay image MUST
@@ -114,6 +114,12 @@ This guarantee excludes panic, process death, allocation failure, cancellation a
 outside current guarantees. It is not persistence, storage rollback, delivery acknowledgment or an
 actuator guarantee. The engine calls no storage port, so it cannot undo earlier host/adapter
 operations either. No scheduler, deadline guarantee or universal panic freedom is introduced.
+
+If staging or evaluation unwinds and the host retains the engine, subsequent frames,
+`get_output`, `watch` and state capture refuse with `State(FrameTainted)` until successful
+reload or compatible restore.
+The interrupted transition is not rolled back. See [host responsibilities](host-responsibilities.md#native-complete-frames-and-the-host-delivery-boundary)
+for recovery, including on a blob target.
 
 ## Accepted transition and immutable outcome
 
@@ -134,8 +140,11 @@ correlation, including two successes at the same time and an intervening refused
 assertion diagnostics follow the existing **Warning-only** law: warnings do not reject or roll back
 a transition, escalate to an Error level, or implement an interlock. Collection covers execution
 diagnostics, not load/export receipt history, host quality assessments or persistence/write errors.
-Diagnostic source semantics are preserved; no new instance-identity promise is inferred. Wall-clock
-latency measurements are not deterministic replay identity.
+Each warning retains its class, executable-local block index, stable cause code, exact message,
+model-time bits and level. Both `CompletedFrame::instance_path` and `SlotFrame::instance_path`
+resolve the index through that frame's immutable generation of the model's authored IRIs.
+An absent IRI stays absent. A reload cannot relabel a retained result; a recompile may renumber
+blocks, so compare authored paths across compilations. Wall-clock latency is not replay identity.
 
 Producing or retaining an output frame means computation completed, not that an adapter persisted it
 or equipment received it. Execution performs no storage write and has no post-write error path.
@@ -151,8 +160,13 @@ loops continue the current engine; use a fresh load or explicit compatible check
 a restart or rewind is intended. A loop is not a whole-horizon transaction.
 
 `get_output` and `watch` are explicitly latest-state, non-receipt inspection. They can read internal
-points, and load/restore/resume may replace their state without a frame. Only `CompletedFrame`
-retains committed boundary results and diagnostics. There is no engine storage-write helper.
+points, and load/restore/resume may replace their state without a frame. Read refusal precedence:
+
+1. `State(FrameTainted)` before any key lookup, including for `watch(&[])`.
+2. `UnknownPoint` for the first unresolved key in caller order.
+
+Only `CompletedFrame` retains committed boundary results and diagnostics. There is no engine
+storage-write helper.
 
 The core frame driver, `oce_graph::frame::FrameDriver`, is the sole HostTick v1 implementation:
 after its checks it stages, evaluates once and advances the clock and sequence, and the facade (both
@@ -230,7 +244,7 @@ changes watches/outputs/time, or closes durable-restore readiness. There is no n
 
 First-cause refusal precedence is:
 
-1. `State(NoLoadedModel)`, then `State(PendingParameterEdits)`.
+1. `State(FrameTainted)`, then `State(NoLoadedModel)`, then `State(PendingParameterEdits)`.
 2. `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, then
    `ModelTimeUnrepresentable`, in that order.
 3. The lexically first invalid submitted key: `FrameUnknownInput` or `FrameNotInput` (outputs and
@@ -240,16 +254,18 @@ First-cause refusal precedence is:
 5. The first canonical input with a bad value: `InputType`, then `InputNonFinite` (only under
    `NonFiniteInputPolicy::Refuse`), then `InputDomain` for that input.
 
-This precedence is independent of entry order. Refusals do not accumulate a report. Under the
-default `NonFiniteInputPolicy::Admit`, unbounded Real values retain NaN payloads/infinities; a
-declared comparison bound has to hold, so any bound rejects NaN and finite bounds reject the
-respective infinity. Under the host-selected `NonFiniteInputPolicy::Refuse` — recommended for
-production hosts, and the default from the next native-evidence refresh (GitHub issue #363) — every
+This precedence is independent of entry order. Refusals do not accumulate a report. In
+Reference mode with `NonFiniteInputPolicy::Admit`, unbounded Real inputs retain NaN payloads
+and infinities. In either mode a declared comparison bound has to hold, so any bound rejects
+NaN and finite bounds reject the respective infinity. In the default Checked mode, `Admit`
+moves an otherwise admissible non-finite input's refusal from `InputNonFinite` to `OcError::Numeric` with a `NumericFault`
+of origin `BoundaryInput { slot }`. To run that input through the equations, select both
+`Admit` and Reference. Under the default `NonFiniteInputPolicy::Refuse`, every
 non-finite Real value, bounded or not, is refused with `InputNonFinite`, so none reaches a block
 through a frame input. The policy covers frame inputs only; non-finite Real parameters are
 refused separately, whatever the policy: at load (`non-finite-parameter`) and by `set_param`
-(`ParamRange`). Block maths is unchanged either way, and a non-finite value a block computes itself
-still propagates. The policy is host configuration outside run state: it is in no snapshot,
+(`ParamRange`). A non-finite value a block computes propagates under explicit Reference
+execution; the default Checked mode refuses the frame. The policy is host configuration outside run state: it is in no snapshot,
 checkpoint or replay record, and it never changes how an accepted frame evolves state. No
 equipment policy is introduced for input values. A NaN or infinite `min`, `max` or `nominal` is
 refused at load (`non-finite-bound`), so a NaN bound cannot silently empty a domain. So is a
@@ -299,7 +315,7 @@ the corresponding assertions. No external Modelica oracle exists for this OCE-sp
 
 `Engine::execute_frame(PreparedInputFrame) -> Result<CompletedFrame, OcError>` consumes one plan
 by value, even on refusal. The plan cannot be cloned, serialized or submitted twice. Preflight
-precedence is unloaded, pending edits, stale incarnation, nonfinite time, time out of range,
+precedence is tainted, unloaded, pending edits, stale incarnation, nonfinite time, time out of range,
 regression, nonfinite time step, block-time representability, then `InputNonFinite` for the first
 canonical non-finite Real input when the policy in force is `Refuse` (so a plan prepared under
 `Admit` cannot execute a non-finite value after a switch), then `FrameSequenceExhausted`.
@@ -309,11 +325,14 @@ time checks, then every input's type, non-finite policy and domain against the p
 (the incarnation token binds the plan to the definitions, so only the policy check can newly
 refuse), then sequence capacity.
 
-After preflight, the core driver stages the entire plan, calls the existing infallible evaluator
-once with the Warning collector, updates `prev_t` and increments the accepted-frame sequence; the
-facade then closes durable restore, refreshes latest-state inspection and captures the result. All ordinary returned errors
-are before this boundary. No storage operation, host callback, shadow RunState, undo log or rollback
-is involved. Allocation failure remains excluded, including during result capture.
+After preflight, `Engine::with_execution_mode(ExecutionMode::Reference)` stages the entire
+plan and evaluates once in place. The host default (`Engine::new()` and `Engine::default()`)
+uses Checked execution with the same admission checks and equations. It checks admitted
+Real inputs, stages and evaluates in a reserved copy, and
+buffers warnings until commit. A numeric refusal identifies the first observation and
+leaves the accepted state, sequence, clock and restore window unchanged. A successful
+commit advances `prev_t` and sequence, closes durable restore, and exposes the result.
+Allocation failure during result capture remains excluded.
 
 `CompletedFrame` is owned, Clone + Debug + Send + Sync, with private fields and read-only
 `time()`, `sequence()`, `inputs()`, `outputs()` and `diagnostics()` accessors. Inputs and outputs are `(String, Value)`
@@ -408,7 +427,7 @@ the loads being compared.
 
 **Refusal order.** First cause, every one before any mutation:
 
-1. `State(NoLoadedModel)`, then `State(PendingParameterEdits)`, then `StalePreparedFrame`.
+1. `State(FrameTainted)`, then `State(NoLoadedModel)`, `State(PendingParameterEdits)`, then `StalePreparedFrame`.
 2. `NonFiniteTime`, `TimeOutOfRange`, `TimeRegression`, `NonFiniteTimeStep`, then
    `ModelTimeUnrepresentable`.
 3. The value count. A shorter vector is `FrameMissingInput` naming the first absent slot's
@@ -458,8 +477,10 @@ of the engine allocates.
   require the named path's error and an unchanged image, count one core transition per accepted
   slot frame and none per refusal, and pin warning-record parity and reuse.
 - [Census](../crates/oce-api/tests/slot_frames.rs): every frame of the 46 fixtures measured on its
-  own with a positive control; zero allocations on all 7,357 frames that grow no warning record,
-  and the three that do are reported.
+  own with a positive control. On the 64-bit host the six frames that grow warning records total
+  20 allocations (2,335 bytes); the other 7,354 frames allocate nothing. Alternating two warning
+  sources with 2,052- and 4,100-byte authored IRIs costs no allocations after the first frame,
+  including the path lookup.
 - [Output types](../crates/oce-api/tests/slot_output_types.rs): for the 46 fixtures and the two
   library rules, each of the 134 output slots is typed before any frame as its document node
   declares it (a `serde_json` walk that shares no engine helper, with a transposition control on the

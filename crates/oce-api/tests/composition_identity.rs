@@ -25,6 +25,7 @@ fn content(engine: &Engine) -> oce_api::ContentId {
 
 #[test]
 fn normalized_spellings_preserve_content_and_public_restore_compatibility() {
+    // Namespace prefixes and expanded IRIs may vary; port leaves are not free under ruling 2.
     let baseline = load(COMPACT.as_bytes());
     let snapshot = baseline.state_snapshot().unwrap();
     for source in [COMPACT, EXPANDED] {
@@ -57,28 +58,37 @@ fn normalized_spellings_preserve_content_and_public_restore_compatibility() {
 }
 
 #[test]
+fn add_input_names_bind_independently_of_list_order_but_cannot_be_replaced() {
+    let expected = load(COMPACT.as_bytes()).topology();
+    for bytes in documents::add_input_orders(COMPACT) {
+        let engine = load(&bytes);
+        assert_eq!(engine.topology(), expected);
+        assert_eq!(
+            content(&engine).as_str(),
+            "oce:canon1:067e0610b45e0bb7e686521aa2d07337c3873424e3fd027f5b0352f42e2911d4"
+        );
+    }
+    let misnamed = COMPACT.replace(".u1", ".inLeft").replace(".u2", ".inRight");
+    for bytes in documents::add_input_orders(&misnamed) {
+        let Err(error) = Engine::new().load_cxf(&bytes) else {
+            panic!("unrecognized Add leaves must not bind positionally")
+        };
+        documents::assert_misnamed_adds(error.diagnostics());
+    }
+}
+
+#[test]
 fn transpositions_keep_the_content_id_but_move_dense_execution_identity() {
     let baseline = load(COMPACT.as_bytes());
     let snapshot = baseline.state_snapshot().unwrap();
-    for axis in ["containsBlock", "@graph", "positional ports"] {
-        let source = if axis == "positional ports" {
-            COMPACT.replace(".u1", ".inLeft").replace(".u2", ".inRight")
-        } else {
-            COMPACT.to_owned()
-        };
-        let source_engine = load(source.as_bytes());
-        let source_snapshot = source_engine.state_snapshot().unwrap();
-        let mut doc: Value = serde_json::from_str(&source).unwrap();
+    for axis in ["containsBlock", "@graph"] {
+        let mut doc: Value = serde_json::from_str(COMPACT).unwrap();
         match axis {
             "containsBlock" => node_mut(&mut doc, "m:M")["S231:containsBlock"]
                 .as_array_mut()
                 .unwrap()
                 .reverse(),
-            "@graph" => doc["@graph"].as_array_mut().unwrap().swap(5, 10),
-            _ => node_mut(&mut doc, "m:M.branch.aSum")["S231:hasInput"]
-                .as_array_mut()
-                .unwrap()
-                .reverse(),
+            _ => doc["@graph"].as_array_mut().unwrap().swap(5, 10),
         }
         let mut target = load(&serde_json::to_vec(&doc).unwrap());
         let names = |engine: &Engine| {
@@ -93,18 +103,15 @@ fn transpositions_keep_the_content_id_but_move_dense_execution_identity() {
         };
         assert_eq!(
             names(&target),
-            names(&source_engine),
+            names(&baseline),
             "{axis}: authored names survive"
         );
-        // Both `aSum` inputs read `zSource.y`, so even the positional-port reversal binds the same
-        // source to each port index: the loaded graph, and so the id, is unchanged, while the
-        // dense connector numbering, and so the snapshot, moves.
-        assert_eq!(content(&target), content(&source_engine), "{axis}");
+        assert_eq!(content(&target), content(&baseline), "{axis}");
         let before = target.state_snapshot().unwrap();
-        assert_ne!(before.as_bytes(), source_snapshot.as_bytes(), "{axis}");
+        assert_ne!(before.as_bytes(), snapshot.as_bytes(), "{axis}");
         assert!(
             matches!(
-                target.restore_state(&source_snapshot),
+                target.restore_state(&snapshot),
                 Err(OcError::State(
                     EngineStateError::IncompatibleExecution { .. }
                 ))

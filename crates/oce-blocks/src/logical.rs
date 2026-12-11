@@ -490,7 +490,7 @@ impl Block for Edge {
 
 /// The warning a `SampleTrigger` emits, once, the first time one frame spans more than one of its
 /// sample instants (issue #800, decision 2): the frame fires once for all of them.
-const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than one sample instant; \
+pub(crate) const SAMPLE_SPAN_WARNING: &str = "SampleTrigger: one frame spanned more than one sample instant; \
      the frame fires once for all of them (host frame step above the sample period)";
 
 /// `CDL.Logical.Sources.SampleTrigger` — a parameter-clocked Boolean pulse that is `true` on exactly
@@ -556,10 +556,17 @@ impl Default for SampleTrigger {
 }
 
 impl SampleTrigger {
-    fn position(&self, t_now: Time) -> crate::sample_lattice::SamplePosition {
+    fn position(&self, ctx: &Ctx<'_>, first_window: bool) -> crate::sample_lattice::SamplePosition {
+        let t_now = ctx.t();
         if self.period > 0.0 {
-            let phase = crate::sample_lattice::folded_phase(self.shift, self.period);
-            crate::sample_lattice::locate(t_now, phase, self.period, false)
+            let phase = crate::sample_lattice::folded_phase(ctx.numeric, self.shift, self.period);
+            crate::sample_lattice::locate_with_probe(
+                ctx.numeric,
+                t_now,
+                phase,
+                self.period,
+                first_window.then_some(false),
+            )
         } else {
             // Invalid direct constructions keep their single instant at shift.
             let on_grid = t_now >= self.shift;
@@ -615,8 +622,9 @@ impl Block for SampleTrigger {
         region: &[u64],
         emit: &mut dyn FnMut(usize, Value),
     ) {
-        let position = self.position(ctx.t());
-        let fires = if region[SAMPLE_TRIGGER_FLAGS_WORD] & SAMPLE_TRIGGER_STARTED == 0 {
+        let first = region[SAMPLE_TRIGGER_FLAGS_WORD] & SAMPLE_TRIGGER_STARTED == 0;
+        let position = self.position(ctx, first);
+        let fires = if first {
             position.on_grid
         } else {
             // True iff a new instant was reached, on either side of `t = 0`.
@@ -625,7 +633,7 @@ impl Block for SampleTrigger {
         emit(0, Value::Boolean(fires));
     }
     fn update_state(&self, ctx: &Ctx<'_>, _inputs: &[Value], region: &mut [u64]) {
-        let k = self.position(ctx.t()).index as i64;
+        let k = self.position(&ctx.already_emitted(), false).index as i64;
         let flags = region[SAMPLE_TRIGGER_FLAGS_WORD];
         if flags & SAMPLE_TRIGGER_STARTED == 0 {
             // The first frame anchors the index, of any sign, and never warns.
@@ -638,7 +646,11 @@ impl Block for SampleTrigger {
         // the whole index range: from `i64::MIN` to the last representable index, `k - last_k`
         // would overflow.
         if flags & SAMPLE_TRIGGER_WARNED == 0 && k > last_k.saturating_add(1) {
-            ctx.warn("CDL.Logical.Sources.SampleTrigger", SAMPLE_SPAN_WARNING);
+            ctx.warn(
+                "CDL.Logical.Sources.SampleTrigger",
+                crate::RuntimeWarningCode::SampleTriggerSpan,
+                SAMPLE_SPAN_WARNING,
+            );
             region[SAMPLE_TRIGGER_FLAGS_WORD] = flags | SAMPLE_TRIGGER_WARNED;
         }
         // Snap to the latest crossed boundary (fire-once).

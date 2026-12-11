@@ -21,7 +21,6 @@ let blob = engine.compile_blob()?;          // CompiledBlob { bytes, content_id 
 
 // Target (no_std + alloc, same engine version): decode into a runnable executable.
 let mut executable = oce_graph::blob::Executable::from_blob(&blob.bytes)?;
-executable.set_non_finite_input_policy(oce_graph::frame::NonFiniteInputPolicy::Refuse);
 let t_ret = executable.input_slot(T_RET_PATH).unwrap();     // resolve paths once, at boot
 let t_cut = executable.output_slot(T_CUT_PATH).unwrap();
 let mut inputs = vec![Value::Real(0.0); executable.inputs().len()]; // one value per input slot
@@ -30,8 +29,9 @@ executable.execute_frame(0.0, &inputs, &oce_blocks::NoopDiagnostics)?;
 let cutoff = executable.output(t_cut);                      // borrowed from the run state
 ```
 
-`Engine::compile_blob` refuses with `OcError::State` when no model is loaded or parameter edits are
-pending, and with `OcError::Blob` when the executable cannot be encoded. It decodes its own output
+`Engine::compile_blob` returns the loaded model's `ContentId` alongside its bytes. It refuses with
+`OcError::State` when no model is loaded or parameter edits are pending, `OcError::ContentId` if
+the id cannot be minted, and `OcError::Blob` when the executable cannot be encoded. It decodes its own output
 before returning, so every success is a blob the same build accepts. Executed frames do not change
 the bytes; a resumed parameter edit does. `oce_graph::blob::decode` alone returns the decoded parts
 (model arena, schedule, blocks, run state, I/O table); `Executable` wraps them with the HostTick v1
@@ -66,6 +66,12 @@ never by the run-local class id. Reals travel as their IEEE-754 bits.
   display units, point-list, trend and semantic metadata stay on the host; they are
   non-computational (§7.17 of the OpenBuildingControl (OBC) specification; ANSI/ASHRAE 231-2026
   §5.13). The `SemanticPoint` payload slots exist for them and the decoder never reads them.
+  A warning from a bare blob identifies its class, cause and executable-local block index.
+  On the engine that compiled the blob, a completed or slot frame's `instance_path(block_index)`
+  resolves an emitted index to its authored IRI, if present. A supported exporter for the full
+  map is tracked in [#967](https://github.com/jscott3201/open-control-engine/issues/967).
+  A namespace rename can leave the blob bytes identical, so a blob host reports the warning
+  without a path unless it has authenticated a matching map alongside the blob.
 - **The CXF document and its parameter expressions.** Bindings are already evaluated.
 - **Host policy.** The non-finite input policy, diagnostics handling, cadence and every
   [host responsibility](host-responsibilities.md) stay with the host.
@@ -91,12 +97,12 @@ frame are one implementation on both sides, and an equal timestamp advances stat
   (`input_slot`, `output_slot`, a binary search) and passes one value per input slot each frame;
   a slice of another length is `FrameRefusal::InputCount`. There is no hold-last value and no
   substitution, as on the facade.
-- **Refusals** are `oce_graph::frame::FrameRefusal`, slot-indexed, in the facade's order: time,
+- **Refusals** are `oce_graph::frame::FrameRefusal`, slot-indexed, in the facade's order: taint
+  from an interrupted frame, time,
   input count, then per slot type, non-finite policy and domain, then sequence. Each precedes any
   mutation.
-- **Non-finite inputs.** The policy starts at `NonFiniteInputPolicy::Admit`, the facade's default;
-  production hosts are recommended to select `Refuse` before the first frame. The blob does not
-  carry the policy.
+- **Non-finite inputs.** As on the facade, the default `NonFiniteInputPolicy::Refuse` rejects
+  NaN and infinite Real inputs. The host can select `Admit`; the blob does not carry the policy.
 - **Outputs** are borrowed from the run state (`output(slot)`, `output_values()`), never copied.
 - **Placement.** `target_bound()` reports a target-bound class, as `CompletedFrame` does.
 
@@ -111,6 +117,10 @@ own state contract rejects at the executable's current model time (the check the
 applies), so words that would index outside a block's buffers are refused, not executed. Model
 time, sequence, policy and connector values are untouched; the next frame recomputes the outputs
 from the words and its inputs. Keep words with the executable and model time they came from.
+After a frame unwind, the words and connectors can both contain partial writes: execution and
+word restore refuse with `FrameTainted`. The raw views (`state_words`, `output`, `output_values`
+and `decoded`) remain available for inspection only. Do not deliver these values or use the
+words to restore another executable. Decode the original blob again to recover.
 
 On the host, `Engine::state_words` borrows the facade's words in the same layout, so a verifier can
 compare the two paths word for word after the same frames (the [round trip](#the-blob-round-trip)
@@ -133,7 +143,7 @@ in the `no_std + alloc` core, returning a `Summary` whose paths borrow from the 
 ```rust,ignore
 let summary = oce_api::inspect_blob(&blob.bytes)?;           // BlobSummary, owned
 assert_eq!(summary.engine_version, oce_api::ENGINE_VERSION); // any other version is refused
-assert_eq!(summary.content_id, blob.content_id);             // Option<ContentId>
+assert_eq!(summary.content_id.as_ref(), Some(&blob.content_id));
 assert_eq!(summary.decode_refusal, None);                    // this build accepts the blob
 for instance in &summary.instances {
     let class = &summary.classes[instance.class as usize];   // the index is always in range
@@ -277,7 +287,8 @@ field: the class signature hash covers the state length, so the 0.6.0 blob with 
 rewritten is refused one check later, with `ClassSignatureMismatch`, and so now is the 0.5.0
 one, whose sequence holds a `SampleTrigger`. The 0.8.0 bump changes no layout: the frozen
 `blob_engine_0_7_0.oceb` from tag `v0.7.0` is refused with `EngineVersionMismatch`
-(`tests/engine_0_7_0_artefacts.rs`).
+(`tests/engine_0_7_0_artefacts.rs`). The version-only 0.9.0 bump repeats this check with
+`blob_engine_0_8_0.oceb` from tag `v0.8.0` (`tests/engine_0_8_0_artefacts.rs`).
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the
@@ -346,6 +357,18 @@ the decoder's peak is bounded:
 + oce_blocks::MAX_CONSTRUCTION_PEAK_BYTES   32 MiB   one block under construction
 + 8 x MAX_STATE_WORDS                       32 MiB   the state budget
 ```
+
+This is the reference decoder's bound. `CheckedExecutable` also reserves
+`8 × state_words + size_of::<Value>() × connectors` and a private copy of the input-gather
+and event-shadow workspace **in addition** to the retained decode. Its warning transaction
+reserves one record per possible warning and enough bytes for every source and message,
+including configured `Assert` text. See the [host budgets](host-responsibilities.md).
+Both have the same admission limits. Peak checked construction is the higher of the decoder
+peak and the retained executable plus all these buffers.
+With a full 32 MiB word arena and three connectors, the 64-bit host retained 33,555,644 bytes
+after reference decode. The candidate added 33,554,504 bytes for the two arrays and 96 bytes
+for gather scratch, giving a measured checked construction peak of **67,110,244 bytes**.
+The ordinary `Executable::from_blob` does not make the additional reservation.
 
 The linear term is the decoded executable itself, sized from counts the structural pass checked
 against the bytes. Its costliest record is a connector id in an output list, four encoded bytes
@@ -455,28 +478,41 @@ bytes. `crates/oce-api/tests/blob_allocations.rs` pins that count exactly for ev
 [trust model](#trust-model): the linear term, the constructed budget and the state budget.
 Executing frames allocates nothing: `crates/oce-graph/tests/blob_execution.rs` decodes every golden
 once and runs its 160 frames inside a counting-allocator region that must record zero
-allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job (the 46
-decodes total 6,013 allocations and 992,984 bytes; the 7,360 frames, none). The
+allocations, against the `no_std + alloc` build of `oce-graph` in the `no-std-build` job. On the
+64-bit host the 46 decodes total 6,021 allocations and 1,023,211 bytes; the 7,360 frames allocate
+nothing, including the 172 warnings delivered to the counting sink. The
 [architecture's](architecture.md#determinism-and-the-two-allocation-carve-outs) two carve-outs
 still apply.
 
 ## The blob round trip
 
 The round trip is the standing test that a blob encoded on one machine runs the same everywhere it
-is decoded (issue #403). `crates/oce-conformance/tests/blob_round_trip.rs`, for each of the 46
+is decoded (issue #403). `crates/oce-conformance/tests/blob_round_trip.rs`, for each of the 47 determinism
 fixtures: load the CXF through the facade, `compile_blob`, decode with `Executable::from_blob`, run
-the shared 160-frame schedule (`crates/oce-graph/tests/support/frame_schedule.rs`, the schedule the
-run digests and the firmware image already use, defined for every fixture) through both, and
+the same frames through named frames, slots and the decoded blob (the shared 160-frame firmware schedule for the 46 G36 fixtures,
+nine summed 0.1 s frames for `stage_holds`), and
 compare bit for bit after every frame:
 
 - every boundary output, by tag and raw bits (Reals as IEEE-754 hex, never formatted);
-- every warning the frame emitted, in order: source, message and time bits;
+- every warning the frame emitted, in order: class, executable-local block index, cause code,
+  exact message, time bits and Warning level;
 - the raw state words, `Engine::state_words` against `Executable::state_words`, after load and
   after every frame. The portable snapshot is not part of the blob path and is not compared here.
 
 The suite also requires the encoded blob to equal the checked-in golden and the entry's run to
 reproduce the pinned run digest. A difference is reported as the fixture, the frame, the output
 slot (and its path) or the state word index, and both bit patterns.
+
+`stage_holds` is purpose-built, outside the G36 import and conformance catalog. Two
+`CDL.Integers.Stage` blocks share one input. The nominal three-frame hold (0.3 s) fires at
+frame 3, one ulp after expiry, and again at frame 6, one ulp before its re-armed deadline. The
+0.35 s hold expires between frames and fires on frames 4 and 8. These transitions are asserted
+before blessing. The source, blob, trace and digest live in the workspace's `tests/fixtures/determinism/`,
+outside the crate document censuses.
+Regenerate the blob with the usual `OCE_BLESS_BLOB=1` `blob_goldens` test. Regenerate the Stage
+trace and digest with `OCE_BLESS_FRAME_DIGESTS=1 cargo test -p oce-conformance --locked --test
+blob_round_trip the_recorded_firings_cover_both_sides_of_the_summed_clock_boundary`. Then run
+`blob_round_trip` without blessing to compare the checked-in pins.
 
 **Three legs, one recording.** With `OCE_ROUND_TRIP_OUT=<dir>` the suite also records each
 fixture's blob bytes and expected results; with `OCE_ROUND_TRIP_EXPECT=<dir>` it reads a recording,
@@ -503,7 +539,7 @@ words<TAB><w>                                     state words per snapshot
 load<TAB><word>...                                w words after load
 frame<TAB><k><TAB><time bits><TAB><sequence>      per frame, k from 0
 out<TAB><value>...                                n boundary outputs, slot order
-warn<TAB><source><TAB><message><TAB><time bits>   zero or more, emission order
+warn<TAB><source><TAB><message><TAB><block index><TAB><code><TAB>warning<TAB><time bits>
 state<TAB><word>...                               w words after the frame
 end<TAB><frames>
 ```
@@ -511,7 +547,7 @@ end<TAB><frames>
 Words and time bits are sixteen lowercase hex digits. A value is `r:<16 hex>` (a Real's bits),
 `i:<decimal>`, `b:0` or `b:1`, `s:<text>` or `e:<class>:<ordinal>`. Text escapes `\`, tab, newline
 and carriage return as `\\`, `\t`, `\n` and `\r`, and other control characters as `\xHH`. Counts
-are canonical unsigned decimals. The 46 fixtures record 92 files, about 34 MB, most of it the
+are canonical unsigned decimals. The 47 fixtures record 94 files, about 34 MB, most of it the
 state words of the three fixtures with over 4,000 words each.
 
 The reader treats a recording as hostile: it refuses a trace over 32 MiB or a blob over 1 MiB before
@@ -534,7 +570,7 @@ without a panic, and a missing, foreign, swapped or oversized file.
 | No second frame driver in the facade | `crates/oce-api/tests/frame_driver_ownership.rs`: the facade re-exports the core's `MAX_FRAME_TIME_MAGNITUDE` and `NonFiniteInputPolicy`, and no facade source defines them, evaluates the schedule or re-implements a time or sequence rule |
 | Executing frames allocates nothing; the target closure is clean | `crates/oce-graph/tests/blob_execution.rs` (zero allocations over every golden's frames, run against the `no_std + alloc` build in `no-std-build`) and `scripts/ci/check-no-std-entry-closure.sh` (no `oce-cxf`, `oce-api`, `serde_json` or `std` in the closure, with controls) |
 | The same run on bare metal | `firmware/link/tests/run_tests.rs` (every golden reaches its digest through the image's run code) and `schedule_tests.rs` (the image's schedule equals the test schedule bit for bit), per PR; `qemu.yml` (nightly): the image on `netduinoplus2` and riscv32 `virt` prints the host's run digest after each of 160 frames |
-| Encoded on one machine, the same run on x86_64, aarch64 and wasm32 | `crates/oce-conformance/tests/blob_round_trip.rs` ([above](#the-blob-round-trip)): every output, warning and raw state word after every frame of all 46 fixtures, recorded in all four per-PR determinism cells (required identical, release codegen included) and replayed from the x86_64 debug recording on aarch64 and on `wasm32-wasip1` under wasmtime, per PR; its controls flip one recorded bit and require the report to name it |
+| Encoded on one machine, the same run on x86_64, aarch64 and wasm32 | `crates/oce-conformance/tests/blob_round_trip.rs` ([above](#the-blob-round-trip)): every output, warning and raw state word after every frame of all 47 determinism fixtures, recorded in all four per-PR determinism cells (required identical, release codegen included) and replayed from the x86_64 debug recording on aarch64 and on `wasm32-wasip1` under wasmtime, per PR; its controls flip one recorded bit and require the report to name it |
 | Raw state words restore all or nothing | `crates/oce-graph/tests/blob_state_words.rs` |
 | Decoder memory is bounded by the blob length and two fixed budgets | `blob_peak_allocation.rs`: the shapes of issue #700 (one, 16 and 64 `TimeTable` blocks sized by one parameter name, a lone 1024 × 1024 `MatrixGain` corner) are refused with `ElementOutsideShape` within 64× their length, before any table is built (issue #772); blocks holding exactly the constructed budget (shape-valid `MultiSum` blocks built in the test) decode and one more block of four words is refused; a blob spending the constructed and the state budget in full decodes within their sum; a block of 200,000 unread outputs stays within the linear term. `blob_hostile_parameter_models.rs`: 100 seeded models of up to thirteen blocks with hostile parameter tables decode or refuse exactly as predicted from each block's shape and the words it reports, the summary carries the same verdict, and no peak passes the bound. `blob_constructed_budget.rs`: the refusal's place among every other refusal, and `inspect`, `inspect_blob` and `Executable::from_blob` reporting it alike. `oce-graph`'s `constructed_budget` unit tests: exactly the budget accepted, one word past refused, overflow saturated. `oce-blocks` `tests/constructed_words.rs`: every registered class, under the hostile tables, holds no more and no less than it reports, and no construction peaks above `MAX_CONSTRUCTION_PEAK_BYTES` |
 | Typed refusal, never a panic | `blob_hostile_bytes.rs` and `blob_hostile_model.rs` (one test per refusal), `blob_fuzz.rs` (10,000 seeded random mutations, re-checksummed), `blob_element_shapes.rs` (issue #772's reproductions, and 4,000 seeded edits of valid blobs' parameter names, each a decode or a typed refusal, a shape refusal exactly where the class's shape rules put it) and `oce-blocks` `tests/hostile_parameters.rs` |

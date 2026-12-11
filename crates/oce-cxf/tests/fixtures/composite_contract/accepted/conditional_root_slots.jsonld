@@ -1,0 +1,81 @@
+{
+  "@context": {"S231": "http://data.ashrae.org/S231#"},
+  "@graph": [
+    {
+      "@id": "http://example.org#Choice",
+      "@type": "S231:Block",
+      "S231:hasParameter": {"@id": "http://example.org#Choice.have"},
+      "S231:containsBlock": [{"@id": "http://example.org#Choice.always"}, {"@id": "http://example.org#Choice.optional"}],
+      "S231:hasInput": [{"@id": "http://example.org#Choice.u"}, {"@id": "http://example.org#Choice.v"}],
+      "S231:hasOutput": [{"@id": "http://example.org#Choice.y"}, {"@id": "http://example.org#Choice.z"}]
+    },
+    {
+      "@id": "http://example.org#Choice.have",
+      "@type": "S231:Parameter",
+      "S231:isOfDataType": {"@id": "S231:Boolean"},
+      "S231:value": false
+    },
+    {
+      "@id": "http://example.org#Choice.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {"@id": "S231:Real"},
+      "S231:isConnectedTo": [{"@id": "http://example.org#Choice.optional.u"}],
+      "S231:isConditionalComponent": true,
+      "S231:conditionalExpression": "have"
+    },
+    {
+      "@id": "http://example.org#Choice.v",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {"@id": "S231:Real"},
+      "S231:isConnectedTo": [{"@id": "http://example.org#Choice.always.u"}]
+    },
+    {
+      "@id": "http://example.org#Choice.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {"@id": "S231:Real"},
+      "S231:isConditionalComponent": true,
+      "S231:conditionalExpression": "have"
+    },
+    {
+      "@id": "http://example.org#Choice.z",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {"@id": "S231:Real"}
+    },
+    {
+      "@id": "http://example.org#Choice.always",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+      "S231:hasInput": {"@id": "http://example.org#Choice.always.u"},
+      "S231:hasOutput": {"@id": "http://example.org#Choice.always.y"}
+    },
+    {
+      "@id": "http://example.org#Choice.always.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {"@id": "S231:Real"}
+    },
+    {
+      "@id": "http://example.org#Choice.always.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {"@id": "S231:Real"},
+      "S231:isConnectedTo": [{"@id": "http://example.org#Choice.z"}]
+    },
+    {
+      "@id": "http://example.org#Choice.optional",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Reals.Abs",
+      "S231:hasInput": {"@id": "http://example.org#Choice.optional.u"},
+      "S231:hasOutput": {"@id": "http://example.org#Choice.optional.y"},
+      "S231:isConditionalComponent": true,
+      "S231:conditionalExpression": "have"
+    },
+    {
+      "@id": "http://example.org#Choice.optional.u",
+      "@type": "S231:RealInput",
+      "S231:isOfDataType": {"@id": "S231:Real"}
+    },
+    {
+      "@id": "http://example.org#Choice.optional.y",
+      "@type": "S231:RealOutput",
+      "S231:isOfDataType": {"@id": "S231:Real"},
+      "S231:isConnectedTo": [{"@id": "http://example.org#Choice.y"}]
+    }
+  ]
+}

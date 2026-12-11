@@ -10,10 +10,9 @@ warn you if you skip them.
 See the [product contract](product-contract.md) for numbered host obligations and the bounded
 requirement-to-evidence map; engine boundary tests are not host-compliance evidence.
 
-> **Production hosts: select the strict non-finite input policy.** Call
-> `engine.set_non_finite_input_policy(NonFiniteInputPolicy::Refuse)` (on a target,
-> `executable.set_non_finite_input_policy(…)`) before your first frame. The default is still `Admit`, which passes a NaN or infinite sensor value to the blocks; it becomes
-> `Refuse` at the next native-evidence refresh (GitHub issue #363). See
+> **A NaN or infinite Real input refuses the frame by default.** `InputNonFinite` names the
+> input. The host supplies a finite replacement or holds the frame; the engine never chooses
+> a fallback. See
 > [Refuse non-finite Real inputs](#refuse-non-finite-real-inputs).
 
 ## Native complete frames and the host delivery boundary
@@ -44,6 +43,34 @@ Execution has no write-back or post-write error path. Hosts retain the completed
 any subsequent persistence or actuation attempt. Do not repeat execution merely to retry delivery:
 even equal model time advances state again. `get_output` and `watch` inspect latest state, not a
 retained receipt; load, restore and resume can replace that state without executing a frame.
+
+If a host catches an unwind during staging or evaluation, the interrupted frame has no receipt.
+Inputs, outputs and block state may already have changed. Do not deliver those values or save
+the raw words. `prepare_frame`, `execute_frame`, `execute_slots`, `get_output`, `watch`,
+`checkpoint` and `state_snapshot` return `OcError::State(EngineStateError::FrameTainted)`.
+Reload successfully or restore a trusted, compatible checkpoint. A trusted durable snapshot
+also works while the usual startup restore
+window is open. Failed recovery and halt/resume do not clear taint. The flag is process-local:
+refusing capture keeps partial state out of both recovery formats. On a blob target, decode a
+fresh `Executable`; restoring only state words cannot repair connector values and model time.
+`Engine::state_words` and the blob's `output`, `output_values`, `decoded` and `state_words` remain
+available for inspection only. Never pass words from a tainted executable to `restore_state_words`.
+
+`Engine::new()`, `Engine::default()` and the blob's opt-in `CheckedExecutable`
+evaluate on a copy of every connector and state word. A numeric
+refusal discards that copy and its warnings: the last accepted time and sequence still identify
+the same frame, and a corrected attempt can retry. Successful evaluation installs both arrays
+before delivering warnings in order. An unwind, including one in the warning sink, leaves the
+driver tainted. `Engine::with_execution_mode(ExecutionMode::Reference)` and the blob's
+`Executable` use reference execution.
+
+On the engine that compiled the blob, a completed or slot frame's `instance_path(block_index)`
+resolves an emitted warning's index to its authored IRI, if present. The block supplies a stable
+cause code and its exact display message; the index is local to that executable. There is no
+public API to export the full index-to-IRI map; a supported exporter is tracked in
+[#967](https://github.com/jscott3201/open-control-engine/issues/967). A blob host reports the
+warning without a path unless it has independently qualified the map and the blob together.
+Compare authored IRIs, rather than indices, across recompilations.
 
 Library, Studio and Edge retain their roles; Runtime is only an additive future M05-PR03
 consumer/host qualification candidate. BOPTEST is Runtime host evidence, not OCE equivalence.
@@ -84,7 +111,7 @@ qualifies a host's substitution policy.
 
 A NaN or infinite input sample is a hazard that no block masks reliably. One NaN can latch `PID`,
 `Derivative` or `MovingAverage` state until reload, and `Line` or `LimitSlewRate` can turn it into
-a finite, believable command. Block maths deliberately propagates non-finite values, as CDL does,
+a finite, believable command. Reference block maths deliberately propagates non-finite values, as CDL does,
 so the protection belongs at the boundary.
 
 `Engine::set_non_finite_input_policy` selects what preparation does with a NaN (either sign, any
@@ -92,14 +119,27 @@ payload) or infinite value on a Real boundary input:
 
 | Policy | Unbounded Real input | Bounded Real input | Default |
 | --- | --- | --- | --- |
-| `NonFiniteInputPolicy::Admit` | Accepted and passed to blocks unchanged | `InputDomain` (no value compares with NaN; finite bounds exclude the infinity beyond them) | **Yes, for now** |
-| `NonFiniteInputPolicy::Refuse` | `InputNonFinite(path)` | `InputNonFinite(path)` | From the next native-evidence refresh |
+| `NonFiniteInputPolicy::Refuse` | `InputNonFinite(path)` | `InputNonFinite(path)` | **Yes** |
+| `NonFiniteInputPolicy::Admit` | Accepted at preparation; passed to blocks unchanged in Reference, refused at execution in Checked | `InputDomain` if a bound fails (any bound excludes NaN; a finite bound excludes the infinity beyond it) | No |
 
-**Production hosts are recommended to select `Refuse`.** `Admit` is the default only because the
-bound strict-bit conformance evidence feeds NaN and ±∞ through the facade to pin CDL's non-finite
-propagation. At the next native-evidence refresh the default becomes `Refuse`, the conformance
-driver opts out explicitly, and the evidence is re-captured (GitHub issue #363). A host that
-already selects `Refuse` sees no change then; a host relying on `Admit` must select it explicitly.
+The conformance driver explicitly selects `Admit` to feed NaN and ±∞ through blocks and compare
+their outputs with the reference corpus. A host that needs the same behaviour must call
+`engine.set_non_finite_input_policy(NonFiniteInputPolicy::Admit)` in reference execution mode.
+
+`Engine::new()` and `Engine::default()` use Checked execution. For an otherwise admissible
+non-finite input, `Admit` only moves the refusal from the input gate (`InputNonFinite`) to
+the numeric check (`OcError::Numeric`, with a `NumericFault` of origin `BoundaryInput { slot }`).
+A checked frame inspects **every**
+submitted Real (even an unselected input under `Admit`) and checks active block equations and
+state writes. `OcError::Numeric` names the boundary path or authored instance and its site.
+A returned fault preserves the previous frame, including its time, sequence and capturable
+state. A corrected frame may retry at the same time. An unwind during warning delivery taints
+the engine, because delivery starts after commit.
+
+The mode is fixed for the engine's lifetime. To change modes, restore a checkpoint or snapshot
+into an engine constructed for the target mode. Checked restore validates occupied numeric
+state before installing it; a reference continuation containing a live non-finite value refuses.
+The blob counterparts are `Executable` (reference) and `CheckedExecutable` (checked).
 
 Under `Refuse`, `InputNonFinite` names the canonical input. Per input it is checked after
 `InputType` and before `InputDomain`, so a NaN on a bounded input reports `InputNonFinite`. Nothing
@@ -114,8 +154,8 @@ resumes and restores, and no snapshot, checkpoint or replay record carries it. I
 which frames are accepted; an accepted frame evolves state identically under either policy, so
 replay and restore stay deterministic without it. A replay record captured under `Admit` can
 carry a non-finite input; replaying it on a `Refuse` engine is refused at preparation, so replay
-such a record on an engine that selects `Admit`. Restored state is not inspected: the policy
-governs host inputs, not values a block already holds.
+such a record with `Admit` and Reference execution. Restored state is inspected by Checked
+execution independently of the input policy, which only governs host inputs.
 
 Producing the replacement value is the host's obligation, and the engine does not choose one:
 
@@ -131,9 +171,8 @@ the sensor never reported is the masking this refusal exists to prevent.
 
 A target that runs a [compiled-schedule blob](compiled-schedule-blob.md#executing-a-blob) through
 `oce_graph::blob::Executable` gets the same frame driver and the same policy, with the same
-default, `Admit`; select `Refuse` with `Executable::set_non_finite_input_policy` before the first
-frame. `FrameRefusal::InputNonFinite` names the input slot rather than the path. Three duties that
-the facade's names carry fall to the host there:
+default, `Refuse`. `FrameRefusal::InputNonFinite` names the input slot rather than the path.
+Three duties that the facade's names carry fall to the host there:
 
 - **Map names to slots once.** Resolve each point's path with `input_slot` / `output_slot` at
   startup and keep the slot; a slot is only meaningful for the blob it came from.
@@ -436,16 +475,19 @@ binding's node, for parameters and connector bounds alike;
 `integer(-9223372036854775808.0)` is still exactly `i64::MIN`. The runtime
 `CDL.Conversions.RealToInteger` block deliberately keeps its saturating conversion (NaN → 0, ±inf →
 `i64::MAX`/`i64::MIN`): a running control loop must emit an output every tick, whereas a load can
-refuse. A host that cannot tolerate saturation at run time keeps the block's Real input in range. Finite extremes, signed
-zero and subnormals are accepted unless a class rule bounds them. The gate covers parameters only:
-a non-finite input *signal* is still the host's to keep out, and it propagates through the blocks
-under their documented IEEE behavior.
+refuse. A host that cannot tolerate saturation at run time keeps the block's Real input in range.
+Finite extremes, signed zero and subnormals are accepted unless a class rule bounds them.
+
+This gate covers parameters only. [Frame admission](#refuse-non-finite-real-inputs) refuses
+non-finite Real input signals by default. They can reach blocks only when the host selects `Admit`,
+and declared input bounds still apply.
 
 Executable ingest uses CXF. Hosts translate Modelica or semantic models to supported CXF
 outside the engine. Likewise, hosts decode CSV/table input outside the
 facade and provide complete `prepare_frame` observations. `AssertLevel` contains only `Warning`,
 which is also its default; assertion reports neither escalate nor stop equipment. The collector
-preserves the block's diagnostic source (currently the Assert class path, not an instance identity).
+preserves the Assert class path as the diagnostic source. The frame also resolves the emitting
+block's index to its authored instance IRI, when present, through `instance_path`.
 
 `point_list(None)` still returns the engine's own effective inventory. Its existing argument remains,
 but device filtering is outside support: every `Some` returns `OcError::Load` directly, without
@@ -538,7 +580,7 @@ is matched after the same expansion, on every node that carries one:
     `http://qudt.org/vocab/unit/HasUnit`; issue #830), and in a near miss of a schema namespace
     (`https://qudt.org/schema/qudt#HasUnit`).
 
-  The message names the key and the namespace as written, each in at most 64 bytes with format
+  The message names the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI (up to 512 bytes), with format
   and control characters escaped, and the two namespaces the property is read in. Bind `qudt` to
   one of them, as every modelica-json translation does, or write `S231:unit`. Under a prefix
   bound to a namespace that is no QUDT one and no near miss of one, `hasUnit` is that
@@ -572,7 +614,8 @@ through a closed table:
   writes for a unit its table lacks (`http://data.ashrae.org/S231#s/K` is `s/K`). The text is not
   empty and holds no whitespace and no format or control character;
 - **any other IRI is refused** as `non-subset-construct`, subject the node, with the IRI quoted in
-  at most 64 bytes: a relative reference (`{"@id": "degC"}`), an `@id` that holds whitespace, a
+  at most 512 bytes before escaping: a relative reference (`{"@id": "degC"}`), an `@id` that
+  holds whitespace, a
   `unit:` prefix the document binds to another vocabulary or not at all, a name the table lacks,
   and the two entries left out of it. Those two
   are `unit:M3-PER-MIN`, which modelica-json writes for `cfm` and which is cubic metres a minute,
@@ -727,7 +770,7 @@ and the message names the IRI found and the IRI expected:
   its trailing term, and a composite's not at all, so a nested composite typed that way loaded
   and ran its children as a composite's, and a connector typed
   `http://data.ashrae.org/s231#RealOutput` loaded. The message names the namespace or the prefix
-  as written and the term to write, each quoted in at most 64 bytes, and offers no spelling for
+  as written and the term to write, using the reader's identifier limit, and offers no spelling for
   a term that holds whitespace. A prefix in another case that the document binds and that
   expands the token is read through its binding. With surrounding whitespace such a token is the
   whitespace near miss below, one `malformed-document` whose spelling is the trimmed token's
@@ -757,7 +800,7 @@ and the message names the IRI found and the IRI expected:
     and that no binding expands is relative, and is refused as such (below).
 
 - A typed literal whose datatype is no absolute IRI as written (issue #612, owner ruling of
-  2026-12-01): `relative-iri`, subject the node, the datatype quoted in at most 64 bytes, in a
+  2026-12-01): `relative-iri`, subject the node, the datatype quoted as an identifier, in a
   value or bound (`S231:value`, `S231:min`, `S231:max`, `S231:nominal`, each element of an array
   value among them) and in a term (`S231:unit`, `S231:quantity`, `S231:displayUnit`). A value's
   datatype was read by its last `#` or `/` segment, so `{"@value": "1.0", "@type": "double"}`
@@ -769,7 +812,7 @@ and the message names the IRI found and the IRI expected:
   2026-12-01): `http://www.w3.org/2001/XMLSchema#` followed by `double`, `float` or `decimal` (a
   Real), `integer`, `int` or `long` (an Integer), or `boolean`, written in full, the names the
   authoring importer reads. Any other is `grounding-failed` where the value is grounded, subject the
-  parameter, the datatype quoted in at most 64 bytes with each `Cf` or `Cc` character written
+  parameter, the datatype quoted as an identifier with each `Cf` or `Cc` character written
   `\u{…}`: `http://example.org#double`, `urn:x/double` and `http://evil.example/integer` were read
   by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. A term's typed
   literal (`unit`, `quantity`, `displayUnit`) is read for its lexical form alone; its datatype is
@@ -791,7 +834,7 @@ and the message names the IRI found and the IRI expected:
   whitespace that no S231 rule reads trimmed is relative whichever side the whitespace is on:
   `" s231:Block"` and `"s231:Block "` with `s231` bound to another namespace are refused alike,
   and `"s231:Block"`, read through that binding, loads. A `@context` term of exactly the token's
-  spelling still expands it, whitespace and all. The message quotes the token in at most 64
+  spelling still expands it, whitespace and all. The message quotes the token in at most 512
   bytes, with its whitespace shown. Fifteen tracked fixtures typed blocks with bare class paths;
   they were re-stamped to `http://example.org#Buildings.Controls.OBC.<class path>` first, with
   their content ids, import outcomes and receipts unchanged.
@@ -873,15 +916,15 @@ nothing is normalised (one key keeps one spelling):
 A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
 context is read (`malformed-document`, subject the term), once and whether or not anything is
 written through it: every key, typing token and `@id` read through it would carry the character.
-The term is quoted in at most 64 bytes with the character written `\u{…}`, in the message and,
-since issue #830, as the subject.
+The message and subject both display the term under the 512-byte identifier limit, with
+control and format characters written as `\u{…}`.
 
 A key whose expansion is read whole to be judged (one under `data.ashrae.org` that ends in a
 modeled name, or one that ends in `hasUnit`) and does not fit the document's 8 MiB expansion
 budget is refused as `resource-limit-exceeded` and nothing else: since issue #830 it is not also
 refused as a modeled name with no prefix.
 
-Each message quotes the key and the namespace as written in at most 64 bytes, with format and
+Each message quotes the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI in at most 512 bytes, with format and
 control characters escaped; the node is the subject and is not repeated. A key that is one of
 the last four classes only once its surrounding whitespace is trimmed is one
 `malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
@@ -981,7 +1024,10 @@ nested boundary port, active or disabled, input or output: a disabled port of a 
 refused with any of these tags too, naming that port, when a disabled block connected to it, driving
 it or reading it, or one listing it as its own output, sits where the importer cannot tell which
 side of the composite it is on, whatever the port is connected to (issues #866 and #907, owner
-rulings of 2026-12-03 and 2026-12-04). None of these shapes loads with only the warning any more. A
+rulings of 2026-12-03 and 2026-12-04). Where an inactive port has multiple active owners, or
+its pruned owner gives it two directions and a disabled output's interior drivers must be
+classified, `malformed-document` names the conflicting port (issue #912; see
+[Active nodes](cxf-composite-subset.md#active-nodes)). A
 connection between an input and an output of one nested composite is read as a pass-through inside
 it. Exterior feedback from such a composite's output to its own input, written in its parent, has
 the same two IRIs in flat CXF. Where the composite's other connections do not settle which reading
@@ -1010,6 +1056,47 @@ identity: key by authored name, never by position.
 If your host stores point histories under positional `conn#<N>` keys, discard those histories
 when the document changes. An index alone cannot identify the same authored connector across loads.
 
+### Matching a CXF reader diagnostic to authored text
+
+Before escaping, a CXF subject or identifier fits **512 bytes**: an `@id`, IRI, class path,
+full IRI property key, context term, typing token, qualified enum reference, instance name or
+parameter name. Literals, labels, literal units and free expression text fit **64 bytes**.
+In a list of unrecognised or repeated JSON keys with no prefix lookup, a `scheme:name` spelling
+is shown as authored key text because it cannot be distinguished from a declared compact name;
+`scheme://…` is unambiguous and uses the IRI limit. A field within its limit stays whole. Otherwise
+the reader keeps the longest UTF-8 prefix of at most 509 or 61 bytes respectively and appends `…`.
+It then escapes Unicode format and control characters (for example, U+202E as `\u{202E}`).
+Short, visible IDs compare exactly. Two different IDs can share a displayed subject;
+use the diagnostic code for branching and the subject to narrow a search in the source.
+Expansion, reference lookup and reader ordering still use the complete identities.
+
+Validator and CXF export findings use the same limits. A validator finding can name a
+parameter in its message and a block in its subject; each gets its own 512-byte limit.
+Conflicting `unit`, `quantity` and `displayUnit` labels get 64 bytes each. The validator
+compares the complete declarations even when two labels display alike, and export writes
+the original identifiers and values.
+
+A warning-only document previously refused solely because its diagnostic text overflowed
+may now load: the reader charges the bounded, displayed warnings. If they all fit, the host
+receives every warning. If they still exceed 8 MiB, a subjectless `resource-limit-exceeded`
+error closes the list and the load is refused. The charge is the displayed message plus
+the displayed subject after escaping. For example, 14,900 unused-input warnings with 512-byte
+ASCII subjects fit. Replacing three ASCII bytes in each subject with one U+202E leaves the
+source length unchanged, but its eight-byte `\u{202E}` spelling adds five displayed bytes
+per warning. The reader lists 14,847 warnings and the closing error counts the remaining 53.
+
+The following distinctions matter to a host:
+
+- Missing IDs can be reported by graph position; a document-wide error can have no subject.
+  Fixed slot names, supported vocabulary terms, positions and counts are not authored fields.
+- Whitespace diagnostics use quoted debug spelling to show tabs and line breaks. A malformed
+  context object or list entry can quote an excerpt of its canonical JSON text; the wrong-shape
+  detail for a re-read property quotes the decoder's already-escaped string, keeping its
+  expected type. Neither is a source span. A `CxfError::Json` is the decoder's error, outside
+  the typed diagnostic list.
+- A resolver message listing surplus keys on a reference or term shows up to four visible
+  excerpts and counts the rest.
+
 ### A member written twice
 
 A document that writes one key twice in one JSON object, at any depth, is refused at load
@@ -1026,14 +1113,14 @@ refused too.
 
 The refusal is `oce_cxf::parse_document`'s, so `import_cxf` and both facade load entry points give
 it, and nothing is loaded: `malformed-document`, one diagnostic for each key of each object that
-writes it more than once, naming the key (64 bytes of it at most, invisible characters escaped,
+writes it more than once, naming the key (512 bytes for a `scheme://` IRI or context term, 64 otherwise; invisible characters escaped,
 a node's own key included since issue #901), how many times it is written, and where, sorted as
 every refusal list is and held to the list's budget ([A refusal list is a bounded
 answer](#a-refusal-list-is-a-bounded-answer)). The subject is the node for a repeat on a node or in
-one of its values (its `@id`, or `@graph[<i>]` when it wrote none); the term for a term bound twice
-in a `@context` map, and for a repeat inside a term's definition in the `@context` map; none for a
-repeat inside an entry of a `@context` list or at the document's top level. A node's own key written
-twice keeps the words, code and subject it had when the resolver refused it ("node `<id>` writes the
+one of its values (the displayed excerpt of its `@id`, or `@graph[<i>]` when it wrote none);
+the term for a term bound twice in a `@context` map or for a repeat inside its definition;
+none for a repeat inside an entry of a `@context` list or at the document's top level. A node's
+own key written twice keeps the wording and code it had when the resolver refused it ("node `<id>` writes the
 key `<key>` 3 times; a key may appear once per node, and a repeat would silently keep only one of
 the values"), with the key quoted as every other key is: until issue #901 it was quoted whole and
 raw, so a node writing a 1 MiB key twice was refused with a message over 1 MiB, and a key holding
@@ -1054,7 +1141,7 @@ it. JSON-LD 1.1 merges the maps in order and lets the later binding win, and so 
 "http://example.org/foreign#"}, {"S231": "http://data.ashrae.org/S231#"}]` loaded as if `S231`
 were bound once. Since issue #902 (owner ruling of 2026-12-04) the import refuses a term a later
 map binds to a different IRI, in either order, as `non-subset-construct`: one diagnostic per term,
-subject the term, naming it (64 bytes at most, invisible characters escaped) and the positions of
+subject the term, naming it (512 bytes before escaping, marker included) and the positions of
 the map that first bound it and of the first map that bound it otherwise, and quoting no IRI. It is
 the same silent override as a term bound twice in one map, and the engine refuses other legal
 JSON-LD outside its subset (`@base`, `@vocab`, remote and scoped contexts) too. The refusal comes
@@ -1086,7 +1173,7 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | Side of a disabled node at a nested composite's boundary (the walk through pruned containers, which the nesting bound does not cover) | 65 parent hops a connection, one more than the nesting depth (issue #855) | `crates/oce-cxf/src/resolve/composite_orientation/inactive.rs` | `MalformedDocument` diagnostic (`composite/nesting-too-deep`) naming the nested port (active or disabled, input or output, issues #866 and #907), for a disabled node connected to it or listing it as an output whose side the walk cannot reach, past depth 64 or round a cycle among pruned composites; every walk stops at the bound, however deep the chain |
 | Composite boundary path | 64 non-top `isConnectedTo` hops | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
 | Composite boundary work | 65,536 target examinations and 8 MiB of aggregate target-IRI bytes per document | `crates/oce-cxf/src/resolve/composite.rs` | `MalformedDocument` diagnostic |
-| Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |
+| Diagnostic text of one CXF read | 8 MiB (8,388,608 bytes) of displayed messages and subjects together, a subject counted for each diagnostic | `crates/oce-diag/src/diagnostic_list.rs` | the list ends; one closing `resource-limit-exceeded` error counts what is not listed |
 | Diagnostic text of one validator pass (unification, validation, a block's parameters) | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-validate/src/lib.rs` | the same: the pass ends with the closing error after its sorted diagnostics |
 | Diagnostic text of one CXF export, its deferral warnings included | the same 8 MiB, the same count | `crates/oce-diag/src/diagnostic_list.rs`, `crates/oce-cxf/src/export.rs` | the same: the list ends with the closing error, and the export is refused (`CxfError::Validation`) even when everything left out was a warning |
 | Absent elements of a parameter-declared shape (a `TimeTable`'s cells, an `ExtractSignal`'s defaulted selectors) | one finding a shape, naming the count and the first four | `crates/oce-validate/src/rules/params_absent.rs` | `parameter-out-of-range`, found from the elements bound, never by walking the shape |
@@ -1103,7 +1190,14 @@ prefix the context binds nowhere is an absolute IRI of that scheme, and compares
 | String parameter values of one document | 8 MiB (8,388,608 bytes) over every parameter table, each entry counted whether or not entries share one allocation | `crates/oce-cxf/src/parameter_reads.rs` | `resource-limit-exceeded` diagnostic on the parameter whose value does not fit, before the value enters the table; an array mints none of its later elements |
 | Constructed blocks, model-wide | 4,194,304 words (32 MiB) held by the blocks outside their state: tables, gain matrices, resolved port kinds; charged by every pass that constructs blocks, each to a budget of its own | `crates/oce-blocks/src/constructed.rs` | on a CXF load, the resolver's signature probes first: a `resource-limit-exceeded` diagnostic on the block that crosses, at the `Import` stage (`OcError::Cxf`), and no later block is constructed; on a graph that passes them, the validator's probes the same way at the `Validation` stage (`OcError::Validate`); then `OcError::Build(BuildError::ConstructedTooLarge { block, requested, limit })` at instantiation, recorded as `resource-limit-exceeded`; `BlobError::ConstructedTooLarge` from the blob decoder |
 | Run state, model-wide | 4,194,304 words (32 MiB) | `crates/oce-graph/src/lib.rs` | `OcError::Build(BuildError::StateTooLarge { block, requested, limit })`, recorded as `resource-limit-exceeded`; `BlobError::StateTooLarge` from the blob decoder |
+| Checked execution (host facade default; opt-in `CheckedExecutable` for blobs) | **About 2× the reference execution arenas**, plus warning storage: a second word arena (up to 64 MiB of words **together**), one extra `Value` per connector (24 B on the measured host, 16 B on firmware), and private gather and event-shadow buffers. At load and rebuild, sum one record per warning-capable instance plus UTF-8 source and message bytes, including the actual `Assert.message`. The G36 maxima are 4 records and 368 text bytes; the supply-fan blob needs 3 records and 368 bytes (464 B host / 440 B firmware: 32 B and 24 B per record, respectively). During a transactional checked reload the peak includes **old live + old candidate + new live + new candidate**, with both warning reservations alive until installation. | `crates/oce-graph/src/frame/candidate.rs`, `crates/oce-blocks/src/warning_budget.rs` | Typed reservation refusal before installation. Neither transaction buffer grows during a frame. Only a custom non-registry emitter can exceed the bound; `WarningStorage` then refuses without commit, with numeric faults taking precedence. |
 | What `@context` expansion adds to one document | 8 MiB (8,388,608 bytes) over every expanded token, an expansion counted as its length less the token's | `crates/oce-cxf/src/expansion_budget.rs` | `resource-limit-exceeded` on the node the first token that does not fit is written on; nothing after it is read |
+
+The default engine reserves about twice the state arena plus warning storage and pays for an
+O(state) copy and numeric checks on each attempted frame
+([benchmarks](benchmarks.md#checked-and-reference-execution)). The checked loader copies the live arrays into the reserved buffers, touching their
+pages at load. The typed refusal reports an **allocator** failure. On an overcommitting host,
+allocator success does not guarantee resident memory or prevent the OS from killing the process.
 
 What each output of a facade-loaded model costs at most, given the budgets above (issues #811 and
 #815). "Measured" figures come from the cost tests named; "computed" ones from the terms, not
@@ -1325,9 +1419,10 @@ its node costs (7.3 KB).
 
 ### A refusal list is a bounded answer
 
-A diagnostic copies document text: its subject is a node's `@id`, and most messages name that
-`@id` again. So the CXF reader holds the diagnostics of one read, a refusal list or the warnings
-of a load, to 8 MiB of text (issue #695). What you can rely on:
+A diagnostic can name the same node in its
+[displayed subject and message](#matching-a-cxf-reader-diagnostic-to-authored-text).
+The CXF reader holds the refusal list or warnings of one load to 8 MiB of displayed text
+(issue #695). What you can rely on:
 
 - **The bound.** The messages and subjects of the listed diagnostics are at most 8,388,608
   bytes together. A subject is counted for every diagnostic that carries it, whether or not the
@@ -1335,18 +1430,16 @@ of a load, to 8 MiB of text (issue #695). What you can rely on:
   log or bind each diagnostic with its subject. `load_cxf_with_receipt`, which copies every
   record's subject, holds no more than the bound again for the import stage.
 - **What that is in memory.** A returned list holds its text and one record for each
-  diagnostic, with no spare capacity in a message. Measured: 1,073 bytes beside 7.9 MB of text
-  for sixteen large diagnostics, and 64 bytes a diagnostic, 1.26 times the text, for 33,421 of
-  about 250 bytes. Where diagnostics share a subject the list holds less than its text. While
-  a load runs, the reader holds that list beside the document it parsed: peaks of 6.1 to
-  11.7 MB for the refused documents of 0.27 to 0.57 MB that the cost tests measure.
+  diagnostic, with no spare capacity in a message. Record and allocation overhead do not
+  count against the text budget. Where diagnostics share a subject, the list holds fewer
+  text bytes than it charges.
 - **Past the bound.** Diagnostics are listed in the order the reader raises them. The first one
   that does not fit ends the list: it and every later one are counted, never listed, even where
   a later one would have fit. The list then ends with one `resource-limit-exceeded` error with
   no subject. Its message starts with the count and names the first diagnostic left out, by its
-  code and at most 64 bytes of its subject with format and control characters escaped:
-  `385 more diagnostic(s) are not listed, the first of them `malformed-document` on
-  `urn:long:xxx…`: a diagnostic list holds at most 8388608 bytes of message and subject text`.
+  code and displayed subject (already bounded and escaped):
+  ``385 more diagnostic(s) are not listed, the first of them `malformed-document` on
+  `urn:long:xxx…`: a diagnostic list holds at most 8388608 bytes of message and subject text``.
   One diagnostic larger than the whole bound therefore leaves that error alone, and it still
   says what was refused and where. The diagnostics before it are in the reader's usual order.
 - **Where the closing error is.** Last in `CxfError::Validation` and in
@@ -1356,17 +1449,12 @@ of a load, to 8 MiB of text (issue #695). What you can rely on:
 - **It is always a refusal, for warnings too.** The closing error is an error whatever was
   left out, so a document that raises nothing but warnings is refused once they pass the
   bound: the bound is the one reason a document with no error of its own does not load. A load
-  never succeeds with warnings missing. Measured at the edge on the reader
-  (`oce_cxf::import_cxf`, which has no admission limit): 127 unused boundary inputs with 64 KiB
-  `@id`s written out, a document of 16.7 MB, load with 127 warnings, and 128 are refused.
-  Through the facade that document is over the admission limit, and the same inputs written
-  through a prefix are refused first for what expansion adds
-  ([below](#expansion-adds-a-bounded-amount-to-a-document)): 8 MiB of warnings about distinct
-  nodes takes 16 MiB of `@id`s, each written on its node and in a reference.
-- **A list within the bound is whole.** Every diagnostic the reader raises is listed, with its
-  message and subject as they are: nothing is shortened, cut, merged or dropped. Every tracked
-  document and every document of `open-control-library` is far inside the bound (the largest
-  list among them is 196 diagnostics and 29,460 bytes, from a document of 201,721 bytes).
+  never succeeds with warnings missing. For example, a 512-byte ID and a 48-byte warning
+  cost 560 bytes per unused input: 14,979 warnings fit, and the next one refuses the load.
+- **A list within the bound is whole.** Every diagnostic the reader raises is listed. Authored
+  fields are shortened only under the display rules above; the list drops or merges no finding.
+  Every tracked document and every document of `open-control-library` is far inside the bound:
+  the largest list among them is 196 diagnostics and 29,460 bytes, from a document of 201,721 bytes.
 - **Work.** Where one node can raise a diagnostic per item of a list the document sets (its
   keys, its `@type` tokens, its references, its `hasInstance` members, its repeated children, a
   composite's repeated declarations, the elements of a broadcast array, a parameter it lists
@@ -1379,8 +1467,12 @@ of a load, to 8 MiB of text (issue #695). What you can rely on:
   (issue #750). Other findings past the bound are
   built and dropped, so they cost their copying but hold nothing.
 
-The bound covers what `oce-cxf` raises while it reads, and, as its own list, what each validator
-pass raises (issue #726): attribute unification, validation, and a block's parameter checks
+Each list charges the displayed message plus the displayed subject, after escaping. The charge
+excludes diagnostic records, allocation overhead and the validator's temporary maps for sorting by
+full identity. The maps retain handles to the original subjects rather than copying their text. The closing
+error copies the first unlisted subject exactly as it would have been displayed, without a
+second cut or escape. The bound covers what `oce-cxf` raises while it reads and, as a separate
+list, what each validator pass raises (issue #726): attribute unification, validation, and a block's parameter checks
 behind `class_ports`. A validator pass sorts the diagnostics it listed and puts the closing error
 after them, so the error is last in `OcError::diagnostics()` there too; which diagnostics are
 listed follows the order the rules raise them in, which is fixed. Warnings alone can refuse at
@@ -1388,9 +1480,8 @@ these stages as at the reader: a model whose unification warnings pass 8 MiB is 
 list is held on its own, so the warnings of a load that succeeds are at most the reader's 8 MiB
 and each validator pass's. The schedule and semantic stages return lists of their own, which no
 bound holds, and a receipt copies the subjects of every stage's records (issue #708). An export's list is
-held to the same bound (issue #753): each finding copies its block's instance IRI, and a
-hand-built graph could raise one per parameter, connector or connection of a block with a long IRI
-(1,024 non-finite parameters on a 64 KiB IRI were 64 MiB of diagnostics). The deferral warnings
+held to the same bound (issue #753): each finding charges the displayed IRI, even when many
+parameters, connectors or connections share a block with a long IRI. The deferral warnings
 are in that list, so an export whose warnings pass the bound is refused, never returned with
 warnings missing.
 
@@ -1428,10 +1519,10 @@ unless the reader counts it: 1,024 such tokens, a document of 78,157 bytes, load
   binding of any length, never the binding again. The one reading that takes a whole expansion
   is the check of a `hasUnit` key above, which is why that key is counted.
 - **Past the bound.** The first expansion that does not fit is not made. The document is
-  refused with one `resource-limit-exceeded` error whose subject is the node the token is
-  written on (the token as written, for a node's own `@id`; for a key, the node's `@id` as
-  written, or `@graph[i]` where it has none, as every refusal of a key names it: keys are read
-  before any `@id` is expanded), and whose message quotes at most 64 bytes of the token, escaped, and states the
+  refused with one `resource-limit-exceeded` error. Its subject is the displayed node ID, or the
+  displayed token for a node's own `@id`. For a key, the reader displays the node ID as written,
+  or `@graph[i]` where it has none: keys are read before any `@id` is expanded.
+  Its message quotes the token under the 512-byte identifier limit, escapes it, and states the
   sizes: ``@type `p:T` expands to 65547 bytes through the document's @context, 65544 more than
   it is written in; expansion had added 8324709 bytes, and may add at most 8388608 to one
   document``. Nothing after that token is read, so the list holds that error and whatever was

@@ -38,6 +38,7 @@
 //! *parameters* are refused engine-wide at load and at `set_param` (issue #362), so the gains,
 //! time constants, limits and start values seen here are always finite.
 
+use crate::numeric::Expression;
 use alloc::string::String;
 use oce_model::{ParamTable, SimpleController, Value, determinism::canonicalize_real};
 
@@ -46,9 +47,7 @@ use crate::dynamics::{
     is_first_tick as prev_t_is_unset, tick_dt,
 };
 use crate::settled::{fire, settled_input};
-use crate::{
-    Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real, read_real,
-};
+use crate::{Block, BlockKind, BlockSignature, Ctx, EventInputRole, PortKind, emit_real};
 
 const CDL_EPS: f64 = 1e-15;
 /// `PIDWithReset`'s `trigger` input index.
@@ -148,9 +147,16 @@ impl ControllerConfig {
         Self::guarded_positive(self.nd)
     }
 
-    fn error(self, inputs: &[Value]) -> f64 {
+    fn error(self, ctx: &Ctx<'_>, inputs: &[Value]) -> f64 {
         let rev_act = if self.reverse_acting { 1.0 } else { -1.0 };
-        rev_act * (read_real(inputs, 0) - read_real(inputs, 1)) / self.r_eff()
+        let difference = ctx.numeric.real(
+            Expression::SetpointMinusMeasurement,
+            ctx.real_input(inputs, 0) - ctx.real_input(inputs, 1),
+        );
+        ctx.numeric.real(
+            Expression::NormalizedError,
+            rev_act * difference / self.r_eff(),
+        )
     }
 
     fn limit(self, y_u: f64) -> f64 {
@@ -224,6 +230,37 @@ fn kind_for(config: ControllerConfig, with_reset: bool) -> BlockKind {
     }
 }
 
+pub(crate) fn observe_history(
+    params: &ParamTable,
+    words: &[u64],
+    probe: crate::numeric::Probe<'_>,
+) {
+    let controller_type =
+        crate::registry::controller_type_param(params, "controllerType", SimpleController::Pi);
+    // Reset adds a Boolean after the numeric fields, without moving any of them.
+    let state = layout(
+        ControllerConfig {
+            controller_type,
+            ..Default::default()
+        },
+        false,
+    );
+    let real = |i: usize| {
+        probe.observe(crate::numeric::Site::State(i), f64::from_bits(words[i]));
+    };
+    if let Some(i) = state.i {
+        real(i);
+    }
+    if let Some(clock) = state.prev_t
+        && !prev_t_is_unset(words[clock])
+    {
+        real(clock);
+        if let Some(d) = state.d {
+            real(d);
+        }
+    }
+}
+
 fn is_first_tick(region: &[u64], state: StateLayout) -> bool {
     state
         .prev_t
@@ -249,16 +286,33 @@ fn dt(ctx: &Ctx<'_>, region: &[u64], state: StateLayout) -> f64 {
     }
 }
 
-fn derivative_x_for_start(e: f64, config: ControllerConfig) -> f64 {
-    let gain = config.derivative_gain();
+fn derivative_x_for_start(ctx: &Ctx<'_>, e: f64, config: ControllerConfig) -> f64 {
+    let gain = ctx
+        .numeric
+        .real(Expression::DerivativeGain, config.derivative_gain());
     if gain.abs() < CDL_EPS {
         e
     } else {
-        e - config.derivative_time() * config.yd_start / gain
+        let time = ctx
+            .numeric
+            .real(Expression::DerivativeTime, config.derivative_time());
+        let product = ctx
+            .numeric
+            .real(Expression::DerivativeSeedProduct, time * config.yd_start);
+        let offset = ctx
+            .numeric
+            .real(Expression::DerivativeSeedOffset, product / gain);
+        ctx.numeric.real(Expression::DerivativeSeed, e - offset)
     }
 }
 
-fn derivative_output(e: f64, config: ControllerConfig, region: &[u64], state: StateLayout) -> f64 {
+fn derivative_output(
+    ctx: &Ctx<'_>,
+    e: f64,
+    config: ControllerConfig,
+    region: &[u64],
+    state: StateLayout,
+) -> f64 {
     let Some(d) = state.d else {
         return 0.0;
     };
@@ -266,7 +320,16 @@ fn derivative_output(e: f64, config: ControllerConfig, region: &[u64], state: St
         config.yd_start
     } else {
         let x = f64::from_bits(region[d]);
-        (config.derivative_gain() / config.derivative_time()) * (e - x)
+        let gain = ctx
+            .numeric
+            .real(Expression::DerivativeGain, config.derivative_gain());
+        let time = ctx
+            .numeric
+            .real(Expression::DerivativeTime, config.derivative_time());
+        let scale = ctx.numeric.real(Expression::DerivativeScale, gain / time);
+        let difference = ctx.numeric.real(Expression::DerivativeDifference, e - x);
+        ctx.numeric
+            .real(Expression::DerivativeTerm, scale * difference)
     }
 }
 
@@ -277,22 +340,27 @@ fn current_terms(
     region: Option<&[u64]>,
     state: StateLayout,
 ) -> (f64, f64, f64, f64) {
-    let e = config.error(inputs);
-    let y_p = config.k_eff() * e;
+    let e = config.error(ctx, inputs);
+    let y_p = ctx
+        .numeric
+        .real(Expression::ProportionalTerm, config.k_eff() * e);
     let y_d = region
         .filter(|_| config.with_d())
-        .map_or(0.0, |r| derivative_output(e, config, r, state));
-    let y_pd = y_p + y_d;
+        .map_or(0.0, |r| derivative_output(ctx, e, config, r, state));
+    let y_pd = ctx
+        .numeric
+        .real(Expression::ProportionalPlusDerivative, y_p + y_d);
     let y_i = match (state.i, region) {
         // The reset frame back-solves the integrator from this frame's `P + D` and emits through
         // the normal path, `P + D + (y_reset - (P + D))` (`addPID` in `PIDWithReset.mo`).
-        (Some(_), Some(r)) if reset_event(ctx, inputs, r, state) => {
-            canonicalize_real(config.y_reset - y_pd)
-        }
+        (Some(_), Some(r)) if reset_event(ctx, inputs, r, state) => canonicalize_real(
+            ctx.numeric
+                .real(Expression::ResetIntegralTerm, config.y_reset - y_pd),
+        ),
         (Some(i), Some(r)) => f64::from_bits(r[i]),
         _ => 0.0,
     };
-    let y_u = y_pd + y_i;
+    let y_u = ctx.numeric.real(Expression::UnlimitedOutput, y_pd + y_i);
     let y = config.limit(y_u);
     (e, y_i, y_u, y)
 }
@@ -319,7 +387,8 @@ fn update_pid_state(
     let state = layout(config, with_reset);
     let first_tick = is_first_tick(region, state);
     let step_dt = dt(ctx, region, state);
-    let (e, y_i, y_u, y) = current_terms(ctx, inputs, config, Some(region), state);
+    let (e, y_i, y_u, y) =
+        current_terms(&ctx.already_emitted(), inputs, config, Some(region), state);
 
     if let Some(i) = state.i {
         // On the reset frame `current_terms` already holds the reset integrator in `y_i`; the
@@ -327,25 +396,43 @@ fn update_pid_state(
         let next_i = if reset_event(ctx, inputs, region, state) {
             y_i
         } else {
-            let ant_win_gai = (y_u - y) / (config.k_eff() * config.ni_eff());
-            let err_i2 = e - ant_win_gai;
-            forward_euler_accumulate(y_i, (config.k_eff() / config.ti_eff()) * err_i2, step_dt)
+            let numerator = ctx.numeric.real(Expression::AntiWindupNumerator, y_u - y);
+            let denominator = ctx.numeric.real(
+                Expression::AntiWindupDenominator,
+                config.k_eff() * config.ni_eff(),
+            );
+            let ant_win_gai = ctx
+                .numeric
+                .real(Expression::AntiWindupCorrection, numerator / denominator);
+            let err_i2 = ctx
+                .numeric
+                .real(Expression::CorrectedIntegralError, e - ant_win_gai);
+            let gain = ctx
+                .numeric
+                .real(Expression::IntegralGain, config.k_eff() / config.ti_eff());
+            forward_euler_accumulate(
+                ctx.numeric,
+                y_i,
+                ctx.numeric.real(Expression::IntegralSlope, gain * err_i2),
+                step_dt,
+            )
         };
-        region[i] = canonicalize_real(next_i).to_bits();
+        region[i] = ctx.numeric.state_bits(i, canonicalize_real(next_i));
     }
 
     if let Some(d) = state.d {
         let x = if first_tick {
-            derivative_x_for_start(e, config)
+            derivative_x_for_start(ctx, e, config)
         } else {
             f64::from_bits(region[d])
         };
-        let next_d = first_order_filter_implicit(x, e, config.derivative_time(), step_dt);
-        region[d] = canonicalize_real(next_d).to_bits();
+        let next_d =
+            first_order_filter_implicit(ctx.numeric, x, e, config.derivative_time(), step_dt);
+        region[d] = ctx.numeric.state_bits(d, canonicalize_real(next_d));
     }
 
     if let Some(prev_t) = state.prev_t {
-        region[prev_t] = ctx.t().to_bits();
+        region[prev_t] = ctx.numeric.state_bits(prev_t, ctx.t());
     }
     if let Some(prev_trigger) = state.prev_trigger {
         region[prev_trigger] =

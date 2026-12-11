@@ -203,7 +203,13 @@ fn expectation(expectation: &Expectation) -> Json {
             Json::object(entries)
         }
         Expectation::Diagnostic(instant) => {
-            let mut diagnostic = vec![entry("block", Json::str(&instant.block))];
+            let mut diagnostic = vec![
+                entry("block", Json::str(&instant.block)),
+                entry("code", Json::str(instant.code.as_str())),
+            ];
+            if let Some(path) = &instant.instance_path {
+                diagnostic.push(entry("instance_path", Json::str(path)));
+            }
             if let Some(message) = &instant.message {
                 diagnostic.push(entry("message", Json::str(message)));
             }
