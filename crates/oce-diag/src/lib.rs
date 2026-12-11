@@ -460,6 +460,11 @@ impl fmt::Display for DiagCode {
 /// One diagnostic: a [`Severity`], a stable [`DiagCode`], a human-readable `message`, and an
 /// optional `subject` — the IRI of the CXF node/connector the diagnostic concerns, so a host can
 /// navigate back to the source.
+///
+/// ```compile_fail,E0639
+/// use oce_diag::Diagnostic;
+/// fn rebuild(row: Diagnostic) { let _ = Diagnostic { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Diagnostic {

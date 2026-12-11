@@ -102,6 +102,11 @@ mod tests;
 
 /// A validation failure carrying the `shall`-level (error-severity) [`oce_diag::Diagnostic`]s that
 /// blocked the load. Warnings, when present, are returned on the success path instead.
+///
+/// ```compile_fail,E0639
+/// use oce_validate::ValidationError;
+/// fn rebuild(row: ValidationError) { let _ = ValidationError { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, thiserror::Error)]
 #[error("validation failed with {} shall-level diagnostic(s)", .diagnostics.len())]
@@ -112,6 +117,7 @@ pub struct ValidationError {
 
 impl ValidationError {
     /// Take the producer's diagnostics in their original order, without sorting or filtering.
+    /// Does not check severity or require a nonempty list.
     ///
     /// ```
     /// use oce_diag::{DiagCode, Diagnostic};

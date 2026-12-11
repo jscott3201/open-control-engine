@@ -185,10 +185,9 @@ fn warning_rows(r: &mut Reader<'_>, own: bool) -> Result<Vec<AssertEvent>, Repla
         let block = r.string()?;
         let message = r.string()?;
         let t = f64::from_bits(r.u64()?);
-        let level = match r.u8()? {
-            0 => AssertLevel::Warning,
-            tag => return Err(ReplayError::UnknownSeverity { tag }),
-        };
+        let tag = r.u8()?;
+        let level =
+            AssertLevel::from_canonical_tag(tag).ok_or(ReplayError::UnknownSeverity { tag })?;
         let offset = r.at;
         let code = crate::RuntimeWarningCode::parse(r.string()?)
             .ok_or(ReplayError::UnknownWarningCode { offset })?;

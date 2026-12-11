@@ -17,6 +17,11 @@ use crate::io::{connector_path, shared_path_address};
 /// Retain values if useful, but refresh the definition after successful load/reconfiguration.
 /// Cloning allocates its path and shares any immutable `Value::String` storage. No persistence handles,
 /// generation tokens or connector indices are exposed. Reading/cloning has no engine side effects.
+///
+/// ```compile_fail,E0639
+/// use oce_api::InputDefinition;
+/// fn rebuild(row: InputDefinition) { let _ = InputDefinition { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct InputDefinition {

@@ -158,10 +158,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - **Breaking:** Construct `InputDefinition` with `new(path, value_type, min, max)`,
   `ValidationError` with `from_diagnostics`, and `Diagnostic` with its existing constructors.
-  Out-of-tree struct literals no longer compile; fields remain readable. Exhaustive matches on
+  Out-of-tree struct literals no longer compile; fields remain readable, and exhaustive field
+  patterns such as `ValidationError { diagnostics, .. }` need the `..`. Exhaustive matches on
   `ReplayError`, `CompatibilityMismatch`, `DiagnosticStage`, `DiagnosticSubject`, `ContractDomain`,
   `IoClass`, `PhysicalKind`, `RunMode`, `ReplayExactness` and `AssertLevel` now need a wildcard.
-  `AssertLevel::Warning` exposes its existing canonical tag (`0`) and spelling (`"warning"`);
+  `AssertLevel` encodes and decodes its existing `Warning` tag (`0`) and spelling (`"warning"`);
   replay and receipt bytes are unchanged (GitHub #974, issue #367).
 - **Breaking:** The `oce-api` records `ClassPort`, `ClassPorts`, `AssertEvent`, `PointInfo`,
   `TrendCfg`, `ParamAttrs`, `IoSummary`, `CatalogEntry`, `CatalogPort`, `CatalogParamDefault`,

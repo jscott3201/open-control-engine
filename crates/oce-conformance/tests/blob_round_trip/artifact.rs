@@ -441,10 +441,8 @@ fn parse_lines(fixture: &str, text: &str) -> Result<(usize, String, Trace), Line
                 block_index: at(line, decimal(warn[2]))?,
                 code: oce_api::RuntimeWarningCode::parse(warn[3])
                     .ok_or_else(|| (line, "unknown warning code".to_owned()))?,
-                level: match warn[4] {
-                    "warning" => oce_api::AssertLevel::Warning,
-                    _ => return Err((line, "unknown warning level".to_owned())),
-                },
+                level: oce_api::AssertLevel::parse(warn[4])
+                    .ok_or_else(|| (line, "unknown warning level".to_owned()))?,
                 time: at(line, hex64(warn[5]))?,
             });
         }
