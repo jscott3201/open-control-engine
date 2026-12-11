@@ -30,13 +30,16 @@
           "at_s": 0.30000000000000004,
           "diagnostic": {
             "block": "CDL.Utilities.Assert",
+            "code": "assert-condition-false",
+            "instance_path": "urn:example#top.assert",
             "message": "line one\nline \"two\" \\ / end \ud83d\ude00"
           }
         },
         {
           "at_s": 0,
           "diagnostic": {
-            "block": "CDL.Reals.MovingAverage"
+            "block": "CDL.Reals.MovingAverage",
+            "code": "moving-average-coalesced"
           }
         },
         {

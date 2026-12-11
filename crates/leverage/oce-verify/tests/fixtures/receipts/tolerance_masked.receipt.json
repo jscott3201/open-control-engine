@@ -31,51 +31,81 @@
         "warnings": [
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 0.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 60.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 120.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 180.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 240.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 300.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 360.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 420.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 480.0
           },
           {
             "block": "CDL.Utilities.Assert",
+            "block_index": 1,
+            "code": "assert-condition-false",
+            "instance_path": "urn:verify:signals#top.chk",
             "message": "b is false",
             "t": 540.0
           }
@@ -115,7 +145,7 @@
   "engine_version": "0.9.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:db51016475232a56266790c76f03c099",
+  "receipt_id": "receipt:fnv1a128:96957550310761d4530f9dbd0879e4b1",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:a3d48db8df444bc95ee04db20b0702c5",
   "timings": {

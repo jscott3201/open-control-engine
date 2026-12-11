@@ -157,6 +157,8 @@ note](../../../docs/design/vectors.md), "CLI"; the owner's rulings in "Part 4's 
   - `--require-mutants-caught` makes exit `1` when a mutant survived or the set lists none (owner
     ruling of 2026-11-11);
   - `--deny-warnings` makes exit `1` when `load_warnings_total` or `totals.warnings` is not zero.
+    Vector diagnostics match by class and code, optionally exact authored path and message. The
+    receipt identifies each unmatched warning by its executable-local index and any resolved path.
 - **`--timings`** fills the header's `timings`, which `receipt_id` never covers:
   - `load_ms`: reading the files and emitting a text or wire subject;
   - `run_ms`: the whole `run_vectors` call;

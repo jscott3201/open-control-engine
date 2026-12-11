@@ -285,7 +285,11 @@ fn every_definition_has_the_keys_the_format_gives_it() {
     // (definition, every property, the required ones in declaration order)
     let objects: [(&str, &[&str], &[&str]); 10] = [
         ("Clock", &["horizon_s", "step_s"], &["step_s", "horizon_s"]),
-        ("Diagnostic", &["block", "message"], &["block"]),
+        (
+            "Diagnostic",
+            &["block", "code", "instance_path", "message"],
+            &["block", "code"],
+        ),
         ("Instant", &["at_s", "diagnostic"], &["diagnostic", "at_s"]),
         ("Mutant", &["description", "path"], &["path"]),
         (
@@ -364,11 +368,11 @@ fn any_of_appears_only_over_values_inputs_and_expectations() {
         defs["Of"]["anyOf"],
         json!([number, {"type": "array", "items": {"$ref": "#/$defs/OfStep"}}])
     );
-    // Twelve strings (the tag, the envelope, a mutant's path and description, a scenario's name
+    // Fourteen strings (the tag, the envelope, a mutant's path and description, a scenario's name
     // and description, the output of each window form, the names of each window form's `when`,
-    // a diagnostic's block and message), none of them a value; and no null or integer type
+    // a diagnostic's block, code, instance path and message), none of them a value; and no null or integer type
     // anywhere.
-    for (name, count) in [("string", 12), ("null", 0), ("integer", 0)] {
+    for (name, count) in [("string", 14), ("null", 0), ("integer", 0)] {
         let in_types = VECTORS_JSON_SCHEMA
             .matches(&format!("\"type\": \"{name}\""))
             .count();
@@ -428,5 +432,18 @@ fn the_two_map_shapes_are_inputs_and_params() {
     assert_eq!(
         schema["properties"]["scenarios"]["items"],
         json!({"$ref": "#/$defs/Scenario"})
+    );
+}
+
+#[test]
+fn the_selectable_warning_codes_are_exactly_the_facade_contracts_codes() {
+    let descriptor = oce_api::contract_descriptors()
+        .iter()
+        .find(|descriptor| descriptor.domain == oce_api::ContractDomain::Assertions)
+        .expect("assertions contract");
+    let assertions: Value = serde_json::from_str(descriptor.schema).expect("assertions JSON");
+    assert_eq!(
+        defs()["Diagnostic"]["properties"]["code"]["enum"],
+        assertions["types"]["AssertEvent"]["code"]
     );
 }

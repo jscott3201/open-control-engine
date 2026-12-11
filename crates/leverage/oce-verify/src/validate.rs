@@ -33,8 +33,8 @@ use crate::vector_set::VectorSet;
 ///
 /// # Errors
 /// The first of `invalid-clock`, `too-many-ticks`, `horizon-off-cadence`, `empty-name`,
-/// `duplicate-scenario`, a step-list code, a window code or `instant-off-cadence`, in the order
-/// the module documentation gives.
+/// `duplicate-scenario`, a step-list code, a window code, `instant-off-cadence` or
+/// `unknown-warning-code`, in the order the module documentation gives.
 pub(crate) fn vector_set(
     dto: VectorSetDto,
     limits: &VerifyLimits,
@@ -291,6 +291,12 @@ fn expectation(
                     "a diagnostic block",
                 ));
             }
+            if instant.diagnostic.instance_path.0.as_deref() == Some("") {
+                return Err(empty_name(
+                    format!("{place}.diagnostic.instance_path"),
+                    "a diagnostic instance path",
+                ));
+            }
             let Some(tick) = clock.tick_at(instant.at_s.0.seconds()) else {
                 return Err(VectorError::on(
                     VectorErrorKind::InstantOffCadence,
@@ -299,6 +305,16 @@ fn expectation(
                 ));
             };
             Ok(Expectation::Diagnostic(DiagnosticInstant {
+                code: oce_api::RuntimeWarningCode::parse(&instant.diagnostic.code).ok_or_else(
+                    || {
+                        VectorError::on(
+                            VectorErrorKind::UnknownWarningCode,
+                            format!("{place}.diagnostic.code"),
+                            "unrecognized runtime warning code",
+                        )
+                    },
+                )?,
+                instance_path: instant.diagnostic.instance_path.0,
                 block: instant.diagnostic.block,
                 message: instant.diagnostic.message.0,
                 at: instant.at_s.0,

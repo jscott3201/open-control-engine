@@ -1,85 +1,215 @@
-//! Which warning each diagnostic expectation matches: one to one (vectors note decision 12, as
-//! ruled by the owner on 2026-11-10 for part 2).
-//!
-//! A diagnostic expectation matches **one** warning, and a warning is matched by at most one
-//! expectation. Every warning no expectation took is unmatched: it is listed in the receipt,
-//! counts in `warnings_total`, and is what `--deny-warnings` sees. So one expectation of
-//! `CDL.Utilities.Assert` at a tick where two `Assert` instances warn leaves the second warning
-//! unmatched, and two expectations there take one warning each.
-//!
-//! **The pairing order**, the same on every run: tick by tick, within one tick first every
-//! expectation that names a `message`, in expectation order, then every expectation that names
-//! only a `block`, in expectation order; each takes the earliest warning of its tick, in emission
-//! order, that it matches and that no expectation has taken yet. Taking the expectations that
-//! name a message first means a block-only expectation never takes the one warning a
-//! message-bearing one needed, so the pairing matches as many expectations as any pairing can,
-//! and whenever some pairing matches every expectation of a tick, this one does. Where fewer
-//! warnings than expectations can be matched, the earlier expectations in each of the two groups
-//! take them and the later ones fail (`diagnostic-missing`).
-//!
-//! Only ticks that ran are paired: an expectation at or after a refused frame takes nothing and is
-//! not an instant.
+//! One-to-one warning pairing within an executed tick, class and code. In priority order
+//! (more optional selectors, then earlier declaration), augment if possible, retaining all
+//! earlier successes. An augmenting path exists exactly when this prefix can gain a match;
+//! hence every prefix has maximum rank, giving the greatest matched-bit vector at maximum
+//! cardinality. Then freeze each successful expectation's earliest feasible ordinal: a
+//! displaced owner must have an augmenting path that leaves the frozen prefix untouched.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use oce_replay::DiagnosticRow;
 
 use crate::bind::{BoundDiagnostic, BoundExpectation};
 
-/// The pairing of one scenario's diagnostic expectations with its warnings.
+/// Results in declaration and emission order respectively.
 pub(crate) struct Pairing {
-    /// Per expectation index: whether it is a diagnostic expectation that took a warning.
-    pub(crate) matched: Vec<bool>,
-    /// Per warning row, in the trace's order: whether an expectation took it.
+    /// Chosen emission ordinal for each expectation, including windows as `None`.
+    pub(crate) emission: Vec<Option<usize>>,
+    /// Whether each emission is consumed.
     pub(crate) taken: Vec<bool>,
 }
 
-/// Whether `row` matches `diagnostic`'s block and, when the expectation gives one, its message
-/// byte for byte. The tick is the caller's: [`pair`] offers each expectation the rows of its own
-/// tick only.
-pub(crate) fn matches(row: &DiagnosticRow, diagnostic: &BoundDiagnostic) -> bool {
-    row.block == diagnostic.block
+/// Class, code and tick are already equal inside a group.
+fn matches_selectors(row: &DiagnosticRow, diagnostic: &BoundDiagnostic) -> bool {
+    diagnostic
+        .instance_path
+        .as_ref()
+        .is_none_or(|path| Some(path) == row.instance_path.as_ref())
         && diagnostic
             .message
             .as_ref()
             .is_none_or(|message| *message == row.message)
 }
 
-/// Pair `expectations` with `rows` (the trace's warnings, sorted by frame) by the order in the
-/// module documentation, for the ticks before `compared`.
+#[derive(Default)]
+struct Group<'a> {
+    expectations: Vec<(usize, &'a BoundDiagnostic)>,
+    emissions: Vec<usize>,
+}
+
+/// No edges are stored. Queue, visitation stamps and assignments are reused for every retry.
+struct Search<'a> {
+    group: &'a Group<'a>,
+    rows: &'a [DiagnosticRow],
+    assigned: Vec<Option<usize>>,
+    owner: Vec<Option<usize>>,
+    seen: Vec<u64>,
+    // (expectation, parent queue index, incoming row); the root has no incoming edge.
+    queue: Vec<(usize, usize, usize)>,
+    generation: u64,
+    work: &'a mut u64,
+}
+
+#[derive(Debug)]
+pub(crate) struct PairingLimit;
+
+impl<'a> Search<'a> {
+    fn new(group: &'a Group<'a>, rows: &'a [DiagnosticRow], work: &'a mut u64) -> Self {
+        let count = group.expectations.len();
+        Self {
+            group,
+            rows,
+            work,
+            assigned: vec![None; count],
+            owner: vec![None; group.emissions.len()],
+            seen: vec![0; count],
+            queue: Vec::with_capacity(count),
+            generation: 0,
+        }
+    }
+
+    fn charge(&mut self) -> Result<(), PairingLimit> {
+        *self.work = self.work.checked_sub(1).ok_or(PairingLimit)?;
+        Ok(())
+    }
+
+    fn candidate(&self, expectation: usize, row: usize) -> bool {
+        matches_selectors(
+            &self.rows[self.group.emissions[row]],
+            self.group.expectations[expectation].1,
+        )
+    }
+
+    fn visit(
+        &mut self,
+        expectation: usize,
+        parent: usize,
+        incoming: usize,
+    ) -> Result<(), PairingLimit> {
+        self.charge()?;
+        self.seen[expectation] = self.generation;
+        self.queue.push((expectation, parent, incoming));
+        Ok(())
+    }
+
+    fn assign(&mut self, expectation: usize, row: usize) -> Result<(), PairingLimit> {
+        self.charge()?;
+        self.owner[row] = Some(expectation);
+        self.assigned[expectation] = Some(row);
+        Ok(())
+    }
+
+    /// Move `root` to a free row, possibly by reassigning other unfrozen owners. Failed
+    /// searches never change the matching. On a tie-break retry `root` owns the proposed
+    /// row; its visitation stamp prevents ever taking that edge back.
+    fn augment(&mut self, root: usize, frozen: usize) -> Result<bool, PairingLimit> {
+        self.queue.clear();
+        self.generation += 1;
+        self.visit(root, 0, 0)?;
+        let mut cursor = 0;
+        while cursor < self.queue.len() {
+            let (expectation, _, _) = self.queue[cursor];
+            for row in 0..self.owner.len() {
+                self.charge()?;
+                if !self.candidate(expectation, row) {
+                    continue;
+                }
+                if let Some(owner) = self.owner[row] {
+                    if owner >= frozen && self.seen[owner] != self.generation {
+                        self.visit(owner, cursor, row)?;
+                    }
+                } else {
+                    let mut destination = row;
+                    loop {
+                        let (node, parent, incoming) = self.queue[cursor];
+                        self.assign(node, destination)?;
+                        if cursor == 0 {
+                            return Ok(true);
+                        }
+                        destination = incoming;
+                        cursor = parent;
+                    }
+                }
+            }
+            cursor += 1;
+        }
+        Ok(false)
+    }
+
+    fn solve(mut self) -> Result<Vec<Option<usize>>, PairingLimit> {
+        for expectation in 0..self.assigned.len() {
+            self.augment(expectation, 0)?;
+        }
+        for expectation in 0..self.assigned.len() {
+            let Some(current) = self.assigned[expectation] else {
+                continue;
+            };
+            self.charge()?;
+            // `current` is feasible by construction. Try earlier rows, leaving it available
+            // to the displaced owner or another member of its augmenting path.
+            self.owner[current] = None;
+            let mut chosen = current;
+            for row in 0..current {
+                self.charge()?;
+                if !self.candidate(expectation, row) {
+                    continue;
+                }
+                if let Some(owner) = self.owner[row]
+                    && (owner < expectation || !self.augment(owner, expectation + 1)?)
+                {
+                    continue;
+                }
+                chosen = row;
+                break;
+            }
+            self.assign(expectation, chosen)?;
+        }
+        Ok(self.assigned)
+    }
+}
+
 pub(crate) fn pair(
     rows: &[DiagnosticRow],
     expectations: &[BoundExpectation],
     compared: u64,
-) -> Pairing {
-    let mut matched = vec![false; expectations.len()];
+    work: &mut u64,
+) -> Result<Pairing, PairingLimit> {
+    let mut emission = vec![None; expectations.len()];
     let mut taken = vec![false; rows.len()];
-    // The diagnostic expectations of each tick that ran, in expectation order.
-    let mut by_tick: BTreeMap<u64, Vec<(usize, &BoundDiagnostic)>> = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for (index, expectation) in expectations.iter().enumerate() {
-        if let BoundExpectation::Diagnostic(diagnostic) = expectation
-            && diagnostic.tick < compared
+        if let BoundExpectation::Diagnostic(d) = expectation
+            && d.tick < compared
         {
-            by_tick
-                .entry(diagnostic.tick)
-                .or_default()
-                .push((index, diagnostic));
+            groups
+                .entry((d.tick, d.block.as_str(), d.code.as_str()))
+                .or_insert_with(Group::default)
+                .expectations
+                .push((index, d));
         }
     }
-    for (tick, diagnostics) in &by_tick {
-        let start = rows.partition_point(|row| row.frame < *tick);
-        let end = rows.partition_point(|row| row.frame <= *tick);
-        let named = diagnostics.iter().filter(|(_, d)| d.message.is_some());
-        let block_only = diagnostics.iter().filter(|(_, d)| d.message.is_none());
-        for (index, diagnostic) in named.chain(block_only) {
-            let free = (start..end).find(|&row| !taken[row] && matches(&rows[row], diagnostic));
-            if let Some(row) = free {
-                taken[row] = true;
-                matched[*index] = true;
+    for (ordinal, row) in rows.iter().enumerate() {
+        if let Some(group) = groups.get_mut(&(row.frame, row.block.as_str(), row.code.as_str())) {
+            group.emissions.push(ordinal);
+        }
+    }
+    for group in groups.values_mut() {
+        group.expectations.sort_unstable_by_key(|(index, d)| {
+            (
+                Reverse(u8::from(d.instance_path.is_some()) + u8::from(d.message.is_some())),
+                *index,
+            )
+        });
+        let assignments = Search::new(group, rows, work).solve()?;
+        for ((index, _), assignment) in group.expectations.iter().zip(assignments) {
+            if let Some(row) = assignment {
+                emission[*index] = Some(group.emissions[row]);
+                taken[group.emissions[row]] = true;
             }
         }
     }
-    Pairing { matched, taken }
+    Ok(Pairing { emission, taken })
 }
 
 #[cfg(test)]

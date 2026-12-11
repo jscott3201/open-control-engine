@@ -37,7 +37,7 @@ const SMALL: &str = r#"{"schema": "oce/vectors/v1", "clock": {"step_s": 0.5, "ho
  "scenarios": [{"name": "sé", "description": "dé", "params": {"b.k": 1e3},
    "inputs": {"u": [{"t": 0, "value": 1}, {"t": 1.25, "value": true}], "v": -7},
    "expect": [{"output": "y", "from_s": 0, "to_s": 2, "equals": false},
-              {"diagnostic": {"block": "B", "message": "m\n"}, "at_s": 1.5}]}]}"#;
+              {"diagnostic": {"block": "B", "code": "assert-condition-false", "message": "m\n"}, "at_s": 1.5}]}]}"#;
 
 #[test]
 fn the_small_document_loads() {

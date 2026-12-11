@@ -10,8 +10,8 @@
 //!   the tick is counted as `masked`, never checked; in an exact window it is skipped, in a
 //!   tolerance window both series are zero there.
 //! - **A diagnostic expectation** holds when it is paired with a warning of the frame at its
-//!   tick whose `block` equals the expectation's and, when it gives one, whose `message` equals it
-//!   byte for byte. Pairing is one to one, in the order [`crate::pairing`] gives. It is one
+//!   tick with the same class and code and all requested exact path/message selectors.
+//!   Pairing is one to one, in the order [`crate::pairing`] gives. It is one
 //!   instant.
 //! - **A refused frame** stops the scenario's run: instants before its tick are compared and
 //!   counted, instants at and after it are not, and the refusal is one `frame-refused` failure.
@@ -91,26 +91,39 @@ pub(crate) struct Counted {
 }
 
 /// Compare `trace` with `expectations`. `refused` is the refused row and its class when a frame
-/// stopped the run; `outputs` are the boundary outputs in slot order; `subject` names the
+/// stopped the run; `runs` supplies the output slots, envelope and remaining pairing budget; `subject` names the
 /// scenario in a refusal.
 ///
 /// # Errors
 /// `replay-failed` with the cause `output-set-changed` when the trace's columns are not the slot
 /// map's or lack a row binding reached (a defence: replay fixes its columns from the same map and
 /// writes one row per tick).
+/// `compare-refused` when the pairing budget is exhausted or an envelope comparison refuses.
 pub(crate) fn compare(
     trace: &Trace,
     refused: Option<(u64, EngineRefusal)>,
     expectations: &[BoundExpectation],
-    outputs: &[String],
+    runs: &mut crate::run::Runs<'_>,
     caps: Caps,
-    envelopes: Envelopes,
     subject: &str,
 ) -> Result<Compared, VerifyError> {
     let rows = u64::try_from(trace.rows()).unwrap_or(u64::MAX);
     // The ticks that are compared: every row before the refused one, or every row.
     let compared = refused.map_or(rows, |(row, _)| row.min(rows));
-    let pairing = pair(trace.diagnostics(), expectations, compared);
+    let pairing = pair(
+        trace.diagnostics(),
+        expectations,
+        compared,
+        &mut runs.pairing_work,
+    )
+    .map_err(|_| {
+        VerifyError::new(
+            VerifyErrorKind::CompareRefused,
+            subject,
+            "diagnostic pairing exceeded its run-wide work limit",
+        )
+        .with_cause("work-limit-exceeded")
+    })?;
     let mut instants = InstantCounts::default();
     let mut kept: Vec<Keyed> = Vec::new();
     let mut failures_total = 0_u64;
@@ -121,9 +134,9 @@ pub(crate) fn compare(
                 window,
                 expectation,
                 compared,
-                outputs,
+                runs.outputs,
                 caps,
-                envelopes,
+                runs.envelopes(),
                 subject,
             )?,
             BoundExpectation::Diagnostic(diagnostic) => {
@@ -345,7 +358,7 @@ fn compare_diagnostic(
     if diagnostic.tick >= compared {
         return Ok(Counted::default());
     }
-    if pairing.matched.get(expectation).copied().unwrap_or(false) {
+    if pairing.emission[expectation].is_some() {
         return Ok(Counted {
             checked: 1,
             ..Counted::default()
@@ -355,6 +368,8 @@ fn compare_diagnostic(
         expectation: u64::try_from(expectation).unwrap_or(u64::MAX),
         t: time_of(trace, diagnostic.tick, subject)?,
         block: diagnostic.block.clone(),
+        warning_code: diagnostic.code,
+        instance_path: diagnostic.instance_path.clone(),
         message: diagnostic.message.clone(),
     };
     Ok(Counted {
@@ -384,11 +399,7 @@ fn unmatched(
         }
         total += 1;
         if warnings.len() < cap {
-            warnings.push(UnmatchedWarning {
-                t: row.time,
-                block: row.block.clone(),
-                message: row.message.clone(),
-            });
+            warnings.push(UnmatchedWarning::from(row));
         }
     }
     (warnings, total)

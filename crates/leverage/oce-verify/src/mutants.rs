@@ -273,10 +273,10 @@ fn first_difference(
 ///
 /// # Errors
 /// Any refusal a run of a scenario on a mutant meets, as for the subject: `run-refused`,
-/// `replay-failed`, or a refusal binding has already ruled out (a mutant that no longer loads,
-/// an edit it refuses).
+/// `replay-failed`, `compare-refused` (including exhaustion of the shared pairing budget), or
+/// a refusal binding has already ruled out (a mutant that no longer loads, an edit it refuses).
 pub(crate) fn score(
-    runs: &Runs<'_>,
+    runs: &mut Runs<'_>,
     mutants: &[BoundMutant<'_>],
     subject_passed: bool,
 ) -> Result<MutantSection, VerifyError> {
@@ -322,7 +322,7 @@ pub(crate) fn score(
 
 /// Run the scenarios on `mutant` in file order up to the first that fails on it.
 fn first_catch(
-    runs: &Runs<'_>,
+    runs: &mut Runs<'_>,
     index: usize,
     mutant: &BoundMutant<'_>,
 ) -> Result<Option<MutantCatch>, VerifyError> {
@@ -340,9 +340,8 @@ fn first_catch(
             &ran.trace,
             ran.refused,
             &bound.expectations,
-            runs.outputs,
+            runs,
             caps,
-            runs.envelopes(),
             &subject,
         )?;
         let failed = ran.refused.is_some() || compared.instants.failed > 0;

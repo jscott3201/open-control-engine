@@ -559,16 +559,25 @@ fn when(cursor: &mut Cursor<'_>, limits: &VerifyLimits) -> Read<Vec<String>> {
 fn diagnostic(cursor: &mut Cursor<'_>) -> Read<DiagnosticDto> {
     cursor.expect(Kind::Object, "a diagnostic, an object")?;
     let mut object = cursor.open_object()?;
-    let (mut block, mut message) = (None, None);
+    let (mut block, mut code, mut instance_path, mut message) = (None, None, None, None);
     while let Some((key, at)) = cursor.next_key(&mut object)? {
         match key.as_str() {
             "block" => put(&mut block, text(cursor, "the block class path")?, &key, at)?,
+            "code" => put(&mut code, text(cursor, "the warning code")?, &key, at)?,
+            "instance_path" => put(
+                &mut instance_path,
+                text(cursor, "the authored instance IRI")?,
+                &key,
+                at,
+            )?,
             "message" => put(&mut message, text(cursor, "the message")?, &key, at)?,
             _ => return Err(unknown_key(&key, at)),
         }
     }
     Ok(DiagnosticDto {
         block: required(block, "block", object.opened())?,
+        code: required(code, "code", object.opened())?,
+        instance_path: Optional(instance_path),
         message: Optional(message),
     })
 }

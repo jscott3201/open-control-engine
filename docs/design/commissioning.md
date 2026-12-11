@@ -793,7 +793,7 @@ vector file's rules, and arrays keep the order each row states.
 | `sources` | array | always | one `{ "role", "path", "digest", "rows" }` per trend source of the reference: `role` is `inputs`, `expected` or `indicators`, in that order and in declaration order within each; `table` is added when the source names one; `digest` is `fnv1a128:<32 hex>` of the file's bytes; `rows` is the data rows of the table read: for `csv`, the rows after the header row; for `combiTimeTable`, the rows of the matrix read. Header, comment and blank lines are not rows. Complete, at most 256 |
 | `frames` | object | always | `executed`, `substituted`, `refused`, by the trace's status byte. `refused` counts missing-sample refusals only: an engine refusal leaves no receipt (decision 28) |
 | `load_warnings`, `load_warnings_total` | array of string, integer | always | `DiagCode` spellings in load order, at most 64; the count before the cap |
-| `warnings`, `warnings_total` | array, integer | always | run-time warnings as `{ "t", "block", "message" }`, in row then emission order, at most 16; the count before the cap |
+| `warnings`, `warnings_total` | array, integer | always | run-time warnings with `t`, `block`, `code`, `block_index`, optional `instance_path` and `message`, in row then emission order, at most 16; the count before the cap |
 | `outputs` | array | always | one object per compared output (decision 40), sorted by canonical path bytes. Complete, at most 4,096 |
 | `unverified_outputs`, `unverified_outputs_total` | array of string, integer | always | canonical paths of the boundary outputs no `expected` source supplies, sorted, at most 64; the count before the cap |
 | `findings`, `findings_total` | array, integer | always | `{ "code", "at" }` per finding of the spec loader that concerns the top level or this reference, in the loader's order (the top-level fields sorted by name, then the reference's sorted by name, whatever the file's key order), at most 64; the count before the cap. The one code is `lbl-field-ignored`, and `at` is the field (`references[1].runController`) |
@@ -2004,7 +2004,7 @@ version repeated there.
 **33. Warnings are listed beside the findings, not inside them.** The body carries
 `load_warnings` and `load_warnings_total`, the vector body's two fields with the same content,
 order and cap, and `warnings` and `warnings_total` for the run-time warnings of the trace, each
-`{ "t", "block", "message" }` in row then emission order, at most 16. `findings` holds what the
+rows with `t`, `block`, `code`, `block_index`, optional `instance_path` and `message` in row then emission order, at most 16. `findings` holds what the
 spec loader reports about the spec. With both lists present, `--deny-warnings` means for
 `--commission` what it means for a vector run. Rejected: folding load warnings into `findings`
 (a `DiagCode` is the engine's word about the CXF, and one reader of both receipt kinds should

@@ -1,0 +1,14 @@
+{
+  "schema": "oce/vectors/v1",
+  "clock": { "step_s": 1, "horizon_s": 1 },
+  "scenarios": [{
+    "name": "same_message_distinct_emitters",
+    "inputs": { "b": false },
+    "expect": [
+      { "at_s": 0, "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false", "message": "b is false" } },
+      { "at_s": 0, "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false", "instance_path": "urn:verify:twins#top.first" } },
+      { "at_s": 0, "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false", "instance_path": "urn:verify:twins#top.second", "message": "other message" } },
+      { "at_s": 1, "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false" } }
+    ]
+  }]
+}

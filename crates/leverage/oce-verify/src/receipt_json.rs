@@ -280,11 +280,17 @@ pub(crate) fn failure(failure: &Failure) -> Json {
         Failure::DiagnosticMissing {
             expectation,
             block,
+            warning_code,
+            instance_path,
             message,
             ..
         } => {
             entries.push(entry("expectation", count(*expectation)));
             entries.push(entry("block", Json::str(block)));
+            entries.push(entry("warning_code", Json::str(warning_code.as_str())));
+            if let Some(path) = instance_path {
+                entries.push(entry("instance_path", Json::str(path)));
+            }
             if let Some(message) = message {
                 entries.push(entry("message", Json::str(message)));
             }
@@ -297,11 +303,17 @@ pub(crate) fn failure(failure: &Failure) -> Json {
 }
 
 pub(crate) fn warning(warning: &UnmatchedWarning) -> Json {
-    Json::object([
+    let mut entries = vec![
         entry("t", time(warning.t)),
         entry("block", Json::str(&warning.block)),
+        entry("code", Json::str(warning.code.as_str())),
+        entry("block_index", count(u64::from(warning.block_index))),
         entry("message", Json::str(&warning.message)),
-    ])
+    ];
+    if let Some(path) = &warning.instance_path {
+        entries.push(entry("instance_path", Json::str(path)));
+    }
+    Json::object(entries)
 }
 
 #[cfg(test)]

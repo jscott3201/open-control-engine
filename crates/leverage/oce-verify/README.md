@@ -70,7 +70,7 @@ println!("{}", run.receipt.to_canonical_json()); // `passed`, the body, `receipt
       "inputs": { "htg_vlv_cmd": 20.0, "clg_vlv_cmd": 30.0 },
       "expect": [
         { "output": "yFault", "from_s": 360, "to_s": 1800, "equals": true },
-        { "diagnostic": { "block": "CDL.Utilities.Assert", "message": "Both valves open." },
+        { "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false", "message": "Both valves open." },
           "at_s": 360 }
       ]
     },
@@ -97,7 +97,7 @@ println!("{}", run.receipt.to_canonical_json()); // `passed`, the body, `receipt
 | `mutants[]` | no | `path` (relative to this file: `/`-separated, no empty, `.` or `..` segment, no backslash, unique) and an optional `description`; at most 256 |
 | `scenarios[]` | yes | `name` (not empty, unique), optional `description`, optional `params`, `inputs`, `expect` |
 | `inputs` | yes | input name to a constant, or to a step list `[{ "t", "value" }]` from `t = 0` |
-| `expect[]` | yes | a window (`output`, `from_s`, `to_s`, `equals`), a tolerance window (`output`, `from_s`, `to_s`, `within`, `of`), either with an optional `when`, or an instant (`diagnostic { block, message? }`, `at_s`) |
+| `expect[]` | yes | a window (`output`, `from_s`, `to_s`, `equals`), a tolerance window (`output`, `from_s`, `to_s`, `within`, `of`), either with an optional `when`, or an instant (`diagnostic { block, code, instance_path?, message? }`, `at_s`) |
 | `envelope` | no | `funnel` (the default when absent) or `aligned-grid`: the envelope every tolerance window of the set is compared under |
 | `within` | with `of` | the six tolerance names `atolx`, `atoly`, `ltolx`, `ltoly`, `rtolx`, `rtoly`: each optional, at least one, finite and not negative, `ltolx` at most 1; an absent name is zero |
 | `of` | with `within` | the expected signal: a number, or a step list `[{ "t", "value" }]` of numbers whose first `t` is `from_s`, strictly increasing, none after `to_s` |
@@ -171,6 +171,7 @@ measured against.
 | `VerifyLimits::max_mutant_bytes` | 64 MiB, all mutants together | `too-many-mutant-bytes`, at bind, before any mutant loads | 256 mutants are never 2 GiB in memory; each one is also held to the engine's own `MAX_CXF_BYTES` |
 | `VerifyLimits::max_total_frames` | 2^24 = 16,777,216 | `too-many-frames` | `(N + 1) * scenarios * (1 + mutants)` for the whole run, at bind's budget step; the library's largest set runs 23,337 |
 | `VerifyLimits::max_total_instants` | 2^28 = 268,435,456 | `too-many-instants` | `(1 + mutants)` times every window's ticks and every diagnostic, at the budget step; the library's largest set compares 41,488 (the work-budget note) |
+| `VerifyLimits::max_total_pairing_work` | 2^25 = 33,554,432 | `compare-refused` with `work-limit-exceeded` | across the subject and all scored mutants: one unit per candidate examined, expectation enqueued, matched expectation visited to freeze its ordinal, and assignment; retries count in full |
 | `VerifyLimits::max_total_load_bytes` | 2^30 = 1,073,741,824 | `too-many-load-bytes` | the subject's and the supplied mutants' bytes times `1 + e + s` (`e` distinct edit lists, `s` scenarios), at the budget step; the library's largest is 847,757 |
 | `VerifyLimits::max_total_frame_bytes` | 2^40 = 1,099,511,627,776 | `too-many-frame-bytes` | `(N + 1) * s` times the same bytes, a frame weighted by the document that runs it, at the budget step; the library's largest is 426,133,620 |
 | `VerifyLimits::max_when_signals` | 16 names per `when` | `too-many-when-signals`, at load | a mask costs its names times its window's ticks; the note's work bound |
@@ -268,6 +269,7 @@ says where: a line and column for a refusal found in the text, a path such as
 | `invalid-tolerance` | a `within` with no name, a negative tolerance, or `ltolx` above 1 |
 | `of-not-from-window-start`, `of-step-after-window` | an `of` step list whose first `t` is not `from_s`, or with a `t` after `to_s` (an empty list and times that do not increase reuse the step-list codes) |
 | `when-empty`, `too-many-when-signals` | a `when` with no name, or more than 16 |
+| `unknown-warning-code` | a diagnostic cause outside the runtime warning registry; omitting `code` is `missing-key` |
 | `instant-off-cadence` | a diagnostic `at_s` that is not a tick |
 | `mutant-path-invalid`, `duplicate-mutant` | a mutant path that is absolute, has an empty, `.` or `..` segment or a backslash; a path listed twice |
 
@@ -346,13 +348,13 @@ never change a receipt byte. After the run, in order:
    load already rules out);
 4. every tick of every window and every diagnostic instant is compared. `equals` is exact for every
    type, a Real by its bits (`0` on a Real output is `+0.0` and does not equal `-0.0`; nothing
-   equals a NaN). A diagnostic expectation matches the class path in `block` and, when given, the
-   `message` byte for byte, at its tick, and is one instant. Matching is one to one: each
-   expectation takes one warning, so where two instances of a class warn at one tick, one
-   expectation leaves the second warning unmatched and two expectations take one each. Within a
-   tick the expectations that name a message pair first, then the block-only ones, each in
-   expectation order taking the earliest free warning it matches. Warnings no expectation took are
-   listed (at most 16, with `warnings_total`) and never change a verdict.
+   equals a NaN). A diagnostic instant requires the class and stable warning code and may narrow
+   them by exact `instance_path` and/or `message`. An empty `instance_path` is `empty-name` at
+   load; omit the key to accept any path. An unresolved path never satisfies a path
+   selector. In each executed tick/class/code group maximize one-to-one matches. Among maxima,
+   prefer matching more-specific expectations (more optional selectors), then earlier declarations.
+   With those matches fixed, choose the earliest emission ordinals in that order. Unmatched
+   warnings stay advisory, in emission order (at most 16, with the full `warnings_total`).
 
 A replay that ends in an error is `replay-failed` with a cause from a closed table
 (`REPLAY_FAILURE_CAUSES`: `trace-too-large`, `output-set-changed`, `grid-not-increasing`,
@@ -377,7 +379,7 @@ A replay that ends in an error is `replay-failed` with a cause from a closed tab
 | `mutant-load-failed`, `mutant-boundary-differs`, `mutant-identical` | an invalid mutant: refused by the engine, another boundary, or the subject's content id |
 | `mutant-param-refused` | a mutant that refuses an edit the subject admits, with its cause (`MUTANT_PARAM_REFUSAL_CAUSES`) |
 | `run-refused` | a run-class engine refusal |
-| `compare-refused` | a tolerance window the envelope gave no result for, with its cause (`COMPARE_REFUSAL_CAUSES`: the port's ten codes and `reference-outside-envelope`) |
+| `compare-refused` | exhausted diagnostic pairing work (`work-limit-exceeded`), or a tolerance window the envelope gave no result for, with its cause (`COMPARE_REFUSAL_CAUSES`: the port's ten codes and `reference-outside-envelope`) |
 | `replay-failed` | any other replay error, with its cause |
 | `window-uncovered` | a window with no executed tick after a run that refused no frame |
 
@@ -450,7 +452,9 @@ one object per scenario: its verdict, its effective parameter edits by canonical
 then by
 expectation, at most 16 with `failures_total`; when a frame was refused the last slot is kept for
 its `frame-refused` record, so earlier mismatches never push it out) and unmatched warnings (at
-most 16 with `warnings_total`). When the set lists a mutant, the body has a `mutants` section:
+most 16 with `warnings_total`): each records class, code, executable-local `block_index`, optional
+resolved `instance_path`, time and message. `diagnostic-missing` records `warning_code` beside its
+own failure code and echoes any requested path and message. When the set lists a mutant, the body has a `mutants` section:
 - its `status` (`scored`, or `not_run` when the subject did not pass);
 - `total`, `caught` and `survived`;
 - one entry per listed mutant in file order, each with its `path`, its `digest`

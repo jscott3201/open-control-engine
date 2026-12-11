@@ -18,7 +18,9 @@ fn window(from_s: &str, to_s: &str) -> String {
 }
 
 fn instant(at_s: &str) -> String {
-    format!("{{\"diagnostic\": {{\"block\": \"B\"}}, \"at_s\": {at_s}}}")
+    format!(
+        "{{\"diagnostic\": {{\"block\": \"B\", \"code\": \"assert-condition-false\"}}, \"at_s\": {at_s}}}"
+    )
 }
 
 fn steps(times: &[&str]) -> String {

@@ -26,7 +26,8 @@
       "expect": [
         { "output": "yFault", "from_s": 0, "to_s": 240, "equals": false },
         { "output": "yFault", "from_s": 360, "to_s": 1800, "equals": true },
-        { "diagnostic": { "block": "CDL.Utilities.Assert", "message": "Both valves open." },
+        { "diagnostic": { "block": "CDL.Utilities.Assert", "code": "assert-condition-false",
+                          "instance_path": "urn:example#top.valveAssert", "message": "Both valves open." },
           "at_s": 360 }
       ]
     },

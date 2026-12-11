@@ -343,9 +343,12 @@ pub enum Failure {
         /// and positive infinity for an out-of-range output.
         exceedance: f64,
     },
-    /// `diagnostic-missing`: no warning at the expectation's tick matched its block (and
-    /// message, when it gave one).
+    /// `diagnostic-missing`: no warning was paired with this expectation at its tick.
     DiagnosticMissing {
+        /// The requested cause (distinct from this failure's `diagnostic-missing` code).
+        warning_code: oce_api::RuntimeWarningCode,
+        /// Exact authored IRI requested, if any.
+        instance_path: Option<String>,
         /// The expectation's index in the scenario's `expect` list.
         expectation: u64,
         /// The tick's time, seconds.
@@ -395,12 +398,31 @@ impl Failure {
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct UnmatchedWarning {
+    /// Stable warning cause.
+    pub code: oce_api::RuntimeWarningCode,
+    /// Index local to the executable that emitted this warning.
+    pub block_index: u32,
+    /// Authored instance IRI when resolved by the executing host.
+    pub instance_path: Option<String>,
     /// The model time the engine stamped on the warning, seconds.
     pub t: f64,
     /// The producing block's class path (`CDL.Utilities.Assert`): a class, not an instance.
     pub block: String,
     /// The warning's text.
     pub message: String,
+}
+
+impl From<&oce_replay::DiagnosticRow> for UnmatchedWarning {
+    fn from(row: &oce_replay::DiagnosticRow) -> Self {
+        Self {
+            t: row.time,
+            block: row.block.clone(),
+            code: row.code,
+            block_index: row.block_index,
+            instance_path: row.instance_path.clone(),
+            message: row.message.clone(),
+        }
+    }
 }
 
 /// One scenario of a vector receipt.
