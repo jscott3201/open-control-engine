@@ -20,7 +20,17 @@ pub const PARAM_ROW_PLACEHOLDER: &str = "<row>";
 pub const PARAM_COL_PLACEHOLDER: &str = "<col>";
 
 /// A catalog parameter name, classified by how many flattened indices it carries.
+///
+/// ```compile_fail,E0004
+/// use oce_blocks::ParamNameTemplate::{self, *};
+/// fn inspect(value: ParamNameTemplate<'_>) {
+///     match value {
+///         Scalar(..) | Vector { .. } | Matrix { .. } => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParamNameTemplate<'a> {
     /// A scalar parameter, named verbatim (`nin`, `k`).
     Scalar(&'a str),

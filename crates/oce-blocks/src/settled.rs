@@ -26,6 +26,7 @@ use crate::read_bool;
 ///
 /// Reported by [`crate::Block::event_signal`]; it is a property of the class, never of a
 /// parameter value, so no `set_param` edit can change it.
+/// Deliberately exhaustive (#367): event scheduling depends on the signal's timing.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum EventSignal {
     /// Anything else: a level (host inputs, constants, comparators, other stateful blocks,

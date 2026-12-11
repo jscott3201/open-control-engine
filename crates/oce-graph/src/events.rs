@@ -46,6 +46,16 @@ use crate::Schedule;
 const NONE: u32 = u32::MAX;
 
 /// Where one shadow value triple `(w, s, i)` comes from (`i` at the initial frame only).
+///
+/// ```compile_fail,E0004
+/// use oce_graph::ShadowSource::{self, *};
+/// fn inspect(value: ShadowSource) {
+///     match value {
+///         Level(..) | Pulse(..) | Sample(..) | Node(..) => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShadowSource {
     /// A level (or an inactive input): `w = s = i =` the current value of this connector.
@@ -61,6 +71,12 @@ pub enum ShadowSource {
 
 /// What the event plan decided for one block that declares settled event inputs
 /// ([`EventPlan::census`]).
+///
+/// ```compile_fail,E0639
+/// use oce_graph::ConsumerCensus;
+/// fn rebuild(row: ConsumerCensus) { let _ = ConsumerCensus { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ConsumerCensus {
     /// The block (`BlockId.0`).

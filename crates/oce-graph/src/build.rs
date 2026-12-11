@@ -30,6 +30,12 @@ pub fn build_driver_of(model: &Model) -> Vec<ConnectorId> {
 /// The direct-feedthrough dependency graph over connector vertices (`01` §4.4), held as adjacency
 /// lists in dense `ConnectorId` space (0-based). An edge `u → v` means **`u` must be finalized
 /// before `v`**, so `v` depends on `u`.
+///
+/// ```compile_fail,E0639
+/// use oce_graph::FeedthroughDag;
+/// fn rebuild(row: FeedthroughDag) { let _ = FeedthroughDag { ..row }; }
+/// ```
+#[non_exhaustive]
 pub struct FeedthroughDag {
     /// Number of connector vertices (equals `model.connectors.len()`).
     pub n: usize,

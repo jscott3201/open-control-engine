@@ -103,6 +103,12 @@ impl fmt::Display for EventInputHints<'_> {
 }
 
 /// The frozen per-tick evaluation order, computed once in BUILD and reused every tick (`01` §6.2).
+///
+/// ```compile_fail,E0639
+/// use oce_graph::Schedule;
+/// fn rebuild(row: Schedule) { let _ = Schedule { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct Schedule {
     /// Blocks in topological evaluation order (block granularity; the hot loop iterates this).
@@ -123,6 +129,12 @@ pub struct Schedule {
 pub type CompiledSchedule = Schedule;
 
 /// A `[S]` block's fixed-size state region within [`RunState::words`] (`01` §7).
+///
+/// ```compile_fail,E0639
+/// use oce_graph::StateSlot;
+/// fn rebuild(row: StateSlot) { let _ = StateSlot { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct StateSlot {
     /// The owning block instance.
@@ -133,8 +145,22 @@ pub struct StateSlot {
     pub len: usize,
 }
 
+impl StateSlot {
+    /// Describe a block's region by its offset and length in state words.
+    #[must_use]
+    pub const fn new(block: BlockId, offset: usize, len: usize) -> Self {
+        Self { block, offset, len }
+    }
+}
+
 /// All mutable execution state — one per running model instance, owned by the engine handle.
 /// The **sole** mutable structure on the tick (`01` §7).
+///
+/// ```compile_fail,E0639
+/// use oce_graph::RunState;
+/// fn rebuild(row: RunState) { let _ = RunState { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct RunState {
     /// Flat connector-value array, indexed by `ConnectorId.0`. These are the values that persist
@@ -173,6 +199,7 @@ pub struct RunState {
 /// [`instance_iri`](oce_model::BlockInstance::instance_iri). Hand-built graphs without one are
 /// rendered from the block class IRI and the dense block/connector ids
 /// (`<class-iri>#b<block>.<dir>#c<conn>` or `<class-iri>#b<block>`).
+/// Literal construction is part of the API (#367): callers supply connector paths by name.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConnectorPath(pub String);
 

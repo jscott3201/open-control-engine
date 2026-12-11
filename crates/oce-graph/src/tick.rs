@@ -29,6 +29,7 @@ use crate::{BuildError, MAX_STATE_WORDS, RunState, Schedule, ShadowSource, State
 /// The per-tick evaluation bundle (`01` §9): the frozen artifacts (`model`, `schedule`, immutable
 /// block impls) plus the sole mutable [`RunState`]. The block impls are `&` (not `&mut`): the arena
 /// model keeps every `Block` method `&self`, with all mutable `[S]` state in `RunState.words`.
+/// Literal construction is part of the API (#367): the caller supplies the tick's execution context.
 pub struct EvalContext<'a> {
     /// The flattened model the schedule was compiled from.
     pub model: &'a Model,

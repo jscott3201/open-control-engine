@@ -33,6 +33,7 @@ use crate::EnumClassId;
 pub const OBC_PACKAGE: &str = "Buildings.Controls.OBC.";
 
 /// Whether a table row is an enumeration type or a package of Integer constants.
+/// Deliberately exhaustive (#367): each enumeration kind needs a grounding rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum EnumerationKind {
     /// A Modelica `type … = enumeration(…)`: a valid parameter and connector type whose values are
@@ -44,6 +45,7 @@ pub enum EnumerationKind {
 }
 
 /// The value one member of a table row stands for.
+/// Deliberately exhaustive (#367): each member needs an explicit ground representation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum MemberValue {
     /// A member of an enumeration: its one-based source ordinal.

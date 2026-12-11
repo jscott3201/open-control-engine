@@ -39,6 +39,11 @@ pub enum RunMode {
 /// class parameter rules where they can be represented as static single-parameter bounds; `unit`
 /// and `quantity` remain `None` until per-parameter attribute provenance is carried on
 /// `oce_model::ParamTable`. Surfaced as the third element of [`ParamTable::iter`].
+///
+/// ```compile_fail,E0639
+/// use oce_api::ParamAttrs;
+/// fn rebuild(row: ParamAttrs) { let _ = ParamAttrs { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamAttrs {

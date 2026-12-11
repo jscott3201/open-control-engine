@@ -48,7 +48,7 @@ fn expected(block: BlockId, pass: Pass, site: Site, kind: NonFinite) -> Evaluati
     EvaluationFault {
         block,
         pass,
-        fault: Fault { site, kind },
+        fault: Fault::new(site, kind),
     }
 }
 

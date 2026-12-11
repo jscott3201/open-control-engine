@@ -54,6 +54,15 @@ pub enum CatalogValueKind {
 
 /// How the default catalog describes a class's ports. Use [`crate::class_ports()`] for the
 /// declared or generated names of the configured interface.
+///
+/// ```compile_fail,E0004
+/// use oce_api::CatalogPortNaming::{self, *};
+/// fn inspect(value: CatalogPortNaming) {
+///     match value {
+///         Named | Positional | WidthDriven => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPortNaming {
@@ -67,6 +76,11 @@ pub enum CatalogPortNaming {
 }
 
 /// One default-parameter resolved port, in declaration/index order.
+///
+/// ```compile_fail,E0639
+/// use oce_api::CatalogPort;
+/// fn rebuild(row: CatalogPort) { let _ = CatalogPort { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogPort {
@@ -97,6 +111,11 @@ pub enum CatalogDefault {
 }
 
 /// One parameter-default declaration, in registry declaration order.
+///
+/// ```compile_fail,E0639
+/// use oce_api::CatalogParamDefault;
+/// fn rebuild(row: CatalogParamDefault) { let _ = CatalogParamDefault { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogParamDefault {
@@ -111,6 +130,11 @@ pub struct CatalogParamDefault {
 /// Port counts describe default parameters; statefulness is a conservative class hint.
 /// Resolved instance behavior remains authoritative. Units and quantities are not available
 /// in this catalog. Strings are static source metadata; vectors may be cloned and owned freely.
+///
+/// ```compile_fail,E0639
+/// use oce_api::CatalogEntry;
+/// fn rebuild(row: CatalogEntry) { let _ = CatalogEntry { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogEntry {

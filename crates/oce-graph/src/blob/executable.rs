@@ -134,6 +134,17 @@ pub struct Executable<'a> {
 pub(super) mod checked;
 
 /// Why [`Executable::restore_state_words`] refused a word slice. Nothing was written.
+///
+/// ```compile_fail,E0004
+/// use oce_graph::blob::StateWordsRefusal::{self, *};
+/// fn inspect(value: StateWordsRefusal) {
+///     match value {
+///         FrameTainted | LengthMismatch { .. } | NotInitial
+///         | NoStateContract { .. } | InvalidRegion { .. } => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateWordsRefusal {
     /// A frame unwound during evaluation. Replacing words alone cannot repair the connectors

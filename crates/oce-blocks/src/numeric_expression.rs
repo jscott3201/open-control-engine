@@ -164,8 +164,53 @@ names! {
 
 /// Identifies an arithmetic site independently of its address or diagnostic spelling.
 /// Values are explicit: adding an operation does not renumber an existing site.
+///
+/// ```compile_fail,E0004
+/// use oce_blocks::numeric::Expression::{self, *};
+/// fn inspect(value: Expression) {
+///     match value {
+///         AngularFrequency | CheckpointDifference | CheckpointFraction
+///         | CheckpointIncrement | ClockTolerance | CycleIndex | DecimalFactor
+///         | DelayElapsedTime | DelayThreshold | DelayedTime | DerivativeDifference
+///         | DerivativeGain | DerivativeScale | DerivativeSeed
+///         | DerivativeSeedOffset | DerivativeSeedProduct | DerivativeTerm
+///         | DerivativeTime | DryAirEnthalpy | DryBulbTerm | DutyChange | DwellGap
+///         | ElapsedTime | ElapsedWindows | EndTime | FallingStep | FilterIncrement
+///         | FilterNumerator | FilterStepRatio | FilteredValue | FoldedPhase
+///         | HoldElapsedTime | HoldIncrement | HoldTimer | HumidityRatio
+///         | HumiditySquareRoot | HumidityToPower15 | IcePressureExponent
+///         | IcePressurePowerNegative125 | IcePressurePowerNegative15
+///         | IcePressureTermNegative125 | IcePressureTermNegative15
+///         | IceSublimationPressure | IntegerTableEntry | IntegralIncrement
+///         | IntegralSum | Intercept | InterpolatedIntegral | InterpolatedValue
+///         | InterpolationFraction | LiquidPressureExponentTerm
+///         | LiquidSaturationPressure | LogVaporPressure | LowerHysteresisThreshold
+///         | MinimumCyclePeriod | MoistureContribution | Multiple | NormalizedError
+///         | OffsetTime | PercentHumidity | PeriodicRange | PeriodicTableTime
+///         | Phase | PhaseAdvance | PressureDifference | PreviousMaximum
+///         | ProofTimerElapsedTime | ProportionalPlusDerivative | ProportionalTerm
+///         | Quotient | RampIncrement | RampProduct | ResetIntegralTerm | Rise
+///         | RisingStep | Run | SampleBoundary | SampleBoundaryOffset
+///         | SampleClockTolerance | SampleElapsedTime | SampleIndex | SamplePhase
+///         | SamplePhaseMultiple | SamplePhaseQuotient | SampleSum | ScaledInput
+///         | ScaledPhase | ScaledTableTime | SegmentDuration | SegmentElapsedTime
+///         | SetpointMinusMeasurement | ShiftInPeriods | Slope
+///         | SlopeTimesLimitedInput | SlopeTimesX2 | SolarEventSeconds
+///         | SolarEventTime | StageDeadline | Sum | TableDifference
+///         | TableElapsedTime | TableIncrement | TemperaturePlusHumidity
+///         | TimeSinceAnchor | TimerThreshold | UnixTime | UnlimitedOutput
+///         | UpperHysteresisThreshold | VaporEnthalpy | VaporPressure
+///         | WeightedFilterInput | WeightedSum | WeightedTerm | WholePeriods
+///         | WindowClockTolerance | WindowIntegral | IntegralSlope
+///         | AntiWindupNumerator | AntiWindupDenominator | AntiWindupCorrection
+///         | CorrectedIntegralError | IntegralGain | SampleDifference
+///         | FirstSampleCutoff => (),
+///     }
+/// }
+/// ```
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Expression {
     /// `angular frequency`.
     AngularFrequency = 0,

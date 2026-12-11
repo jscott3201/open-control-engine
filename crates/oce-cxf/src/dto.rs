@@ -1,4 +1,5 @@
 //! Layer A — the **lossless** JSON-LD DTO (doc 04 §6).
+//! Literal construction is part of the API (#367): editing tools assemble the CXF wire tree.
 //!
 //! Layer A mirrors the CXF JSON-LD 1:1. Its contract (RT-1): `parse_document` then serialize
 //! **reproduces the input losslessly**, modulo JSON key ordering / whitespace — editing tools and

@@ -41,6 +41,11 @@ use oce_model::{ParamTable, Value};
 use crate::{DefaultLiteral, DefaultSource, PortKind, port_names, registry};
 
 /// One resolved port: its contract name and its signal kind.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::ResolvedPort;
+/// fn rebuild(row: ResolvedPort) { let _ = ResolvedPort { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedPort {
@@ -55,6 +60,11 @@ pub struct ResolvedPort {
 }
 
 /// The resolved interface of one class at one parameter table, in signature index order.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::ResolvedPorts;
+/// fn rebuild(row: ResolvedPorts) { let _ = ResolvedPorts { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedPorts {
@@ -67,6 +77,7 @@ pub struct ResolvedPorts {
 }
 
 /// Which side of a block interface a [`ResolvedPortsError::LayoutMismatch`] concerns.
+/// Deliberately exhaustive (#367): port resolution must select the correct declaration list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PortSide {
     /// Input ports.

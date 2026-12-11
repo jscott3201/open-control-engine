@@ -76,10 +76,7 @@ fn restore_checks_occupied_checkpoint_integrals_before_installing_structurally_v
         Err(RestoreFault::Numeric(EvaluationFault {
             block,
             pass: Pass::StateEntry,
-            fault: Fault {
-                site: Site::State(first),
-                kind: NonFinite::NegativeInfinity
-            },
+            fault: Fault::new(Site::State(first), NonFinite::NegativeInfinity),
         }))
     );
     assert_eq!(exec.state_words(), accepted);

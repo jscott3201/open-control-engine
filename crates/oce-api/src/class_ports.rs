@@ -33,6 +33,11 @@ use crate::{CatalogDefault, CatalogPortKind};
 pub use oce_blocks::{PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER};
 
 /// One resolved port of a configured block: its contract name and signal kind.
+///
+/// ```compile_fail,E0639
+/// use oce_api::ClassPort;
+/// fn rebuild(row: ClassPort) { let _ = ClassPort { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassPort {
@@ -47,6 +52,11 @@ pub struct ClassPort {
 }
 
 /// The resolved interface of one class at one parameter set, in port index order.
+///
+/// ```compile_fail,E0639
+/// use oce_api::ClassPorts;
+/// fn rebuild(row: ClassPorts) { let _ = ClassPorts { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassPorts {
@@ -171,6 +181,11 @@ pub fn class_ports(
 }
 
 /// One parameter of a class, as an author sees it.
+///
+/// ```compile_fail,E0639
+/// use oce_api::ClassParameter;
+/// fn rebuild(row: ClassParameter) { let _ = ClassParameter { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassParameter {
@@ -191,6 +206,11 @@ pub struct ClassParameter {
 }
 
 /// Authoring metadata for one registered class. Not part of the revision-1 catalog JSON.
+///
+/// ```compile_fail,E0639
+/// use oce_api::ClassMetadata;
+/// fn rebuild(row: ClassMetadata) { let _ = ClassMetadata { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassMetadata {

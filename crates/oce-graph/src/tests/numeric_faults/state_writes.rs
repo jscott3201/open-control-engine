@@ -47,10 +47,7 @@ fn assert_emit_only(class: &str, params: &[(&str, Value)], frames: &[(f64, &[Val
     block.emit_from_state(&ctx, values, &words, &mut |_, _| {});
     assert_eq!(
         cell.take(),
-        Some(Fault {
-            site,
-            kind: NonFinite::Nan
-        }),
+        Some(Fault::new(site, NonFinite::Nan)),
         "{class} emit"
     );
     block.update_state(&ctx, values, &mut words);

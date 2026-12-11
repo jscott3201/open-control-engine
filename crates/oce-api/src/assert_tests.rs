@@ -14,12 +14,7 @@ struct WarningBlock;
 
 impl Block for WarningBlock {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "test.WarningBlock",
-            inputs: &[],
-            outputs: &[],
-            stateful: false,
-        };
+        static SIG: BlockSignature = BlockSignature::new("test.WarningBlock", &[], &[], false);
         &SIG
     }
 

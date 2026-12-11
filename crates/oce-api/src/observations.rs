@@ -8,6 +8,11 @@ use oce_model::Value;
 use crate::{Engine, OcError};
 
 /// An owned warning emitted during a completed frame, not an equipment interlock.
+///
+/// ```compile_fail,E0639
+/// use oce_api::AssertEvent;
+/// fn rebuild(row: AssertEvent) { let _ = AssertEvent { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct AssertEvent {

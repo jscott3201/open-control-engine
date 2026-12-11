@@ -42,7 +42,13 @@ use crate::{MAX_RESOLVED_PORT_WIDTH, ParamRule, registry};
 /// column among them, how many distinct cells there are, and the position (in the table) of the
 /// cell with the largest row, then column. Indices are canonical decimals; a cell with an index
 /// of zero is counted in `zero_index`, not in the shape.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::BoundCells;
+/// fn rebuild(row: BoundCells) { let _ = BoundCells { ..row }; }
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct BoundCells {
     /// The largest row index bound.
     pub rows: usize,

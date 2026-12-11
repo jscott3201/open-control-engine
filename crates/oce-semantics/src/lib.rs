@@ -21,6 +21,7 @@ use oce_model::{Attrs, ConnectorId, Dir, ModelGraph, ValueType};
 /// The point type inferred for a connector (`05` §5; `06` §2.1). `Mode` is an open-control
 /// extension to the §7.7.5 Table 7.3 column (collapsed to AI/AO by direction in a conformant
 /// export).
+/// Deliberately exhaustive (#367): each point type needs an explicit projection.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PointType {
     /// Analog input (`RealInput`).
@@ -40,6 +41,16 @@ pub enum PointType {
 /// CXF-loaded connectors use their source IRI; hand-built/no-IRI connectors use their dense
 /// [`ConnectorId`] as a deterministic fallback inside this side table. The store projection maps
 /// the same rule onto its `DomainKey` string space.
+///
+/// ```compile_fail,E0004
+/// use oce_semantics::PointKey::{self, *};
+/// fn inspect(value: PointKey) {
+///     match value {
+///         Iri(..) | Connector(..) => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum PointKey {
     /// Source connector IRI.
@@ -58,6 +69,7 @@ impl PointKey {
 
 /// Trend interval resolved from CDL semantic metadata. `OnChange` is the `interval=0` COV
 /// sentinel and is kept distinct from periodic intervals.
+/// Deliberately exhaustive (#367): each interval needs a persistence policy.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrendInterval {
     /// Record on every value change (`interval=0`).
@@ -68,6 +80,12 @@ pub enum TrendInterval {
 }
 
 /// Effective trend configuration for one point.
+///
+/// ```compile_fail,E0639
+/// use oce_semantics::TrendSpec;
+/// fn rebuild(row: TrendSpec) { let _ = TrendSpec { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TrendSpec {
     /// The resolved interval.
@@ -96,6 +114,12 @@ impl Default for TrendSpec {
 }
 
 /// Effective non-computational metadata for one store-visible point.
+///
+/// ```compile_fail,E0639
+/// use oce_semantics::EffectivePoint;
+/// fn rebuild(row: EffectivePoint) { let _ = EffectivePoint { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct EffectivePoint {
     /// Stable metadata key.
@@ -123,6 +147,12 @@ pub struct EffectivePoint {
 }
 
 /// The thin, data-only result of semantic resolution.
+///
+/// ```compile_fail,E0639
+/// use oce_semantics::ResolvedSemantics;
+/// fn rebuild(row: ResolvedSemantics) { let _ = ResolvedSemantics { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct ResolvedSemantics {
     /// Effective metadata in connector arena order.

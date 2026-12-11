@@ -36,12 +36,7 @@ struct TestBlock {
 
 impl Block for TestBlock {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "test.TestBlock",
-            inputs: &[],
-            outputs: &[],
-            stateful: false,
-        };
+        static SIG: BlockSignature = BlockSignature::new("test.TestBlock", &[], &[], false);
         &SIG
     }
     fn kind(&self) -> BlockKind {
@@ -96,12 +91,7 @@ pub(super) struct WarningSource;
 
 impl Block for WarningSource {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "test.WarningSource",
-            inputs: &[],
-            outputs: &[],
-            stateful: false,
-        };
+        static SIG: BlockSignature = BlockSignature::new("test.WarningSource", &[], &[], false);
         &SIG
     }
     fn kind(&self) -> BlockKind {

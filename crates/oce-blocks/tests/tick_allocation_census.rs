@@ -52,12 +52,8 @@ struct FirstTickAllocation;
 
 impl Block for FirstTickAllocation {
     fn signature(&self) -> &'static BlockSignature {
-        static SIGNATURE: BlockSignature = BlockSignature {
-            class_path: "Test.FirstTickAllocation",
-            inputs: &[],
-            outputs: &[],
-            stateful: true,
-        };
+        static SIGNATURE: BlockSignature =
+            BlockSignature::new("Test.FirstTickAllocation", &[], &[], true);
         &SIGNATURE
     }
 

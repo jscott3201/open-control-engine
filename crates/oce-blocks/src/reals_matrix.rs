@@ -140,7 +140,17 @@ impl Block for MatrixGain {
 }
 
 /// Reduction direction for row-wise or column-wise matrix reducers.
+///
+/// ```compile_fail,E0004
+/// use oce_blocks::MatrixReductionAxis::{self, *};
+/// fn inspect(value: MatrixReductionAxis) {
+///     match value {
+///         Rows | Columns => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum MatrixReductionAxis {
     /// Reduce each row independently.
     Rows,

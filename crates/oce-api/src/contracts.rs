@@ -24,6 +24,11 @@ pub enum ContractDomain {
 /// Catalog uses JSON Schema 2020-12 for its canonical JSON. Other domains describe actual Rust
 /// shapes and semantics in JSON; they do not introduce JSON codecs. Schema revisions are separate
 /// from state wire, execution ABI, registry fingerprint, or host build-compatibility identity.
+///
+/// ```compile_fail,E0639
+/// use oce_api::ContractDescriptor;
+/// fn rebuild(row: ContractDescriptor) { let _ = ContractDescriptor { ..row }; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ContractDescriptor {
