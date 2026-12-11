@@ -23,12 +23,7 @@ fn an_output_counts_its_instants_once_and_once_more_per_indicator() {
 
 #[test]
 fn a_trace_row_is_replays_formula_and_the_trace_is_held_to_its_bytes_before_the_replay() {
-    let input = |value_type| InputDefinition {
-        path: "urn:x#top.u".to_owned(),
-        value_type,
-        min: None,
-        max: None,
-    };
+    let input = |value_type| InputDefinition::new("urn:x#top.u", value_type, None, None);
     let inputs = [input(ValueType::Real), input(ValueType::Boolean)];
     let outputs = [ValueType::Real, ValueType::Integer, ValueType::Boolean];
     // 9 for the time and status, 17 for the outputs, 9 for the retained inputs.

@@ -13,21 +13,16 @@ use oce_replay::{
 };
 
 fn real(path: &str) -> InputDefinition {
-    InputDefinition {
-        path: path.to_owned(),
-        value_type: ValueType::Real,
-        min: None,
-        max: None,
-    }
+    InputDefinition::new(path, ValueType::Real, None, None)
 }
 
 fn bounded(path: &str, lo: f64, hi: f64) -> InputDefinition {
-    InputDefinition {
-        path: path.to_owned(),
-        value_type: ValueType::Real,
-        min: Some(Value::Real(lo)),
-        max: Some(Value::Real(hi)),
-    }
+    InputDefinition::new(
+        path,
+        ValueType::Real,
+        Some(Value::Real(lo)),
+        Some(Value::Real(hi)),
+    )
 }
 
 fn inputs() -> Vec<InputDefinition> {
@@ -35,12 +30,7 @@ fn inputs() -> Vec<InputDefinition> {
         real("plant.ahu1.TSup"),
         bounded("plant.ahu1.uDam", 0.0, 1.0),
         real("plant.ahu2.TSup"),
-        InputDefinition {
-            path: "plant.ahu2.uMode".to_owned(),
-            value_type: ValueType::Integer,
-            min: None,
-            max: None,
-        },
+        InputDefinition::new("plant.ahu2.uMode", ValueType::Integer, None, None),
     ]
 }
 
@@ -214,12 +204,12 @@ fn malformed_specs_and_engine_inputs_are_refused() {
         Err(MapError::InputsNotCanonical { .. })
     ));
     let mut with_string = inputs();
-    with_string.push(InputDefinition {
-        path: "plant.z".to_owned(),
-        value_type: ValueType::String,
-        min: None,
-        max: None,
-    });
+    with_string.push(InputDefinition::new(
+        "plant.z",
+        ValueType::String,
+        None,
+        None,
+    ));
     assert_eq!(
         InputMap::resolve(
             &with_string,

@@ -33,12 +33,7 @@ fn an_engine_version_is_spelled_major_minor_patch_in_plain_decimal() {
 }
 
 fn input(path: &str, value_type: ValueType) -> InputDefinition {
-    InputDefinition {
-        path: path.to_owned(),
-        value_type,
-        min: None,
-        max: None,
-    }
+    InputDefinition::new(path, value_type, None, None)
 }
 
 fn simple_controller() -> ValueType {

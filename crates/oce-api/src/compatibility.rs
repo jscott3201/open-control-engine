@@ -261,10 +261,22 @@ impl fmt::Display for CompatibilityDescriptor {
     }
 }
 
-/// Closed first-cause outcome of [`CompatibilityDescriptor::check_compatible`].
+/// First-cause outcome of [`CompatibilityDescriptor::check_compatible`].
 ///
 /// Equality is required, never inferred from SemVer ranges. These causes describe public facts
 /// only; they are not state restore errors or security decisions. Display text is explanatory.
+///
+/// ```compile_fail,E0004
+/// use oce_api::CompatibilityMismatch::{self, *};
+/// fn inspect(value: CompatibilityMismatch) {
+///     match value {
+///         DescriptorRevision | CatalogSchema | CatalogContent | IoSchema
+///         | ValueSchema | ParameterSchema | ExecutionProfile | Build
+///         | ContentIdPresence | ContentIdMismatch => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ///
 /// ```

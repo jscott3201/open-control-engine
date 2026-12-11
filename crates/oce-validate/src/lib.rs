@@ -102,6 +102,12 @@ mod tests;
 
 /// A validation failure carrying the `shall`-level (error-severity) [`oce_diag::Diagnostic`]s that
 /// blocked the load. Warnings, when present, are returned on the success path instead.
+///
+/// ```compile_fail,E0639
+/// use oce_validate::ValidationError;
+/// fn rebuild(row: ValidationError) { let _ = ValidationError { ..row }; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, thiserror::Error)]
 #[error("validation failed with {} shall-level diagnostic(s)", .diagnostics.len())]
 ///
@@ -112,6 +118,25 @@ mod tests;
 pub struct ValidationError {
     /// The `shall`-level (error) diagnostics, in the pinned deterministic order.
     pub diagnostics: Vec<Diagnostic>,
+}
+
+impl ValidationError {
+    /// Take the producer's diagnostics in their original order, without sorting or filtering.
+    /// Does not check severity or require a nonempty list.
+    ///
+    /// ```
+    /// use oce_diag::{DiagCode, Diagnostic};
+    /// use oce_validate::ValidationError;
+    ///
+    /// let first = Diagnostic::error(DiagCode::UnitQuantityMismatch, "first").with_subject("z");
+    /// let next = Diagnostic::error(DiagCode::UnitQuantityMismatch, "next").with_subject("a");
+    /// let error = ValidationError::from_diagnostics(vec![first.clone(), next.clone(), first.clone()]);
+    /// assert_eq!(error.diagnostics, [first.clone(), next, first]);
+    /// ```
+    #[must_use]
+    pub fn from_diagnostics(diagnostics: Vec<Diagnostic>) -> Self {
+        Self { diagnostics }
+    }
 }
 
 /// Whether `value` satisfies the engine-wide parameter finiteness rule (issue #362).
@@ -286,7 +311,7 @@ fn finish(model: &ModelGraph, diags: Findings) -> Result<Vec<Diagnostic>, Valida
     diags.extend(closing);
     if oce_diag::has_errors(&diags) {
         let diagnostics = diags.into_iter().filter(Diagnostic::is_error).collect();
-        Err(ValidationError { diagnostics })
+        Err(ValidationError::from_diagnostics(diagnostics))
     } else {
         Ok(diags)
     }

@@ -10,7 +10,18 @@ use crate::{
 /// Inclusive canonical per-record byte limit: 64 MiB. Hosts also bound transport/envelope buffering.
 pub const MAX_REPLAY_BYTES: usize = 64 * 1024 * 1024;
 
-/// Closed replay comparison policy. This is not a conformance tolerance or platform qualification.
+/// Replay comparison policy. Revision 1 accepts only [`Self::ExactBits`].
+/// This is not a conformance tolerance or platform qualification.
+///
+/// ```compile_fail,E0004
+/// use oce_api::ReplayExactness::{self, *};
+/// fn inspect(value: ReplayExactness) {
+///     match value {
+///         ExactBits => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ///
 /// ```
@@ -51,6 +62,23 @@ impl fmt::Display for ReplayContentId {
 /// Compatibility checks descriptor fields in canonical order, then target. Comparison checks
 /// compatibility/placement, time, inputs, outputs, then diagnostics (each in stored order).
 /// Index-bearing mismatches name the first unequal row, or the common length on count mismatch.
+///
+/// ```compile_fail,E0004
+/// use oce_api::ReplayError::{self, *};
+/// fn inspect(value: ReplayError) {
+///     match value {
+///         TooLarge { .. } | Header | UnsupportedFormat { .. } | Length { .. }
+///         | Integrity | WorkspaceLimit | UnsupportedExactness { .. }
+///         | UnknownPlacement { .. } | UnknownValue { .. } | UnknownSeverity { .. }
+///         | UnknownWarningCode { .. } | Utf8 { .. } | Noncanonical { .. }
+///         | MalformedDescriptor | EnumDomain { .. } | NonFiniteTime
+///         | DescriptorMismatch(..) | TargetMismatch | TimeMismatch
+///         | InputMismatch { .. } | OutputMismatch { .. }
+///         | DiagnosticMismatch { .. } => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 ///
 /// ```
@@ -273,7 +301,7 @@ impl ReplayRecord {
         1
     }
 
-    /// Closed comparison policy, never a tolerance policy.
+    /// Replay comparison policy. Revision 1 accepts only [`ReplayExactness::ExactBits`].
     #[must_use]
     pub fn exactness(&self) -> ReplayExactness {
         ReplayExactness::ExactBits

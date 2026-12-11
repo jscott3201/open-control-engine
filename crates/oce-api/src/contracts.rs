@@ -1,6 +1,17 @@
 //! Packaged, versioned shape and semantic descriptors for the supported host facade.
 
 /// Independently versioned facade contract domain.
+///
+/// ```compile_fail,E0004
+/// use oce_api::ContractDomain::{self, *};
+/// fn inspect(value: ContractDomain) {
+///     match value {
+///         Catalog | Diagnostics | Io | Values | Parameters | Assertions
+///         | ExecutionProfile => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ///
 /// ```
