@@ -42,7 +42,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
 - **Breaking:** Out-of-tree adapters must use named constructors instead of struct literals for
   `PointSample`, `PointWrite`, `EquipmentDto`, `RelationDto`, `SemanticPayloadDto`, `PointListRow`,
   `RetrievalHit` and `TemplatePointReq`; fields remain public and struct patterns need `..`.
-  Exhaustive matches on `ElementKind`, `PointStatus`, `RelationKind` and `SemanticQuery` now
+  `PointListRow::new` requires the commissioned hardwired flag and trend interval; only the
+  controlled device and description are optional. Exhaustive matches on `ElementKind`,
+  `PointStatus`, `RelationKind` and `SemanticQuery` now
   require a wildcard. `Durability` remains exhaustive and adapters can still mint `PointHandle`s.
   The serialized forms are unchanged (GitHub #973, issue #367).
 

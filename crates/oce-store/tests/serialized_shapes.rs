@@ -43,6 +43,13 @@ fn stored_records_keep_field_order_names_and_payload_representation() {
 }
 
 #[test]
+fn missing_timestamp_does_not_invent_a_sample_time() {
+    let missing_time = r#"{"value":{"Int":-1},"status":"Stale"}"#;
+    let err = serde_json::from_str::<PointSample>(missing_time).unwrap_err();
+    assert!(err.to_string().contains("missing field `at_unix_nanos`"));
+}
+
+#[test]
 fn stored_vocabularies_keep_their_tags_and_unknown_quality_is_not_ok() {
     let elements = [
         ElementKind::BlockClass,

@@ -144,11 +144,15 @@ impl PointStore for Adapter<'_> {
 
 #[test]
 fn point_metadata_is_optional_for_rows_and_template_requirements() {
-    let row = PointListRow::new(DomainKey::new(POINT), "Outside temperature", PointType::Ai);
+    let row = PointListRow::new(
+        DomainKey::new(POINT),
+        "Outside temperature",
+        PointType::Ai,
+        false,
+        TrendInterval::OnChange,
+    );
     assert!(row.controlled_device.is_none());
     assert!(row.description.is_none());
-    assert!(!row.hardwired);
-    assert_eq!(row.trend_interval_s, TrendInterval::OnChange);
 
     let required = TemplatePointReq::new(PointValueType::Real, PointDirection::In);
     assert!(required.quantity.is_none());
@@ -194,11 +198,15 @@ impl SemanticStore for Adapter<'_> {
             return Ok(vec![]);
         }
         Ok(vec![
-            PointListRow::new(rel.dst.clone(), "Outside temperature", PointType::Ai)
-                .with_controlled_device(rel.src.as_str())
-                .with_hardwired(true)
-                .with_trend_interval(TrendInterval::EverySeconds(60))
-                .with_description("North wall sensor"),
+            PointListRow::new(
+                rel.dst.clone(),
+                "Outside temperature",
+                PointType::Ai,
+                true,
+                TrendInterval::EverySeconds(60),
+            )
+            .with_controlled_device(rel.src.as_str())
+            .with_description("North wall sensor"),
         ])
     }
 

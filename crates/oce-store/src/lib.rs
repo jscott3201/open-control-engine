@@ -9,8 +9,9 @@
 //! typed [`StoreError`]. **No type defined here exposes, embeds, or refers to a database type**
 //! (R-SEAM-1): no database type name appears in this crate. The execution core never calls
 //! these traits on the tick; they are off-tick ports (except [`PointSnapshot::read_resolved`],
-//! the single permitted hot-path read). Adapters can construct all port records directly;
-//! [`PointSample`], [`EquipmentDto`], [`RelationDto`] and [`SemanticPayloadDto`] also support serde.
+//! the single permitted hot-path read). Adapters use named constructors for port records.
+//! The store-defined types supporting serde are [`PointSample`], [`EquipmentDto`], [`RelationDto`],
+//! [`SemanticPayloadDto`], [`PointStatus`], [`RelationKind`], [`ElementKind`] and [`Durability`].
 //!
 //! Beside the ports it carries:
 //!
@@ -39,7 +40,15 @@ pub use oce_model::resolved_model::{
 };
 
 /// The kind of element a [`DomainKey`] identifies. Drives node-label selection in adapters but is
-/// itself DB-free.
+/// itself DB-free. Adapters must return [`StoreError::Unsupported`] for an unrecognized kind,
+/// never map it to a known kind.
+///
+/// ```compile_fail,E0004
+/// use oce_store::ElementKind::{self, *};
+/// fn classify(kind: ElementKind) {
+///     match kind { BlockClass | CdlBlock | Point | Equipment | Zone | Package => () }
+/// }
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum ElementKind {
@@ -59,17 +68,25 @@ pub enum ElementKind {
 
 /// Quality/status flags travelling with a runtime point value. This is adapter-owned point state,
 /// not the engine-owned continuation bytes returned by `Engine::state_snapshot`.
-/// Only [`PointStatus::Ok`] denotes good quality. Never interpret an unrecognized status as `Ok`.
+/// Only [`PointStatus::Ok`] denotes a current and valid value. What other statuses mean for an
+/// input is host policy; an unrecognized status is never treated as `Ok`.
 ///
 /// ```
 /// use oce_store::PointStatus;
 ///
-/// fn good_quality(status: PointStatus) -> bool {
+/// fn current_and_valid(status: PointStatus) -> bool {
 ///     matches!(status, PointStatus::Ok)
 /// }
 ///
-/// assert!(good_quality(PointStatus::Ok));
-/// assert!(!good_quality(PointStatus::Stale));
+/// assert!(current_and_valid(PointStatus::Ok));
+/// assert!(!current_and_valid(PointStatus::Stale));
+/// ```
+///
+/// ```compile_fail,E0004
+/// use oce_store::PointStatus::{self, *};
+/// fn inspect(status: PointStatus) {
+///     match status { Ok | Stale | Override | Fault | Uninitialized => () }
+/// }
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -88,6 +105,11 @@ pub enum PointStatus {
 
 /// A timestamped, status-tagged point sample written off-tick. The host/engine owns the clock;
 /// the seam never invents time (resolves the D7 HLC-ownership item — Part 1 §2).
+///
+/// ```compile_fail,E0639
+/// use oce_store::PointSample;
+/// fn copy(sample: PointSample) { let _ = PointSample { ..sample }; }
+/// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct PointSample {
@@ -113,7 +135,8 @@ impl PointSample {
 
 /// Durability class for a batched point write — the Part 1 surface for the D4/D7 tiered policy.
 /// The seam expresses *intent*; the adapter maps it to a concrete durability mechanism.
-/// Deliberately exhaustive (#367): a new guarantee must force every backend to decide how to honor it.
+/// Deliberately exhaustive (#367): a new guarantee must force every backend to decide
+/// how to honor it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Durability {
     /// Safety-relevant (setpoint/override/command): must be durable-per-commit.
@@ -123,6 +146,11 @@ pub enum Durability {
 }
 
 /// One entry in an off-tick point write batch.
+///
+/// ```compile_fail,E0639
+/// use oce_store::PointWrite;
+/// fn copy(write: PointWrite) { let _ = PointWrite { ..write }; }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct PointWrite {
@@ -147,6 +175,11 @@ impl PointWrite {
 }
 
 /// An equipment (or, in v1, zone) subject node.
+///
+/// ```compile_fail,E0639
+/// use oce_store::EquipmentDto;
+/// fn copy(eq: EquipmentDto) { let _ = EquipmentDto { ..eq }; }
+/// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct EquipmentDto {
@@ -161,7 +194,8 @@ pub struct EquipmentDto {
 }
 
 impl EquipmentDto {
-    /// Identify a subject with empty tags (`{}`), no subtype and no embedding.
+    /// Identify a subject with `tags_json` set to `"{}"`, no subtype and no embedding.
+    /// Upserting this record may replace the subject's existing tags with the empty object.
     #[must_use]
     pub fn new(key: DomainKey) -> Self {
         Self {
@@ -195,7 +229,15 @@ impl EquipmentDto {
 }
 
 /// A directed semantic/topology relationship type (the seam carries the type as an enum so
-/// adapters never see free-form edge labels).
+/// adapters never see free-form edge labels). Adapters must return [`StoreError::Unsupported`]
+/// for an unrecognized kind, never map it to a known edge.
+///
+/// ```compile_fail,E0004
+/// use oce_store::RelationKind::{self, *};
+/// fn classify(kind: RelationKind) {
+///     match kind { HasPoint | Exposes | Controls | Contains | Feeds | ConnectedTo => () }
+/// }
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum RelationKind {
@@ -214,6 +256,11 @@ pub enum RelationKind {
 }
 
 /// A directed relationship DTO.
+///
+/// ```compile_fail,E0639
+/// use oce_store::RelationDto;
+/// fn copy(rel: RelationDto) { let _ = RelationDto { ..rel }; }
+/// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct RelationDto {
@@ -226,7 +273,8 @@ pub struct RelationDto {
 }
 
 impl RelationDto {
-    /// Relate `src` to `dst` in that direction.
+    /// Relate `src` to `dst` in that direction, preserving `kind` for the adapter.
+    /// [`SemanticStore::add_relation`] must refuse a kind the adapter does not recognize.
     #[must_use]
     pub fn new(src: DomainKey, dst: DomainKey, kind: RelationKind) -> Self {
         Self { src, dst, kind }
@@ -234,6 +282,11 @@ impl RelationDto {
 }
 
 /// A raw semantic payload kept for lossless re-emit (OBC §7.17.2).
+///
+/// ```compile_fail,E0639
+/// use oce_store::SemanticPayloadDto;
+/// fn copy(payload: SemanticPayloadDto) { let _ = SemanticPayloadDto { ..payload }; }
+/// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SemanticPayloadDto {
@@ -276,6 +329,11 @@ impl SemanticPayloadDto {
 }
 
 /// A point-list row — the result of the §7.7.5 traversal.
+///
+/// ```compile_fail,E0639
+/// use oce_store::PointListRow;
+/// fn copy(row: PointListRow) { let _ = PointListRow { ..row }; }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct PointListRow {
@@ -296,16 +354,23 @@ pub struct PointListRow {
 }
 
 impl PointListRow {
-    /// Identify a non-hardwired point with an on-change interval, no device and no description.
+    /// Identify the point with its commissioned hardwired flag and trend interval.
+    /// The device and description are absent.
     #[must_use]
-    pub fn new(point: DomainKey, name: impl Into<String>, point_type: PointType) -> Self {
+    pub fn new(
+        point: DomainKey,
+        name: impl Into<String>,
+        point_type: PointType,
+        hardwired: bool,
+        trend_interval_s: TrendInterval,
+    ) -> Self {
         Self {
             controlled_device: None,
             point,
             name: name.into(),
             point_type,
-            hardwired: false,
-            trend_interval_s: TrendInterval::OnChange,
+            hardwired,
+            trend_interval_s,
             description: None,
         }
     }
@@ -314,20 +379,6 @@ impl PointListRow {
     #[must_use]
     pub fn with_controlled_device(mut self, device: impl Into<String>) -> Self {
         self.controlled_device = Some(device.into());
-        self
-    }
-
-    /// Set whether the point is hardwired.
-    #[must_use]
-    pub fn with_hardwired(mut self, hardwired: bool) -> Self {
-        self.hardwired = hardwired;
-        self
-    }
-
-    /// Set the point's on-change or periodic trend interval.
-    #[must_use]
-    pub fn with_trend_interval(mut self, interval: TrendInterval) -> Self {
-        self.trend_interval_s = interval;
         self
     }
 
@@ -340,6 +391,11 @@ impl PointListRow {
 }
 
 /// A scored retrieval hit (`score` is always higher-is-better at the seam).
+///
+/// ```compile_fail,E0639
+/// use oce_store::RetrievalHit;
+/// fn copy(hit: RetrievalHit) { let _ = RetrievalHit { ..hit }; }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RetrievalHit {
@@ -358,10 +414,15 @@ impl RetrievalHit {
 }
 
 /// A required-point signature element for the Ch.13 reverse `match_template` flow.
+///
+/// ```compile_fail,E0639
+/// use oce_store::TemplatePointReq;
+/// fn copy(req: TemplatePointReq) { let _ = TemplatePointReq { ..req }; }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct TemplatePointReq {
-    /// Required physical quantity.
+    /// Required physical quantity; `None` matches any quantity.
     pub quantity: Option<String>,
     /// Required value type.
     pub value_type: PointValueType,
@@ -389,6 +450,13 @@ impl TemplatePointReq {
 }
 
 /// Query selectors for off-tick retrieval (DB-free).
+///
+/// ```compile_fail,E0004
+/// use oce_store::SemanticQuery::{self, *};
+/// fn inspect(query: SemanticQuery) {
+///     match query { TagContains { .. } | FuzzyText { .. } | Embedding { .. } => () }
+/// }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SemanticQuery {
@@ -415,9 +483,9 @@ pub enum SemanticQuery {
 
 /// An opaque, adapter-defined fast handle for a pre-resolved point. Carries no DB type inside.
 ///
-/// Deliberately mintable (#367): an external adapter creates and round-trips its own handles. Validity is
-/// limited to that adapter's mapping from resolution through compatible snapshot reads; no durable,
-/// global, cross-adapter, cross-reload, or host-control identity is implied.
+/// Deliberately mintable (#367): an external adapter creates and round-trips its own handles.
+/// Validity is limited to that adapter's mapping from resolution through compatible snapshot reads;
+/// no durable, global, cross-adapter, cross-reload, or host-control identity is implied.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PointHandle(pub u64);
 
@@ -527,7 +595,8 @@ pub trait SemanticStore: Send + Sync {
     /// Add a directed relationship.
     ///
     /// # Errors
-    /// Returns [`StoreError::Unsupported`] if the backend cannot store semantic graph edges.
+    /// Returns [`StoreError::Unsupported`] if the backend cannot store semantic graph edges
+    /// or does not recognize the relation kind. Never map an unknown kind to a known edge.
     fn add_relation(&self, rel: &RelationDto) -> StoreResult<()>;
 
     /// Store a raw semantic payload for lossless re-emit.
@@ -556,6 +625,7 @@ pub trait SemanticStore: Send + Sync {
     fn retrieve(&self, q: &SemanticQuery) -> StoreResult<Vec<RetrievalHit>>;
 
     /// Ch.13 reverse flow: find equipment whose point signature matches a template signature.
+    /// A requirement with [`TemplatePointReq::quantity`] set to `None` matches any quantity.
     ///
     /// # Errors
     /// Returns [`StoreError::Unsupported`] if the backend cannot serve template matching.
