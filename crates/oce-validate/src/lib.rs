@@ -104,6 +104,11 @@ mod tests;
 /// blocked the load. Warnings, when present, are returned on the success path instead.
 #[derive(Clone, Debug, thiserror::Error)]
 #[error("validation failed with {} shall-level diagnostic(s)", .diagnostics.len())]
+///
+/// ```
+/// use oce_validate::ValidationError;
+/// fn inspect(row: ValidationError) { let ValidationError { .. } = row; }
+/// ```
 pub struct ValidationError {
     /// The `shall`-level (error) diagnostics, in the pinned deterministic order.
     pub diagnostics: Vec<Diagnostic>,

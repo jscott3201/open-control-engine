@@ -2,6 +2,17 @@
 
 /// Independently versioned facade contract domain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// ```
+/// use oce_api::ContractDomain::{self, *};
+/// fn inspect(value: ContractDomain) {
+///     match value {
+///         Catalog | Diagnostics | Io | Values | Parameters | Assertions
+///         | ExecutionProfile => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum ContractDomain {
     /// Class catalog DTOs and canonical JSON.
     Catalog,
@@ -28,6 +39,11 @@ pub enum ContractDomain {
 /// ```compile_fail,E0639
 /// use oce_api::ContractDescriptor;
 /// fn rebuild(row: ContractDescriptor) { let _ = ContractDescriptor { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ContractDescriptor;
+/// fn inspect(row: ContractDescriptor) { let ContractDescriptor { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

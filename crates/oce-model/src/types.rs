@@ -17,6 +17,11 @@ const G36_TYPES_PREFIX: &str = "Buildings.Controls.OBC.ASHRAE.G36.Types.";
 /// use oce_model::EnumDescriptor;
 /// fn rebuild(row: EnumDescriptor) { let _ = EnumDescriptor { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_model::EnumDescriptor;
+/// fn inspect(row: EnumDescriptor) { let EnumDescriptor { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EnumDescriptor {

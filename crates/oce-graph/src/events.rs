@@ -55,6 +55,16 @@ const NONE: u32 = u32::MAX;
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_graph::ShadowSource::{self, *};
+/// fn inspect(value: ShadowSource) {
+///     match value {
+///         Level(..) | Pulse(..) | Sample(..) | Node(..) => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShadowSource {
@@ -75,6 +85,11 @@ pub enum ShadowSource {
 /// ```compile_fail,E0639
 /// use oce_graph::ConsumerCensus;
 /// fn rebuild(row: ConsumerCensus) { let _ = ConsumerCensus { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_graph::ConsumerCensus;
+/// fn inspect(row: ConsumerCensus) { let ConsumerCensus { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

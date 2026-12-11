@@ -26,6 +26,16 @@ use path_index::{PathBase, PathIndex};
 /// The engine's coarse lifecycle gate for tuning (`08` §4). `Running` is the post-load default;
 /// `set_param` is permitted only in `Halted` (CDL §7.4.2 — params never change while advancing).
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+///
+/// ```
+/// use oce_api::RunMode::{self, *};
+/// fn inspect(value: RunMode) {
+///     match value {
+///         Halted | Running => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum RunMode {
     /// Tune-at-rest window: `set_param` is permitted.
     Halted,
@@ -43,6 +53,11 @@ pub enum RunMode {
 /// ```compile_fail,E0639
 /// use oce_api::ParamAttrs;
 /// fn rebuild(row: ParamAttrs) { let _ = ParamAttrs { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ParamAttrs;
+/// fn inspect(row: ParamAttrs) { let ParamAttrs { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]

@@ -29,6 +29,16 @@ pub const PARAM_COL_PLACEHOLDER: &str = "<col>";
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_blocks::ParamNameTemplate::{self, *};
+/// fn inspect(value: ParamNameTemplate<'_>) {
+///     match value {
+///         Scalar(..) | Vector { .. } | Matrix { .. } => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ParamNameTemplate<'a> {

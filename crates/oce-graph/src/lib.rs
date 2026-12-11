@@ -108,6 +108,11 @@ impl fmt::Display for EventInputHints<'_> {
 /// use oce_graph::Schedule;
 /// fn rebuild(row: Schedule) { let _ = Schedule { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_graph::Schedule;
+/// fn inspect(row: Schedule) { let Schedule { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct Schedule {
@@ -134,6 +139,11 @@ pub type CompiledSchedule = Schedule;
 /// use oce_graph::StateSlot;
 /// fn rebuild(row: StateSlot) { let _ = StateSlot { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_graph::StateSlot;
+/// fn inspect(row: StateSlot) { let StateSlot { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct StateSlot {
@@ -159,6 +169,11 @@ impl StateSlot {
 /// ```compile_fail,E0639
 /// use oce_graph::RunState;
 /// fn rebuild(row: RunState) { let _ = RunState { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_graph::RunState;
+/// fn inspect(row: RunState) { let RunState { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]

@@ -38,6 +38,11 @@ pub use oce_blocks::{PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_P
 /// use oce_api::ClassPort;
 /// fn rebuild(row: ClassPort) { let _ = ClassPort { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_api::ClassPort;
+/// fn inspect(row: ClassPort) { let ClassPort { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassPort {
@@ -56,6 +61,11 @@ pub struct ClassPort {
 /// ```compile_fail,E0639
 /// use oce_api::ClassPorts;
 /// fn rebuild(row: ClassPorts) { let _ = ClassPorts { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ClassPorts;
+/// fn inspect(row: ClassPorts) { let ClassPorts { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,6 +196,11 @@ pub fn class_ports(
 /// use oce_api::ClassParameter;
 /// fn rebuild(row: ClassParameter) { let _ = ClassParameter { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_api::ClassParameter;
+/// fn inspect(row: ClassParameter) { let ClassParameter { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassParameter {
@@ -210,6 +225,11 @@ pub struct ClassParameter {
 /// ```compile_fail,E0639
 /// use oce_api::ClassMetadata;
 /// fn rebuild(row: ClassMetadata) { let _ = ClassMetadata { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ClassMetadata;
+/// fn inspect(row: ClassMetadata) { let ClassMetadata { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]

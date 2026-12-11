@@ -43,6 +43,11 @@ pub enum NonFinite {
 /// use oce_blocks::numeric::Fault;
 /// fn rebuild(row: Fault) { let _ = Fault { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::numeric::Fault;
+/// fn inspect(row: Fault) { let Fault { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fault {

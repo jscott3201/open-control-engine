@@ -30,6 +30,11 @@ pub enum PortNaming {
 /// use oce_blocks::PortInfo;
 /// fn rebuild(row: PortInfo) { let _ = PortInfo { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::PortInfo;
+/// fn inspect(row: PortInfo) { let PortInfo { .. } = row; }
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct PortInfo {
@@ -80,6 +85,11 @@ pub enum DefaultSource {
 /// use oce_blocks::ParamDefault;
 /// fn rebuild(row: ParamDefault) { let _ = ParamDefault { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::ParamDefault;
+/// fn inspect(row: ParamDefault) { let ParamDefault { .. } = row; }
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ParamDefault {
@@ -94,6 +104,11 @@ pub struct ParamDefault {
 /// ```compile_fail,E0639
 /// use oce_blocks::CatalogEntry;
 /// fn rebuild(row: CatalogEntry) { let _ = CatalogEntry { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::CatalogEntry;
+/// fn inspect(row: CatalogEntry) { let CatalogEntry { .. } = row; }
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]

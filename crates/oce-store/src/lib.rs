@@ -49,6 +49,13 @@ pub use oce_model::resolved_model::{
 ///     match kind { BlockClass | CdlBlock | Point | Equipment | Zone | Package => () }
 /// }
 /// ```
+///
+/// ```
+/// use oce_store::ElementKind::{self, *};
+/// fn classify(kind: ElementKind) {
+///     match kind { BlockClass | CdlBlock | Point | Equipment | Zone | Package => (), _ => () }
+/// }
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum ElementKind {
@@ -88,6 +95,13 @@ pub enum ElementKind {
 ///     match status { Ok | Stale | Override | Fault | Uninitialized => () }
 /// }
 /// ```
+///
+/// ```
+/// use oce_store::PointStatus::{self, *};
+/// fn inspect(status: PointStatus) {
+///     match status { Ok | Stale | Override | Fault | Uninitialized => (), _ => () }
+/// }
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum PointStatus {
@@ -109,6 +123,11 @@ pub enum PointStatus {
 /// ```compile_fail,E0639
 /// use oce_store::PointSample;
 /// fn copy(sample: PointSample) { let _ = PointSample { ..sample }; }
+/// ```
+///
+/// ```
+/// use oce_store::PointSample;
+/// fn inspect(sample: PointSample) { let PointSample { .. } = sample; }
 /// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -151,6 +170,11 @@ pub enum Durability {
 /// use oce_store::PointWrite;
 /// fn copy(write: PointWrite) { let _ = PointWrite { ..write }; }
 /// ```
+///
+/// ```
+/// use oce_store::PointWrite;
+/// fn inspect(write: PointWrite) { let PointWrite { .. } = write; }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct PointWrite {
@@ -179,6 +203,11 @@ impl PointWrite {
 /// ```compile_fail,E0639
 /// use oce_store::EquipmentDto;
 /// fn copy(eq: EquipmentDto) { let _ = EquipmentDto { ..eq }; }
+/// ```
+///
+/// ```
+/// use oce_store::EquipmentDto;
+/// fn inspect(eq: EquipmentDto) { let EquipmentDto { .. } = eq; }
 /// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -238,6 +267,13 @@ impl EquipmentDto {
 ///     match kind { HasPoint | Exposes | Controls | Contains | Feeds | ConnectedTo => () }
 /// }
 /// ```
+///
+/// ```
+/// use oce_store::RelationKind::{self, *};
+/// fn classify(kind: RelationKind) {
+///     match kind { HasPoint | Exposes | Controls | Contains | Feeds | ConnectedTo => (), _ => () }
+/// }
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum RelationKind {
@@ -260,6 +296,11 @@ pub enum RelationKind {
 /// ```compile_fail,E0639
 /// use oce_store::RelationDto;
 /// fn copy(rel: RelationDto) { let _ = RelationDto { ..rel }; }
+/// ```
+///
+/// ```
+/// use oce_store::RelationDto;
+/// fn inspect(rel: RelationDto) { let RelationDto { .. } = rel; }
 /// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -286,6 +327,11 @@ impl RelationDto {
 /// ```compile_fail,E0639
 /// use oce_store::SemanticPayloadDto;
 /// fn copy(payload: SemanticPayloadDto) { let _ = SemanticPayloadDto { ..payload }; }
+/// ```
+///
+/// ```
+/// use oce_store::SemanticPayloadDto;
+/// fn inspect(payload: SemanticPayloadDto) { let SemanticPayloadDto { .. } = payload; }
 /// ```
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -333,6 +379,11 @@ impl SemanticPayloadDto {
 /// ```compile_fail,E0639
 /// use oce_store::PointListRow;
 /// fn copy(row: PointListRow) { let _ = PointListRow { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_store::PointListRow;
+/// fn inspect(row: PointListRow) { let PointListRow { .. } = row; }
 /// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -396,6 +447,11 @@ impl PointListRow {
 /// use oce_store::RetrievalHit;
 /// fn copy(hit: RetrievalHit) { let _ = RetrievalHit { ..hit }; }
 /// ```
+///
+/// ```
+/// use oce_store::RetrievalHit;
+/// fn inspect(hit: RetrievalHit) { let RetrievalHit { .. } = hit; }
+/// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RetrievalHit {
@@ -418,6 +474,11 @@ impl RetrievalHit {
 /// ```compile_fail,E0639
 /// use oce_store::TemplatePointReq;
 /// fn copy(req: TemplatePointReq) { let _ = TemplatePointReq { ..req }; }
+/// ```
+///
+/// ```
+/// use oce_store::TemplatePointReq;
+/// fn inspect(req: TemplatePointReq) { let TemplatePointReq { .. } = req; }
 /// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -455,6 +516,13 @@ impl TemplatePointReq {
 /// use oce_store::SemanticQuery::{self, *};
 /// fn inspect(query: SemanticQuery) {
 ///     match query { TagContains { .. } | FuzzyText { .. } | Embedding { .. } => () }
+/// }
+/// ```
+///
+/// ```
+/// use oce_store::SemanticQuery::{self, *};
+/// fn inspect(query: SemanticQuery) {
+///     match query { TagContains { .. } | FuzzyText { .. } | Embedding { .. } => (), _ => () }
 /// }
 /// ```
 #[derive(Clone, Debug)]
@@ -570,6 +638,8 @@ pub trait PointStore: Send + Sync {
     /// on return; for [`Durability::Telemetry`], the count accepted pending the next `flush`/`commit`
     /// (§4.1 "Durability ordering"). The in-memory default accepts all and durabilizes none (§5 R-6),
     /// so it returns the full batch length.
+    /// An accepted sample's [`PointStatus`] is stored and returned unchanged, even if the
+    /// adapter does not recognize it; only [`PointStatus::Ok`] denotes a current, valid value.
     ///
     /// # Errors
     /// Returns [`StoreError::Durability`] if a critical write is not durably committed.

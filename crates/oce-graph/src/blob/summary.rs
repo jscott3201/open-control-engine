@@ -53,6 +53,11 @@ use super::{
 /// use oce_graph::blob::Summary;
 /// fn rebuild(row: Summary<'_>) { let _ = Summary { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_graph::blob::Summary;
+/// fn inspect(row: Summary<'_>) { let Summary { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary<'a> {
@@ -94,6 +99,11 @@ pub struct Summary<'a> {
 /// use oce_graph::blob::SummaryClass;
 /// fn rebuild(row: SummaryClass<'_>) { let _ = SummaryClass { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_graph::blob::SummaryClass;
+/// fn inspect(row: SummaryClass<'_>) { let SummaryClass { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SummaryClass<'a> {
@@ -109,6 +119,11 @@ pub struct SummaryClass<'a> {
 /// ```compile_fail,E0639
 /// use oce_graph::blob::SummaryInstance;
 /// fn rebuild(row: SummaryInstance) { let _ = SummaryInstance { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_graph::blob::SummaryInstance;
+/// fn inspect(row: SummaryInstance) { let SummaryInstance { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

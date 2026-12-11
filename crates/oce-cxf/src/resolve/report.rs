@@ -13,6 +13,11 @@ use oce_diag::{Diagnostic, has_errors};
 /// use oce_cxf::ValidationReport;
 /// fn rebuild(row: ValidationReport) { let _ = ValidationReport { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_cxf::ValidationReport;
+/// fn inspect(row: ValidationReport) { let ValidationReport { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct ValidationReport {

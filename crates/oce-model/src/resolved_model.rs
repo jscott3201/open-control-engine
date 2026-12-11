@@ -26,6 +26,12 @@ use serde::{Deserialize, Serialize};
 /// let key = DomainKey::new("urn:ahu");
 /// let _ = key.0;
 /// ```
+///
+/// ```
+/// use oce_model::resolved_model::DomainKey;
+/// let key = DomainKey::new("urn:ahu");
+/// assert_eq!(key.as_str(), "urn:ahu");
+/// ```
 #[derive(Clone, Default, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct DomainKey(Arc<str>);
 

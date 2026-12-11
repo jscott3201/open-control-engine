@@ -460,6 +460,11 @@ impl fmt::Display for DiagCode {
 /// optional `subject` — the IRI of the CXF node/connector the diagnostic concerns, so a host can
 /// navigate back to the source.
 #[derive(Clone, PartialEq, Eq, Debug)]
+///
+/// ```
+/// use oce_diag::Diagnostic;
+/// fn inspect(row: Diagnostic) { let Diagnostic { .. } = row; }
+/// ```
 pub struct Diagnostic {
     /// How severe this diagnostic is.
     pub severity: Severity,

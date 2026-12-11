@@ -323,6 +323,11 @@ pub struct BlobSource<'a> {
 /// use oce_graph::blob::Decoded;
 /// fn rebuild(row: Decoded<'_>) { let _ = Decoded { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_graph::blob::Decoded;
+/// fn inspect(row: Decoded<'_>) { let Decoded { .. } = row; }
+/// ```
 #[non_exhaustive]
 pub struct Decoded<'a> {
     /// The model arena.

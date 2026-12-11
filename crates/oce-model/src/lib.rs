@@ -142,6 +142,11 @@ impl ValueType {
 /// use oce_model::TypeError;
 /// fn rebuild(row: TypeError) { let _ = TypeError { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_model::TypeError;
+/// fn inspect(row: TypeError) { let TypeError { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TypeError {
@@ -432,6 +437,11 @@ pub struct Connector {
 /// ```compile_fail,E0639
 /// use oce_model::AttrTypeMismatch;
 /// fn rebuild(row: AttrTypeMismatch) { let _ = AttrTypeMismatch { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_model::AttrTypeMismatch;
+/// fn inspect(row: AttrTypeMismatch) { let AttrTypeMismatch { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

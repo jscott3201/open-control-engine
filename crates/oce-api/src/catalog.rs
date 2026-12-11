@@ -63,6 +63,16 @@ pub enum CatalogValueKind {
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_api::CatalogPortNaming::{self, *};
+/// fn inspect(value: CatalogPortNaming) {
+///     match value {
+///         Named | Positional | WidthDriven => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPortNaming {
@@ -80,6 +90,11 @@ pub enum CatalogPortNaming {
 /// ```compile_fail,E0639
 /// use oce_api::CatalogPort;
 /// fn rebuild(row: CatalogPort) { let _ = CatalogPort { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::CatalogPort;
+/// fn inspect(row: CatalogPort) { let CatalogPort { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,6 +131,11 @@ pub enum CatalogDefault {
 /// use oce_api::CatalogParamDefault;
 /// fn rebuild(row: CatalogParamDefault) { let _ = CatalogParamDefault { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_api::CatalogParamDefault;
+/// fn inspect(row: CatalogParamDefault) { let CatalogParamDefault { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatalogParamDefault {
@@ -134,6 +154,11 @@ pub struct CatalogParamDefault {
 /// ```compile_fail,E0639
 /// use oce_api::CatalogEntry;
 /// fn rebuild(row: CatalogEntry) { let _ = CatalogEntry { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::CatalogEntry;
+/// fn inspect(row: CatalogEntry) { let CatalogEntry { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]

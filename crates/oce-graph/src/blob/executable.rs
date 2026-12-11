@@ -144,6 +144,17 @@ pub(super) mod checked;
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_graph::blob::StateWordsRefusal::{self, *};
+/// fn inspect(value: StateWordsRefusal) {
+///     match value {
+///         FrameTainted | LengthMismatch { .. } | NotInitial
+///         | NoStateContract { .. } | InvalidRegion { .. } => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateWordsRefusal {

@@ -35,6 +35,11 @@ pub fn build_driver_of(model: &Model) -> Vec<ConnectorId> {
 /// use oce_graph::FeedthroughDag;
 /// fn rebuild(row: FeedthroughDag) { let _ = FeedthroughDag { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_graph::FeedthroughDag;
+/// fn inspect(row: FeedthroughDag) { let FeedthroughDag { .. } = row; }
+/// ```
 #[non_exhaustive]
 pub struct FeedthroughDag {
     /// Number of connector vertices (equals `model.connectors.len()`).

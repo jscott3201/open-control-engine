@@ -12,6 +12,17 @@ pub const DIAGNOSTIC_SCHEMA_REVISION: u32 = 1;
 /// These are facade pipeline boundaries; CXF import includes the resolver's internal passes.
 /// Ranks are explicit and do not derive from code strings or diagnostic prose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+///
+/// ```
+/// use oce_api::DiagnosticStage::{self, *};
+/// fn inspect(value: DiagnosticStage) {
+///     match value {
+///         Import | AttributeUnification | Validation | Instantiation | Schedule
+///         | Semantics | Projection | Export => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum DiagnosticStage {
     /// CXF parse and resolution.
     Import,
@@ -80,6 +91,16 @@ impl DiagnosticSeverity {
 /// free text fits 64. Each includes `…` within that limit on truncation, then escapes control
 /// and format characters. Distinct authored identities can have the same display.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+///
+/// ```
+/// use oce_api::DiagnosticSubject::{self, *};
+/// fn inspect(value: DiagnosticSubject) {
+///     match value {
+///         Absent | Opaque(..) => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum DiagnosticSubject {
     /// The producer supplied no subject. Sorts before every present subject.
     Absent,

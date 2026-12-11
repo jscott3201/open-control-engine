@@ -50,6 +50,16 @@ pub enum PointType {
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_semantics::PointKey::{self, *};
+/// fn inspect(value: PointKey) {
+///     match value {
+///         Iri(..) | Connector(..) => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum PointKey {
@@ -85,6 +95,11 @@ pub enum TrendInterval {
 /// use oce_semantics::TrendSpec;
 /// fn rebuild(row: TrendSpec) { let _ = TrendSpec { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_semantics::TrendSpec;
+/// fn inspect(row: TrendSpec) { let TrendSpec { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TrendSpec {
@@ -119,6 +134,11 @@ impl Default for TrendSpec {
 /// use oce_semantics::EffectivePoint;
 /// fn rebuild(row: EffectivePoint) { let _ = EffectivePoint { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_semantics::EffectivePoint;
+/// fn inspect(row: EffectivePoint) { let EffectivePoint { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct EffectivePoint {
@@ -151,6 +171,11 @@ pub struct EffectivePoint {
 /// ```compile_fail,E0639
 /// use oce_semantics::ResolvedSemantics;
 /// fn rebuild(row: ResolvedSemantics) { let _ = ResolvedSemantics { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_semantics::ResolvedSemantics;
+/// fn inspect(row: ResolvedSemantics) { let ResolvedSemantics { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Debug, Default)]

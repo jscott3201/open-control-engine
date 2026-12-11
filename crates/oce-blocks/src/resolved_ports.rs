@@ -46,6 +46,11 @@ use crate::{DefaultLiteral, DefaultSource, PortKind, port_names, registry};
 /// use oce_blocks::ResolvedPort;
 /// fn rebuild(row: ResolvedPort) { let _ = ResolvedPort { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::ResolvedPort;
+/// fn inspect(row: ResolvedPort) { let ResolvedPort { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedPort {
@@ -64,6 +69,11 @@ pub struct ResolvedPort {
 /// ```compile_fail,E0639
 /// use oce_blocks::ResolvedPorts;
 /// fn rebuild(row: ResolvedPorts) { let _ = ResolvedPorts { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::ResolvedPorts;
+/// fn inspect(row: ResolvedPorts) { let ResolvedPorts { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]

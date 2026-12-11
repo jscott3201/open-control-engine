@@ -79,6 +79,11 @@
 /// use oce_blocks::port_names::ClassPortNames;
 /// fn rebuild(row: ClassPortNames) { let _ = ClassPortNames { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::port_names::ClassPortNames;
+/// fn inspect(row: ClassPortNames) { let ClassPortNames { .. } = row; }
+/// ```
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct ClassPortNames {

@@ -149,6 +149,16 @@ impl Block for MatrixGain {
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_blocks::MatrixReductionAxis::{self, *};
+/// fn inspect(value: MatrixReductionAxis) {
+///     match value {
+///         Rows | Columns => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MatrixReductionAxis {

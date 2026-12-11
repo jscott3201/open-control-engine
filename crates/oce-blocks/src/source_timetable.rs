@@ -53,6 +53,16 @@ const TIMETABLE_PERIOD_FALLBACK: f64 = 1.0;
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_blocks::TimeTableSmoothness::{self, *};
+/// fn inspect(value: TimeTableSmoothness) {
+///     match value {
+///         LinearSegments | ConstantSegments => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TimeTableSmoothness {
@@ -98,6 +108,16 @@ pub(crate) fn smoothness_from_member(member: &str) -> TimeTableSmoothness {
 /// fn inspect(value: TimeTableExtrapolation) {
 ///     match value {
 ///         HoldLastPoint | LastTwoPoints | Periodic => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_blocks::TimeTableExtrapolation::{self, *};
+/// fn inspect(value: TimeTableExtrapolation) {
+///     match value {
+///         HoldLastPoint | LastTwoPoints | Periodic => (),
+///         _ => (),
 ///     }
 /// }
 /// ```

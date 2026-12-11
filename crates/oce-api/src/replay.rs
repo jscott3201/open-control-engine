@@ -12,6 +12,16 @@ pub const MAX_REPLAY_BYTES: usize = 64 * 1024 * 1024;
 
 /// Closed replay comparison policy. This is not a conformance tolerance or platform qualification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// ```
+/// use oce_api::ReplayExactness::{self, *};
+/// fn inspect(value: ReplayExactness) {
+///     match value {
+///         ExactBits => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum ReplayExactness {
     /// Every native value and diagnostic field agrees exactly; Real values compare raw bits.
     ExactBits,
@@ -42,6 +52,23 @@ impl fmt::Display for ReplayContentId {
 /// compatibility/placement, time, inputs, outputs, then diagnostics (each in stored order).
 /// Index-bearing mismatches name the first unequal row, or the common length on count mismatch.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+///
+/// ```
+/// use oce_api::ReplayError::{self, *};
+/// fn inspect(value: ReplayError) {
+///     match value {
+///         TooLarge { .. } | Header | UnsupportedFormat { .. } | Length { .. }
+///         | Integrity | WorkspaceLimit | UnsupportedExactness { .. }
+///         | UnknownPlacement { .. } | UnknownValue { .. } | UnknownSeverity { .. }
+///         | UnknownWarningCode { .. } | Utf8 { .. } | Noncanonical { .. }
+///         | MalformedDescriptor | EnumDomain { .. } | NonFiniteTime
+///         | DescriptorMismatch(..) | TargetMismatch | TimeMismatch
+///         | InputMismatch { .. } | OutputMismatch { .. }
+///         | DiagnosticMismatch { .. } => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum ReplayError {
     /// Supplied or encoded bytes exceed the inclusive public bound.
     #[error("replay record exceeds the byte limit")]

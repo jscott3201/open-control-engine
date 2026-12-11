@@ -18,6 +18,11 @@ use crate::io::{connector_path, shared_path_address};
 /// Cloning allocates its path and shares any immutable `Value::String` storage. No persistence handles,
 /// generation tokens or connector indices are exposed. Reading/cloning has no engine side effects.
 #[derive(Clone, Debug)]
+///
+/// ```
+/// use oce_api::InputDefinition;
+/// fn inspect(row: InputDefinition) { let InputDefinition { .. } = row; }
+/// ```
 pub struct InputDefinition {
     /// Expanded canonical authored identity. No compact-IRI expansion occurs at submission time.
     pub path: String,

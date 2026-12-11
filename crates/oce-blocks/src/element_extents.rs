@@ -47,6 +47,11 @@ use crate::{MAX_RESOLVED_PORT_WIDTH, ParamRule, registry};
 /// use oce_blocks::BoundCells;
 /// fn rebuild(row: BoundCells) { let _ = BoundCells { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::BoundCells;
+/// fn inspect(row: BoundCells) { let BoundCells { .. } = row; }
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BoundCells {

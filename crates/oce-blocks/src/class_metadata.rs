@@ -49,6 +49,11 @@ use crate::{DefaultLiteral, DefaultSource, ParamNameTemplate, ParamRule, Registr
 /// use oce_blocks::ClassParameter;
 /// fn rebuild(row: ClassParameter) { let _ = ClassParameter { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::ClassParameter;
+/// fn inspect(row: ClassParameter) { let ClassParameter { .. } = row; }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ClassParameter {

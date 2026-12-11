@@ -266,6 +266,18 @@ impl fmt::Display for CompatibilityDescriptor {
 /// Equality is required, never inferred from SemVer ranges. These causes describe public facts
 /// only; they are not state restore errors or security decisions. Display text is explanatory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// ```
+/// use oce_api::CompatibilityMismatch::{self, *};
+/// fn inspect(value: CompatibilityMismatch) {
+///     match value {
+///         DescriptorRevision | CatalogSchema | CatalogContent | IoSchema
+///         | ValueSchema | ParameterSchema | ExecutionProfile | Build
+///         | ContentIdPresence | ContentIdMismatch => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum CompatibilityMismatch {
     /// Either descriptor revision is unsupported (not 1).
     DescriptorRevision,

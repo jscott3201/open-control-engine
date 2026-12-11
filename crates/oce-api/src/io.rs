@@ -27,6 +27,16 @@ pub use oce_model::resolved_model::{PointDirection, PointValueType, TrendInterva
 /// whose variants are `Ai/Ao/Di/Do/Mode`). Derive set matches `08` §6 (no `Hash` — counted by
 /// `match`, never used as a map key).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+///
+/// ```
+/// use oce_api::IoClass::{self, *};
+/// fn inspect(value: IoClass) {
+///     match value {
+///         AnalogInput | AnalogOutput | DigitalInput | DigitalOutput | Network => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum IoClass {
     /// A physical analog input (sensor).
     AnalogInput,
@@ -104,6 +114,16 @@ mod frame_alias_tests {
 /// Sensor | Actuator | SoftwarePoint (CDL req 5.2.7/5.2.8). `oce-api`-owned. The current default is
 /// `SoftwarePoint` everywhere; sensor/actuator classification belongs to the semantic projection.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
+///
+/// ```
+/// use oce_api::PhysicalKind::{self, *};
+/// fn inspect(value: PhysicalKind) {
+///     match value {
+///         Sensor | Actuator | SoftwarePoint => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum PhysicalKind {
     /// A physical sensor input.
     Sensor,
@@ -119,6 +139,11 @@ pub enum PhysicalKind {
 /// ```compile_fail,E0639
 /// use oce_api::TrendCfg;
 /// fn rebuild(row: TrendCfg) { let _ = TrendCfg { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::TrendCfg;
+/// fn inspect(row: TrendCfg) { let TrendCfg { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -136,6 +161,11 @@ pub struct TrendCfg {
 /// ```compile_fail,E0639
 /// use oce_api::PointInfo;
 /// fn rebuild(row: PointInfo) { let _ = PointInfo { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::PointInfo;
+/// fn inspect(row: PointInfo) { let PointInfo { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
@@ -181,6 +211,11 @@ pub struct PointInfo {
 /// ```compile_fail,E0639
 /// use oce_api::IoSummary;
 /// fn rebuild(row: IoSummary) { let _ = IoSummary { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::IoSummary;
+/// fn inspect(row: IoSummary) { let IoSummary { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]

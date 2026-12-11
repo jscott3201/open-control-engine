@@ -239,6 +239,11 @@ pub enum PortKind {
 /// use oce_blocks::BlockSignature;
 /// fn rebuild(row: BlockSignature) { let _ = BlockSignature { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::BlockSignature;
+/// fn inspect(row: BlockSignature) { let BlockSignature { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug)]
 pub struct BlockSignature {
@@ -298,6 +303,11 @@ pub const MAX_RESOLVED_ARITY: usize = 2 * MAX_RESOLVED_PORT_WIDTH;
 /// use oce_blocks::PortShape;
 /// fn rebuild(row: PortShape) { let _ = PortShape { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_blocks::PortShape;
+/// fn inspect(row: PortShape) { let PortShape { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PortShape {
@@ -343,6 +353,11 @@ impl PortShape {
 /// ```compile_fail,E0639
 /// use oce_blocks::ResolvedBlockSignature;
 /// fn rebuild(row: ResolvedBlockSignature<'_>) { let _ = ResolvedBlockSignature { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::ResolvedBlockSignature;
+/// fn inspect(row: ResolvedBlockSignature<'_>) { let ResolvedBlockSignature { .. } = row; }
 /// ```
 #[non_exhaustive]
 #[derive(Clone, Debug)]
@@ -928,6 +943,11 @@ pub enum ParamRule {
 /// ```compile_fail,E0639
 /// use oce_blocks::RegistryEntry;
 /// fn rebuild(row: RegistryEntry) { let _ = RegistryEntry { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::RegistryEntry;
+/// fn inspect(row: RegistryEntry) { let RegistryEntry { .. } = row; }
 /// ```
 #[non_exhaustive]
 pub struct RegistryEntry {

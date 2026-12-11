@@ -13,6 +13,11 @@ use crate::{Engine, OcError};
 /// use oce_api::AssertEvent;
 /// fn rebuild(row: AssertEvent) { let _ = AssertEvent { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_api::AssertEvent;
+/// fn inspect(row: AssertEvent) { let AssertEvent { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct AssertEvent {
@@ -32,6 +37,16 @@ pub struct AssertEvent {
 
 /// Supported warning-only severity; not Modelica AssertionLevel or a safety interlock.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+///
+/// ```
+/// use oce_api::AssertLevel::{self, *};
+/// fn inspect(value: AssertLevel) {
+///     match value {
+///         Warning => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 pub enum AssertLevel {
     /// Advisory warning; the transition completes.
     #[default]
