@@ -37,6 +37,15 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Storage port
+
+- **Breaking:** Out-of-tree adapters must use named constructors instead of struct literals for
+  `PointSample`, `PointWrite`, `EquipmentDto`, `RelationDto`, `SemanticPayloadDto`, `PointListRow`,
+  `RetrievalHit` and `TemplatePointReq`; fields remain public and struct patterns need `..`.
+  Exhaustive matches on `ElementKind`, `PointStatus`, `RelationKind` and `SemanticQuery` now
+  require a wildcard. `Durability` remains exhaustive and adapters can still mint `PointHandle`s.
+  The serialized forms are unchanged (GitHub #973, issue #367).
+
 ### Diagnostics
 
 - Validator and CXF export findings now use the reader’s limits: 512 bytes for identifiers

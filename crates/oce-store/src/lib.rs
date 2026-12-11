@@ -9,8 +9,8 @@
 //! typed [`StoreError`]. **No type defined here exposes, embeds, or refers to a database type**
 //! (R-SEAM-1): no database type name appears in this crate. The execution core never calls
 //! these traits on the tick; they are off-tick ports (except [`PointSnapshot::read_resolved`],
-//! the single permitted hot-path read). The DTOs derive `serde::{Serialize, Deserialize}` so any
-//! adapter may pick a serde codec; the runtime-value enum is kept small and `Copy`-friendly.
+//! the single permitted hot-path read). Adapters can construct all port records directly;
+//! [`PointSample`], [`EquipmentDto`], [`RelationDto`] and [`SemanticPayloadDto`] also support serde.
 //!
 //! Beside the ports it carries:
 //!
@@ -41,6 +41,7 @@ pub use oce_model::resolved_model::{
 /// The kind of element a [`DomainKey`] identifies. Drives node-label selection in adapters but is
 /// itself DB-free.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum ElementKind {
     /// A CDL class definition.
     BlockClass,
@@ -58,7 +59,20 @@ pub enum ElementKind {
 
 /// Quality/status flags travelling with a runtime point value. This is adapter-owned point state,
 /// not the engine-owned continuation bytes returned by `Engine::state_snapshot`.
+/// Only [`PointStatus::Ok`] denotes good quality. Never interpret an unrecognized status as `Ok`.
+///
+/// ```
+/// use oce_store::PointStatus;
+///
+/// fn good_quality(status: PointStatus) -> bool {
+///     matches!(status, PointStatus::Ok)
+/// }
+///
+/// assert!(good_quality(PointStatus::Ok));
+/// assert!(!good_quality(PointStatus::Stale));
+/// ```
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum PointStatus {
     /// Value is current and valid.
     Ok,
@@ -75,6 +89,7 @@ pub enum PointStatus {
 /// A timestamped, status-tagged point sample written off-tick. The host/engine owns the clock;
 /// the seam never invents time (resolves the D7 HLC-ownership item — Part 1 §2).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct PointSample {
     /// The runtime value.
     pub value: OcValue,
@@ -84,8 +99,21 @@ pub struct PointSample {
     pub at_unix_nanos: u64,
 }
 
+impl PointSample {
+    /// Record a value with its reported status and host-supplied UNIX timestamp in nanoseconds.
+    #[must_use]
+    pub fn new(value: OcValue, status: PointStatus, at_unix_nanos: u64) -> Self {
+        Self {
+            value,
+            status,
+            at_unix_nanos,
+        }
+    }
+}
+
 /// Durability class for a batched point write — the Part 1 surface for the D4/D7 tiered policy.
 /// The seam expresses *intent*; the adapter maps it to a concrete durability mechanism.
+/// Deliberately exhaustive (#367): a new guarantee must force every backend to decide how to honor it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Durability {
     /// Safety-relevant (setpoint/override/command): must be durable-per-commit.
@@ -96,6 +124,7 @@ pub enum Durability {
 
 /// One entry in an off-tick point write batch.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PointWrite {
     /// The point's domain key.
     pub key: DomainKey,
@@ -105,8 +134,21 @@ pub struct PointWrite {
     pub durability: Durability,
 }
 
+impl PointWrite {
+    /// Write `sample` to `key` with an explicit durability intent.
+    #[must_use]
+    pub fn new(key: DomainKey, sample: PointSample, durability: Durability) -> Self {
+        Self {
+            key,
+            sample,
+            durability,
+        }
+    }
+}
+
 /// An equipment (or, in v1, zone) subject node.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct EquipmentDto {
     /// Stable tag/uuid identity.
     pub key: DomainKey,
@@ -118,9 +160,44 @@ pub struct EquipmentDto {
     pub embedding: Option<Vec<f32>>,
 }
 
+impl EquipmentDto {
+    /// Identify a subject with empty tags (`{}`), no subtype and no embedding.
+    #[must_use]
+    pub fn new(key: DomainKey) -> Self {
+        Self {
+            key,
+            subtype: None,
+            tags_json: "{}".to_owned(),
+            embedding: None,
+        }
+    }
+
+    /// Set the equipment or zone subtype.
+    #[must_use]
+    pub fn with_subtype(mut self, subtype: impl Into<String>) -> Self {
+        self.subtype = Some(subtype.into());
+        self
+    }
+
+    /// Supply the adapter's tag JSON verbatim.
+    #[must_use]
+    pub fn with_tags_json(mut self, tags_json: impl Into<String>) -> Self {
+        self.tags_json = tags_json.into();
+        self
+    }
+
+    /// Attach the equipment's embedding.
+    #[must_use]
+    pub fn with_embedding(mut self, embedding: Vec<f32>) -> Self {
+        self.embedding = Some(embedding);
+        self
+    }
+}
+
 /// A directed semantic/topology relationship type (the seam carries the type as an enum so
 /// adapters never see free-form edge labels).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub enum RelationKind {
     /// Equipment → Point.
     HasPoint,
@@ -138,6 +215,7 @@ pub enum RelationKind {
 
 /// A directed relationship DTO.
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct RelationDto {
     /// Source element.
     pub src: DomainKey,
@@ -147,8 +225,17 @@ pub struct RelationDto {
     pub kind: RelationKind,
 }
 
+impl RelationDto {
+    /// Relate `src` to `dst` in that direction.
+    #[must_use]
+    pub fn new(src: DomainKey, dst: DomainKey, kind: RelationKind) -> Self {
+        Self { src, dst, kind }
+    }
+}
+
 /// A raw semantic payload kept for lossless re-emit (OBC §7.17.2).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SemanticPayloadDto {
     /// The subject element.
     pub subject: DomainKey,
@@ -162,8 +249,35 @@ pub struct SemanticPayloadDto {
     pub payload: String,
 }
 
+impl SemanticPayloadDto {
+    /// Associate verbatim payload text, its language and MIME type with a subject. Version is absent.
+    #[must_use]
+    pub fn new(
+        subject: DomainKey,
+        language: impl Into<String>,
+        mime: impl Into<String>,
+        payload: impl Into<String>,
+    ) -> Self {
+        Self {
+            subject,
+            language: language.into(),
+            mime: mime.into(),
+            version: None,
+            payload: payload.into(),
+        }
+    }
+
+    /// Attach the semantic language version.
+    #[must_use]
+    pub fn with_version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
+        self
+    }
+}
+
 /// A point-list row — the result of the §7.7.5 traversal.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct PointListRow {
     /// System/Equipment.
     pub controlled_device: Option<String>,
@@ -181,8 +295,53 @@ pub struct PointListRow {
     pub description: Option<String>,
 }
 
+impl PointListRow {
+    /// Identify a non-hardwired point with an on-change interval, no device and no description.
+    #[must_use]
+    pub fn new(point: DomainKey, name: impl Into<String>, point_type: PointType) -> Self {
+        Self {
+            controlled_device: None,
+            point,
+            name: name.into(),
+            point_type,
+            hardwired: false,
+            trend_interval_s: TrendInterval::OnChange,
+            description: None,
+        }
+    }
+
+    /// Name the controlled equipment or system.
+    #[must_use]
+    pub fn with_controlled_device(mut self, device: impl Into<String>) -> Self {
+        self.controlled_device = Some(device.into());
+        self
+    }
+
+    /// Set whether the point is hardwired.
+    #[must_use]
+    pub fn with_hardwired(mut self, hardwired: bool) -> Self {
+        self.hardwired = hardwired;
+        self
+    }
+
+    /// Set the point's on-change or periodic trend interval.
+    #[must_use]
+    pub fn with_trend_interval(mut self, interval: TrendInterval) -> Self {
+        self.trend_interval_s = interval;
+        self
+    }
+
+    /// Supply the human-readable point description.
+    #[must_use]
+    pub fn with_description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+}
+
 /// A scored retrieval hit (`score` is always higher-is-better at the seam).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct RetrievalHit {
     /// The matched element.
     pub key: DomainKey,
@@ -190,8 +349,17 @@ pub struct RetrievalHit {
     pub score: f64,
 }
 
+impl RetrievalHit {
+    /// Return a matched element with the adapter's higher-is-better score.
+    #[must_use]
+    pub fn new(key: DomainKey, score: f64) -> Self {
+        Self { key, score }
+    }
+}
+
 /// A required-point signature element for the Ch.13 reverse `match_template` flow.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct TemplatePointReq {
     /// Required physical quantity.
     pub quantity: Option<String>,
@@ -201,8 +369,28 @@ pub struct TemplatePointReq {
     pub direction: PointDirection,
 }
 
+impl TemplatePointReq {
+    /// Require a value type and direction without restricting the physical quantity.
+    #[must_use]
+    pub fn new(value_type: PointValueType, direction: PointDirection) -> Self {
+        Self {
+            quantity: None,
+            value_type,
+            direction,
+        }
+    }
+
+    /// Restrict the required point to the named physical quantity.
+    #[must_use]
+    pub fn with_quantity(mut self, quantity: impl Into<String>) -> Self {
+        self.quantity = Some(quantity.into());
+        self
+    }
+}
+
 /// Query selectors for off-tick retrieval (DB-free).
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum SemanticQuery {
     /// Exact tag containment (Brick/Haystack JSON fragment).
     TagContains {
@@ -227,7 +415,7 @@ pub enum SemanticQuery {
 
 /// An opaque, adapter-defined fast handle for a pre-resolved point. Carries no DB type inside.
 ///
-/// The public scalar lets an out-of-crate adapter mint and consume its own handles. Validity is
+/// Deliberately mintable (#367): an external adapter creates and round-trips its own handles. Validity is
 /// limited to that adapter's mapping from resolution through compatible snapshot reads; no durable,
 /// global, cross-adapter, cross-reload, or host-control identity is implied.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -363,7 +551,8 @@ pub trait SemanticStore: Send + Sync {
     /// Off-tick retrieval (tag containment / fuzzy text / vector).
     ///
     /// # Errors
-    /// Returns [`StoreError::RetrievalUnsupported`] if the backend cannot serve the query.
+    /// Return [`StoreError::RetrievalUnsupported`] for a selector the backend cannot serve,
+    /// including an unrecognized [`SemanticQuery`] variant.
     fn retrieve(&self, q: &SemanticQuery) -> StoreResult<Vec<RetrievalHit>>;
 
     /// Ch.13 reverse flow: find equipment whose point signature matches a template signature.

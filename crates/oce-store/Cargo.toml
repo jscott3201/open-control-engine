@@ -18,6 +18,9 @@ oce-model = { workspace = true, features = ["std"] }
 serde = { workspace = true, features = ["std", "rc"] }
 thiserror = { workspace = true, features = ["std"] }
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [features]
 default = ["mem"]
 # The in-memory `MemStore` backend. Off: ports, DTOs and the `host` helper only.
