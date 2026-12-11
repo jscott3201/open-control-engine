@@ -56,10 +56,10 @@ wrap it (tracking issue #935). **For a host upgrading from 0.8.0:**
   scalar like `add.u1` keeps its name. Misnamed ports no longer bind by position (GitHub #960, issue #528).
 - **Handle a refused frame.** `Engine::new()` and `Engine::default()` use Checked execution:
   a live non-finite result refuses the attempted frame without committing its state or warnings.
-  Correct the input and retry from the last accepted frame. Select `ExecutionMode::Reference`
-  before load for the old equations (GitHub #968, issue #653). Non-finite boundary inputs are
-  refused by default in either mode; propagating one through the equations requires both
-  Reference and `NonFiniteInputPolicy::Admit` (GitHub #943, issue #363).
+  Correct the input and retry from the last accepted frame. To run the reference equations,
+  construct `Engine::with_execution_mode(ExecutionMode::Reference)` (GitHub #968, issue #653).
+  Non-finite boundary inputs are refused by default in either mode; propagating one through
+  the equations requires both Reference and `NonFiniteInputPolicy::Admit` (GitHub #943, issue #363).
 - **Match warnings by cause.** A runtime warning carries a stable code and an executable-local
   block index; a host with the source map can also resolve the instance IRI (GitHub #965, issue #523).
   In vectors, every diagnostic expectation must now state `code` beside the block class. Narrow
@@ -72,7 +72,8 @@ wrap it (tracking issue #935). **For a host upgrading from 0.8.0:**
 - **Use constructors for caller-built records.** For example, use `InputDefinition::new` and
   `ValidationError::from_diagnostics`. Read engine-produced records through their fields; add
   `..` to non-exhaustive struct patterns and a wildcard when matching an open enum. The Facade,
-  Storage port, Semantics and Execution core entries below name the affected types (issue #367).
+  Storage port, Semantics, CXF import and Execution core entries below name the affected types
+  (GitHub #972, #973, #974 and #976; issue #367).
 
 The engine now refuses a wire into a frame-driven input and conflicting port claims at nested
 boundaries. A frame interrupted by a panic taints the driver until recovery. In Reference
@@ -82,11 +83,15 @@ divergence register is byte-identical to `v0.8.0`: 17 entries, 11 open and six r
 
 **Goldens since `v0.8.0`:** all 46 G36 whole-sequence traces and all 431 Tier-A provenance
 records are byte-identical, as is the entire `tools/golden-gen/goldens` tree. Outside that
-tree, the 46 G36 blobs changed only in their engine-version byte and checksum. `stage_holds`
-joins them in native determinism and blob round-trip checks (47 fixtures, not a 47th G36
-sequence). All 47 pinned sequence content IDs stayed the same; the §8.6 rename changed
-port inventories and exports. Replay traces gained an execution-mode byte, warning rows
-gained identity fields, and the corresponding replay and receipt goldens were re-blessed.
+tree, the 46 G36 blobs changed only in their engine-version byte and checksum. The version
+bump also re-blessed all 46 blob summaries and all 20 pre-existing receipts: each receipt's
+`engine_version` and `receipt_id` changed (GitHub #954, issue #949).
+
+The native determinism and blob round-trip checks cover the 46 G36 fixtures plus `stage_holds`.
+The 47 content IDs in [`pin.tsv`](crates/oce-api/tests/fixtures/content_id/pin.tsv) cover the
+46 G36 fixtures plus `member_list_interface`. Every ID stayed the same; the §8.6 rename changed
+port inventories and exports. Replay traces gained an execution-mode byte. The later warning
+changes re-blessed warning-bearing replay and receipt goldens to record the warning's identity.
 
 ### Release
 
@@ -96,7 +101,18 @@ gained identity fields, and the corresponding replay and receipt goldens were re
   implementations: port names (GitHub #939, issue #528), warning codes (GitHub #940, issue #523),
   Checked execution (GitHub #938, issue #653), and conditional declarations and port bounds
   (GitHub #941, issues #486 and #487). The v0.8.0 sync-back (GitHub #932, issue #928) had
-  identical trees on both sides.
+  identical trees on both sides. Seven existing entries were reworded for this release:
+  - **#954** moved here from below Semantics and now says the version bump itself left layout
+    and execution unchanged, distinguishing it from the later API changes.
+  - **#963** now describes how its measurements informed the Checked default, since #968
+    shipped the switch the entry described as pending.
+  - **#959** says hosts can select Checked, because “opt into” no longer describes the facade
+    default after #968.
+  - **#956, #951 and #946** now describe retryable frames, live-state checks and algebraic
+    detection as steps toward Checked execution. Their interim descriptions of the mode as
+    internal and execution as unchanged no longer apply after #968.
+  - **#937** adds `issue #363` to its #943 citation and scopes the non-finite `VariablePulse`
+    result to Reference, because Checked refuses the frame instead.
 - The workspace bump changed no layout or execution behaviour. Blobs and state snapshots from
   release 0.8.0 are refused with `EngineVersionMismatch`; format revisions stay at 1
   (GitHub #954, issue #949).
