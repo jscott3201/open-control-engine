@@ -371,12 +371,14 @@ require_windows_cell() {
   require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: cargo build --workspace --locked$' \
     'the Windows cell builds the workspace'
   require_job_pattern "$path" 'std-build-windows' \
-    '^[[:space:]]*cargo nextest run --workspace --locked --profile ci --no-tests=fail$' \
-    'the Windows cell runs the workspace suite with hard-fail-on-zero-tests'
+    '^[[:space:]]*cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail$' \
+    'the Windows cell runs the workspace suite with ci-windows and hard-fail-on-zero-tests'
+  require_job_order "$path" 'std-build-windows' 'run: rm -f target/nextest/ci-windows/junit.xml' \
+    'cargo nextest run --workspace' 'the Windows cell clears its report before running the suite'
   require_job_line "$path" 'std-build-windows' \
     "-E 'not (binary_id(oce-conformance::strict_bits) | binary_id(oce-conformance::per_block_reals_transcendental) | binary_id(oce-conformance::per_block_reals_sources_transcendental) | binary_id(oce-conformance::per_block_psychrometrics) | binary_id(oce-conformance::per_block_utilities))'" \
     'the Windows cell excludes exactly the strict-bit binaries'
-  require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: test -s target/nextest/ci/junit\.xml$' \
+  require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: test -s target/nextest/ci-windows/junit\.xml$' \
     'the Windows cell refuses an absent or empty nextest report'
 }
 
@@ -2209,6 +2211,9 @@ store-success-output = false
 store-failure-output = true
 report-skipped = "ignored"
 flaky-fail-status = "failure"
+[profile.ci-windows]
+inherits = "ci"
+global-timeout = "30m"
 [profile.ci-release]
 inherits = "ci"
 [profile.ci-release.junit]

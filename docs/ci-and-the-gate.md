@@ -935,18 +935,19 @@ rather than passing, which catches tests that silently stop compiling or being f
 
 Local setup and CI pin cargo-nextest `0.9.143`; `.config/nextest.toml` also declares that version as
 both required and recommended, so an older local binary exits before testing. The `default` profile
-is fail-fast. Automated debug runs use `ci`; release-codegen runs use `ci-release`, which inherits
+is fail-fast. Automated debug runs use `ci`, except for the Windows workspace suite, which uses
+`ci-windows` to extend the suite timeout. Release-codegen runs use `ci-release`, which inherits
 the same retries, timeout, leak, and reporter policy instead of copying it, and the one
 release-codegen run of the whole workspace uses `ci-release-workspace`, which inherits it too and
-differs only in where its report goes. Those four are the only profiles, and `check-workflow-gates.sh`
+differs only in where its report goes. `check-workflow-gates.sh`
 pins the file to the line, comment lines and blank lines aside (issue #566). A `default-filter`, a
 `retries` above 0, an override table or a setup script in `default`, `ci` or `ci-release` would
 narrow or soften every per-PR suite while each command and report stayed in place, so a change to
 any key is also a change to the checker's pin.
 
-Retries are zero and a flaky pass is still a failure. Ordinary tests terminate after 120 seconds. A
-run stops
-after 15 minutes, and a child process retaining inherited output handles for more than two seconds
+Retries are zero and a flaky pass is still a failure. Ordinary tests terminate after 120 seconds.
+The suite timeout is 30 minutes for `ci-windows` and 15 minutes elsewhere. A child process
+retaining inherited output handles for more than two seconds
 fails as a leak. CI writes Jenkins-compatible JUnit XML to `target/nextest/<profile>/junit.xml` and
 requires every expected report to exist and be non-empty; the reports stay on the runner.
 Every cell, on both architectures, uses `.config/nextest.toml`.

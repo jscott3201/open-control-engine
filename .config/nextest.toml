@@ -8,6 +8,7 @@
 # Profiles:
 #   default — local dev: fast, fail-fast feedback (`cargo nextest run`).
 #   ci      — local gate + CI debug-codegen runs: no fail-fast, no retries, JUnit output.
+#   ci-windows — inherits `ci` for the Windows workspace suite, with a longer suite timeout.
 #   ci-release — inherits `ci` for release-codegen runs and writes a separate JUnit report.
 #   ci-release-workspace — inherits `ci` for ONE run, the whole workspace suite under release
 #                 codegen (`bash .agents/gate.sh full`, executed by release-gate.yml's `gate (full)`
@@ -83,6 +84,13 @@ store-success-output = false
 store-failure-output = true
 report-skipped = "ignored"
 flaky-fail-status = "failure"
+
+# Windows suite times ranged from 489s to over 900s (issue #979). Run 48701414622
+# hit the 15m limit, then passed in 642s on the same commit. A hung test still
+# terminates at 120s (two 60s periods); only the whole suite gets more time.
+[profile.ci-windows]
+inherits = "ci"
+global-timeout = "30m"
 
 [profile.ci-release]
 inherits = "ci"
