@@ -156,6 +156,13 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Facade
 
+- **Breaking:** The `oce-api` records `ClassPort`, `ClassPorts`, `AssertEvent`, `PointInfo`,
+  `TrendCfg`, `ParamAttrs`, `IoSummary`, `CatalogEntry`, `CatalogPort`, `CatalogParamDefault`,
+  `ClassMetadata`, `ClassParameter` and `ContractDescriptor`, the `CatalogPortNaming` enum,
+  and the `oce-blocks` records `ResolvedPort` and `ResolvedPorts` are now `#[non_exhaustive]`.
+  Out-of-tree struct literals no longer compile; exhaustive field patterns need `..` and
+  exhaustive matches on `CatalogPortNaming` need a wildcard. All fields remain readable
+  (GitHub #972, issue #367).
 - **Breaking:** `Engine::new()` and `Engine::default()` use Checked execution. A plain host
   may now refuse frames, restores or loads that previously ran. Hosts that need the old
   equations must select `Engine::with_execution_mode(ExecutionMode::Reference)` before loading.

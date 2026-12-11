@@ -33,6 +33,7 @@ use crate::{CatalogDefault, CatalogPortKind};
 pub use oce_blocks::{PARAM_COL_PLACEHOLDER, PARAM_INDEX_PLACEHOLDER, PARAM_ROW_PLACEHOLDER};
 
 /// One resolved port of a configured block: its contract name and signal kind.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassPort {
     /// Contract name (`u_s`, `u_3`, `y_2_1`).
@@ -46,6 +47,7 @@ pub struct ClassPort {
 }
 
 /// The resolved interface of one class at one parameter set, in port index order.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassPorts {
     /// Canonical registered class path.
@@ -169,6 +171,7 @@ pub fn class_ports(
 }
 
 /// One parameter of a class, as an author sees it.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassParameter {
     /// CDL name, or the array template (`k_<i>`, `K_<row>_<col>`) for an array parameter.
@@ -188,6 +191,7 @@ pub struct ClassParameter {
 }
 
 /// Authoring metadata for one registered class. Not part of the revision-1 catalog JSON.
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClassMetadata {
     /// Canonical registered class path.

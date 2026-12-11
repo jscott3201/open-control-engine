@@ -189,22 +189,25 @@ fn named_default_ports(class_path: &str) -> Option<ClassPorts> {
     let entry = oce_api::catalog()
         .iter()
         .find(|e| e.class_path == class_path)?;
+    // Start from a resolved scalar interface: the table under test may be missing
+    // required parameters even at its defaults (e.g. Hysteresis.uLow and uHigh).
+    let mut fixture = oce_api::class_ports("CDL.Reals.Abs", &[]).expect("Abs resolves by default");
+    let scalar = fixture.inputs.pop().expect("Abs has a scalar input");
     let side = |ports: &[oce_api::CatalogPort]| -> Option<Vec<oce_api::ClassPort>> {
         ports
             .iter()
             .map(|p| {
-                p.name.map(|name| oce_api::ClassPort {
-                    name: name.to_owned(),
-                    connector: name,
-                    rank: 0,
-                    kind: p.kind,
-                })
+                let name = p.name?;
+                let mut port = scalar.clone();
+                port.name = name.to_owned();
+                port.connector = name;
+                port.kind = p.kind;
+                Some(port)
             })
             .collect()
     };
-    Some(ClassPorts {
-        class_path: entry.class_path,
-        inputs: side(&entry.inputs)?,
-        outputs: side(&entry.outputs)?,
-    })
+    fixture.class_path = entry.class_path;
+    fixture.inputs = side(&entry.inputs)?;
+    fixture.outputs = side(&entry.outputs)?;
+    Some(fixture)
 }
