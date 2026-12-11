@@ -371,11 +371,11 @@ pub fn run_facade(
     cxf: &[u8],
     schedule: Schedule,
 ) -> Result<(Trace, Vec<u8>, Vec<InputDefinition>), String> {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(cxf)
         .map_err(|error| format!("load: {error}"))?;
-    let mut slotted = Engine::new();
+    let mut slotted = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     slotted.load_cxf(cxf).map_err(|e| e.to_string())?;
     let slots = slotted.frame_slots().map_err(|e| e.to_string())?;
     let blob = engine

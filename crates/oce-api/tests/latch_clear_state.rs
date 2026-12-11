@@ -43,7 +43,7 @@ const A: [bool; 10] = [
 
 fn loaded(graph: &Graph) -> (Engine, Vec<String>) {
     let (text, outputs) = document(graph);
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine.load_cxf(text.as_bytes()).expect("loads");
     (
         engine,

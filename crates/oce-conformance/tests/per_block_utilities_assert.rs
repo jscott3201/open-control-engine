@@ -56,7 +56,7 @@ fn drive_assert(reference: &CombiTimeTable, message: &str) -> Vec<String> {
         .as_ref()
         .expect("named reference columns");
     assert_eq!(names, &["time", "u", "warning"]);
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(assert_cxf(message).as_bytes())
         .expect("standalone Assert CXF loads");

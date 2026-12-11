@@ -85,12 +85,14 @@ pub const MAX_FRAME_TIME_MAGNITUDE: f64 = f64::MAX / 4.0;
 /// resumes and state restores, and no snapshot, checkpoint, replay record or blob carries it.
 ///
 /// The facade and target executable both default to [`Self::Refuse`]. The host chooses a
-/// finite replacement or holds the frame. Select [`Self::Admit`] to exercise block behaviour
-/// with non-finite inputs, as the conformance driver does.
+/// finite replacement or holds the frame. Under the facade's default Checked execution,
+/// [`Self::Admit`] moves an otherwise admissible non-finite input's refusal from
+/// [`FrameRefusal::InputNonFinite`] to a [`NumericFault`] with [`NumericOrigin::BoundaryInput`].
+/// Select both `Admit` and Reference execution to pass those values through the equations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum NonFiniteInputPolicy {
-    /// Accept non-finite Real values on unbounded inputs and pass them to blocks unchanged; a
+    /// Admit non-finite Real values on unbounded inputs at the input gate; a
     /// declared comparison bound still refuses NaN and the infinity beyond it with
     /// [`FrameRefusal::InputDomain`] (the facade's `OcError::InputDomain`).
     Admit,

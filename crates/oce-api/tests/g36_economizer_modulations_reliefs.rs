@@ -58,7 +58,7 @@ fn economizer_modulations_reliefs_inputs(t: f64) -> Vec<(String, Value)> {
 }
 
 fn load_economizer_modulations_reliefs() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(ECONOMIZER_MODULATIONS_RELIEFS.as_bytes())
         .expect("source-verified G36 Economizers.Subsequences.Modulations.Reliefs fixture loads");

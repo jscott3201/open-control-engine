@@ -170,6 +170,9 @@ host layer has to answer for:
 - **Non-finite Real inputs are refused by default.** `InputNonFinite` names the input; the host
   substitutes a finite observation or holds the frame
   ([details](docs/host-responsibilities.md#refuse-non-finite-real-inputs)).
+- **Frames use Checked arithmetic by default.** A live NaN or infinity produced inside the
+  model refuses the attempted frame and leaves the last accepted frame intact. To run the
+  reference equations, construct `Engine::with_execution_mode(ExecutionMode::Reference)`.
 
 Staleness limits, fault reactions and safe-state fallback belong in the host above the engine.
 **[Host responsibilities](docs/host-responsibilities.md)** is the checklist; read it before wiring

@@ -256,9 +256,9 @@ pub fn gain_chain(blocks: usize) -> String {
     text
 }
 
-/// The oracle: the content id the facade mints for `cxf` in a fresh engine.
+/// The oracle: name `cxf` in a fresh Reference engine, including models a Checked host refuses.
 pub fn engine_id(cxf: &[u8]) -> String {
-    let mut engine = oce_api::Engine::new();
+    let mut engine = oce_api::Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine.load_cxf(cxf).expect("the document loads");
     engine
         .content_id()

@@ -60,7 +60,8 @@ fn loaded_warning_engine() -> Engine {
     let schedule = compile(&model, &blocks).expect("warning source schedule");
     let state = allocate_state(&model, &blocks).expect("warning source state");
 
-    let mut eng = Engine::new();
+    // This hand-assembled executable installs a custom producer outside the checked warning census.
+    let mut eng = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     eng.model = Arc::new(model);
     eng.schedule = schedule;
     eng.blocks = blocks;
@@ -70,7 +71,7 @@ fn loaded_warning_engine() -> Engine {
 }
 
 #[test]
-fn completed_frame_delivers_the_producer_warning_without_output_points() {
+fn reference_frame_delivers_a_custom_producer_warning_without_output_points() {
     let mut eng = loaded_warning_engine();
     let plan = eng.prepare_frame(3.0, &[]).unwrap();
     let report = eng.execute_frame(plan).unwrap();

@@ -82,7 +82,7 @@ fn expected_trace() -> (Vec<f64>, Vec<bool>) {
 }
 
 fn load_return_fan_airflow() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(RETURN_FAN_AIRFLOW.as_bytes())
         .expect("source-verified G36 ReturnFanAirflowTracking fixture loads");

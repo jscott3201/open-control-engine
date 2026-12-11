@@ -111,7 +111,7 @@ pub(crate) fn fixture_names_on_disk() -> Vec<String> {
 
 /// Load one fixture into a fresh engine.
 pub(crate) fn load(name: &str) -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine
         .load_cxf(&fixture_bytes(name))
         .unwrap_or_else(|err| panic!("{name}: load: {err}"));

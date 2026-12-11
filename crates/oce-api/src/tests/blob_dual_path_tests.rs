@@ -391,11 +391,11 @@ struct Exercised {
 /// comparison must then fail.
 fn drive(name: &str, perturb_at: Option<u32>) -> Result<Exercised, String> {
     let cxf = std::fs::read(fixture_dir().join(format!("{name}.jsonld"))).unwrap();
-    let mut facade = Engine::new();
+    let mut facade = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     facade.load_cxf(&cxf).unwrap();
-    let mut core = Engine::new();
+    let mut core = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     core.load_cxf(&cxf).unwrap();
-    let mut slotted = Engine::new();
+    let mut slotted = Engine::with_execution_mode(crate::ExecutionMode::Reference);
     slotted.load_cxf(&cxf).unwrap();
     let slots = slotted.frame_slots().unwrap();
     let blob = facade.compile_blob().unwrap();

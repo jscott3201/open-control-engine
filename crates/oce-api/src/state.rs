@@ -411,6 +411,10 @@ impl Engine {
     ///
     /// Unlike durable restore, this operation may rewind a running engine. Validation is complete
     /// before any field changes; a refusal leaves engine and store state untouched.
+    ///
+    /// # Errors
+    /// Returns [`OcError::State`] if the target or checkpoint is incompatible. In Checked mode,
+    /// [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
     pub fn restore_checkpoint(&mut self, checkpoint: &EngineCheckpoint) -> Result<(), OcError> {
         self.restore_preconditions(false)?;
         let prepared = self.prepare_restore(&checkpoint.image, false)?;
@@ -441,6 +445,10 @@ impl Engine {
     /// successful load. Preparation, refusal and clean resume leave this window open. Full
     /// validation precedes commit; every returned error preserves the engine. No
     /// evaluation or persistence call occurs. Panic/allocation failure and external effects are excluded.
+    ///
+    /// # Errors
+    /// Returns [`OcError::State`] if the target is no longer fresh or the snapshot is incompatible.
+    /// In Checked mode, [`EngineStateError::Numeric`] identifies a non-finite value in the incoming image.
     pub fn restore_state(&mut self, snapshot: &EngineStateSnapshot) -> Result<(), OcError> {
         self.restore_preconditions(true)?;
         let prepared = self.prepare_restore(&snapshot.image, true)?;

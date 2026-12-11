@@ -190,7 +190,7 @@ fn replay(fixture: &str, file: &str, prefix: &str, plant: &Plant) -> Comparison 
     let points = t_opt_ref.len();
     let at = |i: usize| t0 + (t1 - t0) * (i as f64) / ((points - 1) as f64);
 
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine.load_cxf(fixture.as_bytes()).expect("fixture loads");
     let inputs = engine.input_definitions().expect("input definitions");
     let key = |name: &str| {

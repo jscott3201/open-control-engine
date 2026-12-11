@@ -164,7 +164,7 @@ fn reference_inputs(reference: &ReferenceTable, t: f64) -> Vec<(String, Value)> 
 }
 
 fn load_system_requests() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     let (report, _) = engine
         .load_cxf(SYSTEM_REQUESTS.as_bytes())
         .expect("source-verified G36 CoolingOnly SystemRequests fixture loads");

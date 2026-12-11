@@ -123,7 +123,7 @@ const AFTER_THE_FIRING_AT_2_S: [u64; 8] = [
 
 /// The model, loaded.
 pub(crate) fn loaded() -> Engine {
-    let mut engine = Engine::new();
+    let mut engine = Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
     engine.load_cxf(DOCUMENT.as_bytes()).expect("loads");
     engine
 }

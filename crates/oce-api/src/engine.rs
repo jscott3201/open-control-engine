@@ -97,10 +97,11 @@ impl Default for Engine {
 
 impl Engine {
     /// The constructor: an empty engine with no model loaded and **no database** (D-OWNER-1).
-    /// Load CXF with [`Engine::load_cxf`], then prepare and execute frames. Never panics.
+    /// Loads and frames use [`crate::ExecutionMode::Checked`]. To run the reference equations,
+    /// use [`Self::with_execution_mode`]. Never panics.
     #[must_use]
     pub fn new() -> Self {
-        Self::with_execution_mode(crate::ExecutionMode::Reference)
+        Self::with_execution_mode(crate::ExecutionMode::default())
     }
 
     /// Construct an empty engine with a fixed execution mode. All loads and parameter rebuilds
@@ -328,7 +329,9 @@ impl Engine {
     /// Only a hand-built model reaches either; no tracked CXF document does, so a document that
     /// loads always has an id and a snapshot. If a completed stage returned diagnostics before a
     /// later failure, [`OcError::LoadContext`] retains them and exposes the terminal variant
-    /// through [`std::error::Error::source`].
+    /// through [`std::error::Error::source`]. In Checked mode, [`OcError::CheckedLoad`] reports
+    /// a zero-input extremum (`EmptyExtremum`), workspace reservation failure (`Reservation`)
+    /// or a non-finite initialized value or source firing (`Numeric`).
     pub fn load_cxf(&mut self, bytes: &[u8]) -> Result<(LoadReport, LoadedModel), OcError> {
         self.load_cxf_pipeline(
             bytes,
@@ -350,7 +353,8 @@ impl Engine {
     /// of a refusal is the stage the load is in: [`DiagnosticStage::Validation`] for a model with
     /// no canonical content id ([`OcError::ContentId`]) and [`DiagnosticStage::Projection`] for
     /// one no durable snapshot can be taken of ([`OcError::State`]), as for the canonical and the
-    /// snapshot size budgets beside them (issue #817).
+    /// snapshot size budgets beside them (issue #817). As in [`Self::load_cxf`], Checked mode
+    /// can refuse with [`OcError::CheckedLoad`] (`EmptyExtremum`, `Reservation` or `Numeric`).
     pub fn load_cxf_with_receipt(
         &mut self,
         bytes: &[u8],

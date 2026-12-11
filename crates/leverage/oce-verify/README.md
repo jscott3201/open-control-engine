@@ -5,6 +5,8 @@ over one clock, and expectations over windows of it) to check against one loaded
 the **subject**. Design note: [`docs/design/vectors.md`](../../../docs/design/vectors.md), which is
 the specification of everything here.
 
+Vector and commissioning runs explicitly select Reference: a `pass` does not establish that a default Checked host can load or run the subject. Checked-load reporting is tracked in [#971](https://github.com/jscott3201/open-control-engine/issues/971).
+
 Three of four parts are in. **The format** (issue #519): the crate reads a vector set, checks
 every rule that needs no engine, writes its canonical form and names it with a `spec_id`. **The
 run** (issue #520): it binds a set to a subject, replays each scenario through `oce-replay`,

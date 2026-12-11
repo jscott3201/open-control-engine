@@ -15,7 +15,7 @@ mod fixtures;
 mod scenarios;
 
 use fixtures::{Frames, columnar_with_missing, load, path_specs};
-use oce_api::Value;
+use oce_api::{Engine, NonFiniteInputPolicy, NumericKind, NumericOrigin, OcError, Value};
 use oce_replay::{
     ColumnMap, FrameStatus, InputMap, MissingPolicy, OnRefusal, Progress, RefusalCause, RefusalRow,
     Replay, ReplayOptions, TimeBase, Trace, TraceColumn,
@@ -270,12 +270,12 @@ fn every_status_has_the_exact_status_column_mask_and_refusal_rows() {
 }
 
 #[test]
-fn nan_blank_and_cleared_validity_are_missing_and_infinity_is_a_value_under_both_policies() {
+fn reference_columnar_replay_treats_missing_cells_separately_from_infinity_admission() {
     use oce_api::NonFiniteInputPolicy::{Admit, Refuse};
     for non_finite in [Admit, Refuse] {
         // NaN (Real) and a cleared validity flag (Integer, Boolean) on the controller.
         let reference = controller::reference();
-        let engine = load(controller::FIXTURE);
+        let engine = fixtures::load_reference(controller::FIXTURE);
         let map = controller::map(&engine, &reference, &MissingPolicy::Refuse);
         let mut columns = controller::columns(&reference);
         let mut set_missing = |name: &str, row: usize| {
@@ -334,7 +334,7 @@ fn nan_blank_and_cleared_validity_are_missing_and_infinity_is_a_value_under_both
         for infinity in [f64::INFINITY, f64::NEG_INFINITY] {
             let mut frames = frames();
             frames[1].1[1] = Value::Real(infinity);
-            let mut engine = load(FIXTURE);
+            let mut engine = fixtures::load_reference(FIXTURE);
             // Start with the opposite host choice: replay must apply its recorded option,
             // including Refuse when the supplied engine would admit this infinity.
             engine.set_non_finite_input_policy(if non_finite == Refuse { Admit } else { Refuse });
@@ -373,10 +373,10 @@ fn the_default_non_finite_policy_is_refuse_and_is_recorded() {
 }
 
 #[test]
-fn blank_na_and_nan_csv_cells_are_missing_under_both_policies_and_inf_is_a_value() {
+fn reference_csv_replay_treats_blank_na_and_nan_as_missing_and_applies_admission_to_infinity() {
     use oce_api::NonFiniteInputPolicy::{Admit, Refuse};
     for non_finite in [Admit, Refuse] {
-        let engine = load(FIXTURE);
+        let engine = fixtures::load_reference(FIXTURE);
         let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
         let text = format!(
             "t,{},{}\n0,295,293\n1,295,\n2,295,NA\n3,295,NaN\n4,295,nan\n5,295,inf\n6,295,293\n",
@@ -405,6 +405,117 @@ fn blank_na_and_nan_csv_cells_are_missing_under_both_policies_and_inf_is_a_value
                 .all(|r| r.cause == missing_tzon(r.frame).cause)
         );
     }
+}
+
+// Replay retains the typed refusal class and display text, not the original OcError. Compare
+// both to a slot submission of the same input and pattern-match the underlying facade fault.
+fn check_boundary_refusal_and_retry(
+    engine: Engine,
+    map: InputMap,
+    source: impl oce_replay::FrameSource,
+    infinity: f64,
+    kind: NumericKind,
+) {
+    let mut options = ReplayOptions::new(TimeBase::Recorded);
+    options.non_finite = NonFiniteInputPolicy::Admit;
+    options.on_refusal = OnRefusal::RecordAndContinue;
+    let (actual, trace) = Replay::new(engine, map, source, options)
+        .unwrap()
+        .run()
+        .unwrap();
+    assert_eq!(
+        trace.status(),
+        [
+            FrameStatus::RefusedEngine as u8,
+            FrameStatus::Executed as u8
+        ]
+    );
+
+    let mut control = load(FIXTURE);
+    let slots = control.frame_slots().unwrap();
+    let finite = [Value::Real(295.0), Value::Real(293.0)];
+    control.set_non_finite_input_policy(NonFiniteInputPolicy::Admit);
+    let before = control.state_snapshot().unwrap();
+    let error = control
+        .execute_slots(&slots, 0.0, &[finite[0].clone(), Value::Real(infinity)])
+        .unwrap_err();
+    let OcError::Numeric { fault, subject } = &error else {
+        panic!("expected a numeric refusal, got {error:?}");
+    };
+    assert_eq!(fault.kind, kind);
+    assert_eq!(fault.origin, NumericOrigin::BoundaryInput { slot: 1 });
+    assert_eq!(subject.as_deref(), Some(TZON));
+    assert_eq!(
+        control.state_snapshot().unwrap().as_bytes(),
+        before.as_bytes()
+    );
+    assert_eq!(
+        trace.refusals(),
+        [RefusalRow {
+            frame: 0,
+            cause: RefusalCause::Engine {
+                refusal: oce_replay::EngineRefusal::Numeric,
+                message: error.to_string()
+            }
+        }]
+    );
+    assert_eq!(
+        control
+            .execute_slots(&slots, 1.0, &finite)
+            .unwrap()
+            .sequence(),
+        1
+    );
+    assert_eq!(
+        actual.state_snapshot().unwrap().as_bytes(),
+        control.state_snapshot().unwrap().as_bytes()
+    );
+}
+
+#[test]
+fn checked_csv_replay_refuses_admitted_infinity_at_its_boundary_slot_then_executes_the_next_row() {
+    let engine = load(FIXTURE);
+    let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
+    let text = format!(
+        "t,{},{}\n0,295,inf\n1,295,293\n",
+        map.column(0),
+        map.column(1)
+    );
+    let source = oce_replay::CsvSource::new(
+        &map,
+        text.as_bytes(),
+        oce_replay::CsvFormat::seconds("t"),
+        &oce_replay::ReplayLimits::default(),
+    )
+    .unwrap();
+    check_boundary_refusal_and_retry(
+        engine,
+        map,
+        source,
+        f64::INFINITY,
+        NumericKind::PositiveInfinity,
+    );
+}
+
+#[test]
+fn checked_columnar_replay_refuses_admitted_negative_infinity_at_its_boundary_slot() {
+    let engine = load(FIXTURE);
+    let map = fixtures::path_map(&engine, &MissingPolicy::Refuse);
+    let frames = vec![
+        (
+            0.0,
+            vec![Value::Real(295.0), Value::Real(f64::NEG_INFINITY)],
+        ),
+        (1.0, vec![Value::Real(295.0), Value::Real(293.0)]),
+    ];
+    let source = columnar_with_missing(&map, &frames, &[]);
+    check_boundary_refusal_and_retry(
+        engine,
+        map,
+        source,
+        f64::NEG_INFINITY,
+        NumericKind::NegativeInfinity,
+    );
 }
 
 #[test]
