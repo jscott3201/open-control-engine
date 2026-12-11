@@ -38,6 +38,7 @@ pub mod types;
 
 /// Identifies an enumeration *class* (e.g. `CDL.Types.SimpleController`) in the flattened
 /// model's enum registry. Resolved at flatten time; stable for the run.
+///
 /// Literal construction is part of the API (#367): callers identify classes in the enum registry.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct EnumClassId(pub u32);
@@ -78,6 +79,7 @@ pub use types::{
 /// every handler must cover every signal kind at compile time; adding a variant is a major-version
 /// change the compiler should force through all match sites. Do not silence that with a wildcard
 /// arm.
+///
 /// Deliberately exhaustive (#367): each value kind needs an explicit wire encoding.
 #[derive(Clone, Debug)]
 pub enum Value {
@@ -104,6 +106,7 @@ pub enum Value {
 /// every type handler must cover every signal kind at compile time; adding a variant is a
 /// major-version change the compiler should force through all match sites. Do not silence that with
 /// a wildcard arm.
+///
 /// Deliberately exhaustive (#367): validators must handle every value type.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum ValueType {
@@ -228,6 +231,7 @@ impl Value {
 }
 
 /// Direction of a connector (String has no connector type per §7.8).
+///
 /// Deliberately exhaustive (#367): connection validation depends on direction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Dir {
@@ -240,6 +244,7 @@ pub enum Dir {
 /// Attributes for a `Real` variable (CDL §7.4.1.1 / §3.3). Each `Option` distinguishes
 /// **unset/default** from an explicit value — §7.10 attribute unification needs to tell a default
 /// from a declared non-default. Metadata only: `step()` never branches on it (R1).
+///
 /// Literal construction is part of the API (#367): graph authors supply Real attributes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RealAttrs {
@@ -298,6 +303,7 @@ impl RealAttrs {
 }
 
 /// Attributes for an `Integer` variable (CDL §7.4.1.2 / §3.3). No unit/quantity (§3.1 matrix).
+///
 /// Literal construction is part of the API (#367): graph authors supply Integer attributes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct IntAttrs {
@@ -328,6 +334,7 @@ pub struct NoAttrs;
 /// The attribute set carried alongside a connector, tagged to **match** the connector's
 /// [`ValueType`] (R5). Metadata only — `step()` never branches on it (OBC §7.17 / R1). Build the
 /// empty default for a type with [`Attrs::default_for`].
+///
 /// Deliberately exhaustive (#367): attribute validation depends on the connector type.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Attrs {
@@ -391,6 +398,7 @@ impl Attrs {
 
 /// Stable, dense, 0-based index of a block instance within the flattened model's arena.
 /// **Not** a store/DB node id — purely an in-memory `oce-model` position.
+///
 /// Literal construction is part of the API (#367): graph authors assign dense block indices.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct BlockId(pub u32);
@@ -398,12 +406,14 @@ pub struct BlockId(pub u32);
 /// Dense, 0-based index of a connector instance within one loaded flattened model (one per block,
 /// connector, array element). Purely in-memory: not a durable/store id and not stable across model
 /// reloads.
+///
 /// Literal construction is part of the API (#367): graph authors assign dense connector indices.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct ConnectorId(pub u32);
 
 /// A resolved connector instance. Arrays are pre-flattened to one [`ConnectorId`] per element
 /// (row-major), so the engine only ever sees scalars on the hot path (`01` §3).
+///
 /// Literal construction is part of the API (#367): graph authors declare connectors.
 #[derive(Clone, Debug)]
 pub struct Connector {
@@ -500,6 +510,7 @@ impl Connector {
 
 /// A resolved, ground parameter/constant table for one block instance (D5: parameters are typed
 /// properties on the block). Stores name → ground [`Value`] pairs.
+///
 /// Literal construction is part of the API (#367): graph authors supply resolved parameters.
 #[derive(Clone, Debug, Default)]
 pub struct ParamTable {
@@ -509,6 +520,7 @@ pub struct ParamTable {
 
 /// A resolved, monomorphic block instance (elementary only on the tick — composites are
 /// fully flattened away before BUILD, §7.2/§7.15).
+///
 /// Literal construction is part of the API (#367): graph authors instantiate blocks.
 #[derive(Clone, Debug)]
 pub struct BlockInstance {
@@ -532,6 +544,7 @@ pub struct BlockInstance {
 
 /// A single-assignment connection: exactly one output drives one input element (§7.10).
 /// Equivalent to `ModelGraph::Edge` (an output→input dataflow edge).
+///
 /// Literal construction is part of the API (#367): graph authors wire connector pairs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Connection {
@@ -546,6 +559,7 @@ pub struct Connection {
 /// No derived equality: `attrs` carries `f64` bounds, so a derived `PartialEq` would compare
 /// floats with `==` — the epsilon-class hazard `TESTING.md` forbids. Compare fields explicitly
 /// (bounds by `to_bits`), as [`Connector`] consumers already do.
+///
 /// Literal construction is part of the API (#367): graph authors bind external outputs.
 #[derive(Clone, Debug)]
 pub struct BoundaryOutput {
@@ -566,6 +580,7 @@ pub struct BoundaryOutput {
 /// No derived equality: `attrs` carries `f64` bounds, so a derived `PartialEq` would compare
 /// floats with `==` — the epsilon-class hazard `TESTING.md` forbids. Compare fields explicitly
 /// (bounds by `to_bits`), as [`Connector`] consumers already do.
+///
 /// Literal construction is part of the API (#367): graph authors bind external inputs.
 #[derive(Clone, Debug)]
 pub struct BoundaryInput {
@@ -582,6 +597,7 @@ pub struct BoundaryInput {
 ///
 /// This is the canonical in-memory artifact named `ModelGraph` by `oce-cxf` and the store
 /// projection; the short alias [`Model`] names the same type for the scheduler-facing subset.
+///
 /// Literal construction is part of the API (#367): graph authors assemble the raw arenas.
 #[derive(Clone, Debug, Default)]
 pub struct ModelGraph {

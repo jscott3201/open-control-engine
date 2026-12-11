@@ -10,6 +10,7 @@ use crate::catalog_json::rule_json;
 use crate::stable_hash::StableHash;
 
 /// Signal kind in a default-parameter port or a TimeTable output column.
+///
 /// Deliberately exhaustive (#367): consumers must handle every signal kind they render.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPortKind {
@@ -32,6 +33,7 @@ impl CatalogPortKind {
 }
 
 /// Semantic type required by a class parameter, with durable enum identity.
+///
 /// Deliberately exhaustive (#367): consumers must account for every parameter type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CatalogValueKind {
@@ -76,6 +78,7 @@ pub enum CatalogValueKind {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CatalogPortNaming {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Stable scalar CDL declaration names.
     Named,
     /// The `TimeTable` default row has one unnamed output and `width_driven: false`.
@@ -106,6 +109,7 @@ pub struct CatalogPort {
 }
 
 /// Authored parameter-default payload. Real literals retain all binary64 bits.
+///
 /// Deliberately exhaustive (#367): each default needs its own canonical representation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CatalogDefault {

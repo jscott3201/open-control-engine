@@ -1,4 +1,4 @@
-//! Closed vocabulary of intermediate Real operations.
+//! Stable diagnostic identifiers for intermediate Real operations.
 
 /// Public identifier for an intermediate on the active equation path, interpreted with
 /// the class and engine version in the diagnostic. Existing numeric IDs do not move.
@@ -18,8 +18,36 @@ impl From<Expression> for NumericExpression {
     }
 }
 
-macro_rules! names {
-    ($($site:ident => $label:literal),+ $(,)?) => {
+macro_rules! expressions {
+    ($(# $doc:tt $site:ident = $id:literal => $label:literal),+ $(,)?) => {
+        /// Identifies an arithmetic site independently of its address or diagnostic spelling.
+        /// Values are explicit: adding an operation does not renumber an existing site.
+        ///
+        /// ```compile_fail,E0004
+        /// use oce_blocks::numeric::Expression;
+        /// fn inspect(value: Expression) {
+        ///     match value {
+        #[doc = concat!($("        Expression::", stringify!($site), " => (),\n",)+)]
+        ///     }
+        /// }
+        /// ```
+        ///
+        /// ```
+        /// use oce_blocks::numeric::Expression;
+        /// fn inspect(value: Expression) {
+        ///     match value {
+        #[doc = concat!($("        Expression::", stringify!($site), " => (),\n",)+)]
+        ///         _ => (),
+        ///     }
+        /// }
+        /// ```
+        #[repr(u8)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
+        pub enum Expression {
+            $(# $doc $site = $id,)+
+        }
+
         impl NumericExpression {
             /// All identifiers in ID order.
             pub const ALL: &'static [Self] = &[$(Self(Expression::$site)),+];
@@ -35,474 +63,253 @@ macro_rules! names {
     }
 }
 
-names! {
-    AngularFrequency => "angular-frequency",
-    CheckpointDifference => "checkpoint-difference",
-    CheckpointFraction => "checkpoint-fraction",
-    CheckpointIncrement => "checkpoint-increment",
-    ClockTolerance => "clock-tolerance",
-    CycleIndex => "cycle-index",
-    DecimalFactor => "decimal-factor",
-    DelayElapsedTime => "delay-elapsed-time",
-    DelayThreshold => "delay-threshold",
-    DelayedTime => "delayed-time",
-    DerivativeDifference => "derivative-difference",
-    DerivativeGain => "derivative-gain",
-    DerivativeScale => "derivative-scale",
-    DerivativeSeed => "derivative-seed",
-    DerivativeSeedOffset => "derivative-seed-offset",
-    DerivativeSeedProduct => "derivative-seed-product",
-    DerivativeTerm => "derivative-term",
-    DerivativeTime => "derivative-time",
-    DryAirEnthalpy => "dry-air-enthalpy",
-    DryBulbTerm => "dry-bulb-term",
-    DutyChange => "duty-change",
-    DwellGap => "dwell-gap",
-    ElapsedTime => "elapsed-time",
-    ElapsedWindows => "elapsed-windows",
-    EndTime => "end-time",
-    FallingStep => "falling-step",
-    FilterIncrement => "filter-increment",
-    FilterNumerator => "filter-numerator",
-    FilterStepRatio => "filter-step-ratio",
-    FilteredValue => "filtered-value",
-    FoldedPhase => "folded-phase",
-    HoldElapsedTime => "hold-elapsed-time",
-    HoldIncrement => "hold-increment",
-    HoldTimer => "hold-timer",
-    HumidityRatio => "humidity-ratio",
-    HumiditySquareRoot => "humidity-square-root",
-    HumidityToPower15 => "humidity-to-power-15",
-    IcePressureExponent => "ice-pressure-exponent",
-    IcePressurePowerNegative125 => "ice-pressure-power-negative-125",
-    IcePressurePowerNegative15 => "ice-pressure-power-negative-15",
-    IcePressureTermNegative125 => "ice-pressure-term-negative-125",
-    IcePressureTermNegative15 => "ice-pressure-term-negative-15",
-    IceSublimationPressure => "ice-sublimation-pressure",
-    IntegerTableEntry => "integer-table-entry",
-    IntegralIncrement => "integral-increment",
-    IntegralSum => "integral-sum",
-    Intercept => "intercept",
-    InterpolatedIntegral => "interpolated-integral",
-    InterpolatedValue => "interpolated-value",
-    InterpolationFraction => "interpolation-fraction",
-    LiquidPressureExponentTerm => "liquid-pressure-exponent-term",
-    LiquidSaturationPressure => "liquid-saturation-pressure",
-    LogVaporPressure => "log-vapor-pressure",
-    LowerHysteresisThreshold => "lower-hysteresis-threshold",
-    MinimumCyclePeriod => "minimum-cycle-period",
-    MoistureContribution => "moisture-contribution",
-    Multiple => "multiple",
-    NormalizedError => "normalized-error",
-    OffsetTime => "offset-time",
-    PercentHumidity => "percent-humidity",
-    PeriodicRange => "periodic-range",
-    PeriodicTableTime => "periodic-table-time",
-    Phase => "phase",
-    PhaseAdvance => "phase-advance",
-    PressureDifference => "pressure-difference",
-    PreviousMaximum => "previous-maximum",
-    ProofTimerElapsedTime => "proof-timer-elapsed-time",
-    ProportionalPlusDerivative => "proportional-plus-derivative",
-    ProportionalTerm => "proportional-term",
-    Quotient => "quotient",
-    RampIncrement => "ramp-increment",
-    RampProduct => "ramp-product",
-    ResetIntegralTerm => "reset-integral-term",
-    Rise => "rise",
-    RisingStep => "rising-step",
-    Run => "run",
-    SampleBoundary => "sample-boundary",
-    SampleBoundaryOffset => "sample-boundary-offset",
-    SampleClockTolerance => "sample-clock-tolerance",
-    SampleElapsedTime => "sample-elapsed-time",
-    SampleIndex => "sample-index",
-    SamplePhase => "sample-phase",
-    SamplePhaseMultiple => "sample-phase-multiple",
-    SamplePhaseQuotient => "sample-phase-quotient",
-    SampleSum => "sample-sum",
-    ScaledInput => "scaled-input",
-    ScaledPhase => "scaled-phase",
-    ScaledTableTime => "scaled-table-time",
-    SegmentDuration => "segment-duration",
-    SegmentElapsedTime => "segment-elapsed-time",
-    SetpointMinusMeasurement => "setpoint-minus-measurement",
-    ShiftInPeriods => "shift-in-periods",
-    Slope => "slope",
-    SlopeTimesLimitedInput => "slope-times-limited-input",
-    SlopeTimesX2 => "slope-times-x2",
-    SolarEventSeconds => "solar-event-seconds",
-    SolarEventTime => "solar-event-time",
-    StageDeadline => "stage-deadline",
-    Sum => "sum",
-    TableDifference => "table-difference",
-    TableElapsedTime => "table-elapsed-time",
-    TableIncrement => "table-increment",
-    TemperaturePlusHumidity => "temperature-plus-humidity",
-    TimeSinceAnchor => "time-since-anchor",
-    TimerThreshold => "timer-threshold",
-    UnixTime => "unix-time",
-    UnlimitedOutput => "unlimited-output",
-    UpperHysteresisThreshold => "upper-hysteresis-threshold",
-    VaporEnthalpy => "vapor-enthalpy",
-    VaporPressure => "vapor-pressure",
-    WeightedFilterInput => "weighted-filter-input",
-    WeightedSum => "weighted-sum",
-    WeightedTerm => "weighted-term",
-    WholePeriods => "whole-periods",
-    WindowClockTolerance => "window-clock-tolerance",
-    WindowIntegral => "window-integral",
-    IntegralSlope => "integral-slope",
-    AntiWindupNumerator => "anti-windup-numerator",
-    AntiWindupDenominator => "anti-windup-denominator",
-    AntiWindupCorrection => "anti-windup-correction",
-    CorrectedIntegralError => "corrected-integral-error",
-    IntegralGain => "integral-gain",
-    SampleDifference => "sample-difference",
-    FirstSampleCutoff => "first-sample-cutoff",
-}
-
-/// Identifies an arithmetic site independently of its address or diagnostic spelling.
-/// Values are explicit: adding an operation does not renumber an existing site.
-///
-/// ```compile_fail,E0004
-/// use oce_blocks::numeric::Expression::{self, *};
-/// fn inspect(value: Expression) {
-///     match value {
-///         AngularFrequency | CheckpointDifference | CheckpointFraction
-///         | CheckpointIncrement | ClockTolerance | CycleIndex | DecimalFactor
-///         | DelayElapsedTime | DelayThreshold | DelayedTime | DerivativeDifference
-///         | DerivativeGain | DerivativeScale | DerivativeSeed
-///         | DerivativeSeedOffset | DerivativeSeedProduct | DerivativeTerm
-///         | DerivativeTime | DryAirEnthalpy | DryBulbTerm | DutyChange | DwellGap
-///         | ElapsedTime | ElapsedWindows | EndTime | FallingStep | FilterIncrement
-///         | FilterNumerator | FilterStepRatio | FilteredValue | FoldedPhase
-///         | HoldElapsedTime | HoldIncrement | HoldTimer | HumidityRatio
-///         | HumiditySquareRoot | HumidityToPower15 | IcePressureExponent
-///         | IcePressurePowerNegative125 | IcePressurePowerNegative15
-///         | IcePressureTermNegative125 | IcePressureTermNegative15
-///         | IceSublimationPressure | IntegerTableEntry | IntegralIncrement
-///         | IntegralSum | Intercept | InterpolatedIntegral | InterpolatedValue
-///         | InterpolationFraction | LiquidPressureExponentTerm
-///         | LiquidSaturationPressure | LogVaporPressure | LowerHysteresisThreshold
-///         | MinimumCyclePeriod | MoistureContribution | Multiple | NormalizedError
-///         | OffsetTime | PercentHumidity | PeriodicRange | PeriodicTableTime
-///         | Phase | PhaseAdvance | PressureDifference | PreviousMaximum
-///         | ProofTimerElapsedTime | ProportionalPlusDerivative | ProportionalTerm
-///         | Quotient | RampIncrement | RampProduct | ResetIntegralTerm | Rise
-///         | RisingStep | Run | SampleBoundary | SampleBoundaryOffset
-///         | SampleClockTolerance | SampleElapsedTime | SampleIndex | SamplePhase
-///         | SamplePhaseMultiple | SamplePhaseQuotient | SampleSum | ScaledInput
-///         | ScaledPhase | ScaledTableTime | SegmentDuration | SegmentElapsedTime
-///         | SetpointMinusMeasurement | ShiftInPeriods | Slope
-///         | SlopeTimesLimitedInput | SlopeTimesX2 | SolarEventSeconds
-///         | SolarEventTime | StageDeadline | Sum | TableDifference
-///         | TableElapsedTime | TableIncrement | TemperaturePlusHumidity
-///         | TimeSinceAnchor | TimerThreshold | UnixTime | UnlimitedOutput
-///         | UpperHysteresisThreshold | VaporEnthalpy | VaporPressure
-///         | WeightedFilterInput | WeightedSum | WeightedTerm | WholePeriods
-///         | WindowClockTolerance | WindowIntegral | IntegralSlope
-///         | AntiWindupNumerator | AntiWindupDenominator | AntiWindupCorrection
-///         | CorrectedIntegralError | IntegralGain | SampleDifference
-///         | FirstSampleCutoff => (),
-///     }
-/// }
-/// ```
-///
-/// ```
-/// use oce_blocks::numeric::Expression::{self, *};
-/// fn inspect(value: Expression) {
-///     match value {
-///         AngularFrequency | CheckpointDifference | CheckpointFraction
-///         | CheckpointIncrement | ClockTolerance | CycleIndex | DecimalFactor
-///         | DelayElapsedTime | DelayThreshold | DelayedTime | DerivativeDifference
-///         | DerivativeGain | DerivativeScale | DerivativeSeed
-///         | DerivativeSeedOffset | DerivativeSeedProduct | DerivativeTerm
-///         | DerivativeTime | DryAirEnthalpy | DryBulbTerm | DutyChange | DwellGap
-///         | ElapsedTime | ElapsedWindows | EndTime | FallingStep | FilterIncrement
-///         | FilterNumerator | FilterStepRatio | FilteredValue | FoldedPhase
-///         | HoldElapsedTime | HoldIncrement | HoldTimer | HumidityRatio
-///         | HumiditySquareRoot | HumidityToPower15 | IcePressureExponent
-///         | IcePressurePowerNegative125 | IcePressurePowerNegative15
-///         | IcePressureTermNegative125 | IcePressureTermNegative15
-///         | IceSublimationPressure | IntegerTableEntry | IntegralIncrement
-///         | IntegralSum | Intercept | InterpolatedIntegral | InterpolatedValue
-///         | InterpolationFraction | LiquidPressureExponentTerm
-///         | LiquidSaturationPressure | LogVaporPressure | LowerHysteresisThreshold
-///         | MinimumCyclePeriod | MoistureContribution | Multiple | NormalizedError
-///         | OffsetTime | PercentHumidity | PeriodicRange | PeriodicTableTime
-///         | Phase | PhaseAdvance | PressureDifference | PreviousMaximum
-///         | ProofTimerElapsedTime | ProportionalPlusDerivative | ProportionalTerm
-///         | Quotient | RampIncrement | RampProduct | ResetIntegralTerm | Rise
-///         | RisingStep | Run | SampleBoundary | SampleBoundaryOffset
-///         | SampleClockTolerance | SampleElapsedTime | SampleIndex | SamplePhase
-///         | SamplePhaseMultiple | SamplePhaseQuotient | SampleSum | ScaledInput
-///         | ScaledPhase | ScaledTableTime | SegmentDuration | SegmentElapsedTime
-///         | SetpointMinusMeasurement | ShiftInPeriods | Slope
-///         | SlopeTimesLimitedInput | SlopeTimesX2 | SolarEventSeconds
-///         | SolarEventTime | StageDeadline | Sum | TableDifference
-///         | TableElapsedTime | TableIncrement | TemperaturePlusHumidity
-///         | TimeSinceAnchor | TimerThreshold | UnixTime | UnlimitedOutput
-///         | UpperHysteresisThreshold | VaporEnthalpy | VaporPressure
-///         | WeightedFilterInput | WeightedSum | WeightedTerm | WholePeriods
-///         | WindowClockTolerance | WindowIntegral | IntegralSlope
-///         | AntiWindupNumerator | AntiWindupDenominator | AntiWindupCorrection
-///         | CorrectedIntegralError | IntegralGain | SampleDifference
-///         | FirstSampleCutoff => (),
-///         _ => (),
-///     }
-/// }
-/// ```
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Expression {
+expressions! {
     /// `angular frequency`.
-    AngularFrequency = 0,
+    AngularFrequency = 0 => "angular-frequency",
     /// `checkpoint difference`.
-    CheckpointDifference = 1,
+    CheckpointDifference = 1 => "checkpoint-difference",
     /// `checkpoint fraction`.
-    CheckpointFraction = 2,
+    CheckpointFraction = 2 => "checkpoint-fraction",
     /// `checkpoint increment`.
-    CheckpointIncrement = 3,
+    CheckpointIncrement = 3 => "checkpoint-increment",
     /// `clock tolerance`.
-    ClockTolerance = 4,
+    ClockTolerance = 4 => "clock-tolerance",
     /// `cycle index`.
-    CycleIndex = 5,
+    CycleIndex = 5 => "cycle-index",
     /// `decimal factor`.
-    DecimalFactor = 6,
+    DecimalFactor = 6 => "decimal-factor",
     /// `delay elapsed time`.
-    DelayElapsedTime = 7,
+    DelayElapsedTime = 7 => "delay-elapsed-time",
     /// `delay threshold`.
-    DelayThreshold = 8,
+    DelayThreshold = 8 => "delay-threshold",
     /// `delayed time`.
-    DelayedTime = 9,
+    DelayedTime = 9 => "delayed-time",
     /// `derivative difference`.
-    DerivativeDifference = 10,
+    DerivativeDifference = 10 => "derivative-difference",
     /// `derivative gain`.
-    DerivativeGain = 11,
+    DerivativeGain = 11 => "derivative-gain",
     /// `derivative scale`.
-    DerivativeScale = 12,
+    DerivativeScale = 12 => "derivative-scale",
     /// `derivative seed`.
-    DerivativeSeed = 13,
+    DerivativeSeed = 13 => "derivative-seed",
     /// `derivative seed offset`.
-    DerivativeSeedOffset = 14,
+    DerivativeSeedOffset = 14 => "derivative-seed-offset",
     /// `derivative seed product`.
-    DerivativeSeedProduct = 15,
+    DerivativeSeedProduct = 15 => "derivative-seed-product",
     /// `derivative term`.
-    DerivativeTerm = 16,
+    DerivativeTerm = 16 => "derivative-term",
     /// `derivative time`.
-    DerivativeTime = 17,
+    DerivativeTime = 17 => "derivative-time",
     /// `dry air enthalpy`.
-    DryAirEnthalpy = 18,
+    DryAirEnthalpy = 18 => "dry-air-enthalpy",
     /// `dry bulb term`.
-    DryBulbTerm = 19,
+    DryBulbTerm = 19 => "dry-bulb-term",
     /// `duty change`.
-    DutyChange = 20,
+    DutyChange = 20 => "duty-change",
     /// `dwell gap`.
-    DwellGap = 21,
+    DwellGap = 21 => "dwell-gap",
     /// `elapsed time`.
-    ElapsedTime = 22,
+    ElapsedTime = 22 => "elapsed-time",
     /// `elapsed windows`.
-    ElapsedWindows = 23,
+    ElapsedWindows = 23 => "elapsed-windows",
     /// `end time`.
-    EndTime = 24,
+    EndTime = 24 => "end-time",
     /// `falling step`.
-    FallingStep = 25,
+    FallingStep = 25 => "falling-step",
     /// `filter increment`.
-    FilterIncrement = 26,
+    FilterIncrement = 26 => "filter-increment",
     /// `filter numerator`.
-    FilterNumerator = 27,
+    FilterNumerator = 27 => "filter-numerator",
     /// `filter step ratio`.
-    FilterStepRatio = 28,
+    FilterStepRatio = 28 => "filter-step-ratio",
     /// `filtered value`.
-    FilteredValue = 29,
+    FilteredValue = 29 => "filtered-value",
     /// `folded phase`.
-    FoldedPhase = 30,
+    FoldedPhase = 30 => "folded-phase",
     /// `hold elapsed time`.
-    HoldElapsedTime = 31,
+    HoldElapsedTime = 31 => "hold-elapsed-time",
     /// `hold increment`.
-    HoldIncrement = 32,
+    HoldIncrement = 32 => "hold-increment",
     /// `hold timer`.
-    HoldTimer = 33,
+    HoldTimer = 33 => "hold-timer",
     /// `humidity ratio`.
-    HumidityRatio = 34,
+    HumidityRatio = 34 => "humidity-ratio",
     /// `humidity square root`.
-    HumiditySquareRoot = 35,
+    HumiditySquareRoot = 35 => "humidity-square-root",
     /// `humidity to power 1.5`.
-    HumidityToPower15 = 36,
+    HumidityToPower15 = 36 => "humidity-to-power-15",
     /// `ice pressure exponent`.
-    IcePressureExponent = 37,
+    IcePressureExponent = 37 => "ice-pressure-exponent",
     /// `ice pressure power -1.25`.
-    IcePressurePowerNegative125 = 38,
+    IcePressurePowerNegative125 = 38 => "ice-pressure-power-negative-125",
     /// `ice pressure power -1.5`.
-    IcePressurePowerNegative15 = 39,
+    IcePressurePowerNegative15 = 39 => "ice-pressure-power-negative-15",
     /// `ice pressure term -1.25`.
-    IcePressureTermNegative125 = 40,
+    IcePressureTermNegative125 = 40 => "ice-pressure-term-negative-125",
     /// `ice pressure term -1.5`.
-    IcePressureTermNegative15 = 41,
+    IcePressureTermNegative15 = 41 => "ice-pressure-term-negative-15",
     /// `ice sublimation pressure`.
-    IceSublimationPressure = 42,
+    IceSublimationPressure = 42 => "ice-sublimation-pressure",
     /// `integer table entry`.
-    IntegerTableEntry = 43,
+    IntegerTableEntry = 43 => "integer-table-entry",
     /// `integral increment`.
-    IntegralIncrement = 44,
+    IntegralIncrement = 44 => "integral-increment",
     /// `integral sum`.
-    IntegralSum = 45,
+    IntegralSum = 45 => "integral-sum",
     /// `intercept`.
-    Intercept = 46,
+    Intercept = 46 => "intercept",
     /// `interpolated integral`.
-    InterpolatedIntegral = 47,
+    InterpolatedIntegral = 47 => "interpolated-integral",
     /// `interpolated value`.
-    InterpolatedValue = 48,
+    InterpolatedValue = 48 => "interpolated-value",
     /// `interpolation fraction`.
-    InterpolationFraction = 49,
+    InterpolationFraction = 49 => "interpolation-fraction",
     /// `liquid pressure exponent term`.
-    LiquidPressureExponentTerm = 50,
+    LiquidPressureExponentTerm = 50 => "liquid-pressure-exponent-term",
     /// `liquid saturation pressure`.
-    LiquidSaturationPressure = 51,
+    LiquidSaturationPressure = 51 => "liquid-saturation-pressure",
     /// `log vapor pressure`.
-    LogVaporPressure = 52,
+    LogVaporPressure = 52 => "log-vapor-pressure",
     /// `lower hysteresis threshold`.
-    LowerHysteresisThreshold = 53,
+    LowerHysteresisThreshold = 53 => "lower-hysteresis-threshold",
     /// `minimum cycle period`.
-    MinimumCyclePeriod = 54,
+    MinimumCyclePeriod = 54 => "minimum-cycle-period",
     /// `moisture contribution`.
-    MoistureContribution = 55,
+    MoistureContribution = 55 => "moisture-contribution",
     /// `multiple`.
-    Multiple = 56,
+    Multiple = 56 => "multiple",
     /// `normalized error`.
-    NormalizedError = 57,
+    NormalizedError = 57 => "normalized-error",
     /// `offset time`.
-    OffsetTime = 58,
+    OffsetTime = 58 => "offset-time",
     /// `percent humidity`.
-    PercentHumidity = 59,
+    PercentHumidity = 59 => "percent-humidity",
     /// `periodic range`.
-    PeriodicRange = 60,
+    PeriodicRange = 60 => "periodic-range",
     /// `periodic table time`.
-    PeriodicTableTime = 61,
+    PeriodicTableTime = 61 => "periodic-table-time",
     /// `phase`.
-    Phase = 62,
+    Phase = 62 => "phase",
     /// `phase advance`.
-    PhaseAdvance = 63,
+    PhaseAdvance = 63 => "phase-advance",
     /// `pressure difference`.
-    PressureDifference = 64,
+    PressureDifference = 64 => "pressure-difference",
     /// `previous maximum`.
-    PreviousMaximum = 65,
+    PreviousMaximum = 65 => "previous-maximum",
     /// `proof timer elapsed time`.
-    ProofTimerElapsedTime = 66,
+    ProofTimerElapsedTime = 66 => "proof-timer-elapsed-time",
     /// `proportional plus derivative`.
-    ProportionalPlusDerivative = 67,
+    ProportionalPlusDerivative = 67 => "proportional-plus-derivative",
     /// `proportional term`.
-    ProportionalTerm = 68,
+    ProportionalTerm = 68 => "proportional-term",
     /// `quotient`.
-    Quotient = 69,
+    Quotient = 69 => "quotient",
     /// `ramp increment`.
-    RampIncrement = 70,
+    RampIncrement = 70 => "ramp-increment",
     /// `ramp product`.
-    RampProduct = 71,
+    RampProduct = 71 => "ramp-product",
     /// `reset integral term`.
-    ResetIntegralTerm = 72,
+    ResetIntegralTerm = 72 => "reset-integral-term",
     /// `rise`.
-    Rise = 73,
+    Rise = 73 => "rise",
     /// `rising step`.
-    RisingStep = 74,
+    RisingStep = 74 => "rising-step",
     /// `run`.
-    Run = 75,
+    Run = 75 => "run",
     /// `sample boundary`.
-    SampleBoundary = 76,
+    SampleBoundary = 76 => "sample-boundary",
     /// `sample boundary offset`.
-    SampleBoundaryOffset = 77,
+    SampleBoundaryOffset = 77 => "sample-boundary-offset",
     /// `sample clock tolerance`.
-    SampleClockTolerance = 78,
+    SampleClockTolerance = 78 => "sample-clock-tolerance",
     /// `sample elapsed time`.
-    SampleElapsedTime = 79,
+    SampleElapsedTime = 79 => "sample-elapsed-time",
     /// `sample index`.
-    SampleIndex = 80,
+    SampleIndex = 80 => "sample-index",
     /// `sample phase`.
-    SamplePhase = 81,
+    SamplePhase = 81 => "sample-phase",
     /// `sample phase multiple`.
-    SamplePhaseMultiple = 82,
+    SamplePhaseMultiple = 82 => "sample-phase-multiple",
     /// `sample phase quotient`.
-    SamplePhaseQuotient = 83,
+    SamplePhaseQuotient = 83 => "sample-phase-quotient",
     /// `sample sum`.
-    SampleSum = 84,
+    SampleSum = 84 => "sample-sum",
     /// `scaled input`.
-    ScaledInput = 85,
+    ScaledInput = 85 => "scaled-input",
     /// `scaled phase`.
-    ScaledPhase = 86,
+    ScaledPhase = 86 => "scaled-phase",
     /// `scaled table time`.
-    ScaledTableTime = 87,
+    ScaledTableTime = 87 => "scaled-table-time",
     /// `segment duration`.
-    SegmentDuration = 88,
+    SegmentDuration = 88 => "segment-duration",
     /// `segment elapsed time`.
-    SegmentElapsedTime = 89,
+    SegmentElapsedTime = 89 => "segment-elapsed-time",
     /// `setpoint minus measurement`.
-    SetpointMinusMeasurement = 90,
+    SetpointMinusMeasurement = 90 => "setpoint-minus-measurement",
     /// `shift in periods`.
-    ShiftInPeriods = 91,
+    ShiftInPeriods = 91 => "shift-in-periods",
     /// `slope`.
-    Slope = 92,
+    Slope = 92 => "slope",
     /// `slope times limited input`.
-    SlopeTimesLimitedInput = 93,
+    SlopeTimesLimitedInput = 93 => "slope-times-limited-input",
     /// `slope times x2`.
-    SlopeTimesX2 = 94,
+    SlopeTimesX2 = 94 => "slope-times-x2",
     /// `solar event seconds`.
-    SolarEventSeconds = 95,
+    SolarEventSeconds = 95 => "solar-event-seconds",
     /// `solar event time`.
-    SolarEventTime = 96,
+    SolarEventTime = 96 => "solar-event-time",
     /// `stage deadline`.
-    StageDeadline = 97,
+    StageDeadline = 97 => "stage-deadline",
     /// `sum`.
-    Sum = 98,
+    Sum = 98 => "sum",
     /// `table difference`.
-    TableDifference = 99,
+    TableDifference = 99 => "table-difference",
     /// `table elapsed time`.
-    TableElapsedTime = 100,
+    TableElapsedTime = 100 => "table-elapsed-time",
     /// `table increment`.
-    TableIncrement = 101,
+    TableIncrement = 101 => "table-increment",
     /// `temperature plus humidity`.
-    TemperaturePlusHumidity = 102,
+    TemperaturePlusHumidity = 102 => "temperature-plus-humidity",
     /// `time since anchor`.
-    TimeSinceAnchor = 103,
+    TimeSinceAnchor = 103 => "time-since-anchor",
     /// `timer threshold`.
-    TimerThreshold = 104,
+    TimerThreshold = 104 => "timer-threshold",
     /// `unix time`.
-    UnixTime = 105,
+    UnixTime = 105 => "unix-time",
     /// `unlimited output`.
-    UnlimitedOutput = 106,
+    UnlimitedOutput = 106 => "unlimited-output",
     /// `upper hysteresis threshold`.
-    UpperHysteresisThreshold = 107,
+    UpperHysteresisThreshold = 107 => "upper-hysteresis-threshold",
     /// `vapor enthalpy`.
-    VaporEnthalpy = 108,
+    VaporEnthalpy = 108 => "vapor-enthalpy",
     /// `vapor pressure`.
-    VaporPressure = 109,
+    VaporPressure = 109 => "vapor-pressure",
     /// `weighted filter input`.
-    WeightedFilterInput = 110,
+    WeightedFilterInput = 110 => "weighted-filter-input",
     /// `weighted sum`.
-    WeightedSum = 111,
+    WeightedSum = 111 => "weighted-sum",
     /// `weighted term`.
-    WeightedTerm = 112,
+    WeightedTerm = 112 => "weighted-term",
     /// `whole periods`.
-    WholePeriods = 113,
+    WholePeriods = 113 => "whole-periods",
     /// `window clock tolerance`.
-    WindowClockTolerance = 114,
+    WindowClockTolerance = 114 => "window-clock-tolerance",
     /// `window integral`.
-    WindowIntegral = 115,
+    WindowIntegral = 115 => "window-integral",
     /// `integral slope`.
-    IntegralSlope = 116,
+    IntegralSlope = 116 => "integral-slope",
     /// `anti-windup numerator`.
-    AntiWindupNumerator = 117,
+    AntiWindupNumerator = 117 => "anti-windup-numerator",
     /// `anti-windup denominator`.
-    AntiWindupDenominator = 118,
+    AntiWindupDenominator = 118 => "anti-windup-denominator",
     /// `anti-windup correction`.
-    AntiWindupCorrection = 119,
+    AntiWindupCorrection = 119 => "anti-windup-correction",
     /// `corrected integral error`.
-    CorrectedIntegralError = 120,
+    CorrectedIntegralError = 120 => "corrected-integral-error",
     /// `integral gain`.
-    IntegralGain = 121,
+    IntegralGain = 121 => "integral-gain",
     /// `sample difference`.
-    SampleDifference = 122,
+    SampleDifference = 122 => "sample-difference",
     /// `first sample cutoff`.
-    FirstSampleCutoff = 123,
+    FirstSampleCutoff = 123 => "first-sample-cutoff",
 }

@@ -42,6 +42,7 @@ pub const PARAM_COL_PLACEHOLDER: &str = "<col>";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ParamNameTemplate<'a> {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A scalar parameter, named verbatim (`nin`, `k`).
     Scalar(&'a str),
     /// A vector parameter `base[n]`, written `base_<i>`.

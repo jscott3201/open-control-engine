@@ -276,8 +276,6 @@ impl fmt::Display for CompatibilityDescriptor {
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ///
 /// ```
 /// use oce_api::CompatibilityMismatch::{self, *};
@@ -290,7 +288,10 @@ impl fmt::Display for CompatibilityDescriptor {
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompatibilityMismatch {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Either descriptor revision is unsupported (not 1).
     DescriptorRevision,
     /// Canonical catalog schema revisions differ.

@@ -192,6 +192,7 @@ pub use utilities::{Assert, SunRiseSet};
 pub type Time = f64;
 
 /// The two execution classes — the whole ballgame (`03` §1.1).
+///
 /// Deliberately exhaustive (#367): each execution class needs an allocation policy.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum BlockKind {
@@ -205,6 +206,7 @@ pub enum BlockKind {
 /// (HostTick v1, `docs/execution-profile.md`). Such an input feeds through to the block's output,
 /// so feedback into it from that output is an algebraic loop; the role names the delay that breaks
 /// it. Reported by [`Block::event_input_role`] and used only to word load diagnostics.
+///
 /// Deliberately exhaustive (#367): feedback diagnostics depend on the event role.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum EventInputRole {
@@ -219,6 +221,7 @@ pub enum EventInputRole {
 
 /// The kind of value a port carries on the hot path (Real/Integer/Boolean only; §7.8 admits no
 /// String connector, and enumerations are parameters not signals).
+///
 /// Deliberately exhaustive (#367): each port kind needs a signal representation.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PortKind {
@@ -668,6 +671,7 @@ pub trait Block: Send + Sync {
 }
 
 /// Output-column kind expected for a flattened `CDL.*.Sources.TimeTable` matrix.
+///
 /// Deliberately exhaustive (#367): table evaluation dispatches on the stored signal type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeTableValues {

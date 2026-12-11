@@ -35,8 +35,6 @@ use path_index::{PathBase, PathIndex};
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 ///
 /// ```
 /// use oce_api::RunMode::{self, *};
@@ -47,7 +45,10 @@ use path_index::{PathBase, PathIndex};
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum RunMode {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Tune-at-rest window: `set_param` is permitted.
     Halted,
     /// Normal advancing state (the post-load default): `set_param` is rejected.

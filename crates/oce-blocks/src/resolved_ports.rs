@@ -87,6 +87,7 @@ pub struct ResolvedPorts {
 }
 
 /// Which side of a block interface a [`ResolvedPortsError::LayoutMismatch`] concerns.
+///
 /// Deliberately exhaustive (#367): port resolution must select the correct declaration list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PortSide {

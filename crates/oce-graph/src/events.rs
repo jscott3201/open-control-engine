@@ -68,6 +68,7 @@ const NONE: u32 = u32::MAX;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShadowSource {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A level (or an inactive input): `w = s = i =` the current value of this connector.
     Level(ConnectorId),
     /// A primitive pulse: `w = s = false`; `i =` the current value of this connector (the

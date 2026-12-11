@@ -41,6 +41,7 @@ pub use quoting::{
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are
 /// advisory (e.g. `displayUnit` divergence is a should-warning per §7.10, never a hard error).
+///
 /// Deliberately exhaustive (#367): a new severity needs an explicit load and authoring policy.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Severity {
@@ -465,13 +466,13 @@ impl fmt::Display for DiagCode {
 /// use oce_diag::Diagnostic;
 /// fn rebuild(row: Diagnostic) { let _ = Diagnostic { ..row }; }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, PartialEq, Eq, Debug)]
 ///
 /// ```
 /// use oce_diag::Diagnostic;
 /// fn inspect(row: Diagnostic) { let Diagnostic { .. } = row; }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Diagnostic {
     /// How severe this diagnostic is.
     pub severity: Severity,

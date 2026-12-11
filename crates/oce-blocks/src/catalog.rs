@@ -12,6 +12,7 @@ use crate::{ParamRule, PortKind, port_names, registry};
 use oce_model::ParamTable;
 
 /// How a class's resolved scalar ports are identified.
+///
 /// Deliberately exhaustive (#367): the catalog hashes each naming policy explicitly.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum PortNaming {
@@ -45,6 +46,7 @@ pub struct PortInfo {
 }
 
 /// A const-friendly parameter default literal.
+///
 /// Deliberately exhaustive (#367): each literal needs an explicit catalog encoding.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DefaultLiteral {
@@ -61,6 +63,7 @@ pub enum DefaultLiteral {
 }
 
 /// The authored source of a parameter's default.
+///
 /// Deliberately exhaustive (#367): the catalog distinguishes how each default is obtained.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DefaultSource {

@@ -55,6 +55,7 @@ impl EnumDescriptor {
 }
 
 /// CDL `Types.SimpleController` enumeration (`03` section 4.9).
+///
 /// Deliberately exhaustive (#367): each controller choice determines active terms.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SimpleController {
@@ -86,6 +87,7 @@ impl SimpleController {
 }
 
 /// CDL `Types.ZeroTime` enumeration used by `Reals.Sources.CalendarTime`.
+///
 /// Deliberately exhaustive (#367): each time origin needs a defined ordinal.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ZeroTime {

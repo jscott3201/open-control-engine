@@ -111,6 +111,7 @@ pub enum NonFiniteInputPolicy {
 /// Variants are listed in the driver's refusal order (see the [module documentation](self)).
 /// Times are the supplied and previous model seconds with their exact bits. The set is closed on
 /// purpose: a new refusal changes the HostTick v1 profile, so callers match it exhaustively.
+///
 /// Deliberately exhaustive (#367): each frame refusal needs an explicit host error mapping.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FrameRefusal {
@@ -219,6 +220,7 @@ impl core::fmt::Display for FrameRefusal {
 impl core::error::Error for FrameRefusal {}
 
 /// One boundary input slot as the driver checks and stages it.
+///
 /// Literal construction is part of the API (#367): callers supply frame input slots.
 #[derive(Clone, Copy, Debug)]
 pub struct InputSlot<'a> {
@@ -410,6 +412,7 @@ pub fn target_bound(blocks: &[Box<dyn Block>]) -> bool {
 /// with their invariants intact. `prev_t` is the previous accepted frame's time (`None` before the
 /// first) and `sequence` the number of frames accepted so far; the driver advances both on
 /// acceptance only. The facade keeps them as engine fields and the blob entry as its own.
+///
 /// Literal construction is part of the API (#367): callers assemble the driver over borrowed state.
 pub struct FrameDriver<'a> {
     /// The flattened model the schedule was compiled from.

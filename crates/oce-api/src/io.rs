@@ -35,8 +35,6 @@ pub use oce_model::resolved_model::{PointDirection, PointValueType, TrendInterva
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
 ///
 /// ```
 /// use oce_api::IoClass::{self, *};
@@ -47,7 +45,10 @@ pub use oce_model::resolved_model::{PointDirection, PointValueType, TrendInterva
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum IoClass {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A physical analog input (sensor).
     AnalogInput,
     /// A physical analog output (actuator).
@@ -132,8 +133,6 @@ mod frame_alias_tests {
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
 ///
 /// ```
 /// use oce_api::PhysicalKind::{self, *};
@@ -144,7 +143,10 @@ mod frame_alias_tests {
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PhysicalKind {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A physical sensor input.
     Sensor,
     /// A physical actuator output.

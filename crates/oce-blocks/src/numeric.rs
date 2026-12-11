@@ -12,6 +12,7 @@ mod state;
 pub use state::observe_live_state;
 
 /// Where a live Real was observed within a block firing.
+///
 /// Deliberately exhaustive (#367): checked execution must identify each observation site.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Site {
@@ -26,6 +27,7 @@ pub enum Site {
 }
 
 /// The three non-finite Real classes. NaN payloads do not affect classification.
+///
 /// Deliberately exhaustive (#367): each non-finite class needs an explicit fault mapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NonFinite {

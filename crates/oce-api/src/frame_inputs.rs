@@ -22,13 +22,13 @@ use crate::io::{connector_path, shared_path_address};
 /// use oce_api::InputDefinition;
 /// fn rebuild(row: InputDefinition) { let _ = InputDefinition { ..row }; }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Debug)]
 ///
 /// ```
 /// use oce_api::InputDefinition;
 /// fn inspect(row: InputDefinition) { let InputDefinition { .. } = row; }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Debug)]
 pub struct InputDefinition {
     /// Expanded canonical authored identity. No compact-IRI expansion occurs at submission time.
     pub path: String,

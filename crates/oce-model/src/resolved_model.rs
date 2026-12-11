@@ -50,6 +50,7 @@ impl DomainKey {
 
 /// The runtime value of a point or the ground value of a parameter — the store-facing form of the
 /// `oce-model` value lattice. DB-free; adapters map it onto their own value union (Part 1 §2).
+///
 /// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum OcValue {
@@ -74,6 +75,7 @@ pub enum OcValue {
 }
 
 /// Direction of a point.
+///
 /// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum PointDirection {
@@ -84,6 +86,7 @@ pub enum PointDirection {
 }
 
 /// The signal value type of a point.
+///
 /// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum PointValueType {
@@ -96,6 +99,7 @@ pub enum PointValueType {
 }
 
 /// The point type (§7.7.5; `Mode` is an open-control extension).
+///
 /// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum PointType {
@@ -113,6 +117,7 @@ pub enum PointType {
 
 /// Trend interval (§7.11). `OnChange` is the `interval=0` COV sentinel — never coerced to a
 /// periodic interval (Part 1 §2.1).
+///
 /// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum TrendInterval {
@@ -123,6 +128,7 @@ pub enum TrendInterval {
 }
 
 /// The kind of a resolved block class.
+///
 /// Deliberately exhaustive (#367): adapters must explicitly map each persisted variant.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum BlockKind {
@@ -135,6 +141,7 @@ pub enum BlockKind {
 }
 
 /// A resolved block-class DTO.
+///
 /// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockClassDto {
@@ -149,6 +156,7 @@ pub struct BlockClassDto {
 }
 
 /// A resolved block-instance DTO. Parameters are typed properties on the block (D5).
+///
 /// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockInstanceDto {
@@ -164,6 +172,7 @@ pub struct BlockInstanceDto {
 
 /// A resolved point (connector) DTO carrying effective (post-propagation) metadata, resolved
 /// once at ingest (OBC §7.7.5/§7.11/§7.17.1).
+///
 /// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PointDto {
@@ -204,6 +213,7 @@ pub struct PointDto {
 }
 
 /// A connection (output→input) DTO.
+///
 /// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ConnectionDto {
@@ -215,6 +225,7 @@ pub struct ConnectionDto {
 
 /// A fully resolved sequence model ready to schedule — the durable projection of the flat
 /// `oce-model` graph (D1). Self-contained and serde-serializable so any adapter can persist it.
+///
 /// Literal construction is part of the API (#367): hosts assemble these shared interchange records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResolvedModel {

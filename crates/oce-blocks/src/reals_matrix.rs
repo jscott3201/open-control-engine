@@ -162,6 +162,7 @@ impl Block for MatrixGain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MatrixReductionAxis {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Reduce each row independently.
     Rows,
     /// Reduce each column independently.

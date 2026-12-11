@@ -21,8 +21,6 @@ pub const MAX_REPLAY_BYTES: usize = 64 * 1024 * 1024;
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ///
 /// ```
 /// use oce_api::ReplayExactness::{self, *};
@@ -33,7 +31,10 @@ pub const MAX_REPLAY_BYTES: usize = 64 * 1024 * 1024;
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReplayExactness {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Every native value and diagnostic field agrees exactly; Real values compare raw bits.
     ExactBits,
 }
@@ -78,8 +79,6 @@ impl fmt::Display for ReplayContentId {
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 ///
 /// ```
 /// use oce_api::ReplayError::{self, *};
@@ -97,7 +96,10 @@ impl fmt::Display for ReplayContentId {
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ReplayError {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Supplied or encoded bytes exceed the inclusive public bound.
     #[error("replay record exceeds the byte limit")]
     TooLarge {

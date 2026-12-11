@@ -21,8 +21,6 @@ pub const DIAGNOSTIC_SCHEMA_REVISION: u32 = 1;
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 ///
 /// ```
 /// use oce_api::DiagnosticStage::{self, *};
@@ -34,7 +32,10 @@ pub const DIAGNOSTIC_SCHEMA_REVISION: u32 = 1;
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DiagnosticStage {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// CXF parse and resolution.
     Import,
     /// Connector attribute unification.
@@ -71,6 +72,7 @@ impl DiagnosticStage {
 }
 
 /// Facade-owned diagnostic severity; codes remain extensible strings.
+///
 /// Deliberately exhaustive (#367): a fourth severity needs an explicit authoring policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DiagnosticSeverity {
@@ -111,8 +113,6 @@ impl DiagnosticSeverity {
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 ///
 /// ```
 /// use oce_api::DiagnosticSubject::{self, *};
@@ -123,7 +123,10 @@ impl DiagnosticSeverity {
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum DiagnosticSubject {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// The producer supplied no subject. Sorts before every present subject.
     Absent,
     /// Complete opaque producer text, including a possibly empty string.

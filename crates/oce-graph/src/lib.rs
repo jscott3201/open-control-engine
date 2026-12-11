@@ -214,6 +214,7 @@ pub struct RunState {
 /// [`instance_iri`](oce_model::BlockInstance::instance_iri). Hand-built graphs without one are
 /// rendered from the block class IRI and the dense block/connector ids
 /// (`<class-iri>#b<block>.<dir>#c<conn>` or `<class-iri>#b<block>`).
+///
 /// Literal construction is part of the API (#367): callers supply connector paths by name.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ConnectorPath(pub String);

@@ -66,6 +66,7 @@ const TIMETABLE_PERIOD_FALLBACK: f64 = 1.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TimeTableSmoothness {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Interpolate linearly between tabulated points.
     LinearSegments,
     /// Hold the previous tabulated point until the next time stamp.
@@ -124,6 +125,7 @@ pub(crate) fn smoothness_from_member(member: &str) -> TimeTableSmoothness {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TimeTableExtrapolation {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Hold the boundary value outside the table scope.
     HoldLastPoint,
     /// Extrapolate linearly through the first or last two distinct table points.

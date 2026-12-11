@@ -107,14 +107,14 @@ mod tests;
 /// use oce_validate::ValidationError;
 /// fn rebuild(row: ValidationError) { let _ = ValidationError { ..row }; }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Debug, thiserror::Error)]
-#[error("validation failed with {} shall-level diagnostic(s)", .diagnostics.len())]
 ///
 /// ```
 /// use oce_validate::ValidationError;
 /// fn inspect(row: ValidationError) { let ValidationError { .. } = row; }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("validation failed with {} shall-level diagnostic(s)", .diagnostics.len())]
 pub struct ValidationError {
     /// The `shall`-level (error) diagnostics, in the pinned deterministic order.
     pub diagnostics: Vec<Diagnostic>,

@@ -195,6 +195,7 @@ pub const TRAILER_BYTES: usize = 4;
 /// decoder accepts exactly its own ([`BlobError::EngineVersionMismatch`]): between release tags
 /// every build shares one version string, so a blob and the target that runs it come from the
 /// same build.
+///
 /// Literal construction is part of the API (#367): callers supply the version components.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineVersion {
@@ -260,6 +261,7 @@ fn any_class_target_bound<'a>(class_paths: impl IntoIterator<Item = &'a str>) ->
 /// One executable boundary input: the record the encoder writes and the decoder returns.
 ///
 /// The slot is the record's position in its list; the list is sorted by UTF-8 path bytes.
+///
 /// Literal construction is part of the API (#367): callers supply the input bindings.
 #[derive(Clone, Debug)]
 pub struct BlobInput<'a> {
@@ -281,6 +283,7 @@ pub struct BlobInput<'a> {
 }
 
 /// One executable boundary output: the record the encoder writes and the decoder returns.
+///
 /// Literal construction is part of the API (#367): callers supply the output bindings.
 #[derive(Clone, Debug)]
 pub struct BlobOutput<'a> {
@@ -294,6 +297,7 @@ pub struct BlobOutput<'a> {
 
 /// Everything [`encode()`] reads: a loaded executable plus the facade-only facts (content id and
 /// the boundary I/O table). Every borrowed list must describe the same model.
+///
 /// Literal construction is part of the API (#367): callers assemble the blob encoder's inputs.
 #[derive(Clone, Copy)]
 pub struct BlobSource<'a> {

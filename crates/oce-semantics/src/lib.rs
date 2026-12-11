@@ -21,6 +21,7 @@ use oce_model::{Attrs, ConnectorId, Dir, ModelGraph, ValueType};
 /// The point type inferred for a connector (`05` §5; `06` §2.1). `Mode` is an open-control
 /// extension to the §7.7.5 Table 7.3 column (collapsed to AI/AO by direction in a conformant
 /// export).
+///
 /// Deliberately exhaustive (#367): each point type needs an explicit projection.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PointType {
@@ -63,6 +64,7 @@ pub enum PointType {
 #[non_exhaustive]
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum PointKey {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Source connector IRI.
     Iri(Arc<str>),
     /// In-memory connector id fallback for models with no source IRI.
@@ -79,6 +81,7 @@ impl PointKey {
 
 /// Trend interval resolved from CDL semantic metadata. `OnChange` is the `interval=0` COV
 /// sentinel and is kept distinct from periodic intervals.
+///
 /// Deliberately exhaustive (#367): each interval needs a persistence policy.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TrendInterval {

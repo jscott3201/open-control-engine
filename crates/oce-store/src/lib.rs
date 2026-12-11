@@ -59,6 +59,7 @@ pub use oce_model::resolved_model::{
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum ElementKind {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A CDL class definition.
     BlockClass,
     /// A CDL block instance (dotted `instance_path`).
@@ -105,6 +106,7 @@ pub enum ElementKind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum PointStatus {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Value is current and valid.
     Ok,
     /// Value is stale.
@@ -154,6 +156,7 @@ impl PointSample {
 
 /// Durability class for a batched point write — the Part 1 surface for the D4/D7 tiered policy.
 /// The seam expresses *intent*; the adapter maps it to a concrete durability mechanism.
+///
 /// Deliberately exhaustive (#367): a new guarantee must force every backend to decide
 /// how to honor it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -277,6 +280,7 @@ impl EquipmentDto {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
 pub enum RelationKind {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Equipment → Point.
     HasPoint,
     /// CdlBlock → Point.
@@ -528,6 +532,7 @@ impl TemplatePointReq {
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum SemanticQuery {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Exact tag containment (Brick/Haystack JSON fragment).
     TagContains {
         /// JSON containment fragment.

@@ -158,6 +158,7 @@ pub(super) mod checked;
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateWordsRefusal {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A frame unwound during evaluation. Replacing words alone cannot repair the connectors
     /// or clock; decode a fresh executable.
     FrameTainted,

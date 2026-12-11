@@ -11,8 +11,6 @@
 ///     }
 /// }
 /// ```
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 ///
 /// ```
 /// use oce_api::ContractDomain::{self, *};
@@ -24,7 +22,10 @@
 ///     }
 /// }
 /// ```
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContractDomain {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Class catalog DTOs and canonical JSON.
     Catalog,
     /// Immutable producer-stage load/export receipts and machine ordering.
