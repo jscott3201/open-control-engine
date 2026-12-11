@@ -25,6 +25,17 @@ use path_index::{PathBase, PathIndex};
 
 /// The engine's coarse lifecycle gate for tuning (`08` §4). `Running` is the post-load default;
 /// `set_param` is permitted only in `Halted` (CDL §7.4.2 — params never change while advancing).
+/// Hosts must treat an unrecognized mode as ineligible for tuning.
+///
+/// ```compile_fail,E0004
+/// use oce_api::RunMode::{self, *};
+/// fn inspect(value: RunMode) {
+///     match value {
+///         Halted | Running => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum RunMode {
     /// Tune-at-rest window: `set_param` is permitted.

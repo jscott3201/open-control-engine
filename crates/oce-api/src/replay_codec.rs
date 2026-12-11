@@ -69,9 +69,7 @@ fn content(
         w.string(&event.block)?;
         w.string(&event.message)?;
         w.write(&event.t.to_bits().to_le_bytes())?;
-        match event.level {
-            AssertLevel::Warning => w.write(&[0])?,
-        }
+        w.write(&[event.level.canonical_tag()])?;
         w.string(event.code.as_str())?;
         w.write(&event.block_index.to_le_bytes())?;
     }
@@ -187,10 +185,9 @@ fn warning_rows(r: &mut Reader<'_>, own: bool) -> Result<Vec<AssertEvent>, Repla
         let block = r.string()?;
         let message = r.string()?;
         let t = f64::from_bits(r.u64()?);
-        let level = match r.u8()? {
-            0 => AssertLevel::Warning,
-            tag => return Err(ReplayError::UnknownSeverity { tag }),
-        };
+        let tag = r.u8()?;
+        let level =
+            AssertLevel::from_canonical_tag(tag).ok_or(ReplayError::UnknownSeverity { tag })?;
         let offset = r.at;
         let code = crate::RuntimeWarningCode::parse(r.string()?)
             .ok_or(ReplayError::UnknownWarningCode { offset })?;

@@ -137,6 +137,8 @@ impl<'a> Record<'a> {
             code: key.code(),
             subject: match key.subject() {
                 DiagnosticSubject::Opaque(raw) => Some(raw.as_str()),
+                DiagnosticSubject::Absent => None,
+                // Future subjects lose only their anchor; the finding is still reported.
                 _ => None,
             },
             message: record.message(),

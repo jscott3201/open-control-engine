@@ -18,6 +18,8 @@ const Y: &str = "urn:assert#invert.y";
 #[test]
 fn default_severity_is_warning_not_an_unemitted_failure() {
     assert_eq!(AssertLevel::default(), AssertLevel::Warning);
+    assert_eq!(AssertLevel::Warning.canonical_tag(), 0);
+    assert_eq!(AssertLevel::Warning.as_str(), "warning");
     assert_eq!(
         format!("{:?}\n", AssertLevel::default()).as_bytes(),
         include_bytes!("fixtures/assertion_default.txt")

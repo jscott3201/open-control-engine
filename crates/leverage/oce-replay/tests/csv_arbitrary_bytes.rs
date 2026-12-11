@@ -228,12 +228,7 @@ fn model_cell(rng: &mut Lcg) -> ModelCell {
 
 /// The map of one Real input `x`.
 fn real_map() -> InputMap {
-    let definitions = [InputDefinition {
-        path: "m.x".to_owned(),
-        value_type: ValueType::Real,
-        min: None,
-        max: None,
-    }];
+    let definitions = [InputDefinition::new("m.x", ValueType::Real, None, None)];
     let specs = [ColumnSpec::new("x", ColumnKind::Real)];
     InputMap::resolve(
         &definitions,

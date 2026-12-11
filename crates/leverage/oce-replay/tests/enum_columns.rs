@@ -41,18 +41,8 @@ fn setup() -> (InputMap, Value) {
         unreachable!()
     };
     let definitions = vec![
-        InputDefinition {
-            path: "m.mode".to_owned(),
-            value_type: ValueType::Enum(class),
-            min: None,
-            max: None,
-        },
-        InputDefinition {
-            path: "m.x".to_owned(),
-            value_type: ValueType::Real,
-            min: None,
-            max: None,
-        },
+        InputDefinition::new("m.mode", ValueType::Enum(class), None, None),
+        InputDefinition::new("m.x", ValueType::Real, None, None),
     ];
     let specs = [
         ColumnSpec::new("mode", ColumnKind::Enum(CLASS.to_owned())),
@@ -191,12 +181,12 @@ fn an_enum_column_cannot_carry_another_kind_and_fallbacks_check_the_class() {
     let Value::Enum { class, .. } = value else {
         unreachable!()
     };
-    let definitions = vec![InputDefinition {
-        path: "m.mode".to_owned(),
-        value_type: ValueType::Enum(class),
-        min: Some(Value::Enum { class, ordinal: 1 }),
-        max: Some(Value::Enum { class, ordinal: 3 }),
-    }];
+    let definitions = vec![InputDefinition::new(
+        "m.mode",
+        ValueType::Enum(class),
+        Some(Value::Enum { class, ordinal: 1 }),
+        Some(Value::Enum { class, ordinal: 3 }),
+    )];
     let specs = [ColumnSpec::new("mode", ColumnKind::Integer)];
     assert!(matches!(
         InputMap::resolve(

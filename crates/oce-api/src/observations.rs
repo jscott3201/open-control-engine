@@ -26,11 +26,77 @@ pub struct AssertEvent {
 }
 
 /// Supported warning-only severity; not Modelica AssertionLevel or a safety interlock.
+///
+/// ```compile_fail,E0004
+/// use oce_api::AssertLevel::{self, *};
+/// fn inspect(value: AssertLevel) {
+///     match value {
+///         Warning => (),
+///     }
+/// }
+/// ```
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum AssertLevel {
     /// Advisory warning; the transition completes.
     #[default]
     Warning,
+}
+
+// The exhaustive forward matches supply the reverse lookups and the round-trip test inventory.
+macro_rules! assert_level_encodings {
+    ($($level:ident => ($tag:literal, $text:literal)),+ $(,)?) => {
+        /// Stable byte used for this level in canonical replay encodings.
+        #[must_use]
+        pub const fn canonical_tag(self) -> u8 {
+            match self { $(Self::$level => $tag,)+ }
+        }
+
+        /// Decode a canonical replay tag. Unrecognized bytes return `None`.
+        #[must_use]
+        pub const fn from_canonical_tag(tag: u8) -> Option<Self> {
+            match tag { $($tag => Some(Self::$level),)+ _ => None }
+        }
+
+        /// Stable lowercase spelling used in text recordings.
+        #[must_use]
+        pub const fn as_str(self) -> &'static str {
+            match self { $(Self::$level => $text,)+ }
+        }
+
+        /// Recognize only exact canonical spellings from text recordings.
+        #[must_use]
+        pub fn parse(text: &str) -> Option<Self> {
+            match text { $($text => Some(Self::$level),)+ _ => None }
+        }
+
+        #[cfg(test)]
+        const ALL: &[Self] = &[$(Self::$level,)+];
+    };
+}
+
+impl AssertLevel {
+    assert_level_encodings! {
+        Warning => (0, "warning"),
+    }
+}
+
+#[test]
+fn every_assert_level_round_trips_with_a_distinct_tag_and_spelling() {
+    use std::collections::BTreeSet;
+
+    let mut tags = BTreeSet::new();
+    let mut spellings = BTreeSet::new();
+    for &level in AssertLevel::ALL {
+        assert!(tags.insert(level.canonical_tag()));
+        assert!(spellings.insert(level.as_str()));
+        assert_eq!(
+            AssertLevel::from_canonical_tag(level.canonical_tag()),
+            Some(level)
+        );
+        assert_eq!(AssertLevel::parse(level.as_str()), Some(level));
+    }
+    assert_eq!(AssertLevel::parse("Warning"), None);
 }
 
 #[derive(Default)]
