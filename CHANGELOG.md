@@ -41,7 +41,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - The Windows workspace suite in the merge and release gates now has 30 minutes to finish
   on slow hosted runners. A single hung test still terminates at 120 seconds, and other
-  platforms keep their 15-minute suite limit (GitHub #981, issue #979).
+  platforms keep their 15-minute suite limit (GitHub #982, issue #979).
 
 ## 0.9.0
 
