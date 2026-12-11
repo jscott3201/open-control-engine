@@ -115,6 +115,7 @@ pub enum PhysicalKind {
 
 /// §7.11 trend metadata. Reuses [`TrendInterval`] (the `OnChange` == interval-0 COV sentinel).
 /// [`PointInfo::trend`] is currently `None` until trend config is projected from semantic metadata.
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct TrendCfg {
     /// The trend recording interval.
@@ -126,6 +127,7 @@ pub struct TrendCfg {
 /// One typed point in the inventory (`08` §6). `Clone` so a PyO3 binder can own it (R-PUB-6). `path`
 /// is an owned `String` (no `Arc<str>` / `DomainKey` leak, R-API-8). `String`-typed connectors are
 /// excluded (CDL §7.8: a String signal is metadata, not a control point).
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointInfo {
     /// The point identity == `DomainKey` identity (06 D5): the document-derived `@id` of the
@@ -165,6 +167,7 @@ pub struct PointInfo {
 }
 
 /// Counts by [`IoClass`] + total (`08` §3/§6). `Copy + Clone + Default`; lands in `LoadReport.io`.
+#[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub struct IoSummary {
     /// Number of analog-input points.

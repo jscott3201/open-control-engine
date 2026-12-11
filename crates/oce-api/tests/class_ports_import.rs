@@ -644,7 +644,7 @@ fn integer_sums_and_logical_reductions_name_the_input_vector() {
 }
 
 #[test]
-fn time_tables_name_one_output_per_value_column() {
+fn time_tables_have_a_positional_catalog_row_but_bind_configured_outputs_by_name() {
     // A 2 x 3 table: a time column and two value columns, so outputs `y_1`, `y_2`.
     let table = |values: [f64; 4]| {
         vec![
@@ -656,19 +656,32 @@ fn time_tables_name_one_output_per_value_column() {
             Param::Real("table_2_3", values[3]),
         ]
     };
-    check(
-        "CDL.Reals.Sources.TimeTable",
-        &table([0.5, 1.5, 2.5, 3.5]),
-        &[],
-        &[("y_1", R), ("y_2", R)],
-    );
     for (class, kind, values) in [
+        ("CDL.Reals.Sources.TimeTable", R, [0.5, 1.5, 2.5, 3.5]),
         ("CDL.Integers.Sources.TimeTable", I, [1.0, 2.0, 3.0, 4.0]),
         ("CDL.Logical.Sources.TimeTable", B, [0.0, 1.0, 1.0, 0.0]),
     ] {
+        let row = oce_api::catalog()
+            .iter()
+            .find(|e| e.class_path == class)
+            .unwrap();
+        assert_eq!(
+            row.naming,
+            oce_api::CatalogPortNaming::Positional,
+            "{class}"
+        );
+        assert!(!row.width_driven, "{class}");
+        assert!(row.inputs.is_empty(), "{class}");
+        assert_eq!(row.outputs.len(), 1, "{class}");
+        assert_eq!(row.outputs[0].name, None, "{class}");
+
         let mut params = table(values);
-        params.push(Param::Real("period", 10.0));
+        if kind != R {
+            params.push(Param::Real("period", 10.0));
+        }
         check(class, &params, &[], &[("y_1", kind), ("y_2", kind)]);
+        let reversed = document(class, &params, &[], &[("y_2", kind), ("y_1", kind)]);
+        assert_eq!(import(&reversed).outputs, ["y_1", "y_2"], "{class}");
     }
 }
 

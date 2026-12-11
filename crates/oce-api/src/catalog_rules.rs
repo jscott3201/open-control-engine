@@ -7,6 +7,7 @@ use crate::{CatalogPortKind, CatalogValueKind};
 /// These are metadata, not an instance validator. Real bounds retain binary64 bits; compare
 /// serialized catalog bytes when distinguishing signed zero or NaN payloads. New schema rules
 /// require an explicit contract revision and a total projection in the registry owner.
+/// Deliberately exhaustive (#367): consumers must render or explicitly dismiss each new rule.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CatalogRule {
     /// The named parameter must appear in the resolved parameter table with the declared semantic

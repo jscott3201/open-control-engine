@@ -300,10 +300,10 @@ impl<'a> ClassView<'a> {
     }
 
     /// The meaning of a resolved port: its connector's.
-    fn port_meaning(&self, side: Side, port: &ClassPort) -> Meaning<'_> {
+    fn port_meaning(&self, side: Side, name: &str) -> Meaning<'_> {
         self.vocab
             .as_ref()
-            .and_then(|vocab| vocab.connector_of_port(side, &port.name))
+            .and_then(|vocab| vocab.connector_of_port(side, name))
             .map_or_else(Meaning::default, |(connector, _)| Meaning {
                 description: connector.description,
                 unit: connector.unit,
@@ -316,7 +316,7 @@ impl<'a> ClassView<'a> {
             ports
                 .iter()
                 .map(|port| {
-                    let meaning = self.port_meaning(side, port);
+                    let meaning = self.port_meaning(side, &port.name);
                     json!({
                         "description": meaning.description,
                         "kind": kind_name(port.kind),
@@ -433,7 +433,7 @@ impl<'a> ClassView<'a> {
             }
             for port in ports {
                 let _ = writeln!(text, "  {} : {}", port.name, kind_name(port.kind));
-                self.port_meaning(side, port).write_text(&mut text);
+                self.port_meaning(side, &port.name).write_text(&mut text);
             }
         }
         self.write_notes_and_links(&mut text);
@@ -487,15 +487,6 @@ mod tests {
         ClassView::new(meta)
     }
 
-    fn port(name: &'static str) -> ClassPort {
-        ClassPort {
-            name: name.to_owned(),
-            connector: name,
-            rank: 0,
-            kind: CatalogPortKind::Real,
-        }
-    }
-
     #[test]
     fn only_an_enumeration_type_names_an_enumeration() {
         for row in oce_api::enumeration_types() {
@@ -515,45 +506,42 @@ mod tests {
     #[test]
     fn a_port_reads_its_connectors_meaning_whichever_element_it_is() {
         let sum = view("CDL.Reals.MultiSum");
-        let first = sum.port_meaning(Side::Input, &port("u_1"));
+        let first = sum.port_meaning(Side::Input, "u_1");
         assert!(!first.description.is_empty());
         for element in ["u_2", "u_3", "u_1048576"] {
-            assert_eq!(sum.port_meaning(Side::Input, &port(element)), first);
+            assert_eq!(sum.port_meaning(Side::Input, element), first);
         }
         // Not an element of any input connector: no text, never another port's.
         for stranger in ["u", "u1", "u_0", "u_01", "v_1", "y", ""] {
             assert_eq!(
-                sum.port_meaning(Side::Input, &port(stranger)),
+                sum.port_meaning(Side::Input, stranger),
                 Meaning::default(),
                 "{stranger:?}"
             );
         }
         // The output of the same name is a different connector on the other side.
-        assert_ne!(
-            sum.port_meaning(Side::Output, &port("y")),
-            Meaning::default()
-        );
-        assert_eq!(
-            sum.port_meaning(Side::Output, &port("u1")),
-            Meaning::default()
-        );
+        assert_ne!(sum.port_meaning(Side::Output, "y"), Meaning::default());
+        assert_eq!(sum.port_meaning(Side::Output, "u1"), Meaning::default());
     }
 
     #[test]
     fn a_reserved_class_has_no_vocabulary_and_still_renders() {
         let reserved = class_metadata()
             .iter()
-            .find(|meta| ClassView::new(meta).reserved)
-            .expect("a reserved class");
+            .find(|meta| meta.class_path == "urn:oce:lowering#PassThrough.Real")
+            .expect("the reserved Real pass-through");
         let view = ClassView::new(reserved);
+        assert!(view.reserved);
         assert!(view.vocab.is_none());
-        let json = view.to_json(Some((&[port("u")], &[port("y")])));
+        let ports = class_ports(reserved.class_path, &[]).expect("the pass-through resolves");
+        let sides = (&ports.inputs[..], &ports.outputs[..]);
+        let json = view.to_json(Some(sides));
         assert_eq!(json["links"], Value::Null);
         assert_eq!(json["notes"], json!([]));
         assert_eq!(json["inputs"][0]["description"], "");
         assert_eq!(json["inputs"][0]["unit"], "");
         assert_eq!(json["inputs"][0]["quantity"], "");
-        let text = view.to_text((&[port("u")], &[port("y")]));
+        let text = view.to_text(sides);
         assert!(
             text.ends_with("\nnotes:\n  (none)\n\nlinks:\n  (none)\n"),
             "{text}"

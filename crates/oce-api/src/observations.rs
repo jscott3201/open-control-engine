@@ -8,6 +8,7 @@ use oce_model::Value;
 use crate::{Engine, OcError};
 
 /// An owned warning emitted during a completed frame, not an equipment interlock.
+#[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct AssertEvent {
     /// Producer class path.
