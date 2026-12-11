@@ -12,6 +12,8 @@ mod state;
 pub use state::observe_live_state;
 
 /// Where a live Real was observed within a block firing.
+///
+/// Deliberately exhaustive (#367): checked execution must identify each observation site.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Site {
     /// Zero-based resolved input port.
@@ -25,6 +27,8 @@ pub enum Site {
 }
 
 /// The three non-finite Real classes. NaN payloads do not affect classification.
+///
+/// Deliberately exhaustive (#367): each non-finite class needs an explicit fault mapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NonFinite {
     /// Not a number.
@@ -36,12 +40,31 @@ pub enum NonFinite {
 }
 
 /// The first live non-finite Real within a firing, in evaluation order.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::numeric::Fault;
+/// fn rebuild(row: Fault) { let _ = Fault { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::numeric::Fault;
+/// fn inspect(row: Fault) { let Fault { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Fault {
     /// Port or expression which produced the observation.
     pub site: Site,
     /// Classification before masking or conversion.
     pub kind: NonFinite,
+}
+
+impl Fault {
+    /// Record the observation site and the original non-finite classification.
+    #[must_use]
+    pub const fn new(site: Site, kind: NonFinite) -> Self {
+        Self { site, kind }
+    }
 }
 
 /// An optional scheduler-owned recording cell. Its default observes nothing.

@@ -213,7 +213,8 @@ fn project_points(
             .ok_or_else(|| {
                 malformed(format!("connector {} has out-of-range owner", indexed.id.0))
             })?;
-        let key = DomainKey::new(info.path);
+        let path: Arc<str> = info.path.into();
+        let key = DomainKey::new(Arc::clone(&path));
         point_keys_by_connector[connector_id.0 as usize] = Some(key.clone());
         let entry = SeenPoint {
             direction: info.direction,
@@ -224,7 +225,7 @@ fn project_points(
         if let Some(address) = address {
             seen_shared.insert(address, entry.clone());
         }
-        seen.insert(Arc::clone(&key.0), entry);
+        seen.insert(path, entry);
         points.push(PointDto {
             key,
             owner_block,

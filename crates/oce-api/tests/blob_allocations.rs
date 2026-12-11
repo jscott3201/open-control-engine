@@ -112,11 +112,7 @@ fn documented(decoded: &Decoded<'_>) -> u64 {
     count += measure(|| {
         let mut slots = Vec::new();
         for _ in 0..stateful {
-            slots.push(StateSlot {
-                block: BlockId(0),
-                offset: 0,
-                len: 0,
-            });
+            slots.push(StateSlot::new(BlockId(0), 0, 0));
         }
         black_box(slots);
     })

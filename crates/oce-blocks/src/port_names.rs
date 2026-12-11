@@ -74,7 +74,18 @@
 ///
 /// Index correspondence is the whole contract: `inputs[i]` names the port at input position `i` of
 /// the same class's [`BlockSignature`](crate::BlockSignature), and likewise for `outputs`.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::port_names::ClassPortNames;
+/// fn rebuild(row: ClassPortNames) { let _ = ClassPortNames { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::port_names::ClassPortNames;
+/// fn inspect(row: ClassPortNames) { let ClassPortNames { .. } = row; }
+/// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct ClassPortNames {
     /// Canonical class path, e.g. `"CDL.Reals.PID"`.
     pub class_path: &'static str,

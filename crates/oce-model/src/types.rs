@@ -12,6 +12,17 @@ use crate::enumerations::{
 const G36_TYPES_PREFIX: &str = "Buildings.Controls.OBC.ASHRAE.G36.Types.";
 
 /// Canonical durable identity and source-order members for one known enum class.
+///
+/// ```compile_fail,E0639
+/// use oce_model::EnumDescriptor;
+/// fn rebuild(row: EnumDescriptor) { let _ = EnumDescriptor { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_model::EnumDescriptor;
+/// fn inspect(row: EnumDescriptor) { let EnumDescriptor { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EnumDescriptor {
     /// Stable in-memory class id used by [`crate::ValueType::Enum`].
@@ -27,7 +38,25 @@ pub struct EnumDescriptor {
     pub members: &'static [&'static str],
 }
 
+impl EnumDescriptor {
+    /// Describe an enum by its id, durable class path and members in source ordinal order.
+    #[must_use]
+    pub const fn new(
+        id: EnumClassId,
+        class_path: &'static str,
+        members: &'static [&'static str],
+    ) -> Self {
+        Self {
+            id,
+            class_path,
+            members,
+        }
+    }
+}
+
 /// CDL `Types.SimpleController` enumeration (`03` section 4.9).
+///
+/// Deliberately exhaustive (#367): each controller choice determines active terms.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SimpleController {
     /// Proportional.
@@ -58,6 +87,8 @@ impl SimpleController {
 }
 
 /// CDL `Types.ZeroTime` enumeration used by `Reals.Sources.CalendarTime`.
+///
+/// Deliberately exhaustive (#367): each time origin needs a defined ordinal.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ZeroTime {
     /// Thu, 01 Jan 1970 00:00:00 local time.

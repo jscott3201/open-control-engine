@@ -8,6 +8,16 @@ use oce_model::Value;
 use crate::{Engine, OcError};
 
 /// An owned warning emitted during a completed frame, not an equipment interlock.
+///
+/// ```compile_fail,E0639
+/// use oce_api::AssertEvent;
+/// fn rebuild(row: AssertEvent) { let _ = AssertEvent { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::AssertEvent;
+/// fn inspect(row: AssertEvent) { let AssertEvent { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct AssertEvent {
@@ -25,60 +35,69 @@ pub struct AssertEvent {
     pub level: AssertLevel,
 }
 
-/// Supported warning-only severity; not Modelica AssertionLevel or a safety interlock.
-///
-/// ```compile_fail,E0004
-/// use oce_api::AssertLevel::{self, *};
-/// fn inspect(value: AssertLevel) {
-///     match value {
-///         Warning => (),
-///     }
-/// }
-/// ```
-#[non_exhaustive]
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
-pub enum AssertLevel {
-    /// Advisory warning; the transition completes.
-    #[default]
-    Warning,
-}
-
-// The exhaustive forward matches supply the reverse lookups and the round-trip test inventory.
 macro_rules! assert_level_encodings {
-    ($($level:ident => ($tag:literal, $text:literal)),+ $(,)?) => {
-        /// Stable byte used for this level in canonical replay encodings.
-        #[must_use]
-        pub const fn canonical_tag(self) -> u8 {
-            match self { $(Self::$level => $tag,)+ }
+    ($($(#[$attr:meta])* $level:ident => ($tag:literal, $text:literal)),+ $(,)?) => {
+        /// Supported warning-only severity; not Modelica AssertionLevel or a safety interlock.
+        ///
+        /// ```compile_fail,E0004
+        /// use oce_api::AssertLevel;
+        /// fn inspect(value: AssertLevel) {
+        ///     match value {
+        #[doc = concat!($("        AssertLevel::", stringify!($level), " => (),\n",)+)]
+        ///     }
+        /// }
+        /// ```
+        ///
+        /// ```
+        /// use oce_api::AssertLevel;
+        /// fn inspect(value: AssertLevel) {
+        ///     match value {
+        #[doc = concat!($("        AssertLevel::", stringify!($level), " => (),\n",)+)]
+        ///         _ => (),
+        ///     }
+        /// }
+        /// ```
+        #[non_exhaustive]
+        #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+        pub enum AssertLevel {
+            $($(#[$attr])* $level,)+
         }
 
-        /// Decode a canonical replay tag. Unrecognized bytes return `None`.
-        #[must_use]
-        pub const fn from_canonical_tag(tag: u8) -> Option<Self> {
-            match tag { $($tag => Some(Self::$level),)+ _ => None }
-        }
+        impl AssertLevel {
+            /// Stable byte used for this level in canonical replay encodings.
+            #[must_use]
+            pub const fn canonical_tag(self) -> u8 {
+                match self { $(Self::$level => $tag,)+ }
+            }
 
-        /// Stable lowercase spelling used in text recordings.
-        #[must_use]
-        pub const fn as_str(self) -> &'static str {
-            match self { $(Self::$level => $text,)+ }
-        }
+            /// Decode a canonical replay tag. Unrecognized bytes return `None`.
+            #[must_use]
+            pub const fn from_canonical_tag(tag: u8) -> Option<Self> {
+                match tag { $($tag => Some(Self::$level),)+ _ => None }
+            }
 
-        /// Recognize only exact canonical spellings from text recordings.
-        #[must_use]
-        pub fn parse(text: &str) -> Option<Self> {
-            match text { $($text => Some(Self::$level),)+ _ => None }
-        }
+            /// Stable lowercase spelling used in text recordings.
+            #[must_use]
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$level => $text,)+ }
+            }
 
-        #[cfg(test)]
-        const ALL: &[Self] = &[$(Self::$level,)+];
+            /// Recognize only exact canonical spellings from text recordings.
+            #[must_use]
+            pub fn parse(text: &str) -> Option<Self> {
+                match text { $($text => Some(Self::$level),)+ _ => None }
+            }
+
+            #[cfg(test)]
+            const ALL: &[Self] = &[$(Self::$level,)+];
+        }
     };
 }
 
-impl AssertLevel {
-    assert_level_encodings! {
-        Warning => (0, "warning"),
-    }
+assert_level_encodings! {
+    /// Advisory warning; the transition completes.
+    #[default]
+    Warning => (0, "warning"),
 }
 
 #[test]

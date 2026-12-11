@@ -44,8 +44,29 @@ pub(crate) const TIMETABLE_OFFSET_DEFAULT: f64 = 0.0;
 const TIMETABLE_PERIOD_FALLBACK: f64 = 1.0;
 
 /// Interpolation mode for `CDL.Reals.Sources.TimeTable`.
+///
+/// ```compile_fail,E0004
+/// use oce_blocks::TimeTableSmoothness::{self, *};
+/// fn inspect(value: TimeTableSmoothness) {
+///     match value {
+///         LinearSegments | ConstantSegments => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_blocks::TimeTableSmoothness::{self, *};
+/// fn inspect(value: TimeTableSmoothness) {
+///     match value {
+///         LinearSegments | ConstantSegments => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TimeTableSmoothness {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Interpolate linearly between tabulated points.
     LinearSegments,
     /// Hold the previous tabulated point until the next time stamp.
@@ -82,8 +103,29 @@ pub(crate) fn smoothness_from_member(member: &str) -> TimeTableSmoothness {
 }
 
 /// Extrapolation mode for `CDL.Reals.Sources.TimeTable`.
+///
+/// ```compile_fail,E0004
+/// use oce_blocks::TimeTableExtrapolation::{self, *};
+/// fn inspect(value: TimeTableExtrapolation) {
+///     match value {
+///         HoldLastPoint | LastTwoPoints | Periodic => (),
+///     }
+/// }
+/// ```
+///
+/// ```
+/// use oce_blocks::TimeTableExtrapolation::{self, *};
+/// fn inspect(value: TimeTableExtrapolation) {
+///     match value {
+///         HoldLastPoint | LastTwoPoints | Periodic => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TimeTableExtrapolation {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Hold the boundary value outside the table scope.
     HoldLastPoint,
     /// Extrapolate linearly through the first or last two distinct table points.

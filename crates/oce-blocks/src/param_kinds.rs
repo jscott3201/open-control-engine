@@ -49,6 +49,8 @@ pub fn exact_real(integer: i64) -> Option<f64> {
 }
 
 /// Why a bound value is not one its parameter's catalog type admits.
+///
+/// Deliberately exhaustive (#367): each kind fault needs a validation diagnostic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParameterKindFault {
     /// The value is of another kind than the catalog type: a Real, Boolean or String on an

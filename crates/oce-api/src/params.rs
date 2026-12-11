@@ -35,9 +35,20 @@ use path_index::{PathBase, PathIndex};
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_api::RunMode::{self, *};
+/// fn inspect(value: RunMode) {
+///     match value {
+///         Halted | Running => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub enum RunMode {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Tune-at-rest window: `set_param` is permitted.
     Halted,
     /// Normal advancing state (the post-load default): `set_param` is rejected.
@@ -50,6 +61,16 @@ pub enum RunMode {
 /// class parameter rules where they can be represented as static single-parameter bounds; `unit`
 /// and `quantity` remain `None` until per-parameter attribute provenance is carried on
 /// `oce_model::ParamTable`. Surfaced as the third element of [`ParamTable::iter`].
+///
+/// ```compile_fail,E0639
+/// use oce_api::ParamAttrs;
+/// fn rebuild(row: ParamAttrs) { let _ = ParamAttrs { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::ParamAttrs;
+/// fn inspect(row: ParamAttrs) { let ParamAttrs { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParamAttrs {

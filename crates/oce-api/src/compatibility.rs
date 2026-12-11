@@ -276,9 +276,22 @@ impl fmt::Display for CompatibilityDescriptor {
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_api::CompatibilityMismatch::{self, *};
+/// fn inspect(value: CompatibilityMismatch) {
+///     match value {
+///         DescriptorRevision | CatalogSchema | CatalogContent | IoSchema
+///         | ValueSchema | ParameterSchema | ExecutionProfile | Build
+///         | ContentIdPresence | ContentIdMismatch => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompatibilityMismatch {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// Either descriptor revision is unsupported (not 1).
     DescriptorRevision,
     /// Canonical catalog schema revisions differ.

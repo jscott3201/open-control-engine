@@ -11,12 +11,7 @@ struct SizedState(usize);
 
 impl Block for SizedState {
     fn signature(&self) -> &'static BlockSignature {
-        static SIG: BlockSignature = BlockSignature {
-            class_path: "test.SizedState",
-            inputs: &[],
-            outputs: &[],
-            stateful: true,
-        };
+        static SIG: BlockSignature = BlockSignature::new("test.SizedState", &[], &[], true);
         &SIG
     }
     fn kind(&self) -> BlockKind {

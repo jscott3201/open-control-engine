@@ -48,6 +48,17 @@ use super::{
 /// is `i` and `instances[i].class` indexes `classes`; `inputs` is strictly increasing and `outputs`
 /// non-decreasing by UTF-8 path bytes (the slot order of each list); `decode_refusal` is
 /// [`decode()`](super::decode())'s error for the same bytes, `None` exactly when it returns `Ok`.
+///
+/// ```compile_fail,E0639
+/// use oce_graph::blob::Summary;
+/// fn rebuild(row: Summary<'_>) { let _ = Summary { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_graph::blob::Summary;
+/// fn inspect(row: Summary<'_>) { let Summary { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Summary<'a> {
     /// The format version in the header.
@@ -83,6 +94,17 @@ pub struct Summary<'a> {
 }
 
 /// One entry of a blob's class table.
+///
+/// ```compile_fail,E0639
+/// use oce_graph::blob::SummaryClass;
+/// fn rebuild(row: SummaryClass<'_>) { let _ = SummaryClass { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_graph::blob::SummaryClass;
+/// fn inspect(row: SummaryClass<'_>) { let SummaryClass { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SummaryClass<'a> {
     /// The canonical class path, registered in this build.
@@ -93,6 +115,17 @@ pub struct SummaryClass<'a> {
 }
 
 /// One block instance of a blob: its class and what the blob records about its state.
+///
+/// ```compile_fail,E0639
+/// use oce_graph::blob::SummaryInstance;
+/// fn rebuild(row: SummaryInstance) { let _ = SummaryInstance { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_graph::blob::SummaryInstance;
+/// fn inspect(row: SummaryInstance) { let SummaryInstance { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SummaryInstance {
     /// The block id: this record's position in the instance list.

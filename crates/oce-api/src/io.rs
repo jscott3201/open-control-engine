@@ -35,9 +35,20 @@ pub use oce_model::resolved_model::{PointDirection, PointValueType, TrendInterva
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_api::IoClass::{self, *};
+/// fn inspect(value: IoClass) {
+///     match value {
+///         AnalogInput | AnalogOutput | DigitalInput | DigitalOutput | Network => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum IoClass {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A physical analog input (sensor).
     AnalogInput,
     /// A physical analog output (actuator).
@@ -122,9 +133,20 @@ mod frame_alias_tests {
 ///     }
 /// }
 /// ```
+///
+/// ```
+/// use oce_api::PhysicalKind::{self, *};
+/// fn inspect(value: PhysicalKind) {
+///     match value {
+///         Sensor | Actuator | SoftwarePoint => (),
+///         _ => (),
+///     }
+/// }
+/// ```
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum PhysicalKind {
+    // Adding a variant: add it to the `compile_fail` pin above and its compiling counterpart.
     /// A physical sensor input.
     Sensor,
     /// A physical actuator output.
@@ -135,6 +157,16 @@ pub enum PhysicalKind {
 
 /// §7.11 trend metadata. Reuses [`TrendInterval`] (the `OnChange` == interval-0 COV sentinel).
 /// [`PointInfo::trend`] is currently `None` until trend config is projected from semantic metadata.
+///
+/// ```compile_fail,E0639
+/// use oce_api::TrendCfg;
+/// fn rebuild(row: TrendCfg) { let _ = TrendCfg { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::TrendCfg;
+/// fn inspect(row: TrendCfg) { let TrendCfg { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub struct TrendCfg {
@@ -147,6 +179,16 @@ pub struct TrendCfg {
 /// One typed point in the inventory (`08` §6). `Clone` so a PyO3 binder can own it (R-PUB-6). `path`
 /// is an owned `String` (no `Arc<str>` / `DomainKey` leak, R-API-8). `String`-typed connectors are
 /// excluded (CDL §7.8: a String signal is metadata, not a control point).
+///
+/// ```compile_fail,E0639
+/// use oce_api::PointInfo;
+/// fn rebuild(row: PointInfo) { let _ = PointInfo { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::PointInfo;
+/// fn inspect(row: PointInfo) { let PointInfo { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PointInfo {
@@ -187,6 +229,16 @@ pub struct PointInfo {
 }
 
 /// Counts by [`IoClass`] + total (`08` §3/§6). `Copy + Clone + Default`; lands in `LoadReport.io`.
+///
+/// ```compile_fail,E0639
+/// use oce_api::IoSummary;
+/// fn rebuild(row: IoSummary) { let _ = IoSummary { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_api::IoSummary;
+/// fn inspect(row: IoSummary) { let IoSummary { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
 pub struct IoSummary {

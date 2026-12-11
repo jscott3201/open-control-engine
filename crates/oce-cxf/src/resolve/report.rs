@@ -8,6 +8,17 @@ use oce_diag::{Diagnostic, has_errors};
 /// construction in the resolver. The report also carries the model identity side-channel for
 /// consumers that need durable identity without polluting [`oce_model::ModelGraph`] execution
 /// state.
+///
+/// ```compile_fail,E0639
+/// use oce_cxf::ValidationReport;
+/// fn rebuild(row: ValidationReport) { let _ = ValidationReport { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_cxf::ValidationReport;
+/// fn inspect(row: ValidationReport) { let ValidationReport { .. } = row; }
+/// ```
+#[non_exhaustive]
 #[derive(Clone, Debug, Default)]
 pub struct ValidationReport {
     /// The top-composite `@id` that names the CXF model.

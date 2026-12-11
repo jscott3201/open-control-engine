@@ -72,6 +72,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
   forms with their original content IDs. The revision-1 wire shape requires `root_prefix`,
   `guard` and block `ports`; previous-shape documents are refused (GitHub #955, issue #486).
 
+### Semantics
+
+- **Breaking:** Match `PointKey` with a fallback. Obtain `EffectivePoint` and
+  `ResolvedSemantics` from the resolver, and use the existing `TrendSpec` construction paths;
+  exhaustive field patterns on these records now need `..` (GitHub #976, issue #367).
+
 ### Release
 
 - The workspace now carries 0.9.0 ahead of the API pass. Blobs and state snapshots from
@@ -97,6 +103,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### CXF import
 
+- **Breaking:** `ValidationReport` is non-exhaustive. Read its public fields and use `..` in
+  field patterns. The editable CXF wire tree still supports literals (GitHub #976, issue #367).
 - **Breaking:** CXF import and export use OBC §8.6 names for vector and matrix elements:
   `sum.u_1` is the first vector input and `rep.y_1_2` is matrix row 1, column 2
   (GitHub #960, issue #528).
@@ -129,6 +137,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Execution core
 
+- **Breaking:** Block, graph and model inspection records are non-exhaustive; use `..` in
+  field patterns and a fallback when matching open vocabularies. Use `BlockSignature::new`,
+  `ResolvedBlockSignature::new` or `from_static`, `numeric::Fault::new`, `StateSlot::new` and
+  `EnumDescriptor::new` for caller-built descriptors. Construct `DomainKey` with `new` and
+  read it with `as_str`; its serialized form remains a string (GitHub #976, issue #367).
 - Runtime warnings identify the emitting block by executable-local index and stable cause code.
   Named and slot frames resolve the optional authored IRI from the emitting model. Exact replay
   compares the index and code; historical traces retain both and the resolved path. Warning-bearing

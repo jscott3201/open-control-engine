@@ -230,6 +230,7 @@ pub fn inspect_blob(bytes: &[u8]) -> Result<BlobSummary, OcError> {
         outputs,
         target_bound,
         decode_refusal,
+        ..
     } = blob::inspect(bytes)?;
     Ok(BlobSummary {
         format_version,
@@ -241,6 +242,7 @@ pub fn inspect_blob(bytes: &[u8]) -> Result<BlobSummary, OcError> {
                 let blob::SummaryClass {
                     class_path,
                     signature_hash,
+                    ..
                 } = class;
                 BlobClass {
                     class_path: class_path.to_owned(),
@@ -257,6 +259,7 @@ pub fn inspect_blob(bytes: &[u8]) -> Result<BlobSummary, OcError> {
                     stateful,
                     state_words,
                     initial_state_crc,
+                    ..
                 } = instance;
                 BlobInstance {
                     block,

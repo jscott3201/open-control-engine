@@ -50,6 +50,13 @@ fn missing_timestamp_does_not_invent_a_sample_time() {
 }
 
 #[test]
+fn missing_equipment_tags_do_not_replace_tags_with_an_empty_object() {
+    let missing_tags = r#"{"key":"ahu","subtype":null,"embedding":null}"#;
+    let err = serde_json::from_str::<EquipmentDto>(missing_tags).unwrap_err();
+    assert!(err.to_string().contains("missing field `tags_json`"));
+}
+
+#[test]
 fn stored_vocabularies_keep_their_tags_and_unknown_quality_is_not_ok() {
     let elements = [
         ElementKind::BlockClass,

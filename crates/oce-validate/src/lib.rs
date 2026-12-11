@@ -107,6 +107,11 @@ mod tests;
 /// use oce_validate::ValidationError;
 /// fn rebuild(row: ValidationError) { let _ = ValidationError { ..row }; }
 /// ```
+///
+/// ```
+/// use oce_validate::ValidationError;
+/// fn inspect(row: ValidationError) { let ValidationError { .. } = row; }
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, thiserror::Error)]
 #[error("validation failed with {} shall-level diagnostic(s)", .diagnostics.len())]

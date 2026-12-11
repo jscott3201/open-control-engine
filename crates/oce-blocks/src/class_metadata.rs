@@ -44,7 +44,18 @@ use crate::class_signature::is_reserved;
 use crate::{DefaultLiteral, DefaultSource, ParamNameTemplate, ParamRule, RegistryEntry, registry};
 
 /// One parameter of a class, as an author sees it.
+///
+/// ```compile_fail,E0639
+/// use oce_blocks::ClassParameter;
+/// fn rebuild(row: ClassParameter) { let _ = ClassParameter { ..row }; }
+/// ```
+///
+/// ```
+/// use oce_blocks::ClassParameter;
+/// fn inspect(row: ClassParameter) { let ClassParameter { .. } = row; }
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub struct ClassParameter {
     /// CDL name, or the array template (`k_<i>`, `K_<row>_<col>`) for an array parameter.
     pub name: &'static str,
