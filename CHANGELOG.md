@@ -37,6 +37,70 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.9.0
+
+Prepared 2026-12-10 on `development`; the release date is the date the `v0.9.0` tag is cut from
+`main`. Every workspace member is 0.9.0, since GitHub #954 (issue #949). Nothing is published to
+crates.io.
+
+0.9.0 settles the public API before the WebAssembly and Python bindings and the reference host
+wrap it (tracking issue #935). **For a host upgrading from 0.8.0:**
+
+- **Recompile blobs from source and start a fresh run.** The decoder refuses a 0.8.0 blob and
+  restore refuses a 0.8.0 snapshot with `EngineVersionMismatch`. The [upgrade tests](crates/oce-api/tests/engine_0_8_0_artefacts.rs)
+  pin both refusals against artefacts from the tag. Format revisions stay at 1 (GitHub #954, issue #949).
+- **Migrate stored port paths and CXF documents.** OBC §8.6 gives vector and matrix elements
+  one-based names: `sum.u1` becomes `sum.u_1`, `rep.y1_2` becomes `rep.y_1_2`. A declared
+  scalar like `add.u1` keeps its name. Misnamed ports no longer bind by position (GitHub #960, issue #528).
+- **Handle a refused frame.** `Engine::new()` and `Engine::default()` use Checked execution:
+  a live non-finite result refuses the attempted frame without committing its state or warnings.
+  Correct the input and retry from the last accepted frame. Select `ExecutionMode::Reference`
+  before load for the old equations (GitHub #968, issue #653). Non-finite boundary inputs are
+  refused by default in either mode; propagating one through the equations requires both
+  Reference and `NonFiniteInputPolicy::Admit` (GitHub #943, issue #363).
+- **Match warnings by cause.** A runtime warning carries a stable code and an executable-local
+  block index; a host with the source map can also resolve the instance IRI (GitHub #965, issue #523).
+  In vectors, every diagnostic expectation must now state `code` beside the block class. Narrow
+  the match with `instance_path` or `message` if needed; the index is evidence for this build,
+  not a selector across builds (GitHub #969, issue #523).
+- **Treat diagnostic text as display text.** The reader, validator and exporter truncate
+  identifiers to 512 bytes and free text to 64, including the ellipsis, *before* escaping.
+  Lookup uses the full identity. Replace `oce_diag::excerpt` with `identifier_excerpt` or
+  `reader_text_excerpt` as appropriate (GitHub #950, issue #915; GitHub #966, issue #958).
+- **Use constructors for caller-built records.** For example, use `InputDefinition::new` and
+  `ValidationError::from_diagnostics`. Read engine-produced records through their fields; add
+  `..` to non-exhaustive struct patterns and a wildcard when matching an open enum. The Facade,
+  Storage port, Semantics and Execution core entries below name the affected types (issue #367).
+
+The engine now refuses a wire into a frame-driven input and conflicting port claims at nested
+boundaries. A frame interrupted by a panic taints the driver until recovery. In Reference
+execution `VariablePulse` now follows the source cycle-end comparison for non-finite duty.
+The [product contract](docs/product-contract.md) moved from document revision 31 to 35. The
+divergence register is byte-identical to `v0.8.0`: 17 entries, 11 open and six resolved.
+
+**Goldens since `v0.8.0`:** all 46 G36 whole-sequence traces and all 431 Tier-A provenance
+records are byte-identical, as is the entire `tools/golden-gen/goldens` tree. Outside that
+tree, the 46 G36 blobs changed only in their engine-version byte and checksum. `stage_holds`
+joins them in native determinism and blob round-trip checks (47 fixtures, not a 47th G36
+sequence). All 47 pinned sequence content IDs stayed the same; the §8.6 rename changed
+port inventories and exports. Replay traces gained an execution-mode byte, warning rows
+gained identity fields, and the corresponding replay and receipt goldens were re-blessed.
+
+### Release
+
+- **0.9.0 close-out** (GitHub #978, issue #935). The changelog, README and roadmap name the
+  release; this PR changes no version or golden. Of the 31 first-parent merges since `v0.8.0`,
+  26 already had changelog entries. Four design notes preceded the entries for their
+  implementations: port names (GitHub #939, issue #528), warning codes (GitHub #940, issue #523),
+  Checked execution (GitHub #938, issue #653), and conditional declarations and port bounds
+  (GitHub #941, issues #486 and #487). The v0.8.0 sync-back (GitHub #932, issue #928) had
+  identical trees on both sides.
+- The workspace bump changed no layout or execution behaviour. Blobs and state snapshots from
+  release 0.8.0 are refused with `EngineVersionMismatch`; format revisions stay at 1
+  (GitHub #954, issue #949).
+
 ### Storage port
 
 - **Breaking:** Out-of-tree adapters must use named constructors instead of struct literals for
@@ -78,12 +142,6 @@ and a gate that accepted any text would restore exactly the false assurance desc
   `ResolvedSemantics` from the resolver, and use the existing `TrendSpec` construction paths;
   exhaustive field patterns on these records now need `..` (GitHub #976, issue #367).
 
-### Release
-
-- The workspace now carries 0.9.0 ahead of the API pass. Blobs and state snapshots from
-  release 0.8.0 are refused with `EngineVersionMismatch`; format revisions stay at 1 and
-  execution behaviour and layouts are unchanged (GitHub #954, issue #949).
-
 ### Verification
 
 - Match diagnostic instants one-to-one by class and stable warning code, with optional exact
@@ -93,8 +151,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
   with `empty-name`. (GitHub #969, issue #523)
 
 - The [checked-execution measurements](docs/benchmarks.md#checked-and-reference-execution)
-  record the cost of retryable numeric refusal and the decision to make Checked the host-facade
-  default in a separate PR after #523's PR A merges (GitHub #963, issue #653).
+  record the cost of retryable numeric refusal and informed the decision to make Checked the
+  host-facade default (GitHub #963, issue #653).
 - The composite contract now includes loader fixtures for conditional drivers, consumers and
   root ports, including both bindings of multiply driven targets (GitHub #952, issue #487).
 - The native blob comparison and native/Wasm round trip now cover 47 fixtures: the 46 G36 catalog
@@ -150,8 +208,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
   fields of `AssertEvent` and `DiagnosticRow` change. Authored Assert messages, warning order and
   blob bytes are unchanged (GitHub #965, issue #523).
 
-- Hosts can opt into checked execution with `Engine::with_execution_mode` or the blob
-  `CheckedExecutable`. A numeric refusal identifies the first live non-finite value and
+- Hosts can select Checked with `Engine::with_execution_mode` or the blob `CheckedExecutable`.
+  A numeric refusal identifies the first live non-finite value and
   preserves the last accepted frame for capture or retry. Checked loads and rebuilds reserve
   candidate state and per-model warning storage before installation. Replay traces record
   the loaded mode; inserting one mode byte changes the four canonical traces and their
@@ -159,21 +217,21 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - Numeric refusal in the internal checked driver leaves the accepted frame intact and drops
   its buffered warnings, so the frame can be corrected and retried. The extra connector and
-  word arrays are reserved by the internal checked loader; no public mode; execution unchanged
+  word arrays are reserved by the internal checked loader. This preceded the public mode
   (GitHub #956, issue #653).
 - Internal non-finite detection now covers seeded state, persisted connectors and occupied
-  history at continuation entry and restore, and live state writes in the update pass. No public
-  mode; execution unchanged. Tests pin the existing property that `PIDWithReset` retains its
-  derivative history across reset (GitHub #951, issue #653).
+  history at continuation entry and restore, and live state writes in the update pass. Tests
+  pin the existing property that `PIDWithReset` retains its derivative history across reset
+  (GitHub #951, issue #653).
 - The evaluator can detect the first live non-finite Real in algebraic arithmetic,
-  source seeding and scheduled outputs. Detection is internal; frame execution still
-  uses the reference equations (GitHub #946, issue #653).
+  source seeding and scheduled outputs. This was the first part of Checked execution
+  (GitHub #946, issue #653).
 - `oce-validate` now reports `single-assignment` when a connection drives a declared external
   input in a host-built graph. Previously the wire silently displaced the frame's value
   (GitHub #936, issue #476).
-- Under the default `Refuse` policy (GitHub #943), an external non-finite duty ratio is
-  refused before `CDL.Logical.VariablePulse` runs. A non-finite `u` produced inside the graph
-  or admitted by a host that selects `Admit` now reads as in `VariablePulse.mo`: `+inf` is
+- Under the default `Refuse` policy (GitHub #943, issue #363), an external non-finite duty ratio
+  is refused before `CDL.Logical.VariablePulse` runs. In Reference, a non-finite `u` produced
+  inside the graph or admitted by a host that selects `Admit` now reads as in `VariablePulse.mo`: `+inf` is
   true for a finite positive adjusted period and a finite cycle index; `-inf` and NaN are
   false. An overflowed period or index reads false for every duty. The minimum hold still
   applies (GitHub #937, issue #921).
