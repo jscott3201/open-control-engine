@@ -795,7 +795,7 @@ exit: 0
     },
     {
       "code": "not-loadable",
-      "meaning": "id, check or a CXF side of diff: the engine refused the document; id: or the sequence has error findings; there is no content id, load report or diff"
+      "meaning": "id, check, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings"
     },
     {
       "code": "no-content-id",
@@ -803,7 +803,7 @@ exit: 0
     },
     {
       "code": "report-too-large",
-      "meaning": "check: the load report would be larger than 32 MiB (MAX_CHECK_REPORT_BYTES); nothing of it is printed"
+      "meaning": "check or replay: the JSON report would be larger than 32 MiB; nothing of it is printed"
     },
     {
       "code": "output-form-mismatch",
@@ -823,22 +823,26 @@ exit: 0
     },
     {
       "code": "stdin-twice",
-      "meaning": "diff: both sides are stdin (-), which is read once"
+      "meaning": "diff or replay: both inputs are stdin (-), which is read once"
+    },
+    {
+      "code": "replay-refused",
+      "meaning": "replay: invalid options, input mapping, CSV source or run; no trace was produced"
     }
   ],
   "errors": [],
   "exit_codes": [
     {
       "code": 0,
-      "meaning": "yes: clean, canonical, resolved, every scenario or compared output passed, an id printed, a document loads (check), a document imported, nothing differs"
+      "meaning": "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs"
     },
     {
       "code": 1,
-      "meaning": "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, any difference (diff)"
+      "meaning": "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff)"
     },
     {
       "code": 2,
-      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered"
+      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered"
     }
   ],
   "finding_codes": [

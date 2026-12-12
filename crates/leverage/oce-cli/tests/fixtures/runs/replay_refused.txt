@@ -1,0 +1,69 @@
+exit: 1
+--- stdout
+{
+  "command": "replay",
+  "content_id": "oce:canon1:58f543338090b2534512d5c7af4126bd9d1a514c1b99ef12ca70f4462929000b",
+  "csv": "-",
+  "errors": [],
+  "findings": [],
+  "form": "cxf",
+  "input": "../../oce-cxf/tests/fixtures/g36/generic_time_suppression.jsonld",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce",
+  "trace": {
+    "diagnostics": [],
+    "duplicate_time": "refuse",
+    "execution_mode": "checked",
+    "ignored_columns": [],
+    "input_definitions": [
+      {
+        "enum_class": null,
+        "kind": 0,
+        "path": "http://example.org#g36.source.generic_time_suppression.TSet",
+        "policy": "refuse"
+      },
+      {
+        "enum_class": null,
+        "kind": 0,
+        "path": "http://example.org#g36.source.generic_time_suppression.TZon",
+        "policy": "refuse"
+      }
+    ],
+    "inputs": null,
+    "limits": {
+      "max_cell_bytes": 256,
+      "max_columns": 4096,
+      "max_frames": 16777216,
+      "max_rows": 16777216,
+      "max_source_bytes": 1073741824,
+      "max_steps": 1000000,
+      "max_trace_bytes": 1073741824
+    },
+    "non_finite": "refuse",
+    "on_refusal": "stop",
+    "origin": null,
+    "outputs": [],
+    "refusals": [
+      {
+        "cause": "missing-input",
+        "frame": 0,
+        "path": "http://example.org#g36.source.generic_time_suppression.TZon",
+        "slot": 1
+      }
+    ],
+    "snapshot_at": [],
+    "snapshot_every": null,
+    "snapshots": [],
+    "status": [
+      3
+    ],
+    "substitution_mask": null,
+    "time_base": "recorded",
+    "times": [
+      0.0
+    ]
+  }
+}
+--- stderr
+oce replay ../../oce-cxf/tests/fixtures/g36/generic_time_suppression.jsonld: 0 of 1 frames executed
