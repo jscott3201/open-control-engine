@@ -29,6 +29,23 @@ def bundles(root: Path, reader: Path) -> tuple[str, dict[Path, dict]]:
     if {row["kind"] for row in rows} != {"fault", "routine"}:
         raise ValueError("empty or unknown library bundle kind")
     paths = {Path(row["path"]): row for row in rows}
+    # Faults have fixed depth. Routines may share arbitrarily deep grouping
+    # directories, but every branch must lead to a registered bundle.
+    expected = set(paths)
+    for path, row in paths.items():
+        if row["kind"] == "routine":
+            expected.update(parent for parent in path.parents if len(parent.parts) > 2)
+    found = {
+        directory.relative_to(root)
+        for pattern in ("faults/*/*", "routines/g36/**/*")
+        for directory in root.glob(pattern)
+        if directory.is_dir()
+        and not (
+            directory.name == "mutants" and directory.parent.relative_to(root) in paths
+        )
+    }
+    if found != expected:
+        raise ValueError(f"directories disagree with registry: {found ^ expected}")
     for marker in (
         "graph.oce",
         "graph.cxf.jsonld",
@@ -101,7 +118,7 @@ def check(
 ) -> tuple[list[str], int, int]:
     draft = row["status"] == "draft"
     vectors = json.loads((directory / "vectors.json").read_bytes())
-    listed = [row["path"] for row in vectors.get("mutants", [])]
+    listed = [mutant["path"] for mutant in vectors.get("mutants", [])]
     mutants = sorted(p.relative_to(directory) for p in directory.glob("mutants/*.oce"))
     if any(not MUTANT.fullmatch(str(path)) for path in mutants):
         raise ValueError(f"{directory}: unrecognised mutant name")
@@ -171,12 +188,11 @@ def check(
         )
     ):
         drift.append("verify")
-    if (
-        receipt is not None
-        and result["engine_version"] == receipt["engine_version"]
-        and fresh != original
-    ):
-        drift.append("receipt")
+    if receipt is not None:
+        if result["spec_id"] != row["verified"]["spec_id"]:
+            drift.append("spec_id")
+        if result["engine_version"] == receipt["engine_version"] and fresh != original:
+            drift.append("receipt")
     return drift, passed, caught
 
 

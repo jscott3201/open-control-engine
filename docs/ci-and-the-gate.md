@@ -948,7 +948,8 @@ every graph and mutant emit byte for byte except `S231:translationSoftwareVersio
 `oce id` on the committed graph against the index and receipt, and compares the stamped
 engine version, vector set and mutant counts without parsing cards. A malformed index fails
 the job; disagreement with a valid index is drift. It replays stamped bundles with every mutant
-required caught and compares receipt bytes at equal engine versions. Drafts count separately:
+required caught, checks the replayed spec id across engine versions and compares receipt
+bytes at equal engine versions. Drafts count separately:
 they emit and replay without a stamp, stored receipt or required mutant score. Read the job
 summary line and findings: green alone is not evidence
 that the totals and ids agree.
