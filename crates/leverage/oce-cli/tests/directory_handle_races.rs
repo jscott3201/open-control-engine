@@ -38,33 +38,10 @@ use std::time::Duration;
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 use support::commission::{RUN_FILES, run_file, run_layout, subject};
-use support::{Run, crate_dir, oce_in, oce_in_guarded, scratch};
+use support::{ProcessScratch, Run, crate_dir, oce_in, oce_in_guarded, scratch};
 
 /// The hang guard of a run that meets a named pipe: far longer than any run takes.
 const GUARD: Duration = Duration::from_secs(60);
-
-/// Another invocation sharing cargo's target directory must not clear or exchange our files.
-struct RaceDir(PathBuf);
-
-impl RaceDir {
-    fn new(test: &str, layout: impl FnOnce(&str) -> PathBuf) -> Self {
-        Self(layout(&format!("{test}-{}", std::process::id())))
-    }
-}
-
-impl std::ops::Deref for RaceDir {
-    type Target = Path;
-
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for RaceDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 /// One byte past an engine's CXF bound.
 fn over_the_bound() -> u64 {
@@ -121,11 +98,23 @@ impl Swapper {
 
     /// Stop, and how many swaps there were; an odd count leaves `a` and `b` exchanged.
     fn stop(mut self) -> u64 {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            thread.join().expect("the swapper");
-        }
+        self.stop_and_join().expect("the swapper");
         self.swaps.load(Ordering::Relaxed)
+    }
+
+    fn stop_and_join(&mut self) -> std::thread::Result<()> {
+        if let Some(thread) = self.thread.take() {
+            self.stop.store(true, Ordering::Relaxed);
+            thread.join()?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Swapper {
+    fn drop(&mut self) {
+        // Join before the fixture disappears, without a second panic during unwinding.
+        let _ = self.stop_and_join();
     }
 }
 
@@ -160,7 +149,7 @@ fn outputs_swapped_for_a_link_mid_write_never_carries_a_curve_out_of_dir() {
     // `victim/0` a link back to `out/outl/0`; once `out/outputs/0` exists, `outputs` and `outl`
     // exchange, so every later folder and curve is made while `outputs` names the victim.
     const RUNS: usize = 20;
-    let dir = RaceDir::new("handle_race_outputs", |name| run_layout(name, "pass"));
+    let dir = ProcessScratch::new("handle_race_outputs", |name| run_layout(name, "pass"));
     let (out, victim) = (dir.join("out"), dir.join("victim"));
     fs::create_dir_all(dir.join("probe/a")).expect("probe");
     fs::create_dir_all(dir.join("probe/b")).expect("probe");
@@ -297,7 +286,7 @@ fn pairing_layout(base: &Path, vectors: bool) -> Vec<&'static str> {
 
 fn no_pairing_across_folders(test: &str, vectors: bool) {
     const RUNS: usize = 300;
-    let base = RaceDir::new(test, scratch);
+    let base = ProcessScratch::new(test, scratch);
     let args = pairing_layout(&base, vectors);
     let (a, b) = (base.join("cur"), base.join("alt"));
     if !exchangeable(&a, &b) {
@@ -345,8 +334,8 @@ fn a_vector_folder_exchanged_mid_run_never_pairs_the_set_with_another_folders_mu
 }
 
 /// `base/d/t.oce` (a text file that is not canonical) and `base/victim.oce` outside `d`.
-fn fmt_layout(test: &str) -> (RaceDir, Vec<u8>, Vec<u8>) {
-    let base = RaceDir::new(test, scratch);
+fn fmt_layout(test: &str) -> (ProcessScratch, Vec<u8>, Vec<u8>) {
+    let base = ProcessScratch::new(test, scratch);
     fs::create_dir_all(base.join("d")).expect("d");
     let fixtures = crate_dir().join("../oce-author/tests/fixtures/text/fmt");
     let text = fs::read(fixtures.join("comments.in.oce")).expect("text");
@@ -407,6 +396,7 @@ fn simultaneous_fmt_layouts_are_independent() {
     );
     assert_eq!(fs::read(&alt).expect("parent text"), text);
     reset_fmt_pair(&base, &text, &victim);
+    assert!(fs::symlink_metadata(&t).expect("fresh entry").is_file());
     assert_eq!(fs::read(&t).expect("fresh text"), text);
     assert_eq!(
         fs::read_link(&alt).expect("fresh link"),
@@ -474,7 +464,7 @@ fn a_named_pipe_exchanged_in_for_a_document_or_for_fmts_file_never_blocks_a_run(
     // kind; a blocking open would wait for a writer forever, which the guard turns into a
     // failure.
     const RUNS: usize = 100;
-    let dir = RaceDir::new("handle_race_pipe_spec", |name| run_layout(name, "pass"));
+    let dir = ProcessScratch::new("handle_race_pipe_spec", |name| run_layout(name, "pass"));
     fifo(&dir.join("spec.fifo"));
     if !exchangeable(&dir.join("spec.json"), &dir.join("spec.fifo")) {
         return;
