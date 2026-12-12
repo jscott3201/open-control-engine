@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # open-control pre-push gate — FAST lint/build guard only.
 #
-# The full test suite intentionally does NOT run here. Keeping pre-push to a fast clippy + the
-# default-no-db tree check lets per-change pushes to `development` stay quick; the heavyweight
-# matrix runs at the development -> main release gate and inside agent workflows.
+# Always check the default-no-db tree. Skip clippy only for allowlisted paths.
 # Skip once:    git push --no-verify
 # Skip session: export OCE_SKIP_HOOKS=1 (values "", "0", and "false" do not skip)
 set -euo pipefail
@@ -18,11 +16,40 @@ if [ -r "${truthiness_helper}" ]; then
 fi
 cd "$(git rev-parse --show-toplevel)"
 
-if [ -f Cargo.toml ]; then
+# This allowlist assumes `cargo clippy --workspace` without `--all-targets`.
+# If linting test targets, remove scripts/: tests include scripts/authority_claims/native.rs.
+only_allowlisted_paths() {
+  local path
+  while IFS= read -r -d '' path; do
+    case "$path" in
+      docs/* | site/* | .github/* | scripts/* | .agents/* | .githooks/*) ;;
+      */*) return 1 ;;
+      *.md | LICENSE-MIT | LICENSE-APACHE) ;;
+      *) return 1 ;;
+    esac
+  done
+}
+
+# Git supplies one update per ref. With pipefail, a failed diff cannot look like
+# an empty range. Keep both sides of renames and never interpret paths as lines.
+can_skip_clippy() {
+  local local_ref local_oid remote_ref remote_oid seen=false
+  unset GIT_NOGLOB_PATHSPECS GIT_GLOB_PATHSPECS GIT_LITERAL_PATHSPECS GIT_ICASE_PATHSPECS
+  while read -r local_ref local_oid remote_ref remote_oid || [ -n "${local_ref:-}" ]; do
+    seen=true
+    [[ -n "$local_oid" && -n "$remote_oid" && ! "$remote_oid" =~ ^0+$ && ! "$local_oid" =~ ^0+$ ]] || return 1
+    git diff --name-only --no-renames -z "$remote_oid" "$local_oid" -- | only_allowlisted_paths || return 1
+  done
+  [ "$seen" = true ]
+}
+
+if [ ! -f Cargo.toml ]; then
+  echo "[pre-push] (no Cargo.toml yet — skipping clippy)"
+elif (can_skip_clippy); then
+  echo "[pre-push] skipping clippy: all changed paths are on the skip allowlist"
+else
   echo "[pre-push] cargo clippy --workspace --locked -- -D warnings"
   cargo clippy --workspace --locked -- -D warnings
-else
-  echo "[pre-push] (no Cargo.toml yet — skipping clippy)"
 fi
 
 echo "[pre-push] default-no-db gate (build links no database / tokio / async-std)"

@@ -200,7 +200,8 @@ tagged `v0.x` at the end of each milestone.
   its tag-verify / manual-publish split, and the two OpenModelica evidence workflows run on native
   arm64 by hand.
 - **Three lanes, one `CI OK`.** The first `pr-gate.yml` job classifies the PR's changed paths
-  (`scripts/ci/classify-changes.sh`, fail-closed). Anything outside the docs, the root `README.md`
+  (`scripts/ci/classify-changes.sh`, fail-closed). The docs paths include the root `LICENSE-MIT`
+  and `LICENSE-APACHE`. Anything outside the docs, the root `README.md`
   and `crates/leverage/` runs the **determinism lane** (every compiling job); `crates/leverage/**`
   runs the **leverage lane** (fmt, clippy, rustdoc, nextest and the `oce-api`-only rule per
   leverage crate) and so does every engine change; the root `README.md` runs the **README lane**
@@ -227,6 +228,9 @@ tagged `v0.x` at the end of each milestone.
   [`docs/ci-and-the-gate.md`](docs/ci-and-the-gate.md); run the suites of the crates you change yourself.
   cargo-nextest is the runner (`.config/nextest.toml`); it cannot run doctests, which is why they
   are a separate step. The git hooks run no tests — keep commits and pushes fast.
+  Pre-push always checks default-no-db. It skips clippy only for known ranges confined to root
+  `*.md`, `LICENSE-MIT`, `LICENSE-APACHE`, `docs/`, `site/`, `.github/`, `scripts/`, `.agents/`
+  and `.githooks/`.
 
 ---
 

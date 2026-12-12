@@ -146,6 +146,90 @@ fn real_hook_agrees_with_canonical_ascii_truthiness() {
     }
 }
 
+#[test]
+fn pre_push_skips_clippy_only_for_allowlisted_ranges() {
+    let repo = TempRepo::new();
+    let output = bash()
+        .current_dir(&repo.0)
+        .env("OCE_SKIP_HOOKS", "0")
+        .arg("-c")
+        .arg(
+            r#"
+set -eu
+cargo() { echo "$1" >> calls; }
+echo 'echo tree >> calls' > .github/scripts/check-default-no-db.sh
+touch Cargo.toml
+git add Cargo.toml
+base=$(git write-tree)
+mkdir -p docs site .github/workflows scripts .agents .githooks
+allowed=(
+  notes.md LICENSE-MIT LICENSE-APACHE
+  docs/page.md site/index.html .github/workflows/check.yml scripts/check.sh
+  .agents/check.sh .githooks/check
+)
+touch "${allowed[@]}"
+git add "${allowed[@]}"
+docs=$(git write-tree)
+hook=$1
+check_bytes() {
+  : > calls
+  printf '%s' "$2" | (source "$hook")
+  [[ "$(cat calls)" == "$1" ]] || {
+    echo "expected $1, got $(cat calls) for $2" >&2
+    exit 1
+  }
+}
+check() { check_bytes "$1" "$2"$'\n'; }
+doc_ref="refs/heads/docs $docs refs/heads/docs $base"
+both=$'clippy\ntree'
+zero=0000000000000000000000000000000000000000
+check tree "$doc_ref"
+check_bytes "$both" ""
+check "$both" "refs/heads/docs $docs refs/heads/docs $zero"
+check "$both" "(delete) $zero refs/heads/docs $docs"
+check "$both" "refs/heads/docs $docs refs/heads/docs missing"
+echo '[workspace]' > Cargo.toml
+git add Cargo.toml
+check "$both" "refs/heads/code $(git write-tree) refs/heads/code $docs"
+: > Cargo.toml
+git add Cargo.toml
+git mv notes.md notes.rs
+renamed=$(git write-tree)
+check "$both" "refs/heads/code $renamed refs/heads/code $docs"
+check "$both" "refs/heads/code $docs refs/heads/code $renamed"
+git mv notes.rs notes.md
+for path in crates/x/src/lib.rs build.rs crates/x/Cargo.toml Cargo.lock rust-toolchain.toml \
+    .cargo/config.toml clippy.toml .clippy.toml rust-toolchain crates/x/contracts/a.json \
+    crates/x/README.md firmware/link/boards/test.x tools/data.md third_party/file .config/file UNKNOWN; do
+  mkdir -p "$(dirname "$path")"
+  touch "$path"
+  git add "$path"
+  changed=$(git write-tree)
+  code_ref="refs/heads/code $changed refs/heads/code $docs"
+  check "$both" "$doc_ref
+$code_ref"
+  if [[ "$path" == crates/x/src/lib.rs ]]; then
+    check_bytes "$both" "$doc_ref
+$code_ref"
+    GIT_NOGLOB_PATHSPECS=1 check "$both" "$code_ref"
+    check "$both" "refs/heads/code $docs refs/heads/code $changed"
+  fi
+  git rm -qf "$path"
+done
+"#,
+        )
+        .arg("probe")
+        .arg(bash_path(&repository_root().join(".githooks/pre-push")))
+        .output()
+        .expect("run pre-push range probes");
+    assert!(
+        output.status.success(),
+        "pre-push probe failed: {} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 fn tracked_shell_sources(root: &Path) -> Vec<PathBuf> {
     let output = Command::new("git")
         .args(["ls-files", "-z"])
