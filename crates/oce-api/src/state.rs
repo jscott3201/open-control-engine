@@ -76,7 +76,8 @@ fn model_id_prefix(model_id: &str) -> &str {
     &model_id[..end]
 }
 
-/// Typed failures from checkpoint capture, snapshot decoding, and state restore.
+/// Typed failures from checkpoint or snapshot capture, decoding, state restore
+/// and run-seed conversion ([`Self::NotPristine`]).
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum EngineStateError {

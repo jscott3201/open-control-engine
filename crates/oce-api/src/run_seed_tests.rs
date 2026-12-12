@@ -30,12 +30,39 @@ fn seed(engine: Engine) -> RunSeed {
 fn refused(engine: Engine) -> Engine {
     let generation = Arc::as_ptr(&engine.frame_generation);
     let model = Arc::as_ptr(&engine.model);
+    let settings = |e: &Engine| {
+        (
+            e.execution_mode(),
+            e.cxf_byte_limit(),
+            e.non_finite_input_policy(),
+        )
+    };
+    // Dirty, unloaded and tainted cases may refuse inspection. Compare those
+    // refusals too rather than silently treating all failures as absent data.
+    let identity = |e: &Engine| e.content_id().map_err(|err| format!("{err:?}"));
+    let snapshot = |e: &Engine| {
+        e.state_snapshot()
+            .map(|s| s.into_bytes())
+            .map_err(|err| format!("{err:?}"))
+    };
+    let before = (settings(&engine), identity(&engine), snapshot(&engine));
+    let params = engine.params().to_vec();
+    let warnings = engine.slot_warnings.clone();
     let Err((engine, OcError::State(EngineStateError::NotPristine))) = engine.into_run_seed()
     else {
         panic!("expected the original engine and NotPristine");
     };
     assert_eq!(generation, Arc::as_ptr(&engine.frame_generation));
     assert_eq!(model, Arc::as_ptr(&engine.model));
+    assert_eq!(
+        before,
+        (settings(&engine), identity(&engine), snapshot(&engine))
+    );
+    assert_eq!(params.len(), engine.params().len());
+    for (path, value, _) in params {
+        assert!(engine.get_param(&path).unwrap().bit_eq(&value), "{path}");
+    }
+    same_warnings(&warnings, &engine.slot_warnings);
     *engine
 }
 
@@ -132,6 +159,34 @@ fn taint_survives_refusal_until_recovery() {
 }
 
 #[test]
+fn refusal_preserves_populated_slot_warnings() {
+    let mut engine = load(ExecutionMode::Checked, ASSERTION);
+    let slots = engine.frame_slots().unwrap();
+    engine
+        .execute_slots(&slots, 0.0, &[Value::Boolean(false)])
+        .unwrap();
+    drop(slots);
+    assert_eq!(engine.slot_warnings.len(), 1);
+    let mut engine = refused(engine);
+    let slots = engine.frame_slots().unwrap();
+    assert_eq!(
+        engine
+            .execute_slots(&slots, 1.0, &[Value::Boolean(true)])
+            .unwrap()
+            .sequence(),
+        2
+    );
+}
+
+#[test]
+fn restoring_a_checkpoint_closes_the_seed_window() {
+    let mut engine = pristine();
+    let checkpoint = engine.checkpoint().unwrap();
+    engine.restore_checkpoint(&checkpoint).unwrap();
+    assert_eq!(tick(&mut refused(engine), 0.0).sequence(), 1);
+}
+
+#[test]
 fn restoring_initial_state_still_consumes_readiness() {
     let mut engine = pristine();
     let snapshot = engine.state_snapshot().unwrap();
@@ -167,14 +222,20 @@ fn same_frame(child: &CompletedFrame, fresh: &CompletedFrame) {
             assert!(value.bit_eq(bits));
         }
     }
-    assert_eq!(child.diagnostics().len(), fresh.diagnostics().len());
+    same_warnings(child.diagnostics(), fresh.diagnostics());
     for (a, b) in child.diagnostics().iter().zip(fresh.diagnostics()) {
-        assert_eq!(a.block, b.block);
-        assert_eq!(a.block_index, b.block_index);
         assert_eq!(
             child.instance_path(a.block_index),
             fresh.instance_path(b.block_index)
         );
+    }
+}
+
+fn same_warnings(left: &[crate::AssertEvent], right: &[crate::AssertEvent]) {
+    assert_eq!(left.len(), right.len());
+    for (a, b) in left.iter().zip(right) {
+        assert_eq!(a.block, b.block);
+        assert_eq!(a.block_index, b.block_index);
         assert_eq!(a.code, b.code);
         assert_eq!(a.message, b.message);
         assert_eq!(a.level, b.level);
@@ -183,7 +244,7 @@ fn same_frame(child: &CompletedFrame, fresh: &CompletedFrame) {
 }
 
 #[test]
-fn edited_child_detaches_and_later_runs_match_independent_loads_bit_for_bit() {
+fn dirty_resume_detaches_only_the_edited_child() {
     for mode in MODES {
         let seed = seed(load(mode, LOOP));
         let original = Arc::as_ptr(&seed.model);
@@ -196,20 +257,42 @@ fn edited_child_detaches_and_later_runs_match_independent_loads_bit_for_bit() {
         tick(&mut a, 10.0);
         assert_eq!(original, Arc::as_ptr(&seed.model));
 
-        let mut b = seed.fresh_engine().unwrap();
-        let mut fresh = load(mode, LOOP);
+        let b = seed.fresh_engine().unwrap();
         assert!(Arc::ptr_eq(&b.model, &seed.model));
-        assert_eq!(b.execution_mode(), mode);
-        assert_eq!(b.cxf_byte_limit, LOOP.len());
-        assert_eq!(b.non_finite_input_policy, NonFiniteInputPolicy::Admit);
-        assert_eq!(b.model_id, fresh.model_id);
-        assert_eq!(b.semantic_warnings, fresh.semantic_warnings);
-        assert_eq!(b.content_id().unwrap(), fresh.content_id().unwrap());
         assert_ne!(a.content_id().unwrap(), b.content_id().unwrap());
+    }
+}
+
+fn after_sibling_edit(mode: ExecutionMode) -> Engine {
+    let seed = seed(load(mode, LOOP));
+    let mut first = seed.fresh_engine().unwrap();
+    first.halt().unwrap();
+    first.set_param(PARAM, Value::Real(3.0)).unwrap();
+    first.resume().unwrap();
+    tick(&mut first, 10.0);
+    seed.fresh_engine().unwrap()
+}
+
+#[test]
+fn later_children_keep_the_original_parameters_and_identity() {
+    for mode in MODES {
+        let b = after_sibling_edit(mode);
+        let fresh = load(mode, LOOP);
+        assert_eq!(b.model_id, fresh.model_id);
+        assert_eq!(b.content_id().unwrap(), fresh.content_id().unwrap());
         assert_eq!(b.params().len(), fresh.params().len());
         for (path, value, _) in fresh.params().iter() {
             assert!(b.get_param(&path).unwrap().bit_eq(&value));
         }
+    }
+}
+
+#[test]
+fn later_children_start_at_the_fresh_load_snapshot() {
+    for mode in MODES {
+        let b = after_sibling_edit(mode);
+        let fresh = load(mode, LOOP);
+        assert_eq!(b.execution_mode(), mode);
         assert_eq!(b.mode(), RunMode::Running);
         assert!(b.slot_warnings.is_empty() && b.durable_restore_ready);
         assert!(!b.params_dirty && !b.frame_tainted && b.prev_t.is_none());
@@ -218,12 +301,137 @@ fn edited_child_detaches_and_later_runs_match_independent_loads_bit_for_bit() {
             b.state_snapshot().unwrap().as_bytes(),
             fresh.state_snapshot().unwrap().as_bytes()
         );
+    }
+}
+
+#[test]
+fn later_children_match_fresh_frame_and_state_bits() {
+    for mode in MODES {
+        let mut b = after_sibling_edit(mode);
+        let mut fresh = load(mode, LOOP);
         for time in [0.0, 0.5, 0.5, 2.0] {
             same_frame(&tick(&mut b, time), &tick(&mut fresh, time));
             assert_eq!(
                 b.state_snapshot().unwrap().as_bytes(),
                 fresh.state_snapshot().unwrap().as_bytes()
             );
+        }
+    }
+}
+
+#[test]
+fn semantic_diagnostics_survive_conversion_and_child_creation() {
+    let warning =
+        oce_diag::Diagnostic::warning(oce_diag::DiagCode::UnitQuantityMismatch, "unit mismatch");
+    let mut source = pristine();
+    source.semantic_warnings.push(warning.clone());
+    let mut seed = seed(source);
+    assert_eq!(seed.semantic_warnings, std::slice::from_ref(&warning));
+    seed.semantic_warnings.push(warning.with_subject("sensor"));
+    let child = seed.fresh_engine().unwrap();
+    assert_eq!(child.semantic_warnings, seed.semantic_warnings);
+}
+
+#[test]
+fn fresh_child_can_continue_a_siblings_durable_snapshot() {
+    for mode in MODES {
+        let seed = seed(load(mode, LOOP));
+        let mut a = seed.fresh_engine().unwrap();
+        tick(&mut a, 1.0);
+        let snapshot = a.state_snapshot().unwrap();
+        let mut b = seed.fresh_engine().unwrap();
+        b.restore_state(&snapshot).unwrap();
+        assert_eq!(b.state_snapshot().unwrap().as_bytes(), snapshot.as_bytes());
+        let mut fresh = load(mode, LOOP);
+        fresh.restore_state(&snapshot).unwrap();
+        same_frame(&tick(&mut b, 2.0), &tick(&mut fresh, 2.0));
+    }
+}
+
+#[test]
+fn sibling_slots_are_stale_and_local_slots_match_fresh_bits() {
+    for mode in MODES {
+        let seed = seed(load(mode, LOOP));
+        let a = seed.fresh_engine().unwrap();
+        let mut b = seed.fresh_engine().unwrap();
+        let mut fresh = load(mode, LOOP);
+        let inputs = [Value::Real(-0.0)];
+        assert!(matches!(
+            b.execute_slots(&a.frame_slots().unwrap(), 0.0, &inputs),
+            Err(OcError::StalePreparedFrame)
+        ));
+        let actual = b.frame_slots().unwrap();
+        let expected = fresh.frame_slots().unwrap();
+        for time in [0.0, 0.5, 1.0] {
+            let x = b.execute_slots(&actual, time, &inputs).unwrap();
+            let y = fresh.execute_slots(&expected, time, &inputs).unwrap();
+            assert_eq!(x.sequence(), y.sequence());
+            assert_eq!(x.time().to_bits(), y.time().to_bits());
+            assert_eq!(x.output_count(), y.output_count());
+            assert!(x.output_count() > 0);
+            assert!(x.outputs().zip(y.outputs()).all(|(a, b)| a.bit_eq(b)));
+            same_warnings(x.diagnostics(), y.diagnostics());
+            assert_eq!(
+                b.state_snapshot().unwrap().as_bytes(),
+                fresh.state_snapshot().unwrap().as_bytes()
+            );
+        }
+    }
+}
+
+#[test]
+fn inherited_limit_refuses_one_extra_byte_before_reload() {
+    for mode in MODES {
+        let mut child = seed(load(mode, LOOP)).fresh_engine().unwrap();
+        let mut padded = LOOP.to_vec();
+        padded.push(b' ');
+        assert!(
+            matches!(child.load_cxf(&padded), Err(OcError::CxfTooLarge { limit_bytes, .. }) if limit_bytes == LOOP.len())
+        );
+        child.load_cxf(LOOP).unwrap();
+    }
+}
+
+#[test]
+fn inherited_admit_policy_allows_nan_through_preparation_in_both_modes() {
+    for mode in MODES {
+        let mut child = seed(load(mode, LOOP)).fresh_engine().unwrap();
+        let plan = child
+            .prepare_frame(0.0, &[(INPUT[0].0, Value::Real(f64::NAN))])
+            .unwrap();
+        let result = child.execute_frame(plan);
+        if mode == ExecutionMode::Reference {
+            assert_eq!(result.unwrap().sequence(), 1);
+        } else {
+            assert!(matches!(result, Err(OcError::Numeric { .. })));
+        }
+    }
+}
+
+#[test]
+fn interleaved_children_outlive_the_seed_and_follow_independent_histories() {
+    for mode in MODES {
+        let seed = seed(load(mode, LOOP));
+        let mut a = seed.fresh_engine().unwrap();
+        let mut b = seed.fresh_engine().unwrap();
+        drop(seed);
+        let mut first = load(mode, LOOP);
+        let mut second = load(mode, LOOP);
+        for (time, value) in [(0.0, -2.0), (1.0, 3.5), (4.0, 0.0)] {
+            same_frame(&tick(&mut a, time), &tick(&mut first, time));
+            let other = |engine: &mut Engine| {
+                let plan = engine
+                    .prepare_frame(time + 10.0, &[(INPUT[0].0, Value::Real(value))])
+                    .unwrap();
+                engine.execute_frame(plan).unwrap()
+            };
+            same_frame(&other(&mut b), &other(&mut second));
+            for (child, independent) in [(&a, &first), (&b, &second)] {
+                assert_eq!(
+                    child.state_snapshot().unwrap().as_bytes(),
+                    independent.state_snapshot().unwrap().as_bytes()
+                );
+            }
         }
     }
 }

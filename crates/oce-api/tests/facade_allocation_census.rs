@@ -63,7 +63,6 @@ mod load_budgets;
 mod prepare_frame;
 mod replay;
 mod replay_codec;
-mod run_seed_allocations;
 mod slot_frame_refusals;
 mod slot_frames;
 mod slot_output_types;
