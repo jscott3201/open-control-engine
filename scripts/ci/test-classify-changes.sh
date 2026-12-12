@@ -125,6 +125,15 @@ lane_alone() {
 # the list as the place to add one.
 listed="$(sed -n '/^TEST_READ_DOCS=(/,/^)/p' "$CLASSIFY" | sed '1d;$d' | sed 's/#.*//' | tr -s ' ' '\n' | sed '/^$/d' | sort -u)"
 [ -n "$listed" ] || { echo "FAIL: TEST_READ_DOCS is empty or unparsable"; failures=$((failures + 1)); }
+# Licence names are rare enough to flag any literal reference, including script
+# reads. Ignore only path classification and fixture construction, not whole tests.
+licence_reads() {
+  grep -vE '^expect |^ +\*\.md \| LICENSE-MIT \| LICENSE-APACHE\)|^  notes.md LICENSE-MIT LICENSE-APACHE$' \
+    | grep -oE 'LICENSE-(MIT|APACHE)' | sort -u
+}
+read_licences="$(git grep -hE 'LICENSE-(MIT|APACHE)' -- '*.rs' '*.sh' '*.py' '.github/workflows/*' \
+  '.githooks/*' 'scripts/*' '.github/scripts/*' ':!scripts/ci/test-classify-changes.sh' \
+  | licence_reads || true)"
 read_docs="$(git ls-files 'crates/*.rs' 'tools/*.rs' \
   | xargs grep -hoE '(\.\./)+(docs|site)/[A-Za-z0-9_./-]+|join\("(docs/[A-Za-z0-9_./-]+|site/[A-Za-z0-9_./-]+|[A-Za-z0-9_-]+\.md)"\)' \
   | sed -E 's#^(\.\./)+##; s#^join\("##; s#"\)$##' | sort -u || true)"
@@ -145,7 +154,12 @@ while IFS= read -r doc; do
     echo "FAIL: $doc is read by a test but does not run the determinism lane"
     failures=$((failures + 1))
   fi
-done <<< "$read_docs"
+done <<< "$read_docs
+$read_licences"
+if [ "$(printf '%s\n' 'include_str!("../../LICENSE-MIT")' 'cat "$root/LICENSE-APACHE"' | licence_reads)" != $'LICENSE-APACHE\nLICENSE-MIT' ]; then
+  echo "FAIL: the licence scan missed a Rust or script reader"
+  failures=$((failures + 1))
+fi
 for doc in README.md docs/cxf-composite-subset.md; do
   grep -qxF -- "$doc" <<< "$read_docs" || {
     echo "FAIL: the read-docs scan no longer finds $doc; the scan is broken"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # open-control fast pre-commit gate — mirrors the cheap PR->development CI.
-# Pre-push checks the default-no-db tree and runs clippy for Rust changes or unknown ranges.
+# Pre-push checks the default-no-db tree and skips clippy only for allowlisted changes.
 # Skip once:    git commit --no-verify
 # Skip session: export OCE_SKIP_HOOKS=1 (values "", "0", and "false" do not skip)
 set -euo pipefail

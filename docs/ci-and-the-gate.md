@@ -455,6 +455,11 @@ bash .agents/gate.sh roundtrip    # roundtrip   — the blob round trip: record 
 
 ### The local proof
 
+The local pre-push hook always checks default-no-db. It skips clippy only if every pushed
+range is known and touches only root `*.md`, `LICENSE-MIT`, `LICENSE-APACHE` or files under
+`docs/`, `site/`, `.github/`, `scripts/`, `.agents/` or `.githooks/`. This is separate from
+CI lane selection: a workflow edit still runs every lane.
+
 The gate script's row for a PR's paths is **batched** (owner decision of 2026-11-21). The proof a
 PR itself owes is fmt, clippy and rustdoc on the crates it changes, those crates' nextest suites
 and doctests, and the evidence its issue asks for, run first-hand on the final head with the real
