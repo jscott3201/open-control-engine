@@ -104,7 +104,10 @@ This points `core.hooksPath` at the tracked [`.githooks/`](.githooks) directory,
 shares the same gates:
 
 - **pre-commit:** `cargo fmt --all --check` + file-size cap + no-secret scan.
-- **pre-push:** `cargo clippy --workspace --locked -- -D warnings` + the default-no-db gate.
+- **pre-push:** always runs the default-no-db gate. It skips `cargo clippy --workspace --locked -- -D warnings`
+  only when every pushed range is known and none changes `*.rs` (including `build.rs`),
+  `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**` or `clippy.toml`.
+  New branches and unreadable ranges run clippy.
 
 Escape hatches: `git commit/push --no-verify` (once) or `export OCE_SKIP_HOOKS=1` (whole shell
 session). Hook skipping follows the repository truthiness policy: empty, `0`, and `false`

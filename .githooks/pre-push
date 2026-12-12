@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # open-control pre-push gate — FAST lint/build guard only.
 #
-# The full test suite intentionally does NOT run here. Keeping pre-push to a fast clippy + the
-# default-no-db tree check lets per-change pushes to `development` stay quick; the heavyweight
-# matrix runs at the development -> main release gate and inside agent workflows.
+# Always check the default-no-db tree. Skip clippy only for known non-Rust changes.
 # Skip once:    git push --no-verify
 # Skip session: export OCE_SKIP_HOOKS=1 (values "", "0", and "false" do not skip)
 set -euo pipefail
@@ -18,11 +16,27 @@ if [ -r "${truthiness_helper}" ]; then
 fi
 cd "$(git rev-parse --show-toplevel)"
 
-if [ -f Cargo.toml ]; then
+# Git supplies one update per ref. Only a clean diff for every range permits a skip:
+# new refs, missing objects and diff errors all fall back to clippy.
+no_rust_changes() {
+  local local_ref local_oid remote_ref remote_oid seen=false
+  while read -r local_ref local_oid remote_ref remote_oid; do
+    seen=true
+    [[ -n "$local_oid" && -n "$remote_oid" && ! "$remote_oid" =~ ^0+$ && ! "$local_oid" =~ ^0+$ ]] || return 1
+    git diff --quiet --no-renames "$remote_oid" "$local_oid" -- \
+      '*.rs' ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' \
+      ':(glob)**/rust-toolchain.toml' ':(glob)**/.cargo/**' ':(glob)**/clippy.toml' || return 1
+  done
+  [ "$seen" = true ]
+}
+
+if [ ! -f Cargo.toml ]; then
+  echo "[pre-push] (no Cargo.toml yet — skipping clippy)"
+elif no_rust_changes; then
+  echo "[pre-push] skipping clippy: no Rust source or build configuration changed"
+else
   echo "[pre-push] cargo clippy --workspace --locked -- -D warnings"
   cargo clippy --workspace --locked -- -D warnings
-else
-  echo "[pre-push] (no Cargo.toml yet — skipping clippy)"
 fi
 
 echo "[pre-push] default-no-db gate (build links no database / tokio / async-std)"

@@ -146,6 +146,58 @@ fn real_hook_agrees_with_canonical_ascii_truthiness() {
     }
 }
 
+#[test]
+fn pre_push_skips_clippy_only_for_known_non_rust_ranges() {
+    let repo = TempRepo::new();
+    let output = bash()
+        .current_dir(&repo.0)
+        .env("OCE_SKIP_HOOKS", "0")
+        .arg("-c")
+        .arg(
+            r#"
+set -eu
+cargo() { echo "$1" >> calls; }
+echo 'echo tree >> calls' > .github/scripts/check-default-no-db.sh
+touch Cargo.toml
+git add Cargo.toml
+base=$(git write-tree)
+touch notes.md
+git add notes.md
+docs=$(git write-tree)
+hook=$1
+check() {
+  : > calls
+  (source "$hook") <<< "$2"
+  [[ "$(cat calls)" == "$1" ]]
+}
+doc_ref="refs/heads/docs $docs refs/heads/docs $base"
+both=$'clippy\ntree'
+check tree "$doc_ref"
+check "$both" "refs/heads/docs $docs refs/heads/docs 0000000000000000000000000000000000000000"
+check "$both" "refs/heads/docs $docs refs/heads/docs missing"
+for path in crate/src/lib.rs build.rs crate/Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml clippy.toml; do
+  mkdir -p "$(dirname "$path")"
+  touch "$path"
+  git add "$path"
+  changed=$(git write-tree)
+  check "$both" "$doc_ref
+refs/heads/code $changed refs/heads/code $docs"
+  git rm -qf "$path"
+done
+"#,
+        )
+        .arg("probe")
+        .arg(bash_path(&repository_root().join(".githooks/pre-push")))
+        .output()
+        .expect("run pre-push range probes");
+    assert!(
+        output.status.success(),
+        "pre-push probe failed: {} {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 fn tracked_shell_sources(root: &Path) -> Vec<PathBuf> {
     let output = Command::new("git")
         .args(["ls-files", "-z"])
