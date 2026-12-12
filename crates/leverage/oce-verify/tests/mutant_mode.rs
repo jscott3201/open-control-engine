@@ -1,5 +1,5 @@
 //! Mutant mode (vectors note, "Mutant mode"; decisions 27 to 30): the AHU-0016 set with its three
-//! hand-written mutants (`tests/fixtures/AHU-0016/`), the score, and the receipt's `mutants`
+//! alternate mutants (`tests/fixtures/AHU-0016/`), the score, and the receipt's `mutants`
 //! section. The golden receipt of that run is in `tests/receipt_goldens.rs`.
 
 mod support;
@@ -196,9 +196,9 @@ fn a_mutant_that_narrows_an_input_bound_so_a_frame_is_refused_is_caught() {
     let narrowed = edited(
         &library_subject("AHU-0016"),
         &[(
-            r#""@id": "urn:cxf-library:ahu-fc-050#ahu_fc_050.htg_vlv_cmd",
+            r#""@id": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd",
       "@type": "S231:RealInput","#,
-            r#""@id": "urn:cxf-library:ahu-fc-050#ahu_fc_050.htg_vlv_cmd",
+            r#""@id": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd",
       "@type": "S231:RealInput",
       "S231:max": 25.0,"#,
         )],
@@ -288,7 +288,7 @@ fn the_spec_id_covers_the_mutant_paths_and_the_receipt_covers_their_bytes() {
 #[test]
 fn the_fixture_set_is_the_in_place_set_with_the_mutants_listed() {
     // Its clock and scenarios must stay those of the facade's copy: change that copy and this
-    // test fails until the fixture follows. The facade's copy lists no mutant.
+    // test fails until the fixture follows.
     let load =
         |bytes: &[u8]| VectorSet::from_json_bytes(bytes, &VerifyLimits::default()).expect("loads");
     let fixture = load(mutant_set().as_bytes());
@@ -296,7 +296,12 @@ fn the_fixture_set_is_the_in_place_set_with_the_mutants_listed() {
     assert_eq!(fixture.clock(), in_place.clock());
     assert_eq!(fixture.scenarios(), in_place.scenarios());
     assert_eq!(fixture.params(), in_place.params());
-    assert_eq!(in_place.mutants(), None);
+    let library = support::library_mutants("AHU-0016");
+    let (_, shared) = library
+        .iter()
+        .find(|(path, _)| path == "mutants/no_persistence.cxf.jsonld")
+        .expect("shared mutant");
+    assert_eq!(&mutant("no_persistence"), shared);
     let listed = fixture.mutants().expect("listed");
     let paths: Vec<&str> = listed.iter().map(|mutant| mutant.path()).collect();
     assert_eq!(
@@ -308,10 +313,15 @@ fn the_fixture_set_is_the_in_place_set_with_the_mutants_listed() {
         ]
     );
     for mutant in listed {
+        let provenance = if mutant.path() == "mutants/no_persistence.cxf.json" {
+            "Library AHU-0016 no_persistence"
+        } else {
+            "Hand edit of AHU-0016 graph.cxf.jsonld"
+        };
         assert!(
             mutant
                 .description()
-                .is_some_and(|text| text.starts_with("Hand edit of AHU-0016 rule.cxf.jsonld")),
+                .is_some_and(|text| text.starts_with(provenance)),
             "{} carries its provenance",
             mutant.path()
         );

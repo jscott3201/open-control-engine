@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 use support::commission::{RUN_FILES, run_file, subject};
-use support::{Run, oce_in, scratch};
+use support::{ProcessScratch, Run, oce_in, scratch};
 
 /// How many runs race the swap.
 const RUNS: usize = 300;
@@ -81,7 +81,7 @@ fn code(run: &Run) -> Option<String> {
 
 #[test]
 fn a_directory_swapped_for_a_link_never_carries_a_read_out_of_the_spec_directory() {
-    let base = scratch("read_containment_race");
+    let base = ProcessScratch::new("read_containment_race", scratch);
     lay_out(&base);
     let root = fs::canonicalize(base.join("root")).expect("root");
     let (sub, alt) = (root.join("sub"), root.join("sub.alt"));

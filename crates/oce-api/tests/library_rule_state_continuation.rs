@@ -28,13 +28,13 @@ struct Rule {
 
 const AHU_0016: Rule = Rule {
     id: "AHU-0016",
-    cxf: include_bytes!("fixtures/library_rules/AHU-0016/rule.cxf.jsonld"),
+    cxf: include_bytes!("fixtures/library_rules/AHU-0016/graph.cxf.jsonld"),
     vectors: include_str!("fixtures/library_rules/AHU-0016/vectors.json"),
 };
 
 const AHU_0004: Rule = Rule {
     id: "AHU-0004",
-    cxf: include_bytes!("fixtures/library_rules/AHU-0004/rule.cxf.jsonld"),
+    cxf: include_bytes!("fixtures/library_rules/AHU-0004/graph.cxf.jsonld"),
     vectors: include_str!("fixtures/library_rules/AHU-0004/vectors.json"),
 };
 

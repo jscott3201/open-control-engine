@@ -1,6 +1,16 @@
 {
   "schema": "oce/vectors/v1",
   "clock": { "step_s": 300, "horizon_s": 14400 },
+  "mutants": [
+    {
+      "path": "mutants/count_threshold_low.cxf.jsonld",
+      "description": "Lowers the count threshold so that seven operating-state changes per hour can alarm."
+    },
+    {
+      "path": "mutants/no_persistence.cxf.jsonld",
+      "description": "Drops the one-hour persistence delay on excessive state changes."
+    }
+  ],
   "scenarios": [
     {
       "name": "stable_state",
@@ -245,6 +255,33 @@
           { "t": 0, "value": 1 },
           { "t": 300, "value": 2 },
           { "t": 600, "value": 1 }
+        ]
+      },
+      "expect": [
+        { "output": "yFault", "from_s": 0, "to_s": 14400, "equals": false }
+      ]
+    },
+    {
+      "name": "aging_drop_coincides_with_maturity",
+      "description": "After a quiet hour, 15 transitions at 300 s intervals start at 3900 s. The count first exceeds seven at 6000 s. At 9600 s, when persistence would mature, only seven transitions remain in the window (6000, 9600]; the strict gate falls and no alarm is issued.",
+      "inputs": {
+        "operating_state": [
+          { "t": 0, "value": 1 },
+          { "t": 3900, "value": 2 },
+          { "t": 4200, "value": 1 },
+          { "t": 4500, "value": 2 },
+          { "t": 4800, "value": 1 },
+          { "t": 5100, "value": 2 },
+          { "t": 5400, "value": 1 },
+          { "t": 5700, "value": 2 },
+          { "t": 6000, "value": 1 },
+          { "t": 6300, "value": 2 },
+          { "t": 6600, "value": 1 },
+          { "t": 6900, "value": 2 },
+          { "t": 7200, "value": 1 },
+          { "t": 7500, "value": 2 },
+          { "t": 7800, "value": 1 },
+          { "t": 8100, "value": 2 }
         ]
       },
       "expect": [

@@ -7,8 +7,7 @@
 //! scenario), each compared byte for byte. They regenerate only through the crate's
 //! bless switch (`OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`); every receipt embeds the
 //! engine version, so a bump of the workspace version's major, minor or patch re-blesses them (a
-//! change of its pre-release suffix alone does not), and so does #517 when it re-vendors the two
-//! rules.
+//! change of its pre-release suffix alone does not). Re-copying a rule can move its receipts too.
 //!
 //! Beside the bytes: `receipt_id` is checked against an independent derivation from the golden
 //! (the `receipt_id` line and the `timings` block cut out of the canonical text, hashed with a
@@ -53,14 +52,14 @@ fn goldens() -> Vec<Golden> {
             name: "AHU-0016",
             set: library_vectors("AHU-0016"),
             subject: library_subject("AHU-0016"),
-            mutants: Vec::new(),
+            mutants: support::library_mutants("AHU-0016"),
             receipt: "receipts/AHU-0016.receipt.json",
         },
         Golden {
             name: "AHU-0004",
             set: library_vectors("AHU-0004"),
             subject: library_subject("AHU-0004"),
-            mutants: Vec::new(),
+            mutants: support::library_mutants("AHU-0004"),
             receipt: "receipts/AHU-0004.receipt.json",
         },
         Golden {
@@ -336,7 +335,7 @@ fn the_engine_version_is_the_one_a_blob_of_the_same_build_records() {
 }
 
 #[test]
-fn the_pass_receipts_count_what_the_note_records() {
+fn the_pass_receipts_count_the_library_scenarios() {
     let goldens = goldens();
     let ahu_0016 = run(&goldens[0], &VerifyOptions::default());
     let totals = body(&ahu_0016).totals;
@@ -362,8 +361,8 @@ fn the_pass_receipts_count_what_the_note_records() {
     let ahu_0004 = run(&goldens[1], &VerifyOptions::default());
     let totals = body(&ahu_0004).totals;
     assert!(ahu_0004.header.passed);
-    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (9, 9));
-    assert_eq!(totals.frames.executed, 441);
+    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (10, 10));
+    assert_eq!(totals.frames.executed, 490);
     assert_eq!(totals.instants.failed, 0);
     for receipt in [&ahu_0016, &ahu_0004] {
         assert!(body(receipt).load_warnings.is_empty());

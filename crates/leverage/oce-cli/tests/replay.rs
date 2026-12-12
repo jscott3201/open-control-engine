@@ -33,7 +33,7 @@ fn authored_forms_and_library_fault_samples_are_consumable_by_tick() {
     }
     assert_eq!(outputs[0], outputs[1]);
     assert_eq!(outputs[0][0]["values"], json!([true, false]));
-    let rule = "../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld";
+    let rule = "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld";
     let run = oce(
         &["replay", rule, "-"],
         b"time,clg_vlv_cmd,htg_vlv_cmd\n0,0,0\n60,0,0\n",

@@ -55,12 +55,12 @@ fn a_mutant_whose_boundary_differs_by_one_port_is_an_error_naming_it() {
     for (bytes, path) in [
         // One input path renamed.
         (
-            edited(&ahu, &[("ahu_fc_050.htg_vlv_cmd", "ahu_fc_050.htg_valve")]),
+            edited(&ahu, &[("ahu_0016.htg_vlv_cmd", "ahu_0016.htg_valve")]),
             format!("{AHU_0016}htg_valve"),
         ),
         // One output path renamed.
         (
-            edited(&ahu, &[("ahu_fc_050.yFault", "ahu_fc_050.yAlarm")]),
+            edited(&ahu, &[("ahu_0016.yFault", "ahu_0016.yAlarm")]),
             format!("{AHU_0016}yAlarm"),
         ),
         // One output type: the fault output is a Real.
@@ -129,7 +129,7 @@ fn every_listed_mutant_is_supplied_once_and_nothing_else_is() {
     assert_eq!(refused(&missing).code(), "mutant-unlisted");
     // Mutant bytes given to a set that lists none are unlisted too.
     let error = run_mutants(
-        &String::from_utf8(support::library_vectors("AHU-0016")).expect("UTF-8"),
+        &support::ahu_scenarios(),
         &library_subject("AHU-0016"),
         &ahu_mutants(),
     )

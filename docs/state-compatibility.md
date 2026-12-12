@@ -270,7 +270,7 @@ window. The CXF graphs are unedited copies and the vectors are the Library's sce
 - **AHU-0004** (excessive operating-state changes): `Integers.Change`, a 3600 s
   `Reals.MovingAverage` window and a 3600 s `Logical.TrueDelay`.
 
-For all 16 scenarios, a restart after load and after every tick, and a chained restart after every
+For all 17 scenarios, a restart after load and after every tick, and a chained restart after every
 tick, reproduce the uninterrupted run bit for bit: every boundary and internal output, and the full
 canonical state bytes. Named restarts land mid-dwell (AHU-0016 at 480 s, half way through the
 delay) and inside partly filled or draining windows (AHU-0004 at 900, 1800, 7800 and 11400 s); a

@@ -556,7 +556,7 @@ issue #660), and nothing else. That directory's `trends_oracle.txt` is written b
 `derive_trends.py` and never blessed.
 
 `tests/fixtures/receipts/*.receipt.json` are the golden receipts (issue #520): the pass receipts of
-the two in-repo library rules (vector files and `rule.cxf.jsonld` subjects read in place from
+the two in-repo library rules (vectors, mutants and `graph.cxf.jsonld` subjects read in place from
 `crates/oce-api/tests/fixtures/library_rules/`), a fail receipt and a `no_data` receipt from the
 hand-edited sets beside them, and AHU-0016's receipt with its three mutants (issue #521).
 `tests/receipt_goldens.rs` compares them byte for byte and checks each `receipt_id` against a
@@ -564,14 +564,14 @@ second FNV-1a-128 over the golden's own text. A receipt embeds the engine versio
 subject's content id, and the mutant receipt each mutant's digest and content id, so the same
 switch re-blesses all five in these cases:
 - a workspace version bump;
-- a change to either rule's CXF (#517 re-vendors them);
+- a change to either rule's CXF or vectors;
 - a change to the receipt's writer or fields;
 - any engine change that moves either rule's outputs or a mutant's.
 
-`tests/fixtures/AHU-0016/` (that set with its `mutants` list, and the three mutants, hand edits
-of the rule's CXF named `.cxf.json`) is written by hand and never blessed. `tests/mutant_mode.rs`
+`tests/fixtures/AHU-0016/` (an alternate mutant list, two hand edits and the library's
+`no_persistence` copied as `.cxf.json`) is never blessed. `tests/mutant_mode.rs`
 holds the set's clock and scenarios equal to the facade's copy, so a change to that copy fails
-the suite until the fixture follows. #517 re-makes the three mutants with the rule.
+the suite until the fixture follows. It also checks the shared mutant byte for byte.
 
 `tests/fixtures/canonical/*.json` (the canonical forms of the two in-repo library rules' vector
 files and of `tests/fixtures/sets/every_field.json`) and the `spec_id` literals in

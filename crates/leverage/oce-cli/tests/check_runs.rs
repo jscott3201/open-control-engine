@@ -10,7 +10,7 @@ mod support;
 
 use support::{author_fixture, case, input};
 
-const AHU_RULE: &str = "../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld";
+const AHU_RULE: &str = "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld";
 
 /// `oce-cxf`'s CXF fixture `name`, read in place.
 fn cxf_fixture(name: &str) -> String {
