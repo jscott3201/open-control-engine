@@ -23,7 +23,11 @@ pub struct Verified {
 }
 
 /// A registry refusal with the file and underlying codes available at verification.
-#[derive(Debug)]
+///
+/// [`std::error::Error::source`] exposes the stable [`Refusal`]. Use `cause`
+/// and `diagnostic_codes` for machine-readable details from the failed check.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub struct VerificationError {
     /// Stable registry classification.
     pub refusal: Refusal,
@@ -33,6 +37,22 @@ pub struct VerificationError {
     pub cause: Option<&'static str>,
     /// Engine diagnostics in load order.
     pub diagnostic_codes: Vec<&'static str>,
+}
+
+impl std::fmt::Display for VerificationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.at, self.refusal)?;
+        if let Some(cause) = self.cause {
+            write!(f, " ({cause})")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for VerificationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.refusal)
+    }
 }
 
 impl VerificationError {
@@ -156,12 +176,12 @@ impl Resolved<'_> {
             let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
             let (report, _) = engine.load_cxf(cxf).map_err(|e| Error {
                 diagnostic_codes: e.all_diagnostics().map(|d| d.code.as_str()).collect(),
-                ..Error::at(VerificationFailed, path)
+                ..Error::at(VerificationFailed, path).caused("not-loadable")
             })?;
             if !report.warnings.is_empty() {
                 return Err(Error {
                     diagnostic_codes: report.warnings.iter().map(|d| d.code.as_str()).collect(),
-                    ..Error::at(VerificationFailed, path)
+                    ..Error::at(VerificationFailed, path).caused("load-warning")
                 });
             }
             if subject {

@@ -47,7 +47,7 @@
 //! are not a supported library API.
 //!
 //! The crate sits above the facade: it depends on `oce-api` and the leverage crates `oce-author`,
-//! `oce-vocab`, `oce-verify`, `oce-replay` and `oce-diff` only, and every engine it loads is a throwaway: the
+//! `oce-vocab`, `oce-verify`, `oce-replay`, `oce-registry` and `oce-diff`, and every engine it loads is a throwaway: the
 //! validator's, the verifier's, or one `id` or `diff` loads to read a CXF document.
 
 mod codes;
@@ -541,6 +541,15 @@ where
         Ok(cli) => cli,
         Err(error) => return clap_exit(&error, streams),
     };
+    dispatch(cli, streams, commands::fetch::run)
+}
+
+/// Keep argument parsing and stream rendering identical in offline fetch tests.
+fn dispatch(
+    cli: Cli,
+    streams: &mut Streams<'_>,
+    fetch: impl FnOnce(commands::fetch::Args) -> commands::Outcome,
+) -> Exit {
     let render = match cli.render {
         Render::Auto => streams.stderr_is_terminal,
         Render::Always => true,
@@ -577,7 +586,7 @@ where
         Command::Check(args) => commands::check::run(&args, streams),
         Command::Import(args) => commands::import::run(&args, streams),
         Command::Diff(args) => commands::diff::run(&args, render, streams),
-        Command::Fetch(args) => commands::fetch::run(args),
+        Command::Fetch(args) => fetch(args),
     };
     commands::finish(outcome, render, streams)
 }

@@ -76,11 +76,14 @@ impl Error {
     fn write(e: impl std::fmt::Display) -> Self {
         Self::new(codes::WRITE_FAILED, "out", e.to_string())
     }
-    fn target() -> Self {
+    fn target(path: &std::path::Path) -> Self {
         Self::new(
             codes::OUTPUT_NOT_A_FILE,
             "out",
-            "Expected an absent destination below an existing, link-free directory.",
+            format!(
+                "{}: expected a new destination under an existing directory.",
+                path.display()
+            ),
         )
     }
 }
@@ -131,6 +134,13 @@ fn execute(args: Args, http: impl Transport, deadline: Deadline) -> Outcome {
             },
         ),
     }
+    report.verdict(if report.has_errors() {
+        "fetch refused"
+    } else if report.has_error_finding() {
+        "no matching stamped bundle"
+    } else {
+        "bundle verified and published"
+    });
     Outcome::judged(report)
 }
 
@@ -157,7 +167,7 @@ fn fetch(args: &Args, http: impl Transport, deadline: Deadline) -> Result<Value>
         .spawn(move || {
             let _ = tx.send(acquire(&input, rev, http, deadline));
         })
-        .map_err(|e| Error::new(TRANSPORT, "worker", e.to_string()))?;
+        .map_err(|e| Error::new(TRANSPORT, "worker", super::directory::cause(&e)))?;
     let result = rx
         .recv_timeout(deadline.remaining()?)
         .map_err(|e| match e {
@@ -181,8 +191,14 @@ fn acquire(
         Some(s) => s,
         None => transport::newest(&http, deadline)?,
     };
-    let raw = |path: &str, limit| transport::raw(&http, deadline, &commit, path, limit);
-    let bytes = raw("registry.json", MAX_INDEX_BYTES as u64)?;
+    let bytes = transport::raw(
+        &http,
+        deadline,
+        &commit,
+        "registry.json",
+        MAX_INDEX_BYTES as u64,
+        None,
+    )?;
     let index = Index::read(&bytes).map_err(|e| Error::registry(e, "registry.json"))?;
     let target = index
         .resolve(&selector)
@@ -190,7 +206,14 @@ fn acquire(
     let mut files = Files::new();
     for file in target.files() {
         let path = format!("{}/{}", target.path(), file.path);
-        let data = raw(&path, file.bytes)?;
+        let data = transport::raw(
+            &http,
+            deadline,
+            &commit,
+            &path,
+            file.bytes,
+            Some(&file.path),
+        )?;
         if data.len() as u64 != file.bytes || format!("{:x}", Sha256::digest(&data)) != file.sha256
         {
             return Err(Error::registry(Refusal::FileMismatch, &file.path));

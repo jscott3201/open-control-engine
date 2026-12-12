@@ -646,7 +646,11 @@ oce import rule.cxf.jsonld | oce diff draft.oce - --from text
 `oce fetch <ID>@<CONTENT-ID> [--rev <COMMIT>] [--out <DIR>]` installs one
 [library bundle](../../../docs/design/registry-index.md). Use the complete `oce:canon1:…`
 content id. To reproduce a snapshot, pass the report's `fetch.snapshot.commit` as
-`--rev` (exactly 40 lowercase hexadecimal digits). This skips tag discovery.
+`--rev` (exactly 40 lowercase hexadecimal digits). This skips tag discovery and
+avoids the unauthenticated GitHub API limit of 60 requests per hour per IP address.
+Use a commit you trust: `raw.githubusercontent.com` can resolve commits from forks
+in the same repository network. The content id pins the graph; `oce` re-verifies
+the supplied vectors and mutants on the running engine.
 
 By default, `oce` chooses the numerically greatest `vMAJOR.MINOR.PATCH` tag. Each
 component is `0` or an ASCII digit from 1 to 9 followed by zero or more ASCII digits.
@@ -658,6 +662,7 @@ reconstructs its own request. It refuses truncation at 11 pages, 1,024 tags or
 
 `registry.json` and the selected files come from
 `https://raw.githubusercontent.com/jscott3201/open-control-library/<COMMIT>/`.
+The client ignores environment proxies.
 Requests use [bundled Mozilla roots](THIRD_PARTY_NOTICES.md), no redirects or
 compression, and at most 30 seconds each within one 120-second deadline.
 The [registry reader](../oce-registry/README.md) checks the entire bounded index,
@@ -668,9 +673,15 @@ versions the graph identity and full verification requirements still apply;
 changes in which expectation caught a mutant are informational.
 
 `--out` names a **new** directory (default `./<ID>`). Its parent must exist;
-symlinks in the path and existing destinations are refused. `oce` stages privately
-in the parent (Unix mode `0700`) and publishes by atomic no-replace rename or
-fails if unavailable. On success `fetch` contains `path`, `pair` (`id`, `content_id`),
+`oce` follows symlinks to that named parent, then refuses any existing destination,
+including a dangling symlink. It stages privately in the parent and publishes by
+atomic no-replace rename or fails if unavailable. On Unix the published directories
+and files request `0700` and `0600` respectively, subject to umask and inherited
+setgid on directories. As with other atomic writes, files are fsynced but directories
+are not: a crash can lose the rename. A killed process can leave an unpublished
+`.oce-fetch-*` staging tree; once the fetch is no longer running it is safe to delete.
+
+On success `fetch` contains `path`, `pair` (`id`, `content_id`),
 nearest-first `bases`, `snapshot` (`commit`, `index_sha256`), `stamped_engine_version`,
 `running_engine_version` and `differing_catches`. See `oce vocab --json` for
 `fetch_codes` and the shared output errors.
@@ -728,8 +739,8 @@ present:
 | --- | --- | --- |
 | `tool` | `"oce"` | |
 | `schema` | `"oce-report/1"` | the report contract's version; a breaking change bumps it |
-| `command` | string | `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `replay`, `id`, `check`, `import` or `diff` |
-| `input` | string or `null` | the input path as given, `-` for stdin (the vector file for `verify`, the spec for `verify --commission`, the base for `diff`); `null` for `catalog` and `vocab` |
+| `command` | string | `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `replay`, `id`, `check`, `import`, `diff` or `fetch` |
+| `input` | string or `null` | the input path as given, `-` for stdin (the vector file for `verify`, the spec for `verify --commission`, the base for `diff`, the selector for `fetch`); `null` for `catalog` and `vocab` |
 | `ok` | boolean | `true` exactly when the exit is `0` |
 | `findings` | array | the answers that make the exit `1` (below) |
 | `errors` | array | why the question could not be answered; non-empty exactly when the exit is `2` |
@@ -768,12 +779,13 @@ Command keys:
 | `emit` | `stages` as for `validate`; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes` (absent from a failed write's report) |
 | `fmt` | `form` (`text`, `wire`, or `null` before the form is known); with `--check`, `canonical` (whether the input is already canonical **in its own form**: text against `fmt`, wire against the canonical wire writer); with `--write`, only once the file is known canonical on disk (unchanged, or rewritten), `changed` and `output` (absent from a failed write's report) |
 | `catalog` | without a class, `classes`; with one, `class` (`null` when the class is unknown or a `--param` is malformed) and `params` (the `--param` strings as given). A class is one closed object, the same in both ([below](#a-catalog-class)) |
-| `vocab` | `keywords`, `types`, `tags`, `base_units`, `scale_factors` ([below](#scale-factors)), `parse_codes`, `finding_codes` (each with `stage`), `wire_codes`, `import_codes` (`oce_author::IMPORT_ERROR_CODES`, in order), `error_codes`, `vector_codes` and `verify_codes` (`oce-verify`'s load, bind and run codes, pinned to its lists), `spec_codes`, `source_codes`, `unit_codes` and `frame_refusal_codes` (`verify --commission`: the spec reader's codes, and the causes of `source-refused`, `unit-refused` and `frame-refused`, each pinned to `oce-verify`'s list), `diff_codes` (`oce_diff::DiffError::CODES`, in order, the two of the blob comparison `diff` never reads included), `exit_codes` (each `{ "code", "meaning" }`), `enumerations` (below) |
+| `vocab` | `keywords`, `types`, `tags`, `base_units`, `scale_factors` ([below](#scale-factors)), `parse_codes`, `finding_codes` (each with `stage`), `wire_codes`, `import_codes` (`oce_author::IMPORT_ERROR_CODES`, in order), `error_codes`, `vector_codes` and `verify_codes` (`oce-verify`'s load, bind and run codes, pinned to its lists), `spec_codes`, `source_codes`, `unit_codes` and `frame_refusal_codes` (`verify --commission`: the spec reader's codes, and the causes of `source-refused`, `unit-refused` and `frame-refused`, each pinned to `oce-verify`'s list), `fetch_codes` (registry and transport), `diff_codes` (`oce_diff::DiffError::CODES`, in order, the two of the blob comparison `diff` never reads included), `exit_codes` (each `{ "code", "meaning" }`), `enumerations` (below) |
 | `replay` | `csv`; `form` (`null` until resolved), `stages` for authored validation, `content_id` after load and `trace` on exits `0` and `1` ([above](#oce-replay)) |
 | `id` | `form` (`cxf`, `text`, `wire`, or `null` before the form is known); `content_id`, only when the input has one (so only with `--json`, exit `0`); `stages` as for `validate`, only once a validation stage of a text or wire file ran (absent after a read, parse or namespace refusal, and for a CXF document) |
 | `check` | `form` and `stages` as for `id`; at exit `0` only, the load keys ([above](#oce-check)): `content_id` (the line `id` prints, without its line feed), `block_count` (an integer), `inputs` (each `{ "path", "type", "enumeration", "min", "max", "unit", "quantity", "display_unit" }`), `outputs` (each `{ "path", "driver_path", "type", "enumeration", "unit", "quantity", "display_unit" }`), `parameters` (each `{ "path", "type", "enumeration", "value", "min", "max" }`), `load_warnings` (codes, at most 64) and `load_warnings_total`. `type` is `Real`, `Integer`, `Boolean`, `String` or `Enum`, `enumeration` an Enum's class path or `null`, each value `{ "kind", "value" }` or `null` where absent, each label a string or `null` |
 | `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: no validation stage runs |
 | `verify` | `subject` (the subject's path as given; not for `--commission`); with `--out`, only once the receipt is written, `passed`, `status` (`pass`, `fail`, `no_data`), `receipt_id` and `output` (`DIR/receipt.json`, with `/`), and for `--commission` `curves` (per compared output its `index`, its canonical path as `output` and the `files` written for it, `DIR` as given then `/outputs/<k>/<name>`); after a text or wire subject's validation, `stages` as for `validate` |
+| `fetch` | On exit 0 only, `fetch` contains `path`, `pair`, nearest-first `bases`, `snapshot`, `stamped_engine_version`, `running_engine_version` and `differing_catches` (mutant paths). See [fetch](#oce-fetch). |
 | `diff` | `head` (the head's path as given, `-` for stdin); `form` (`cxf`, `text`, `wire`, or `null` until both sides are known to be one form); `diff`, only once a diff is made (exit `0` and `1`): the `oce-diff/1` object `oce_diff::Diff::to_json` writes, its keys sorted as the report's are. Never `stages`: nothing is validated. An error about one side carries `at`, `base` or `head`; `mixed-forms` and `stdin-twice` are about the pair and carry none |
 
 The tool's own error codes: `missing-from`, `unknown-form`, `not-found`, `not-a-file`,

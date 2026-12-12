@@ -11,8 +11,162 @@ const RAW: &str = "https://raw.githubusercontent.com/jscott3201/open-control-lib
 const TAGS: &str = "https://api.github.com/repos/jscott3201/open-control-library/tags";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+#[test]
+fn rendered_verdict_and_verification_context_follow_the_cli_exit() {
+    use clap::Parser;
+    let dir = scratch("render");
+    let path = dir.join("installed");
+    for (exit, verdict) in [
+        (1, "no matching stamped bundle"),
+        (2, "fetch refused"),
+        (0, "bundle verified and published"),
+    ] {
+        let (mut files, mut receipt) = synthetic::bundle(VERSION);
+        if exit == 2 {
+            let mutant = synthetic::MUTANT.replace("out result", "in spare : Boolean\nout result");
+            let vectors = serde_json::from_slice(&files["vectors.json"]).unwrap();
+            (files, receipt) = synthetic::run(VERSION, synthetic::SOURCE, &mutant, vectors);
+        }
+        let script = Script::default();
+        script.file(
+            "registry.json",
+            synthetic::encode(&synthetic::index(&files, &receipt)),
+        );
+        if exit != 1 {
+            for (name, bytes) in files {
+                script.file(&format!("faults/fan/A/{name}"), bytes);
+            }
+        }
+        let id = if exit == 1 { "B" } else { "A" };
+        let selector = format!("{id}@{}", receipt.header.content_id);
+        let cli = crate::Cli::try_parse_from([
+            "oce",
+            "fetch",
+            &selector,
+            "--rev",
+            SHA,
+            "--render",
+            "always",
+            "--out",
+            path.to_str().unwrap(),
+        ])
+        .unwrap();
+        let (mut stdout, mut stderr) = (vec![], vec![]);
+        let status = crate::dispatch(
+            cli,
+            &mut crate::Streams {
+                stdin: &mut std::io::empty(),
+                stdout: &mut stdout,
+                stderr: &mut stderr,
+                stderr_is_terminal: false,
+            },
+            |args| execute(args, script, deadline()),
+        );
+        let doc: Value = serde_json::from_slice(&stdout).unwrap();
+        assert_eq!(status.code(), exit, "{doc}");
+        assert!(
+            String::from_utf8(stderr)
+                .unwrap()
+                .ends_with(&format!("oce fetch {selector}: {verdict}\n"))
+        );
+        if exit == 2 {
+            let error = &doc["errors"][0];
+            assert_eq!(error["at"], synthetic::PATH, "{doc}");
+            assert_eq!(error["cause"], "load-warning");
+            assert!(!error["diagnostic_codes"].as_array().unwrap().is_empty());
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn invalid_revision_is_a_cli_error() {
+    let mut stdout = vec![];
+    let exit = crate::run(
+        [
+            "oce",
+            "fetch",
+            &format!("A@oce:canon1:{}", "a".repeat(64)),
+            "--rev",
+            "main",
+        ],
+        &mut crate::Streams {
+            stdin: &mut std::io::empty(),
+            stdout: &mut stdout,
+            stderr: &mut vec![],
+            stderr_is_terminal: false,
+        },
+    );
+    assert_eq!(exit.code(), 2);
+    let doc: Value = serde_json::from_slice(&stdout).unwrap();
+    assert_eq!(doc["errors"][0]["at"], "rev");
+    assert_eq!(doc["errors"][0]["code"], "invalid-selector");
+}
+
+#[test]
+fn pagination_alias_requires_a_numeric_repository_id() {
+    for id in ["123", "", "12x"] {
+        let http = Script::default();
+        let link = format!(
+            "<https://api.github.com/repositories/{id}/tags?page=2&per_page=100>; rel=\"next\""
+        );
+        http.push(
+            format!("{TAGS}?per_page=100&page=1"),
+            Response::builder()
+                .header("Link", link)
+                .body(Body::builder().data(b"[]".to_vec()))
+                .unwrap(),
+        );
+        if id == "123" {
+            http.page(2, synthetic::encode(&json!([tag("v1.0.0")])), false);
+            assert_eq!(transport::newest(&http, deadline()).unwrap(), SHA);
+        } else {
+            let e = transport::newest(&http, deadline()).unwrap_err();
+            assert_eq!((e.code, e.at.as_str()), (TRANSPORT, "tags"));
+        }
+    }
+}
+
+#[test]
+fn length_preflight_and_streamed_excess_distinguish_manifest_from_budget() {
+    for (length, size, file, code) in [
+        (Some("2"), 0, None, "fetch-limit-exceeded"),
+        (Some("+1"), 1, None, TRANSPORT),
+        (Some("2"), 0, Some("card.md"), "file-mismatch"),
+        (None, 2, Some("card.md"), "file-mismatch"),
+        (Some("1"), 0, None, TRANSPORT),
+    ] {
+        let http = Script::default();
+        let mut response = Response::builder().header("Link", &b"\xff"[..]);
+        if let Some(n) = length {
+            response = response.header("Content-Length", n);
+        }
+        http.push(
+            format!("{RAW}/{SHA}/x"),
+            response.body(Body::builder().data(vec![0; size])).unwrap(),
+        );
+        let e = transport::raw(&http, deadline(), SHA, "x", 1, file).unwrap_err();
+        assert_eq!((e.code, e.at.as_str()), (code, file.unwrap_or("x")));
+        if code == TRANSPORT {
+            assert!(e.detail.contains("Content-Length"));
+        }
+    }
+}
+
+mod publication;
+
 #[derive(Default)]
 struct Script(Mutex<VecDeque<(String, Response<Body>)>>);
+impl Drop for Script {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            assert!(
+                self.0.get_mut().unwrap().is_empty(),
+                "unused scripted response"
+            );
+        }
+    }
+}
 impl Script {
     fn push(&self, url: String, response: Response<Body>) {
         self.0.lock().unwrap().push_back((url, response));
@@ -89,13 +243,25 @@ fn pinned_tree_success_miss_and_corruption() {
     for (case, version, exit) in [
         ("success", VERSION, 0),
         ("miss", VERSION, 1),
+        ("unstamped", VERSION, 1),
+        ("content_id_mismatch", VERSION, 1),
         ("corrupt", VERSION, 2),
         ("older", "0.1.2", 0),
     ] {
         let dir = scratch(case);
         let path = dir.join("installed");
         let (files, receipt) = synthetic::bundle(version);
-        let index = synthetic::index(&files, &receipt);
+        let mut index = synthetic::index(&files, &receipt);
+        if case == "unstamped" {
+            let row = &mut index["bundles"][0];
+            row["status"] = json!("draft");
+            row["verified"] = Value::Null;
+            row["content_id"] = Value::Null;
+            row["files"].as_array_mut().unwrap().retain(|file| {
+                file["path"] != "receipt.json"
+                    && !file["path"].as_str().unwrap().starts_with("mutants/")
+            });
+        }
         let http = Script::default();
         let rev = if case == "success" {
             let mut older = tag("v1.9.9");
@@ -120,9 +286,13 @@ fn pinned_tree_success_miss_and_corruption() {
                 http.file(&format!("faults/fan/A/{name}"), data);
             }
         }
-        let id = if exit == 1 { "B" } else { "A" };
+        let id = if case == "miss" { "B" } else { "A" };
         let args = Args {
-            selector: format!("{id}@{}", receipt.header.content_id),
+            selector: if case == "content_id_mismatch" {
+                format!("A@oce:canon1:{}", "a".repeat(64))
+            } else {
+                format!("{id}@{}", receipt.header.content_id)
+            },
             rev,
             out: Some(path.clone()),
         };
@@ -219,7 +389,15 @@ fn discovery_counts_all_pages_and_bytes_including_unstable_tags() {
         let http = Script::default();
         for n in 1..=11 {
             let count = if n == 11 { 24 + extra } else { 100 };
-            let tags: Vec<_> = (0..count).map(|i| tag(&format!("v{n}.{i}.0"))).collect();
+            let tags: Vec<_> = (0..count)
+                .map(|i| {
+                    if i % 2 == 0 {
+                        tag(&format!("v{n}.{i}.0-rc"))
+                    } else {
+                        tag(&format!("v{n}.{i}.0"))
+                    }
+                })
+                .collect();
             http.page(n, synthetic::encode(&json!(tags)), n != 11);
         }
         let result = transport::newest(&http, deadline());
@@ -293,7 +471,7 @@ fn redirects_encoded_bodies_and_untrusted_pagination_are_refused() {
             response.body(Body::builder().data(vec![0])).unwrap(),
         );
         assert_eq!(
-            transport::raw(&http, deadline(), SHA, "x", 1)
+            transport::raw(&http, deadline(), SHA, "x", 1, None)
                 .unwrap_err()
                 .code,
             TRANSPORT
@@ -325,7 +503,7 @@ fn streamed_limits_and_expiry_apply_without_a_length_header() {
         for n in [bound, bound + 1] {
             let http = Script::default();
             http.file("x", vec![0; n]);
-            let result = transport::raw(&http, deadline(), SHA, "x", bound as u64);
+            let result = transport::raw(&http, deadline(), SHA, "x", bound as u64, None);
             if n == bound {
                 assert_eq!(result.unwrap().len(), bound);
             } else {
@@ -368,58 +546,4 @@ fn the_caller_stops_waiting_even_if_transport_ignores_its_timeout() {
     assert!(start.elapsed() < Duration::from_secs(4));
     assert_eq!(dir.read_dir().unwrap().count(), 0);
     fs::remove_dir(dir).unwrap();
-}
-
-#[test]
-fn interruption_and_competing_creation_never_publish_a_partial_tree() {
-    let dir = scratch("race");
-    let path = dir.join("A");
-    let files = Files::from([("a".into(), vec![1]), ("mutants/b".into(), vec![2])]);
-    let dest = Destination::open(&path).unwrap();
-    let mut checks = 0;
-    let result = dest.stage(&files, || {
-        checks += 1;
-        if checks == 4 {
-            return Err(Error::limit("deadline"));
-        }
-        Ok(())
-    });
-    assert_eq!(result.unwrap_err().code, "fetch-limit-exceeded");
-    assert_eq!(dir.read_dir().unwrap().count(), 0);
-    checks = 0;
-    assert!(
-        dest.stage(&files, || {
-            checks += 1;
-            if checks == 4 {
-                fs::create_dir(&path).unwrap();
-            }
-            Ok(())
-        })
-        .is_err()
-    );
-    assert_eq!(path.read_dir().unwrap().count(), 0);
-    assert_eq!(dir.read_dir().unwrap().count(), 1);
-    drop(dest);
-    fs::remove_dir_all(dir).unwrap();
-}
-#[cfg(unix)]
-#[test]
-fn parent_swap_and_dangling_target_are_refused() {
-    use std::os::unix::fs::symlink;
-    let dir = scratch("links");
-    let parent = dir.join("parent");
-    fs::create_dir(&parent).unwrap();
-    let path = parent.join("A");
-    let dest = Destination::open(&path).unwrap();
-    fs::rename(&parent, dir.join("old")).unwrap();
-    symlink("old", &parent).unwrap();
-    assert!(Destination::open(&path).is_err());
-    assert!(
-        dest.publish(&Files::from([("a".into(), vec![0])]), deadline())
-            .is_err()
-    );
-    assert_eq!(parent.read_dir().unwrap().count(), 0);
-    symlink("missing", dir.join("target")).unwrap();
-    assert!(Destination::open(&dir.join("target")).is_err());
-    fs::remove_dir_all(dir).unwrap();
 }

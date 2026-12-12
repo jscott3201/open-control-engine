@@ -258,6 +258,14 @@ fn mutant_load_warning_is_fatal_even_when_the_mutant_is_caught() {
         .verify_detailed(&files)
         .unwrap_err();
     assert_eq!(error.at, PATH);
+    assert_eq!(error.cause, Some("load-warning"));
+    assert_eq!(
+        std::error::Error::source(&error)
+            .unwrap()
+            .downcast_ref::<Refusal>(),
+        Some(&VerificationFailed)
+    );
+    assert!(error.to_string().contains(PATH));
     assert_eq!(
         error.diagnostic_codes,
         warnings.iter().map(|d| d.code.as_str()).collect::<Vec<_>>()

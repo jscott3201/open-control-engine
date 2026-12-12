@@ -39,6 +39,10 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### Registry
 
+- `oce-registry` exposes `VerificationError` with the failing file, underlying
+  cause and load diagnostics. Its reader and schema reject additional invisible
+  characters in display strings (GitHub #998, issue #990).
+
 - `oce-registry` reads bounded canonical library indexes, resolves stamped provenance
   and verifies downloaded bundles by re-emitting and replaying their graphs and mutants
   on the running engine (GitHub #991, issue #989).
@@ -47,8 +51,7 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 - `oce fetch` retrieves a library bundle at one commit, verifies its provenance,
   file digests and replay evidence, and publishes it without replacing an existing
-  directory. Registry errors now identify failing files and load diagnostics;
-  the reader rejects additional invisible display characters (GitHub #998, issue #990).
+  directory (GitHub #998, issue #990).
 
 - `oce replay` runs CSV observations through a CXF, text or wire subject and prints a
   per-tick JSON trace or the canonical replay bytes, including diagnostics and refused

@@ -19,6 +19,30 @@ pub(super) trait Transport: Send + 'static {
     fn get(&self, url: &str, timeout: Duration) -> ResponseResult;
 }
 pub(super) struct Http(Agent);
+#[cfg(test)]
+#[test]
+fn live_agent_enforces_https_and_request_policy() {
+    use std::net::TcpListener;
+    let http = Http::new();
+    let cfg = http.0.config();
+    assert_eq!(cfg.max_redirects(), 0);
+    assert!(cfg.https_only());
+    assert!(cfg.proxy().is_none());
+    assert_eq!(cfg.timeouts().per_call, Some(Duration::from_secs(30)));
+    assert_eq!(cfg.timeouts().global, Some(Duration::from_secs(30)));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let timeout = Duration::from_secs(2);
+    assert!(matches!(
+        http.get(&format!("http://{addr}/"), timeout),
+        Err(ureq::Error::RequireHttpsOnly(_))
+    ));
+    drop(listener);
+    assert!(matches!(
+        http.get(&format!("https://{addr}/"), timeout),
+        Err(ureq::Error::ConnectionFailed | ureq::Error::Io(_))
+    ));
+}
 impl Http {
     pub(super) fn new() -> Self {
         #[allow(
@@ -36,6 +60,7 @@ impl Http {
                 .https_only(true)
                 .proxy(None)
                 .max_redirects(0)
+                .timeout_global(Some(REQUEST))
                 .timeout_per_call(Some(REQUEST))
                 .user_agent("open-control-engine/oce-fetch")
                 .build()
@@ -55,26 +80,68 @@ impl Transport for Http {
     }
 }
 
+fn status(at: &str, code: u16) -> Error {
+    let hint = if matches!(code, 403 | 429) {
+        " (possible GitHub rate limit)"
+    } else {
+        ""
+    };
+    Error::new(TRANSPORT, at, format!("HTTP {code}{hint}; expected 200."))
+}
+
 fn read(
     http: &impl Transport,
     deadline: Deadline,
     url: &str,
     at: &str,
     limit: u64,
+    manifest_file: bool,
 ) -> Result<(Vec<u8>, String)> {
+    let oversized = || {
+        if manifest_file {
+            Error::registry(oce_registry::Refusal::FileMismatch, at)
+        } else {
+            Error::limit(at)
+        }
+    };
     let failed = |e: ureq::Error| match e {
-        ureq::Error::Timeout(_) | ureq::Error::BodyExceedsLimit(_) => Error::limit(at),
-        _ => Error::new(TRANSPORT, at, "HTTPS request or body read failed."),
+        ureq::Error::Timeout(_) => Error::limit(at),
+        ureq::Error::BodyExceedsLimit(_) => oversized(),
+        ureq::Error::StatusCode(code) => status(at, code),
+        ureq::Error::HostNotFound => Error::new(TRANSPORT, at, "DNS lookup failed."),
+        ureq::Error::ConnectionFailed => Error::new(TRANSPORT, at, "Connection failed."),
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) | ureq::Error::TlsRequired => Error::new(
+            TRANSPORT,
+            at,
+            "TLS handshake or certificate verification failed.",
+        ),
+        ureq::Error::Io(e) => match e.kind() {
+            std::io::ErrorKind::TimedOut => Error::limit(at),
+            std::io::ErrorKind::UnexpectedEof => {
+                Error::new(TRANSPORT, at, "Unexpected EOF during HTTPS transfer.")
+            }
+            _ => Error::new(
+                TRANSPORT,
+                at,
+                format!(
+                    "HTTPS connection or transfer failed: {}",
+                    super::super::directory::cause(&e)
+                ),
+            ),
+        },
+        _ => Error::new(TRANSPORT, at, "HTTPS protocol or body read failed."),
     };
     let mut res = http
         .get(url, deadline.remaining()?.min(REQUEST))
         .map_err(failed)?;
-    if res.status() != 200
-        || res
-            .headers()
-            .get_all("content-encoding")
-            .iter()
-            .any(|h| !h.as_bytes().eq_ignore_ascii_case(b"identity"))
+    if res.status() != 200 {
+        return Err(status(at, res.status().as_u16()));
+    }
+    if res
+        .headers()
+        .get_all("content-encoding")
+        .iter()
+        .any(|h| !h.as_bytes().eq_ignore_ascii_case(b"identity"))
     {
         return Err(Error::new(
             TRANSPORT,
@@ -82,24 +149,30 @@ fn read(
             "Expected HTTP 200 with identity encoding.",
         ));
     }
-    if let Some(length) = res.headers().get("content-length") {
+    let mut declared = None;
+    for length in res.headers().get_all("content-length") {
         let n = length
             .to_str()
             .ok()
+            .filter(|s| s.bytes().all(|b| b.is_ascii_digit()) && declared.is_none())
             .and_then(|s| s.parse::<u64>().ok())
             .ok_or_else(|| Error::new(TRANSPORT, at, "Invalid Content-Length."))?;
         if n > limit {
-            return Err(Error::limit(at));
+            return Err(oversized());
         }
+        declared = Some(n);
     }
-    let links = res
-        .headers()
-        .get_all("link")
-        .iter()
-        .map(|h| h.to_str())
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|_| bad_tags())?
-        .join(",");
+    let links = if at == "tags" && !manifest_file {
+        res.headers()
+            .get_all("link")
+            .iter()
+            .map(|h| h.to_str())
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| bad_tags())?
+            .join(",")
+    } else {
+        String::new()
+    };
     let bytes = res
         .body_mut()
         .with_config()
@@ -107,6 +180,13 @@ fn read(
         .read_to_vec()
         .map_err(failed)?;
     deadline.remaining()?;
+    if declared.is_some_and(|n| n > bytes.len() as u64) {
+        return Err(Error::new(
+            TRANSPORT,
+            at,
+            "Unexpected EOF before Content-Length.",
+        ));
+    }
     Ok((bytes, links))
 }
 pub(super) fn raw(
@@ -115,13 +195,15 @@ pub(super) fn raw(
     commit: &str,
     path: &str,
     limit: u64,
+    file: Option<&str>,
 ) -> Result<Vec<u8>> {
     read(
         http,
         deadline,
         &format!("{RAW}/{commit}/{path}"),
-        path,
+        file.unwrap_or(path),
         limit,
+        file.is_some(),
     )
     .map(|r| r.0)
 }
@@ -206,6 +288,7 @@ pub(super) fn newest(http: &impl Transport, deadline: Deadline) -> Result<String
             &format!("{TAGS}?per_page=100&page={page}"),
             "tags",
             budget,
+            false,
         )?;
         budget -= bytes.len() as u64;
         let tags: Vec<Tag> = serde_json::from_slice(&bytes).map_err(|_| bad_tags())?;
@@ -224,7 +307,9 @@ pub(super) fn newest(http: &impl Transport, deadline: Deadline) -> Result<String
             }
         }
         if !has_next(&links, page + 1)? {
-            return best.map(|t| t.commit.sha).ok_or_else(bad_tags);
+            return best.map(|t| t.commit.sha).ok_or_else(|| {
+                Error::new(TRANSPORT, "tags", "No stable library version tag found.")
+            });
         }
         if budget == 0 || count == TAG_COUNT {
             return Err(Error::limit("tags"));
