@@ -24,6 +24,7 @@ expect() {
 
 # Row 1: documentation no lane-filtered job reads.
 expect docs-page docs 'docs/ci-and-the-gate.md'
+expect licences docs $'LICENSE-MIT\nLICENSE-APACHE'
 expect root-markdown docs $'AGENTS.md\nTESTING.md\nCHANGELOG.md\nCONTRIBUTING.md'
 expect agent-facts-and-pr-template docs $'.agents/project-facts.md\n.github/pull_request_template.md'
 
@@ -45,7 +46,8 @@ expect firmware-image light 'firmware/link/src/lib.rs'
 expect other-engine-crates light $'crates/oce-validate/src/lib.rs\ncrates/oce-store/src/lib.rs\ncrates/oce-conformance/tests/strict_bits/main.rs'
 expect golden-generator light 'tools/golden-gen/src/main.rs'
 expect test-read-doc light 'docs/design/vectors.md'
-expect unknown-root-file light 'LICENSE-MIT'
+expect unknown-root-file light 'UNKNOWN'
+expect licence-plus-engine light $'LICENSE-MIT\nCargo.lock'
 expect deny-config light 'deny.toml'
 expect engine-plus-leverage-and-docs light $'crates/oce-diag/src/lib.rs\ncrates/leverage/oce-cli/src/lib.rs\nREADME.md'
 

@@ -100,6 +100,7 @@ commit against its base parent, renames as a deletion plus an addition — and c
 nor the leverage allowlist, and is not the root README, counts as an engine change.
 
 - **docs-only** paths: `docs/**`, `site/**`, `scripts/docs/**`, a root-level `*.md`,
+  the root `LICENSE-MIT` and `LICENSE-APACHE`,
   `.agents/project-facts.md`, `.github/ISSUE_TEMPLATE/**` and `.github/pull_request_template.md` —
   except the root `README.md` (next) and documentation a test reads
   (`docs/cxf-composite-subset.md`, read by an `oce-cxf` test, and `docs/design/vectors.md`, whose
@@ -126,7 +127,7 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
 
 | Change class | Jobs that run | Jobs skipped | Expected wall-clock |
 | --- | --- | --- | --- |
-| docs-only | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
+| docs-only (including root `LICENSE-MIT` and `LICENSE-APACHE`) | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
 | README (the root `README.md`, optionally with docs) | the docs-only set plus `facade contract and Quickstart` | the determinism lane, `leverage lane` | the docs-only time: the README job is shorter than `gate behavior fixtures`. It took 41 s with no rust-cache entry to restore in run 42703119408 (13 s for the facade compiler contract, 11 s to build and run the byte-pin) |
 | leverage-only (`crates/leverage/**`, optionally with docs) | the docs-only set plus `leverage lane` | the determinism lane, `facade contract and Quickstart` | about 1 minute before the first leverage crate (56s in run 42476081207), plus each member's build and tests (`oce-replay` builds the facade and runs its suite) |
 | leverage with the root `README.md` (a landing PR that updates the README's status) | the docs-only set plus `leverage lane` and `facade contract and Quickstart` | the determinism lane | the leverage-only time; the two jobs run side by side |
@@ -453,6 +454,11 @@ bash .agents/gate.sh roundtrip    # roundtrip   — the blob round trip: record 
 ```
 
 ### The local proof
+
+The local pre-push hook always checks default-no-db. It skips clippy only if every pushed
+range is known and touches only root `*.md`, `LICENSE-MIT`, `LICENSE-APACHE` or files under
+`docs/`, `site/`, `.github/`, `scripts/`, `.agents/` or `.githooks/`. This is separate from
+CI lane selection: a workflow edit still runs every lane.
 
 The gate script's row for a PR's paths is **batched** (owner decision of 2026-11-21). The proof a
 PR itself owes is fmt, clippy and rustdoc on the crates it changes, those crates' nextest suites

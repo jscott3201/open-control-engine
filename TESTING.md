@@ -603,6 +603,9 @@ the `upstream-buildings` bucket spot-check in
 `third_party/modelica-buildings-cdl/README.md` is the upstream-fidelity control.
 
 The git hooks (`pre-commit`, `pre-push`) deliberately **do not** run tests — they stay fast.
+Pre-push skips clippy only for known ranges confined to the [allowlist](CONTRIBUTING.md)
+(root Markdown and licence files, `docs/`, `site/`, `.github/`, `scripts/`, `.agents/` and
+`.githooks/`). The default-no-db check still runs.
 Run the suite on demand when you touch behavior; the release gate — nightly on the
 `development` tip and on release PRs — is the enforcement point for the whole workspace, and the
 per-PR gate for the determinism subset in debug and release codegen.
