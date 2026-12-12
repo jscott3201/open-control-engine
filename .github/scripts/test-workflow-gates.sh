@@ -610,7 +610,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, determinism-matrix, determinism-compare, std-build-windows, library-canary]
+    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, library-canary, determinism-matrix, determinism-compare, std-build-windows]
     steps:
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
