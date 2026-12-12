@@ -396,6 +396,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oce-registry"
+version = "0.9.0"
+dependencies = [
+ "oce-api",
+ "oce-author",
+ "oce-verify",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "oce-replay"
 version = "0.9.0"
 dependencies = [

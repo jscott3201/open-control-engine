@@ -102,6 +102,14 @@ impl PartialEq for Literal {
 impl Eq for Literal {}
 
 impl Literal {
+    /// Apply the vector binder's exact conversion to a declared port type.
+    /// Returns `None` for a type mismatch or an integer not exactly representable
+    /// as a Real. Receipt readers can thus check a recorded expectation without
+    /// depending on how the JSON number was spelled.
+    pub fn receipt_value(self, value_type: oce_api::ValueType) -> Option<crate::ReceiptValue> {
+        crate::typing::typed(self, value_type).ok()
+    }
+
     /// The canonical spelling: `true`, `false`, or the number's (see the module documentation).
     pub(crate) fn canonical(self) -> String {
         match self {

@@ -91,7 +91,7 @@ The engine is, by design:
   lifecycle, transport, TLS, authN/Z, multi-tenancy, off-host durability, and metrics export.
 - **Synchronous and in-process.** Every public method is a blocking synchronous call, and no async
   runtime is pulled at any layer. The check is the dependency set below, not a promise.
-- **`#![forbid(unsafe_code)]` in all 19 workspace members**, belt and braces: each
+- **`#![forbid(unsafe_code)]` in all 20 workspace members**, belt and braces: each
   `crates/*/src/lib.rs`, each `crates/leverage/*/src/lib.rs`, the `oce` binary root
   (`crates/leverage/oce-cli/src/main.rs`) and the firmware image's lib and bin roots carry the crate
   attribute,
@@ -102,8 +102,9 @@ The engine is, by design:
   without the standard library; see [below](#no_std--alloc-the-core-four).
 
 The whole external dependency surface on the embed path is five direct crates: `serde`,
-`serde_json`, `thiserror`, `libm`, and `sha2`. `sha2` sits on `oce-api` only, with
-`default-features = false`, for the [canonical content id](design/content-id.md), and brings its
+`serde_json`, `thiserror`, `libm`, and `sha2`. `oce-api` uses `sha2` for the
+[canonical content id](design/content-id.md); above the facade `oce-registry` uses it for
+manifest file digests. Both disable default features. `sha2` brings its
 small RustCrypto tree (`digest`, `block-buffer`, `crypto-common`, `generic-array`, `typenum`,
 `cpufeatures` with `libc` on some targets, `cfg-if`); the core four never link it. Two more —
 `regex` and `ryu` — exist only inside `oce-conformance`, which
@@ -207,11 +208,12 @@ them, because nothing re-measures them in CI.
 ## The crate map
 
 Twelve engine crates, plus the unpublished firmware image `oce-firmware-link` (`firmware/link`),
-which links the `no_std` core into a bare-metal binary, and six unpublished leverage crates above
+which links the `no_std` core into a bare-metal binary, and seven unpublished leverage crates above
 the facade, `oce-replay` (`crates/leverage/oce-replay`), `oce-author` (`crates/leverage/oce-author`),
 `oce-cli` (`crates/leverage/oce-cli`), `oce-vocab` (`crates/leverage/oce-vocab`), `oce-verify`
-(`crates/leverage/oce-verify`) and `oce-diff` (`crates/leverage/oce-diff`): 19 workspace members,
-10 publishable and nine private. The dependency direction is acyclic and organized around the seam
+(`crates/leverage/oce-verify`), `oce-diff` (`crates/leverage/oce-diff`) and `oce-registry`
+(`crates/leverage/oce-registry`): 20 workspace members, 10 publishable and ten private.
+The dependency direction is acyclic and organized around the seam
 above.
 Their responsibilities below do not imply equal support or publication status: publication is
 read from each crate's `publish` flag and checked by the
@@ -249,6 +251,7 @@ crate is registry closure for the facade, not an independently supported host AP
 
 | Crate | Responsibility |
 | --- | --- |
+| `oce-registry` | **Leverage, `publish = false`.** The bounded `oce/registry/v1` reader, provenance lookup and byte-taking [bundle verifier](../crates/leverage/oce-registry/README.md). Re-emits through `oce-author`, checks graph identity through `oce-api` and replays through `oce-verify`. Transport and publication belong to the caller. |
 | `oce-replay` | **Leverage, `publish = false`.** Historical replay ([design note](design/replay.md)): frame sources by slot (owned columns, a bounded CSV reader, step lists), the missing-sample policy (refuse and stop by default; every hold, fallback, skip and refusal recorded), a columnar bit-exact trace with a documented size per frame, and a resumable cursor over the facade's slot entry (`Engine::execute_slots`). It is host policy applied offline, never engine policy; `oce-bless` is its one other `oce-*` edge, as a dev-dependency. |
 | `oce-author` | **Leverage, `publish = false`.** The authoring layer's library ([design note](design/authoring-layer.md), [crate README](../crates/leverage/oce-author/README.md)): the typed authoring model and builder, the strict-JSON wire form (`from_wire_str` / `to_wire_string`: closed objects, five value shapes, bounded reads, one canonical spelling) with its `schemars`-derived JSON Schema (`WIRE_SCHEMA`, `schema/sequence.schema.json`) pinned byte for byte, the author-side (stage 1) validator, which judges a sequence against `oce_api::class_metadata` and `oce_api::class_ports`, and the text form (`parse_text` / `print_text` / `fmt_text`: a hand-written parser with typed refusals and a canonical, idempotent printer). It never evaluates, schedules or loads an engine; `oce-bless` is its one other `oce-*` edge, as a dev-dependency. |
 | `oce-cli` | **Leverage, `publish = false`; binary `oce`.** The command-line tool ([crate README](../crates/leverage/oce-cli/README.md)): `emit`, `validate`, `fmt`, `catalog` and `vocab` over `oce-author`, `oce-vocab` and the facade's catalog (`class_metadata`, `class_ports`), with `clap` argument parsing, bounded reads, a documented JSON report on stdout and the exit rule 0 yes / 1 no / 2 error. `catalog` serves the block vocabulary beside the engine's facts (each parameter's and port's meaning, declared unit and quantity, each parameter's range rendered from the catalog's rules, the typed notes without their `evidence`, the upstream links), and `vocab` the text form's words, the unit scale factors and every code. `verify` (M3, GitHub #573) replays a vector set against a subject over `oce-verify` and prints the receipt; its test over both in-repo library rules is the M3 in-repo replay gate. `replay` (issue #961) runs CSV observations through `oce-replay` and prints the per-frame JSON report or canonical trace bytes, including diagnostics and refusals. `id` (M3, issue #513) prints `Engine::content_id` of a CXF document, or of the CXF a text or wire file emits, alone on stdout. `check` (M3, issue #574; [check note](design/check.md)) runs `id`'s pipeline and prints the load report a binder needs: the content id, the authored block count, the boundary inputs (type, bounds, labels) and outputs (driver, labels) from `Engine::topology`, the parameters from `Engine::params`, and the load warnings, the whole report held to 32 MiB. `import` (M3, issue #514) reads a flat CXF document through `oce-author`'s importer and prints the sequence as canonical text or in the wire form, with the importer's dropped and normalised lists in the report and its own code on a refusal; it validates nothing and loads no engine. Neither `import -o` nor `emit -o` replaces its own input file. `verify --commission` (M3, issue #664) runs one reference of a commissioning spec against its trend files over `run_commissioning`, every file resolved inside the spec's directory and bounded from its metadata, and prints the commissioning receipt; with `--out` it writes each output's exceedance curve as pyfunnel-shaped CSV files. `diff` (M3, issue #668; [diff note](design/diff.md)) compares two authoring models or two CXF documents over `oce-diff` and prints the JSON report with the diff, or its Markdown table, exiting 0 only when nothing differs. Every engine it loads is a throwaway (the validator's, the verifier's, the replay engine, the one `id` or `check` loads to read a document, or the two `diff` loads for two CXF documents) and opens no listener; it depends on `oce-api` and the leverage crates `oce-author`, `oce-vocab`, `oce-verify`, `oce-replay` and `oce-diff`, with `oce-bless` as a dev-dependency. |

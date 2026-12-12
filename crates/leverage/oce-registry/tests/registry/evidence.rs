@@ -1,0 +1,305 @@
+//! Real engine runs, including negative controls with regenerated stamps and hashes.
+use super::*;
+use oce_verify::{Failure, MutantStatus, ReceiptBody, ReceiptValue};
+
+const REAL: &str = "sequence sample
+derived_from none
+
+in params : Real
+out result : Real
+
+block gain = CDL.Reals.MultiplyByParameter(k = 2.0)
+
+params -> gain.u
+gain.y -> result
+";
+fn real_vectors() -> Value {
+    json!({"schema":"oce/vectors/v1","clock":{"step_s":1,"horizon_s":2},
+        "scenarios":[{"name":"positive","inputs":{"params":3.0},"expect":[{"output":"result","from_s":0,"to_s":1,"equals":6.0}]}],
+        "mutants":[{"path":PATH}]})
+}
+fn record(files: &mut Files, r: &mut Receipt) {
+    r.header.receipt_id = r.computed_receipt_id();
+    files.insert("receipt.json".into(), r.to_canonical_json().into_bytes());
+}
+pub(super) fn run(version: &str, subject: &str, mutant: &str, v: Value) -> (Files, Receipt) {
+    let mut files = Files::from([
+        ("card.md".into(), b"sample".to_vec()),
+        ("diagram.svg".into(), b"svg".to_vec()),
+        ("graph.oce".into(), subject.as_bytes().to_vec()),
+        ("graph.cxf.jsonld".into(), emitted(subject, version)),
+        ("vectors.json".into(), encode(&v)),
+    ]);
+    for m in v["mutants"].as_array().unwrap() {
+        let path = m["path"].as_str().unwrap();
+        let stem = path.strip_suffix(".cxf.jsonld").unwrap();
+        files.insert(format!("{stem}.oce"), mutant.as_bytes().to_vec());
+        files.insert(path.into(), emitted(mutant, version));
+    }
+    let set = VectorSet::from_json_bytes(&files["vectors.json"], &Default::default()).unwrap();
+    let mutants: Vec<_> = set
+        .mutants()
+        .unwrap()
+        .iter()
+        .map(|m| (m.path(), files[m.path()].as_slice()))
+        .collect();
+    let mut r = run_vectors(
+        &set,
+        &VectorInputs::new(&files["graph.cxf.jsonld"]).with_mutants(&mutants),
+        &Default::default(),
+    )
+    .unwrap()
+    .receipt;
+    r.header.engine_version = version.into();
+    record(&mut files, &mut r);
+    (files, r)
+}
+fn body(r: &mut Receipt) -> &mut oce_verify::VectorBody {
+    let ReceiptBody::Vectors(b) = &mut r.body else {
+        unreachable!()
+    };
+    b
+}
+fn failure(r: &mut Receipt) -> &mut Failure {
+    &mut body(r).mutants.as_mut().unwrap().entries[0]
+        .caught_by
+        .as_mut()
+        .unwrap()
+        .failure
+}
+#[test]
+fn source_names_strip_only_the_outer_extension() {
+    for stems in [
+        &["x.cxf.jsonld"][..],
+        &["x", "x.cxf.jsonld"],
+        &["x.oce", "x.oce.oce"],
+    ] {
+        let mut v = real_vectors();
+        v["mutants"] = Value::Array(
+            stems
+                .iter()
+                .map(|s| json!({"path":format!("mutants/{s}.cxf.jsonld")}))
+                .collect(),
+        );
+        let (mut files, r) = run(RUNNING, REAL, &REAL.replace("2.0", "3.0"), v);
+        let mut doc = index(&files, &r);
+        doc["bundles"][0]["verified"]["mutants"] =
+            json!({"caught":stems.len(),"total":stems.len()});
+        verify(&doc, &files).unwrap();
+        let path = format!("mutants/{}.oce", stems.last().unwrap());
+        files.insert(path, vec![0xff]);
+        doc["bundles"][0]["files"] = manifest(&files);
+        assert_eq!(verify(&doc, &files).unwrap_err(), EmitMismatch);
+    }
+}
+#[test]
+fn cross_version_real_catches_are_compared_after_structural_checks() {
+    let (mut files, mut r) = run("0.1.2", REAL, &REAL.replace("2.0", "3.0"), real_vectors());
+    assert!(
+        verify(&index(&files, &r), &files)
+            .unwrap()
+            .differing_catches
+            .is_empty()
+    );
+    for (actual, t, accepted) in [
+        (ReceiptValue::Real(999.0), 0.0, true),
+        (ReceiptValue::Integer(9), 0.0, false),
+        (ReceiptValue::Real(6.0), 0.0, false),
+        (ReceiptValue::Real(9.0), 2.0, false),
+    ] {
+        let Failure::ValueMismatch {
+            actual: a, t: time, ..
+        } = failure(&mut r)
+        else {
+            unreachable!()
+        };
+        *a = actual;
+        *time = t;
+        record(&mut files, &mut r);
+        let result = verify(&index(&files, &r), &files);
+        if accepted {
+            assert_eq!(result.unwrap().differing_catches, [PATH]);
+        } else {
+            assert_eq!(result.unwrap_err(), ReceiptMismatch);
+        }
+    }
+}
+#[test]
+fn differences_are_reported_in_vector_order_only_across_versions() {
+    let mut v = real_vectors();
+    let paths = ["mutants/z.cxf.jsonld", PATH, "mutants/a.cxf.jsonld"];
+    v["mutants"] = json!(paths.map(|path| json!({"path":path})));
+    for version in [RUNNING, "0.1.2"] {
+        let (mut files, mut r) = run(version, REAL, &REAL.replace("2.0", "3.0"), v.clone());
+        for entry in &mut body(&mut r).mutants.as_mut().unwrap().entries {
+            if entry.path != PATH {
+                let Failure::ValueMismatch { actual, .. } =
+                    &mut entry.caught_by.as_mut().unwrap().failure
+                else {
+                    unreachable!()
+                };
+                *actual = ReceiptValue::Real(999.0);
+            }
+        }
+        record(&mut files, &mut r);
+        let mut doc = index(&files, &r);
+        doc["bundles"][0]["verified"]["mutants"] = json!({"caught":3,"total":3});
+        let result = verify(&doc, &files);
+        if version == RUNNING {
+            assert_eq!(result.unwrap_err(), ReceiptMismatch);
+        } else {
+            assert_eq!(result.unwrap().differing_catches, [paths[0], paths[2]]);
+        }
+    }
+}
+#[test]
+fn params_is_a_legal_input_but_edits_and_tolerance_are_not_allowed() {
+    let (mut files, r) = run(RUNNING, REAL, &REAL.replace("2.0", "3.0"), real_vectors());
+    verify(&index(&files, &r), &files).unwrap();
+    for i in 0..3 {
+        let mut v = real_vectors();
+        match i {
+            0 => v["params"] = json!({}),
+            1 => v["scenarios"][0]["params"] = json!({}),
+            _ => {
+                v["scenarios"][0]["expect"][0] =
+                    json!({"output":"result","from_s":0,"to_s":1,"within":{"atoly":0.1},"of":6.0})
+            }
+        }
+        let raw = encode(&v);
+        let set = VectorSet::from_json_bytes(&raw, &Default::default()).unwrap();
+        assert_eq!(set.uses_tolerance(), i == 2);
+        files.insert("vectors.json".into(), raw);
+        assert_eq!(
+            verify(&index(&files, &r), &files).unwrap_err(),
+            InvalidBundle
+        );
+    }
+}
+#[test]
+fn frame_refusal_is_a_catch_but_fails_the_library_bar() {
+    let (files, mut r) = run(
+        RUNNING,
+        REAL,
+        &REAL.replace("params : Real", "params : Real @max 2.0"),
+        real_vectors(),
+    );
+    assert!(r.header.passed);
+    assert!(matches!(failure(&mut r), Failure::FrameRefused { .. }));
+    assert_eq!(
+        verify(&index(&files, &r), &files).unwrap_err(),
+        VerificationFailed
+    );
+}
+#[test]
+fn different_graph_that_matches_all_windows_survives() {
+    let (files, mut r) = run(
+        RUNNING,
+        REAL,
+        &REAL.replace("gain", "other"),
+        real_vectors(),
+    );
+    assert_eq!(
+        body(&mut r).mutants.as_ref().unwrap().entries[0].status,
+        MutantStatus::Survived
+    );
+    assert_eq!(
+        verify(&index(&files, &r), &files).unwrap_err(),
+        VerificationFailed
+    );
+}
+#[test]
+fn missing_diagnostics_require_the_expected_tick() {
+    let subject=SOURCE.replace("signal -> gate.u","block alarm = CDL.Utilities.Assert(message = \"low\")\n\nsignal -> alarm.u\nsignal -> gate.u");
+    let mut v = real_vectors();
+    v["scenarios"][0] = json!({"name":"alarm","inputs":{"signal":false},"expect":[{"at_s":0,"diagnostic":{"block":"CDL.Utilities.Assert","code":"assert-condition-false","message":"low"}}]});
+    for version in [RUNNING, "0.1.2"] {
+        let (mut files, mut r) = run(version, &subject, SOURCE, v.clone());
+        assert!(matches!(failure(&mut r), Failure::DiagnosticMissing { .. }));
+        assert!(
+            verify(&index(&files, &r), &files)
+                .unwrap()
+                .differing_catches
+                .is_empty()
+        );
+        let Failure::DiagnosticMissing { t, .. } = failure(&mut r) else {
+            unreachable!()
+        };
+        *t = 1.0;
+        record(&mut files, &mut r);
+        assert_eq!(
+            verify(&index(&files, &r), &files).unwrap_err(),
+            ReceiptMismatch
+        );
+    }
+}
+#[test]
+fn stored_output_must_match_the_window_even_if_declared() {
+    let subject = REAL.replace("out result : Real", "out result : Real\nout other : Real")
+        + "gain.y -> other\n";
+    let (mut files, mut r) = run(
+        "0.1.2",
+        &subject,
+        &subject.replace("2.0", "3.0"),
+        real_vectors(),
+    );
+    verify(&index(&files, &r), &files).unwrap();
+    let Failure::ValueMismatch { output, .. } = failure(&mut r) else {
+        unreachable!()
+    };
+    *output = output.replace("result", "other");
+    record(&mut files, &mut r);
+    assert_eq!(
+        verify(&index(&files, &r), &files).unwrap_err(),
+        ReceiptMismatch
+    );
+}
+#[test]
+fn identical_failure_in_another_scenario_is_a_reported_difference() {
+    let mut v = real_vectors();
+    let mut second = v["scenarios"][0].clone();
+    second["name"] = json!("second");
+    v["scenarios"].as_array_mut().unwrap().push(second);
+    let (mut files, mut r) = run("0.1.2", REAL, &REAL.replace("2.0", "3.0"), v);
+    let catch = body(&mut r).mutants.as_mut().unwrap().entries[0]
+        .caught_by
+        .as_mut()
+        .unwrap();
+    assert_eq!(catch.scenario, "positive");
+    catch.scenario = "second".into();
+    record(&mut files, &mut r);
+    assert_eq!(
+        verify(&index(&files, &r), &files)
+            .unwrap()
+            .differing_catches,
+        [PATH]
+    );
+}
+#[test]
+fn mutant_load_warning_is_fatal_even_when_the_mutant_is_caught() {
+    let mutant = REAL
+        .replace("2.0", "3.0")
+        .replace("out result", "in spare : Real\nout result");
+    let (files, mut r) = run(RUNNING, REAL, &mutant, real_vectors());
+    assert!(r.header.passed);
+    assert_eq!(body(&mut r).load_warnings_total, 0);
+    let mut engine = oce_api::Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
+    assert!(!engine.load_cxf(&files[PATH]).unwrap().0.warnings.is_empty());
+    assert_eq!(
+        verify(&index(&files, &r), &files).unwrap_err(),
+        VerificationFailed
+    );
+}
+#[test]
+fn only_the_translation_version_may_change() {
+    let (files, r) = bundle("0.1.2");
+    for path in ["graph.cxf.jsonld", PATH] {
+        let mut bad = files.clone();
+        let changed = String::from_utf8(files[path].clone())
+            .unwrap()
+            .replace("open-control-engine", "different-tool");
+        assert_ne!(changed.as_bytes(), files[path]);
+        bad.insert(path.into(), changed.into_bytes());
+        assert_eq!(verify(&index(&bad, &r), &bad).unwrap_err(), EmitMismatch);
+    }
+}
