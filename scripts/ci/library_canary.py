@@ -12,34 +12,23 @@ LABEL = "library-drift"
 TITLE = "Library bundles differ from the engine under test"
 VERSION = re.compile(rb'("S231:translationSoftwareVersion"\s*:\s*)"[^"\\\s]+"')
 MUTANT = re.compile(r"mutants/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.oce")
-STAMP = re.compile(
-    r'^verified:\n  content_id: "([^"\n]+)"\n  engine_version: "([^"\n]+)"\n'
-    r'  spec_id: "([^"\n]+)"\n  mutants: \{ caught: (\d+), total: (\d+) \}$',
-    re.MULTILINE,
-)
 COMMENT_LIMIT = 60_000
 
 
-def bundles(root: Path) -> dict[Path, str]:
-    """Cross-check both indexes against the tree so a partial scan cannot clear drift."""
-    faults = json.loads((root / "faults/registry.json").read_bytes())["rules"]
-    routines = json.loads((root / "routines/registry.json").read_bytes())["routines"]
-    paths = {Path("faults", row["family"], row["id"]): row["status"] for row in faults}
-    paths.update(
-        {Path("routines", row["directory"]): row["status"] for row in routines}
-    )
-    if not faults or not routines or len(paths) != len(faults) + len(routines):
-        raise ValueError("empty or duplicate library registry entries")
-    for path, status in paths.items():
-        if status not in ("verified", "reference", "draft"):
-            raise ValueError(f"unknown status: {path}")
-        if not (
-            (len(path.parts) == 3 and path.parts[0] == "faults")
-            or (len(path.parts) >= 3 and path.parts[:2] == ("routines", "g36"))
-        ):
-            raise ValueError(f"unknown bundle location: {path}")
-        if not re.fullmatch(r"[\w/-]+", str(path)) or path.is_absolute():
-            raise ValueError(f"invalid bundle path: {path}")
+def bundles(root: Path, reader: Path) -> tuple[str, dict[Path, dict]]:
+    """Cross-check the validated index against the tree before reporting any verdict."""
+    # Index::read bounds input, validates paths, unique ids/directories and stamps
+    # (including both nulls for drafts). Consume exactly the bytes it accepted.
+    with (root / "registry.json").open("rb") as source:
+        index = json.loads(
+            subprocess.run(
+                [reader], stdin=source, stdout=subprocess.PIPE, check=True
+            ).stdout
+        )
+    rows = index["bundles"]
+    if {row["kind"] for row in rows} != {"fault", "routine"}:
+        raise ValueError("empty or unknown library bundle kind")
+    paths = {Path(row["path"]): row for row in rows}
     for marker in (
         "graph.oce",
         "graph.cxf.jsonld",
@@ -52,10 +41,14 @@ def bundles(root: Path) -> dict[Path, str]:
             for folder in ("faults", "routines")
             for file in (root / folder).rglob(marker)
         }
-        required = {p for p in paths if marker != "receipt.json" or paths[p] != "draft"}
+        required = {
+            p
+            for p, row in paths.items()
+            if marker != "receipt.json" or row["status"] != "draft"
+        }
         if found != required:
-            raise ValueError(f"{marker} disagrees with registries: {found ^ required}")
-    return paths
+            raise ValueError(f"{marker} disagrees with registry: {found ^ required}")
+    return index["engine_version"], paths
 
 
 def run(oce: Path, directory: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
@@ -77,42 +70,36 @@ def normalized(data: bytes) -> bytes | None:
     return masked
 
 
-def compare_stamp(oce: Path, directory: Path, front: str, receipt: dict) -> list[str]:
-    # Switch the stamp source to generated registry.json when library #110 lands.
-    card = STAMP.search(front)
-    if not card or not all(
-        receipt[k] for k in ("content_id", "engine_version", "spec_id")
-    ):
+def compare_stamp(
+    oce: Path, directory: Path, row: dict, version: str, receipt: dict
+) -> list[str]:
+    stamp = row["verified"]
+    if not all(receipt[k] for k in ("content_id", "engine_version", "spec_id")):
         raise ValueError(f"{directory}: unrecognised stamp")
     drift = []
     identity = run(oce, directory, "id", "graph.cxf.jsonld")
-    stamp = receipt["content_id"]
-    if (
-        identity.returncode
-        or identity.stdout.decode().strip() != stamp
-        or card[1] != stamp
+    if identity.returncode or not (
+        identity.stdout.decode().strip()
+        == receipt["content_id"]
+        == row["content_id"]
+        == stamp["content_id"]
     ):
         drift.append("id")
     score = receipt["body"]["mutants"]
-    if (card[2], card[3], int(card[4]), int(card[5])) != (
-        receipt["engine_version"],
-        receipt["spec_id"],
-        score["caught"],
-        score["total"],
+    if (
+        not version == stamp["engine_version"] == receipt["engine_version"]
+        or stamp["spec_id"] != receipt["spec_id"]
+        or stamp["mutants"]["caught"] != score["caught"]
+        or stamp["mutants"]["total"] != score["total"]
     ):
-        drift.append("receipt (card stamp)")
+        drift.append("receipt (registry stamp)")
     return drift
 
 
 def check(
-    oce: Path, directory: Path, scratch: Path, status: str
+    oce: Path, directory: Path, scratch: Path, row: dict, version: str
 ) -> tuple[list[str], int, int]:
-    draft = status == "draft"
-    front = (directory / "card.md").read_text().split("---\n")[1]
-    if f"status: {status}" not in front.splitlines() or draft == (
-        "verified:" in front.splitlines()
-    ):
-        raise ValueError(f"{directory}: card and registry disagree")
+    draft = row["status"] == "draft"
     vectors = json.loads((directory / "vectors.json").read_bytes())
     listed = [row["path"] for row in vectors.get("mutants", [])]
     mutants = sorted(p.relative_to(directory) for p in directory.glob("mutants/*.oce"))
@@ -156,7 +143,7 @@ def check(
     if not draft:
         if not isinstance(receipt, dict):
             raise ValueError(f"{directory}: invalid receipt")
-        drift.extend(compare_stamp(oce, directory, front, receipt))
+        drift.extend(compare_stamp(oce, directory, row, version, receipt))
 
     verify = run(
         oce,
@@ -194,14 +181,14 @@ def check(
 
 
 def replay(root: Path, oce: Path) -> str:
-    paths = bundles(root)
+    version, paths = bundles(root, oce.parent / "examples/read_index")
     findings = []
     scenarios = mutants = 0
-    drafts = list(paths.values()).count("draft")
-    for path, status in sorted(paths.items()):
+    drafts = sum(row["status"] == "draft" for row in paths.values())
+    for path, row in sorted(paths.items()):
         with TemporaryDirectory() as temp:
             drift, passed, caught = check(
-                oce.resolve(), root / path, Path(temp), status
+                oce.resolve(), root / path, Path(temp), row, version
             )
         scenarios += passed
         mutants += caught

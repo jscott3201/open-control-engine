@@ -942,10 +942,12 @@ rather than passing, which catches tests that silently stop compiling or being f
 
 On schedule and manual dispatch only, `release-gate.yml` builds `oce` from the engine under
 test and fetches the public `open-control-library` `development` tip. Only the library pins
-the engine. `scripts/ci/library_canary.py` checks both registries against the tree and compares
+the engine. `scripts/ci/library_canary.py` passes the root `registry.json` through
+`oce_registry::Index::read`, checks both bundle kinds against the tree and compares
 every graph and mutant emit byte for byte except `S231:translationSoftwareVersion`. It checks
-`oce id` on the committed graph against the receipt's `content_id` and checks the card's
-id, engine version, vector set and mutant counts. It replays stamped bundles with every mutant
+`oce id` on the committed graph against the index and receipt, and compares the stamped
+engine version, vector set and mutant counts without parsing cards. A malformed index fails
+the job; disagreement with a valid index is drift. It replays stamped bundles with every mutant
 required caught and compares receipt bytes at equal engine versions. Drafts count separately:
 they emit and replay without a stamp, stored receipt or required mutant score. Read the job
 summary line and findings: green alone is not evidence
@@ -956,7 +958,8 @@ Other dispatches validate and log the report without publishing. The issue recor
 revision observed at runtime; the full findings are in the run log. Library maintainers decide what to
 re-stamp or investigate before advancing `ENGINE_PIN`. A clean observation comments and closes
 it. The job serializes issue updates across runs. A failed fetch, build, unknown layout,
-missing verdict or reporting error fails the run and `CI OK`. To replay offline, run
+missing verdict or reporting error fails the run and `CI OK`. To replay offline, build the
+`oce-registry` example `read_index` under `examples/` beside `oce` in the same profile and run
 `python3 scripts/ci/library_canary.py LIBRARY_CHECKOUT PATH_TO_OCE`; only CI publishes.
 
 ### Nextest policy and reports
