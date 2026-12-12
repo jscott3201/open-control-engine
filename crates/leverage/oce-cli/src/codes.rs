@@ -109,7 +109,7 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         WRITE_FAILED,
-        "the output could not be written or renamed into place, or (verify --out) DIR is not an existing directory, or (verify --commission --out) DIR/outputs or a regular DIR/receipt.json already exists",
+        "the output could not be written or renamed into place, fetch could not stage, publish or clean up a bundle, or (verify --out) DIR is not an existing directory, or (verify --commission --out) DIR/outputs or a regular DIR/receipt.json already exists",
     ),
     (WRITE_NEEDS_FILE, "--write or -o cannot rewrite stdin"),
     (
@@ -170,7 +170,7 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         OUTPUT_NOT_A_FILE,
-        "the path a verb would write (emit -o, import -o, fmt --write's file, verify --out's DIR/receipt.json) is a symbolic link, dangling or not, a directory, a named pipe, a socket or a device; oce never writes through a link (give the path of the file it names); nothing is read or written",
+        "fetch: the destination already exists or its parent cannot be opened or changed identity; other verbs: the path a verb would write (emit -o, import -o, fmt --write's file, verify --out's DIR/receipt.json) is a symbolic link, dangling or not, a directory, a named pipe, a socket or a device; oce never writes through a link (give the path of the file it names); nothing is read or written",
     ),
     (
         MIXED_FORMS,
@@ -576,15 +576,15 @@ pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[
     (
         0,
-        "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs",
+        "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs, a bundle verified and published (fetch)",
     ),
     (
         1,
-        "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff)",
+        "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)",
     ),
     (
         2,
-        "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered",
+        "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered",
     ),
 ];
 

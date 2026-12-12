@@ -597,6 +597,7 @@ fn bad_render_value_is_a_usage_error() {
 fn help_is_pinned_for_the_tool_and_every_subcommand() {
     for (name, args) in [
         ("help_oce", &["--help"][..]),
+        ("help_fetch", &["fetch", "--help"][..]),
         ("help_emit", &["emit", "--help"][..]),
         ("help_validate", &["validate", "--help"][..]),
         ("help_fmt", &["fmt", "--help"][..]),

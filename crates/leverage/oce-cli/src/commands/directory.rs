@@ -2,7 +2,9 @@
 //! (issue #771): the document's directory for a vector set's or a spec's reads
 //! (`contained.rs`), the parent of every file a verb writes (`atomic_write.rs`), and
 //! `verify --commission --out`'s `DIR`, `DIR/outputs` and `DIR/outputs/<k>`
-//! (`commission_out.rs`).
+//! (`commission_out.rs`), and the destination parent and private staging tree of `fetch`.
+//! `fetch` follows links to the named parent, checks the final entry without following
+//! links, then reopens the named parent to compare identities before publication.
 //!
 //! **Unix.** [`Directory::open`] opens a path with `openat(O_DIRECTORY)`, following the links on
 //! the caller's path: the caller named it (owner ruling of 2026-11-22). From then on nothing below
@@ -367,23 +369,46 @@ impl Directory {
     /// # Errors
     /// [`MakeError`].
     pub(crate) fn make(&self, name: &OsStr) -> Result<Self, MakeError> {
+        self.make_mode(name, 0o777)
+    }
+
+    /// Create and open a fresh empty child under this directory. On Unix `mode`
+    /// is the requested creation mode before umask and inherited special bits;
+    /// Windows uses the parent's inherited permissions.
+    ///
+    /// # Errors
+    /// Returns [`MakeError`] if creation, opening or the freshness check fails.
+    pub(super) fn make_mode(&self, name: &OsStr, mode: u32) -> Result<Self, MakeError> {
         #[cfg(unix)]
         {
             use rustix::fs::{Mode, OFlags, mkdirat, openat};
             use rustix::io::Errno;
-            mkdirat(&self.fd, name, Mode::from_raw_mode(0o777)).map_err(|error| {
+            mkdirat(
+                &self.fd,
+                name,
+                Mode::from_raw_mode(mode as rustix::fs::RawMode),
+            )
+            .map_err(|error| {
                 if error == Errno::EXIST {
                     MakeError::Exists
                 } else {
                     MakeError::Io(error.into())
                 }
             })?;
+            let created = self.entry(name, false).map_err(|_| MakeError::NotFresh)?;
             step();
             // Made and not opened (a umask that leaves it unreadable, no descriptor left): it is
             // empty, so it is removed again, best effort (`unlinkat` removes only an empty
             // directory), and the refusal says it was made.
             let unopened = |error: io::Error| {
-                let _ = rustix::fs::unlinkat(&self.fd, name, rustix::fs::AtFlags::REMOVEDIR);
+                if !self.entry(name, false).is_ok_and(|entry| entry == created)
+                    || rustix::fs::unlinkat(&self.fd, name, rustix::fs::AtFlags::REMOVEDIR).is_err()
+                {
+                    return MakeError::Unopened(format!(
+                        "{}; could not safely remove the directory",
+                        cause(&error)
+                    ));
+                }
                 MakeError::Unopened(cause(&error))
             };
             let fd = openat(
@@ -399,6 +424,11 @@ impl Directory {
                     unopened(error.into())
                 }
             })?;
+            if handle::entry_of(&rustix::fs::fstat(&fd).map_err(|_| MakeError::NotFresh)?).identity
+                != created.identity
+            {
+                return Err(MakeError::NotFresh);
+            }
             match handle::is_empty(&fd) {
                 Ok(true) => Ok(Self { fd }),
                 Ok(false) => Err(MakeError::NotFresh),
@@ -410,6 +440,7 @@ impl Directory {
         }
         #[cfg(not(unix))]
         {
+            let _ = mode;
             let path = self.path.join(name);
             std::fs::create_dir(&path).map_err(|error| {
                 if error.kind() == io::ErrorKind::AlreadyExists {

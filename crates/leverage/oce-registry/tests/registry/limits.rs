@@ -117,7 +117,9 @@ fn display_controls_device_names_and_case_aliases_are_rejected() {
             .into_iter()
             .chain('\u{200b}'..='\u{200f}')
             .chain('\u{2028}'..='\u{202e}')
-            .chain('\u{2066}'..='\u{2069}')
+            .chain(['\u{ad}', '\u{61c}', '\u{180e}'])
+            .chain('\u{2060}'..='\u{2064}')
+            .chain('\u{2066}'..='\u{206f}')
         {
             doc["bundles"][0][key] = json!(format!("text{c}"));
             assert_eq!(Index::read(&encode(&doc)).unwrap_err(), InvalidIndex);

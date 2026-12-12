@@ -1,0 +1,27 @@
+exit: 0
+--- stdout
+{
+  "command": "fetch",
+  "errors": [],
+  "fetch": {
+    "bases": [],
+    "differing_catches": [],
+    "pair": {
+      "content_id": "oce:canon1:4fecddc588c9867507d971c0e097bc5dfd84d349b3e02b3f581c336a8f9a0b92",
+      "id": "A"
+    },
+    "path": "installed",
+    "running_engine_version": "0.9.0",
+    "snapshot": {
+      "commit": "abcdef0123456789abcdef0123456789abcdef01",
+      "index_sha256": "def2b1e9fdc68c4916ef698c935e42600ee0fc12c18df4c0c947dd0a09684edb"
+    },
+    "stamped_engine_version": "0.9.0"
+  },
+  "findings": [],
+  "input": "A@oce:canon1:4fecddc588c9867507d971c0e097bc5dfd84d349b3e02b3f581c336a8f9a0b92",
+  "ok": true,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

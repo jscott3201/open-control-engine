@@ -122,7 +122,7 @@ atomic no-replace rename. Fail closed where unavailable.
 
 | Exit | Proposed report fields and codes |
 | --- | --- |
-| 0 | `fetch` holds `path`, `pair` (`id`, `content_id`), `bases` (pairs), `snapshot` (`commit`, `index_sha256`), `stamped_engine_version`, `running_engine_version`. |
+| 0 | `fetch` holds `path`, `pair` (`id`, `content_id`), `bases` (pairs), `snapshot` (`commit`, `index_sha256`), `stamped_engine_version`, `running_engine_version` and `differing_catches` (mutant paths whose first catch differs across versions). |
 | 1 | One `findings[]` entry: `code` is `id-not-found`, `unstamped` or `content-id-mismatch` (selector vs row); `origin: "engine"`, `severity: "error"`, `subject` the requested id, `detail` explaining the miss, `span: null`. |
 | 2 | Nonempty `errors[]`: `code`, `detail`, `span`, optional `at` for field/file, optional `cause` for the underlying code and `diagnostic_codes` when surfacing engine load codes, within `report_shape.rs`'s closed keys. Input: `invalid-selector`, `invalid-index` (including duplicate keys or rows), `unsafe-path`, `fetch-limit-exceeded`, `missing-base`, `unstamped-base`, `base-cycle`. I/O: `transport-error`, `output-not-a-file`, `write-failed`. Corruption: `invalid-bundle`, `file-mismatch`, `stamp-mismatch`, `emit-mismatch`, `graph-id-mismatch`, `receipt-mismatch`, `verification-failed` (failed or refused run). |
 
