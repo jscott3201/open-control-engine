@@ -12,6 +12,7 @@ Commands:
   catalog   List the block classes, or describe one: its ports, parameters, units, ranges and notes
   vocab     Print the text-form vocabulary, the unit scale factors and every code oce reports
   verify    Replay a vector set against a subject, or a commissioning spec against its trends, and print the receipt
+  replay    Replay CSV observations and print the per-frame trace
   id        Print the canonical content id of a CXF document or an authored sequence
   check     Print the load report a vector set or a commissioning spec binds to
   import    Read a flat CXF document into the authoring form

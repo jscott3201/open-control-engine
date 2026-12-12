@@ -1,0 +1,24 @@
+exit: 2
+--- stdout
+{
+  "command": "replay",
+  "content_id": "oce:canon1:58f543338090b2534512d5c7af4126bd9d1a514c1b99ef12ca70f4462929000b",
+  "csv": "-",
+  "errors": [
+    {
+      "at": "csv",
+      "code": "replay-refused",
+      "detail": "row 1 column TZon does not parse",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "form": "cxf",
+  "input": "../../oce-cxf/tests/fixtures/g36/generic_time_suppression.jsonld",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr
+-: error[replay-refused] row 1 column TZon does not parse
+oce replay ../../oce-cxf/tests/fixtures/g36/generic_time_suppression.jsonld: refused: no trace
