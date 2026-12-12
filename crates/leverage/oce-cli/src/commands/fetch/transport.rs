@@ -101,11 +101,15 @@ fn live_agent_enforces_https_and_request_policy() {
         http.get(&format!("http://{addr}/"), timeout),
         Err(ureq::Error::RequireHttpsOnly(_))
     ));
-    drop(listener);
-    assert!(matches!(
-        http.get(&format!("https://{addr}/"), timeout),
-        Err(ureq::Error::ConnectionFailed | ureq::Error::Io(_))
-    ));
+    // Windows retries refused connections. Close during the TLS handshake instead.
+    let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
+    let result = http.get(&format!("https://{addr}/"), timeout);
+    if !matches!(result, Err(ureq::Error::Io(_))) {
+        // Unblock accept even if a policy regression prevented the connection.
+        let _ = std::net::TcpStream::connect_timeout(&addr, timeout);
+    }
+    peer.join().unwrap();
+    assert!(matches!(result, Err(ureq::Error::Io(_))), "{result:?}");
 }
 impl Http {
     pub(super) fn new() -> Self {
