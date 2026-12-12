@@ -427,6 +427,7 @@ jobs:
         with:
           ref: ${{ env.CHECKOUT_REF }}
           persist-credentials: false
+      - run: cargo build --locked -p oce-registry --release --example read_index
       - run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"
       - name: Reconcile the drift issue
         env:
@@ -2848,6 +2849,10 @@ release_step_continue_on_error() {
   edit_release_gate "$1" '/^  std-build-windows:$/,/^  [^ ]/ s/^      - run: cargo build --workspace --locked$/&\n        continue-on-error: true/'
 }
 
+missing_registry_reader() {
+  edit_release_gate "$1" '/--example read_index/d'
+}
+
 missing_canary_controls() {
   edit_pr_gate "$1" '/test_library_canary\.py/d'
 }
@@ -3931,6 +3936,7 @@ run_case release-job-continue-on-error fail release_job_continue_on_error \
   "release-gate.yml contains a refused gate pattern: continue-on-error"
 run_case release-step-continue-on-error fail release_step_continue_on_error \
   "release-gate.yml contains a refused gate pattern: continue-on-error"
+run_case missing-registry-reader fail missing_registry_reader 'build the registry reader before replay'
 run_case missing-canary-controls fail missing_canary_controls 'run offline library canary fixtures'
 run_case missing-release-result-check fail missing_release_result_check 'run the release result check'
 run_case release-write-access fail release_write_access 'must confine issue write'

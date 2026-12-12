@@ -2144,6 +2144,8 @@ require_job_pattern "$release" library-canary \
 require_job_pattern "$release" ci-ok '^        run: python3 scripts/ci/release_ci_ok\.py$' \
   'run the release result check'
 require_job_pattern "$release" library-canary '^      - uses: actions/checkout@' 'check out the engine for replay'
+require_job_order "$release" library-canary 'run: cargo build --locked -p oce-registry --release --example read_index' \
+  'run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"' 'build the registry reader before replay'
 require_job_order "$release" library-canary 'run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"' \
   'run: python3 scripts/ci/library_canary.py --publish ' 'replay before publishing'
 require_canary_scope "$release"

@@ -1,14 +1,47 @@
 """Offline canary controls: two registered bundles, no engine or network required."""
 
+import hashlib
 import json
 import os
 import subprocess
 import unittest
+from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import library_canary as canary
+
+ROOT = Path(__file__).resolve().parents[2]
+CONTENT = "oce:canon1:" + "a" * 64
+SPEC = "spec:fnv1a128:" + "b" * 32
+RUN = subprocess.run
+
+
+def built_reader():
+    if binary := os.environ.get("OCE_READ_INDEX"):
+        return Path(binary)
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
+    for profile in ("release", "debug"):
+        binary = target / profile / "examples/read_index"
+        if binary.is_file():
+            return binary
+    return None
+
+
+def manifest(directory: Path) -> list[dict]:
+    files = []
+    for path in sorted(directory.rglob("*")):
+        if path.is_file():
+            data = path.read_bytes()
+            files.append(
+                {
+                    "path": path.relative_to(directory).as_posix(),
+                    "bytes": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                }
+            )
+    return files
 
 
 class Replay(unittest.TestCase):
@@ -19,9 +52,9 @@ class Replay(unittest.TestCase):
         self.fault = self.root / "faults/ahu/AHU-0001"
         self.routine = self.root / "routines/g36/zone/state"
         self.receipt = {
-            "content_id": "original",
-            "spec_id": "spec",
-            "engine_version": "1",
+            "content_id": CONTENT,
+            "spec_id": SPEC,
+            "engine_version": "0.9.0",
             "passed": True,
             "body": {
                 "totals": {"scenarios": {"pass": 1}},
@@ -36,25 +69,77 @@ class Replay(unittest.TestCase):
                     '{"S231:translationSoftwareVersion": "1"}'
                 )
             (directory / "receipt.json").write_text(json.dumps(self.receipt))
-            (directory / "card.md").write_text(
-                '---\nstatus: verified\nverified:\n  content_id: "original"\n'
-                '  engine_version: "1"\n  spec_id: "spec"\n  mutants: { caught: 1, total: 1 }\n---\n'
-            )
+            (directory / "diagram.svg").write_text("<svg/>")
+            (directory / "card.md").write_bytes(b"\xff")  # Opaque to the engine.
             (directory / "vectors.json").write_text(
                 '{"mutants":[{"path":"mutants/error.cxf.jsonld"}],"scenarios":[{}]}'
             )
-        (self.root / "faults/registry.json").write_text(
-            '{"rules":[{"family":"ahu","id":"AHU-0001","status":"verified"}]}'
-        )
-        (self.root / "routines/registry.json").write_text(
-            '{"routines":[{"directory":"g36/zone/state","status":"verified"}]}'
-        )
-        self.identity = b"original\n"
+        for filename in (
+            "class-manifest.json",
+            "interface.json",
+            "overview.svg",
+            "source.md",
+            "specialization.json",
+            "specialization.schema.json",
+        ):
+            (self.routine / filename).write_text("{}")
+        self.rows: list[dict] = [
+            {
+                "kind": kind,
+                "id": name,
+                "name": name,
+                "equipment": "ahu" if kind == "fault" else "zone",
+                "derived_from": None,
+                "g36": None if kind == "fault" else "5.3",
+                "files": manifest(directory),
+                "path": str(directory.relative_to(self.root)),
+                "status": status,
+                "content_id": CONTENT,
+                "verified": {
+                    "content_id": CONTENT,
+                    "engine_version": "0.9.0",
+                    "spec_id": SPEC,
+                    "mutants": {"caught": 1, "total": 1},
+                },
+            }
+            for kind, name, directory, status in (
+                ("fault", "AHU-0001", self.fault, "verified"),
+                ("routine", "G36-ZONE", self.routine, "reference"),
+            )
+        ]
+        self.rows[0]["method"] = "rule"
+        self.index = {
+            "schema": "oce/registry/v1",
+            "engine_version": "0.9.0",
+            "bundles": self.rows,
+        }
+        self.identity = (CONTENT + "\n").encode()
         self.verdict = 0
         self.emitted = '{"S231:translationSoftwareVersion": "2"}'
         self.draft = None
 
-    def command(self, argv, *, cwd, capture_output, check):
+    def command(
+        self, argv, *, cwd=None, capture_output=False, check, stdin=None, stdout=None
+    ):
+        if stdin is not None:
+            self.assertEqual(argv, [Path("examples/read_index")])
+            self.assertTrue(check)
+            self.assertEqual(stdout, subprocess.PIPE)
+            if reader := built_reader():
+                return RUN([reader], stdin=stdin, stdout=stdout, check=check)
+            # No Rust build in the offline PR fixture job. Model the refusal
+            # exercised below rather than letting a bad stamp reach replay.
+            data = stdin.read()
+            index = json.loads(data)
+            for row in index["bundles"]:
+                stamp = row["verified"]
+                if stamp and (
+                    stamp["content_id"] != row["content_id"]
+                    or stamp["engine_version"] != index["engine_version"]
+                ):
+                    raise subprocess.CalledProcessError(1, argv)
+            return subprocess.CompletedProcess(argv, 0, data)
+        assert cwd is not None
         _, verb, *args = argv
         code = 0
         output = b""
@@ -88,15 +173,25 @@ class Replay(unittest.TestCase):
         return subprocess.CompletedProcess(argv, code, output, b"")
 
     def replay(self):
+        data = (
+            json.dumps(self.index, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+        )
+        (self.root / "registry.json").write_bytes(data.encode())
         with patch.object(subprocess, "run", self.command):
             return canary.replay(self.root, Path("oce"))
 
     def test_version_only_change_is_clean(self):
-        self.receipt["engine_version"] = "2"
+        self.receipt["engine_version"] = "0.10.0"
         self.assertEqual(
             self.replay(),
             "2 bundles checked (0 drafts); 2 scenarios passed; 2 mutants caught; 0 bundles with drift.",
         )
+
+    def test_spec_id_change_across_versions_is_drift(self):
+        self.receipt.update(
+            engine_version="0.10.0", spec_id="spec:fnv1a128:" + "c" * 32
+        )
+        self.assertEqual(self.replay().count(": spec_id"), 2)
 
     def test_graph_and_mutant_keep_every_other_byte(self):
         for file in (
@@ -129,45 +224,87 @@ class Replay(unittest.TestCase):
                     self.replay()
                 path.unlink()
 
-    def test_draft_replays_without_stamp_or_mutants(self):
+    def make_draft(self):
         self.draft = self.fault
-        registry = self.root / "faults/registry.json"
-        registry.write_text(registry.read_text().replace("verified", "draft"))
-        (self.fault / "card.md").write_text("---\nstatus: draft\n---\n")
+        self.rows[0].update(status="draft", verified=None, content_id=None)
         (self.fault / "receipt.json").unlink()
         for path in (self.fault / "mutants").iterdir():
             path.unlink()
         (self.fault / "vectors.json").write_text('{"scenarios":[{}]}')
+        self.rows[0]["files"] = manifest(self.fault)
+
+    def test_fixture_matches_registry_schema(self):
+        try:
+            schema = import_module("jsonschema")
+        except ModuleNotFoundError:
+            self.skipTest("optional jsonschema is not installed")
+        path = ROOT / "crates/leverage/oce-registry/schema/registry.schema.json"
+        contract = json.loads(path.read_bytes())
+        schema.validate(self.index, contract)
+        self.make_draft()
+        schema.validate(self.index, contract)
+
+    def test_draft_replays_without_stamp_or_mutants(self):
+        self.make_draft()
         self.assertEqual(
             self.replay(),
             "2 bundles checked (1 drafts); 2 scenarios passed; 1 mutants caught; 0 bundles with drift.",
         )
 
-    def test_registry_paths_must_be_exact(self):
-        for registry, old, new in (
-            ("faults", "ahu", "nested/faults/ahu"),
-            ("routines", "g36/zone/state", "g36"),
-        ):
-            path = self.root / registry / "registry.json"
-            saved = path.read_text()
-            path.write_text(saved.replace(old, new))
-            with self.assertRaisesRegex(ValueError, "location"):
-                self.replay()
-            path.write_text(saved)
+        (self.fault / "receipt.json").touch()
+        with self.assertRaisesRegex(ValueError, "receipt.json"):
+            self.replay()
 
-    def test_id_and_card(self):
-        self.identity = b"changed"
+    def test_inconsistent_index_is_a_hard_error_before_replay(self):
+        for field, value in (
+            ("content_id", "oce:canon1:" + "c" * 64),
+            ("engine_version", "0.8.0"),
+        ):
+            with (
+                patch.dict(self.rows[0]["verified"], {field: value}),
+                patch.object(canary, "check") as check,
+                self.assertRaises(subprocess.CalledProcessError),
+            ):
+                self.replay()
+            check.assert_not_called()
+
+    def test_missing_and_unlisted_directories(self):
+        moved = self.root / "elsewhere"
+        self.routine.rename(moved)
+        with self.assertRaisesRegex(ValueError, "directories"):
+            self.replay()
+        moved.rename(self.routine)
+        for extra in (self.fault.parent / "AHU-0002", self.routine.parent / "other"):
+            extra.mkdir()
+            with self.assertRaisesRegex(ValueError, extra.name):
+                self.replay()
+            extra.rmdir()
+
+    def test_id_and_registry_stamp(self):
+        self.identity = ("oce:canon1:" + "c" * 64).encode()
         self.assertEqual(self.replay().count(": id"), 2)
-        self.identity = b"original"
-        card = self.fault / "card.md"
-        original = card.read_text()
-        card.write_text(original.replace("original", "stale"))
-        self.assertEqual(self.replay().count(": id"), 1)
-        for old in ('"1"', '"spec"', "caught: 1", "total: 1"):
-            card.write_text(
-                original.replace(old, old.replace("1", "2").replace("spec", "other"))
-            )
-            self.assertEqual(self.replay().count("receipt (card stamp)"), 1)
+
+    def test_stored_receipt_disagrees_with_valid_stamp(self):
+        stored = self.fault / "receipt.json"
+        receipt = json.loads(stored.read_bytes())
+        score = receipt["body"]["mutants"]
+        for source, field, value in (
+            (receipt, "engine_version", "0.8.0"),
+            (receipt, "spec_id", "spec:fnv1a128:" + "c" * 32),
+            (score, "caught", 0),
+            (score, "total", 2),
+        ):
+            with patch.dict(source, {field: value}):
+                stored.write_text(json.dumps(receipt))
+                self.rows[0]["files"] = manifest(self.fault)
+                self.assertEqual(self.replay().count("receipt (registry stamp)"), 1)
+
+    def test_stored_receipt_identity_across_versions(self):
+        self.receipt["engine_version"] = "0.10.0"
+        stored = self.routine / "receipt.json"
+        stored.write_text(stored.read_text().replace(CONTENT, "oce:canon1:" + "c" * 64))
+        self.rows[1]["files"] = manifest(self.routine)
+        self.assertIn("`routines/g36/zone/state`: id", self.replay())
 
     def test_failed_verdict_and_survivor(self):
         self.verdict = 1
@@ -190,11 +327,14 @@ class Replay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mutant"):
             self.replay()
         (self.fault / "graph.oce").unlink()
-        with self.assertRaisesRegex(ValueError, "registries"):
+        with self.assertRaisesRegex(ValueError, "registry"):
             self.replay()
-        (self.root / "faults/registry.json").write_text('{"rules":[]}')
-        with self.assertRaisesRegex(ValueError, "empty"):
-            self.replay()
+        for row in self.rows:
+            with (
+                patch.dict(self.index, bundles=[row]),
+                self.assertRaisesRegex(ValueError, "empty"),
+            ):
+                self.replay()
 
 
 @patch.dict(
