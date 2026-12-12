@@ -22,8 +22,7 @@ use oce_verify::{
 /// files, the `aligned-grid` parity goldens, the trend oracle and the Building 33 derivations
 /// and OpenModelica series come from outside the crate and are never blessed.
 ///
-/// The mutant set and its mutants under `tests/fixtures/AHU-0016/` are hand-written, never
-/// blessed.
+/// The alternate set under `tests/fixtures/AHU-0016/` is never blessed.
 pub const BLESS_SWITCH: &str = "OCE_BLESS_VERIFY";
 
 /// The crate root.
@@ -59,8 +58,33 @@ pub fn library_subject(rule: &str) -> Vec<u8> {
     let path = crate_dir()
         .join("../../oce-api/tests/fixtures/library_rules")
         .join(rule)
-        .join("rule.cxf.jsonld");
+        .join("graph.cxf.jsonld");
     std::fs::read(&path).unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
+}
+
+/// The subject-only control for tests that budget or reorder scenarios without mutants.
+pub fn ahu_scenarios() -> String {
+    let mut set: serde_json::Value = serde_json::from_slice(&library_vectors("AHU-0016")).unwrap();
+    set.as_object_mut().unwrap().remove("mutants").unwrap();
+    set.to_string()
+}
+
+/// Load the library's own mutant files in vector order.
+pub fn library_mutants(rule: &str) -> Vec<(String, Vec<u8>)> {
+    let dir = crate_dir()
+        .join("../../oce-api/tests/fixtures/library_rules")
+        .join(rule);
+    let set = VectorSet::from_json_bytes(&library_vectors(rule), &VerifyLimits::default()).unwrap();
+    set.mutants()
+        .expect("listed")
+        .iter()
+        .map(|m| {
+            (
+                m.path().to_owned(),
+                std::fs::read(dir.join(m.path())).expect("library mutant"),
+            )
+        })
+        .collect()
 }
 
 /// A test subject under `tests/fixtures/subjects/`, by name (`signals`, `hysteresis`).
@@ -82,7 +106,7 @@ pub const SIGNALS_INPUTS: &str = r#""ahu.T": 1.0, "zone.T": 2.0, "n": 3, "b": tr
 pub const HYSTERESIS: &str = "urn:verify:hysteresis#top.";
 
 /// The canonical path prefix of AHU-0016's root.
-pub const AHU_0016: &str = "urn:cxf-library:ahu-fc-050#ahu_fc_050.";
+pub const AHU_0016: &str = "urn:open-control-library:bundle:ahu_0016.";
 
 /// The AHU-0016 vector set with its three mutants (`tests/fixtures/AHU-0016/vectors.json`).
 pub fn mutant_set() -> String {
@@ -121,20 +145,27 @@ pub fn edited(bytes: &[u8], edits: &[(&str, &str)]) -> Vec<u8> {
 /// AHU-0016's rule with its fault output's driver turned into a Real: a `BooleanToReal` between
 /// the persistence timer and `yFault`, which becomes a `RealOutput` at the same path.
 pub fn ahu_real_fault() -> Vec<u8> {
-    let ns = "urn:cxf-library:ahu-fc-050#ahu_fc_050";
+    let ns = "urn:open-control-library:bundle:ahu_0016";
     edited(
         &library_subject("AHU-0016"),
         &[
             (
-                &format!(r#"{{ "@id": "{ns}.persist" }}"#),
                 &format!(
-                    r#"{{ "@id": "{ns}.persist" }},
+                    r#""@id": "{ns}.persist"
+        }}"#
+                ),
+                &format!(
+                    r#""@id": "{ns}.persist" }},
         {{ "@id": "{ns}.toReal" }}"#
                 ),
             ),
             (
                 &format!(
-                    r#""S231:isConnectedTo": {{ "@id": "{ns}.yFault" }}
+                    r#""S231:isConnectedTo": [
+        {{
+          "@id": "{ns}.yFault"
+        }}
+      ]
     }},"#
                 ),
                 &format!(
@@ -142,7 +173,7 @@ pub fn ahu_real_fault() -> Vec<u8> {
     }},
     {{
       "@id": "{ns}.toReal",
-      "@type": "urn:cxf-library:ahu-fc-050#Buildings.Controls.OBC.CDL.Conversions.BooleanToReal",
+      "@type": "http://example.org#Buildings.Controls.OBC.CDL.Conversions.BooleanToReal",
       "S231:label": "toReal",
       "S231:hasInput": {{ "@id": "{ns}.toReal.u" }},
       "S231:hasOutput": {{ "@id": "{ns}.toReal.y" }}
@@ -164,7 +195,9 @@ pub fn ahu_real_fault() -> Vec<u8> {
                 &format!(
                     r#""@id": "{ns}.yFault",
       "@type": "S231:BooleanOutput",
-      "S231:isOfDataType": {{ "@id": "S231:Boolean" }}"#
+      "S231:isOfDataType": {{
+        "@id": "S231:Boolean"
+      }}"#
                 ),
                 &format!(
                     r#""@id": "{ns}.yFault",

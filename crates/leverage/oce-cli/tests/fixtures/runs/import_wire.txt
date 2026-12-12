@@ -1,7 +1,7 @@
 exit: 0
 --- stdout
 {
-  "sequence": "ahu_fc_050",
+  "sequence": "ahu_0016",
   "root_prefix": "",
   "derived_from": "",
   "params": [],

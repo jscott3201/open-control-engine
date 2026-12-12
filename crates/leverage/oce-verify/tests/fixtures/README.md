@@ -7,8 +7,8 @@
 | `canonical/AHU-0016.json`, `canonical/AHU-0004.json` | The canonical forms of the two in-repo library rules' vector files (`crates/oce-api/tests/fixtures/library_rules/<rule>/vectors.json`, read in place by the tests). | `derive_canonical.py`, by hand |
 | `note/worked_example.json` | The JSON block of the design note's "The vector format" section (`docs/design/vectors.md`), copied verbatim; `tests/closed_objects.rs` reads the note and fails when the two differ, and loads it whole, its one mutant included. | copy the block again when the test says the note changed |
 | `derive_canonical.py` | The independent derivation of the canonical goldens and their ids, and, with `--receipt`, of a golden receipt's `receipt_id`. | nobody: it is the reference |
-| `receipts/AHU-0016.receipt.json`, `receipts/AHU-0004.receipt.json` | The pass receipts of the two in-repo library rules, run in place (the vector files and the `rule.cxf.jsonld` subjects under `crates/oce-api/tests/fixtures/library_rules/`). | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
-| `receipts/both_open_900.vectors.json` | AHU-0016's vector file with one edit: `both_open`'s first window ends at 900 s instead of 840 s, the tick at which the persistence timer fires. `tests/receipt_goldens.rs` holds it equal to the in-place file in every other respect. | nobody: edit it by hand |
+| `receipts/AHU-0016.receipt.json`, `receipts/AHU-0004.receipt.json` | The pass receipts of the two in-repo library rules, run in place (vectors, mutants and `graph.cxf.jsonld` under `crates/oce-api/tests/fixtures/library_rules/`). | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
+| `receipts/both_open_900.vectors.json` | AHU-0016's scenarios without mutants and with one edit: `both_open`'s first window ends at 900 s instead of 840 s, the tick at which the persistence timer fires. `tests/receipt_goldens.rs` checks the scenarios against the in-place file. | nobody: edit it by hand |
 | `receipts/both_open_900.receipt.json` | Its receipt against AHU-0016: the fail golden, one `value-mismatch` at 900 s. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
 | `receipts/empty_expect.vectors.json` | One scenario with AHU-0016's `both_open` inputs and an empty `expect`. | nobody: edit it by hand |
 | `receipts/empty_expect.receipt.json` | Its receipt against AHU-0016: the `no_data` golden. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
@@ -20,9 +20,9 @@
 | `subjects/hysteresis.cxf.json` | One `CDL.Reals.Hysteresis` (`uLow` 1, `uHigh` 2), for the parameter passes. | nobody: edit it by hand |
 | `subjects/plant.cxf.json` | The commissioning run's sequence (issues #662 and #663): `TSet = T + dT` through a `CDL.Reals.Add`, with `T` declared `K`/`ThermodynamicTemperature` and `dT` `K`/`TemperatureDifference`, and Boolean, Integer and bounded Real (`[0, 10]`, unit `1`) pass-throughs. | nobody: edit it by hand |
 | `receipts/AHU-0016.mutants.receipt.json` | The receipt of `AHU-0016/vectors.json` against AHU-0016 with its three mutants: two caught, one survivor. | `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify` |
-| `AHU-0016/vectors.json` | AHU-0016's vector file plus its `mutants` list. `tests/mutant_mode.rs` holds its clock and scenarios equal to the facade's in-place copy, which lists no mutant. | nobody: edit it by hand |
+| `AHU-0016/vectors.json` | AHU-0016's vector file with an alternate `mutants` list. `tests/mutant_mode.rs` holds its clock and scenarios equal to the facade's in-place copy. | nobody: edit it by hand |
 | `AHU-0016/mutants/threshold_inclusive.cxf.json` | AHU-0016's rule with each `Reals.GreaterThreshold` (`u > 5`) replaced by a `Not` over a `Reals.LessThreshold` (`u >= 5`). Caught by `threshold_edge`. | nobody: a hand edit of the rule |
-| `AHU-0016/mutants/no_persistence.cxf.json` | AHU-0016's rule with `persist.delayTime` 900 s to 0 s. Caught by `both_open`. | nobody: a hand edit of the rule |
+| `AHU-0016/mutants/no_persistence.cxf.json` | AHU-0016's rule with `persist.delayTime` 900 s to 0 s. Caught by `both_open`. | copy the library's `no_persistence.cxf.jsonld` byte for byte beside the alternate set |
 | `AHU-0016/mutants/late_alarm.cxf.json` | AHU-0016's rule with `persist.delayTime` 900 s to 930 s. Survives by design: no window asserts the tick at 900 s. | nobody: a hand edit of the rule |
 | `subjects/gate.cxf.json`, `subjects/gate_multiand.cxf.json` | A `Reals.GreaterThreshold` into a `Logical.Not` that carries an Integer parameter `nin` its class does not declare, which the engine refuses at load as `unknown-parameter` (issue #748; before, it loaded and admitted `gate.nin` as settable), and a copy whose `gate` is a `Logical.MultiAnd`, where `nin` is structural: an edit of it is `param-refused` with the cause `param-structural`. | nobody: edit it by hand |
 | `subjects/threshold.cxf.json`, `subjects/threshold_integer.cxf.json` | A `Reals.GreaterThreshold` on one Real input, and a mutant of it reading the same input through `Conversions.RealToInteger` and an `Integers.GreaterThreshold`, whose `cmp.t` is an Integer: `mutant-param-refused` with the cause `param-type`. | nobody: edit it by hand |
@@ -53,8 +53,8 @@ substituting each platform's behaviour for the copy's rule leaves all of them un
 Unlike the canonical goldens, a receipt can only be produced by running the engine, so the nine
 `*.receipt.json` goldens are written by the crate's bless switch and reviewed. Each embeds the
 engine version (inside its `receipt_id`) and its subject's content id, so a workspace version
-bump re-blesses all nine (and the four tolerance ids pinned beside them are derived again), and so does re-vendoring either rule (#517), which also re-makes the
-three mutants. Their `receipt_id` is not
+bump re-blesses all nine (and the four tolerance ids pinned beside them are derived again).
+Refreshing a library rule also moves its receipts. Their `receipt_id` is not
 taken on trust: `tests/receipt_goldens.rs` cuts the `receipt_id` line and the `timings` block out
 of each golden's text and hashes the rest with a second FNV-1a-128, which must give the id the
 golden holds.

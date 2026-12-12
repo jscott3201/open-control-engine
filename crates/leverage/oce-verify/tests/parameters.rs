@@ -98,7 +98,7 @@ fn an_ambiguous_or_unknown_parameter_key_is_refused_by_its_code() {
     for key in [
         "persist.delay",
         "Time",
-        "ahu_fc_050.persist.delayTime",
+        "ahu_0016.persist.delayTime",
         "yFault",
     ] {
         let error = refused(
@@ -271,7 +271,7 @@ fn an_edit_no_pass_admits_is_param_refused_with_its_class() {
     );
     assert_eq!(
         error.path(),
-        Some("urn:cxf-library:ahu-fc-004#ahu_fc_004.rate.delta")
+        Some("urn:open-control-library:bundle:ahu_0004.rate.delta")
     );
 }
 

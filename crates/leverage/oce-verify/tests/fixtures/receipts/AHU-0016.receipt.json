@@ -6,6 +6,59 @@
     },
     "load_warnings": [],
     "load_warnings_total": 0,
+    "mutants": {
+      "caught": 3,
+      "entries": [
+        {
+          "content_id": "oce:canon1:04208f42d45157ed7b7490245e8b8b472e07370a3848c29f73ef4cafcae74d1a",
+          "digest": "fnv1a128:64e7ff6f1abed28f11a6f2a01b1d7ecb",
+          "failure": {
+            "actual": false,
+            "code": "value-mismatch",
+            "expectation": 1,
+            "expected": true,
+            "output": "urn:open-control-library:bundle:ahu_0016.yFault",
+            "t": 960.0
+          },
+          "path": "mutants/heating_threshold_high.cxf.jsonld",
+          "scenario": "both_open",
+          "status": "caught"
+        },
+        {
+          "content_id": "oce:canon1:9f431c254d2fcd1972d0d3099af27c63b8289aa46d4df2c77b01a89672a4d450",
+          "digest": "fnv1a128:82ded58f511b69fb9d3133f668b1e8b0",
+          "failure": {
+            "actual": false,
+            "code": "value-mismatch",
+            "expectation": 1,
+            "expected": true,
+            "output": "urn:open-control-library:bundle:ahu_0016.yFault",
+            "t": 960.0
+          },
+          "path": "mutants/cooling_threshold_high.cxf.jsonld",
+          "scenario": "both_open",
+          "status": "caught"
+        },
+        {
+          "content_id": "oce:canon1:82eedd94cb92b5c56dfe3fdd44be680a4bc6ef6c119bd37752ddfd036e6e7605",
+          "digest": "fnv1a128:b71a34872dfc99aaf01e5d78676fafe2",
+          "failure": {
+            "actual": true,
+            "code": "value-mismatch",
+            "expectation": 0,
+            "expected": false,
+            "output": "urn:open-control-library:bundle:ahu_0016.yFault",
+            "t": 0.0
+          },
+          "path": "mutants/no_persistence.cxf.jsonld",
+          "scenario": "both_open",
+          "status": "caught"
+        }
+      ],
+      "status": "scored",
+      "survived": 0,
+      "total": 3
+    },
     "scenarios": [
       {
         "expectations": 1,
@@ -181,13 +234,13 @@
   "comparison": {
     "mode": "exact"
   },
-  "content_id": "oce:canon1:faddaaad1ed2bc2adfaece89cbc5a5bb9fa68eccc958c800678ddaf37edf2d7b",
+  "content_id": "oce:canon1:bfe1a653a424236fc8b67497677359c845e1237564b0c1fe0c293d9c012260a9",
   "engine_version": "0.9.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:ab74b99622678e21867232c299cce050",
+  "receipt_id": "receipt:fnv1a128:6baf79d84d46e15490b7973746888af8",
   "schema": "oce/receipt/v1",
-  "spec_id": "spec:fnv1a128:21155b0b2204f4353df7751eab35d1ee",
+  "spec_id": "spec:fnv1a128:e297c2233b179506b8fd12d3c4dd00b8",
   "timings": {
     "compare_ms": 0,
     "load_ms": 0,

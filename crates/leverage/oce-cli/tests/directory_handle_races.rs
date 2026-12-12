@@ -240,7 +240,7 @@ fn pairing_layout(base: &Path, vectors: bool) -> Vec<&'static str> {
     };
     if vectors {
         let rule = crate_dir().join("../../oce-api/tests/fixtures/library_rules/AHU-0016");
-        fs::copy(rule.join("rule.cxf.jsonld"), base.join("rule.cxf.jsonld")).expect("rule");
+        fs::copy(rule.join("graph.cxf.jsonld"), base.join("rule.cxf.jsonld")).expect("rule");
         let mutant = crate_dir().join("../oce-verify/tests/fixtures/AHU-0016/mutants");
         let set = |listed: &str| {
             serde_json::json!({

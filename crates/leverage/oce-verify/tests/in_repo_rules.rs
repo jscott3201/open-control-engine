@@ -1,7 +1,7 @@
 //! The two in-repo library rules' vector files, read in place from the facade's fixtures
 //! (`crates/oce-api/tests/fixtures/library_rules/`), load as `oce/vectors/v1` and hold what the
-//! vectors note counts: 16 scenarios, 21 windows, 8 step-list inputs, every `equals` a Boolean,
-//! and 217 and 441 frames.
+//! library bundles contain: 17 scenarios, 22 windows, 9 step-list inputs, every `equals` a Boolean,
+//! and 217 and 490 frames.
 
 mod support;
 
@@ -30,15 +30,15 @@ fn windows(set: &VectorSet) -> Vec<(&str, &oce_verify::Window)> {
 }
 
 #[test]
-fn both_files_load_with_the_counts_the_note_records() {
+fn both_files_load_with_the_library_counts() {
     let (ahu_0016, ahu_0004) = (rule("AHU-0016"), rule("AHU-0004"));
     assert_eq!(
         (ahu_0016.scenarios().len(), ahu_0004.scenarios().len()),
-        (7, 9)
+        (7, 10)
     );
     assert_eq!(
         (windows(&ahu_0016).len(), windows(&ahu_0004).len()),
-        (8, 13)
+        (8, 14)
     );
     let step_lists = |set: &VectorSet| {
         set.scenarios()
@@ -47,8 +47,8 @@ fn both_files_load_with_the_counts_the_note_records() {
             .filter(|input| !input.is_constant())
             .count()
     };
-    assert_eq!(step_lists(&ahu_0016) + step_lists(&ahu_0004), 8);
-    assert_eq!((step_lists(&ahu_0016), step_lists(&ahu_0004)), (1, 7));
+    assert_eq!(step_lists(&ahu_0016) + step_lists(&ahu_0004), 9);
+    assert_eq!((step_lists(&ahu_0016), step_lists(&ahu_0004)), (1, 8));
     for set in [&ahu_0016, &ahu_0004] {
         assert_eq!(set.params(), None);
         for scenario in set.scenarios() {
@@ -86,7 +86,7 @@ fn the_clocks_give_the_frame_counts_the_note_records() {
         (300.0_f64.to_bits(), 14_400.0_f64.to_bits())
     );
     assert_eq!(ahu_0004.clock().tick_count(), 49);
-    assert_eq!(frames(&ahu_0004), 441);
+    assert_eq!(frames(&ahu_0004), 490);
     // The instants a run of AHU-0016 checks: every tick of every window, 216 of the 217 frames
     // (the tick at 900 s of `both_open` is in neither of its windows).
     let instants: u64 = windows(&ahu_0016)

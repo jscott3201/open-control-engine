@@ -128,7 +128,7 @@ cargo run -p oce-cli -- emit econ_enable.oce -o econ.cxf.json  # validate, then 
 cargo run -p oce-cli -- check econ.cxf.json                    # inputs, outputs, parameters, id
 cargo run -p oce-cli -- catalog CDL.Reals.PID                  # what each port and parameter means
 R=crates/oce-api/tests/fixtures/library_rules/AHU-0004         # a rule and its test vectors
-cargo run -p oce-cli -- verify $R/vectors.json --subject $R/rule.cxf.jsonld  # the run's receipt
+cargo run -p oce-cli -- verify $R/vectors.json --subject $R/graph.cxf.jsonld  # the run's receipt
 ```
 
 It also formats (`fmt`), imports flat CXF (`import`), lists the vocabulary (`vocab`), prints a
