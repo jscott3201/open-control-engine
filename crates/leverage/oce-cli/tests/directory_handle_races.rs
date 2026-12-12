@@ -29,6 +29,7 @@ mod support;
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -41,6 +42,29 @@ use support::{Run, crate_dir, oce_in, oce_in_guarded, scratch};
 
 /// The hang guard of a run that meets a named pipe: far longer than any run takes.
 const GUARD: Duration = Duration::from_secs(60);
+
+/// Another invocation sharing cargo's target directory must not clear or exchange our files.
+struct RaceDir(PathBuf);
+
+impl RaceDir {
+    fn new(test: &str, layout: impl FnOnce(&str) -> PathBuf) -> Self {
+        Self(layout(&format!("{test}-{}", std::process::id())))
+    }
+}
+
+impl std::ops::Deref for RaceDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for RaceDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 /// One byte past an engine's CXF bound.
 fn over_the_bound() -> u64 {
@@ -136,7 +160,7 @@ fn outputs_swapped_for_a_link_mid_write_never_carries_a_curve_out_of_dir() {
     // `victim/0` a link back to `out/outl/0`; once `out/outputs/0` exists, `outputs` and `outl`
     // exchange, so every later folder and curve is made while `outputs` names the victim.
     const RUNS: usize = 20;
-    let dir = run_layout("handle_race_outputs", "pass");
+    let dir = RaceDir::new("handle_race_outputs", |name| run_layout(name, "pass"));
     let (out, victim) = (dir.join("out"), dir.join("victim"));
     fs::create_dir_all(dir.join("probe/a")).expect("probe");
     fs::create_dir_all(dir.join("probe/b")).expect("probe");
@@ -273,7 +297,7 @@ fn pairing_layout(base: &Path, vectors: bool) -> Vec<&'static str> {
 
 fn no_pairing_across_folders(test: &str, vectors: bool) {
     const RUNS: usize = 300;
-    let base = scratch(test);
+    let base = RaceDir::new(test, scratch);
     let args = pairing_layout(&base, vectors);
     let (a, b) = (base.join("cur"), base.join("alt"));
     if !exchangeable(&a, &b) {
@@ -321,14 +345,73 @@ fn a_vector_folder_exchanged_mid_run_never_pairs_the_set_with_another_folders_mu
 }
 
 /// `base/d/t.oce` (a text file that is not canonical) and `base/victim.oce` outside `d`.
-fn fmt_layout(test: &str) -> (PathBuf, Vec<u8>, Vec<u8>) {
-    let base = scratch(test);
+fn fmt_layout(test: &str) -> (RaceDir, Vec<u8>, Vec<u8>) {
+    let base = RaceDir::new(test, scratch);
     fs::create_dir_all(base.join("d")).expect("d");
     let fixtures = crate_dir().join("../oce-author/tests/fixtures/text/fmt");
     let text = fs::read(fixtures.join("comments.in.oce")).expect("text");
     let victim = fs::read(fixtures.join("sections.in.oce")).expect("victim");
     fs::write(base.join("victim.oce"), &victim).expect("victim");
     (base, text, victim)
+}
+
+/// Start fresh after joining the swapper. Never follow a leftover link with the raw input.
+fn reset_fmt_pair(base: &Path, text: &[u8], victim: &[u8]) {
+    let d = base.join("d");
+    fs::remove_dir_all(&d).expect("reset: remove d");
+    fs::create_dir(&d).expect("reset: create d");
+    fs::File::create_new(d.join("t.oce"))
+        .expect("reset: create fresh t.oce")
+        .write_all(text)
+        .expect("reset: write t.oce");
+    std::os::unix::fs::symlink("../victim.oce", d.join("t.alt")).expect("reset: link");
+    assert_eq!(
+        fs::read(base.join("victim.oce")).expect("reset: victim"),
+        victim,
+        "reset: victim changed"
+    );
+}
+
+#[test]
+fn simultaneous_fmt_layouts_are_independent() {
+    const CHILD: &str = "OCE_FMT_LAYOUT_CHILD";
+    let (base, text, victim) = fmt_layout("handle_race_isolation");
+    reset_fmt_pair(&base, &text, &victim);
+    if std::env::var_os(CHILD).is_some() {
+        std::io::stdout()
+            .write_all(b"second layout ready\n")
+            .expect("signal setup");
+        return;
+    }
+    let (t, alt) = (base.join("d/t.oce"), base.join("d/t.alt"));
+    if !exchangeable(&t, &alt) {
+        return;
+    }
+    // Force the link into place, then let a second process set up and tear down the
+    // same named fixture. Neither operation may disturb the pair we are about to reset.
+    renameat_with(CWD, &t, CWD, &alt, RenameFlags::EXCHANGE).expect("exchange");
+    let child = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--nocapture", "--exact"])
+        .arg(std::thread::current().name().expect("test name"))
+        .env(CHILD, "1")
+        .output()
+        .expect("run second layout");
+    assert!(child.status.success(), "{child:?}");
+    assert!(
+        String::from_utf8_lossy(&child.stdout).contains("second layout ready"),
+        "{child:?}"
+    );
+    assert_eq!(
+        fs::read_link(&t).expect("parent link"),
+        Path::new("../victim.oce")
+    );
+    assert_eq!(fs::read(&alt).expect("parent text"), text);
+    reset_fmt_pair(&base, &text, &victim);
+    assert_eq!(fs::read(&t).expect("fresh text"), text);
+    assert_eq!(
+        fs::read_link(&alt).expect("fresh link"),
+        Path::new("../victim.oce")
+    );
 }
 
 #[test]
@@ -338,8 +421,7 @@ fn a_link_exchanged_in_for_the_file_fmt_rewrites_is_never_read_or_written_throug
     let canonical_victim = oce_in(&base, &["fmt", "victim.oce"], b"").stdout;
     assert!(!canonical_victim.is_empty());
     let (d, t, alt) = (base.join("d"), base.join("d/t.oce"), base.join("d/t.alt"));
-    fs::write(&t, &text).expect("t");
-    std::os::unix::fs::symlink("../victim.oce", &alt).expect("link");
+    reset_fmt_pair(&base, &text, &victim);
     if !exchangeable(&t, &alt) {
         return;
     }
@@ -357,11 +439,7 @@ fn a_link_exchanged_in_for_the_file_fmt_rewrites_is_never_read_or_written_throug
             );
         }
         assert_eq!(fs::read(base.join("victim.oce")).expect("victim"), victim);
-        // Reset: the text file at `t.oce`, the link at `t.alt`.
-        let _ = fs::remove_file(&t);
-        let _ = fs::remove_file(&alt);
-        fs::write(&t, &text).expect("t");
-        std::os::unix::fs::symlink("../victim.oce", &alt).expect("link");
+        reset_fmt_pair(&base, &text, &victim);
     }
     assert!(
         answers.contains_key("output-not-a-file"),
@@ -396,7 +474,7 @@ fn a_named_pipe_exchanged_in_for_a_document_or_for_fmts_file_never_blocks_a_run(
     // kind; a blocking open would wait for a writer forever, which the guard turns into a
     // failure.
     const RUNS: usize = 100;
-    let dir = run_layout("handle_race_pipe_spec", "pass");
+    let dir = RaceDir::new("handle_race_pipe_spec", |name| run_layout(name, "pass"));
     fifo(&dir.join("spec.fifo"));
     if !exchangeable(&dir.join("spec.json"), &dir.join("spec.fifo")) {
         return;
