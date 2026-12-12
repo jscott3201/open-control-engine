@@ -16,6 +16,8 @@ if [ -r "${truthiness_helper}" ]; then
 fi
 cd "$(git rev-parse --show-toplevel)"
 
+# This allowlist assumes `cargo clippy --workspace` without `--all-targets`.
+# If linting test targets, remove scripts/: tests include scripts/authority_claims/native.rs.
 only_allowlisted_paths() {
   local path
   while IFS= read -r -d '' path; do
