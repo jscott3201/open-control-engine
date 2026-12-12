@@ -180,6 +180,9 @@ pub enum EngineStateError {
     /// Durable restore was attempted after the target crossed a mutation boundary.
     #[error("durable restore target has already crossed a mutation boundary")]
     DurableTargetAdvanced,
+    /// Run-seed conversion requires a pristine load with no live frame artifacts.
+    #[error("engine is not pristine for run-seed conversion")]
+    NotPristine,
     /// A block state region violates its class-specific invariant.
     #[error("invalid state for block '{block}': {detail}")]
     InvalidBlockState {

@@ -75,7 +75,7 @@ fn moving_mean(id: &str, n: i64) -> Vec<String> {
 
 /// Moving-mean leaves with the given windows, every `u`/`trigger` driven by the root's boundary
 /// inputs `M.u` / `M.trigger`.
-fn moving_mean_document(windows: &[i64]) -> Vec<u8> {
+pub(super) fn moving_mean_document(windows: &[i64]) -> Vec<u8> {
     let ids: Vec<String> = (0..windows.len())
         .map(|i| format!("http://example.org#M.mean{i}"))
         .collect();
