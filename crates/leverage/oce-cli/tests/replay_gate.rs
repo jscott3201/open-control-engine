@@ -23,6 +23,7 @@ fn golden(rule: &str) -> Vec<u8> {
 
 #[test]
 fn library_sources_emit_the_copied_graphs_and_mutants() {
+    let mut checked = 0;
     for rule in ["AHU-0016", "AHU-0004"] {
         let dir = crate_dir().join(LIBRARY).join(rule);
         for folder in [dir.clone(), dir.join("mutants")] {
@@ -49,11 +50,17 @@ fn library_sources_emit_the_copied_graphs_and_mutants() {
                 let original: serde_json::Value =
                     serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
                 let version = "S231:translationSoftwareVersion";
+                assert!(
+                    emitted["@graph"][0][version].is_string(),
+                    "{path:?}: expected a string for {version}"
+                );
                 emitted["@graph"][0][version] = original["@graph"][0][version].clone();
                 assert_eq!(emitted, original, "{path:?}");
+                checked += 1;
             }
         }
     }
+    assert_eq!(checked, 7, "two graphs and five mutants");
 }
 
 #[test]

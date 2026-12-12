@@ -5,7 +5,7 @@ The commit records provenance only. The engine does not pin the library or need 
 for any gate. Change a rule upstream, then copy the files again and update this table.
 
 - **Library commit:** `c76da45404f4efa66980ef4c59aad47fb34f88f4`
-- **Library `ENGINE_PIN`:** `605c8000c0b26e23d02cd86ff6bd60bd55b34831` (v0.9.0)
+- **Library `ENGINE_PIN`:** `605c8000c0b26e23d02cd86ff6bd60bd55b34831` (engine 0.9.0)
 - **License:** open-control-library is dual-licensed MIT OR Apache-2.0, the same terms as this
   repository. The copies keep those terms.
 
