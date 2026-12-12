@@ -2910,6 +2910,28 @@ windows_clears_shared_report() {
   edit_release_gate "$1" 's|rm -f target/nextest/ci-windows/|rm -f target/nextest/ci/|'
 }
 
+windows_report_cleared_after_suite() {
+  edit_release_gate "$1" '
+    /^  std-build-windows:$/,/^  [^ ]/ {
+      /- run: rm -f target\/nextest\/ci-windows\/junit\.xml$/d
+      /- run: test -s target\/nextest\/ci-windows\/junit\.xml$/i\
+      - run: rm -f target/nextest/ci-windows/junit.xml
+    }'
+}
+
+windows_report_checked_before_suite() {
+  edit_release_gate "$1" '
+    /^  std-build-windows:$/,/^  [^ ]/ {
+      /- run: test -s target\/nextest\/ci-windows\/junit\.xml$/d
+      /- run: rm -f target\/nextest\/ci-windows\/junit\.xml$/i\
+      - run: test -s target/nextest/ci-windows/junit.xml
+    }'
+}
+
+windows_clears_report_with_suffix() {
+  edit_release_gate "$1" 's|rm -f target/nextest/ci-windows/junit\.xml$|&.old|'
+}
+
 windows_report_requirement_dropped() {
   edit_release_gate "$1" '/^  std-build-windows:$/,/^  [^ ]/ {/^      - run: test -s target\/nextest\/ci-windows\/junit.xml$/d;}'
 }
@@ -3888,6 +3910,12 @@ run_case windows-build-dropped fail windows_build_dropped \
 run_case windows-uses-shared-profile fail windows_uses_shared_profile \
   "the Windows cell runs the workspace suite with ci-windows and hard-fail-on-zero-tests"
 run_case windows-clears-shared-report fail windows_clears_shared_report \
+  "the Windows cell clears its report before running the suite"
+run_case windows-report-cleared-after-suite fail windows_report_cleared_after_suite \
+  "the Windows cell clears its report before running the suite"
+run_case windows-report-checked-before-suite fail windows_report_checked_before_suite \
+  "the Windows cell requires its report after running the suite"
+run_case windows-clears-report-with-suffix fail windows_clears_report_with_suffix \
   "the Windows cell clears its report before running the suite"
 run_case windows-report-requirement-dropped fail windows_report_requirement_dropped \
   "the Windows cell refuses an absent or empty nextest report"

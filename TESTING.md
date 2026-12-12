@@ -508,9 +508,9 @@ handles for more than two seconds. The suite timeout is 15 minutes except in `ci
 inherits `ci` and allows the Windows workspace suite 30 minutes (issue #979). `ci-release` inherits `ci` so
 runner semantics cannot drift between debug and release codegen; `ci-release-workspace` inherits it
 as well and belongs to one command, the gate script's release-codegen run of the whole workspace,
-so that run has a report no other run writes. Each writes JUnit under
-`target/nextest/<profile>/junit.xml`; the Windows cell clears its report before the run and
-requires a non-empty report afterwards.
+so that run has a report no other run writes. Every CI nextest cell clears its cached JUnit
+report at `target/nextest/<profile>/junit.xml` before the run and requires a non-empty report
+afterwards.
 
 > nextest does **not** run doctests (a stable-Rust limitation). A complete local/CI test pass is
 > therefore always **two commands**: `cargo nextest run` **and** `cargo test --doc`.

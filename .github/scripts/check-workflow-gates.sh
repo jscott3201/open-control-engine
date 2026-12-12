@@ -373,6 +373,8 @@ require_windows_cell() {
   require_job_pattern "$path" 'std-build-windows' \
     '^[[:space:]]*cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail$' \
     'the Windows cell runs the workspace suite with ci-windows and hard-fail-on-zero-tests'
+  require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: rm -f target/nextest/ci-windows/junit\.xml$' \
+    'the Windows cell clears its report before running the suite'
   require_job_order "$path" 'std-build-windows' 'run: rm -f target/nextest/ci-windows/junit.xml' \
     'cargo nextest run --workspace' 'the Windows cell clears its report before running the suite'
   require_job_line "$path" 'std-build-windows' \
@@ -380,6 +382,9 @@ require_windows_cell() {
     'the Windows cell excludes exactly the strict-bit binaries'
   require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: test -s target/nextest/ci-windows/junit\.xml$' \
     'the Windows cell refuses an absent or empty nextest report'
+  require_job_order "$path" 'std-build-windows' 'cargo nextest run --workspace' \
+    'run: test -s target/nextest/ci-windows/junit.xml' \
+    'the Windows cell requires its report after running the suite'
 }
 
 # The top-level events of a workflow's block-map `on:`, one per line, sorted.
@@ -2179,10 +2184,10 @@ require_toml_table "$NEXTEST_CONFIG" 'profile.ci-release-workspace' 'inherits = 
 require_toml_table "$NEXTEST_CONFIG" 'profile.ci-release-workspace.junit' \
   'report-name = "open-control-ci-release-workspace"' \
   'the release-codegen workspace profile only names its report'
-# And the whole file is pinned to the line (issue #566). `ci` and `ci-release` are the profiles
-# every other gate command runs under, and `default` is what they inherit: a `default-filter`, a
-# `retries` above 0, an override table, a setup script or a test group added to any of them
-# narrows or softens every per-PR suite while each command and report stays in place. Comment lines
+# And the whole file is pinned to the line (issue #566). The other gate commands use `ci`,
+# `ci-windows` or `ci-release`. A `default-filter`, a `retries` above 0, an override table, a setup
+# script or a test group in `default`, `ci`, `ci-windows`, `ci-release` or `ci-release-workspace`
+# can narrow or soften a suite while its command and report stay in place. Comment lines
 # and blank lines may change; a change to a key, or a comment after one, is a change to this pin.
 pinned_nextest_config="$(cat <<'EOF'
 nextest-version = { required = "0.9.143", recommended = "0.9.143" }
