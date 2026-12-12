@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "oce/registry/v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bundles", "engine_version", "schema"],
+  "properties": {
+    "schema": {"const": "oce/registry/v1"},
+    "engine_version": {"$ref": "#/$defs/version"},
+    "bundles": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {"$ref": "#/$defs/row"},
+      "description": "Strict ASCII id order. The reader checks uniqueness, paths, stamp agreement, file sets and aggregate byte limits."
+    }
+  },
+  "$defs": {
+    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,4})(\\.(0|[1-9][0-9]{0,4})){2}$"},
+    "content": {"type": "string", "pattern": "^oce:canon1:[0-9a-f]{64}$"},
+    "text": {"type": "string", "maxLength": 1024},
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes", "path", "sha256"],
+      "properties": {
+        "bytes": {"type": "integer", "minimum": 0, "maximum": 16777216},
+        "path": {
+          "type": "string", "maxLength": 256,
+          "pattern": "^(card\\.md|diagram\\.svg|graph\\.oce|graph\\.cxf\\.jsonld|vectors\\.json|receipt\\.json|class-manifest\\.json|interface\\.json|overview\\.svg|source\\.md|specialization(\\.schema)?\\.json|mutants/[a-zA-Z0-9_.-]+\\.(oce|cxf\\.jsonld))$"
+        },
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "stamp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["content_id", "engine_version", "spec_id", "mutants"],
+      "properties": {
+        "content_id": {"$ref": "#/$defs/content"},
+        "engine_version": {"$ref": "#/$defs/version"},
+        "spec_id": {"type": "string", "pattern": "^spec:fnv1a128:[0-9a-f]{32}$"},
+        "mutants": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["caught", "total"],
+          "properties": {
+            "caught": {"type": "integer", "minimum": 1, "maximum": 29},
+            "total": {"type": "integer", "minimum": 1, "maximum": 29}
+          }
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "required": ["id", "name", "equipment", "g36", "derived_from", "kind", "status", "path", "content_id", "verified", "files"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,251}$"},
+        "name": {"$ref": "#/$defs/text", "minLength": 1},
+        "equipment": {"type": "string", "pattern": "^[a-zA-Z0-9_.-]+$", "maxLength": 1024},
+        "derived_from": {"type": ["string", "null"], "pattern": "^ocl:[a-zA-Z0-9][a-zA-Z0-9_-]{0,251}$"},
+        "kind": {"enum": ["fault", "routine"]},
+        "method": {"enum": ["rule", "statistical", "ml", "meta"]},
+        "status": {"enum": ["draft", "verified", "reference"]},
+        "path": {"type": "string", "maxLength": 256},
+        "files": {"type": "array", "minItems": 5, "maxItems": 64, "items": {"$ref": "#/$defs/file"}},
+        "verified": {},
+        "content_id": {},
+        "g36": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/text"}]}
+      },
+      "oneOf": [
+        {
+          "required": ["method"],
+          "properties": {
+            "kind": {"const": "fault"},
+            "status": {"enum": ["draft", "verified"]},
+            "path": {"pattern": "^faults/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_-]+$"}
+          }
+        },
+        {
+          "not": {"required": ["method"]},
+          "properties": {
+            "kind": {"const": "routine"},
+            "status": {"const": "reference"},
+            "g36": {"type": "string"},
+            "path": {"pattern": "^routines/g36/([a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+$"}
+          }
+        }
+      ],
+      "if": {"properties": {"status": {"const": "draft"}}},
+      "then": {"properties": {"verified": {"type": "null"}, "content_id": {"type": "null"}}},
+      "else": {"properties": {"verified": {"$ref": "#/$defs/stamp"}, "content_id": {"$ref": "#/$defs/content"}}}
+    }
+  }
+}

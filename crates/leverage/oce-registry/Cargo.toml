@@ -1,0 +1,22 @@
+[package]
+name = "oce-registry"
+description = "Bounded registry lookup and offline verification of Open Control Library bundles."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+oce-api.workspace = true
+oce-author = { path = "../oce-author" }
+oce-verify = { path = "../oce-verify" }
+serde = { workspace = true, features = ["std"] }
+serde_json.workspace = true
+sha2 = "0.10"
