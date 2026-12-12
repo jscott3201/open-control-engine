@@ -842,7 +842,7 @@ exit: 0
     },
     {
       "code": 2,
-      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered"
+      "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered"
     }
   ],
   "finding_codes": [

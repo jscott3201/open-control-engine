@@ -266,6 +266,89 @@ fn file_and_stdin_modes_snapshots_and_tick_identity() {
 }
 
 #[test]
+fn only_checked_execution_refuses_a_live_divide_by_zero() {
+    let subject = "../../../tests/fixtures/checked_execution/divide_stage.jsonld";
+    let csv = b"time,urn:seq#denominator,urn:seq#healthy,urn:seq#numerator\n0,0,true,1\n";
+    let run = |mode: &str| oce(&["replay", subject, "-", "--mode", mode], csv);
+    let checked = run("checked");
+    assert_eq!(checked.code, 1);
+    let trace = &checked.report()["trace"];
+    assert_eq!(trace["status"], json!([4]));
+    assert_eq!(
+        trace["refusals"],
+        json!([{"cause":"engine","frame":0,"tag":9}])
+    );
+
+    let reference = run("reference");
+    assert_eq!(reference.code, 0);
+    let trace = &reference.report()["trace"];
+    assert_eq!(trace["status"], json!([0]));
+    assert_eq!(trace["refusals"], json!([]));
+    assert_eq!(trace["outputs"][0]["values"], json!([0]));
+}
+
+#[test]
+fn a_negative_grid_start_is_a_tick_and_requires_a_step() {
+    let csv = b"time,TZon,TSet\n-5,293,295\n0,294,295\n";
+    let args = [
+        "replay",
+        SUBJECT,
+        "-",
+        "--grid-start",
+        "-5",
+        "--grid-step",
+        "5",
+    ];
+    let run = oce(&args, csv);
+    assert_eq!(run.code, 0);
+    assert_eq!(run.report()["trace"]["times"], json!([-5.0, 0.0]));
+    let missing_step = oce(&args[..5], csv);
+    assert_eq!(missing_step.code, 2);
+    assert!(missing_step.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&missing_step.stderr).contains("--grid-step"));
+}
+
+#[test]
+fn invalid_run_options_precede_subject_and_csv_reads() {
+    let dir = scratch("replay_unread");
+    let path = dir.join("oversized.csv");
+    fs::write(&path, CSV).unwrap();
+    let oversized = path.to_str().unwrap();
+    error(
+        &["replay", SUBJECT, oversized, "--max-source-bytes", "1"],
+        b"",
+        "input-too-large",
+    );
+    for flags in [
+        &["--grid-step", "0"][..],
+        &["--grid-step", "-1"],
+        &["--grid-step", "inf"],
+        &["--grid-step", "NaN"],
+        &["--grid-step", "5", "--grid-start", "inf"],
+        &["--grid-step", "5", "--grid-start", "NaN"],
+        &["--snapshot-every", "0"],
+        &["--origin", "bad"],
+    ] {
+        for (subject, csv) in [
+            (SUBJECT, oversized),
+            (SUBJECT, "missing.csv"),
+            ("missing.oce", oversized),
+        ] {
+            let mut args = vec!["replay", subject, csv, "--max-source-bytes", "1"];
+            args.extend_from_slice(flags);
+            let run = oce(&args, b"");
+            assert_eq!(run.code, 2, "{args:?}");
+            let report = run.report();
+            assert_eq!(report.get("form"), Some(&serde_json::Value::Null));
+            let refusal = &report["errors"][0];
+            assert_eq!(refusal["code"], "replay-refused", "{args:?}: {report}");
+            assert!(refusal.get("at").is_none());
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn no_data_is_not_a_success_and_nan_is_missing_even_when_infinity_is_admitted() {
     let run = oce(&["replay", SUBJECT, "-"], b"time,TZon,TSet\n");
     assert_eq!(run.code, 1);
@@ -282,8 +365,10 @@ fn no_data_is_not_a_success_and_nan_is_missing_even_when_infinity_is_admitted() 
             "--retain-inputs",
         ];
         let nan = oce(&args, b"time,TZon,TSet\n0,NaN,295\n");
+        assert_eq!(nan.code, 1);
         assert_eq!(nan.report()["trace"]["status"], json!([3]));
         let inf = oce(&args, b"time,TZon,TSet\n0,inf,295\n");
+        assert_eq!(inf.code, if policy == "refuse" { 1 } else { 0 });
         let t = &inf.report()["trace"];
         assert_eq!(t["non_finite"], policy);
         assert_eq!(

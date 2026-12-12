@@ -5,15 +5,17 @@ The `oce` command-line tool (M2; design note [`docs/design/authoring-layer.md`](
 [`oce-author`](../oce-author/README.md), [`oce-vocab`](../oce-vocab/README.md) and the facade, and
 (M3; [vectors note](../../../docs/design/vectors.md), "CLI", decision 34; issue #522) `verify`
 over [`oce-verify`](../oce-verify/README.md), with `--commission` for a commissioning spec (M3;
-[commissioning note](../../../docs/design/commissioning.md), "CLI"; issue #664), (M3; [content-id note](../../../docs/design/content-id.md),
+[commissioning note](../../../docs/design/commissioning.md), "CLI"; issue #664),
+`replay` over `oce-replay` for a CSV trace ([replay note](../../../docs/design/replay.md);
+issue #961), (M3; [content-id note](../../../docs/design/content-id.md),
 "Mapping table for the library re-stamp"; issue #513) `id` over the facade, (M3; [check note](../../../docs/design/check.md);
 issue #574) `check` over the facade, (M3; [importer note](../../../docs/design/importer.md); issue #514) `import`
 over `oce-author`'s CXF importer and (M3; [diff note](../../../docs/design/diff.md), "CLI",
 decisions 1 and 16; issue #668) `diff` over [`oce-diff`](../oce-diff/README.md). A leverage crate
 and the first binary above the facade (the engine crates ship none); it depends on `oce-api` and
 the leverage crates `oce-author`, `oce-vocab`, `oce-replay`, `oce-verify` and `oce-diff` only, opens no
-listener, and every engine it loads is a throwaway: the validator's, the verifier's, the one `id`
-loads to name a document or `check` to report on one, or the two `diff` loads to compare two.
+listener, and uses fresh engines for validation, verification, replay, document identification,
+load reports and comparisons.
 Package `oce-cli`, binary `oce`,
 `publish = false`. Arguments are parsed with `clap` (derive, no colour).
 
@@ -29,10 +31,11 @@ oce verify <VECTORS> --subject <FILE> [--subject-form cxf|text|wire] [--out <DIR
 oce verify --commission <SPEC> [--reference <N>] [--out <DIR>] [--bounds]
            [--data trended|synthetic] [--deny-warnings] [--timings]
                                                  one commissioning reference run on its trends
+oce replay <FILE> <CSV> [--from cxf|text|wire] [--format json|canonical] [OPTIONS]
+                                                 CSV observations as a per-frame trace
 oce id <FILE> [--from cxf|text|wire] [--namespace <NS>] [--json]
                                                  the canonical content id, alone on stdout
 oce check <FILE> [--from cxf|text|wire] [--namespace <NS>]
-oce replay <FILE> <CSV> [--from cxf|text|wire] [--format json|canonical] [OPTIONS]
                                                  the load report a vector set or a spec binds to
 oce import <FILE> [-o <OUT>] [--wire]            flat CXF into canonical text (or the wire form)
 oce diff <BASE> <HEAD> [--from cxf|text|wire] [--no-renames] [--format json|markdown]
@@ -127,7 +130,9 @@ The subject follows `id`'s three forms and size limits, with the default authore
 Either path can be `-` (subject stdin requires `--from`); both together give `stdin-twice`.
 Both paths come from the caller; no path is opened from CSV data. Files must be regular and
 fit their bounds both at metadata inspection and while reading. The entire CSV is byte-bounded
-even if replay stops early; only rows consumed by replay are parsed.
+even if replay stops early; only rows consumed by replay are parsed. Before reading either
+input, replay checks limits, the origin, a finite grid start, a finite positive grid step
+and a nonzero snapshot interval. Invalid values give `replay-refused` at the command.
 
 - **Columns.** `oce_replay::CsvSource` reads a comma-separated header with unique names.
   Supply one column per input, named by the final dot-separated component of its path.
@@ -160,7 +165,7 @@ refused frame. Exit `2` means no usable trace: a subject or read error, `replay-
 the JSON error report; check the exit before reading bytes. `--render always` adds counts
 or errors on stderr.
 
-Default `--format json` is an `oce-report/1` object with `csv`, `form` when known,
+Default `--format json` is an `oce-report/1` object with `csv`, `form` (`null` until known),
 `content_id` after load and `trace` on exits 0 and 1. Read fields by name; for example,
 select the unique Boolean `trace.outputs[]` with `path` ending in `.yFault`. Pair
 `values[i]` with `trace.times[i]` in model seconds and **check `trace.status[i]` first**:
@@ -173,7 +178,11 @@ are `0x` plus 16 hex digits of IEEE bits). `--retain-inputs` fills `inputs` inst
 `null`. `input_definitions` lists paths, policies and kind tags (Real 0, Integer 1,
 Boolean 2, Enum 3). `substitution_mask`, when present, uses one bit per input in that
 order, low bit first, each row byte-aligned. `diagnostics` and `refusals` are sparse,
-indexed by zero-based `frame`; engine refusals carry the canonical tag. `--snapshot-every N`
+indexed by zero-based `frame`. Diagnostic `level` 0 means Warning. Engine refusal `tag`
+values are 0 InputType, 1 InputNonFinite, 2 InputDomain, 3 NonFiniteTime, 4 TimeOutOfRange,
+5 TimeRegression, 6 NonFiniteTimeStep, 7 ModelTimeUnrepresentable, 8 Run, 9 Numeric and
+10 WarningStorage. Missing-input refusals identify the slot and path instead.
+`--snapshot-every N`
 and repeated `--snapshot-at ROW` include post-row snapshot bytes. `execution_mode`,
 `non_finite`, `time_base`, `origin`, refusal and duplicate policies and limits record the run.
 For byte comparisons use `--format canonical`: exactly `Trace::canonical_bytes()` without
@@ -634,9 +643,9 @@ oce import rule.cxf.jsonld | oce diff draft.oce - --from text
 
 | Exit | Meaning | When |
 | --- | --- | --- |
-| `0` | yes | `validate` and `emit`: no error finding (warning findings, today only `stage-zero-hold`, included); `fmt --check`: canonical; `catalog`: the ports resolve; `verify`: every scenario passed, under `--require-mutants-caught` the set lists a mutant and none survived, under `--deny-warnings` no warning; `verify --commission`: every compared output passed, under `--deny-warnings` no load or run-time warning; `id`: the input has an id; `check`: the document loads, with or without load warnings; `import`: the document is imported and written; `diff`: the diff is `equal`; `fmt`, `fmt --write`, `vocab`, `--help`, `--version` |
-| `1` | no | an error finding (`validate`, `emit`, which then writes nothing, and `check` of a text or wire file); `fmt --check`: not canonical; `catalog`: an unknown class, or the class rules refuse the parameter table (including a required parameter with no default); `verify`: a scenario failed or the set is `no_data`, or, under their flags, a surviving mutant, a set that lists no mutant, or a warning; `verify --commission`: an output failed or the run is `no_data`, or, under `--deny-warnings`, a warning; `diff`: any difference, a reordering or a comment included |
-| `2` | error | the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, or under `aligned-grid` with no `sampling`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `check`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
+| `0` | yes | `validate` and `emit`: no error finding (warning findings, today only `stage-zero-hold`, included); `fmt --check`: canonical; `catalog`: the ports resolve; `verify`: every scenario passed, under `--require-mutants-caught` the set lists a mutant and none survived, under `--deny-warnings` no warning; `verify --commission`: every compared output passed, under `--deny-warnings` no load or run-time warning; `replay`: nonempty trace with every frame executed, including substitutions; `id`: the input has an id; `check`: the document loads, with or without load warnings; `import`: the document is imported and written; `diff`: the diff is `equal`; `fmt`, `fmt --write`, `vocab`, `--help`, `--version` |
+| `1` | no | an error finding (`validate`, `emit`, which then writes nothing, and `check` of a text or wire file); `fmt --check`: not canonical; `catalog`: an unknown class, or the class rules refuse the parameter table (including a required parameter with no default); `verify`: a scenario failed or the set is `no_data`, or, under their flags, a surviving mutant, a set that lists no mutant, or a warning; `verify --commission`: an output failed or the run is `no_data`, or, under `--deny-warnings`, a warning; `replay`: empty trace or any skipped or refused frame; `diff`: any difference, a reordering or a comment included |
+| `2` | error | the question could not be answered: a usage error (clap), stdin without `--from`, an unknown extension, a missing path or a directory, an unreadable or over-size input, a parse refusal, a malformed `--namespace` or `--param`, `--write` on stdin or a wire file, a failed write, or a stdout that cannot be written; for `verify`, also a refused vector file, a subject that does not load, an unresolved name, an uncovered window, an invalid or unreadable mutant, or a run refusal; for `verify --commission`, also a refused spec, mapping, unit or key, a spec with several references and no `--reference`, a reference with no `cxf` or `window`, or under `aligned-grid` with no `sampling`, an unreadable, over-size or refused trend source, a path out of the spec's directory, a CXF that does not load, an engine refusal of a frame, a comparison the limits refuse, an `--out` whose `outputs/` or a regular `receipt.json` exists; for both forms of `verify`, an `--out` whose `receipt.json` is an input; for `replay`, also stdin twice, a subject that does not load, `replay-refused` (options, mapping, CSV or run), or `report-too-large`; for `id`, also a document the engine does not load, an authored file with an error finding, or `--namespace` beside a CXF document; for `check`, also a CXF document the engine does not load, `--namespace` beside a CXF document, or a report over 32 MiB (`report-too-large`); for `import`, also a document the importer refuses, a sequence the output form cannot spell, or an `-o` name that reads as another form (`import` never exits `1`); for `emit` and `import`, an `-o` that is the input file; for `emit`, `import`, `fmt --write` and both forms of `verify --out`, an output that is a symbolic link, a directory or another non-file; for `diff`, also a mixed pair, stdin on both sides, a CXF side the engine does not load, or a document whose blocks are not named under its root |
 
 ## Output
 
@@ -683,7 +692,7 @@ present:
 | --- | --- | --- |
 | `tool` | `"oce"` | |
 | `schema` | `"oce-report/1"` | the report contract's version; a breaking change bumps it |
-| `command` | string | `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `id`, `check`, `import` or `diff` |
+| `command` | string | `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `replay`, `id`, `check`, `import` or `diff` |
 | `input` | string or `null` | the input path as given, `-` for stdin (the vector file for `verify`, the spec for `verify --commission`, the base for `diff`); `null` for `catalog` and `vocab` |
 | `ok` | boolean | `true` exactly when the exit is `0` |
 | `findings` | array | the answers that make the exit `1` (below) |
@@ -724,7 +733,7 @@ Command keys:
 | `fmt` | `form` (`text`, `wire`, or `null` before the form is known); with `--check`, `canonical` (whether the input is already canonical **in its own form**: text against `fmt`, wire against the canonical wire writer); with `--write`, only once the file is known canonical on disk (unchanged, or rewritten), `changed` and `output` (absent from a failed write's report) |
 | `catalog` | without a class, `classes`; with one, `class` (`null` when the class is unknown or a `--param` is malformed) and `params` (the `--param` strings as given). A class is one closed object, the same in both ([below](#a-catalog-class)) |
 | `vocab` | `keywords`, `types`, `tags`, `base_units`, `scale_factors` ([below](#scale-factors)), `parse_codes`, `finding_codes` (each with `stage`), `wire_codes`, `import_codes` (`oce_author::IMPORT_ERROR_CODES`, in order), `error_codes`, `vector_codes` and `verify_codes` (`oce-verify`'s load, bind and run codes, pinned to its lists), `spec_codes`, `source_codes`, `unit_codes` and `frame_refusal_codes` (`verify --commission`: the spec reader's codes, and the causes of `source-refused`, `unit-refused` and `frame-refused`, each pinned to `oce-verify`'s list), `diff_codes` (`oce_diff::DiffError::CODES`, in order, the two of the blob comparison `diff` never reads included), `exit_codes` (each `{ "code", "meaning" }`), `enumerations` (below) |
-| `replay` | `csv`; `form` when resolved, `stages` for authored validation, `content_id` after load and `trace` on exits `0` and `1` ([above](#oce-replay)) |
+| `replay` | `csv`; `form` (`null` until resolved), `stages` for authored validation, `content_id` after load and `trace` on exits `0` and `1` ([above](#oce-replay)) |
 | `id` | `form` (`cxf`, `text`, `wire`, or `null` before the form is known); `content_id`, only when the input has one (so only with `--json`, exit `0`); `stages` as for `validate`, only once a validation stage of a text or wire file ran (absent after a read, parse or namespace refusal, and for a CXF document) |
 | `check` | `form` and `stages` as for `id`; at exit `0` only, the load keys ([above](#oce-check)): `content_id` (the line `id` prints, without its line feed), `block_count` (an integer), `inputs` (each `{ "path", "type", "enumeration", "min", "max", "unit", "quantity", "display_unit" }`), `outputs` (each `{ "path", "driver_path", "type", "enumeration", "unit", "quantity", "display_unit" }`), `parameters` (each `{ "path", "type", "enumeration", "value", "min", "max" }`), `load_warnings` (codes, at most 64) and `load_warnings_total`. `type` is `Real`, `Integer`, `Boolean`, `String` or `Enum`, `enumeration` an Enum's class path or `null`, each value `{ "kind", "value" }` or `null` where absent, each label a string or `null` |
 | `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: no validation stage runs |

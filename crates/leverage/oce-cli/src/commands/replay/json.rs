@@ -138,18 +138,18 @@ impl Serialize for Columns<'_> {
         }))))?;
         map.serialize_entry(
             "duplicate_time",
-            if meta.duplicate_time == DuplicateTime::Allow {
-                "allow"
-            } else {
-                "refuse"
+            match meta.duplicate_time {
+                DuplicateTime::Allow => "allow",
+                DuplicateTime::Refuse => "refuse",
             },
         )?;
         map.serialize_entry(
             "execution_mode",
-            if meta.execution_mode == ExecutionMode::Checked {
-                "checked"
-            } else {
-                "reference"
+            match meta.execution_mode {
+                ExecutionMode::Checked => "checked",
+                ExecutionMode::Reference => "reference",
+                // Non-exhaustive facade enum: never label a future mode as Reference.
+                _ => "unknown",
             },
         )?;
         map.serialize_entry("ignored_columns", &meta.ignored_columns)?;
@@ -173,18 +173,18 @@ impl Serialize for Columns<'_> {
         }))?;
         map.serialize_entry(
             "non_finite",
-            if meta.non_finite == NonFiniteInputPolicy::Admit {
-                "admit"
-            } else {
-                "refuse"
+            match meta.non_finite {
+                NonFiniteInputPolicy::Admit => "admit",
+                NonFiniteInputPolicy::Refuse => "refuse",
+                // Non-exhaustive facade enum: do not claim refusal for a new policy.
+                _ => "unknown",
             },
         )?;
         map.serialize_entry(
             "on_refusal",
-            if meta.on_refusal == OnRefusal::Stop {
-                "stop"
-            } else {
-                "continue"
+            match meta.on_refusal {
+                OnRefusal::Stop => "stop",
+                OnRefusal::RecordAndContinue => "continue",
             },
         )?;
         map.serialize_entry("origin", &meta.origin.as_ref().map(|o| o.as_str()))?;

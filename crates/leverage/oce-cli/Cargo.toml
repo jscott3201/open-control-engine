@@ -8,7 +8,7 @@
 # switch (decision 19).
 [package]
 name = "oce-cli"
-description = "The oce command-line tool: emit, validate, fmt, catalog, vocab, verify, id, check, import and diff over the Open Control Engine authoring layer, its load report, vector and commissioning verification and structural diff."
+description = "The oce command-line tool: emit, validate, fmt, catalog, vocab, verify, replay, id, check, import and diff for Open Control Engine authoring, verification, CSV replay and structural comparison."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

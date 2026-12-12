@@ -42,8 +42,8 @@ use std::path::Path;
 use clap::ValueEnum;
 use oce_api::{ExecutionMode, NonFiniteInputPolicy};
 use oce_replay::{
-    CsvFormat, CsvSource, CsvTime, DuplicateTime, FrameStatus, OnRefusal, Replay, ReplayLimits,
-    ReplayOptions, TimeBase, TimeOrigin, Trace, TraceOptions,
+    CsvFormat, CsvSource, CsvTime, DuplicateTime, FrameStatus, OnRefusal, Replay, ReplayError,
+    ReplayLimits, ReplayOptions, TimeBase, TimeOrigin, Trace, TraceOptions,
 };
 use serde_json::Value;
 
@@ -107,7 +107,7 @@ pub(crate) struct Args {
     #[arg(long)]
     origin: Option<String>,
     /// Sample on a regular grid in seconds instead of at recorded times.
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true)]
     grid_step: Option<f64>,
     /// First grid tick in model seconds (default 0).
     #[arg(long, requires = "grid_step", allow_negative_numbers = true)]
@@ -157,6 +157,27 @@ pub(crate) struct Args {
 }
 
 impl Args {
+    /// Check the same run invariants as `Replay::new` before opening either input.
+    fn validated_options(&self) -> Result<(ReplayOptions, CsvFormat), ReplayError> {
+        let options = self.options();
+        options.limits.validate()?;
+        if let TimeBase::Grid { t0, step } = options.time
+            && !(t0.is_finite() && step.is_finite() && step > 0.0)
+        {
+            return Err(ReplayError::InvalidTimeBase);
+        }
+        if options.trace.snapshot_every == Some(0) {
+            return Err(ReplayError::InvalidTraceOptions);
+        }
+        let mut format = CsvFormat::seconds(&self.time_column);
+        if let Some(origin) = &self.origin {
+            format.time = CsvTime::Instant {
+                origin: TimeOrigin::parse(origin)?,
+            };
+        }
+        Ok((options, format))
+    }
+
     fn options(&self) -> ReplayOptions {
         let time = self
             .grid_step
@@ -198,6 +219,7 @@ impl Args {
 
 pub(crate) fn run(args: &Args, streams: &mut Streams<'_>) -> Outcome {
     let mut report = report_for("replay", &args.file);
+    report.set("form", Value::Null);
     report.place("csv", input::display_name(&args.csv));
     report.set("csv", Value::from(input::display_name(&args.csv)));
     let trace = match execute(args, streams, &mut report) {
@@ -242,10 +264,8 @@ fn execute(args: &Args, streams: &mut Streams<'_>, report: &mut Report) -> Resul
         );
         return Err(());
     }
-    let options = args.options();
-    options
-        .limits
-        .validate()
+    let (options, format) = args
+        .validated_options()
         .map_err(|e| report.error(codes::REPLAY_REFUSED, e.to_string(), None))?;
     let form =
         id::form_of(&args.file, args.from).map_err(|(code, why)| report.error(code, why, None))?;
@@ -264,14 +284,7 @@ fn execute(args: &Args, streams: &mut Streams<'_>, report: &mut Report) -> Resul
     report.set("content_id", Value::from(id.to_string()));
     let map = mapping::resolve(&engine, args)
         .map_err(|why| report.error(codes::REPLAY_REFUSED, why, None))?;
-    let mut format = CsvFormat::seconds(&args.time_column);
-    if let Some(origin) = &args.origin {
-        format.time = CsvTime::Instant {
-            origin: TimeOrigin::parse(origin)
-                .map_err(|e| report.error(codes::REPLAY_REFUSED, e.to_string(), None))?,
-        };
-    }
-    // Check the entire source even if Stop ends the run before the last row.
+    // Bound the entire source even if Stop ends the run before the last row.
     let bound = usize::try_from(options.limits.max_source_bytes).unwrap_or(usize::MAX);
     let bytes = if input::is_stdin(&args.csv) {
         input::read_bounded(&mut *streams.stdin, bound)
