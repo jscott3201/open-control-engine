@@ -49,6 +49,8 @@ allow = [
 # than an `allow` entry, so the identifier passes for that crate's own `license` expression and is
 # still refused for every other crate, a registry dependency included.
 exceptions = [
+  # Owner decision #990: Mozilla TLS trust data bundled with oce-cli only.
+  { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
   { allow = ["BSD-3-Clause-LBNL"], crate = "oce-verify" },
 ]
 

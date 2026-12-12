@@ -45,6 +45,11 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### CLI
 
+- `oce fetch` retrieves a library bundle at one commit, verifies its provenance,
+  file digests and replay evidence, and publishes it without replacing an existing
+  directory. Registry errors now identify failing files and load diagnostics;
+  the reader rejects additional invisible display characters (GitHub #998, issue #990).
+
 - `oce replay` runs CSV observations through a CXF, text or wire subject and prints a
   per-tick JSON trace or the canonical replay bytes, including diagnostics and refused
   frames (GitHub #987, issue #961).

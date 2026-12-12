@@ -845,6 +845,80 @@ exit: 0
       "meaning": "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered"
     }
   ],
+  "fetch_codes": [
+    {
+      "code": "id-not-found",
+      "meaning": "No row has the requested id."
+    },
+    {
+      "code": "unstamped",
+      "meaning": "The requested bundle is a draft."
+    },
+    {
+      "code": "content-id-mismatch",
+      "meaning": "The requested content id differs from the stamp."
+    },
+    {
+      "code": "invalid-selector",
+      "meaning": "Expected a bundle id and canonical content id separated by @."
+    },
+    {
+      "code": "invalid-index",
+      "meaning": "Malformed, incomplete or noncanonical registry index."
+    },
+    {
+      "code": "unsafe-path",
+      "meaning": "Unsafe or conflicting registry path."
+    },
+    {
+      "code": "fetch-limit-exceeded",
+      "meaning": "A registry resource bound was exceeded."
+    },
+    {
+      "code": "missing-base",
+      "meaning": "The requested provenance chain names an absent base."
+    },
+    {
+      "code": "unstamped-base",
+      "meaning": "A draft cannot serve as a base."
+    },
+    {
+      "code": "base-cycle",
+      "meaning": "The requested provenance chain contains a cycle."
+    },
+    {
+      "code": "invalid-bundle",
+      "meaning": "The bundle violates the file, provenance or vector contract."
+    },
+    {
+      "code": "file-mismatch",
+      "meaning": "The supplied files differ from the manifest."
+    },
+    {
+      "code": "stamp-mismatch",
+      "meaning": "The stamp disagrees with the index or vector set."
+    },
+    {
+      "code": "emit-mismatch",
+      "meaning": "Authored text does not reproduce the downloaded CXF."
+    },
+    {
+      "code": "graph-id-mismatch",
+      "meaning": "The engine computed a different graph id."
+    },
+    {
+      "code": "receipt-mismatch",
+      "meaning": "The stored receipt does not attest this bundle."
+    },
+    {
+      "code": "verification-failed",
+      "meaning": "Engine verification refused or failed the library bar."
+    },
+    {
+      "code": "transport-error",
+      "meaning": "Snapshot discovery or HTTPS transfer failed."
+    }
+  ],
   "finding_codes": [
     {
       "code": "empty-sequence",

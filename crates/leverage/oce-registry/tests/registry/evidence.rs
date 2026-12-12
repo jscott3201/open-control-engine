@@ -18,42 +18,6 @@ fn real_vectors() -> Value {
         "scenarios":[{"name":"positive","inputs":{"params":3.0},"expect":[{"output":"result","from_s":0,"to_s":1,"equals":6.0}]}],
         "mutants":[{"path":PATH}]})
 }
-fn record(files: &mut Files, r: &mut Receipt) {
-    r.header.receipt_id = r.computed_receipt_id();
-    files.insert("receipt.json".into(), r.to_canonical_json().into_bytes());
-}
-pub(super) fn run(version: &str, subject: &str, mutant: &str, v: Value) -> (Files, Receipt) {
-    let mut files = Files::from([
-        ("card.md".into(), b"sample".to_vec()),
-        ("diagram.svg".into(), b"svg".to_vec()),
-        ("graph.oce".into(), subject.as_bytes().to_vec()),
-        ("graph.cxf.jsonld".into(), emitted(subject, version)),
-        ("vectors.json".into(), encode(&v)),
-    ]);
-    for m in v["mutants"].as_array().unwrap() {
-        let path = m["path"].as_str().unwrap();
-        let stem = path.strip_suffix(".cxf.jsonld").unwrap();
-        files.insert(format!("{stem}.oce"), mutant.as_bytes().to_vec());
-        files.insert(path.into(), emitted(mutant, version));
-    }
-    let set = VectorSet::from_json_bytes(&files["vectors.json"], &Default::default()).unwrap();
-    let mutants: Vec<_> = set
-        .mutants()
-        .unwrap()
-        .iter()
-        .map(|m| (m.path(), files[m.path()].as_slice()))
-        .collect();
-    let mut r = run_vectors(
-        &set,
-        &VectorInputs::new(&files["graph.cxf.jsonld"]).with_mutants(&mutants),
-        &Default::default(),
-    )
-    .unwrap()
-    .receipt;
-    r.header.engine_version = version.into();
-    record(&mut files, &mut r);
-    (files, r)
-}
 fn body(r: &mut Receipt) -> &mut oce_verify::VectorBody {
     let ReceiptBody::Vectors(b) = &mut r.body else {
         unreachable!()
@@ -284,7 +248,20 @@ fn mutant_load_warning_is_fatal_even_when_the_mutant_is_caught() {
     assert!(r.header.passed);
     assert_eq!(body(&mut r).load_warnings_total, 0);
     let mut engine = oce_api::Engine::with_execution_mode(oce_api::ExecutionMode::Reference);
-    assert!(!engine.load_cxf(&files[PATH]).unwrap().0.warnings.is_empty());
+    let warnings = engine.load_cxf(&files[PATH]).unwrap().0.warnings;
+    assert!(!warnings.is_empty());
+    let idx = Index::read(&encode(&index(&files, &r))).unwrap();
+    let selector = format!("A@{}", r.header.content_id);
+    let error = idx
+        .resolve(&Selector::parse(&selector).unwrap())
+        .unwrap()
+        .verify_detailed(&files)
+        .unwrap_err();
+    assert_eq!(error.at, PATH);
+    assert_eq!(
+        error.diagnostic_codes,
+        warnings.iter().map(|d| d.code.as_str()).collect::<Vec<_>>()
+    );
     assert_eq!(
         verify(&index(&files, &r), &files).unwrap_err(),
         VerificationFailed

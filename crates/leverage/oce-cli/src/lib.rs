@@ -27,6 +27,7 @@
 //!   warnings of the loaded model;
 //! - `import`: a flat CXF document into the authoring form, canonical text or wire;
 //! - `diff`: the structural diff of two authoring models or two CXF documents.
+//! - `fetch`: retrieve and verify a pinned library bundle over HTTPS.
 //!
 //! **Exit codes** follow the one `oce` rule: `0` yes (clean, every scenario passed, nothing
 //! differs), `1` no (an error finding, a non-canonical file, a class whose ports do not resolve, a
@@ -500,6 +501,8 @@ enum Command {
     /// included (summary.graph_equal answers "same structure"). Both sides are one form and are
     /// never validated. A side that cannot be read, parsed or loaded is exit 2 with the report.
     Diff(DiffArgs),
+    /// Fetch, verify and atomically publish a library bundle by exact id and content id.
+    Fetch(commands::fetch::Args),
 }
 
 /// The streams one run reads and writes, and whether stderr is a terminal.
@@ -574,6 +577,7 @@ where
         Command::Check(args) => commands::check::run(&args, streams),
         Command::Import(args) => commands::import::run(&args, streams),
         Command::Diff(args) => commands::diff::run(&args, render, streams),
+        Command::Fetch(args) => commands::fetch::run(args),
     };
     commands::finish(outcome, render, streams)
 }

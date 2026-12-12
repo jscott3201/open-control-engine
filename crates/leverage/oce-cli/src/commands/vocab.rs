@@ -65,6 +65,7 @@ pub(crate) fn run(json: bool) -> Outcome {
     report.set("unit_codes", table(UNIT_MEANINGS));
     report.set("frame_refusal_codes", table(ENGINE_REFUSAL_MEANINGS));
     report.set("diff_codes", table(DIFF_MEANINGS));
+    report.set("fetch_codes", table(&super::fetch::meanings()));
     report.set(
         "exit_codes",
         Value::Array(
@@ -235,6 +236,11 @@ fn render_text() -> String {
         ENGINE_REFUSAL_MEANINGS,
     );
     rows(&mut out, "diff codes (diff, exit 2)", DIFF_MEANINGS);
+    rows(
+        &mut out,
+        "fetch codes (exit 1 or 2)",
+        &super::fetch::meanings(),
+    );
     out.push_str("exit codes:\n");
     for (code, meaning) in EXIT_MEANINGS {
         out.push_str(&format!("  {code}  {meaning}\n"));

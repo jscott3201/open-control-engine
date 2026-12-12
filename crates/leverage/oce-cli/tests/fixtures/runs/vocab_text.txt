@@ -362,6 +362,26 @@ diff codes (diff, exit 2):
   unreadable-blob     the facade reads no summary from a blob (the blob comparison; diff reads no blob)
   unexpected-refusal  the facade refused a blob with an error that is not a blob refusal (never expected; diff reads no blob)
 
+fetch codes (exit 1 or 2):
+  id-not-found          No row has the requested id.
+  unstamped             The requested bundle is a draft.
+  content-id-mismatch   The requested content id differs from the stamp.
+  invalid-selector      Expected a bundle id and canonical content id separated by @.
+  invalid-index         Malformed, incomplete or noncanonical registry index.
+  unsafe-path           Unsafe or conflicting registry path.
+  fetch-limit-exceeded  A registry resource bound was exceeded.
+  missing-base          The requested provenance chain names an absent base.
+  unstamped-base        A draft cannot serve as a base.
+  base-cycle            The requested provenance chain contains a cycle.
+  invalid-bundle        The bundle violates the file, provenance or vector contract.
+  file-mismatch         The supplied files differ from the manifest.
+  stamp-mismatch        The stamp disagrees with the index or vector set.
+  emit-mismatch         Authored text does not reproduce the downloaded CXF.
+  graph-id-mismatch     The engine computed a different graph id.
+  receipt-mismatch      The stored receipt does not attest this bundle.
+  verification-failed   Engine verification refused or failed the library bar.
+  transport-error       Snapshot discovery or HTTPS transfer failed.
+
 exit codes:
   0  yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs
   1  no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff)
