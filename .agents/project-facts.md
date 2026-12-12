@@ -93,7 +93,8 @@ determinism-lane merge. Pushes queue: a run in progress finishes and only the ne
 is kept, so an older waiting run shows as cancelled.
 
 On schedule and dispatch, `release-gate.yml` also runs the [library canary](../docs/ci-and-the-gate.md#library-canary)
-against the library's development tip. Drift updates a `library-drift` issue; a broken check
+against the library's development tip. Only scheduled runs and dispatches on `development`
+update the `library-drift` issue; other dispatches log the result. A broken check
 fails `CI OK`. Only release PRs and pushes skip that job.
 
 The heavy set runs nightly, not per merge (issue #545): `release-gate.yml` runs the workspace

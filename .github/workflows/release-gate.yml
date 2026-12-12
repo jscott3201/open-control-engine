@@ -127,7 +127,8 @@ defaults:
     shell: bash
 
 jobs:
-  # Serialize issue lookup and mutation across refs and events. Only engine code runs;
+  # Serialize issue updates to prevent duplicates. A superseded queued job is cancelled
+  # and fails closed in CI OK. Only development observations publish. Only engine code runs;
   # the public library tip is data, fetched without credentials and never pinned here.
   library-canary:
     if: contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
@@ -149,7 +150,7 @@ jobs:
       - name: Reconcile the drift issue
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci/library_canary.py --publish "$RUNNER_TEMP/report"
+        run: python3 scripts/ci/library_canary.py --publish "$RUNNER_TEMP/report" "$(git -C "$RUNNER_TEMP/library" rev-parse HEAD)"
 
   # The workspace suite in debug codegen, and the doctests. The release-codegen run of the same
   # suite is `gate (full)`'s (see the header): this job does not build the release workspace.
@@ -712,24 +713,11 @@ jobs:
       - std-build-windows
     runs-on: ubuntu-latest
     steps:
-      - name: Require every gating job to succeed
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - name: Check release results and the canary event filter
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json, os, sys
-          needs = json.loads(os.environ["NEEDS_JSON"])
-          for job, data in sorted(needs.items()):
-              print(f"{job}: {data.get('result')}")
-          expected = dict.fromkeys(needs, "success")
-          if os.environ["GITHUB_EVENT_NAME"] in ("pull_request", "push"):
-              expected["library-canary"] = "skipped"
-          bad = {job: data.get("result") for job, data in needs.items()
-                 if data.get("result") != expected[job]}
-          if "library-canary" not in needs:
-              sys.exit("missing library canary result")
-          if not needs:
-              sys.exit("no gating job results reported")
-          if bad:
-              sys.exit(f"gating jobs not green: {bad}")
-          PY
+        run: python3 scripts/ci/release_ci_ok.py

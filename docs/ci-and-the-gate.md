@@ -944,13 +944,16 @@ On schedule and manual dispatch only, `release-gate.yml` builds `oce` from the e
 test and fetches the public `open-control-library` `development` tip. Only the library pins
 the engine. `scripts/ci/library_canary.py` checks both registries against the tree and compares
 every graph and mutant emit byte for byte except `S231:translationSoftwareVersion`. It checks
-`oce id` on the committed graph against the receipt's `content_id` and the card stamp, as the
-library's verification coverage check does. It replays the committed graphs with every mutant
-required caught, counts passing scenarios and caught mutants, and compares receipt bytes at
-equal engine versions. Read the job summary line and findings: green alone is not evidence
+`oce id` on the committed graph against the receipt's `content_id` and checks the card's
+id, engine version, vector set and mutant counts. It replays stamped bundles with every mutant
+required caught and compares receipt bytes at equal engine versions. Drafts count separately:
+they emit and replay without a stamp, stored receipt or required mutant score. Read the job
+summary line and findings: green alone is not evidence
 that the totals and ids agree.
 
-Drift opens or updates one `library-drift` issue here. Library maintainers decide what to
+Scheduled runs and dispatches on `development` open or update one `library-drift` issue here.
+Other dispatches validate and log the report without publishing. The issue records the library
+revision observed at runtime; the full findings are in the run log. Library maintainers decide what to
 re-stamp or investigate before advancing `ENGINE_PIN`. A clean observation comments and closes
 it. The job serializes issue updates across runs. A failed fetch, build, unknown layout,
 missing verdict or reporting error fails the run and `CI OK`. To replay offline, run

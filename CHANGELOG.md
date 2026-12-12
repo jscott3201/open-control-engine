@@ -46,7 +46,8 @@ and a gate that accepted any text would restore exactly the false assurance desc
 ### CI
 
 - The nightly and manually dispatched release workflow replays the library's development
-  tip and reports drift in one issue for the library's next engine pin advance (GitHub #516).
+  tip. Development runs report drift in one issue for the library's next engine pin
+  advance (GitHub #995, issue #516).
 
 - The root MIT and Apache licence files now run the docs checks and carry Justin Scott's
   contact address. Pre-push skips clippy only for known ranges confined to root Markdown
