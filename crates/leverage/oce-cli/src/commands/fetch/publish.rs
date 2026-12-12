@@ -139,6 +139,9 @@ impl<'a> Destination<'a> {
             }
             root.lock.take();
         }
+        // Reopening can take time. Only the no-replace rename can exclude
+        // a destination created after that last identity check.
+        check()?;
         self.rename(&stage.dir, name).map_err(|e| {
             if e.kind() == io::ErrorKind::AlreadyExists {
                 Error::target(self.path)

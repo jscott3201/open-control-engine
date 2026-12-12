@@ -32,6 +32,58 @@ fn setgid_parent_keeps_published_files_private() {
 
 #[cfg(unix)]
 #[test]
+fn non_private_stage_is_refused() {
+    use crate::commands::steps::with_adversary;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("privacy");
+    let path = dir.join("A");
+    let dest = Destination::open(&path).unwrap();
+    for mode in [0o750, 0o707] {
+        let watched = dir.clone();
+        with_adversary(Some(Box::new(move || {
+            let stage = watched.read_dir().unwrap().next().unwrap().unwrap().path();
+            fs::set_permissions(stage, fs::Permissions::from_mode(mode)).unwrap();
+        })));
+        let result = dest.publish(&Files::new(), deadline());
+        with_adversary(None);
+        let error = result.unwrap_err();
+        assert_eq!(error.code, "write-failed");
+        assert!(error.detail.contains("private"));
+        assert_eq!(dir.read_dir().unwrap().count(), 0);
+    }
+    fs::remove_dir(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn cleanup_preserves_a_same_size_replacement_file() {
+    let dir = scratch("replacement-file");
+    let path = dir.join("A");
+    let dest = Destination::open(&path).unwrap();
+    let files = Files::from([("a".into(), vec![1])]);
+    let error = dest
+        .stage(&files, || {
+            if let Some(entry) = dir.read_dir().unwrap().next() {
+                let root = entry.unwrap().path().join("bundle");
+                if root.join("a").exists() {
+                    fs::write(root.join("other"), [2]).unwrap();
+                    fs::rename(root.join("other"), root.join("a")).unwrap();
+                    return Err(Error::limit("deadline"));
+                }
+            }
+            Ok(())
+        })
+        .unwrap_err();
+    let stage = dir.read_dir().unwrap().next().unwrap().unwrap().path();
+    assert_eq!(error.code, "write-failed");
+    assert!(error.detail.contains(stage.to_str().unwrap()));
+    assert_eq!(fs::read(stage.join("bundle/a")).unwrap(), [2]);
+    assert!(!path.exists());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
 fn cleanup_never_removes_a_substituted_empty_directory() {
     let dir = scratch("replacement");
     let path = dir.join("A");
@@ -110,16 +162,27 @@ fn interruption_and_competing_creation_never_publish_a_partial_tree() {
     assert_eq!(result.unwrap_err().code, "fetch-limit-exceeded");
     assert_eq!(dir.read_dir().unwrap().count(), 0);
     checks = 0;
-    assert!(
-        dest.stage(&files, || {
+    let identity = || {
+        crate::commands::directory::Directory::open(&path)
+            .unwrap()
+            .metadata()
+            .unwrap()
+            .identity
+    };
+    let mut rival = None;
+    let error = dest
+        .stage(&files, || {
             checks += 1;
-            if checks == 4 {
+            // Initial check, two files, pre-reopen, then immediately before rename.
+            if checks == 5 {
                 fs::create_dir(&path).unwrap();
+                rival = Some(identity());
             }
             Ok(())
         })
-        .is_err()
-    );
+        .unwrap_err();
+    assert_eq!(error.code, "output-not-a-file");
+    assert_eq!(rival.unwrap(), identity());
     assert_eq!(path.read_dir().unwrap().count(), 0);
     assert_eq!(dir.read_dir().unwrap().count(), 1);
     drop(dest);

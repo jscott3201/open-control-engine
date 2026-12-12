@@ -19,6 +19,70 @@ pub(super) trait Transport: Send + 'static {
     fn get(&self, url: &str, timeout: Duration) -> ResponseResult;
 }
 pub(super) struct Http(Agent);
+#[test]
+fn environment_proxies_are_ignored() {
+    const CHILD: &str = "OCE_FETCH_PROXY_TEST_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        assert!(ureq::Proxy::try_from_env().is_some());
+        assert!(Http::new().0.config().proxy().is_none());
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("environment_proxies_are_ignored")
+        .env(CHILD, "1")
+        .env("HTTPS_PROXY", "http://127.0.0.1:8080")
+        .env("ALL_PROXY", "http://127.0.0.1:8080")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn requests_accept_only_identity_encoding() {
+    let request = Http::new().request(TAGS, REQUEST);
+    assert_eq!(
+        request.headers_ref().unwrap()["Accept-Encoding"],
+        "identity"
+    );
+}
+
+#[test]
+fn transport_failures_identify_the_failed_operation() {
+    struct Failed(std::sync::Mutex<Option<ureq::Error>>);
+    impl Transport for Failed {
+        fn get(&self, _: &str, _: Duration) -> ResponseResult {
+            Err(self.0.lock().unwrap().take().unwrap())
+        }
+    }
+    use ureq::Error as E;
+    for (error, detail) in [
+        (E::StatusCode(403), "HTTP 403 (possible GitHub rate limit)"),
+        (E::StatusCode(429), "HTTP 429 (possible GitHub rate limit)"),
+        (E::StatusCode(404), "HTTP 404; expected 200."),
+        (
+            E::Io(std::io::ErrorKind::UnexpectedEof.into()),
+            "Unexpected EOF",
+        ),
+        (E::HostNotFound, "DNS lookup failed"),
+        (E::ConnectionFailed, "Connection failed"),
+        (
+            E::Tls("test"),
+            "TLS handshake or certificate verification failed",
+        ),
+    ] {
+        let http = Failed(std::sync::Mutex::new(Some(error)));
+        let deadline = Deadline(std::time::Instant::now() + REQUEST);
+        let failure = newest(&http, deadline).unwrap_err();
+        assert_eq!((failure.code, failure.at.as_str()), (TRANSPORT, "tags"));
+        assert!(failure.detail.contains(detail), "{failure:?}");
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn live_agent_enforces_https_and_request_policy() {
@@ -67,16 +131,23 @@ impl Http {
                 .into(),
         )
     }
-}
-impl Transport for Http {
-    fn get(&self, url: &str, timeout: Duration) -> ResponseResult {
+
+    fn request(
+        &self,
+        url: &str,
+        timeout: Duration,
+    ) -> ureq::RequestBuilder<ureq::typestate::WithoutBody> {
         self.0
             .get(url)
             .header("Accept-Encoding", "identity")
             .config()
             .timeout_global(Some(timeout))
             .build()
-            .call()
+    }
+}
+impl Transport for Http {
+    fn get(&self, url: &str, timeout: Duration) -> ResponseResult {
+        self.request(url, timeout).call()
     }
 }
 
