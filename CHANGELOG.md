@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Registry
+
+- `oce-registry` reads bounded canonical library indexes, resolves stamped provenance
+  and verifies downloaded bundles by re-emitting and replaying their graphs and mutants
+  on the running engine (GitHub #991, issue #989).
+
 ### CLI
 
 - `oce replay` runs CSV observations through a CXF, text or wire subject and prints a
