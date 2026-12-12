@@ -21,6 +21,16 @@ use oce_api::{CatalogDefault, ClassMetadata, ValueType};
 /// The golden switch.
 pub const BLESS_VAR: &str = "OCE_BLESS_CLI";
 
+/// Preserve the vector set's relative mutant paths in a scratch copy.
+pub fn copy_library_mutants(from: &Path, dir: &Path) {
+    let target = dir.join("mutants");
+    std::fs::create_dir(&target).expect("mutants directory");
+    for entry in std::fs::read_dir(from.join("mutants")).expect("library mutants") {
+        let entry = entry.expect("mutant");
+        std::fs::copy(entry.path(), target.join(entry.file_name())).expect("copy mutant");
+    }
+}
+
 /// One finished run of the binary.
 #[derive(Debug)]
 pub struct Run {

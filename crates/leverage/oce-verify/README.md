@@ -1038,22 +1038,22 @@ passing within its band, both golden receipts labelled `data: synthetic`.
 
 - The two in-repo library rules are read in place from
   `crates/oce-api/tests/fixtures/library_rules/`: their `vectors.json` files
-  (`tests/in_repo_rules.rs`) and, as subjects, their `rule.cxf.jsonld` files.
+  (`tests/in_repo_rules.rs`), `graph.cxf.jsonld` subjects and five listed mutants.
 - `tests/fixtures/receipts/*.receipt.json` are the golden receipts: the pass receipts of both
   rules, a fail receipt (`both_open_900.vectors.json`, AHU-0016's set with `both_open`'s first
   window ending at 900 s, where the delay fires) and a `no_data` receipt
   (`empty_expect.vectors.json`, one scenario expecting nothing). `tests/receipt_goldens.rs`
   compares them byte for byte and checks each `receipt_id` against a derivation of its own. They
   embed the engine version and the two rules' content ids, so a bump of the workspace version's
-  major, minor or patch re-blesses them, and so does #517 when it re-vendors the rules.
+  major, minor or patch re-blesses them, as does a change to either bundle.
   Regenerate with `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, run it again without the
   switch, and say in the pull request which receipts moved and why.
 - `tests/fixtures/receipts/AHU-0016.mutants.receipt.json` is the golden receipt of AHU-0016 with
-  its three mutants.
-- `tests/fixtures/AHU-0016/` holds the mutants:
-  - `vectors.json` is AHU-0016's set plus the `mutants` list; `tests/mutant_mode.rs` holds its
-    clock and scenarios equal to the facade's copy, which lists no mutant;
-  - `mutants/` holds three hand edits of the rule's CXF, each with a provenance line in its
+  the engine's alternate mutant set.
+- `tests/fixtures/AHU-0016/` holds the alternate set:
+  - `vectors.json` replaces AHU-0016's `mutants` list; `tests/mutant_mode.rs` holds its
+    clock and scenarios equal to the facade's copy;
+  - `mutants/` holds two hand edits and the library's `no_persistence`, each with provenance in its
     listing's `description`. `threshold_inclusive` (both thresholds read `u >= 5`, a `Not` over
     `Reals.LessThreshold`) is caught by `threshold_edge`. `no_persistence` (`persist.delayTime`
     900 to 0) is caught by `both_open`. `late_alarm` (900 to 930) survives by design: no window

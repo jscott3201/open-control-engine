@@ -272,8 +272,7 @@ parameter's unit suffix against the block parameter it feeds (#590).
 
 From M3: Enum columns in replay (#465), blocked until a registry block has an Enum boundary
 port; file-backed series for a vector's inputs and its `of` (#685); the conformance kit's build
-(#825, #826); and, on milestone M3b, re-vendoring the two library rules (#517) and loading a
-vector document once per set (#569).
+(#825, #826); and, on milestone M3b, loading a vector document once per set (#569).
 
 From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),

@@ -1,6 +1,20 @@
 {
   "schema": "oce/vectors/v1",
   "clock": { "step_s": 60, "horizon_s": 1800 },
+  "mutants": [
+    {
+      "path": "mutants/heating_threshold_high.cxf.jsonld",
+      "description": "Raises the heating valve threshold to 25%, missing simultaneous heating and cooling."
+    },
+    {
+      "path": "mutants/cooling_threshold_high.cxf.jsonld",
+      "description": "Raises the cooling valve threshold to 35%, missing simultaneous heating and cooling."
+    },
+    {
+      "path": "mutants/no_persistence.cxf.jsonld",
+      "description": "Drops the 900 s persistence delay, alarming on a brief valve overlap."
+    }
+  ],
   "scenarios": [
     {
       "name": "normal_heating",
