@@ -51,6 +51,9 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ### CI
 
+- The nightly library canary validates the generated root `registry.json` with
+  `oce-registry` and checks its stamps against engine ids and stored receipts
+  without parsing cards (GitHub #997, issue #996).
 - The nightly and manually dispatched release workflow replays the library's development
   tip. Development runs report drift in one issue for the library's next engine pin
   advance (GitHub #995, issue #516).

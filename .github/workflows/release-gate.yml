@@ -145,6 +145,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
       - run: cargo build --locked -p oce-cli --release
+      - run: cargo build --locked -p oce-registry --release --example read_index
       - run: git clone --depth 1 --branch development https://github.com/jscott3201/open-control-library.git "$RUNNER_TEMP/library"
       - run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"
       - name: Reconcile the drift issue
