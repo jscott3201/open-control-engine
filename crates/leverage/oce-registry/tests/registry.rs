@@ -4,42 +4,16 @@ use oce_registry::{
     Refusal::{self, *},
     Selector, Verified,
 };
-use oce_verify::{Receipt, VectorInputs, VectorSet, run_vectors};
+use oce_verify::{Receipt, VectorSet};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
-
+#[path = "registry/synthetic.rs"]
+mod synthetic;
+use synthetic::*;
 #[path = "registry/evidence.rs"]
 mod evidence;
 #[path = "registry/limits.rs"]
 mod limits;
 
-type Files = BTreeMap<String, Vec<u8>>;
-const PATH: &str = "mutants/invert.cxf.jsonld";
-const SOURCE: &str = "sequence sample
-derived_from none
-
-in signal : Boolean
-out result : Boolean
-
-block gate = CDL.Logical.Not
-
-signal -> gate.u
-gate.y -> result
-";
-const MUTANT: &str = "sequence sample
-derived_from none
-
-in signal : Boolean
-out result : Boolean
-
-block gate = CDL.Logical.Not
-block second = CDL.Logical.Not
-
-signal -> gate.u
-gate.y -> second.u
-second.y -> result
-";
 const ROUTINE: [&str; 6] = [
     "class-manifest.json",
     "interface.json",
@@ -48,38 +22,6 @@ const ROUTINE: [&str; 6] = [
     "specialization.json",
     "specialization.schema.json",
 ];
-fn encode(v: &Value) -> Vec<u8> {
-    format!("{}\n", serde_json::to_string_pretty(v).unwrap()).into_bytes()
-}
-fn emitted(text: &str, version: &str) -> Vec<u8> {
-    let sequence = oce_author::parse_text(text).unwrap();
-    let bytes = oce_author::emit(
-        &sequence,
-        &oce_author::EmitOptions::new().with_namespace("urn:open-control-library:bundle:"),
-    )
-    .unwrap();
-    String::from_utf8(bytes)
-        .unwrap()
-        .replace(oce_author::TRANSLATION_SOFTWARE_VERSION, version)
-        .into_bytes()
-}
-fn bundle(version: &str) -> (Files, Receipt) {
-    let vectors = json!({"schema":"oce/vectors/v1","clock":{"step_s":1,"horizon_s":1},
-        "scenarios":[{"name":"low","inputs":{"signal":false},"expect":[{"output":"result","from_s":0,"to_s":1,"equals":true}]}],
-        "mutants":[{"path":PATH}]});
-    evidence::run(version, SOURCE, MUTANT, vectors)
-}
-fn manifest(files: &Files) -> Value {
-    Value::Array(files.iter().map(|(path,data)|json!({"path":path,"bytes":data.len(),"sha256":format!("{:x}",Sha256::digest(data))})).collect())
-}
-fn index(files: &Files, r: &Receipt) -> Value {
-    let h = &r.header;
-    json!({"schema":"oce/registry/v1","engine_version":h.engine_version,"bundles":[{
-        "id":"A","name":"Test","kind":"fault","method":"rule","equipment":"fan","status":"verified","g36":null,
-        "derived_from":null,"path":"faults/fan/A","files":manifest(files),"content_id":h.content_id,
-        "verified":{"content_id":h.content_id,"engine_version":h.engine_version,"spec_id":h.spec_id,"mutants":{"caught":1,"total":1}}
-    }]})
-}
 fn routine(doc: &mut Value) {
     let r = &mut doc["bundles"][0];
     r.as_object_mut().unwrap().remove("method");

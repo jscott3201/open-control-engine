@@ -1,0 +1,19 @@
+exit: 2
+--- stdout
+{
+  "command": "fetch",
+  "errors": [
+    {
+      "at": "vectors.json",
+      "code": "file-mismatch",
+      "detail": "The supplied files differ from the manifest.",
+      "span": null
+    }
+  ],
+  "findings": [],
+  "input": "A@oce:canon1:4fecddc588c9867507d971c0e097bc5dfd84d349b3e02b3f581c336a8f9a0b92",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

@@ -1072,6 +1072,10 @@ selection includes the 10 publishable members and skips the ten members with `pu
 No checked-in record pins those sets any more: the guards are each crate's `publish` flag, the
 byte pin on `release.yml` (whose comment names the split) and review.
 
+`oce-cli` is private and this workflow builds no binary release archive. Any distribution
+of the `oce` binary must ship [its third-party notice](../crates/leverage/oce-cli/THIRD_PARTY_NOTICES.md)
+with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitHub #990).
+
 ### Cutting a release
 
 1. Land the milestone close-out on `development`: roll `Unreleased` into the versioned

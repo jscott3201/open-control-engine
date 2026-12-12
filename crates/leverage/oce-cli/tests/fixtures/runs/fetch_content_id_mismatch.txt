@@ -1,0 +1,21 @@
+exit: 1
+--- stdout
+{
+  "command": "fetch",
+  "errors": [],
+  "findings": [
+    {
+      "code": "content-id-mismatch",
+      "detail": "The requested content id differs from the stamp.",
+      "origin": "engine",
+      "severity": "error",
+      "span": null,
+      "subject": "A"
+    }
+  ],
+  "input": "A@oce:canon1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "ok": false,
+  "schema": "oce-report/1",
+  "tool": "oce"
+}
+--- stderr

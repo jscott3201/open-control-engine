@@ -9,7 +9,7 @@ mod stored;
 mod verify;
 
 pub use index::{File, Index, Pair, Resolved, Selector};
-pub use verify::Verified;
+pub use verify::{VerificationError, Verified};
 
 /// Machine-readable structural contract; the reader also checks ordering and relations.
 pub const REGISTRY_SCHEMA: &str = include_str!("../schema/registry.schema.json");
@@ -30,6 +30,8 @@ macro_rules! refusals {
         impl Refusal {
             /// Registry-owned report codes in the design note's table order.
             pub const CODES: &'static [&'static str] = &[$($code,)*];
+            /// Report codes and explanations for command vocabulary listings.
+            pub const MEANINGS: &'static [(&'static str, &'static str)] = &[$(($code, $detail),)*];
             /// Stable `oce-report/1` code.
             pub fn code(self) -> &'static str {
                 match self { $(Self::$name => $code,)* }

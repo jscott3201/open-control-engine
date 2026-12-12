@@ -27,6 +27,7 @@
 //!   warnings of the loaded model;
 //! - `import`: a flat CXF document into the authoring form, canonical text or wire;
 //! - `diff`: the structural diff of two authoring models or two CXF documents.
+//! - `fetch`: retrieve and verify a pinned library bundle over HTTPS.
 //!
 //! **Exit codes** follow the one `oce` rule: `0` yes (clean, every scenario passed, nothing
 //! differs), `1` no (an error finding, a non-canonical file, a class whose ports do not resolve, a
@@ -46,7 +47,7 @@
 //! are not a supported library API.
 //!
 //! The crate sits above the facade: it depends on `oce-api` and the leverage crates `oce-author`,
-//! `oce-vocab`, `oce-verify`, `oce-replay` and `oce-diff` only, and every engine it loads is a throwaway: the
+//! `oce-vocab`, `oce-verify`, `oce-replay`, `oce-registry` and `oce-diff`, and every engine it loads is a throwaway: the
 //! validator's, the verifier's, or one `id` or `diff` loads to read a CXF document.
 
 mod codes;
@@ -500,6 +501,8 @@ enum Command {
     /// included (summary.graph_equal answers "same structure"). Both sides are one form and are
     /// never validated. A side that cannot be read, parsed or loaded is exit 2 with the report.
     Diff(DiffArgs),
+    /// Fetch, verify and atomically publish a library bundle by exact id and content id.
+    Fetch(commands::fetch::Args),
 }
 
 /// The streams one run reads and writes, and whether stderr is a terminal.
@@ -538,6 +541,15 @@ where
         Ok(cli) => cli,
         Err(error) => return clap_exit(&error, streams),
     };
+    dispatch(cli, streams, commands::fetch::run)
+}
+
+/// Keep argument parsing and stream rendering identical in offline fetch tests.
+fn dispatch(
+    cli: Cli,
+    streams: &mut Streams<'_>,
+    fetch: impl FnOnce(commands::fetch::Args) -> commands::Outcome,
+) -> Exit {
     let render = match cli.render {
         Render::Auto => streams.stderr_is_terminal,
         Render::Always => true,
@@ -574,6 +586,7 @@ where
         Command::Check(args) => commands::check::run(&args, streams),
         Command::Import(args) => commands::import::run(&args, streams),
         Command::Diff(args) => commands::diff::run(&args, render, streams),
+        Command::Fetch(args) => fetch(args),
     };
     commands::finish(outcome, render, streams)
 }

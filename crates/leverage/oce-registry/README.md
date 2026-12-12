@@ -1,5 +1,10 @@
 # oce-registry
 
+`Resolved::verify_detailed` returns a `VerificationError` with the same `refusal`
+as `verify`, plus the failing file or field (`at`), optional underlying `cause`
+and engine `diagnostic_codes`. `Refusal::MEANINGS` pairs the stable codes with
+their explanations for `oce vocab`.
+
 Offline reader and verifier for [`oce/registry/v1`](schema/registry.schema.json).
 The library generates the index. The schema describes its closed records; `Index::read`
 also enforces canonical UTF-8 (sorted keys, two spaces, LF, final newline), ASCII
@@ -19,7 +24,8 @@ nonempty, has no trailing dot and cannot name a Windows device even with an exte
 Ids are unique ignoring ASCII case, and exclude device names. Display fields `name`
 and `g36` exclude C0, DEL and C1 controls, zero-width and directional marks
 (U+200B–U+200F), line and paragraph separators (U+2028–U+2029), bidi embeddings,
-overrides and isolates (U+202A–U+202E, U+2066–U+2069), and U+FEFF.
+overrides and isolates, invisible operators and deprecated formatting controls
+(U+202A–U+202E, U+2060–U+2064, U+2066–U+206F), U+00AD, U+061C, U+180E and U+FEFF.
 Bundle directories are exclusive; no case aliases,
 including shared parent spellings. Faults use `faults/<equipment>/<id>`; routines
 use a directory below `routines/g36/`. Mutants are paired by stem under `mutants/`.
