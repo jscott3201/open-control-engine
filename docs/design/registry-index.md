@@ -23,7 +23,8 @@ ASCII `id`, one unique id and directory per bundle. Closed row variants:
 - **Proposed — identity.** Both carry `id`, `name`, `equipment`, `g36` (string, nullable
   for faults), `derived_from`, `kind`, `status` and `path`. A `fault` (`draft` or `verified`)
   lives at `faults/<equipment>/<id>` and adds `method` (`rule`, `statistical`, `ml` or `meta`).
-  A `routine` (`reference`) lives at `routines/g36/<id>`.
+  A `routine` (`reference`) lives under `routines/g36/` (one unique safe path below it,
+  per the library's `SCHEMA.md`).
 - **Proposed — evidence.** `content_id` (`oce:canon1:` plus 64 lowercase hex digits) and
   `verified`, exactly the card stamp `{content_id, engine_version, spec_id, mutants: {caught, total}}`.
   Both ids agree; the version equals the header. For a draft both fields are null: count it
@@ -84,8 +85,11 @@ unchanged. Strip `ocl:` only for same-index lookup. Report base pairs nearest fi
 
 **Proposed — scope.** Check missing, draft and cyclic bases on the requested chain only;
 library lint checks every chain. Fetch only the target. Check the file set, lengths and
-digests, authored graph provenance against the row, and stored [receipt](vectors.md) against
-the stamp. Re-emit graph and mutants under `urn:open-control-library:bundle:` and compare
+digests and authored graph provenance against the row. Even across versions, strictly parse
+the stored [receipt](vectors.md) as `oce/receipt/v1`, recompute and check `receipt_id`, and
+require stamp agreement, an exact pass, zero load warnings and every mutant caught. A fresh
+pass cannot excuse a corrupt stored receipt. Re-emit graph and mutants under
+`urn:open-control-library:bundle:` and compare
 bytes, accounting only for `S231:translationSoftwareVersion` changing from stamped to running
 version. Formatting stays in library lint.
 
@@ -111,16 +115,16 @@ device names even with extensions, case collisions and file/directory prefix con
 symlinks and path swaps; stage privately in its parent. Publish only after verification by
 atomic no-replace rename. Fail closed where unavailable.
 
-## Decided — `oce-report/1` on stdout
+## Decided — `oce-report/1`: a clean lookup miss exits 1; corrupt input or operational failure exits 2
 
-**Decided — follow `oce verify`.** `command: "fetch"`, `input` the selector, `ok` only on 0.
+**Decided — report on stdout.** `command: "fetch"`, `input` the selector, `ok` only on 0.
 `findings` and `errors` are empty except as below. Add fetch codes to `oce vocab`.
 
 | Exit | Proposed report fields and codes |
 | --- | --- |
 | 0 | `fetch` holds `path`, `pair` (`id`, `content_id`), `bases` (pairs), `snapshot` (`commit`, `index_sha256`), `stamped_engine_version`, `running_engine_version`. |
 | 1 | One `findings[]` entry: `code` is `id-not-found`, `unstamped` or `content-id-mismatch` (selector vs row); `origin: "engine"`, `severity: "error"`, `subject` the requested id, `detail` explaining the miss, `span: null`. |
-| 2 | Nonempty `errors[]` (`code`, `detail`, `span`, optional `at` for field/file). Input: `invalid-selector`, `invalid-index` (including duplicate keys or rows), `unsafe-path`, `fetch-limit-exceeded`, `missing-base`, `unstamped-base`, `base-cycle`. I/O: `transport-error`, `output-not-a-file`, `write-failed`. Corruption: `invalid-bundle`, `file-mismatch`, `stamp-mismatch`, `emit-mismatch`, `graph-id-mismatch`, `receipt-mismatch`, `verification-failed` (failed or refused run; include underlying code). |
+| 2 | Nonempty `errors[]`: `code`, `detail`, `span`, optional `at` for field/file, optional `cause` for the underlying code and `diagnostic_codes` when surfacing engine load codes, within `report_shape.rs`'s closed keys. Input: `invalid-selector`, `invalid-index` (including duplicate keys or rows), `unsafe-path`, `fetch-limit-exceeded`, `missing-base`, `unstamped-base`, `base-cycle`. I/O: `transport-error`, `output-not-a-file`, `write-failed`. Corruption: `invalid-bundle`, `file-mismatch`, `stamp-mismatch`, `emit-mismatch`, `graph-id-mismatch`, `receipt-mismatch`, `verification-failed` (failed or refused run). |
 
 ## Proposed — issues after owner review
 
@@ -129,7 +133,7 @@ atomic no-replace rename. Fail closed where unavailable.
 2. **Engine:** `oce fetch`, reports and vocabulary. Specify tag and revision grammars, endpoints,
    pagination caps, next-link checks and platform publication primitives. Test offline through
    a transport trait, including deadlines and interrupted writes.
-3. **Library:** #110 generation, routine directory migration, book, gates and Cargo data package
+3. **Library:** #110 generation, book, gates and Cargo data package
    (`Cargo.toml`, `src/lib.rs`'s `FAULT_REGISTRY`, `tools/lint/package.py`, `SCHEMA.md` K-1).
    Pin a fetch-capable engine commit; demonstrate drift fails CI.
 4. **Library:** tag L5; clean-machine fetch and verify a fault and routine, refuse a wrong
