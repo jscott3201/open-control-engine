@@ -1,8 +1,9 @@
 # Load each vector document once
 
-**Proposed for owner review, issue #569.** Keep the [fresh engine per scenario](vectors.md#binding-and-running)
-guarantee. Reuse the validated document, never the previous run's parameter table. An ordinary
-checkpoint cannot do both jobs. This needs a separate `oce-api` PR before the verifier change.
+**Status: ruled, 2026-12-12.** [Issue #569](https://github.com/jscott3201/open-control-engine/issues/569).
+Land the `oce-api` seed in its own core PR first, then adopt it in `oce-verify` to close #569.
+Keep the [fresh engine per scenario](vectors.md#binding-and-running) guarantee by reusing the
+validated document, never the previous run's parameter table.
 
 ## What a checkpoint rewinds (verified)
 
@@ -33,15 +34,17 @@ intermediate table must pass cross-parameter checks (`crates/leverage/oce-verify
 `compile_blob` has no facade path back to an engine and would couple reuse to a versioned
 format (`blob.rs:46`); `export_cxf` followed by import still pays for a load (`export.rs:62`).
 
-## Seed contract (proposed)
+## Seed contract
 
-`Engine::into_run_seed(self)` consumes a **pristine** engine: loaded, `Running`, clean, untainted,
+`Engine::into_run_seed(self)` consumes a **pristine** engine: loaded, `Running`, `params_dirty = false`, untainted,
 `prev_t = None`, no accepted frame in its lifetime (sequence zero), no dirty resume or successful
 restore since load (`durable_restore_ready = true`) and no outstanding prepared frame. Require
 sole ownership of the current `FrameGeneration`: drop slot maps too, since both hold its `Arc`
-(`frame.rs:356–363`, `frame_slots.rs:292–304`). Dropped plans and a clean halt/resume are harmless.
+(`frame.rs:356–363`, `frame_slots.rs:292–304`). Dropped plans are harmless. A halted engine
+is refused. A halt and resume without edits passes only because it returns to `Running`
+with the other conditions intact.
 Return `Result<RunSeed, (Box<Engine>, OcError)>`: on refusal return the original engine and
-the proposed `OcError::State(EngineStateError::NotPristine)` so no run is silently discarded.
+`OcError::State(EngineStateError::NotPristine)` so no run is silently discarded.
 
 The immutable, process-local seed retains the validated `Arc<ModelGraph>`, schedule, I/O,
 model id, semantic warnings, execution mode, CXF byte limit and non-finite input policy.
@@ -58,7 +61,7 @@ must detach before resume writes (`params.rs:355–369`). Child construction pro
 (registry), `Build` (construction or state limits) or `CheckedLoad` (checked initialization)
 (`engine.rs:440–465`, `execution_mode.rs:24–47`).
 
-## Binding, isolation and retention (proposed)
+## Binding, isolation and retention
 
 Paths below are in `crates/leverage/oce-verify/`. Keep the subject report and original id.
 After binding names and checking budgets, turn the engine from `src/bind.rs:170` into the
@@ -76,22 +79,26 @@ Release the subject seed after its scenarios, each mutant seed after scoring or 
 and all on error. Keep the shared pairing budget, subject-pass gate and first catch in file
 order (`src/run.rs:252–266`, `src/mutants.rs:278–299,335–365`).
 
-On a completed run, CXF loads fall from at most `(1 + m) * (1 + e + s)` to `1 + m`.
+On a completed run, CXF loads fall from at most `(1 + m) * (1 + e + s)` to `1 + m` when
+seeds are retained. Under the fallback a completed run makes at most `1 + 2m` loads.
 Up to 256 mutant seeds coexist (`src/limits.rs:138–139`). **No state template:** the words
 alone can cost 32 MiB per seed (`crates/oce-graph/src/lib.rs:360`). Budget retained engine
 heap as `S(subject) + sum S(mutant) + max C(document)`, where `S` counts the seed's owned
 allocations including its graph once, and `C` is one live child's incremental peak, including
 any detached graph and overlapping resume rebuild. Measure load scratch separately.
 
-Use `allocation_counter::measure` in `crates/oce-api/tests/facade_allocation_census.rs:1–8`:
-record `bytes_current` with seeds held and `bytes_max` through child creation, edits and frames.
-Compare with reload on the corpus, maximum-count mutants, large graphs and tiny CXF with
-near-limit state. **Design gate:** if aggregate mutant seeds exceed 64 MiB (the default mutant
-input allowance), or that bound cannot be established for admitted inputs, ship the fallback
-for all sets. Drop each mutant seed after validation trials; only if the subject passes, reload
-each scored mutant once to seed all its scenarios. At most `1 + 2m` loads; no deferred validation.
+The core PR proves `S` and `C` per document with `allocation_counter::measure` in
+`crates/oce-api/tests/facade_allocation_census.rs:1–8`: record `bytes_current` with the seed
+held and `bytes_max` through child creation, edits and frames.
 
-## Work charged (proposed)
+**The verifier PR owns the 64 MiB design-time decision.** Combine those costs with its own
+census of retained seeds against reload on the corpus, the maximum mutant count, large graphs
+and tiny CXF documents with near-limit state. Retain mutant seeds if they fit in 64 MiB in
+aggregate (the default mutant input allowance). If they exceed it or the bound cannot be
+established, ship the fallback for all sets: drop each mutant seed after validation trials;
+only if the subject passes, reload each scored mutant once to seed all its scenarios.
+
+## Work charged
 
 Keep `max_total_load_bytes` at **`D * (1 + e + s)`**. `D` is the subject's bytes plus every
 supplied mutant's bytes, `e` counts distinct non-empty edit lists and `s` counts scenarios
@@ -124,12 +131,11 @@ prepared on A must give `StalePreparedFrame` on B (`frame.rs:445–450`).
    `mutant-boundary-differs` and `mutant-identical`. Count loads per document under the chosen
    retention rule and time the [short-clock cases](vector-work-budget.md#measured-costs).
 
-## Questions for the owner
+## Rulings
 
-1. **API?** Recommend the pristine seed contract above; reject relaxing checkpoint compatibility.
-   **Audience?** Recommend a general host API for repeated independent runs, not verifier-specific
-   types or a privileged entry point.
-2. **Order?** Recommend a separate core PR first; reject coupling facade and verifier changes.
-3. **Admission?** Recommend equivalent fresh-load work; reject charging only actual loads.
-4. **Retention?** Recommend the 64 MiB mutant-seed gate and bounded second load above; reject
-   retaining unbounded graphs or moving validation after subject execution.
+1. **[Make the run seed a general host API in `oce-api`.][ruling]** `Engine::into_run_seed` and `RunSeed::fresh_engine` are process-local and introduce no stored format.
+2. **[Land the seed in a separate core PR first.][ruling]** Prove engine-level equivalence there before `oce-verify` adopts it.
+3. **[Keep `max_total_load_bytes` at `D × (1 + e + s)`.][ruling]** Relabel the charge as equivalent fresh-load work in the refusal detail at `budget.rs:263`. Receipts stay byte-identical.
+4. **[Apply a 64 MiB design-time gate to retained mutant seeds.][ruling]** The verifier PR measures and decides. If the seeds cannot be kept within that bound, validate before any frame and reload each scored mutant once after the subject passes.
+
+[ruling]: https://github.com/jscott3201/open-control-engine/pull/1001#issuecomment-7660442646
