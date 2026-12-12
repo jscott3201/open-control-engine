@@ -318,6 +318,9 @@ absent, and so does an absent `envelope`. `of` and `when` keep their order.
 
 ## Binding and running
 
+The [document reuse proposal](vector-document-reuse.md) considers how to preserve this isolation
+with one load per document (issue #569, pending owner review).
+
 Binding happens once per set, against a throwaway engine loaded from the subject bytes, before any
 scenario runs. Any failure is an error (exit 2, no receipt), never a failed scenario.
 
