@@ -87,6 +87,8 @@ fn transport_failures_identify_the_failed_operation() {
 #[test]
 fn live_agent_enforces_https_and_request_policy() {
     use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     let http = Http::new();
     let cfg = http.0.config();
     assert_eq!(cfg.max_redirects(), 0);
@@ -102,13 +104,24 @@ fn live_agent_enforces_https_and_request_policy() {
         Err(ureq::Error::RequireHttpsOnly(_))
     ));
     // Windows retries refused connections. Close during the TLS handshake instead.
-    let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
+    let accepted = Arc::new(AtomicBool::new(false));
+    let peer_accepted = Arc::clone(&accepted);
+    let peer = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        peer_accepted.store(true, Ordering::Release);
+        drop(stream);
+    });
     let result = http.get(&format!("https://{addr}/"), timeout);
-    if !matches!(result, Err(ureq::Error::Io(_))) {
-        // Unblock accept even if a policy regression prevented the connection.
-        let _ = std::net::TcpStream::connect_timeout(&addr, timeout);
+    let client_connected = accepted.load(Ordering::Acquire);
+    if !client_connected {
+        // Even an I/O error can precede the connection. Wake the peer before joining.
+        std::net::TcpStream::connect_timeout(&addr, timeout).expect("unblock accept");
     }
     peer.join().unwrap();
+    assert!(
+        client_connected,
+        "HTTPS probe never reached peer: {result:?}"
+    );
     assert!(matches!(result, Err(ureq::Error::Io(_))), "{result:?}");
 }
 impl Http {
