@@ -34,6 +34,7 @@ questions its reviewer ruled on; the contracts above remain the authority for sh
 
 | Note | Decides |
 | --- | --- |
+| [The registry index and `oce fetch`](design/registry-index.md) | Proposed for #515: how the library publishes bundles and how a caller retrieves and verifies an exact graph. |
 | [Names of vector and matrix port elements](design/port-names.md) | Proposed for #528: which element names authors and CXF producers use, what collides, and which fixtures and identities change. |
 | [Compiled-schedule blob (OCEB)](design/compiled-schedule-blob.md) | The byte format a `std` host emits after load and a `no_std` target decodes and executes: layout, class signature hash, integrity, versioning and size budget |
 | [Authoring layer (M2)](design/authoring-layer.md) | How a person or an agent writes a sequence without JSON-LD: the typed model, its text and wire forms, the validator and its finding codes, the deterministic CXF emitter and the `oce` CLI |
