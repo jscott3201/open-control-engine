@@ -22,6 +22,34 @@ pub struct Verified {
     pub differing_catches: Vec<String>,
 }
 
+/// A registry refusal with the file and underlying codes available at verification.
+#[derive(Debug)]
+pub struct VerificationError {
+    /// Stable registry classification.
+    pub refusal: Refusal,
+    /// Bundle-relative file or manifest field.
+    pub at: String,
+    /// Underlying parser or verifier code, when available.
+    pub cause: Option<&'static str>,
+    /// Engine diagnostics in load order.
+    pub diagnostic_codes: Vec<&'static str>,
+}
+
+impl VerificationError {
+    fn at(refusal: Refusal, at: &str) -> Self {
+        Self {
+            refusal,
+            at: at.into(),
+            cause: None,
+            diagnostic_codes: vec![],
+        }
+    }
+    fn caused(mut self, code: &'static str) -> Self {
+        self.cause = Some(code);
+        self
+    }
+}
+
 impl Resolved<'_> {
     /// Verify a complete map of relative file names to decompressed bytes.
     /// The caller must enforce the manifest lengths while acquiring those bytes.
@@ -30,33 +58,56 @@ impl Resolved<'_> {
     /// Returns a [`Refusal`] for missing, extra or damaged files, invalid authoring,
     /// provenance or vectors, stamp or receipt mismatches, or a failed engine run.
     pub fn verify<B: AsRef<[u8]>>(&self, files: &BTreeMap<String, B>) -> Result<Verified, Refusal> {
-        if files.len() != self.files().len() {
-            return Err(FileMismatch);
-        }
+        self.verify_detailed(files).map_err(|error| error.refusal)
+    }
+
+    /// Verify the same complete, bounded file map as [`Self::verify`], retaining context.
+    ///
+    /// # Errors
+    /// Returns the failed check, file and available diagnostic codes on refusal.
+    pub fn verify_detailed<B: AsRef<[u8]>>(
+        &self,
+        files: &BTreeMap<String, B>,
+    ) -> Result<Verified, VerificationError> {
+        use VerificationError as Error;
         let mut bytes = BTreeMap::new();
         for file in self.files() {
-            let data = files.get(&file.path).ok_or(FileMismatch)?.as_ref();
+            let data = files
+                .get(&file.path)
+                .ok_or_else(|| Error::at(FileMismatch, &file.path))?
+                .as_ref();
             if data.len() > MAX_FILE_BYTES {
-                return Err(LimitExceeded);
+                return Err(Error::at(LimitExceeded, &file.path));
             }
-            if u64::try_from(data.len()).map_err(|_| LimitExceeded)? != file.bytes
+            if u64::try_from(data.len()).map_err(|_| Error::at(LimitExceeded, &file.path))?
+                != file.bytes
                 || format!("{:x}", Sha256::digest(data)) != file.sha256
             {
-                return Err(FileMismatch);
+                return Err(Error::at(FileMismatch, &file.path));
             }
             bytes.insert(file.path.as_str(), data);
         }
+        if files.len() != bytes.len() {
+            return Err(Error::at(FileMismatch, "files"));
+        }
         let opts = VerifyOptions::default();
-        let get = |path: &str| bytes.get(path).copied().ok_or(InvalidBundle);
+        let get = |path: &str| {
+            bytes
+                .get(path)
+                .copied()
+                .ok_or_else(|| Error::at(InvalidBundle, path))
+        };
+        let vectors = |code| Error::at(code, "vectors.json");
         let raw = get("vectors.json")?;
-        let set = VectorSet::from_json_bytes(raw, &opts.limits).map_err(|_| InvalidBundle)?;
+        let set = VectorSet::from_json_bytes(raw, &opts.limits)
+            .map_err(|e| vectors(InvalidBundle).caused(e.code()))?;
         if set.uses_tolerance()
             || set.params().is_some()
             || set.scenarios().iter().any(|s| s.params().is_some())
         {
-            return Err(InvalidBundle);
+            return Err(vectors(InvalidBundle));
         }
-        let listed = set.mutants().ok_or(InvalidBundle)?;
+        let listed = set.mutants().ok_or_else(|| vectors(InvalidBundle))?;
         let paths: BTreeSet<_> = listed.iter().map(|m| m.path()).collect();
         let actual: BTreeSet<_> = bytes
             .keys()
@@ -64,10 +115,10 @@ impl Resolved<'_> {
             .filter(|p| p.starts_with("mutants/") && p.ends_with(".cxf.jsonld"))
             .collect();
         if paths != actual || paths.len() != listed.len() {
-            return Err(InvalidBundle);
+            return Err(vectors(InvalidBundle));
         }
         if set.spec_id() != self.stamp.spec_id {
-            return Err(StampMismatch);
+            return Err(vectors(StampMismatch));
         }
 
         let stamped = &self.stamp.engine_version;
@@ -78,40 +129,50 @@ impl Resolved<'_> {
         let mut mutants = Vec::new();
         let mut outputs = Vec::new();
         for path in paths.into_iter().chain(["graph.cxf.jsonld"]) {
-            let stem = path.strip_suffix(".cxf.jsonld").ok_or(InvalidBundle)?;
+            let stem = path
+                .strip_suffix(".cxf.jsonld")
+                .ok_or_else(|| vectors(InvalidBundle))?;
+            let source = format!("{stem}.oce");
             let text =
-                std::str::from_utf8(get(&format!("{stem}.oce"))?).map_err(|_| EmitMismatch)?;
-            let sequence = parse_text(text).map_err(|_| EmitMismatch)?;
+                std::str::from_utf8(get(&source)?).map_err(|_| Error::at(EmitMismatch, &source))?;
+            let sequence =
+                parse_text(text).map_err(|e| Error::at(EmitMismatch, &source).caused(e.code))?;
             let subject = path == "graph.cxf.jsonld";
             if subject
                 && sequence.derived_from.as_ref().map(|p| p.as_str())
                     != self.row.derived_from.as_deref()
             {
-                return Err(InvalidBundle);
+                return Err(Error::at(InvalidBundle, &source));
             }
             let emitted = emit(
                 &sequence,
                 &EmitOptions::new().with_namespace("urn:open-control-library:bundle:"),
             )
-            .map_err(|_| EmitMismatch)?;
+            .map_err(|_| Error::at(EmitMismatch, &source))?;
             let cxf = get(path)?;
             if !same_emission(&emitted, cxf, &running, stamped) {
-                return Err(EmitMismatch);
+                return Err(Error::at(EmitMismatch, path));
             }
             let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
-            let (report, _) = engine.load_cxf(cxf).map_err(|_| VerificationFailed)?;
+            let (report, _) = engine.load_cxf(cxf).map_err(|e| Error {
+                diagnostic_codes: e.all_diagnostics().map(|d| d.code.as_str()).collect(),
+                ..Error::at(VerificationFailed, path)
+            })?;
             if !report.warnings.is_empty() {
-                return Err(VerificationFailed);
+                return Err(Error {
+                    diagnostic_codes: report.warnings.iter().map(|d| d.code.as_str()).collect(),
+                    ..Error::at(VerificationFailed, path)
+                });
             }
             if subject {
                 outputs = engine.topology().boundary_outputs;
                 if engine
                     .content_id()
-                    .map_err(|_| VerificationFailed)?
+                    .map_err(|_| Error::at(VerificationFailed, path))?
                     .to_string()
                     != self.stamp.content_id
                 {
-                    return Err(GraphIdMismatch);
+                    return Err(Error::at(GraphIdMismatch, path));
                 }
             } else {
                 mutants.push((path, cxf))
@@ -119,11 +180,15 @@ impl Resolved<'_> {
         }
         let inputs = VectorInputs::new(get("graph.cxf.jsonld")?).with_mutants(&mutants);
         let receipt = run_vectors(&set, &inputs, &opts)
-            .map_err(|_| VerificationFailed)?
+            .map_err(|e| Error {
+                diagnostic_codes: e.diagnostic_codes().to_vec(),
+                ..Error::at(VerificationFailed, e.path().unwrap_or("vectors.json")).caused(e.code())
+            })?
             .receipt;
-        check_run(&receipt, listed.len())?;
+        check_run(&receipt, listed.len()).map_err(vectors)?;
         let differing_catches =
-            stored::check(get("receipt.json")?, receipt, stamped, &set, &outputs)?;
+            stored::check(get("receipt.json")?, receipt, stamped, &set, &outputs)
+                .map_err(|e| Error::at(e, "receipt.json"))?;
         Ok(Verified {
             differing_catches,
             stamped_engine_version: stamped.clone(),

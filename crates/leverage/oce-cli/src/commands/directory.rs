@@ -367,11 +367,21 @@ impl Directory {
     /// # Errors
     /// [`MakeError`].
     pub(crate) fn make(&self, name: &OsStr) -> Result<Self, MakeError> {
+        self.make_mode(name, 0o777)
+    }
+
+    /// Create an empty directory below this handle with the given Unix creation mode.
+    pub(super) fn make_mode(&self, name: &OsStr, _mode: u32) -> Result<Self, MakeError> {
         #[cfg(unix)]
         {
             use rustix::fs::{Mode, OFlags, mkdirat, openat};
             use rustix::io::Errno;
-            mkdirat(&self.fd, name, Mode::from_raw_mode(0o777)).map_err(|error| {
+            mkdirat(
+                &self.fd,
+                name,
+                Mode::from_raw_mode(_mode as rustix::fs::RawMode),
+            )
+            .map_err(|error| {
                 if error == Errno::EXIST {
                     MakeError::Exists
                 } else {
@@ -420,6 +430,22 @@ impl Directory {
             })?;
             Ok(Self { path })
         }
+    }
+
+    /// Open every ancestor without following links, including caller-supplied ones.
+    #[cfg(unix)]
+    pub(super) fn open_unlinked_path(path: &Path) -> io::Result<Self> {
+        use rustix::fs::{Mode, OFlags, openat};
+        let mut parent = Self::open(Path::new(if path.is_absolute() { "/" } else { "." }))?;
+        for name in path.components() {
+            parent.fd = openat(
+                &parent.fd,
+                name.as_os_str(),
+                handle::DIRECTORY | OFlags::NOFOLLOW,
+                Mode::empty(),
+            )?;
+        }
+        Ok(parent)
     }
 
     /// The path of `name` below this directory (Windows: the writer works by path there).

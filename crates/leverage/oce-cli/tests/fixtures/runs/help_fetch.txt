@@ -1,0 +1,16 @@
+exit: 0
+--- stdout
+Fetch, verify and atomically publish a library bundle by exact id and content id
+
+Usage: oce fetch [OPTIONS] <ID@CONTENT-ID>
+
+Arguments:
+  <ID@CONTENT-ID>  Exact library bundle selector
+
+Options:
+      --render <RENDER>  When to write a human-readable rendering of the report to stderr [default: auto] [possible values: auto, always, never]
+      --rev <COMMIT>     Use this full 40-digit lowercase commit instead of the newest stable tag
+      --out <DIR>        New destination directory (default: ./<ID>); its parent must exist
+  -h, --help             Print help
+  -V, --version          Print version
+--- stderr

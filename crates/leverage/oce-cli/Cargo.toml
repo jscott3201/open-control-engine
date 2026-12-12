@@ -1,8 +1,8 @@
 # The `oce` command-line tool (authoring note docs/design/authoring-layer.md, "CLI", decisions 9 and
 # 20; issue #489): `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `replay`, `id`, `check`, `import` and
-# `diff` over the leverage crates and the facade. The first binary above the facade:
+# `diff`, plus `fetch` over the leverage crates and the facade. The first binary above the facade:
 # engine crates ship none (docs/architecture.md). It depends on `oce-api` and the leverage crates
-# `oce-author`, `oce-vocab`, `oce-replay`, `oce-verify` and `oce-diff` only among the `oce-*` packages
+# `oce-author`, `oce-vocab`, `oce-replay`, `oce-verify`, `oce-registry` and `oce-diff` among the `oce-*` packages
 # (crates/leverage/README.md; vocabulary note decision 10, issue #500; vectors note decision 34,
 # issue #522; diff note decision 9, issue #668); `oce-bless` is a dev-dependency for the golden
 # switch (decision 19).
@@ -40,6 +40,10 @@ serde = { workspace = true, features = ["std", "rc"] }
 # Structural diff (`oce diff`, diff note decision 9): the authoring diff, the CXF adapter and the
 # two renderers. A leverage-to-leverage edge, allowed by crates/leverage/README.md's rule 1.
 oce-diff = { path = "../oce-diff" }
+oce-registry = { path = "../oce-registry" }
+sha2 = { version = "0.10.9", default-features = false }
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring"] }
 # Argument parsing with derive (decision 20): M2's second new third-party dependency, confined to
 # crates/leverage/. No `color` feature, so `--help` and every usage error are plain bytes that do
 # not depend on the terminal.
@@ -53,6 +57,9 @@ serde_json = { workspace = true }
 # a read out of the document's directory. Unix only; Windows keeps the path-based checks.
 [target.'cfg(unix)'.dependencies]
 rustix = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+renamore = "0.3.2"
 
 [dev-dependencies]
 oce-bless = { workspace = true }

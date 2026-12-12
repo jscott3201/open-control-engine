@@ -18,6 +18,7 @@ Commands:
   check     Print the load report a vector set or a commissioning spec binds to
   import    Read a flat CXF document into the authoring form
   diff      Compare two sequences, or two CXF documents, and print the structural diff
+  fetch     Fetch, verify and atomically publish a library bundle by exact id and content id
   help      Print this message or the help of the given subcommand(s)
 
 Options:
