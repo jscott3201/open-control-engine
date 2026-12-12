@@ -15,45 +15,48 @@ fixtures in #517 are neither a registry nor a fallback.
 
 ## What the library publishes
 
-**Proposed — one generated `registry.json` at the repository root.** Closed UTF-8 JSON:
-`schema: "oce/registry/v1"`, `engine_version` (exact tool version) and `bundles` (array
-sorted by ASCII `id`, one unique id and directory per bundle). Each row has:
+**Proposed — generate `registry.json` at the library root.** Closed JSON objects, UTF-8,
+sorted keys, two-space indent, LF and a final newline. Root: `schema: "oce/registry/v1"`,
+`engine_version` (`oce_api::ENGINE_VERSION` as `major.minor.patch`) and `bundles` sorted by
+ASCII `id`, one unique id and directory per bundle. Closed row variants:
 
-- **Proposed — identity.** `id`, `kind` (`fault` or `routine`), `name`, `status`, `equipment`,
-  `g36` (string or null), `derived_from` (bundle id or null), repository-relative `path`;
-  faults also carry `method` and nullable `legacy_id` for the book, never for lookup.
+- **Proposed — identity.** Both carry `id`, `name`, `equipment`, `g36` (string, nullable
+  for faults), `derived_from`, `kind`, `status` and `path`. A `fault` (`draft` or `verified`)
+  lives at `faults/<equipment>/<id>` and adds `method` (`rule`, `statistical`, `ml` or `meta`).
+  A `routine` (`reference`) lives at `routines/g36/<id>`.
 - **Proposed — evidence.** `content_id` (`oce:canon1:` plus 64 lowercase hex digits) and
   `verified`, exactly the card stamp `{content_id, engine_version, spec_id, mutants: {caught, total}}`.
   Both ids agree; the version equals the header. For a draft both fields are null: count it
   in the directory check, refuse it as a target or base.
 - **Proposed — complete file list.** `files`, sorted by bundle-relative `path`, each with
-  `path`, `bytes` (unsigned integer) and `sha256` (64 lowercase hex digits). Return `card.md`,
+  `path`, `bytes` (unsigned integer) and `sha256` (64 lowercase hex digits). List (and fetch) `card.md`,
   `graph.oce`, `graph.cxf.jsonld`, `vectors.json`, `diagram.svg`, `receipt.json` and every
   `mutants/<name>.oce` and matching `.cxf.jsonld`. Routines add `class-manifest.json`,
   `interface.json`, `overview.svg`, `source.md`, `specialization.json` and
   `specialization.schema.json`. Drafts omit the receipt and may lack mutants.
 
-**Proposed — library script over an `oce index` verb.** The library owns folder conventions,
-card metadata and book aliases. Generate from those inputs; move legacy aliases to book data.
-Validate against the engine's checked-in JSON Schema at `ENGINE_PIN`. Replace both source
-registries, move their readers and the Fault Code Map to the index, keep
-`routines/generated-registry.json` separate and empty. Both library workflows and the local
-gate check directory bijection, stamps against pinned `oce`, and byte-identical regeneration.
+**Proposed — library script over an `oce index` verb.** Validate against
+`crates/leverage/oce-registry/schema/registry.schema.json` at `ENGINE_PIN`. Replace both source
+registries; keep `routines/generated-registry.json` separate and empty. Both library workflows
+and the local gate check directory bijection, `oce fmt --check`, pinned stamps and byte-identical
+regeneration from cards and files.
 
-**Decided — formats.** Until 1.0 change revision 1 in place. The first format-changing build
-after a release bumps the workspace version if needed, re-blesses affected fixtures and tests
-typed refusal of the previous layout. No compatibility reader.
+**Decided — metadata ownership.** The row is the machine-readable source. Library CI guarantees
+card agreement by regeneration; fetch checks `card.md` by digest only, never parses it.
+`legacy_id` stays out of the index: the 93 aliases from `faults/registry.json` and two from
+`tools/book/generate.py` move to book-only data.
+
+**Decided — formats.** Change revision 1 in place until 1.0. Under standing rule 10 the M3b
+build PR bumps the workspace version if first to change a format after v0.9.0, re-blesses
+affected fixtures and tests typed refusal of the previous layout. No compatibility reader.
 
 ## Where `oce fetch` gets the bytes
 
 **Decided (owner, 2026-12-12) — the tagged tree alone for L5.**
 Resolve the newest stable library version tag by numeric version once to a commit, or take
-`--rev <full-commit>` for repeatability and small batches. Read `registry.json` and each file
-from `raw.githubusercontent.com/jscott3201/open-control-library/<commit>/…`. Report the commit
-and index SHA-256 for the caller to retain. No history search on a miss. GitHub Releases
-remain optional. L5 skips release assets to avoid packaging and dual sources to avoid drift.
-The [content id](content-id.md) pins the graph,
-not the card or tests: those rely on the selected repository snapshot, not a publisher signature.
+`--rev` with a full commit. Read `registry.json` and all files at that commit in
+`jscott3201/open-control-library`. No history search or release assets; GitHub Releases remain
+optional. The [content id](content-id.md) pins the graph; cards and tests rely on the snapshot.
 
 **Decided (owner, 2026-12-12) — HTTPS in `oce-cli` only.** Use blocking `ureq` with `rustls`,
 never in `oce-api` or the core. Caller-only transport would require a separate downloader.
@@ -65,46 +68,70 @@ no ontology format or command is proposed here.
 **Decided — [engine boundary](../architecture.md).** No database, listener or async runtime
 below `oce-api`; authoring and evaluation do no network I/O.
 
-## What returns successfully
+## Resolve, verify, publish
 
-**Proposed — resolve first.** Validate the whole index, then require the exact pair before
-downloading files. The `extends` of #515 and library #110 is now `derived_from`
-([#529](https://github.com/jscott3201/open-control-engine/issues/529)). Resolve each non-null
-id to its unique stamped row in this snapshot, recording the base pair. Lint and fetch reject
-missing bases and cycles. Report the chain; return only the requested directory. A caller can
-fetch a base at that commit for [diff](diff.md). [Authoring](authoring-layer.md) preserves the
-id without merging, emitting or hashing it. CDL §7.15 `extends` awaits M7.
+**Proposed — `oce fetch <ID>@<CONTENT-ID> [--rev <COMMIT>] [--out <DIR>]`.** Before downloading
+bundle files, validate the entire index including stamp/header versions and row/stamp ids,
+then require an exact stamped pair and resolve its base chain.
 
-**Proposed — verify before publishing.** Stage privately. Check the exact file set, lengths
-and hashes, card fields against the row, and graph provenance against the card. Re-emit graph
-and mutants with namespace `urn:open-control-library:bundle:` and compare bytes. Require
-`oce id` of the CXF to match the request. Match running, index, stamp and receipt versions
-exactly. Bind every vector mutant to a listed file; rerun `oce verify` with
-`--require-mutants-caught`. Require the [receipt](vectors.md) byte for byte, exact pass,
-zero load warnings, all mutants caught (at least one), and the same stamp. Atomically publish
-to a new `<id>/` only on success; never overwrite.
+**Decided — provenance, not inheritance.** The `extends` of #515 became `derived_from` in
+[#529](https://github.com/jscott3201/open-control-engine/issues/529). Use `ocl:<bundle-id>`
+in `graph.oce`, `card.md` and `registry.json` (absent base: `none` in text, null elsewhere).
+`ocl:AHU-0016` passes [check_provenance_id](../../crates/leverage/oce-author/src/identifier.rs):
+lowercase prefix, colon, printable non-space body, within 256 bytes. `oce-author` stays
+unchanged. Strip `ocl:` only for same-index lookup. Report base pairs nearest first for
+[diff](diff.md); never merge or emit provenance. CDL §7.15 `extends` awaits M7.
 
-**Proposed — bounded work.** Stream at most 8 MiB of index, 4,096 rows, JSON depth 12,
-1 KiB per string, 256 bytes per path, 64 files per row, 16 MiB per file and 64 MiB per
-bundle. Check sums before allocation and enforce while reading. Walk bases iteratively with
-memoization, at most 32 edges per chain. Keep existing parser and [replay limits](vector-work-budget.md).
-Allow only safe ASCII path components under the kind's root; reject dot segments, links,
-escapes, device names and case collisions. Fixed GitHub API and raw origins only, no redirects,
-120 seconds total for downloads; bound tag discovery to 1 MiB and 1,024 tags, fail on truncation.
+**Proposed — scope.** Check missing, draft and cyclic bases on the requested chain only;
+library lint checks every chain. Fetch only the target. Check the file set, lengths and
+digests, authored graph provenance against the row, and stored [receipt](vectors.md) against
+the stamp. Re-emit graph and mutants under `urn:open-control-library:bundle:` and compare
+bytes, accounting only for `S231:translationSoftwareVersion` changing from stamped to running
+version. Formatting stays in library lint.
 
-**Proposed — `oce-report/1` on stdout.** Exit 0 with path, pair, bases and snapshot; 1 for
-`id-not-found`, `content-id-mismatch`, `unstamped`, `engine-version-mismatch`, `file-mismatch`,
-`stamp-mismatch`, `emit-mismatch`, `verification-failed` or `receipt-mismatch`; 2 for
-`invalid-selector`, `transport-error`, `invalid-index` (including duplicate keys, rows or
-unknown fields), `unsafe-path`, `limit-exceeded`, `missing-base`, `base-cycle`, `invalid-bundle`
-or `output-error`. Include the failing field or file and underlying verifier code when available.
+**Decided (owner, 2026-12-12) — re-verify on the running engine.** Require the downloaded
+CXF's recomputed id to match the request. Replay vectors and mutants: every scenario passes
+in exact mode, zero load warnings, every mutant caught (at least one). At equal versions
+require byte-identical receipt reproduction. At different versions require the same id and
+all those checks, not identical receipt bytes. Report both versions.
+
+**Proposed — enforce the library bar.** Refuse any `params` key in `vectors.json` (T-3).
+Require a bijection between `vectors.mutants`, `mutants/*.oce` and `mutants/*.cxf.jsonld`
+(T-5). Only `value-mismatch` or `diagnostic-missing` counts as a catch, never `frame-refused` (M-6).
+
+**Proposed — bounds.** Count decompressed bytes before allocation and while streaming:
+8 MiB index, 4,096 rows, JSON depth 12, 1 KiB strings, 256-byte paths, 64 files per row,
+16 MiB per file, 64 MiB per bundle. Walk at most 32 base edges iteratively. Keep parser and
+[replay limits](vector-work-budget.md). One 120-second end-to-end deadline. Fixed GitHub API
+and raw origins, no redirects; bound discovery to 1 MiB and 1,024 tags, refuse truncation.
+Allow only safe ASCII path components under each kind root; reject dot segments, escapes,
+device names even with extensions, case collisions and file/directory prefix conflicts index-wide.
+
+**Proposed — local output.** `--out` names the destination, default `./<ID>/`. Guard against
+symlinks and path swaps; stage privately in its parent. Publish only after verification by
+atomic no-replace rename. Fail closed where unavailable.
+
+## Decided — `oce-report/1` on stdout
+
+**Decided — follow `oce verify`.** `command: "fetch"`, `input` the selector, `ok` only on 0.
+`findings` and `errors` are empty except as below. Add fetch codes to `oce vocab`.
+
+| Exit | Proposed report fields and codes |
+| --- | --- |
+| 0 | `fetch` holds `path`, `pair` (`id`, `content_id`), `bases` (pairs), `snapshot` (`commit`, `index_sha256`), `stamped_engine_version`, `running_engine_version`. |
+| 1 | One `findings[]` entry: `code` is `id-not-found`, `unstamped` or `content-id-mismatch` (selector vs row); `origin: "engine"`, `severity: "error"`, `subject` the requested id, `detail` explaining the miss, `span: null`. |
+| 2 | Nonempty `errors[]` (`code`, `detail`, `span`, optional `at` for field/file). Input: `invalid-selector`, `invalid-index` (including duplicate keys or rows), `unsafe-path`, `fetch-limit-exceeded`, `missing-base`, `unstamped-base`, `base-cycle`. I/O: `transport-error`, `output-not-a-file`, `write-failed`. Corruption: `invalid-bundle`, `file-mismatch`, `stamp-mismatch`, `emit-mismatch`, `graph-id-mismatch`, `receipt-mismatch`, `verification-failed` (failed or refused run; include underlying code). |
 
 ## Proposed — issues after owner review
 
-1. **Engine:** publish schema, bounded reader, provenance resolver and typed refusal fixtures.
-2. **Engine:** implement snapshot transport and `oce fetch`; test tampering, limits, replay
-   and interrupted writes offline with synthetic bundles.
-3. **Library:** restate #110 for generation, inventory consumers, book and gates; demonstrate
-   drift fails CI. Pin a fetch-capable engine commit without waiting for milestone close.
-4. **Library:** tag L5; from a clean machine fetch and verify one fault and one routine,
-   refuse a wrong id and record the snapshot for #984.
+1. **Engine:** new leverage crate `oce-registry`: schema, bounded reader, resolver and
+   byte-taking verifier. Specify path and id grammars; test tampering and both version paths.
+2. **Engine:** `oce fetch`, reports and vocabulary. Specify tag and revision grammars, endpoints,
+   pagination caps, next-link checks and platform publication primitives. Test offline through
+   a transport trait, including deadlines and interrupted writes.
+3. **Library:** #110 generation, routine directory migration, book, gates and Cargo data package
+   (`Cargo.toml`, `src/lib.rs`'s `FAULT_REGISTRY`, `tools/lint/package.py`, `SCHEMA.md` K-1).
+   Pin a fetch-capable engine commit; demonstrate drift fails CI.
+4. **Library:** tag L5; clean-machine fetch and verify a fault and routine, refuse a wrong
+   content id and record the snapshot for #984.
+5. **Library:** unify `cxf-library/fault-card/v1` and `ocl/card/v1`.
