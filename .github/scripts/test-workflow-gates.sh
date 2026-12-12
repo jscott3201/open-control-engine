@@ -413,6 +413,10 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
+  library-canary:
+    if: contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
+    steps:
+      - run: python3 scripts/ci/library_canary.py --publish report
   test-suite:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
@@ -606,7 +610,7 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, determinism-matrix, determinism-compare, std-build-windows]
+    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, determinism-matrix, determinism-compare, std-build-windows, library-canary]
     steps:
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -2829,6 +2833,10 @@ release_step_continue_on_error() {
   edit_release_gate "$1" '/^  std-build-windows:$/,/^  [^ ]/ s/^      - run: cargo build --workspace --locked$/&\n        continue-on-error: true/'
 }
 
+release_canary_on_push() {
+  edit_release_gate "$1" '/^  library-canary:$/,/^  test-suite:$/ s/"schedule"/"push"/'
+}
+
 release_step_condition_on_event() {
   edit_release_gate "$1" \
     "s/^      - run: cargo test --workspace --doc --locked$/      - if: github.event_name != 'push'\n        run: cargo test --workspace --doc --locked/"
@@ -3875,6 +3883,8 @@ run_case release-job-continue-on-error fail release_job_continue_on_error \
   "release-gate.yml contains a refused gate pattern: continue-on-error"
 run_case release-step-continue-on-error fail release_step_continue_on_error \
   "release-gate.yml contains a refused gate pattern: continue-on-error"
+run_case release-canary-on-push fail release_canary_on_push \
+  'library canary runs only on schedule and dispatch'
 run_case release-step-condition-on-event fail release_step_condition_on_event \
   "test-suite: github.event_name != 'push'"
 run_case step-condition-on-lane-output fail step_condition_on_lane_output \

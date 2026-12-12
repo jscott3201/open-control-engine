@@ -620,14 +620,14 @@ require_ci_ok_covers_every_job() {
   fi
 }
 
-# No job other than the aggregate may carry a job-level `if:` (merge-gate.yml, release-gate.yml):
+# Only the aggregate and the release workflow's event-pinned canary may carry a job-level `if:`:
 # the aggregate accepts only `success`, so a conditionally skipped gate would read as a failure.
 # This is also what keeps the split by event out of the job graph: a heavy job cannot be made to
 # run "only on schedule" inside one file, it has to live in the workflow that runs on that event.
 require_no_job_conditions() {
   path="$1"
   local aggregate="${2:-ci-ok}" label="${3:-CI OK}" gated
-  gated="$(job_conditions "$path" "$aggregate" | cut -f1)"
+  gated="$(job_conditions "$path" "$aggregate" | awk -F '\t' -v except="${4:-}" '$1 != except {print $1}')"
   if [ -n "$gated" ]; then
     echo "FAIL: $path gating job has a job-level if: that $label would read as failure: $gated"
     exit 1
@@ -2050,7 +2050,7 @@ require_pattern "$release" "^  cancel-in-progress: \\\$\\{\\{ github\\.event_nam
   'only a superseded release-PR run is cancelled; any other run in progress always finishes'
 # The heavy set, by job id. Each job below is also held to the command that makes it that job.
 require_job_set "$release" \
-  'test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
+  'library-canary test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
 require_pattern "$release" 'nextest@0\.9\.143' 'release gate pinned cargo-nextest 0.9.143 install'
 # Scoped to the `test-suite` job: the determinism cells and the Windows cell in this file carry
 # look-alike lines that must not stand in for the workspace suite's. The job runs the suite in
@@ -2100,7 +2100,12 @@ require_job_pattern "$release" 'ci-ok' 'toJSON\(needs\)' \
 require_job_pattern "$release" 'ci-ok' '^    name: CI OK$' \
   'release gate aggregate is the CI OK status branch protection on main requires'
 require_ci_ok_covers_every_job "$release"
-require_no_job_conditions "$release"
+require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
+require_job_pattern "$release" library-canary \
+  "^    if: contains\\(fromJSON\\('\\[\"schedule\",\"workflow_dispatch\"\\]'\\), github\\.event_name\\)$" \
+  'library canary runs only on schedule and dispatch'
+require_job_pattern "$release" library-canary 'run: python3 scripts/ci/library_canary\.py --publish ' \
+  'library canary reports drift'
 refuse_pattern "$release" 'continue-on-error' \
   'continue-on-error, which lets a failing job or step read as green'
 require_static_step_conditions "$release"

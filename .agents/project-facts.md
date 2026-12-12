@@ -92,6 +92,10 @@ determinism lane, watch it: a red run is fixed forward or reverted before the ne
 determinism-lane merge. Pushes queue: a run in progress finishes and only the newest waiting run
 is kept, so an older waiting run shows as cancelled.
 
+On schedule and dispatch, `release-gate.yml` also runs the [library canary](../docs/ci-and-the-gate.md#library-canary)
+against the library's development tip. Drift updates a `library-drift` issue; a broken check
+fails `CI OK`. Only release PRs and pushes skip that job.
+
 The heavy set runs nightly, not per merge (issue #545): `release-gate.yml` runs the workspace
 suite in debug and release codegen, the doctests, the executed gate script (`gate (full)`),
 cargo-deny with advisories, the light gates again, the determinism matrix and the Windows cell, against the
