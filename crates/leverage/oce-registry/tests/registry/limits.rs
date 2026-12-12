@@ -11,6 +11,36 @@ fn routine_index() -> Value {
     doc
 }
 #[test]
+fn unique_rows_must_be_sorted_before_lookup() {
+    let mut doc = chain(1);
+    doc["bundles"].as_array_mut().unwrap().swap(0, 1);
+    assert_eq!(Index::read(&encode(&doc)).unwrap_err(), InvalidIndex);
+}
+#[test]
+fn existing_directory_prefix_cannot_become_a_bundle() {
+    let mut doc = routine_index();
+    doc["bundles"][0]["path"] = json!("routines/g36/a/b");
+    let mut parent = doc["bundles"][0].clone();
+    parent["id"] = json!("B");
+    parent["path"] = json!("routines/g36/a");
+    doc["bundles"].as_array_mut().unwrap().push(parent);
+    assert_eq!(Index::read(&encode(&doc)).unwrap_err(), UnsafePath);
+}
+#[test]
+fn single_file_limit_applies_below_bundle_budget() {
+    let mut doc = chain(0);
+    doc["bundles"][0]["files"][0]["bytes"] = json!(16 << 20);
+    Index::read(&encode(&doc)).unwrap();
+    doc["bundles"][0]["files"][0]["bytes"] = json!((16 << 20) + 1);
+    assert_eq!(Index::read(&encode(&doc)).unwrap_err(), LimitExceeded);
+}
+#[test]
+fn perfect_score_must_count_actual_mutant_sources() {
+    let mut doc = chain(0);
+    doc["bundles"][0]["verified"]["mutants"] = json!({"caught":5,"total":5});
+    assert_eq!(Index::read(&encode(&doc)).unwrap_err(), StampMismatch);
+}
+#[test]
 fn component_depth_and_json_depth_have_independent_limits() {
     let mut doc = routine_index();
     for n in [16, 17] {
@@ -82,8 +112,13 @@ fn stamps_and_manifest_order_are_independently_checked() {
 #[test]
 fn display_controls_device_names_and_case_aliases_are_rejected() {
     for key in ["name", "g36"] {
-        for c in ['\0', '\n', '\u{7f}', '\u{85}', '\u{9f}'] {
-            let mut doc = chain(0);
+        let mut doc = chain(0);
+        for c in ['\0', '\n', '\u{7f}', '\u{85}', '\u{9f}', '\u{feff}']
+            .into_iter()
+            .chain('\u{200b}'..='\u{200f}')
+            .chain('\u{2028}'..='\u{202e}')
+            .chain('\u{2066}'..='\u{2069}')
+        {
             doc["bundles"][0][key] = json!(format!("text{c}"));
             assert_eq!(Index::read(&encode(&doc)).unwrap_err(), InvalidIndex);
         }
@@ -141,7 +176,18 @@ fn seeded_verification_mutations_reach_the_parsers() {
                 let raw = encode(&doc);
                 assert_eq!(Index::read(&raw).unwrap().canonical_bytes(), raw);
                 let result = verify(&doc, &files);
-                if name.ends_with(".jsonld") || name == "receipt.json" {
+                if name == "receipt.json" && version != RUNNING && result.is_ok() {
+                    // Only timing values are free to change without a new receipt id.
+                    let changed: Value = serde_json::from_slice(&files[name]).unwrap();
+                    let timings = &changed["timings"];
+                    let mut expected = r.clone();
+                    expected.header.timings = oce_verify::Timings {
+                        load_ms: timings["load_ms"].as_u64().unwrap(),
+                        run_ms: timings["run_ms"].as_u64().unwrap(),
+                        compare_ms: timings["compare_ms"].as_u64().unwrap(),
+                    };
+                    assert_eq!(expected.to_canonical_json().as_bytes(), files[name]);
+                } else if name.ends_with(".jsonld") || name == "receipt.json" {
                     assert!(result.is_err(), "{name}");
                 }
             }

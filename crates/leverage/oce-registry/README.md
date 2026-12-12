@@ -17,7 +17,10 @@ Ids match `[A-Za-z0-9][A-Za-z0-9_-]{0,251}` so `ocl:` plus an id fits the author
 limit. Each path component uses only ASCII letters, digits, `_`, `-` and `.`, is
 nonempty, has no trailing dot and cannot name a Windows device even with an extension.
 Ids are unique ignoring ASCII case, and exclude device names. Display fields `name`
-and `g36` exclude C0, DEL and C1 controls. Bundle directories are exclusive; no case aliases,
+and `g36` exclude C0, DEL and C1 controls, zero-width and directional marks
+(U+200B–U+200F), line and paragraph separators (U+2028–U+2029), bidi embeddings,
+overrides and isolates (U+202A–U+202E, U+2066–U+2069), and U+FEFF.
+Bundle directories are exclusive; no case aliases,
 including shared parent spellings. Faults use `faults/<equipment>/<id>`; routines
 use a directory below `routines/g36/`. Mutants are paired by stem under `mutants/`.
 

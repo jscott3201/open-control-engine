@@ -230,6 +230,11 @@ impl Index {
         Ok(Resolved { row, stamp, bases })
     }
 }
+fn forbidden_display(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
+}
+
 impl Row {
     fn check(&self, version: &str, dirs: &mut paths::Directories) -> Result<(), Refusal> {
         let fault = self.kind == "fault"
@@ -244,11 +249,11 @@ impl Row {
             && self.g36.is_some();
         if !(fault || routine)
             || self.name.is_empty()
-            || self.name.chars().any(char::is_control)
+            || self.name.chars().any(forbidden_display)
             || self
                 .g36
                 .as_ref()
-                .is_some_and(|s| s.chars().any(char::is_control))
+                .is_some_and(|s| s.chars().any(forbidden_display))
             || self
                 .derived_from
                 .as_ref()

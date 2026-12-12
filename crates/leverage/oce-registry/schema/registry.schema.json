@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "oce/registry/v1",
-  "$comment": "UTF-8 byte lengths, collisions and canonical form are enforced only by the reader.",
+  "$comment": "The reader additionally checks canonical JSON, UTF-8 byte and nesting limits, row and file ordering, case-insensitive uniqueness, path collisions, device stems in paths, equipment and base ids, fault path agreement with equipment and id, required files and mutant pairs, bundle byte totals and stamp agreement with version, content id and mutant counts.",
   "type": "object",
   "additionalProperties": false,
   "required": ["bundles", "engine_version", "schema"],
@@ -18,7 +18,7 @@
   "$defs": {
     "version": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])(\\.(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])){2}$"},
     "content": {"type": "string", "pattern": "^oce:canon1:[0-9a-f]{64}$"},
-    "text": {"type": "string", "maxLength": 1024, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"},
+    "text": {"type": "string", "maxLength": 1024, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f\\u200b-\\u200f\\u2028-\\u202e\\u2066-\\u2069\\ufeff]*$"},
     "file": {
       "type": "object",
       "additionalProperties": false,
@@ -56,9 +56,12 @@
       "required": ["id", "name", "equipment", "g36", "derived_from", "kind", "status", "path", "content_id", "verified", "files"],
       "additionalProperties": false,
       "properties": {
-        "id": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,251}$"},
+        "id": {
+          "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,251}$",
+          "not": {"pattern": "^([Cc][Oo][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|[Pp][Rr][Nn]|[Cc][Oo][Mm][0-9]|[Ll][Pp][Tt][0-9])$"}
+        },
         "name": {"$ref": "#/$defs/text", "minLength": 1},
-        "equipment": {"type": "string", "pattern": "^[a-zA-Z0-9_.-]+$", "maxLength": 1024},
+        "equipment": {"type": "string", "pattern": "^[a-zA-Z0-9_.-]*[a-zA-Z0-9_-]$", "maxLength": 1024},
         "derived_from": {"type": ["string", "null"], "pattern": "^ocl:[a-zA-Z0-9][a-zA-Z0-9_-]{0,251}$"},
         "kind": {"enum": ["fault", "routine"]},
         "method": {"enum": ["rule", "statistical", "ml", "meta"]},
@@ -75,7 +78,7 @@
           "properties": {
             "kind": {"const": "fault"},
             "status": {"enum": ["draft", "verified"]},
-            "path": {"pattern": "^faults/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_-]+$"}
+            "path": {"pattern": "^faults/[a-zA-Z0-9_.-]*[a-zA-Z0-9_-]/[a-zA-Z0-9][a-zA-Z0-9_-]{0,251}$"}
           }
         },
         {

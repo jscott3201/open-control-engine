@@ -209,12 +209,12 @@ fn different_graph_that_matches_all_windows_survives() {
     );
 }
 #[test]
-fn missing_diagnostics_are_valid_catches_on_both_version_paths() {
+fn missing_diagnostics_require_the_expected_tick() {
     let subject=SOURCE.replace("signal -> gate.u","block alarm = CDL.Utilities.Assert(message = \"low\")\n\nsignal -> alarm.u\nsignal -> gate.u");
     let mut v = real_vectors();
     v["scenarios"][0] = json!({"name":"alarm","inputs":{"signal":false},"expect":[{"at_s":0,"diagnostic":{"block":"CDL.Utilities.Assert","code":"assert-condition-false","message":"low"}}]});
     for version in [RUNNING, "0.1.2"] {
-        let (files, mut r) = run(version, &subject, SOURCE, v.clone());
+        let (mut files, mut r) = run(version, &subject, SOURCE, v.clone());
         assert!(matches!(failure(&mut r), Failure::DiagnosticMissing { .. }));
         assert!(
             verify(&index(&files, &r), &files)
@@ -222,7 +222,58 @@ fn missing_diagnostics_are_valid_catches_on_both_version_paths() {
                 .differing_catches
                 .is_empty()
         );
+        let Failure::DiagnosticMissing { t, .. } = failure(&mut r) else {
+            unreachable!()
+        };
+        *t = 1.0;
+        record(&mut files, &mut r);
+        assert_eq!(
+            verify(&index(&files, &r), &files).unwrap_err(),
+            ReceiptMismatch
+        );
     }
+}
+#[test]
+fn stored_output_must_match_the_window_even_if_declared() {
+    let subject = REAL.replace("out result : Real", "out result : Real\nout other : Real")
+        + "gain.y -> other\n";
+    let (mut files, mut r) = run(
+        "0.1.2",
+        &subject,
+        &subject.replace("2.0", "3.0"),
+        real_vectors(),
+    );
+    verify(&index(&files, &r), &files).unwrap();
+    let Failure::ValueMismatch { output, .. } = failure(&mut r) else {
+        unreachable!()
+    };
+    *output = output.replace("result", "other");
+    record(&mut files, &mut r);
+    assert_eq!(
+        verify(&index(&files, &r), &files).unwrap_err(),
+        ReceiptMismatch
+    );
+}
+#[test]
+fn identical_failure_in_another_scenario_is_a_reported_difference() {
+    let mut v = real_vectors();
+    let mut second = v["scenarios"][0].clone();
+    second["name"] = json!("second");
+    v["scenarios"].as_array_mut().unwrap().push(second);
+    let (mut files, mut r) = run("0.1.2", REAL, &REAL.replace("2.0", "3.0"), v);
+    let catch = body(&mut r).mutants.as_mut().unwrap().entries[0]
+        .caught_by
+        .as_mut()
+        .unwrap();
+    assert_eq!(catch.scenario, "positive");
+    catch.scenario = "second".into();
+    record(&mut files, &mut r);
+    assert_eq!(
+        verify(&index(&files, &r), &files)
+            .unwrap()
+            .differing_catches,
+        [PATH]
+    );
 }
 #[test]
 fn mutant_load_warning_is_fatal_even_when_the_mutant_is_caught() {
