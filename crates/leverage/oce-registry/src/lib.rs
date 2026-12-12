@@ -28,6 +28,8 @@ macro_rules! refusals {
             $(#[doc = $detail] $name,)*
         }
         impl Refusal {
+            /// Registry-owned report codes in the design note's table order.
+            pub const CODES: &'static [&'static str] = &[$($code,)*];
             /// Stable `oce-report/1` code.
             pub fn code(self) -> &'static str {
                 match self { $(Self::$name => $code,)* }

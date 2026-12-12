@@ -3,6 +3,39 @@
 
 use super::*;
 
+#[test]
+fn receipt_conversion_preserves_bits_and_refuses_lossy_or_mistyped_values() {
+    use crate::ReceiptValue;
+    use oce_api::ValueType;
+    assert!(
+        Literal::Real(-0.0)
+            .receipt_value(ValueType::Real)
+            .unwrap()
+            .bit_eq(&ReceiptValue::Real(-0.0))
+    );
+    assert!(
+        Literal::Integer(1 << 53)
+            .receipt_value(ValueType::Real)
+            .unwrap()
+            .bit_eq(&ReceiptValue::Real(9007199254740992.0))
+    );
+    assert!(
+        Literal::Integer((1 << 53) + 1)
+            .receipt_value(ValueType::Real)
+            .is_none()
+    );
+    assert!(
+        Literal::Real(1.0)
+            .receipt_value(ValueType::Integer)
+            .is_none()
+    );
+    assert!(
+        Literal::Boolean(true)
+            .receipt_value(ValueType::Integer)
+            .is_none()
+    );
+}
+
 /// Goldens: a value by its bits, and the bytes the canonical form writes. Each row was derived
 /// outside this crate (the bits with Python's `struct`, the digits from Python's shortest
 /// `repr`, its `e-05` and `e+16` exponents respelled by the rule in the module documentation),

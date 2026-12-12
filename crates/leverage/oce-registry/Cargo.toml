@@ -19,4 +19,4 @@ oce-author = { path = "../oce-author" }
 oce-verify = { path = "../oce-verify" }
 serde = { workspace = true, features = ["std"] }
 serde_json.workspace = true
-sha2 = "0.10"
+sha2 = { version = "0.10.9", default-features = false }

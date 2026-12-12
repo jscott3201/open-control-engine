@@ -9,6 +9,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+#[path = "registry/evidence.rs"]
+mod evidence;
+#[path = "registry/limits.rs"]
+mod limits;
+
 type Files = BTreeMap<String, Vec<u8>>;
 const PATH: &str = "mutants/invert.cxf.jsonld";
 const SOURCE: &str = "sequence sample
@@ -55,37 +60,14 @@ fn emitted(text: &str, version: &str) -> Vec<u8> {
     .unwrap();
     String::from_utf8(bytes)
         .unwrap()
-        .replace(env!("CARGO_PKG_VERSION"), version)
+        .replace(oce_author::TRANSLATION_SOFTWARE_VERSION, version)
         .into_bytes()
 }
 fn bundle(version: &str) -> (Files, Receipt) {
     let vectors = json!({"schema":"oce/vectors/v1","clock":{"step_s":1,"horizon_s":1},
         "scenarios":[{"name":"low","inputs":{"signal":false},"expect":[{"output":"result","from_s":0,"to_s":1,"equals":true}]}],
         "mutants":[{"path":PATH}]});
-    let mut files = Files::from([
-        ("card.md".into(), b"sample".to_vec()),
-        ("diagram.svg".into(), b"<svg/>".to_vec()),
-        ("graph.oce".into(), SOURCE.as_bytes().to_vec()),
-        ("graph.cxf.jsonld".into(), emitted(SOURCE, version)),
-        ("mutants/invert.oce".into(), MUTANT.as_bytes().to_vec()),
-        (PATH.into(), emitted(MUTANT, version)),
-        ("vectors.json".into(), encode(&vectors)),
-    ]);
-    let set = VectorSet::from_json_bytes(&files["vectors.json"], &Default::default()).unwrap();
-    let mut receipt = run_vectors(
-        &set,
-        &VectorInputs::new(&files["graph.cxf.jsonld"]).with_mutants(&[(PATH, &files[PATH])]),
-        &Default::default(),
-    )
-    .unwrap()
-    .receipt;
-    receipt.header.engine_version = version.into();
-    receipt.header.receipt_id = receipt.computed_receipt_id();
-    files.insert(
-        "receipt.json".into(),
-        receipt.to_canonical_json().into_bytes(),
-    );
-    (files, receipt)
+    evidence::run(version, SOURCE, MUTANT, vectors)
 }
 fn manifest(files: &Files) -> Value {
     Value::Array(files.iter().map(|(path,data)|json!({"path":path,"bytes":data.len(),"sha256":format!("{:x}",Sha256::digest(data))})).collect())
@@ -147,6 +129,7 @@ fn report_vocabulary_is_closed() {
         (ReceiptMismatch, "receipt-mismatch"),
         (VerificationFailed, "verification-failed"),
     ];
+    assert_eq!(Refusal::CODES, codes.map(|(_, code)| code));
     for (i, (e, code)) in codes.into_iter().enumerate() {
         assert_eq!(e.code(), code);
         assert_eq!(e.exit_code(), if i < 3 { 1 } else { 2 });

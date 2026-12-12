@@ -3,6 +3,11 @@
 //! Decode those degrees of freedom, then require the *entire* canonical record,
 //! including its independently recomputed id. No ignored or duplicate key can
 //! survive this comparison. Never hash re-formatted JSON floating-point values.
+//! Same-version replay must match every byte. Across versions a catch must
+//! identify a real scenario, expectation and in-window tick, with the declared
+//! diagnostic or a correctly typed mismatch distinct from the expected value.
+//! Replay confirms identical first catches. Differences are reported by path,
+//! not refused: we cannot prove what value an older engine actually produced.
 use crate::Refusal::{self, ReceiptMismatch};
 use oce_api::DeclaredOutput;
 use oce_verify::{Expectation, Failure, Receipt, ReceiptBody, ReceiptValue, Timings, VectorSet};
@@ -110,13 +115,50 @@ impl Reason {
     }
 }
 
+// For a fixed scenario and expectation, the set determines the diagnostic
+// fields and expected value. Compare the remaining evidence bit for bit.
+fn same_failure(a: &Failure, b: &Failure) -> bool {
+    match (a, b) {
+        (
+            Failure::DiagnosticMissing {
+                expectation: i,
+                t: x,
+                ..
+            },
+            Failure::DiagnosticMissing {
+                expectation: j,
+                t: y,
+                ..
+            },
+        ) => i == j && x.to_bits() == y.to_bits(),
+        (
+            Failure::ValueMismatch {
+                expectation: i,
+                t: x,
+                output: p,
+                actual: v,
+                expected: e,
+            },
+            Failure::ValueMismatch {
+                expectation: j,
+                t: y,
+                output: q,
+                actual: w,
+                expected: f,
+            },
+        ) => i == j && x.to_bits() == y.to_bits() && p == q && v.bit_eq(w) && e.bit_eq(f),
+        _ => false,
+    }
+}
+
 pub(super) fn check(
     bytes: &[u8],
     mut receipt: Receipt,
     version: &str,
     set: &VectorSet,
     outputs: &[DeclaredOutput],
-) -> Result<(), Refusal> {
+) -> Result<Vec<String>, Refusal> {
+    let mut differences = Vec::new();
     if receipt.header.engine_version != version {
         let stored: Stored = serde_json::from_slice(bytes).map_err(|_| ReceiptMismatch)?;
         receipt.header.engine_version = version.to_owned();
@@ -139,10 +181,14 @@ pub(super) fn check(
         }
         for (entry, old) in entries.iter_mut().zip(stored.body.mutants.entries) {
             let catch = entry.caught_by.as_mut().ok_or(ReceiptMismatch)?;
-            catch.failure = old
+            let failure = old
                 .failure
                 .decode(set, &old.scenario, outputs)
                 .ok_or(ReceiptMismatch)?;
+            if catch.scenario != old.scenario || !same_failure(&catch.failure, &failure) {
+                differences.push(entry.path.clone());
+            }
+            catch.failure = failure;
             catch.scenario = old.scenario;
         }
         receipt.header.receipt_id = receipt.computed_receipt_id();
@@ -150,5 +196,5 @@ pub(super) fn check(
     if receipt.to_canonical_json().as_bytes() != bytes {
         return Err(ReceiptMismatch);
     }
-    Ok(())
+    Ok(differences)
 }

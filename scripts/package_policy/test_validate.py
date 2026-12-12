@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Hostile controls for the package, feature, and publication validator."""
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from unittest.mock import patch
 
 import release_workflow
 import validate
+
 
 EXPECTED_PUBLISHABLE = {
     "oce-api",

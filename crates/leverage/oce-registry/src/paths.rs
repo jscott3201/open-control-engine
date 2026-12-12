@@ -35,11 +35,11 @@ pub(super) fn component(s: &str) -> bool {
     !matches!(stem.as_str(), "CON" | "AUX" | "NUL" | "PRN")
         && !matches!(
             stem.as_bytes(),
-            [b'C', b'O', b'M', b'1'..=b'9'] | [b'L', b'P', b'T', b'1'..=b'9']
+            [b'C', b'O', b'M', b'0'..=b'9'] | [b'L', b'P', b'T', b'0'..=b'9']
         )
 }
 fn safe(path: &str) -> Result<(), Refusal> {
-    if path.len() > 256 {
+    if path.len() > 256 || path.split('/').count() > 16 {
         return Err(LimitExceeded);
     }
     if !path.split('/').all(component) {
@@ -52,30 +52,29 @@ fn safe(path: &str) -> Result<(), Refusal> {
 // ancestors so `Area/a` and `area/b` cannot silently merge on another host.
 #[derive(Default)]
 pub(super) struct Directories {
-    children: BTreeMap<String, (String, Directories)>,
-    occupied: bool,
+    leaves: BTreeSet<String>,
+    prefixes: BTreeMap<String, String>,
 }
 impl Directories {
     fn insert(&mut self, path: &str) -> Result<(), Refusal> {
         safe(path)?;
-        let mut node = self;
-        for part in path.split('/') {
-            if node.occupied {
+        let folded = path.to_ascii_lowercase();
+        // At most 15 prefixes per leaf, independent of the number of rows.
+        for (i, _) in path.match_indices('/') {
+            let prefix = &folded[..i];
+            if self.leaves.contains(prefix)
+                || self
+                    .prefixes
+                    .entry(prefix.into())
+                    .or_insert_with(|| path[..i].into())
+                    != &path[..i]
+            {
                 return Err(UnsafePath);
             }
-            let (name, next) = node
-                .children
-                .entry(part.to_ascii_lowercase())
-                .or_insert_with(|| (part.into(), Self::default()));
-            if name != part {
-                return Err(UnsafePath);
-            }
-            node = next;
         }
-        if node.occupied || !node.children.is_empty() {
+        if self.prefixes.contains_key(&folded) || !self.leaves.insert(folded) {
             return Err(UnsafePath);
         }
-        node.occupied = true;
         Ok(())
     }
 }
@@ -94,14 +93,14 @@ pub(super) fn check(row: &Row, dirs: &mut Directories) -> Result<(), Refusal> {
         return Err(UnsafePath);
     }
     let mut files = Directories::default();
-    let mut total = 0;
+    let mut total = 0_u64;
     for file in &row.files {
         files.insert(&file.path)?;
-        if file.bytes > MAX_FILE_BYTES {
+        if file.bytes > MAX_FILE_BYTES as u64 {
             return Err(LimitExceeded);
         }
         total += file.bytes;
-        if total > MAX_BUNDLE_BYTES {
+        if total > MAX_BUNDLE_BYTES as u64 {
             return Err(LimitExceeded);
         }
     }

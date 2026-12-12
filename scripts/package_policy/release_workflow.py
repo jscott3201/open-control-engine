@@ -1,6 +1,8 @@
+#!/usr/bin/env python3
 """Guard the approved release workflow's raw bytes, not YAML or shell semantics."""
 
 import hashlib
+
 
 # Approval witness for release.yml as re-pinned for oce-registry (tenth private member, issue
 # #989), after oce-diff (issue #665; previously when its verify job began prefetching the tool workspaces

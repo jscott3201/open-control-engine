@@ -5,7 +5,7 @@ use crate::{
     Resolved, stored,
 };
 use oce_api::{ENGINE_VERSION, Engine, ExecutionMode};
-use oce_author::{EmitOptions, emit, parse_text};
+use oce_author::{EmitOptions, TRANSLATION_SOFTWARE_VERSION, emit, parse_text};
 use oce_verify::{Failure, ReceiptBody, VectorInputs, VectorSet, VerifyOptions, run_vectors};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,11 +17,18 @@ pub struct Verified {
     pub stamped_engine_version: String,
     /// Version that actually replayed these bytes.
     pub running_engine_version: String,
+    /// Mutant CXF paths in vector order whose stored first catch differs from
+    /// replay. Informational across versions; always empty on a same-version pass.
+    pub differing_catches: Vec<String>,
 }
 
 impl Resolved<'_> {
     /// Verify a complete map of relative file names to decompressed bytes.
     /// The caller must enforce the manifest lengths while acquiring those bytes.
+    ///
+    /// # Errors
+    /// Returns a [`Refusal`] for missing, extra or damaged files, invalid authoring,
+    /// provenance or vectors, stamp or receipt mismatches, or a failed engine run.
     pub fn verify<B: AsRef<[u8]>>(&self, files: &BTreeMap<String, B>) -> Result<Verified, Refusal> {
         if files.len() != self.files().len() {
             return Err(FileMismatch);
@@ -32,15 +39,21 @@ impl Resolved<'_> {
             if data.len() > MAX_FILE_BYTES {
                 return Err(LimitExceeded);
             }
-            if data.len() != file.bytes || format!("{:x}", Sha256::digest(data)) != file.sha256 {
+            if u64::try_from(data.len()).map_err(|_| LimitExceeded)? != file.bytes
+                || format!("{:x}", Sha256::digest(data)) != file.sha256
+            {
                 return Err(FileMismatch);
             }
             bytes.insert(file.path.as_str(), data);
         }
         let opts = VerifyOptions::default();
-        let raw = bytes["vectors.json"];
+        let get = |path: &str| bytes.get(path).copied().ok_or(InvalidBundle);
+        let raw = get("vectors.json")?;
         let set = VectorSet::from_json_bytes(raw, &opts.limits).map_err(|_| InvalidBundle)?;
-        if set.uses_tolerance() || has_params(raw)? {
+        if set.uses_tolerance()
+            || set.params().is_some()
+            || set.scenarios().iter().any(|s| s.params().is_some())
+        {
             return Err(InvalidBundle);
         }
         let listed = set.mutants().ok_or(InvalidBundle)?;
@@ -65,8 +78,9 @@ impl Resolved<'_> {
         let mut mutants = Vec::new();
         let mut outputs = Vec::new();
         for path in paths.into_iter().chain(["graph.cxf.jsonld"]) {
-            let source = format!("{}.oce", path.trim_end_matches(".cxf.jsonld"));
-            let text = std::str::from_utf8(bytes[source.as_str()]).map_err(|_| EmitMismatch)?;
+            let stem = path.strip_suffix(".cxf.jsonld").ok_or(InvalidBundle)?;
+            let text =
+                std::str::from_utf8(get(&format!("{stem}.oce"))?).map_err(|_| EmitMismatch)?;
             let sequence = parse_text(text).map_err(|_| EmitMismatch)?;
             let subject = path == "graph.cxf.jsonld";
             if subject
@@ -80,7 +94,7 @@ impl Resolved<'_> {
                 &EmitOptions::new().with_namespace("urn:open-control-library:bundle:"),
             )
             .map_err(|_| EmitMismatch)?;
-            let cxf = bytes[path];
+            let cxf = get(path)?;
             if !same_emission(&emitted, cxf, &running, stamped) {
                 return Err(EmitMismatch);
             }
@@ -103,35 +117,42 @@ impl Resolved<'_> {
                 mutants.push((path, cxf))
             }
         }
-        let inputs = VectorInputs::new(bytes["graph.cxf.jsonld"]).with_mutants(&mutants);
+        let inputs = VectorInputs::new(get("graph.cxf.jsonld")?).with_mutants(&mutants);
         let receipt = run_vectors(&set, &inputs, &opts)
             .map_err(|_| VerificationFailed)?
             .receipt;
-        let ReceiptBody::Vectors(body) = &receipt.body else {
-            return Err(VerificationFailed);
-        };
-        let score = body.mutants.as_ref().ok_or(VerificationFailed)?;
-        if !receipt.header.passed
-            || body.load_warnings_total != 0
-            || score.caught != score.total
-            || score.total != listed.len() as u64
-            || !score.entries.iter().all(|entry| {
-                entry.caught_by.as_ref().is_some_and(|c| {
-                    matches!(
-                        c.failure,
-                        Failure::ValueMismatch { .. } | Failure::DiagnosticMissing { .. }
-                    )
-                })
-            })
-        {
-            return Err(VerificationFailed);
-        }
-        stored::check(bytes["receipt.json"], receipt, stamped, &set, &outputs)?;
+        check_run(&receipt, listed.len())?;
+        let differing_catches =
+            stored::check(get("receipt.json")?, receipt, stamped, &set, &outputs)?;
         Ok(Verified {
+            differing_catches,
             stamped_engine_version: stamped.clone(),
             running_engine_version: running,
         })
     }
+}
+
+fn check_run(receipt: &oce_verify::Receipt, listed: usize) -> Result<(), Refusal> {
+    let ReceiptBody::Vectors(body) = &receipt.body else {
+        return Err(VerificationFailed);
+    };
+    let score = body.mutants.as_ref().ok_or(VerificationFailed)?;
+    if !receipt.header.passed
+        || body.load_warnings_total != 0
+        || score.caught != score.total
+        || score.total != listed as u64
+        || !score.entries.iter().all(|entry| {
+            entry.caught_by.as_ref().is_some_and(|c| {
+                matches!(
+                    c.failure,
+                    Failure::ValueMismatch { .. } | Failure::DiagnosticMissing { .. }
+                )
+            })
+        })
+    {
+        return Err(VerificationFailed);
+    }
+    Ok(())
 }
 
 fn same_emission(emitted: &[u8], file: &[u8], running: &str, stamped: &str) -> bool {
@@ -142,7 +163,7 @@ fn same_emission(emitted: &[u8], file: &[u8], running: &str, stamped: &str) -> b
     let Ok(text) = std::str::from_utf8(emitted) else {
         return false;
     };
-    let Some((before, after)) = text.split_once(&field(running)) else {
+    let Some((before, after)) = text.split_once(&field(TRANSLATION_SOFTWARE_VERSION)) else {
         return false;
     };
     file.strip_prefix(before.as_bytes())
@@ -150,17 +171,43 @@ fn same_emission(emitted: &[u8], file: &[u8], running: &str, stamped: &str) -> b
         == Some(field(stamped).as_bytes())
 }
 
-// Walk only an already accepted, bounded vector document. Include input names
-// and escaped object keys, not just edits visible on the typed scenarios.
-fn has_params(bytes: &[u8]) -> Result<bool, Refusal> {
-    fn contains(v: &serde_json::Value) -> bool {
-        match v {
-            serde_json::Value::Object(m) => m.contains_key("params") || m.values().any(contains),
-            serde_json::Value::Array(a) => a.iter().any(contains),
-            _ => false,
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fresh_receipt_must_independently_attest_clean_load_and_full_score() {
+        // The outer load rejects warnings before replay. Exercise the receipt
+        // boundary separately with a real passing run that carries a warning.
+        let text = "sequence sample\nderived_from none\nin x : Real\nin spare : Real\nout y : Real\nblock gain = CDL.Reals.MultiplyByParameter(k = 2.0)\nx -> gain.u\ngain.y -> y\n";
+        let graph = |s: &str| emit(&parse_text(s).unwrap(), &EmitOptions::new()).unwrap();
+        let subject = graph(text);
+        let mutant = graph(&text.replace("2.0", "3.0").replace("in spare : Real\n", ""));
+        let raw=br#"{"schema":"oce/vectors/v1","clock":{"step_s":1,"horizon_s":1},
+            "scenarios":[{"name":"s","inputs":{"x":1},"expect":[{"output":"y","from_s":0,"to_s":1,"equals":2}]}],
+            "mutants":[{"path":"m.cxf.jsonld"}]}"#;
+        let opts = VerifyOptions::default();
+        let set = VectorSet::from_json_bytes(raw, &opts.limits).unwrap();
+        let mut r = run_vectors(
+            &set,
+            &VectorInputs::new(&subject).with_mutants(&[("m.cxf.jsonld", &mutant)]),
+            &opts,
+        )
+        .unwrap()
+        .receipt;
+        assert!(r.header.passed);
+        assert_eq!(check_run(&r, 1), Err(VerificationFailed));
+        let ReceiptBody::Vectors(b) = &mut r.body else {
+            unreachable!()
+        };
+        assert_eq!(b.load_warnings_total, 1);
+        b.load_warnings_total = 0;
+        b.load_warnings.clear();
+        check_run(&r, 1).unwrap();
+        let ReceiptBody::Vectors(b) = &mut r.body else {
+            unreachable!()
+        };
+        b.mutants.as_mut().unwrap().caught = 0;
+        assert_eq!(check_run(&r, 1), Err(VerificationFailed));
     }
-    Ok(contains(
-        &serde_json::from_slice(bytes).map_err(|_| InvalidBundle)?,
-    ))
 }

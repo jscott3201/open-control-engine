@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "oce/registry/v1",
+  "$comment": "UTF-8 byte lengths, collisions and canonical form are enforced only by the reader.",
   "type": "object",
   "additionalProperties": false,
   "required": ["bundles", "engine_version", "schema"],
@@ -15,9 +16,9 @@
     }
   },
   "$defs": {
-    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,4})(\\.(0|[1-9][0-9]{0,4})){2}$"},
+    "version": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])(\\.(0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])){2}$"},
     "content": {"type": "string", "pattern": "^oce:canon1:[0-9a-f]{64}$"},
-    "text": {"type": "string", "maxLength": 1024},
+    "text": {"type": "string", "maxLength": 1024, "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$"},
     "file": {
       "type": "object",
       "additionalProperties": false,
@@ -83,7 +84,7 @@
             "kind": {"const": "routine"},
             "status": {"const": "reference"},
             "g36": {"type": "string"},
-            "path": {"pattern": "^routines/g36/([a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+$"}
+            "path": {"pattern": "^routines/g36(/[a-zA-Z0-9_.-]*[a-zA-Z0-9_-]){1,14}$"}
           }
         }
       ],

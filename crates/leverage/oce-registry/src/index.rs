@@ -46,7 +46,7 @@ pub(crate) struct Row {
 #[serde(deny_unknown_fields)]
 pub struct File {
     /// Decompressed length in bytes.
-    pub bytes: usize,
+    pub bytes: u64,
     /// Safe ASCII relative path.
     pub path: String,
     /// Lowercase hex SHA-256 of the decompressed file.
@@ -81,6 +81,9 @@ pub struct Pair<'a> {
 pub struct Selector<'a>(Pair<'a>);
 impl<'a> Selector<'a> {
     /// Parse `ID@oce:canon1:<64 lowercase hex digits>`.
+    ///
+    /// # Errors
+    /// Returns [`Refusal::InvalidSelector`] for an invalid id or digest.
     pub fn parse(text: &'a str) -> Result<Self, Refusal> {
         if text.len() > 252 + 1 + 75 {
             return Err(InvalidSelector);
@@ -149,6 +152,10 @@ fn version(s: &str) -> bool {
 
 impl Index {
     /// Check decompressed size, syntax, canonical bytes and every row before lookup.
+    ///
+    /// # Errors
+    /// Returns a [`Refusal`] for malformed or noncanonical input, exceeded limits,
+    /// conflicting paths or ids, or an inconsistent manifest or stamp.
     pub fn read(bytes: &[u8]) -> Result<Self, Refusal> {
         preflight(bytes)?;
         let doc: Document = serde_json::from_slice(bytes).map_err(|_| InvalidIndex)?;
@@ -158,15 +165,19 @@ impl Index {
         {
             return Err(InvalidIndex);
         }
-        let mut dirs = paths::Directories::default();
-        for row in &doc.bundles {
-            row.check(&doc.engine_version, &mut dirs)?;
-        }
         let index = Self(doc);
         // Also enforces presence of nullable keys, absence of routine.method,
         // object (not positional struct) spelling and unique canonical escapes.
         if index.canonical_bytes() != bytes {
             return Err(InvalidIndex);
+        }
+        let mut dirs = paths::Directories::default();
+        let mut ids = BTreeSet::new();
+        for row in &index.0.bundles {
+            if !ids.insert(row.id.to_ascii_lowercase()) {
+                return Err(InvalidIndex);
+            }
+            row.check(&index.0.engine_version, &mut dirs)?;
         }
         Ok(index)
     }
@@ -188,6 +199,10 @@ impl Index {
             .map(|i| &rows[i])
     }
     /// Resolve this pair and at most 32 base edges; unrelated chains are not traversed.
+    ///
+    /// # Errors
+    /// Returns a finding for a missing, draft or mismatched target, or an error
+    /// for a missing or draft base, cycle or chain exceeding the edge limit.
     pub fn resolve(&self, selector: &Selector<'_>) -> Result<Resolved<'_>, Refusal> {
         let row = self.lookup(selector.0.id).ok_or(IdNotFound)?;
         let stamp = row.verified.as_ref().ok_or(Unstamped)?;
@@ -229,6 +244,11 @@ impl Row {
             && self.g36.is_some();
         if !(fault || routine)
             || self.name.is_empty()
+            || self.name.chars().any(char::is_control)
+            || self
+                .g36
+                .as_ref()
+                .is_some_and(|s| s.chars().any(char::is_control))
             || self
                 .derived_from
                 .as_ref()
