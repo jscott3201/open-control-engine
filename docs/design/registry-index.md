@@ -44,20 +44,21 @@ gate check directory bijection, stamps against pinned `oce`, and byte-identical 
 after a release bumps the workspace version if needed, re-blesses affected fixtures and tests
 typed refusal of the previous layout. No compatibility reader.
 
-## Two owner decisions
+## Where `oce fetch` gets the bytes
 
-**Open — tagged tree, release assets, or both?** Recommend the tagged tree alone for L5.
+**Decided (owner, 2026-12-12) — the tagged tree alone for L5.**
 Resolve the newest stable library version tag by numeric version once to a commit, or take
 `--rev <full-commit>` for repeatability and small batches. Read `registry.json` and each file
 from `raw.githubusercontent.com/jscott3201/open-control-library/<commit>/…`. Report the commit
-and index SHA-256 for the caller to retain. No history search on a miss. Release assets can
-reduce requests but require packaging; using both adds a second consistency check. Milestone
-and larger GitHub Releases remain optional. The [content id](content-id.md) pins the graph,
+and index SHA-256 for the caller to retain. No history search on a miss. GitHub Releases
+remain optional. L5 skips release assets to avoid packaging and dual sources to avoid drift.
+The [content id](content-id.md) pins the graph,
 not the card or tests: those rely on the selected repository snapshot, not a publisher signature.
 
-**Open — CLI HTTPS or caller-supplied bytes only?** Recommend blocking `ureq` with `rustls`
-in `oce-cli` alone. Caller-only transport avoids a dependency but needs another downloader
-on a clean machine. Give the verifier bytes, never URLs. The same commit selection and
+**Decided (owner, 2026-12-12) — HTTPS in `oce-cli` only.** Use blocking `ureq` with `rustls`,
+never in `oce-api` or the core. Caller-only transport would require a separate downloader.
+The implementation PR picks the crypto provider and must pass `cargo deny` for licences and advisories.
+The verifier takes bytes, never URLs, so WASM and Python bindings can reuse it. The same commit selection and
 digest checks could later serve `open-control-ontology` with its own schema and verifier;
 no ontology format or command is proposed here.
 
