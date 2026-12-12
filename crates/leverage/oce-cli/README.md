@@ -11,7 +11,7 @@ issue #574) `check` over the facade, (M3; [importer note](../../../docs/design/i
 over `oce-author`'s CXF importer and (M3; [diff note](../../../docs/design/diff.md), "CLI",
 decisions 1 and 16; issue #668) `diff` over [`oce-diff`](../oce-diff/README.md). A leverage crate
 and the first binary above the facade (the engine crates ship none); it depends on `oce-api` and
-the leverage crates `oce-author`, `oce-vocab`, `oce-verify` and `oce-diff` only, opens no
+the leverage crates `oce-author`, `oce-vocab`, `oce-replay`, `oce-verify` and `oce-diff` only, opens no
 listener, and every engine it loads is a throwaway: the validator's, the verifier's, the one `id`
 loads to name a document or `check` to report on one, or the two `diff` loads to compare two.
 Package `oce-cli`, binary `oce`,
@@ -32,6 +32,7 @@ oce verify --commission <SPEC> [--reference <N>] [--out <DIR>] [--bounds]
 oce id <FILE> [--from cxf|text|wire] [--namespace <NS>] [--json]
                                                  the canonical content id, alone on stdout
 oce check <FILE> [--from cxf|text|wire] [--namespace <NS>]
+oce replay <FILE> <CSV> [--from cxf|text|wire] [--format json|canonical] [OPTIONS]
                                                  the load report a vector set or a spec binds to
 oce import <FILE> [-o <OUT>] [--wire]            flat CXF into canonical text (or the wire form)
 oce diff <BASE> <HEAD> [--from cxf|text|wire] [--no-renames] [--format json|markdown]
@@ -50,7 +51,7 @@ auto|always|never` (default `auto`: a human-readable rendering of the report on 
 **stderr** is a terminal, whatever stdout is; stdout is the same bytes whatever `--render` says),
 `--help`, and `--version` (the workspace version). `--json` exists only on `catalog`, `vocab` and
 `id`, the three commands whose default stdout is text; every other command's report is already
-JSON (`diff --format markdown` asks for a table instead). `id`, `check` and `diff` read a third
+JSON (`diff --format markdown` asks for a table instead). `id`, `check`, `replay` and `diff` read a third
 form, CXF, and have their own form rule ([below](#oce-id)); `import` reads CXF only and takes no
 `--from` ([below](#oce-import)). A
 failing `catalog` (an unknown class, a refused table) prints the JSON report on stdout even
@@ -109,6 +110,74 @@ reaches only the stderr rendering (`--render always`, or a terminal), or stdout 
 and `id --json`. Beside an error finding the sequence is refused as before, both findings listed.
 The authoring verbs take no `--deny-warnings`; `verify` and `verify --commission` keep theirs,
 which counts the load warning.
+
+## `oce replay`
+
+Run one model from a fresh state and observe its outputs. Unlike `verify`, this takes no
+expectations, computes no comparisons and writes no receipt. Run once per independent scenario.
+
+```sh
+printf 'time,clg_vlv_cmd,htg_vlv_cmd\n0,0,0\n60,1,1\n' | oce replay rule.cxf.jsonld -
+oce replay controller.oce trend.csv --time-column stamp --origin 2026-11-08T00:00:00Z \
+  --map TZon=temperature --grid-step 5 --missing hold:60 --on-refusal continue
+oce replay - trend.csv --from cxf --format canonical < rule.cxf.jsonld > run.trace
+```
+
+The subject follows `id`'s three forms and size limits, with the default authored namespace.
+Either path can be `-` (subject stdin requires `--from`); both together give `stdin-twice`.
+Both paths come from the caller; no path is opened from CSV data. Files must be regular and
+fit their bounds both at metadata inspection and while reading. The entire CSV is byte-bounded
+even if replay stops early; only rows consumed by replay are parsed.
+
+- **Columns.** `oce_replay::CsvSource` reads a comma-separated header with unique names.
+  Supply one column per input, named by the final dot-separated component of its path.
+  Repeat `--map INPUT=COLUMN` to rename columns or disambiguate collisions, using an exact
+  input path or a unique dotted suffix. Extra headers appear in `ignored_columns`.
+  Unquoted surrounding spaces and tabs are stripped. Reals use Rust float syntax, Integers
+  signed 64-bit decimals, Booleans `true`, `false`, `1` or `0`, Enums one-based ordinals.
+  Empty cells, `NA` and `NaN` are missing. `--missing refuse` is the default; `skip` skips
+  the frame, `hold:SECONDS` holds the last observation up to that age inclusive.
+  Repeat `--missing-for INPUT=POLICY` for overrides, including `fallback:VALUE` (Boolean
+  fallback `true` or `false`).
+- **Clock.** `--time-column time` reads model seconds, or RFC 3339 instants relative to
+  `--origin INSTANT`. Use nondecreasing times; equal times need `--duplicate-time allow`.
+  Recorded rows are ticks unless `--grid-step SECONDS` selects a regular grid from
+  `--grid-start SECONDS` (default zero). `--on-refusal stop` includes the first refused
+  row then stops; `continue` records refusals and proceeds.
+- **Numbers.** `--mode checked` (default since the Checked engine landed) refuses live
+  non-finite results; `reference` runs the reference equations. Independently,
+  `--non-finite refuse` rejects infinite inputs; `admit` allows them at the boundary.
+- **Limits.** `--max-source-bytes` and `--max-trace-bytes` each default to 1 GiB,
+  `--max-rows` and `--max-frames` to 16,777,216 each, `--max-columns` to 4,096 including
+  time and `--max-cell-bytes` to 256 including header cells. These replay limits can only
+  be lowered. The step-list limit doesn't apply to CSV.
+
+**Stdout and exit.** Exit `0` means at least one attempted frame and all executed (including
+substitutions). Exit `1` still prints the trace: header only, no ticks, or any skipped or
+refused frame. Exit `2` means no usable trace: a subject or read error, `replay-refused`
+(options, mapping, malformed source including empty input, or run failure), `report-too-large`
+(JSON exceeds 32 MiB), usage or failed stdout. Even in canonical mode, tool errors print
+the JSON error report; check the exit before reading bytes. `--render always` adds counts
+or errors on stderr.
+
+Default `--format json` is an `oce-report/1` object with `csv`, `form` when known,
+`content_id` after load and `trace` on exits 0 and 1. Read fields by name; for example,
+select the unique Boolean `trace.outputs[]` with `path` ending in `.yFault`. Pair
+`values[i]` with `trace.times[i]` in model seconds and **check `trace.status[i]` first**:
+0 executed, 1 substituted, 2 skipped, 3 refused missing, 4 refused by engine. Zero-filled
+cells on 2–4 are not observations. Before any execution there may be no output columns.
+Verify coverage against the expected ticks; a stopped trace may be a prefix.
+
+Columns have `path`, `kind` and `values` (JSON numbers or Booleans; non-finite Reals
+are `0x` plus 16 hex digits of IEEE bits). `--retain-inputs` fills `inputs` instead of
+`null`. `input_definitions` lists paths, policies and kind tags (Real 0, Integer 1,
+Boolean 2, Enum 3). `substitution_mask`, when present, uses one bit per input in that
+order, low bit first, each row byte-aligned. `diagnostics` and `refusals` are sparse,
+indexed by zero-based `frame`; engine refusals carry the canonical tag. `--snapshot-every N`
+and repeated `--snapshot-at ROW` include post-row snapshot bytes. `execution_mode`,
+`non_finite`, `time_base`, `origin`, refusal and duplicate policies and limits record the run.
+For byte comparisons use `--format canonical`: exactly `Trace::canonical_bytes()` without
+a newline (OCETRACE v1, pinned to the engine revision, not a cross-version interchange format).
 
 ## `oce verify`
 
@@ -577,9 +646,9 @@ Stdout carries **exactly one document** per run:
   canonical text (`fmt`), a text listing (`catalog`, `vocab` without `--json`), the receipt
   (`verify` without `--out`), the content id and a line feed (`id` without `--json`), the
   imported sequence as text or wire (`import` without `-o`), the diff's Markdown table
-  (`diff --format markdown`);
+  (`diff --format markdown`), or the binary trace (`replay --format canonical`, also on exit `1`);
 - otherwise the JSON report below (every exit `1` and `2`, `emit -o`, `import -o`, `fmt --check`, `fmt --write`,
-  `catalog --json`, `vocab --json`, `id --json`, `check`, `verify --out`, `diff`). **Two exceptions:** a
+  `catalog --json`, `vocab --json`, `id --json`, `check`, `verify --out`, `diff`, `replay`). **Other exceptions:** a
   `verify` verdict of exit `1` prints the receipt, not the report, because the receipt is the
   answer, and so does `diff --format markdown` print its table for exit `1`;
 - nothing for a clap usage error (its message is on stderr) and clap's text for `--help` and
@@ -655,6 +724,7 @@ Command keys:
 | `fmt` | `form` (`text`, `wire`, or `null` before the form is known); with `--check`, `canonical` (whether the input is already canonical **in its own form**: text against `fmt`, wire against the canonical wire writer); with `--write`, only once the file is known canonical on disk (unchanged, or rewritten), `changed` and `output` (absent from a failed write's report) |
 | `catalog` | without a class, `classes`; with one, `class` (`null` when the class is unknown or a `--param` is malformed) and `params` (the `--param` strings as given). A class is one closed object, the same in both ([below](#a-catalog-class)) |
 | `vocab` | `keywords`, `types`, `tags`, `base_units`, `scale_factors` ([below](#scale-factors)), `parse_codes`, `finding_codes` (each with `stage`), `wire_codes`, `import_codes` (`oce_author::IMPORT_ERROR_CODES`, in order), `error_codes`, `vector_codes` and `verify_codes` (`oce-verify`'s load, bind and run codes, pinned to its lists), `spec_codes`, `source_codes`, `unit_codes` and `frame_refusal_codes` (`verify --commission`: the spec reader's codes, and the causes of `source-refused`, `unit-refused` and `frame-refused`, each pinned to `oce-verify`'s list), `diff_codes` (`oce_diff::DiffError::CODES`, in order, the two of the blob comparison `diff` never reads included), `exit_codes` (each `{ "code", "meaning" }`), `enumerations` (below) |
+| `replay` | `csv`; `form` when resolved, `stages` for authored validation, `content_id` after load and `trace` on exits `0` and `1` ([above](#oce-replay)) |
 | `id` | `form` (`cxf`, `text`, `wire`, or `null` before the form is known); `content_id`, only when the input has one (so only with `--json`, exit `0`); `stages` as for `validate`, only once a validation stage of a text or wire file ran (absent after a read, parse or namespace refusal, and for a CXF document) |
 | `check` | `form` and `stages` as for `id`; at exit `0` only, the load keys ([above](#oce-check)): `content_id` (the line `id` prints, without its line feed), `block_count` (an integer), `inputs` (each `{ "path", "type", "enumeration", "min", "max", "unit", "quantity", "display_unit" }`), `outputs` (each `{ "path", "driver_path", "type", "enumeration", "unit", "quantity", "display_unit" }`), `parameters` (each `{ "path", "type", "enumeration", "value", "min", "max" }`), `load_warnings` (codes, at most 64) and `load_warnings_total`. `type` is `Real`, `Integer`, `Boolean`, `String` or `Enum`, `enumeration` an Enum's class path or `null`, each value `{ "kind", "value" }` or `null` where absent, each label a string or `null` |
 | `import` | `output_form` (`text` or `wire`, always); once the importer accepted the document, `dropped` and `normalised` ([above](#oce-import)), so they are absent after an output-guard, read or importer refusal and present beside an `unspellable` or `write-failed` error; with `-o`, only once the write succeeded, `output` (the path as given) and `bytes`. Never `stages`: no validation stage runs |
@@ -667,7 +737,7 @@ The tool's own error codes: `missing-from`, `unknown-form`, `not-found`, `not-a-
 `malformed-value`, `ports-unresolvable`, `emit-refused`, `unknown-subject-form`,
 `mutant-outside-directory`, `namespace-needs-authored`, `not-loadable`, `no-content-id`,
 `report-too-large`, `output-form-mismatch`, `output-is-input`, `output-not-a-file`,
-`mixed-forms`, `stdin-twice`.
+`mixed-forms`, `stdin-twice`, `replay-refused`.
 `unspellable` is `fmt`'s for a wire file the text form cannot spell and `import`'s for a
 sequence the output form cannot spell. The wire-form refusal codes are `oce-author`'s: the tool reports
 `oce_author::WireError::code()` and `location()` and names no refusal itself (issue #495), so the

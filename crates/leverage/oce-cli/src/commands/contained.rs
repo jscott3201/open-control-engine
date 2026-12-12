@@ -160,6 +160,7 @@ impl Root {
             return Err(too_large(entry.len, bound));
         }
         let identity = document_identity(&file, document);
+        step();
         let bytes = read_bounded(file, bound)?;
         Ok(Document {
             root,

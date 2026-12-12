@@ -8,7 +8,7 @@
 //! decisions 21 and 33 to 37, GitHub issue #664).
 //!
 //! The binary (`src/main.rs`) is a thin shell over [`run`], which parses the arguments with `clap`
-//! and dispatches to one of ten commands over `oce-author`, `oce-vocab`, `oce-verify`, `oce-diff`
+//! and dispatches to commands over `oce-author`, `oce-vocab`, `oce-verify`, `oce-replay`, `oce-diff`
 //! and the facade:
 //!
 //! - `emit`: an authored sequence (text or wire) to flat CXF, after both validation stages;
@@ -20,6 +20,7 @@
 //!   report;
 //! - `verify`: a vector set replayed against a subject, or (`--commission`) one reference of a
 //!   commissioning spec run against its trends, the receipt on stdout;
+//! - `replay`: a CSV run as a JSON report or canonical trace bytes;
 //! - `id`: the canonical content id of a CXF document or an authored sequence, alone on stdout;
 //! - `check`: the load report a binder needs (check note `docs/design/check.md`, GitHub issue
 //!   #574): the content id, block count, boundary inputs and outputs, parameters and load
@@ -29,11 +30,11 @@
 //!
 //! **Exit codes** follow the one `oce` rule: `0` yes (clean, every scenario passed, nothing
 //! differs), `1` no (an error finding, a non-canonical file, a class whose ports do not resolve, a
-//! failed or `no_data` verdict, any difference), `2` error (a usage error, input that cannot be
+//! failed or `no_data` verdict, empty replay or unexecuted frame, any difference), `2` error (a usage error, input that cannot be
 //! read, parsed or loaded, an over-size input, an I/O failure, a run that reached no verdict, an
 //! input that has no content id, a document the importer refuses). **Output** is deterministic:
 //! stdout carries exactly one document — the command's product (CXF, canonical text, a wire
-//! document, a catalog listing, a receipt, a content id, a diff's Markdown table) or its JSON
+//! document, a catalog listing, a receipt, a binary trace, a content id, a diff's Markdown table) or its JSON
 //! report (`report.rs`, documented in the crate README) — with sorted keys, LF
 //! line endings and no timestamps; a human-readable rendering goes to stderr only when stderr is a
 //! terminal or `--render always` asks for it, with every format and control character written as
@@ -45,7 +46,7 @@
 //! are not a supported library API.
 //!
 //! The crate sits above the facade: it depends on `oce-api` and the leverage crates `oce-author`,
-//! `oce-vocab`, `oce-verify` and `oce-diff` only, and every engine it loads is a throwaway: the
+//! `oce-vocab`, `oce-verify`, `oce-replay` and `oce-diff` only, and every engine it loads is a throwaway: the
 //! validator's, the verifier's, or one `id` or `diff` loads to read a CXF document.
 
 mod codes;
@@ -466,6 +467,11 @@ enum Command {
     /// goes to DIR/receipt.json and the report to stdout.
     #[command(override_usage = VERIFY_USAGE)]
     Verify(VerifyArgs),
+    /// Replay CSV observations and print the per-frame trace.
+    ///
+    /// Exit 0 when every row executed, 1 for no frames or any skipped or refused row,
+    /// 2 for an error (JSON report instead of a trace).
+    Replay(Box<commands::replay::Args>),
     /// Print the canonical content id of a CXF document or an authored sequence.
     ///
     /// Stdout is the id and a line feed, exit 0. A text or wire file is validated and emitted
@@ -563,6 +569,7 @@ where
             Ok(VerifyMode::Commission(args)) => commands::verify_commission::run(&args),
             Err(error) => return clap_exit(&error, streams),
         },
+        Command::Replay(args) => commands::replay::run(&args, streams),
         Command::Id(args) => commands::id::run(&args, streams),
         Command::Check(args) => commands::check::run(&args, streams),
         Command::Import(args) => commands::import::run(&args, streams),

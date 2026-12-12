@@ -284,7 +284,16 @@ impl Unnamed {
 /// Load and name `cxf` under Reference; identity and inspection do not require a Checked host.
 /// `subject` names the document in a load refusal.
 pub(crate) fn load(cxf: &[u8], subject: &str) -> Result<(Engine, LoadReport, ContentId), Unnamed> {
-    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
+    load_in_mode(cxf, subject, ExecutionMode::Reference)
+}
+
+/// Replay names the model loaded by the engine that will execute it.
+pub(super) fn load_in_mode(
+    cxf: &[u8],
+    subject: &str,
+    mode: ExecutionMode,
+) -> Result<(Engine, LoadReport, ContentId), Unnamed> {
+    let mut engine = Engine::with_execution_mode(mode);
     match engine.load_cxf(cxf) {
         Ok((report, _)) => {
             let id = content_id(&engine)?;

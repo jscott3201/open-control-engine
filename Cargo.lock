@@ -297,9 +297,11 @@ dependencies = [
  "oce-author",
  "oce-bless",
  "oce-diff",
+ "oce-replay",
  "oce-verify",
  "oce-vocab",
  "rustix",
+ "serde",
  "serde_json",
 ]
 

@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### CLI
+
+- `oce replay` runs CSV observations through a CXF, text or wire subject and prints a
+  per-tick JSON trace or the canonical replay bytes, including diagnostics and refused
+  frames (GitHub #987, issue #961).
+
 ### CI
 
 - The Windows workspace suite in the merge and release gates now has 30 minutes to finish

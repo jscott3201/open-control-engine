@@ -23,6 +23,7 @@ mod file_identity;
 pub(crate) mod fmt;
 pub(crate) mod id;
 pub(crate) mod import;
+pub(crate) mod replay;
 mod steps;
 pub(crate) mod validate;
 pub(crate) mod verify;

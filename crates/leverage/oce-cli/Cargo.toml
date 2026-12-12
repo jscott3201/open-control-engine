@@ -1,8 +1,8 @@
 # The `oce` command-line tool (authoring note docs/design/authoring-layer.md, "CLI", decisions 9 and
-# 20; issue #489): `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `id`, `check`, `import` and
-# `diff` over `oce-author`, `oce-verify`, `oce-diff` and the facade. The first binary above the facade:
+# 20; issue #489): `emit`, `validate`, `fmt`, `catalog`, `vocab`, `verify`, `replay`, `id`, `check`, `import` and
+# `diff` over the leverage crates and the facade. The first binary above the facade:
 # engine crates ship none (docs/architecture.md). It depends on `oce-api` and the leverage crates
-# `oce-author`, `oce-vocab`, `oce-verify` and `oce-diff` only among the `oce-*` packages
+# `oce-author`, `oce-vocab`, `oce-replay`, `oce-verify` and `oce-diff` only among the `oce-*` packages
 # (crates/leverage/README.md; vocabulary note decision 10, issue #500; vectors note decision 34,
 # issue #522; diff note decision 9, issue #668); `oce-bless` is a dev-dependency for the golden
 # switch (decision 19).
@@ -34,6 +34,9 @@ oce-vocab = { path = "../oce-vocab" }
 # Verification (`oce verify`, vectors note decision 34; commissioning note, "CLI"): the vector set
 # and the commissioning spec, their runs and the receipt.
 oce-verify = { path = "../oce-verify" }
+# Historical CSV replay and bounded serialization of the trace columns.
+oce-replay = { path = "../oce-replay" }
+serde = { workspace = true, features = ["std", "rc"] }
 # Structural diff (`oce diff`, diff note decision 9): the authoring diff, the CXF adapter and the
 # two renderers. A leverage-to-leverage edge, allowed by crates/leverage/README.md's rule 1.
 oce-diff = { path = "../oce-diff" }
