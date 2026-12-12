@@ -25,9 +25,10 @@ The `ci.yml` in that directory is not the CI: it is the GitHub-era gate that pro
 byte-identical as their history, and is disabled in the repository's Actions settings.
 
 `pr-gate.yml` and `release-gate.yml` each end in a `CI OK` job that needs every other job and
-fails unless each one succeeded — or, in `pr-gate.yml` only, was skipped by its
-[lane filter](#lanes-what-a-pr-runs); `check-workflow-gates.sh` asserts that its `needs:` lists
-every other job in the file, that no `release-gate.yml` job carries a job-level `if:`, and that
+fails unless each one succeeded or took its expected skip: a PR
+[lane filter](#lanes-what-a-pr-runs) or the [library canary](#library-canary) on release PRs
+and pushes. `check-workflow-gates.sh` asserts that `needs:` lists every other job in the file,
+that only the canary has a release job filter besides the aggregate, and that
 every `pr-gate.yml` job-level `if:` is a lane filter that `CI OK` knows about. Branch protection
 requires exactly that one status: the `CI OK` check from `pr-gate.yml` on `development` and from
 `release-gate.yml` on `main`. `merge-gate.yml` ends in an aggregate of the same shape named
@@ -198,7 +199,7 @@ The determinism cells and their fan-in are held the same way between `pr-gate.ym
 `release-gate.yml`: every step, command, environment variable, matrix entry and step condition
 must be equal, apart from the lane filter, the pinned checkout ref and the cache `save-if`, so a
 cell, a codegen mode or a comparison cannot be dropped per PR while the nightly keeps it.
-No job in `merge-gate.yml` or `release-gate.yml` may carry a job-level `if:`, which is why the
+Apart from the aggregates and library canary, no merge or release job may carry a job-level `if:`, which is why the
 split is two files and not a condition on the event: `CI OK` would read a skipped job as a
 failure, and a step-level condition on the event is refused for the reason given under
 [the step-condition rule](#every-pull-request-runs-the-gate).
@@ -936,6 +937,27 @@ and nextest wrote a report. The script's exit status is what says the suite pass
 
 `--no-tests=fail` is explicit on the nextest steps: a run that discovers zero tests hard-fails
 rather than passing, which catches tests that silently stop compiling or being found.
+
+### Library canary
+
+On schedule and manual dispatch only, `release-gate.yml` builds `oce` from the engine under
+test and fetches the public `open-control-library` `development` tip. Only the library pins
+the engine. `scripts/ci/library_canary.py` checks both registries against the tree and compares
+every graph and mutant emit byte for byte except `S231:translationSoftwareVersion`. It checks
+`oce id` on the committed graph against the receipt's `content_id` and checks the card's
+id, engine version, vector set and mutant counts. It replays stamped bundles with every mutant
+required caught and compares receipt bytes at equal engine versions. Drafts count separately:
+they emit and replay without a stamp, stored receipt or required mutant score. Read the job
+summary line and findings: green alone is not evidence
+that the totals and ids agree.
+
+Scheduled runs and dispatches on `development` open or update one `library-drift` issue here.
+Other dispatches validate and log the report without publishing. The issue records the library
+revision observed at runtime; the full findings are in the run log. Library maintainers decide what to
+re-stamp or investigate before advancing `ENGINE_PIN`. A clean observation comments and closes
+it. The job serializes issue updates across runs. A failed fetch, build, unknown layout,
+missing verdict or reporting error fails the run and `CI OK`. To replay offline, run
+`python3 scripts/ci/library_canary.py LIBRARY_CHECKOUT PATH_TO_OCE`; only CI publishes.
 
 ### Nextest policy and reports
 

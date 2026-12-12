@@ -17,7 +17,7 @@
 # full test suite 41.8 in run 42767547196, against under 13 minutes for the determinism cells,
 # their comparisons and the Windows cell together. Those short jobs were what a merge needed
 # reported before the next one, so they became merge-gate.yml (the determinism cells have since
-# gone back to pr-gate.yml, issue #556); everything here still runs every
+# gone back to pr-gate.yml, issue #556); everything except the library canary still runs every
 # night on the `development` tip and on the release PR, whose `CI OK` is the required status on
 # `main`. A red nightly is fixed forward or reverted before the next determinism-lane merge
 # (AGENTS.md, "Merge").
@@ -37,7 +37,7 @@
 # pending run per group behind it and cancels an older pending one.
 #
 # Linux x86_64, except the determinism matrix (native x86_64 and arm64 cells) and the Windows
-# cell. Every job runs on every trigger, drafts included; no gating job carries a job-level `if:`,
+# cell. Only the library canary filters on the event; drafts run the whole release gate,
 # no job or step sets `continue-on-error`, and the only step-level `if:` shapes are a static
 # matrix selector and `${{ !cancelled() }}` on an evidence upload (check-workflow-gates.sh, which
 # also pins the exact job set of this file: a heavy job cannot be dropped from it).
@@ -127,6 +127,31 @@ defaults:
     shell: bash
 
 jobs:
+  # Serialize issue updates to prevent duplicates. A superseded queued job is cancelled
+  # and fails closed in CI OK. Only development observations publish. Only engine code runs;
+  # the public library tip is data, fetched without credentials and never pinned here.
+  library-canary:
+    if: contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
+    concurrency: library-drift
+    permissions:
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@9ca9f0b320e19763058bc9531663c225d20db487 # 1.97.1
+      - run: cargo build --locked -p oce-cli --release
+      - run: git clone --depth 1 --branch development https://github.com/jscott3201/open-control-library.git "$RUNNER_TEMP/library"
+      - run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"
+      - name: Reconcile the drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/library_canary.py --publish "$RUNNER_TEMP/report" "$(git -C "$RUNNER_TEMP/library" rev-parse HEAD)"
+
   # The workspace suite in debug codegen, and the doctests. The release-codegen run of the same
   # suite is `gate (full)`'s (see the header): this job does not build the release workspace.
   test-suite:
@@ -663,13 +688,13 @@ jobs:
         run: test -s target/nextest/ci-windows/junit.xml
 
   # The single required status for branch protection on `main`. It reports on every run
-  # (`always()`) and fails unless every gating job succeeded. No gating job has an `if:`, so a
-  # skipped job is never legitimate here: determinism-compare skipped because a cell failed reads
-  # as a failure. check-workflow-gates.sh asserts that `needs:` lists every other job in this file.
+  # Drift is a successful observation. Require a working canary on schedule and dispatch;
+  # only that job must skip on release PRs and pushes. All other skips remain failures.
   ci-ok:
     name: CI OK
     if: always()
     needs:
+      - library-canary
       - test-suite
       - fmt
       - file-size-cap
@@ -688,19 +713,11 @@ jobs:
       - std-build-windows
     runs-on: ubuntu-latest
     steps:
-      - name: Require every gating job to succeed
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - name: Check release results and the canary event filter
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json, os, sys
-          needs = json.loads(os.environ["NEEDS_JSON"])
-          for job, data in sorted(needs.items()):
-              print(f"{job}: {data.get('result')}")
-          bad = {job: data.get("result") for job, data in needs.items()
-                 if data.get("result") != "success"}
-          if not needs:
-              sys.exit("no gating job results reported")
-          if bad:
-              sys.exit(f"gating jobs not green: {bad}")
-          PY
+        run: python3 scripts/ci/release_ci_ok.py

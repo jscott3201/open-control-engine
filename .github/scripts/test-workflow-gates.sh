@@ -181,6 +181,8 @@ jobs:
       - run: bash scripts/ci/test-gate-modes.sh
       - run: bash scripts/ci/test-install-wasmtime.sh
       - run: python3 scripts/ci/test_ci_ok.py
+      - run: python3 scripts/ci/test_library_canary.py
+      - run: python3 scripts/ci/test_release_ci_ok.py
       - run: bash scripts/ci/test-leverage-members.sh
   golden-gen-firewall:
     needs: changes
@@ -401,6 +403,8 @@ on:
   schedule:
     - cron: "17 8 * * *"
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -413,6 +417,21 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
 jobs:
+  library-canary:
+    if: contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name)
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+      - run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"
+      - name: Reconcile the drift issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/library_canary.py --publish "$RUNNER_TEMP/report" "$(git -C "$RUNNER_TEMP/library" rev-parse HEAD)"
   test-suite:
     steps:
       - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
@@ -606,11 +625,11 @@ jobs:
   ci-ok:
     name: CI OK
     if: always()
-    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, determinism-matrix, determinism-compare, std-build-windows]
+    needs: [test-suite, default-no-db, unused-deps, gate-fixtures, golden-gen-firewall, fmt, file-size-cap, no-secret-scan, clippy, build, rustdoc, deny, gate, library-canary, determinism-matrix, determinism-compare, std-build-windows]
     steps:
       - env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-        run: python3 check.py
+        run: python3 scripts/ci/release_ci_ok.py
 EOF
   # pr-gate.yml's determinism matrix and fan-in (issue #556) are the release fixture's, with the
   # per-PR differences the checker allows: the lane filter in place of the pinned checkout ref, and
@@ -2829,6 +2848,43 @@ release_step_continue_on_error() {
   edit_release_gate "$1" '/^  std-build-windows:$/,/^  [^ ]/ s/^      - run: cargo build --workspace --locked$/&\n        continue-on-error: true/'
 }
 
+missing_canary_controls() {
+  edit_pr_gate "$1" '/test_library_canary\.py/d'
+}
+
+missing_release_result_check() {
+  edit_release_gate "$1" '/release_ci_ok\.py/d'
+}
+
+release_write_access() {
+  edit_release_gate "$1" 's/^  contents: read$/  contents: write/'
+}
+
+other_job_writes_issues() {
+  edit_release_gate "$1" '/^  test-suite:$/a\
+    permissions:\
+      issues: write'
+}
+
+token_outside_publish() {
+  edit_release_gate "$1" '/^  test-suite:$/a\
+    env:\
+      GH_TOKEN: ${{ github.token }}'
+}
+
+publish_before_replay() {
+  edit_release_gate "$1" -e '/^      - run: python3 scripts\/ci\/library_canary.py /h' \
+    -e '/^      - run: python3 scripts\/ci\/library_canary.py /d' -e '/--publish/G'
+}
+
+unpinned_canary_checkout() {
+  edit_release_gate "$1" '/^  library-canary:$/,/^  test-suite:$/ { /^          ref:/d; }'
+}
+
+release_canary_on_push() {
+  edit_release_gate "$1" '/^  library-canary:$/,/^  test-suite:$/ s/"schedule"/"push"/'
+}
+
 release_step_condition_on_event() {
   edit_release_gate "$1" \
     "s/^      - run: cargo test --workspace --doc --locked$/      - if: github.event_name != 'push'\n        run: cargo test --workspace --doc --locked/"
@@ -3875,6 +3931,15 @@ run_case release-job-continue-on-error fail release_job_continue_on_error \
   "release-gate.yml contains a refused gate pattern: continue-on-error"
 run_case release-step-continue-on-error fail release_step_continue_on_error \
   "release-gate.yml contains a refused gate pattern: continue-on-error"
+run_case missing-canary-controls fail missing_canary_controls 'run offline library canary fixtures'
+run_case missing-release-result-check fail missing_release_result_check 'run the release result check'
+run_case release-write-access fail release_write_access 'must confine issue write'
+run_case other-job-writes-issues fail other_job_writes_issues 'must confine issue write'
+run_case token-outside-publish fail token_outside_publish 'must confine issue write'
+run_case publish-before-replay fail publish_before_replay 'replay before publishing'
+run_case unpinned-canary-checkout fail unpinned_canary_checkout 'has a checkout that does not pin ref:'
+run_case release-canary-on-push fail release_canary_on_push \
+  'library canary runs only on schedule and dispatch'
 run_case release-step-condition-on-event fail release_step_condition_on_event \
   "test-suite: github.event_name != 'push'"
 run_case step-condition-on-lane-output fail step_condition_on_lane_output \

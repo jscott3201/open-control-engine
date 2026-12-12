@@ -532,6 +532,39 @@ require_pinned_checkout_ref() {
   fi
 }
 
+# Pin the two permission blocks and bind the only token to the publish command.
+require_canary_scope() {
+  if ! awk '
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    /^jobs:$/ { jobs = 1 }
+    jobs && /^  [A-Za-z0-9_-]+:$/ { canary = ($0 == "  library-canary:") }
+    /permissions:/ {
+      if (!jobs && $0 == "permissions:") workflow++
+      else if (canary && $0 == "    permissions:") local_scope++
+      else bad = 1
+    }
+    prev == "permissions:" && $0 != "  contents: read" { bad = 1 }
+    prev == "  contents: read" && /^ / { bad = 1 }
+    prev == "    permissions:" && $0 != "      contents: read" { bad = 1 }
+    prev == "      contents: read" && $0 != "      issues: write" { bad = 1 }
+    prev == "      issues: write" && /^      / { bad = 1 }
+    /issues:/ && (!canary || $0 != "      issues: write") { bad = 1 }
+    /GH_TOKEN|github\.token/ {
+      if (!canary || prev != "        env:" || $0 != "          GH_TOKEN: ${{ github.token }}") bad = 1
+      tokens++
+    }
+    /--publish/ {
+      if (!canary || prev !~ /^          GH_TOKEN:/ || $0 !~ /^        run: python3 scripts\/ci\/library_canary.py --publish /) bad = 1
+      publishes++
+    }
+    { prev = $0 }
+    END { exit (bad || workflow != 1 || local_scope != 1 || tokens != 1 || publishes != 1) }
+  ' "$1"; then
+    echo "FAIL: $1 must confine issue write and GH_TOKEN to canary publication"
+    exit 1
+  fi
+}
+
 # Top-level job ids of a workflow, one per line, sorted.
 workflow_jobs() {
   awk '
@@ -620,14 +653,14 @@ require_ci_ok_covers_every_job() {
   fi
 }
 
-# No job other than the aggregate may carry a job-level `if:` (merge-gate.yml, release-gate.yml):
+# Only the aggregate and the release workflow's event-pinned canary may carry a job-level `if:`:
 # the aggregate accepts only `success`, so a conditionally skipped gate would read as a failure.
 # This is also what keeps the split by event out of the job graph: a heavy job cannot be made to
 # run "only on schedule" inside one file, it has to live in the workflow that runs on that event.
 require_no_job_conditions() {
   path="$1"
   local aggregate="${2:-ci-ok}" label="${3:-CI OK}" gated
-  gated="$(job_conditions "$path" "$aggregate" | cut -f1)"
+  gated="$(job_conditions "$path" "$aggregate" | awk -F '\t' -v except="${4:-}" '$1 != except {print $1}')"
   if [ -n "$gated" ]; then
     echo "FAIL: $path gating job has a job-level if: that $label would read as failure: $gated"
     exit 1
@@ -1946,6 +1979,10 @@ require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/c
   'run the wasmtime installer destination fixtures on every PR'
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_ci_ok\.py$' \
   'run the CI OK result-check controls on every PR'
+require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_library_canary\.py$' \
+  'run offline library canary fixtures on every PR'
+require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_release_ci_ok\.py$' \
+  'run release aggregate controls on every PR'
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/ci/test-leverage-members\.sh$' \
   'run the leverage dependency-rule fixtures on every PR'
 # The no-secret scan's fixtures (issue #524): its private-key pattern matched nothing until they
@@ -2050,7 +2087,7 @@ require_pattern "$release" "^  cancel-in-progress: \\\$\\{\\{ github\\.event_nam
   'only a superseded release-PR run is cancelled; any other run in progress always finishes'
 # The heavy set, by job id. Each job below is also held to the command that makes it that job.
 require_job_set "$release" \
-  'test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
+  'library-canary test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
 require_pattern "$release" 'nextest@0\.9\.143' 'release gate pinned cargo-nextest 0.9.143 install'
 # Scoped to the `test-suite` job: the determinism cells and the Windows cell in this file carry
 # look-alike lines that must not stand in for the workspace suite's. The job runs the suite in
@@ -2100,7 +2137,16 @@ require_job_pattern "$release" 'ci-ok' 'toJSON\(needs\)' \
 require_job_pattern "$release" 'ci-ok' '^    name: CI OK$' \
   'release gate aggregate is the CI OK status branch protection on main requires'
 require_ci_ok_covers_every_job "$release"
-require_no_job_conditions "$release"
+require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
+require_job_pattern "$release" library-canary \
+  "^    if: contains\\(fromJSON\\('\\[\"schedule\",\"workflow_dispatch\"\\]'\\), github\\.event_name\\)$" \
+  'library canary runs only on schedule and dispatch'
+require_job_pattern "$release" ci-ok '^        run: python3 scripts/ci/release_ci_ok\.py$' \
+  'run the release result check'
+require_job_pattern "$release" library-canary '^      - uses: actions/checkout@' 'check out the engine for replay'
+require_job_order "$release" library-canary 'run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"' \
+  'run: python3 scripts/ci/library_canary.py --publish ' 'replay before publishing'
+require_canary_scope "$release"
 refuse_pattern "$release" 'continue-on-error' \
   'continue-on-error, which lets a failing job or step read as green'
 require_static_step_conditions "$release"
