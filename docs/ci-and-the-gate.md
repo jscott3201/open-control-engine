@@ -416,7 +416,7 @@ are observations of the platform, not qualification of it.
 | Cell | Runner | What runs | What it proves | What it does not prove |
 | --- | --- | --- | --- | --- |
 | `portable snapshot (macOS arm64, debug)` and its `portable snapshot comparison` fan-in | `macos-15` (arm64); the fan-in on `ubuntu-latest` | `cargo nextest run -p oce-api -p oce-blocks -p oce-expr --profile ci` (debug codegen), emitting the portable and target-bound state vectors; the fan-in compares them with the Linux x86_64 and aarch64 debug cells' vectors | the determinism subset passes on macOS arm64; the populated portable engine-state snapshot is byte-identical to Linux x86_64 and aarch64; the target-bound snapshot differs from both Linux architectures' | release codegen on macOS; any strict-bit or transcendental result (no strict-bit suite runs, and macOS keeps the 1e-12 aligned band, see [strict-bit evidence](strict-bit-evidence.md)); the rest of the workspace on macOS |
-| `std build and nextest (Windows x86_64, debug)` | `windows-latest` (x86_64, Git Bash) | `cargo build --workspace --locked`, then `cargo nextest run --workspace --profile ci` without the five strict-bit binaries `scripts/ci/strict-bits-cell.sh` runs (`strict_bits` and the four aligned per-block suites) | the workspace builds on Windows and every other workspace test passes there, including the bit-exact goldens on a checkout whose git defaults to CRLF (`.gitattributes` keeps them LF) | any determinism or snapshot claim; release codegen; doctests; any strict-bit or transcendental result |
+| `std build and nextest (Windows x86_64, debug)` | `windows-latest` (x86_64, Git Bash) | `cargo build --workspace --locked`, then `cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail` without the five strict-bit binaries `scripts/ci/strict-bits-cell.sh` runs (`strict_bits` and the four aligned per-block suites) | the workspace builds on Windows and every other workspace test passes there, including the bit-exact goldens on a checkout whose git defaults to CRLF (`.gitattributes` keeps them LF) | any determinism or snapshot claim; release codegen; doctests; any strict-bit or transcendental result |
 
 The macOS cell lives in `pr-gate.yml`, not in a separate workflow, because `CI OK` is the only
 required status and a job in another workflow cannot appear in its `needs:`; a separate workflow
@@ -935,18 +935,19 @@ rather than passing, which catches tests that silently stop compiling or being f
 
 Local setup and CI pin cargo-nextest `0.9.143`; `.config/nextest.toml` also declares that version as
 both required and recommended, so an older local binary exits before testing. The `default` profile
-is fail-fast. Automated debug runs use `ci`; release-codegen runs use `ci-release`, which inherits
+is fail-fast. Automated debug runs use `ci`, except for the Windows workspace suite, which uses
+`ci-windows` to extend the suite timeout. Release-codegen runs use `ci-release`, which inherits
 the same retries, timeout, leak, and reporter policy instead of copying it, and the one
 release-codegen run of the whole workspace uses `ci-release-workspace`, which inherits it too and
-differs only in where its report goes. Those four are the only profiles, and `check-workflow-gates.sh`
+differs only in where its report goes. `check-workflow-gates.sh`
 pins the file to the line, comment lines and blank lines aside (issue #566). A `default-filter`, a
-`retries` above 0, an override table or a setup script in `default`, `ci` or `ci-release` would
-narrow or soften every per-PR suite while each command and report stayed in place, so a change to
-any key is also a change to the checker's pin.
+`retries` above 0, an override table or a setup script in `default`, `ci`, `ci-windows`,
+`ci-release` or `ci-release-workspace` could narrow or soften a suite while its command and
+report stayed in place, so a change to any key is also a change to the checker's pin.
 
-Retries are zero and a flaky pass is still a failure. Ordinary tests terminate after 120 seconds. A
-run stops
-after 15 minutes, and a child process retaining inherited output handles for more than two seconds
+Retries are zero and a flaky pass is still a failure. Ordinary tests terminate after 120 seconds.
+The suite timeout is 30 minutes for `ci-windows` and 15 minutes elsewhere. A child process
+retaining inherited output handles for more than two seconds
 fails as a leak. CI writes Jenkins-compatible JUnit XML to `target/nextest/<profile>/junit.xml` and
 requires every expected report to exist and be non-empty; the reports stay on the runner.
 Every cell, on both architectures, uses `.config/nextest.toml`.
