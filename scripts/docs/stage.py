@@ -267,6 +267,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [One tolerant expiry rule for the dwell-time classes](docs/design/dwell-expiry-tolerance.md)
 - [Periodic sample boundaries](docs/design/periodic-sample-index.md)
 - [Run-time warning codes and instance paths](docs/design/runtime-warnings.md)
+- [The registry index and `oce fetch`](docs/design/registry-index.md)
 - [When a block produces a non-finite Real](docs/design/internal-nonfinite.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")
