@@ -132,20 +132,25 @@ impl RunSeed {
     /// its own blocks, state, frame generation and sequence starting at zero.
     ///
     /// # Errors
-    /// Checked workspace reservation can fail with [`OcError::CheckedLoad`]
-    /// (`Reservation`). The seed remains reusable. The load initializers also
-    /// propagate [`OcError::Load`] for an unknown class, [`OcError::Build`] for
-    /// construction or state limits and `CheckedLoad` for `EmptyExtremum` or
-    /// `Numeric`. Those refusals are unreachable for an unchanged validated
-    /// load in the same process and execution mode.
+    /// In either mode, failure to reserve the state words returns
+    /// `OcError::Build(BuildError::StateTooLarge { .. })` even when the state
+    /// fits the size limit. Checked workspace reservation can also fail with
+    /// [`OcError::CheckedLoad`] (`Reservation`). Either leaves the seed reusable.
+    ///
+    /// The initializers also propagate [`OcError::Load`] for an unknown class,
+    /// [`OcError::Build`] for exceeded construction or state limits and
+    /// `CheckedLoad` for `EmptyExtremum` or `Numeric`. These model-dependent
+    /// checks already passed for this seed's model and execution mode.
     ///
     /// # Panics
     /// Never panics.
     ///
     /// # Allocation failure
-    /// Outside the fallible checked reservation, allocations for blocks, state
-    /// and cloned metadata use the standard allocation failure handler, which
-    /// may abort the process.
+    /// State-word reservation is fallible: on
+    /// `OcError::Build(BuildError::StateTooLarge { .. })`, the host can retry
+    /// with the same seed. Outside this and the checked workspace reservation,
+    /// allocations such as blocks, state slots and cloned metadata use the
+    /// standard allocation failure handler, which may abort the process.
     pub fn fresh_engine(&self) -> Result<Engine, OcError> {
         let blocks = instantiate_blocks(&self.model)?;
         let mut state = allocate_state(&self.model, &blocks)?;

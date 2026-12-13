@@ -1,4 +1,4 @@
-//! Force a real allocation refusal during checked construction, in an isolated test process.
+//! Force real allocation refusals during engine construction in an isolated test process.
 
 use std::alloc::System;
 
@@ -21,10 +21,12 @@ const ASSERTION: &str = include_str!("fixtures/assertion_model.jsonld");
 const MESSAGE_PATH: &str = "urn:assert#check.message";
 const MESSAGE_BYTES: usize = 1_000_000;
 
-// One harness thread owns the process-wide cap across all three scenarios.
+// One harness thread owns the process-wide cap across all scenarios.
 #[test]
-fn checked_reservation_refusals_preserve_the_installed_executable() {
-    candidate_reservation();
+fn reservation_refusals_preserve_the_installed_executable_or_seed() {
+    let bytes = moving_mean_document();
+    candidate_reservation(bytes.as_bytes());
+    fresh_engine_state_reservation(bytes.as_bytes());
     warning_reservation_on_load();
     warning_reservation_on_resume();
 }
@@ -47,9 +49,9 @@ fn assert_reservation<T>(result: Result<T, OcError>) {
     }
 }
 
-fn candidate_reservation() {
+fn moving_mean_document() -> String {
     use parameter_documents::{Shape, document, value};
-    let bytes = document(
+    document(
         &Shape {
             class: "CDL.Discrete.TriggeredMovingMean",
             inputs: &[("u", "Real"), ("trigger", "Boolean")],
@@ -57,14 +59,37 @@ fn candidate_reservation() {
         },
         &[value("n", "131068")],
         &[],
-    );
+    )
+}
+
+fn fresh_engine_state_reservation(bytes: &[u8]) {
+    for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
+        let mut engine = Engine::with_execution_mode(mode);
+        engine.load_cxf(bytes).unwrap();
+        let initial = engine.state_words().to_vec();
+        let seed = engine.into_run_seed().map_err(|(_, err)| err).unwrap();
+        // Allow block construction and error reporting, but not the 1 MiB state arena.
+        let result = with_slack(256 * 1024, || seed.fresh_engine());
+        assert!(matches!(
+            result,
+            Err(OcError::Build(oce_graph::BuildError::StateTooLarge {
+                requested: 131072,
+                ..
+            }))
+        ));
+        let retry = seed.fresh_engine().unwrap();
+        assert_eq!(retry.state_words(), initial);
+    }
+}
+
+fn candidate_reservation(bytes: &[u8]) {
     for mode in [ExecutionMode::Reference, ExecutionMode::Checked] {
         let mut engine = Engine::with_execution_mode(mode);
         engine.load_cxf(ASSERTION.as_bytes()).unwrap();
         let before = engine.state_snapshot().unwrap();
         // 131,072 words = 1 MiB. There is ample space for CXF and the live image but
         // never two word arenas. Set the cap relative to the harness's current footprint.
-        let result = with_slack(1536 * 1024, || engine.load_cxf(bytes.as_bytes()));
+        let result = with_slack(1536 * 1024, || engine.load_cxf(bytes));
         if mode == ExecutionMode::Checked {
             assert_reservation(result);
             assert_eq!(
