@@ -150,12 +150,12 @@ host layer has to answer for:
 - **Frames use Checked arithmetic by default.** A live NaN or infinity produced inside the
   model refuses the attempted frame and leaves the last accepted frame intact. To run the
   reference equations, construct `Engine::with_execution_mode(ExecutionMode::Reference)`.
+- **Assertions are warnings.** A failed CDL assertion is reported on the frame and never stops or escalates execution ([product contract](docs/product-contract.md#requirements)).
 
 Staleness limits, fault reactions and safe-state fallback belong in the host above the engine.
 **[Host responsibilities](docs/host-responsibilities.md)** is the checklist; read it before wiring
 anything to a physical output.
 
-A failed CDL assertion is a warning; the engine does not stop or escalate it.
 [`halt()` opens the parameter edit window](docs/host-responsibilities.md#lifecycle-names-are-not-equipment-controls);
 it does not stop execution. The host owns scheduling, persistence and equipment commands.
 
@@ -163,10 +163,11 @@ it does not stop execution. The host owns scheduling, persistence and equipment 
 
 The [Control Description Language](https://obc.lbl.gov/specification/cdl.html)
 (CDL) describes control logic as connected blocks. The engine validates its
-JSON-LD exchange format (CXF) and compiles a fixed schedule. It does not load
-Modelica source or execute extension blocks requiring a Functional Mockup Unit.
-`CDL.Logical.Pre` delays by one host tick, not a Modelica event iteration.
+JSON-LD exchange format (CXF) and compiles a fixed schedule.
 
+- **It loads CXF only.** It does not parse or flatten Modelica `.mo` source, and it has no Modelica or semantic-model loader ([details](docs/cdl-coverage.md#the-engine-does-not-read-modelica)).
+- The engine refuses extension blocks requiring a Functional Mockup Unit.
+  `CDL.Logical.Pre` delays by one host tick, not a Modelica event iteration.
 - [Coverage](docs/cdl-coverage.md): 133 elementary block classes and 46 specific
   Guideline 36 fixture configurations across 31 class paths. These examples
   do not establish general Guideline 36 support or standards conformance.
@@ -189,11 +190,10 @@ The engine has no database, listener or background runtime. The host can use
 
 ## How it is verified
 
-The same document, parameters and inputs give bit-identical outputs, run to
-run and across Linux x86_64 and aarch64, checked against committed goldens on both for every
-pull request that changes the engine. Exactness is qualified for those two targets with the
-pinned toolchain; elsewhere, macOS arm64 included, 21 transcendental Real results keep a
-documented 1e-12 band ([strict-bit evidence](docs/strict-bit-evidence.md)).
+With the pinned toolchain, the same document, parameters and inputs give
+bit-identical outputs on the qualified Linux x86_64 and aarch64 targets.
+For other platforms, including macOS arm64, see the
+[strict-bit evidence and limits on transcendental results](docs/strict-bit-evidence.md).
 
 The 46 committed whole-sequence traces are the engine's own output: they catch drift, not
 wrongness. Correctness is checked against reference results from an independent generator kept
