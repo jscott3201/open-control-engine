@@ -157,8 +157,15 @@ fn authored_graph(raw: Option<&[u8]>, table: &PrefixTable) -> Option<AuthoredGra
 /// so every such key has its value as written. A compact key is read into its field by the parse
 /// and is not one.
 fn names_modeled_property(key: &str, table: &PrefixTable) -> bool {
-    !dto_read_objects::NODE_KEYS.contains(&key)
-        && matches!(expand_key(key, table), KeyExpansion::Own(_))
+    !dto_read_objects::NODE_KEYS.contains(&key) && modeled_key(key, table).is_some()
+}
+
+/// The modeled destination of a key, without allocating its expanded IRI.
+pub(super) fn modeled_key(key: &str, table: &PrefixTable) -> Option<&'static str> {
+    match expand_key(key, table) {
+        KeyExpansion::Own(term) => Some(term),
+        _ => None,
+    }
 }
 
 /// Move every non-compact spelling of a modeled property into its typed field, in place.
@@ -211,6 +218,15 @@ pub(super) fn normalize(
         if !node.id.is_empty() {
             diags.remember_source(start, &node.id);
         }
+    }
+    // `AsWritten` reproduces the decoded number, not its lexical kind. Read the original
+    // tokens only once every key has an unambiguous destination.
+    if diags.is_empty()
+        && let Some(bytes) = raw
+        && let Err(error) =
+            crate::integer_tokens::check(doc, bytes, false, |key| modeled_key(key, table))
+    {
+        diags.push(error);
     }
 }
 

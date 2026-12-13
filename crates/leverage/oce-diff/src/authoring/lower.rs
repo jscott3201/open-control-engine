@@ -54,7 +54,8 @@ pub(super) fn bound(value: Bound) -> Literal {
 /// The Real an Integer literal means where a Real is expected, when the conversion is exact:
 /// magnitudes up to 2^53, as the validator admits. `0` is `+0.0`, never `-0.0`.
 pub(crate) fn exact_real(integer: i64) -> Option<f64> {
-    (integer.unsigned_abs() <= 1 << 53).then_some(integer as f64)
+    (integer.unsigned_abs() <= oce_author::MAX_EXACT_INTEGER.unsigned_abs())
+        .then_some(integer as f64)
 }
 
 /// Whether an Integer literal and a Real literal are one value where a Real is expected.

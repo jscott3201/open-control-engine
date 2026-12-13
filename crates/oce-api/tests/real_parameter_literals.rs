@@ -124,6 +124,7 @@ fn the_issues_two_spellings_have_one_content_id_and_it_is_the_real_spellings() {
     assert_ne!(as_written, ISSUE_ID_INTEGER_SPELLING);
     for literal in [
         "0.0".to_owned(),
+        "-0".to_owned(),
         typed("0", "integer"),
         typed("-0", "integer"),
         typed("0", "long"),
@@ -146,13 +147,45 @@ fn a_different_number_and_a_negative_zero_are_still_different_documents() {
     assert_ne!(one, zero);
     assert_eq!(one, content_id(&with_value(PASS_THROUGH, KEEP_K, "1.0")));
     let negative_zero = content_id(&with_value(PASS_THROUGH, KEEP_K, "-0.0"));
+    assert_eq!(
+        negative_zero,
+        content_id(&with_value(PASS_THROUGH, KEEP_K, "-0e0"))
+    );
     assert_ne!(negative_zero, zero);
     assert_ne!(negative_zero, one);
 }
 
 #[test]
+fn bare_minus_zero_changes_the_release_id_and_compiled_sign_independently_of_version() {
+    let bare = with_value(PASS_THROUGH, KEEP_K, "-0");
+    let real = with_value(PASS_THROUGH, KEEP_K, "-0.0");
+    let release = crate::blob_image::restamped(include_bytes!("fixtures/blob_engine_0_10_0.oceb"));
+    assert_eq!(release, blob(&real));
+    assert_eq!(
+        content_id(&real),
+        "oce:canon1:5be20d8b538895928dd5f3c3c911000f8e532b97817dff14112dfec94f26c0c6"
+    );
+    assert_eq!(content_id(&bare), ISSUE_ID_REAL_SPELLING);
+    for (bytes, expected) in [(release, -0.0), (blob(&bare), 0.0)] {
+        let decoded = oce_graph::blob::decode(&bytes).unwrap();
+        let values: Vec<_> = decoded
+            .model
+            .blocks
+            .iter()
+            .flat_map(|block| &block.params.values)
+            .filter(|(name, _)| &**name == "k")
+            .map(|(_, value)| value)
+            .collect();
+        assert_eq!(values.len(), 1);
+        assert!(values[0].bit_eq(&Value::Real(expected)));
+    }
+}
+
+#[test]
 fn both_spellings_compile_to_the_same_blob_bytes() {
     let as_integer = blob(PASS_THROUGH);
+    assert_eq!(as_integer, blob(&with_value(PASS_THROUGH, KEEP_K, "-0")));
+    assert_ne!(as_integer, blob(&with_value(PASS_THROUGH, KEEP_K, "-0.0")));
     assert_eq!(as_integer, blob(&with_value(PASS_THROUGH, KEEP_K, "0.0")));
     assert_eq!(
         blob(MINIMAL_LOOP),

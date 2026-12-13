@@ -109,9 +109,12 @@ fn an_integer_past_two_to_the_fifty_third_is_never_the_real_it_rounds_to() {
     for integer in [
         "9007199254740993",
         "-9007199254740993",
+        "18014398509481984",
         "9223372036854775807",
     ] {
-        let real = if integer.starts_with('-') {
+        let real = if integer == "18014398509481984" {
+            "18014398509481984.0"
+        } else if integer.starts_with('-') {
             "-9007199254740992.0"
         } else if integer.len() == 16 {
             "9007199254740992.0"
@@ -218,6 +221,14 @@ fn a_value_and_its_unit_suffix_that_both_change_are_both_reported() {
 
 #[test]
 fn a_bound_written_as_an_integer_and_as_the_equal_real_is_respelled_on_a_real_connector() {
+    let outside = diffed(
+        "in u : Real @min -18014398509481984\n",
+        "in u : Real @min -18014398509481984.0\n",
+    );
+    assert_eq!(
+        support::kinds(&outside["interface"]),
+        [("min-changed".to_owned(), "u".to_owned())]
+    );
     let diff = diffed(
         "in u : Real @min 0 @max 10\n",
         "in u : Real @min 0.0 @max 10.0\n",

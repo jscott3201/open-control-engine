@@ -100,10 +100,20 @@ pub(super) fn sequence_data_type(value_type: &ParameterType, literal: &Literal) 
     }
 }
 
-/// A sequence parameter's value in its declared type (a Real widens an Integer literal).
+/// Widen only within the stage-1 limit. The validation bypass must pass rejected
+/// Integers through unchanged so the engine judges the original token (#719).
+fn integer_on_real(value: i64) -> Json {
+    if crate::validate::exact_as_real(value) {
+        real(value as f64)
+    } else {
+        Json::integer(value)
+    }
+}
+
+/// A sequence parameter's value in its declared type.
 pub(super) fn sequence_value(value_type: &ParameterType, literal: &Literal) -> Json {
     match (value_type, literal) {
-        (ParameterType::Real, Literal::Integer(v)) => real(*v as f64),
+        (ParameterType::Real, Literal::Integer(v)) => integer_on_real(*v),
         (_, literal) => literal_value(None, literal),
     }
 }
@@ -151,7 +161,7 @@ fn literal_data_type(literal: &Literal) -> Option<String> {
 /// not know the parameter, which only the stage-1 bypass emits).
 fn literal_value(expected: Option<ValueType>, literal: &Literal) -> Json {
     match (expected, literal) {
-        (Some(ValueType::Real), Literal::Integer(v)) => real(*v as f64),
+        (Some(ValueType::Real), Literal::Integer(v)) => integer_on_real(*v),
         (_, Literal::Real(v)) => real(*v),
         (_, Literal::Integer(v)) => Json::integer(*v),
         (_, Literal::Boolean(v)) => Json::boolean(*v),
@@ -297,7 +307,7 @@ fn array_node(group: &ArrayGroup<'_>) -> Vec<ParamNode> {
 /// stage-1 bypass emits one) is written in its own kind, so the engine judges it.
 pub(super) fn bound_value(value_type: SignalType, bound: Bound) -> Json {
     match (value_type, bound) {
-        (SignalType::Real, bound) => real(bound.as_f64()),
+        (SignalType::Real, Bound::Integer(v)) => integer_on_real(v),
         (_, Bound::Integer(v)) => Json::integer(v),
         (_, Bound::Real(v)) => real(v),
     }

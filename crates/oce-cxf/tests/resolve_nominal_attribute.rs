@@ -62,6 +62,23 @@ fn resolve_errors(bytes: &[u8]) -> Vec<Diagnostic> {
 }
 
 #[test]
+fn real_connector_numbers_refuse_large_integers_even_when_exact() {
+    for key in ["min", "max", "nominal"] {
+        for integer in [9007199254740993_i64, -(1 << 54), i64::MIN] {
+            let bytes = with_nominal(BOUNDARY_OUTPUT, json!(integer));
+            let doc = String::from_utf8(bytes)
+                .unwrap()
+                .replace("S231:nominal", &format!("S231:{key}"));
+            let errors = resolve_errors(doc.as_bytes());
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+            assert_eq!(errors[0].subject.as_deref(), Some(BOUNDARY_OUTPUT));
+            assert!(errors[0].message.contains(key));
+        }
+    }
+}
+
+#[test]
 fn every_nominal_spelling_grounds_bit_exactly_onto_the_connector_and_declaration() {
     for (nominal, expected) in [
         (json!(300.0), 300.0),

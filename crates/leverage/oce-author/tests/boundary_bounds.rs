@@ -365,8 +365,7 @@ fn each_bound_refusal_has_its_code() {
             bounded(NONE, NONE, NONE, (None, real(1.5))),
             vec![pair("invalid-bound", "m")],
         ),
-        // Author-only, with no engine parity row: the engine would round the Integer to the
-        // nearest Real and load it warning-free, so stage 1 is the only place it can be refused.
+        // Stage 1 pre-empts the resolver's refusal to widen this Integer (#719).
         (
             "an inexact Integer on a Real input",
             bounded(

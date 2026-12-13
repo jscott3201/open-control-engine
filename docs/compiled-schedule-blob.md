@@ -290,6 +290,9 @@ one, whose sequence holds a `SampleTrigger`. The 0.8.0 bump changes no layout: t
 (`tests/engine_0_7_0_artefacts.rs`). The version-only 0.9.0 bump repeats this check with
 `blob_engine_0_8_0.oceb` from tag `v0.8.0` (`tests/engine_0_8_0_artefacts.rs`). The 0.10.0 bump does the same
 for `blob_engine_0_9_0.oceb` from tag `v0.9.0` (`tests/engine_0_9_0_artefacts.rs`).
+For 0.11.0, `tests/engine_0_10_0_artefacts.rs` checks the refusal of a blob compiled by
+`v0.10.0` from a Real parameter written `-0`. That spelling now compiles to positive zero
+and changes the content id (issue #719); rebuild from source.
 
 Each class carries an FNV-1a-64 **class signature hash** over a canonical record of the class: the
 default instance's kind, state length and state-contract revision, its port kinds and names, the

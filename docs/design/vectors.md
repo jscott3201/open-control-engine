@@ -848,8 +848,9 @@ makes the rule one public function in `oce-replay`, because `resolve_target` is 
 implementations of one contract); the old reader's `#` boundary (both in-repo rules resolve at a
 `.` boundary, and the issue's static check says all 647 library point names do).
 
-**7. Values are typed by the declared port or parameter type, at bind.** A Real takes any JSON
-number: an integer token is taken when it converts to binary64 exactly, and `-0` as an integer
+**7. Values are typed by the declared port or parameter type, at bind.** A Real takes a real
+token or an integer token within ±2^53, even when a larger integer is exactly representable
+(issue #719; otherwise `value-not-representable`). `-0` as an integer
 token is the integer zero, so `+0.0`; negative zero is written `-0.0`. An Integer takes an integer
 token only (`1.0` is refused). A Boolean takes `true` or `false`, never `0` or `1`. An Enum
 boundary port, input or output, is `enum-port-unsupported` until #465. Output types come from
