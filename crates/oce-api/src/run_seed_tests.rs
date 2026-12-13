@@ -46,6 +46,8 @@ fn refused(engine: Engine) -> Engine {
             .map_err(|err| format!("{err:?}"))
     };
     let before = (settings(&engine), identity(&engine), snapshot(&engine));
+    let model_id = engine.model_id.clone();
+    let semantic_warnings = engine.semantic_warnings.clone();
     let params = engine.params().to_vec();
     let warnings = engine.slot_warnings.clone();
     let Err((engine, OcError::State(EngineStateError::NotPristine))) = engine.into_run_seed()
@@ -54,6 +56,8 @@ fn refused(engine: Engine) -> Engine {
     };
     assert_eq!(generation, Arc::as_ptr(&engine.frame_generation));
     assert_eq!(model, Arc::as_ptr(&engine.model));
+    assert_eq!(model_id, engine.model_id);
+    assert_eq!(semantic_warnings, engine.semantic_warnings);
     assert_eq!(
         before,
         (settings(&engine), identity(&engine), snapshot(&engine))
@@ -120,6 +124,10 @@ fn slot_map_holds_the_generation_until_dropped() {
 #[test]
 fn halted_engine_can_resume_cleanly_after_dropping_a_plan() {
     let mut engine = pristine();
+    engine.semantic_warnings.push(oce_diag::Diagnostic::warning(
+        oce_diag::DiagCode::UnitQuantityMismatch,
+        "retained load warning",
+    ));
     drop(engine.prepare_frame(0.0, &INPUT).unwrap());
     engine.halt().unwrap();
     let mut engine = refused(engine);
@@ -249,7 +257,11 @@ fn dirty_resume_detaches_only_the_edited_child() {
         let seed = seed(load(mode, LOOP));
         let original = Arc::as_ptr(&seed.model);
         let mut a = seed.fresh_engine().unwrap();
+        let b = seed.fresh_engine().unwrap();
+        let id = b.content_id().unwrap();
+        let params = b.params().to_vec();
         assert!(Arc::ptr_eq(&a.model, &seed.model));
+        assert!(Arc::ptr_eq(&b.model, &seed.model));
         a.halt().unwrap();
         a.set_param(PARAM, Value::Real(3.0)).unwrap();
         a.resume().unwrap();
@@ -257,8 +269,12 @@ fn dirty_resume_detaches_only_the_edited_child() {
         tick(&mut a, 10.0);
         assert_eq!(original, Arc::as_ptr(&seed.model));
 
-        let b = seed.fresh_engine().unwrap();
         assert!(Arc::ptr_eq(&b.model, &seed.model));
+        assert_eq!(b.content_id().unwrap(), id);
+        assert_eq!(b.params().len(), params.len());
+        for (path, value, _) in params {
+            assert!(b.get_param(&path).unwrap().bit_eq(&value), "{path}");
+        }
         assert_ne!(a.content_id().unwrap(), b.content_id().unwrap());
     }
 }
@@ -345,6 +361,26 @@ fn fresh_child_can_continue_a_siblings_durable_snapshot() {
         let mut fresh = load(mode, LOOP);
         fresh.restore_state(&snapshot).unwrap();
         same_frame(&tick(&mut b, 2.0), &tick(&mut fresh, 2.0));
+    }
+}
+
+#[test]
+fn running_child_can_rewind_to_a_siblings_checkpoint() {
+    for mode in MODES {
+        let seed = seed(load(mode, LOOP));
+        let mut a = seed.fresh_engine().unwrap();
+        let mut b = seed.fresh_engine().unwrap();
+        tick(&mut a, 1.0);
+        let checkpoint = a.checkpoint().unwrap();
+        tick(&mut b, 10.0);
+        b.restore_checkpoint(&checkpoint).unwrap();
+        assert_eq!(
+            b.state_snapshot().unwrap().as_bytes(),
+            a.state_snapshot().unwrap().as_bytes()
+        );
+        let resumed = tick(&mut b, 2.0);
+        assert_eq!(resumed.sequence(), 2);
+        same_frame(&resumed, &tick(&mut a, 2.0));
     }
 }
 
