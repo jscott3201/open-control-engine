@@ -58,10 +58,10 @@ exit: 1
     "mode": "exact"
   },
   "content_id": "oce:canon1:f4c4aaff330f0d99a457ef62738d9670238c0680d9ecd25b63f034ade47e9f95",
-  "engine_version": "0.9.0",
+  "engine_version": "0.10.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:4d0cf343c510ce81bf640c4fd416587c",
+  "receipt_id": "receipt:fnv1a128:8a3b81eaaaf79d8fcfe8dbad58ae4da8",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:b7da8efe166918a24bdee0dddc92a257",
   "timings": {

@@ -47,7 +47,8 @@ fn accepted_inputs_survive_execution_reload_and_caller_buffer_reuse() {
 #[test]
 fn canonical_receipt_matches_independent_bytes_and_repeats_without_reexecution() {
     let expected = replay_oracle::add();
-    assert_eq!(expected.len(), 390, "hand-counted wire size");
+    // 20 header + 2 flags + 4 length + 236 descriptor + 113 payload + 16 trailer.
+    assert_eq!(expected.len(), 391, "hand-counted wire size");
     for _ in 0..3 {
         let mut engine = Engine::new();
         engine.load_cxf(ADD).unwrap();

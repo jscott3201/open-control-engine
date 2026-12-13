@@ -37,6 +37,22 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.10.0
+
+### Release
+
+- The workspace now carries 0.10.0 for library integration. Blobs and state snapshots from
+  release 0.9.0 are refused with `EngineVersionMismatch`; format revisions stay at 1 and
+  the bump changes neither execution behaviour nor layouts (GitHub #984).
+
+### Facade
+
+- `Engine::into_run_seed` turns a pristine load into a process-local `RunSeed`.
+  `RunSeed::fresh_engine` starts independent runs with the original parameters,
+  execution mode and host policies (GitHub #1004, issue #1002).
+
 ### Verification
 
 - `oce-verify` starts each vector trial and scenario from a pristine run seed. It loads
@@ -295,10 +311,6 @@ changes re-blessed warning-bearing replay and receipt goldens to record the warn
   applies (GitHub #937, issue #921).
 
 ### Facade
-
-- `Engine::into_run_seed` turns a pristine load into a process-local `RunSeed`.
-  `RunSeed::fresh_engine` starts independent runs with the original parameters,
-  execution mode and host policies (GitHub #1004, issue #1002).
 
 - **Breaking:** Construct `InputDefinition` with `new(path, value_type, min, max)`,
   `ValidationError` with `from_diagnostics`, and `Diagnostic` with its existing constructors.

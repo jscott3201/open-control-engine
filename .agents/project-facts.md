@@ -353,7 +353,8 @@ for a state layout that grew a word, issue #835, with a 0.6.0 blob and a 0.6.0 s
 a second 0.6.0 snapshot, of a `Stage` whose state words changed meaning in the same version, issue
 #874; `tests/engine_0_7_0_artefacts.rs` keeps the release-0.7.0 blob and snapshot for the
 version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does the same for
-release 0.8.0 ahead of the API pass, issue #949).
+release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.rs` covers
+release 0.9.0 for library integration, issue #984).
 A version bump is not a release: it cuts no tag
 and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -368,7 +369,9 @@ worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root
 `docs/status-and-roadmap.md` that name the version `development` carries (also check the untested
 version examples in `docs/state-compatibility.md` and `docs/design/vectors.md`), and the version literals in
 `blob_goldens.rs`, `compatibility.rs`, `compatibility_tests.rs`, `replay_codec.rs`,
-`scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. It also moves the
+`scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. If the version
+gains a digit, update the hand-counted descriptor and record lengths in `tests/replay.rs`.
+It also moves the
 three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
 and trailer carry the version: the empty-model bytes and fingerprint in `state_tests.rs` and the
 portable-vector checksum in `state_format_golden_tests.rs`. Each failing assertion prints the new
@@ -376,9 +379,9 @@ value; the vectors beside the checksum are built there without the codec, so cop
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
-`state_engine_0_8_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
-`blob_engine_0_8_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
+`blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -386,7 +389,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 589,824 for 0.9.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 655,360 for 0.10.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
@@ -416,10 +419,12 @@ a version bump also moves every pin of exported or emitted bytes:
   prints the new value);
 - the six emit goldens under `crates/leverage/oce-author/tests/fixtures/emit/`
   (`OCE_BLESS_AUTHOR=1 cargo nextest run -p oce-author`);
-- the `emit_text_stdout`, `emit_wire_namespace` and `emit_stage_zero_hold` CLI transcripts
-  (`OCE_BLESS_CLI=1 cargo nextest run -p oce-cli`).
+- the CLI emit, verify and fetch transcripts (`OCE_BLESS_CLI=1 cargo nextest run -p oce-cli`).
+  A longer version changes emitted byte counts and boundary-input record lengths, too.
+  The successful fetch pins the SHA-256 of a synthetic index whose manifest covers the emitted
+  documents and receipt.
 
-Run each again without the switch. Only the version string moves in them. No content id and no
+Run each again without the switch. Only the version and values derived from it move. No content id and no
 blob golden moves for this reason: nothing reads the label back. The two unblessed documents
 under `crates/oce-cxf/tests/fixtures/previous_layout/` and
 `crates/leverage/oce-author/tests/fixtures/previous_layout/` are release-0.4.0 artefacts bound to

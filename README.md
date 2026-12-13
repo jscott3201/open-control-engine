@@ -183,7 +183,8 @@ anything to a physical output.
 The current release is **v0.9.0** (December 2026), the API pass before the WebAssembly and
 Python bindings. Hosts upgrading from 0.8.0 must recompile blobs, use canonical CDL port
 names and account for Checked execution by default. The [0.9.0 upgrade notes](CHANGELOG.md#090)
-cover warnings, diagnostics and Rust API changes.
+cover warnings, diagnostics and Rust API changes. `development` carries **0.10.0** for library
+integration. Recompile blobs and start fresh state when moving from 0.9.0.
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 
