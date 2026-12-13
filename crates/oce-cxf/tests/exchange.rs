@@ -54,6 +54,7 @@ mod export_translation_software;
 mod g36_single_driver_sweep;
 mod g36_specialization;
 mod ingest_totality;
+mod integer_tokens;
 mod open_modelica_reliefs_windows_boundary;
 mod parse_repeated_members;
 mod reader_quotations;

@@ -479,7 +479,7 @@ pub(crate) fn typed_at(
             Untyped::Mismatch => (Kind::ValueTypeMismatch, "does not take"),
             Untyped::NotRepresentable => (
                 Kind::ValueNotRepresentable,
-                "holds no binary64 exactly equal to",
+                "requires magnitude at most 2^53 for",
             ),
         };
         VerifyError::new(

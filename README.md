@@ -13,7 +13,8 @@ what to do with them. **The engine has no fail-safe policy.**
 | Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
 **Current release: [v0.10.0](CHANGELOG.md#0100).** Use the tag for reproducible
-builds. `development` includes unreleased work toward 0.11.0. APIs and formats
+builds. `development` carries 0.11.0 for the
+[integer literal change](docs/design/content-id.md#blocks). APIs and formats
 can change before 1.0. Nothing is published to crates.io, and there is no
 release schedule or support commitment.
 

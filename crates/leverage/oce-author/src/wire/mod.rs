@@ -232,7 +232,7 @@ pub fn from_wire_bytes(bytes: &[u8]) -> Result<Sequence, WireError> {
 /// Numbers: a token with no fraction or exponent is an `Integer` (`-0` reads as `Integer(0)`); any
 /// other token is a `Real` read with correct rounding, so `-0.0` keeps its sign, `1e-400`
 /// underflows to `0.0` and `1e999` is refused as non-finite. An Integer assigned to a Real
-/// parameter is widened by the engine as CDL does, rounding to the nearest binary64 above 2^53.
+/// parameter widens within ±2^53; stage 1 refuses larger magnitudes, even if exact.
 ///
 /// # Errors
 ///

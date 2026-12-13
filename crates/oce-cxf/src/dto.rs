@@ -409,7 +409,9 @@ impl<T: Serialize> Serialize for OneOrMany<T> {
 /// The `S231:value`/`min`/`max` sum type (§3.5, R-5). **Untagged**; the variant order is
 /// load-bearing (the reader takes the first that fits): `false`→`Bool`, `0`→`Int`, `1.5`→`Float`,
 /// a `{@value,@type}` object→`Typed`, and any remaining string→`Expr`. (A JSON integer matches
-/// `Int` before `Float`.) The resolver grounds each variant **literal-natural** (a bare `Int`
+/// `Int` before `Float`.) Use [`crate::parse_document`] or [`crate::import_cxf`] for source
+/// bytes: a generic deserializer can lose the integer spelling of `-0` and out-of-range numbers
+/// before this visitor sees them. The resolver grounds each variant **literal-natural** (a bare `Int`
 /// becomes `Value::Integer`). Each binding is then held in its parameter's type as it is grounded,
 /// before the table or any later binding reads it: an Integer bound to a parameter the block
 /// catalog types Real, or to a composite parameter declared `S231:Real`, is held as the Real of
