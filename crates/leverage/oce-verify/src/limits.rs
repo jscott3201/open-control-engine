@@ -89,7 +89,7 @@ pub struct VerifyLimits {
     /// freeze its ordinal, and assignment (augmenting or freezing). All retries count.
     /// Exhaustion refuses the whole comparison.
     pub max_total_pairing_work: u64,
-    /// Bytes one run may load into an engine, `D * (1 + e + s)`: `D` the subject's bytes and every
+    /// Equivalent fresh-load work in bytes, `D * (1 + e + s)`: `D` the subject's bytes and every
     /// supplied mutant's together, `e` the distinct non-empty effective edit lists, `s` the
     /// scenarios. Maximum 2^30 = 1,073,741,824; past it the refusal is `too-many-load-bytes`,
     /// decided at bind's budget step, before any load but the subject's first.

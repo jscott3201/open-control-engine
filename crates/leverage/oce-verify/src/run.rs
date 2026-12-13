@@ -3,7 +3,7 @@
 //!
 //! [`run_vectors`] binds the set to its subject once ([`crate::bind`], which also tries every
 //! scenario's parameter edits, so `param-refused` is found before any frame runs), then runs each
-//! scenario on a **freshly loaded engine** (decision 15): load, apply the scenario's parameter
+//! scenario on a **fresh engine** (decision 15): start from the seed, apply the scenario's parameter
 //! edits ([`crate::parameters`]), then one [`Replay`] over a [`StepSource`] built with the horizon as an
 //! instant, on `TimeBase::Grid { t0: 0, step: step_s }`, with replay's defaults
 //! (`MissingPolicy::Refuse`, `OnRefusal::Stop`, `DuplicateTime::Refuse`,
@@ -160,7 +160,7 @@ pub fn run_vectors(
         set.scenarios().iter().zip(&bound.scenarios).enumerate()
     {
         let subject = format!("scenarios[{index}]");
-        let ran = run_scenario(&runs, &subject, inputs.subject, bound_scenario)?;
+        let ran = run_scenario(&runs, &subject, &bound.seed, bound_scenario)?;
         let compared = compare::compare(
             &ran.trace,
             ran.refused,
@@ -181,6 +181,9 @@ pub fn run_vectors(
         }
     }
     let mut body = vector_body(set, &bound, scenarios);
+    drop(bound.seed);
+    #[cfg(test)]
+    crate::reuse_tests::scoring();
     if set.mutants().is_some_and(|listed| !listed.is_empty()) {
         body.mutants = Some(crate::mutants::score(
             &mut runs,
@@ -280,25 +283,31 @@ impl Runs<'_> {
     }
 }
 
-/// One scenario's run on a freshly loaded engine of `cxf` (the subject's or a mutant's bytes).
+fn edited_content_id(engine: &Engine, subject: &str) -> Result<String, VerifyError> {
+    #[cfg(test)]
+    crate::reuse_tests::read_id();
+    engine
+        .content_id()
+        .map_err(|error| bind::setup_failed(subject, "the edited content id", &error))
+        .map(|id| id.to_string())
+}
+
+/// One scenario's run on a fresh child of the subject or mutant seed.
 pub(crate) fn run_scenario(
     runs: &Runs<'_>,
     subject: &str,
-    cxf: &[u8],
+    seed: &bind::Document,
     scenario: &BoundScenario,
 ) -> Result<Ran, VerifyError> {
-    let (mut engine, _) = bind::load(cxf)?;
+    let mut engine = seed.fresh(subject)?;
     let edits = runs.edits.resolved(&scenario.edits);
     parameters::apply(&mut engine, &edits, subject)?;
+    #[cfg(test)]
+    crate::reuse_tests::parameters(&engine, subject);
     let content_id = if edits.is_empty() {
         None
     } else {
-        Some(
-            engine
-                .content_id()
-                .map_err(|error| bind::setup_failed(subject, "the edited content id", &error))?
-                .to_string(),
-        )
+        Some(edited_content_id(&engine, subject)?)
     };
     let replay = replay_of(
         engine,
@@ -308,7 +317,10 @@ pub(crate) fn run_scenario(
         scenario,
         runs.limits,
     )?;
-    drive(replay, subject, &scenario.expectations, runs.chunk).map(|(trace, refused)| Ran {
+    let (trace, refused) = drive(replay, subject, &scenario.expectations, runs.chunk)?;
+    #[cfg(test)]
+    crate::reuse_tests::frames(&trace, refused, &content_id);
+    Ok(Ran {
         trace,
         refused,
         content_id,

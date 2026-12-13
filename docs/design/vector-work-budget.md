@@ -11,6 +11,12 @@ stays documentation only. *(2026-11-11: built in GitHub #570, which amends the v
 The two bind costs before the budget step that the review of #570 found are removed in GitHub
 #572, issue #571: see "What the budgets leave bounded elsewhere".)*
 
+**Update (#569).** The counts below describe the pre-reuse run. The
+[seed retention decision](vector-document-reuse.md#binding-isolation-and-retention)
+changes actual loads to one subject load, one validation load per mutant and one
+reload per scored mutant. `max_total_load_bytes` still charges **equivalent fresh-load
+work**, `D * (1 + e + s)`, even for an early catch or `not_run`.
+
 ## What is bounded today, and what is not
 
 `VerifyLimits` bounds each dimension of a set on its own: 4,096 scenarios, 4,096 expectations a
@@ -37,6 +43,21 @@ The frame budget counts frames, but a frame's cost grows with the document that 
 costs in proportion to its bytes. So the frame budget does not bound time either.
 
 ## Measured costs
+
+### Seed comparison (#569)
+
+`short_clocks_measure_the_cost_of_repeated_starts` times one `run_vectors` call per
+path on the same inputs and checks the counts and receipt bytes. These are single
+local observations, not latency guarantees. The original throwaway probe is gone;
+the replacement uses 950 hysteresis leaves on one input (padded to the same byte
+count), and a 1,618-byte hysteresis subject with eight surviving threshold variants.
+
+| Clock | Loads, reload → seed | Release | Dev |
+| --- | --- | --- | --- |
+| 835,333 bytes, 256 scenarios × one tick | 257 → 1 | 3.111 s → 69.0 ms | 33.110 s → 754 ms |
+| Eight mutants, 16 scenarios × 31 ticks | 153 → 17 | 5.435 ms → 1.169 ms | 54.008 ms → 10.521 ms |
+
+### Original measurements
 
 A throwaway probe, not committed, timed loads, frames and compared instants through `oce_api` and
 `run_vectors`. It ran on an Apple M5, one thread, in the workspace's `release` profile (the CLI's

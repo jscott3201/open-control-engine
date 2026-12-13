@@ -5,6 +5,16 @@ use oce_api::ValueType;
 
 use super::first_difference;
 
+#[test]
+fn a_failed_scoring_reload_is_setup_failure_at_the_mutant() {
+    let Err(error) = super::scoring_seed(b"{", "mutants[3]") else {
+        panic!("malformed CXF loaded");
+    };
+    assert_eq!(error.code(), "replay-failed");
+    assert_eq!(error.cause(), Some("engine-setup"));
+    assert_eq!(error.subject(), "mutants[3]");
+}
+
 fn ports(list: &[(&str, ValueType)]) -> Vec<(String, ValueType)> {
     list.iter()
         .map(|(path, value_type)| ((*path).to_owned(), *value_type))

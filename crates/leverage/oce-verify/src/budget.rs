@@ -20,7 +20,7 @@
 //! do with none. A tolerance window's ticks count among `I_j` exactly as an exact window's do,
 //! and each is also held, alone, to the point cap [`crate::CompareLimits`] gives the set's
 //! envelope (decision 48): the port's own cap, applied here so a comparison never meets it.
-//! `D * (1 + e + s)` is the subject's and each mutant's bind load, one trial per
+//! `D * (1 + e + s)` charges equivalent fresh-load work: bind, one trial per
 //! distinct list and one run per scenario. The budgets are checked in this order, the first one
 //! exceeded winning, with a scenario's `N + 1` held to the replay limits' `max_frames` first, as
 //! part of the frame budget. They are arithmetic on what binding already knows after the
@@ -260,7 +260,7 @@ pub(crate) fn check(
             Kind::TooManyLoadBytes,
             "scenarios",
             format!(
-                "{document_bytes} bytes of subject and mutants, each loaded once, once per each of {edit_lists} distinct edit lists and once per each of {scenarios} scenarios, are {} bytes loaded; at most {} are allowed",
+                "{document_bytes} bytes of subject and mutants, charged once at bind, once per distinct edit list ({edit_lists}) and once per scenario ({scenarios}), are {} bytes of equivalent fresh-load work; at most {} are allowed",
                 shown(loaded),
                 limits.max_total_load_bytes
             ),
