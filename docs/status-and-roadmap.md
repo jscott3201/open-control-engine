@@ -319,8 +319,6 @@ From the 0.9.0 API pass:
 
 From M3b:
 
-- **Authoring:** allow identifiers up to 128 bytes for the library's Brick-derived input
-  names (#1008).
 - **Run seeds:** give `Engine::into_run_seed` a dedicated error type (#1006), count moved
   seeds and live trial engines in the verifier's retention tests (#1009), and document that
   `RunSeed::fresh_engine` can return `StateTooLarge` when reserving state (#1014).

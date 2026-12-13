@@ -52,7 +52,7 @@ mod codes {
     /// No blocks: a sequence must contain at least one (pre-empts the engine's
     /// `malformed-document`).
     pub const EMPTY_SEQUENCE: &str = "empty-sequence";
-    /// A declared name is not an identifier, or is a reserved word or text-form keyword.
+    /// An invalid identifier, reserved word, keyword or overlong qualified diagnostic identity.
     pub const INVALID_NAME: &str = "invalid-name";
     /// A name is declared twice across parameters, inputs, outputs and blocks.
     pub const DUPLICATE_NAME: &str = "duplicate-name";
@@ -284,7 +284,7 @@ impl Findings {
 /// then detail, and deduplicated. Never panics and never touches an engine the caller owns.
 #[must_use]
 pub fn validate(sequence: &Sequence) -> Vec<Finding> {
-    let (findings, ports) = author_side_with_ports(sequence);
+    let (findings, ports) = author_side_with_ports(sequence, crate::DEFAULT_NAMESPACE);
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return findings;
     }
@@ -324,7 +324,7 @@ pub struct Validated {
 /// [`EmitError::Invalid`] with every stage-1 finding, and [`EmitError::TooLarge`]. Never panics.
 pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Validated, EmitError> {
     check_namespace(options)?;
-    let (findings, ports) = author_side_with_ports(sequence);
+    let (findings, ports) = author_side_with_ports(sequence, &options.namespace);
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return Err(EmitError::Invalid(findings));
     }
@@ -337,11 +337,13 @@ pub fn emit_validated(sequence: &Sequence, options: &EmitOptions) -> Result<Vali
     })
 }
 
-/// Stage 1: judge the model against the catalog alone. Pure, deterministic and panic-free; the
+/// Stage 1: judge the model against the catalog using the default instance namespace.
+/// Qualified identities must fit the reader's 512-byte diagnostic budget.
+/// Pure, deterministic and panic-free; the
 /// result is sorted by authored position, then code, then detail, and deduplicated.
 #[must_use]
 pub fn validate_author_side(sequence: &Sequence) -> Vec<Finding> {
-    author_side_with_ports(sequence).0
+    author_side_with_ports(sequence, crate::DEFAULT_NAMESPACE).0
 }
 
 /// Stage 1, also returning each block's resolved ports: `Some` where the class and every
@@ -349,6 +351,7 @@ pub fn validate_author_side(sequence: &Sequence) -> Vec<Finding> {
 /// these, so it never resolves a block's interface by a second route.
 pub(crate) fn author_side_with_ports(
     sequence: &Sequence,
+    namespace: &str,
 ) -> (Vec<Finding>, Vec<Option<ClassPorts>>) {
     let mut findings = Findings::default();
     let declared = index::Declared::new(sequence);
@@ -361,5 +364,8 @@ pub(crate) fn author_side_with_ports(
     declarations::check(sequence, &declared, &ports, &mut findings);
     connections::check(sequence, &declared, &ports, &mut findings);
     drop(ports);
+    if !findings.items.iter().any(|f| f.severity == Severity::Error) {
+        names::check_identities(sequence, namespace, &resolved, &mut findings);
+    }
     (findings.finish(), resolved)
 }

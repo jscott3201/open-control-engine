@@ -249,6 +249,9 @@ comment     = "#" to the end of the line, anywhere
   comments and strings included (`control-character`).
 - A `name` is any word `[A-Za-z_][A-Za-z0-9_]*`; whether it is a valid declared name (not a keyword
   or reserved word, at most 128 bytes, unique) is the validator's judgement, never the parser's.
+  Stage 1 also refuses `invalid-name` when a qualified identity exceeds 512 bytes, so engine
+  diagnostics retain the full subject. Count the namespace (`urn:oce:author:` by default), root
+  prefix, sequence, declaration and any assignment or resolved port, including separating dots.
   A dotted name (`CDL.Reals.Abs`, `hys.y`, `SimpleController.PI`) has no space on either side of a
   dot (`stray-token`).
 - An `atom` runs to the next space or `#` and must be printable ASCII (`malformed-atom`). A
@@ -361,7 +364,8 @@ suffixes are spellable, unless the printed document would pass 4 MiB or 100,000 
 alone, or re-spacing a document already at a bound), which it refuses rather than emits. For every
 text `t` that parses, `fmt_text(t)` is either that refusal or a canonical text with
 `fmt_text(&fmt_text(t)?) == fmt_text(t)`. Stage 1 keeps every clean statement within the line
-bound: at most 16 `@haystack` tags (`MAX_HAYSTACK_TAGS`), 128-byte names, catalog class paths,
+bound: at most 16 `@haystack` tags (`MAX_HAYSTACK_TAGS`), 128-byte names (512-byte qualified
+identities), catalog class paths,
 256-byte atoms and labels, 4,096-byte strings, and no non-finite word or bidirectional override
 where text would refuse it. Gate item 2: wire → text → wire is byte-identical for every bundle.
 

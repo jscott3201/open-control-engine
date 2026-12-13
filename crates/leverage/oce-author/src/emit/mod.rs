@@ -31,6 +31,7 @@ pub use iri::{CLASS_BASE, DEFAULT_NAMESPACE, MAX_NAMESPACE_BYTES, TRANSLATION_SO
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EmitOptions {
     /// The instance namespace every IRI starts with; [`DEFAULT_NAMESPACE`] unless overridden.
+    /// Counts toward the 512-byte limit on each qualified diagnostic identity.
     /// It must start with a scheme other than `S231` and end in `#`, `/` or `:` ([`emit`]
     /// refuses it otherwise).
     pub namespace: String,
@@ -121,7 +122,7 @@ impl std::error::Error for EmitError {}
 /// [`oce_api::MAX_CXF_BYTES`]. Never panics.
 pub fn emit(sequence: &Sequence, options: &EmitOptions) -> Result<Vec<u8>, EmitError> {
     check_namespace(options)?;
-    let (findings, ports) = author_side_with_ports(sequence);
+    let (findings, ports) = author_side_with_ports(sequence, &options.namespace);
     if findings.iter().any(|f| f.severity == Severity::Error) {
         return Err(EmitError::Invalid(findings));
     }
@@ -172,7 +173,7 @@ pub(crate) fn emit_unchecked(
     options: &EmitOptions,
 ) -> Result<Vec<u8>, EmitError> {
     check_namespace(options)?;
-    let (_, mut ports) = author_side_with_ports(sequence);
+    let (_, mut ports) = author_side_with_ports(sequence, &options.namespace);
     for (block, slot) in sequence.blocks.iter().zip(ports.iter_mut()) {
         if slot.is_none() {
             *slot = oce_api::class_ports(&block.class_path, &[])

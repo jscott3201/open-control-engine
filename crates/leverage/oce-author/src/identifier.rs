@@ -4,7 +4,9 @@
 //! an assigned parameter or a port. Its rules come from the authoring note ("The authoring
 //! model"): `[A-Za-z_][A-Za-z0-9_]*`, at most 128 bytes ([`MAX_IDENTIFIER_BYTES`]), and — for a name the
 //! author declares — not a Modelica reserved word ([`MODELICA_RESERVED_WORDS`]) or a text-form
-//! keyword ([`TEXT_FORM_KEYWORDS`]).
+//! keyword ([`TEXT_FORM_KEYWORDS`]). Stage 1 also checks the complete qualified identity:
+//! at most 512 bytes including the namespace, root prefix, sequence, local name, any block
+//! member and separators. Longer diagnostic subjects would lose their source location.
 //!
 //! The model can hold a name that breaks these rules, because the wire form must be able to carry
 //! one so that [`crate::validate()`] reports it in the author's terms (`invalid-name`) instead of a
@@ -14,6 +16,7 @@
 use std::fmt;
 
 /// Maximum bytes in one authored identifier, including any Brick class and qualifier.
+/// The complete qualified identity must also fit the 512-byte diagnostic subject budget.
 pub const MAX_IDENTIFIER_BYTES: usize = 128;
 
 /// The empty qualifier or a bounded, dot-separated sequence of identifier segments.

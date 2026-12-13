@@ -439,7 +439,8 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 - **Sequence name.** The trailing identifier of the root `@id` after its last non-identifier
   character. The corpus namespace is `http://example.org#`, with local qualifiers `g36.source`
   and `g36`. Four in-subset sequence names are exactly 64 bytes. Names longer than
-  128 bytes are refused (`invalid-name`), never truncated.
+  128 bytes are refused (`invalid-name`), never truncated. After import, stage 1 separately
+  limits each qualified identity to 512 bytes including the emission namespace and root prefix.
 - **Local names.** Every node `@id` is `{root}.{local}`, with `local` one identifier (a root member)
   or `block.member`. A part that breaks the identifier **syntax** (a dot, a non-ASCII byte, more than
   128 bytes) is refused at import: the endpoint grammar cannot spell it. A Modelica reserved word, a
@@ -508,8 +509,8 @@ humans; the CLI's JSON report carries the code and the subject. *(Amended 2026-1
 **Refusal precedence.** A document with several out-of-subset constructs is refused for the first in
 this fixed order, whatever its node order: nested composite, conditional component, expression
 value, port attribute, name. Examples: `multizone_vav_supply_temperature` (nested, conditional,
-`hasConstant`, port bounds) is `nested-composite`; `…_fixed_21` (nested and a 72-byte sequence name)
-is `nested-composite`; `trim_and_respond_have_hol_false` (conditional and an expression) is
+`hasConstant`, port bounds) is `nested-composite`; `…_fixed_21` is `nested-composite` even
+though its 72-byte sequence name is valid; `trim_and_respond_have_hol_false` (conditional and an expression) is
 `expression-value` (its declaration guards are supported). A document with conditional keys
 needs readable root ownership and parameter references to establish guard placement and scope;
 a malformed reference there is `wrong-shape`. The importer checks the construct classes in order, and
