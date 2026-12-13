@@ -357,14 +357,35 @@ fn a_node_scoped_redirect_is_refused_as_a_scoped_context() {
 
 #[test]
 fn near_misses_are_judged_by_json_ld_s_own_shape() {
-    // Not spelled as an IRI, so free to bind anything: a bare term (`S231:ExtensionBlock` keeps
-    // its meaning), a colon only first or last, and a keyword-form name, which is never a term.
-    for (term, iri) in [
-        ("ExtensionBlock", FOO),
-        ("ex:", "http://example.org#"),
-        (":ex", "http://example.org#"),
-        ("@ex", FOO),
+    for term in [
+        "ex:",
+        ":ex",
+        ":",
+        "@ex",
+        "@id",
+        "@context",
+        "@type",
+        "@protected",
+        "@version",
     ] {
+        let context = json!({"S231":S231_NS,term:FOO});
+        for shape in [context.clone(), json!([context])] {
+            let errors = refusal(&root_typed("S231:Block", shape));
+            assert_eq!(errors.len(), 1);
+            assert_eq!(errors[0].subject.as_deref(), Some(term));
+            assert_eq!(
+                errors[0].code,
+                if term.starts_with('@') {
+                    DiagCode::NonSubsetConstruct
+                } else {
+                    DiagCode::MalformedDocument
+                }
+            );
+        }
+    }
+    // A bare term does not redirect the compact spelling.
+    {
+        let (term, iri) = ("ExtensionBlock", FOO);
         let mut context = json!({ "S231": S231_NS });
         context[term] = json!(iri);
         assert_eq!(

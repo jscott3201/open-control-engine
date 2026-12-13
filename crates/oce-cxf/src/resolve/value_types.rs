@@ -23,10 +23,10 @@ pub(super) fn term_of(iri: &str) -> &str {
 /// recognised by its canonical class path only (`oce_model::enumeration_class_by_iri`, issues
 /// #637 and #762).
 fn value_type_of_datatype(iri: &str) -> Option<ValueType> {
-    match term_of(iri) {
-        "Real" => Some(ValueType::Real),
-        "Integer" => Some(ValueType::Integer),
-        "Boolean" => Some(ValueType::Boolean),
+    match crate::expand::s231_term(iri) {
+        Some("Real") => Some(ValueType::Real),
+        Some("Integer") => Some(ValueType::Integer),
+        Some("Boolean") => Some(ValueType::Boolean),
         _ => enum_class_id(iri)
             .map(ValueType::Enum)
             .or_else(|| is_g36_integer_constant_package(iri).then_some(ValueType::Integer)),

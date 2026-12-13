@@ -8,7 +8,7 @@
 //!
 //! - **Identity slots** — every [`Node`] `@id` and every [`IriRef`] in `containsBlock`,
 //!   `hasInput`, `hasOutput`, `hasParameter`, `hasConstant`, `isConnectedTo`, and
-//!   `hasInstance`. A whole-token `@context` term match substitutes. A CURIE with a
+//!   `hasInstance`. A whole-token term never substitutes. A CURIE with a
 //!   declared prefix expands, and the JOINED result must itself pass [`is_absolute_iri`]
 //!   — a whitespace-bearing suffix (`ex:c d`) refuses even under a declared prefix, so
 //!   expansion never mints a key the engine's own importer would refuse. A token whose
@@ -24,8 +24,8 @@
 //!   being a refused construct, below — is refused with [`DiagCode::RelativeIri`], because
 //!   a node the document cannot name canonically has no identity to key on. An **empty**
 //!   `@id` is left alone: the resolver's own `MissingConnectorId` arm owns that case.
-//! - **Typing slots** — every `@type` value and the `isOfDataType` reference: the identical
-//!   expansion, and a check of what it expands to ([`typing_tokens`]). A typing token that
+//! - **Typing slots** — every `@type` value and the `isOfDataType` reference: these also
+//!   accept whole vocabulary terms ([`typing_tokens`]). A typing token that
 //!   expands to no absolute IRI is refused with [`DiagCode::RelativeIri`], as an identity token
 //!   is (issue #636, owner rulings of 2026-11-28 and 2026-12-01): a bare class path
 //!   (`CDL.Reals.Add`), a scheme-invalid prefix (`2024:x`, `2024://x`, `:x`), whitespace anywhere.
@@ -38,28 +38,27 @@
 //!   namespace the vocabulary does not hold (`MalformedDocument`, or `ClassNotFound` for a CDL
 //!   block class the registry lacks; GitHub #620, [`vocabulary_terms`]). An absolute IRI in
 //!   another namespace is the readers' to judge: a leaf's class by the text after its last `#`
-//!   (`ClassNotFound` when the registry lacks it), a data type by its trailing term
-//!   (`UnresolvedReference`).
+//!   (`ClassNotFound` when the registry lacks it). A foreign primitive datatype is refused
+//!   even on a parameter the resolver would not read (`UnresolvedReference`).
 //!
 //! - **Unit IRI nodes** — a `unit` or `displayUnit` written as an IRI node
 //!   ([`crate::dto::TermAttr::Iri`]), under any key that names the property (issue #631, design
-//!   note `docs/design/unit-spellings.md`, decision 2). Its `@id` is expanded as a typing token
-//!   is, but never refused for its form here, and the expanded IRI is looked up in the closed
+//!   note `docs/design/unit-spellings.md`, decision 2). Its `@id` is expanded as an identity
+//!   and the expanded IRI is looked up in the closed
 //!   unit table ([`crate::unit_iri`]). A mapped one becomes the unit string it stands for, so every later
 //!   stage reads `K` whether the document wrote `"K"` or `{"@id": "unit:K"}`. An unmapped one
 //!   keeps its IRI node, with the expanded IRI where it has one, and is refused where the node is
-//!   read ([`crate::resolve`]'s term-shape rule, `non-subset-construct`); nothing is refused
-//!   here. A term the shape rule refuses for another reason (a key beside `@id`, a blank `@id`, a
+//!   read ([`crate::resolve`]'s term-shape rule, `non-subset-construct`). A term the shape
+//!   rule refuses for another reason (a key beside `@id`, a blank `@id`, a
 //!   CXF invisible character) is left exactly as written, so that refusal quotes the authored
-//!   text, and so is an `@id` that holds whitespace, which is no IRI. See [`read_unit_iris`].
+//!   text. `quantity` uses the expanded IRI without a table lookup. See [`read_unit_iris`].
 //!
-//! Deliberately excluded from expansion: the [`crate::dto::TermAttr::Iri`] arm of `quantity` (a
-//! lexical term consumed verbatim by attribute parsing), the `@type` annotation
+//! Deliberately excluded from expansion: the `@type` annotation
 //! inside typed literals (an XSD datatype, not a graph identity, held to absolute form as written
 //! and refused as `RelativeIri` otherwise, issue #612), and the lossless passthrough
 //! (`other`) maps. Their enclosing modeled objects are still checked for a direct `@context`, which
 //! is refused rather than applied. The remaining semantic payload body is carried verbatim for
-//! re-emit (`_spec/05` R-SEM-6). A generic JSON walk over `@id` keys would violate all three
+//! re-emit (`_spec/05` R-SEM-6). A generic JSON walk over `@id` keys would violate these
 //! exclusions at once.
 //!
 //! `@context` handling: the supported form is an **inline prefix map** — a single map, or a
@@ -71,7 +70,8 @@
 //! `@import`, and `@vocab` are refused as `NonSubsetConstruct`: all change identity semantics this
 //! engine does not implement, and skipping them silently
 //! would reintroduce the exact spelling-dependent-identity hazard this pass exists to close.
-//! Every other `@`-keyword entry (`@version`, `@protected`, …) is skipped. An empty term is
+//! Every other `@` entry (`@version`, `@protected`, …) is refused too. An empty term or one
+//! with a leading or trailing colon is
 //! refused as `MalformedDocument` (JSON-LD 1.1 calls it an invalid term definition) and the term
 //! `_` as `NonSubsetConstruct` (JSON-LD 1.1 reads a `_:` token as a blank node, never through a
 //! term), each before its value is read (issue #612). Otherwise a non-`@` key with
@@ -152,7 +152,9 @@ mod vocabulary_terms;
 
 use context_list_rebinding::ListBindings;
 use expansion_budget::{ExpansionBudget, Site};
-use token_expansion::{Expansion, Iri, PrefixTable, expand_curie, expand_token, is_absolute_iri};
+#[cfg(test)]
+use token_expansion::expand_token;
+use token_expansion::{Expansion, Iri, PrefixTable, expand_curie, is_absolute_iri};
 
 /// Layer A retains authored keys. Consult the import bindings only where a pass-through
 /// value could lose an integer spelling. Context diagnostics belong to import.
@@ -244,6 +246,13 @@ pub(crate) fn expand_owned(
     }
 }
 
+/// The published namespace and its reserved compact spelling when no binding was supplied.
+pub(crate) fn s231_term(token: &str) -> Option<&str> {
+    token
+        .strip_prefix(crate::export::S231_CONTEXT_IRI)
+        .or_else(|| token.strip_prefix("S231:"))
+}
+
 /// Build the prefix/term table from the document `@context`: a single inline map, or a list of
 /// inline maps merged in order. Remote references, `@base`, `@import`, `@vocab`, malformed term
 /// values, a term spelled as an IRI that does not bind its own expansion, and a term a later map
@@ -331,9 +340,26 @@ fn merge_context_entries<'a>(
             diags.raise_on(term, || invisible_in_context(term, "its name", found));
             continue;
         }
-        if term.starts_with('@') {
-            // Remaining JSON-LD keywords (`@version`, `@protected`, …) are legal context
-            // entries that do not affect identity; skipped.
+        if term.starts_with('@') || term.starts_with(':') || term.ends_with(':') {
+            diags.raise_on(term, || {
+                let shown = oce_diag::quoted_identifier(term);
+                let (code, reason) = if term.starts_with('@') {
+                    (
+                        DiagCode::NonSubsetConstruct,
+                        "directives and keyword redefinitions are not supported",
+                    )
+                } else {
+                    (
+                        DiagCode::MalformedDocument,
+                        "term names cannot start or end with a colon",
+                    )
+                };
+                Diagnostic::error(
+                    code,
+                    format!("@context entry `{shown}` is invalid: {reason}"),
+                )
+                .with_subject(shown)
+            });
             continue;
         }
         // An empty term and the term `_` are refused before their value is read (issue #612).
@@ -492,9 +518,9 @@ fn is_iri_shaped_term(term: &str) -> bool {
 /// The refusal for a term spelled as an IRI or compact IRI that binds anything but its own
 /// expansion where it is defined (GitHub issue #591).
 ///
-/// A whole-token term match wins over every other reading of a token ([`expand_token`]), so a
+/// A whole-token term match wins for vocabulary tokens ([`token_expansion::expand_token`]), so a
 /// context entry `"S231:ExtensionBlock": "http://example.org#Foo"` (or one keyed by the full IRI)
-/// would make every `S231:ExtensionBlock` in the document mean `Foo`: an identity, a `@type`, an
+/// would make every `S231:ExtensionBlock` in the document mean `Foo`: a `@type`, an
 /// `isOfDataType` or a full-IRI property key redirected by the document itself. JSON-LD 1.1
 /// forbids exactly this. Create Term Definition, step 14.2.4, reads: "If the term contains a
 /// colon (`:`) anywhere but as the first or last character of term, or if it contains a slash
@@ -503,14 +529,14 @@ fn is_iri_shaped_term(term: &str) -> bool {
 /// and processing is aborted."
 ///
 /// The term's own expansion is [`own_expansion`] against the terms in force. Both `@context`
-/// shapes reach [`merge_context_entries`] as sorted maps, and a prefix is a proper prefix of its
+/// shapes use key-sorted `JsonMembers`, independent of `serde_json`'s `preserve_order` feature.
+/// Thus even when the term is written first, a prefix is a proper prefix of its
 /// term's name, so the prefix a term reads through is merged before the term, as JSON-LD's
 /// dependency resolution on the local context would have it. A term that binds its own expansion
 /// changes nothing and is accepted (an absolute IRI bound to itself among them, which JSON-LD's
 /// step 14 skips). A term with no expansion of its own (`a/b`, a relative reference) can bind
 /// nothing. A name with `@` never reaches here: it is a keyword or has a keyword's form, and is
-/// refused (`@base`, `@import`, `@vocab`) or never made a term, which is what JSON-LD's step 5
-/// does with a keyword-form name. [`rebound_term_refusals`] then judges the accepted terms
+/// refused. [`rebound_term_refusals`] then judges the accepted terms
 /// against the whole context.
 fn iri_shaped_term_refusal(term: &str, iri: &str, table: &PrefixTable) -> Diagnostic {
     let reading = match own_expansion(term, table) {
@@ -582,7 +608,7 @@ fn rebound_term_refusals(table: &PrefixTable, diags: &mut AuthoredDiagnostics) {
     }
 }
 
-/// A term's own expansion: its spelling read as [`expand_token`] reads a token, without the
+/// A term's own expansion: its spelling read as [`token_expansion::expand_token`] reads a token, without the
 /// whole-token match of the term itself (a compact IRI through its prefix, an absolute IRI as
 /// written), or `None` when it has no absolute reading. Nothing is copied.
 fn own_expansion<'a>(term: &'a str, table: &'a PrefixTable) -> Option<Iri<'a>> {
@@ -620,15 +646,16 @@ fn expand_identity(
     budget: &mut ExpansionBudget,
     diags: &mut AuthoredDiagnostics,
 ) {
-    if token.is_empty() || budget.has_ended() {
+    if (owner.is_none() && token.is_empty()) || budget.has_ended() {
         // An empty `@id` has its own pinned diagnostic (`MissingConnectorId`) downstream.
         return;
     }
-    match expand_token(token, table) {
+    match expand_curie(token, table) {
         Expansion::Expanded(iri) => {
             let site = Site {
                 slot,
-                reference: owner.is_some(),
+                reference: owner.is_some()
+                    && !matches!(slot, "S231:unit" | "S231:displayUnit" | "S231:quantity"),
                 node: owner,
             };
             if let Some(iri) = budget.expand(iri, token, site, diags) {
@@ -645,6 +672,13 @@ fn expand_identity(
                     format!(
                         "@id `{token}` is a relative IRI reference and the document declares \
                          no @base to resolve it against"
+                    ),
+                    token,
+                ),
+                Some("") => (
+                    format!(
+                        "{slot} reference `{token}` on a node without @id is a relative IRI \
+                        reference and the document declares no @base to resolve it against"
                     ),
                     token,
                 ),
@@ -721,7 +755,7 @@ fn expand_node(
 ///
 /// A term's shape decides how it is read, not its key: a string or typed literal is a unit string
 /// and is not touched here. An IRI node is expanded against the document `@context`
-/// ([`expand_token`]: kept as written where it does not expand, never refused for its form here)
+/// ([`expand_identity`]: a prefix may expand, a whole term may not)
 /// and looked up with
 /// [`unit_of_iri`]:
 ///
@@ -735,13 +769,10 @@ fn expand_node(
 /// A term the shape rule already refuses ([`term_shape::problem`]) is left as written: a blank
 /// `@id` or one carrying a CXF invisible character is never expanded, even where a `@context`
 /// term of that exact spelling exists, so the document cannot use a binding to launder a term no
-/// reader can see. An `@id` that holds whitespace anywhere is left as written too: no IRI holds
-/// any, so it is no identifier to look up, whatever term the `@context` declares under that
-/// spelling, and it is refused as unmapped where it is read. `quantity` is never read here
-/// (decision 1): its IRI node stays a verbatim lexical term.
+/// reader can see. `quantity` expands the same way but skips the unit table.
 ///
 /// Work is one expansion and one table lookup per term; nothing is dereferenced, and the one
-/// refusal raised here is an expansion that does not fit `budget`, named by its property and
+/// expansion pass refuses a relative IRI or one that does not fit `budget`, named by its property and
 /// `owner`, the display excerpt of the expanded node ID. Nothing is read once the budget has ended.
 fn read_unit_iris(
     node: &mut Node,
@@ -753,6 +784,7 @@ fn read_unit_iris(
     let slots = [
         ("S231:unit", &mut node.unit),
         ("S231:displayUnit", &mut node.display_unit),
+        ("S231:quantity", &mut node.quantity),
     ];
     for (property, slot) in slots {
         if budget.has_ended() {
@@ -767,21 +799,11 @@ fn read_unit_iris(
         let TermAttr::Iri { id, .. } = term else {
             continue;
         };
-        if id.contains(char::is_whitespace) {
-            continue;
-        }
-        if let Expansion::Expanded(iri) = expand_token(id, table) {
-            let site = Site {
-                slot: property,
-                reference: false,
-                node: Some(owner),
-            };
-            match budget.expand(iri, id, site, diags) {
-                Some(iri) => *id = iri,
-                None => return,
-            }
-        }
-        if let Some(unit) = unit_of_iri(id).map(str::to_owned) {
+        expand_identity(id, property, Some(owner), table, budget, diags);
+        if !budget.has_ended()
+            && property != "S231:quantity"
+            && let Some(unit) = unit_of_iri(id).map(str::to_owned)
+        {
             *term = TermAttr::Bare(unit);
         }
     }

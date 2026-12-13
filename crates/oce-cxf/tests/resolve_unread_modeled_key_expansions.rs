@@ -693,5 +693,8 @@ fn a_context_binding_refused_for_its_form_keeps_that_refusal_and_a_clean_one_loa
     // A keyword entry is not a term.
     let mut context = upstream_context();
     context["@version"] = json!(1.1);
-    assert_eq!(rendered(&document(context)), plain);
+    assert_eq!(
+        refusal(&document(context))[0].code,
+        DiagCode::NonSubsetConstruct
+    );
 }

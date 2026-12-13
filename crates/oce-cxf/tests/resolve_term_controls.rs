@@ -526,7 +526,7 @@ fn visible_and_private_use_terms_still_load() {
             for form in FORMS {
                 // A `unit` or `displayUnit` IRI node is read through the closed unit table
                 // (issue #631), which is another rule's: the block below holds it.
-                if matches!(form, Form::Iri) && term != "quantity" {
+                if matches!(form, Form::Iri) {
                     continue;
                 }
                 for node in ROLES {
@@ -542,7 +542,7 @@ fn visible_and_private_use_terms_still_load() {
         // writes for a unit its table lacks). This rule still refuses none of it; the unit table
         // reads it as the unit string unless it holds whitespace, which no IRI does.
         let fallback = json!({ "@id": format!("http://data.ashrae.org/S231#{text}") });
-        for term in ["unit", "displayUnit"] {
+        for term in TERMS {
             for node in ROLES {
                 let outcome = import(&with(base(), node, term, fallback.clone()));
                 if text.contains(char::is_whitespace) {
@@ -551,7 +551,7 @@ fn visible_and_private_use_terms_still_load() {
                         other => panic!("{node} {term} {text:?}: {other:?}"),
                     };
                     assert_eq!(diags.len(), 1, "{diags:?}");
-                    assert_eq!(diags[0].code, DiagCode::NonSubsetConstruct, "{diags:?}");
+                    assert_eq!(diags[0].code, DiagCode::RelativeIri, "{diags:?}");
                     assert_eq!(diags[0].subject.as_deref(), Some(node));
                 } else {
                     assert_eq!(outcome.ok(), Some(BLOCKS), "{node} {term} {text:?}");
@@ -559,12 +559,12 @@ fn visible_and_private_use_terms_still_load() {
             }
         }
     }
-    // A typed literal's `@type` is the datatype, not the term, and nothing reads it.
+    // The datatype must match exactly, even on a term.
     let datatype =
         json!({ "@value": "K", "@type": "http://www.w3.org/2001/XMLSchema#string\u{200B}" });
     assert_eq!(
-        import(&with(base(), PORT, "unit", datatype)).ok(),
-        Some(BLOCKS)
+        refusal(&with(base(), PORT, "unit", datatype))[0].code,
+        DiagCode::GroundingFailed
     );
     // A parameter's bound is not a term: a string bound carrying one is not this rule's.
     assert_eq!(

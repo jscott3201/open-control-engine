@@ -516,23 +516,29 @@ composite boundary input it is the declared boundary input's `@id` (one host poi
 every internal consumer, which is why the G36 corpus's 3020 connectors surface as 2895 points),
 and for every other connector it is the connector's own node's `@id`. CXF ingest rejects a
 connector node without an `@id`, so a document-loaded point can never receive a positional
-identity. Because keys are canonical, a document re-serialized between compact and expanded
-spellings keeps its point paths; a relative `@id` that no `@context` can canonicalize is refused
+identity. Use absolute IRIs or prefix-qualified names for identities: a whole-term alias never
+substitutes for a node, graph reference, unit, display unit or quantity `@id` (#863). Aliases
+remain valid for property keys and vocabulary types (`@type` and `isOfDataType`). An instance
+may have at most one type; a singleton list is equivalent to a scalar. This does not require a
+type where optional, or restrict vocabulary declarations read as data. Because keys are canonical,
+a document re-serialized between compact and expanded spellings keeps its point paths; a relative `@id` is refused
 at load with a typed `relative-iri` diagnostic rather than admitted under a spelling-dependent
 key, and so is a relative `@type` or `isOfDataType` token (issue #636, below). The supported `@context` form is an inline prefix map — a single map, or a list of maps
 merged in order (one map binds a term once: a term bound twice in one map is refused, and so is a
 term a later map of a list binds to a different IRI, [below](#a-member-written-twice)); a remote
-context reference, `@base`, `@import`, `@vocab`, prefix bindings that are not absolute IRIs, and
+context reference, any `@` directive or keyword redefinition (including `@version`, `@protected`
+and `@id`), prefix bindings that are not absolute IRIs, and
 term definitions that use another active prefix are refused at load as non-subset constructs rather
 than silently ignored. The last case is a nested compact IRI; it includes an absolute-looking value
 such as `urn:oce:names#` when the same context also declares `urn` as a term. Recursive context-term
 expansion is outside the supported subset. A term whose name is itself spelled as an IRI or a
 compact IRI (a `:` anywhere but first or last, or a `/` anywhere) must bind its own expansion (issue
-#591). An empty term is refused as `malformed-document`, subject the empty term, the error JSON-LD
+#591). A term starting or ending with a colon is refused as `malformed-document` (#863).
+An empty term is refused as `malformed-document`, subject the empty term, the error JSON-LD
 1.1 calls an invalid term definition, and the term `_` as a non-subset construct, subject `_`, since
 JSON-LD 1.1 reads a `_:` token as a blank node identifier and never through a term (issue #612):
 through them a token with an empty prefix (`:R.con`) or a blank node token (`_:…Constant`) would
-load. A term matches a token before any other reading, so `"S231:ExtensionBlock":
+load. A term matches a vocabulary token before any other reading, so `"S231:ExtensionBlock":
 "http://example.org#Foo"` would let the document redirect a standard spelling; it is refused as
 `malformed-document`, the error JSON-LD 1.1 calls an invalid IRI mapping. Such a term must still
 bind its own expansion once every map of a list is merged, because a later map may bind the prefix
@@ -630,9 +636,10 @@ through a closed table:
 - **A blank `@id`, one containing a CXF invisible character, or one with leading or trailing
   whitespace** (for example, `{"@id": "unit:K "}`) is refused as `malformed-document`.
   These term checks take precedence over the unmapped-unit refusal.
-- **An `@id` that passes the term checks but has no mapping** is refused as `non-subset-construct`,
+- A relative reference (`{"@id": "degC"}`) or internal space (`{"@id": "unit:K Pa"}`) is
+  `relative-iri`. Write `"degC"` as a string or use a mapped IRI.
+- **An absolute `@id` that passes the term checks but has no mapping** is refused as `non-subset-construct`,
   subject the node, with the IRI quoted in at most 512 bytes before escaping. Examples include
-  a relative reference (`{"@id": "degC"}`), an internal ASCII space (`{"@id": "unit:K Pa"}`),
   a `unit:` prefix bound to another vocabulary or not bound at all, a name the table lacks,
   and the two entries left out of it. Those two
   are `unit:M3-PER-MIN`, which modelica-json writes for `cfm` and which is cubic metres a minute,
@@ -640,7 +647,7 @@ through a closed table:
   Write such a unit as a string.
 
 So `{"@id": "unit:K"}` and `"K"` are one unit to the gate and to the host, under any key. A
-`quantity` is not read through any table: its IRI node is its `@id`, verbatim and unexpanded. A
+`quantity` is not read through any table: its IRI node is its prefix-expanded `@id`. A
 parameter's unit goes through the same reading where the parameter is read, though it is used
 for nothing.
 Export writes every unit back as a bare string under `S231:unit` or `S231:displayUnit`
@@ -697,7 +704,7 @@ spaces are significant in strings and typed literals, but prevent a `unit` or `d
 IRI from mapping. Integer and Boolean connectors and parameters
 permit none of the three terms, including when the block catalog types the parameter.
 A typed literal's `@type` is the
-datatype, not the term, and is not judged by this rule (it is held to absolute form, issue #612).
+datatype, not the term, and is checked separately against the exact XML Schema string IRI.
 The rule includes no-break spaces, variation selectors and Hangul fillers. Private-use
 characters still load. The authoring importer refuses the same characters, decided by
 the same table (`oce_api::is_cxf_invisible`), as `wrong-shape` naming the key.
@@ -828,12 +835,17 @@ and the message names the IRI found and the IRI expected:
 - A value's absolute datatype is read only as an exact XML Schema IRI (issue #612, owner ruling of
   2026-12-01): `http://www.w3.org/2001/XMLSchema#` followed by `double`, `float` or `decimal` (a
   Real), `integer`, `int` or `long` (an Integer), or `boolean`, written in full, the names the
-  authoring importer reads. Any other is `grounding-failed` where the value is grounded, subject the
-  parameter, the datatype quoted as an identifier with each CXF invisible character written
+  authoring importer reads. Any other is `grounding-failed`, subject the node carrying the value
+  (the connector for a connector bound), the datatype quoted as an identifier with each CXF invisible character written
   `\u{…}`: `http://example.org#double`, `urn:x/double` and `http://evil.example/integer` were read
-  by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. A term's typed
-  literal (`unit`, `quantity`, `displayUnit`) is read for its lexical form alone; its datatype is
-  held only to the absolute form above.
+  by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. Typed `min`,
+  `max` and `nominal` permit only the six numeric types above. Typed `unit`, `quantity` and
+  `displayUnit` require `http://www.w3.org/2001/XMLSchema#string`. These tag checks run even
+  where the field is never evaluated. Failed lexical forms are quoted within 64 bytes before escaping.
+
+- `isOfDataType` primitives require the exact S231 vocabulary term after expansion (including
+  the reserved compact `S231:` spelling without a binding). An unrelated `#Real` or `/Real`
+  is `unresolved-reference`, even on a parameter. Recognized dotted enumeration paths still work.
 
 - A `@type` or `isOfDataType` value whose expansion is no absolute IRI (issue #636, owner rulings
   of 2026-11-28 and 2026-12-01): `relative-iri`, as a relative `@id` is, subject the node. An

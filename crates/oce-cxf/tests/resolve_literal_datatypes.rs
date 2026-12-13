@@ -67,10 +67,15 @@ fn relative(owner: &str, slot: &str, shown: &str) -> Diagnostic {
 
 /// [`relative`] with the subject `subject`.
 fn relative_about(owner: &str, slot: &str, shown: &str, subject: &str) -> Diagnostic {
+    let location = if owner.is_empty() {
+        "on a node without @id".to_owned()
+    } else {
+        format!("on node `{owner}`")
+    };
     Diagnostic::error(
         DiagCode::RelativeIri,
         format!(
-            "{slot} typed literal on node `{owner}` has the datatype {shown}, a relative IRI \
+            "{slot} typed literal {location} has the datatype {shown}, a relative IRI \
              reference, and the document declares no @base to resolve it against; write the \
              datatype as an absolute IRI, such as `http://www.w3.org/2001/XMLSchema#double`"
         ),
@@ -94,6 +99,139 @@ fn unknown(quoted: &str) -> Diagnostic {
 
 fn typed(value: &str, datatype: &str) -> Json {
     json!({ "@value": value, "@type": datatype })
+}
+
+#[test]
+fn identity_is_not_a_vocabulary_term() {
+    let mut empty = document(json!(1));
+    empty["@graph"][1]["S231:hasParameter"]["@id"] = json!("");
+    assert_eq!(refusal(&empty)[0].code, DiagCode::RelativeIri);
+    for (index, key) in [
+        (2, "@id"),
+        (1, "S231:hasParameter"),
+        (3, "S231:unit"),
+        (3, "S231:displayUnit"),
+        (3, "S231:quantity"),
+    ] {
+        let mut doc = document(json!(1));
+        doc["@context"]["alias"] = json!(if index == 3 {
+            "http://qudt.org/vocab/unit/K"
+        } else {
+            K
+        });
+        doc["@graph"][index][key] = if key == "@id" {
+            json!("alias")
+        } else {
+            json!({"@id":"alias"})
+        };
+        assert_eq!(refusal(&doc)[0].code, DiagCode::RelativeIri, "{key}");
+    }
+    let mut doc = document(json!(1));
+    doc["@context"]["number"] = json!("http://data.ashrae.org/S231#Real");
+    doc["@context"]["setting"] = json!("http://data.ashrae.org/S231#value");
+    doc["@graph"][2] = json!({"@id":K,"setting":1});
+    doc["@graph"][3]["S231:isOfDataType"]["@id"] = json!("number");
+    assert_eq!(import(&doc).unwrap(), 1);
+}
+
+#[test]
+fn vocabulary_declarations_retain_all_types_when_read_as_data() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../third_party/modelica-buildings-cdl/cxf-core/CXF-Core.jsonld"
+    ))
+    .unwrap();
+    let doc = oce_cxf::parse_document(&bytes).unwrap();
+    let analog = doc
+        .graph
+        .iter()
+        .find(|node| node.id == "S231:Analog")
+        .unwrap();
+    assert_eq!(
+        analog.r#type.as_ref().unwrap().as_slice(),
+        ["S231:AnalogDataType", "S231:DataType"]
+    );
+}
+
+#[test]
+fn only_one_instance_type_is_read() {
+    let mut doc = document(json!(1));
+    let class = doc["@graph"][1]["@type"].clone();
+    doc["@graph"][1]["@type"] = json!([class]);
+    assert_eq!(import(&doc).unwrap(), 1);
+    for other in [json!("http://example.org#"), class.clone()] {
+        doc["@graph"][1]["@type"] = json!([class, other]);
+        assert_eq!(
+            refusal(&doc),
+            [Diagnostic::error(
+                DiagCode::MalformedDocument,
+                "an instance may declare at most one @type; write one IRI or a singleton array"
+            )
+            .with_subject("http://example.org#R.con")]
+        );
+    }
+}
+
+#[test]
+fn foreign_primitive_names_are_not_datatypes() {
+    for id in [Y, K] {
+        for name in ["Real", "Boolean", "Integer", "String"] {
+            for sep in ["/", "#", ":"] {
+                let doc = with(
+                    document(json!(1)),
+                    id,
+                    "S231:isOfDataType",
+                    json!({"@id":format!("http://example.org{sep}{name}")}),
+                );
+                assert_eq!(refusal(&doc)[0].code, DiagCode::UnresolvedReference);
+            }
+        }
+    }
+}
+
+#[test]
+fn field_datatypes_are_checked_even_without_grounding() {
+    for slot in [
+        "S231:min",
+        "S231:max",
+        "S231:nominal",
+        "S231:quantity",
+        "S231:unit",
+        "S231:displayUnit",
+    ] {
+        let numeric = matches!(slot, "S231:min" | "S231:max" | "S231:nominal");
+        for name in [
+            "boolean", "double", "float", "decimal", "integer", "int", "long", "string",
+        ] {
+            let mut doc = document(json!(1));
+            let literal = typed("1", &format!("http://www.w3.org/2001/XMLSchema#{name}"));
+            doc["@graph"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"@id":"urn:unused",slot:literal}));
+            if name != "boolean" && numeric == (name != "string") {
+                assert_eq!(import(&doc).unwrap(), 1);
+            } else {
+                assert_eq!(
+                    refusal(&doc)[0].code,
+                    DiagCode::GroundingFailed,
+                    "{slot} {name}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_lexical_text_is_bounded_before_quoting() {
+    let doc = document(typed(
+        &"x".repeat(1 << 20),
+        "http://www.w3.org/2001/XMLSchema#double",
+    ));
+    let errors = refusal(&doc);
+    assert_eq!(errors[0].code, DiagCode::GroundingFailed);
+    assert!(errors[0].message.contains(&format!("{}…", "x".repeat(61))));
+    assert!(errors[0].message.len() < 256);
 }
 
 #[test]

@@ -149,25 +149,21 @@ fn curie_with_declared_prefix_expands_to_the_concatenated_iri() {
 }
 
 #[test]
-fn whole_token_term_match_wins_even_without_a_colon() {
+fn a_word_alias_is_a_type_but_not_an_identity() {
     let table = table(&[("degC", "http://qudt.org/vocab/unit/DEG_C")]);
-    // As a declared term the colon-free token substitutes instead of being refused.
-    assert_eq!(
-        identity("degC", &table).unwrap(),
-        "http://qudt.org/vocab/unit/DEG_C"
-    );
+    assert!(identity("degC", &table).is_err());
+    assert_eq!(typing("degC", &table).0, "http://qudt.org/vocab/unit/DEG_C");
 }
 
 #[test]
-fn whole_token_term_match_wins_over_curie_splitting() {
+fn identity_uses_the_prefix_even_with_a_whole_token_match() {
     let table = table(&[
         ("ex", "http://example.org#"),
         ("ex:special", "http://example.org/special"),
     ]);
-    // The full-token binding substitutes; the `ex:` prefix never sees the token.
     assert_eq!(
         identity("ex:special", &table).unwrap(),
-        "http://example.org/special"
+        "http://example.org#special"
     );
 }
 
@@ -400,18 +396,20 @@ fn double_slash_suffix_is_never_treated_as_a_curie() {
 }
 
 #[test]
-fn at_keyword_context_entries_are_skipped_not_refused() {
+fn directives_and_keyword_redefinitions_are_refused() {
     let mut diags = AuthoredDiagnostics::new();
     let context = Context::Map(crate::JsonMembers::of_distinct([
         ("@version".to_owned(), text(serde_json::json!(1.1))),
         ("@protected".to_owned(), text(serde_json::json!(true))),
+        ("@id".to_owned(), text(serde_json::json!("urn:id"))),
+        ("@unknown".to_owned(), text(serde_json::json!(null))),
         (
             "ex".to_owned(),
             text(serde_json::Value::String("http://example.org#".to_owned())),
         ),
     ]));
     let table = prefix_table(&context, &mut diags);
-    assert!(diags.is_empty(), "keywords must not refuse: {diags:?}");
+    assert_eq!(diags.len(), 4);
     assert_eq!(table.len(), 1);
     assert_eq!(table["ex"], "http://example.org#");
 }

@@ -11,7 +11,7 @@
 //! expansion, so every later stage sees one spelling:
 //!
 //! - **The S231 namespace normalizes.** Each pass-through key is expanded against the document
-//!   `@context` with the same [`super::expand_token`] the identity slots use. A key that expands
+//!   `@context` with the same [`expand_token`] the typing slots use. A key that expands
 //!   to `<namespace><term>` for a term the DTO models ([`MODELED_TERMS`]) moves into that modeled
 //!   field, read through the field's own serde shape. The namespace is
 //!   [`crate::export::S231_CONTEXT_IRI`], the one the exporter binds and the only one a document

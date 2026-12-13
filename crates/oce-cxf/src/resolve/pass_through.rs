@@ -70,7 +70,7 @@ fn try_derive_pass_through_value_type(
     diags: &mut ResolverDiagnostics,
 ) -> Option<ValueType> {
     if let Some(datatype) = &node.is_of_data_type {
-        if term_of(&datatype.id) == "String" {
+        if crate::expand::s231_term(&datatype.id) == Some("String") {
             return Some(ValueType::String);
         }
         return try_derive_value_type(node, diags);

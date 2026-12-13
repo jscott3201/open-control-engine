@@ -84,6 +84,11 @@ fn refusal(doc: &Json) -> Vec<Diagnostic> {
 
 /// The `relative-iri` refusal of the typing token `token` in `slot` on `subject`'s node `owner`.
 fn relative_on(owner: &str, subject: &str, slot: &str, token: &str) -> Diagnostic {
+    let location = if owner.is_empty() {
+        "on a node without @id".to_owned()
+    } else {
+        format!("on node `{owner}`")
+    };
     let (shown, why) = if token.trim().len() != token.len() {
         (
             format!("{token:?}"),
@@ -100,7 +105,7 @@ fn relative_on(owner: &str, subject: &str, slot: &str, token: &str) -> Diagnosti
     Diagnostic::error(
         DiagCode::RelativeIri,
         format!(
-            "{slot} {shown} on node `{owner}` {why} a relative IRI reference, and the document \
+            "{slot} {shown} {location} {why} a relative IRI reference, and the document \
              declares no @base to resolve it against; write the type as an absolute IRI, or as a \
              compact IRI under a prefix the @context binds"
         ),
