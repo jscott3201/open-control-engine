@@ -29,22 +29,46 @@ release, not a current alias.
 | **0.7.0** Correctness and reader hardening | An interim milestone between M3 and the next two (owner decision of 2026-12-02): one staging hazard, one start-time divergence, a dwell expiry that came a frame late on some clocks, and the CXF reader hardening left open when M3 closed | Released as v0.7.0 ([below](#v070-correctness-and-reader-hardening-december-2026)) |
 | **0.8.0** Post-0.7.0 clock tolerance | Pulse edges, the first full moving-average window and periodic sample instants on clocks that round a frame short of a boundary | Released as v0.8.0 ([below](#v080-clock-tolerance-december-2026)) |
 | **0.9.0** API pass | Settle execution defaults, port and warning identities, and construction of public types before the bindings wrap them | Released as v0.9.0 ([below](#v090-the-api-pass-december-2026)) |
-| **M3b** Registry and library integration | A bundle index from the library, `oce fetch`, the library re-stamp and the "ids agree" gate; split from M3 by owner decision of 2026-11-09 | Planned |
-| **M4** WASM | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned, in parallel with M5 |
-| **M5** Python | `oce-py` wheels (PyO3, abi3) over the same surface; replay and receipts from a notebook | Planned, in parallel with M4 |
-| **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | Planned, in parallel with M7 |
-| **M7** Composite lowering | Composites first-class on import, with canonical lowering order and leaf names chosen so a composite has the canonical content id of its flattened form (the id already ignores order), so the library ships reusable routines | Planned, in parallel with M6 |
-| **M8** Semantics | `SemanticPoint` records (Brick, 223P, QUDT, Haystack) carried through import and export without the tick ever reading them; `oce-bind` matches a building graph to a sequence | Planned |
-| **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | Planned |
+| **M3b** Registry and library integration | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released as v0.10.0 ([below](#v0100-registry-and-library-integration-m3b-december-2026)) |
+| **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, the `Stage` latch on restore, conformance bounds and CLI file safety | Next |
+| **M8** Semantics (0.12.0) | Semantic records carried through import and export, physical and trend metadata on the I/O inventory, §7.10 unit and quantity-kind propagation and Brick binding | Planned |
+| **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Planned |
+| **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned |
+| **1.0** API freeze | M1–M5, M8's facade changes, the library at L5 and a `cargo public-api` baseline | Planned |
+| **M7** Composite lowering | Composites first-class on import, with canonical lowering order and leaf names chosen so a composite has the canonical content id of its flattened form (the id already ignores order), so the library ships reusable routines | After 1.0 |
+| **M6** Reference host | `oce-host`: cadence, staleness limits, the non-finite policy, degraded mode and safe-state outputs as tested code; BOPTEST client and a Docker runtime | After 1.0 |
+| **M9** BACnet device image | One `no_std` image that is a BACnet device: compiled sequence inside, boundary points as objects, MS/TP or B/IP outside, over rusty-bacnet | After 1.0 |
 
-The next open GitHub milestone after the API pass is
-[M3b, registry and library integration](https://github.com/jscott3201/open-control-engine/milestone/5).
-The bindings milestones, M4 (WebAssembly) and M5 (Python), are planned in parallel on the
-0.9.0 surface. Sequences, routines and their test vectors live in the separate
+The next [milestone](https://github.com/jscott3201/open-control-engine/milestone/9) is the
+[0.11.0 correctness pass](https://github.com/jscott3201/open-control-engine/issues/1013).
+Under the [owner's ruling of 2026-12-13](https://github.com/jscott3201/open-control-engine/issues/1012),
+the semantic record and I/O inventory must settle before 1.0. `oce-bind` itself may follow
+1.0. Its check binds the library's Brick-named inputs against a reference Brick 1.5 model
+using the open-control-ontology extension, and compares the result against a checked-in
+binding table.
+
+Sequences, routines and their test vectors live in the separate
 [open-control-library](https://github.com/jscott3201/open-control-library); this repository keeps
 only the minimal conformance corpus.
 
 ## Released
+
+### v0.10.0: registry and library integration (M3b, December 2026)
+
+[M3b](https://github.com/jscott3201/open-control-engine/issues/984) connects the engine to the
+library's generated index. The library reached L5 at v0.2.0. `oce fetch` resolves a bundle by
+id at one commit, checks its provenance and file digests, and replays its graphs and mutants
+before writing a new directory. `oce replay` takes CSV observations and prints a per-tick JSON
+trace or the canonical replay bytes.
+
+The [library canary](ci-and-the-gate.md#library-canary) checks the library's `development` tip
+nightly and on dispatch. Its first live run replayed 139 bundles, 1,885 scenarios and 501
+mutants without drift. The library pins the engine; the engine does not pin the library.
+
+`Engine::into_run_seed` lets a host start independent runs from a pristine load with
+`RunSeed::fresh_engine`. The verifier now loads the subject once per vector document. Hosts
+[upgrading from 0.9.0](../CHANGELOG.md#0100) must rebuild compiled blobs from source and start
+with fresh state: a 0.9.0 blob or snapshot is refused with `EngineVersionMismatch`.
 
 ### v0.9.0: the API pass (December 2026)
 
@@ -259,24 +283,24 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-`development` carries 0.10.0 for library integration. Blobs and snapshots written by
-`v0.9.0` are refused with `EngineVersionMismatch` (standing rule 10). The format
+After the `v0.10.0` tag, `development` carries 0.10.0 until the first change to a format's
+bytes or meaning bumps the workspace to the next milestone's version (standing rule 10). The format
 revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
-requires explicit owner authorization. See the [0.10.0 changelog](../CHANGELOG.md#0100).
+requires explicit owner authorization. The changelog's
+[unreleased section](../CHANGELOG.md#unreleased) lists what has merged since the tag.
 
 ## Open follow-ups
 
-From M2: the benchmark data the agent-usable gate row needs (#457), and checking a sequence
-parameter's unit suffix against the block parameter it feeds (#590).
+From M2: check a sequence parameter's unit suffix against the block parameter it feeds (#590).
 
 From M3: Enum columns in replay (#465), blocked until a registry block has an Enum boundary
 port; file-backed series for a vector's inputs and its `of` (#685); the conformance kit's build
-(#825, #826); and, on milestone M3b, loading a vector document once per set (#569).
+(#825, #826).
 
 From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
-the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and bounding a restored
-snapshot's clock, design note first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
+the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and the `Stage` latch
+on restore, design note first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
 (#858), a node's `@id` expanded through a `@context` term match and the rest of #612's open
 decisions (#863), and more headroom under the 200 MB target and a proven bound (#886).
 
@@ -292,7 +316,14 @@ From the 0.9.0 API pass:
 - **CI and maintenance:** run sealing doctests and `oce-store` without default features on PRs
   (#975); address facade per-frame allocation (#933) and split the source files near the line
   cap (#934).
-- **Library hand-off:** engine [#961](https://github.com/jscott3201/open-control-engine/issues/961)
-  adds `oce replay` to print a canonical trace. Restoring the library's dataset replay to CI
-  ([library #176](https://github.com/jscott3201/open-control-library/issues/176)) waits for that
-  command and a library pin that includes it.
+
+From M3b:
+
+- **Authoring:** revisit the 64-byte identifier limit for the library's Brick-derived input
+  names alongside the correctness pass (#1008).
+- **Run seeds:** give `Engine::into_run_seed` a dedicated error type (#1006), count moved
+  seeds and live trial engines in the verifier's retention tests (#1009), and document that
+  `RunSeed::fresh_engine` can return `StateTooLarge` when reserving state (#1014).
+- **CLI and releases:** isolate every CLI scratch directory by process (#993), harden fetch
+  error tests and staging guards (#1000), ship generated third-party notices with binaries
+  (#999), and adopt changelog fragments before the 0.11.0 release (#1011).

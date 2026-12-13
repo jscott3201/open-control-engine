@@ -1078,7 +1078,7 @@ byte pin on `release.yml` (whose comment names the split) and review.
 
 `oce-cli` is private and this workflow builds no binary release archive. Any distribution
 of the `oce` binary must ship [its third-party notice](../crates/leverage/oce-cli/THIRD_PARTY_NOTICES.md)
-with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitHub #990).
+with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitHub #998, issue #990).
 
 ### Cutting a release
 

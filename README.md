@@ -111,7 +111,7 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 
 ```toml
 [dependencies]
-oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.9.0" }
+oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.10.0" }
 ```
 
 ## The `oce` command-line tool
@@ -132,9 +132,9 @@ cargo run -p oce-cli -- verify $R/vectors.json --subject $R/graph.cxf.jsonld  # 
 ```
 
 It also formats (`fmt`), imports flat CXF (`import`), lists the vocabulary (`vocab`), prints a
-content id (`id`), compares two revisions (`diff`) and checks recorded trends
-(`verify --commission`). The [`oce` README](crates/leverage/oce-cli/README.md) documents every verb
-and the report contract.
+content id (`id`), compares two revisions (`diff`), checks recorded trends (`verify --commission`),
+replays CSV observations (`replay`) and retrieves and verifies a library bundle by id (`fetch`).
+The [`oce` README](crates/leverage/oce-cli/README.md) documents every verb and the report contract.
 
 ## What works today
 
@@ -180,11 +180,10 @@ anything to a physical output.
 
 ## Status and roadmap
 
-The current release is **v0.9.0** (December 2026), the API pass before the WebAssembly and
-Python bindings. Hosts upgrading from 0.8.0 must recompile blobs, use canonical CDL port
-names and account for Checked execution by default. The [0.9.0 upgrade notes](CHANGELOG.md#090)
-cover warnings, diagnostics and Rust API changes. `development` carries **0.10.0** for library
-integration. Recompile blobs and start fresh state when moving from 0.9.0.
+The current release is **v0.10.0** (December 2026), registry and library integration.
+`oce fetch` retrieves and verifies a library bundle by id, `oce replay` prints a trace from
+observations, and hosts can start independent runs from one load. Hosts upgrading from 0.9.0
+must [recompile blobs and start with fresh state](CHANGELOG.md#0100).
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 
@@ -197,13 +196,15 @@ integration. Recompile blobs and start fresh state when moving from 0.9.0.
 | 0.7.0 Correctness and reader hardening | `SampleTrigger` before `t = 0`, `Stage` that follows its input, dwell expiry within a rounding tolerance, a CXF reader that refuses repeated members and holds the worst case found under 200 MB | Released, v0.7.0 |
 | 0.8.0 Clock tolerance | Pulse edges tolerate clock rounding, `MovingAverage` switches divisors on the first full-window frame, and periodic samples use the clock spacing at each boundary | Released, v0.8.0 |
 | 0.9.0 API stabilization | Checked host execution, canonical port names, coded warnings and constructors for caller-built records | Released, v0.9.0 |
-| Library integration (M3b) | Fetch sequences from the library by index; check that ids agree | Planned |
-| WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
+| Registry and library integration (M3b) | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released, v0.10.0 |
+| 0.11.0 Correctness pass | CXF input checks and resource bounds, commissioning false passes and the `Stage` latch on restore | Planned |
+| 0.12.0 Semantics (M8) | Semantic records carried through import and export, physical and trend metadata on I/O, unit and quantity-kind propagation, and Brick binding | Planned |
 | Python (M5) | Python wheels; replay and receipts from a notebook | Planned |
-| Reference host (M6) | Cadence, staleness limits and safe-state outputs as tested host code | Planned |
-| Composite lowering (M7) | Composite blocks imported as such, so the library can ship routines | Planned |
-| Semantics (M8) | Brick, ASHRAE 223P, QUDT and Haystack metadata carried through import and export | Planned |
-| BACnet device image (M9) | One `no_std` image that is a BACnet device running a sequence | Planned |
+| WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
+| [1.0 gate](https://github.com/jscott3201/open-control-engine/issues/1012) | M1–M5, M8's facade changes, the library at L5 and a `cargo public-api` baseline | Planned |
+| Composite lowering (M7) | Composite blocks imported as such, so the library can ship routines | After 1.0 |
+| Reference host (M6) | Cadence, staleness limits and safe-state outputs as tested host code | After 1.0 |
+| BACnet device image (M9) | One `no_std` image that is a BACnet device running a sequence | After 1.0 |
 
 ## Architecture
 
