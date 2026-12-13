@@ -138,9 +138,9 @@ pub enum CxfError {
 ///   written twice on a node, a reference's `@id`, and `@context` or `@graph` written twice are
 ///   refused this way (`duplicate field`), as is a typed literal that writes `@value` or `@type`
 ///   twice; such an error is returned before any repeat below.
-/// - [`CxfError::Validation`] for a bare integer outside `i64` in a compact `S231:value`,
+/// - [`CxfError::Validation`] for a bare integer outside `i64` in an `S231:value`,
 ///   `min`, `max` or `nominal` field (including list elements). `-0` reads as Integer zero.
-///   The shape and repeated-member checks run first. Aliases are checked at import.
+///   The shape and repeated-member checks run first. This includes aliases and full IRIs.
 /// - [`CxfError::Validation`] if the document is otherwise read but writes a member twice: one
 ///   [`oce_diag::DiagCode::MalformedDocument`] error for each key of each object that writes it
 ///   more than once, naming the key (512 bytes for a `scheme://` IRI or context term, 64 otherwise,
@@ -158,7 +158,7 @@ pub enum CxfError {
 ///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
     let mut doc = read_document(bytes)?;
-    integer_tokens::check(&mut doc, bytes, |key| key.strip_prefix("S231:"))
+    expand::check_literal_tokens(&mut doc, bytes)
         .map_err(|error| CxfError::Validation(vec![error]))?;
     Ok(doc)
 }

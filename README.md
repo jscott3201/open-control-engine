@@ -184,6 +184,7 @@ The current release is **v0.10.0** (December 2026), registry and library integra
 `oce fetch` retrieves and verifies a library bundle by id, `oce replay` prints a trace from
 observations, and hosts can start independent runs from one load. Hosts upgrading from 0.9.0
 must [recompile blobs and start with fresh state](CHANGELOG.md#0100).
+`development` carries **0.11.0** for the [integer literal change](docs/design/content-id.md).
 [Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
 [CHANGELOG.md](CHANGELOG.md) every change.
 

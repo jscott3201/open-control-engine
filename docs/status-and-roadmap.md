@@ -283,8 +283,8 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-After the `v0.10.0` tag, `development` carries 0.10.0 until the first change to a format's
-bytes or meaning bumps the workspace to the next milestone's version (standing rule 10). The format
+`development` carries 0.11.0 because a bare `-0` on a Real now changes the compiled sign
+and canonical id relative to `v0.10.0` (issue #719, standing rule 10). The format
 revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
 requires explicit owner authorization. Since the tag, [changelog fragments](../changelog.d/README.md)
 record changes for the first assembled release, 0.11.0 (issue #1011).

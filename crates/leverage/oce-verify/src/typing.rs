@@ -51,13 +51,16 @@ pub(crate) fn typed(literal: Literal, value_type: ValueType) -> Result<ReceiptVa
     }
 }
 
-/// Use the same inclusive magnitude limit as times, tolerances and `of` values.
+/// Inclusive magnitude limit for widening an integer port or parameter value.
+const MAX_VALUE_INTEGER: u64 = 1 << 53;
+
+/// Widen only inside the range in which every integer has an exact Real.
 #[expect(
     clippy::cast_precision_loss,
     reason = "all integers within ±2^53 widen exactly"
 )]
 fn exact_real(value: i64) -> Option<f64> {
-    (value.unsigned_abs() <= crate::MAX_TIME_INTEGER.unsigned_abs()).then_some(value as f64)
+    (value.unsigned_abs() <= MAX_VALUE_INTEGER).then_some(value as f64)
 }
 
 /// A short name for a declared type, for refusal sentences.

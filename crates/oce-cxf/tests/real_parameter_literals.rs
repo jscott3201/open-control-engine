@@ -12,7 +12,7 @@
 
 use crate::render;
 
-use oce_cxf::{CxfError, ResolveOptions, export, import_cxf};
+use oce_cxf::{CxfError, ResolveOptions, export, import_cxf, parse_document, write_document};
 use oce_diag::{DiagCode, Diagnostic, Severity};
 use oce_model::{ModelGraph, Value};
 use render::render;
@@ -544,6 +544,25 @@ fn integer_overflow_is_refused_but_a_real_with_the_same_digits_rounds_normally()
     let diags = refusal(&real_constant(&typed("9223372036854775808", "integer")));
     assert_eq!(diags.len(), 1);
     assert_eq!(diags[0].code, DiagCode::GroundingFailed);
+}
+
+#[test]
+fn rewriting_an_alias_cannot_turn_an_integer_into_a_real() {
+    for key in ["v", "s:value", "http://data.ashrae.org/S231#value"] {
+        let doc = |token: &str| {
+            real_constant(token)
+            .replace("\"S231\":", r#""s":"http://data.ashrae.org/S231#","v":"http://data.ashrae.org/S231#value","S231":"#)
+            .replace("S231:value", key)
+        };
+        for (token, expected) in [("-0", 0.0), ("-0.0", -0.0), ("-0e0", -0.0)] {
+            let parsed = parse_document(doc(token).as_bytes()).unwrap();
+            let written = write_document(&parsed).unwrap();
+            assert_params(
+                std::str::from_utf8(&written).unwrap(),
+                &[("k", Value::Real(expected))],
+            );
+        }
+    }
 }
 
 #[test]

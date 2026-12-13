@@ -10,7 +10,22 @@
 use oce_diag::{DiagCode, Diagnostic};
 use serde::de::{DeserializeOwned, IgnoredAny};
 
-use crate::{CxfDocument, CxfValue, Node};
+use crate::{CxfDocument, CxfValue, JsonText, Node};
+
+/// A bare overflow has at least 19 consecutive decimal digits. False positives in
+/// strings, decimals and metadata only trigger a closer look.
+pub(crate) fn may_need_check(bytes: &[u8]) -> bool {
+    let mut digits = 0;
+    let mut minus = false;
+    for &byte in bytes {
+        digits = if byte.is_ascii_digit() { digits + 1 } else { 0 };
+        if digits == 19 || (minus && byte == b'0') {
+            return true;
+        }
+        minus = byte == b'-';
+    }
+    false
+}
 
 fn ambiguous(value: &CxfValue) -> bool {
     match value {
@@ -23,17 +38,20 @@ fn ambiguous(value: &CxfValue) -> bool {
 }
 
 /// Check after shape and repeated-key refusals. `term` maps a written key to its modeled term:
-/// compact keys at parse, also expanded spellings after successful property normalization.
+/// aliases are still in `other` at parse, but in their fields after property normalization.
 pub(crate) fn check(
     doc: &mut CxfDocument,
     bytes: &[u8],
+    check_aliases: bool,
     term: impl Fn(&str) -> Option<&str>,
 ) -> Result<(), Diagnostic> {
-    if !doc.graph.iter().any(|node| {
-        [&node.value, &node.min, &node.max, &node.nominal]
-            .into_iter()
-            .any(|field| field.as_deref().is_some_and(ambiguous))
-    }) {
+    if !check_aliases
+        && !doc.graph.iter().any(|node| {
+            [&node.value, &node.min, &node.max, &node.nominal]
+                .into_iter()
+                .any(|field| field.as_deref().is_some_and(ambiguous))
+        })
+    {
         return Ok(());
     }
     let mut cursor = Cursor(bytes);
@@ -41,8 +59,8 @@ pub(crate) fn check(
     while let Some(key) = cursor.key()? {
         if key == "@graph" {
             cursor.expect(b'[')?;
-            for node in &mut doc.graph {
-                cursor.node(node, &term)?;
+            for (index, node) in doc.graph.iter_mut().enumerate() {
+                cursor.node(node, index, &term)?;
             }
             return cursor.expect(b']');
         }
@@ -97,11 +115,35 @@ impl<'a> Cursor<'a> {
     fn node(
         &mut self,
         node: &mut Node,
+        index: usize,
         term: &impl Fn(&str) -> Option<&str>,
     ) -> Result<(), Diagnostic> {
         self.expect(b'{')?;
         while let Some(key) = self.key()? {
-            let field = match term(&key) {
+            let locate = |mut error: Diagnostic| {
+                let subject = if node.id.is_empty() {
+                    format!("@graph[{index}]")
+                } else {
+                    oce_diag::quoted_identifier(&node.id)
+                };
+                error.message =
+                    format!("`{}`: {}", crate::excerpt::quoted_key(&key), error.message);
+                error.with_subject(subject)
+            };
+            let destination = term(&key);
+            if matches!(destination, Some("value" | "min" | "max" | "nominal"))
+                && let Some(held) = node.other.get(&key)
+            {
+                let (_, raw) = self.take::<IgnoredAny>()?;
+                if may_need_check(raw) {
+                    let corrected = Cursor(raw).alias(held).map_err(locate)?;
+                    if let Some(value) = corrected {
+                        node.other.insert(&key, value);
+                    }
+                }
+                continue;
+            }
+            let field = match destination {
                 Some("value") => node.value.as_deref_mut(),
                 Some("min") => node.min.as_deref_mut(),
                 Some("max") => node.max.as_deref_mut(),
@@ -109,13 +151,43 @@ impl<'a> Cursor<'a> {
                 _ => None,
             };
             if let Some(value) = field {
-                self.literal(value)
-                    .map_err(|error| error.with_subject(oce_diag::quoted_identifier(&node.id)))?;
+                self.literal(value).map_err(locate)?;
             } else {
                 self.take::<IgnoredAny>()?;
             }
         }
         Ok(())
+    }
+
+    /// Walk the authored and canonical list in lockstep. Only bare `-0` needs a splice;
+    /// copy canonical spans unchanged, treating objects (including extras) as opaque.
+    fn alias(mut self, held: &JsonText) -> Result<Option<JsonText>, Diagnostic> {
+        let text = held.as_str();
+        let mut canonical = Cursor(text.as_bytes());
+        let mut out = String::new();
+        let mut start = 0;
+        while !self.0.is_empty() {
+            self.skip();
+            if let Some(&bracket @ (b'[' | b']')) = self.0.first() {
+                self.expect(bracket)?;
+                canonical.expect(bracket)?;
+                continue;
+            }
+            let (_, token) = self.take::<IgnoredAny>()?;
+            canonical.skip();
+            let offset = text.len() - canonical.0.len();
+            canonical.take::<IgnoredAny>()?;
+            if bare_integer(token)?.is_some() && token == b"-0" {
+                out.push_str(&text[start..offset]);
+                out.push('0');
+                start = text.len() - canonical.0.len();
+            }
+        }
+        if start == 0 {
+            return Ok(None);
+        }
+        out.push_str(&text[start..]);
+        Ok(Some(JsonText::from_canonical(out)))
     }
 
     fn literal(&mut self, value: &mut CxfValue) -> Result<(), Diagnostic> {
@@ -127,18 +199,29 @@ impl<'a> Cursor<'a> {
             return self.expect(b']');
         }
         let (_, token) = self.take::<IgnoredAny>()?;
-        if ambiguous(value) && !token.iter().any(|b| matches!(b, b'.' | b'e' | b'E')) {
-            let integer = std::str::from_utf8(token)
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .ok_or_else(|| {
-                    Diagnostic::error(
-                        DiagCode::MalformedDocument,
-                        "bare integer literal outside the i64 range",
-                    )
-                })?;
+        if ambiguous(value)
+            && let Some(integer) = bare_integer(token)?
+        {
             *value = CxfValue::Int(integer);
         }
         Ok(())
     }
+}
+
+fn bare_integer(token: &[u8]) -> Result<Option<i64>, Diagnostic> {
+    if !matches!(token.first(), Some(b'-' | b'0'..=b'9'))
+        || token.iter().any(|b| matches!(b, b'.' | b'e' | b'E'))
+    {
+        return Ok(None);
+    }
+    std::str::from_utf8(token)
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .map(Some)
+        .ok_or_else(|| {
+            Diagnostic::error(
+                DiagCode::MalformedDocument,
+                "bare integer literal outside the i64 range",
+            )
+        })
 }

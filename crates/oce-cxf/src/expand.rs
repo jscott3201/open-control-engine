@@ -154,6 +154,21 @@ use context_list_rebinding::ListBindings;
 use expansion_budget::{ExpansionBudget, Site};
 use token_expansion::{Expansion, Iri, PrefixTable, expand_curie, expand_token, is_absolute_iri};
 
+/// Layer A retains authored keys. Consult the import bindings only where a pass-through
+/// value could lose an integer spelling. Context diagnostics belong to import.
+pub(crate) fn check_literal_tokens(doc: &mut CxfDocument, bytes: &[u8]) -> Result<(), Diagnostic> {
+    let aliases = doc.graph.iter().any(|node| !node.other.is_empty())
+        && crate::integer_tokens::may_need_check(bytes);
+    let table = if aliases {
+        prefix_table(&doc.context, &mut AuthoredDiagnostics::new())
+    } else {
+        PrefixTable::new()
+    };
+    crate::integer_tokens::check(doc, bytes, aliases, |key| {
+        property_keys::modeled_key(key, &table)
+    })
+}
+
 /// Expand a copy of `doc`'s identity and typing tokens against its own `@context`, leaving `doc`
 /// as it was: [`expand_owned`] on a clone, for the tests that read a document after expanding it.
 #[cfg(test)]

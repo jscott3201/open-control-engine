@@ -142,12 +142,23 @@ pinned documents: `cooling_only_controller`, `multizone_vav_supply_fan`,
 meaning under the unchanged `oce:canon1:` tag: the workspace version moved to 0.6.0 with it, and
 a 0.5.0 blob or snapshot is refused with `EngineVersionMismatch`.
 
-*Integer tokens (issue #719).* A bare CXF literal without a fraction or exponent must fit
+*Integer tokens ([owner ruling on #719](https://github.com/jscott3201/open-control-engine/issues/719#issuecomment-7679133633)).* A bare CXF literal without a fraction or exponent must fit
 `i64`. Bare `-0` is Integer zero and widens to `+0.0`, so it gives the same id as `0`;
 `-0.0` and `-0e0` are negative Real zero. The ±2^53 widening limit applies even to larger
 integers exactly representable in binary64, including on Real connector bounds and nominal
 values. Decimal and exponent spellings are Reals, with ordinary binary64 rounding. Scaled
 authoring literals still use their separate unit conversion.
+
+CXF refuses a number beyond the JSON reader's finite range as `CxfError::Json` before
+grounding. Otherwise a bare integer outside `i64` is `malformed-document`, including
+under a modeled alias. An invalid typed `xsd:integer` is `grounding-failed`, as is an
+oversized Integer on a Real connector. Real parameter widening reports `parameter-out-of-range`.
+
+This changes the meaning of an accepted document, as in #683. On tag `v0.10.0`,
+`pass_through_miniature.jsonld` with `keep.k` written `-0` had the id and compiled sign
+of `-0.0`. On 0.11.0 it has those of `0`. The facade test compares the frozen release
+blob with the current compilation after accounting for just the version and CRC.
+The tag `oce:canon1:` and format revisions stay at 1.
 
 *Amended 2026-11-21 (issue #735, inside 0.6.0).* The held Real is also what every later binding
 reads: a sibling member's expression or reference, and a block parameter bound to a sequence
