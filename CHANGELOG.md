@@ -37,6 +37,12 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 ## Unreleased
 
+### Verification
+
+- `oce-verify` starts each vector trial and scenario from a pristine run seed. It loads
+  the subject once and each mutant once for validation and once more only for scoring.
+  The load-byte limit still charges equivalent fresh-load work (GitHub #1007, issue #569).
+
 ### Registry
 
 - `oce-registry` exposes `VerificationError` with the failing file, underlying

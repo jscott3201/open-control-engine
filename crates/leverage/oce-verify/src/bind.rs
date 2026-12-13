@@ -1,7 +1,7 @@
 //! Binding a vector set to its subject, once, before any scenario runs (vectors note, "Binding
 //! and running"; decisions 6, 7, 14 and 20).
 //!
-//! The subject's bytes are loaded into a throwaway engine, and then, in this order, the first
+//! The subject's bytes are loaded once, and then, in this order, the first
 //! refusal winning:
 //!
 //! 1. **Load.** `Engine::load_cxf`; a refusal is `subject-load-failed` with the engine's
@@ -30,7 +30,7 @@
 //!    its edits would be.
 //! 5. **The parameter edits.** Each distinct effective edit list (decision 14: a scenario's map
 //!    overrides the set's by resolved path; [`crate::edit_lists`]) is tried once, in the order of
-//!    the first scenario that has it, on a freshly loaded engine by the passes of
+//!    the first scenario that has it, on a fresh engine by the passes of
 //!    [`crate::parameters`], so an edit no pass admits is `param-refused` here, at the first
 //!    scenario holding it, before any frame of any scenario runs (owner rulings of 2026-11-10,
 //!    and of 2026-11-11 for trying a list once). The run applies the same edits to its own fresh
@@ -63,6 +63,8 @@ use crate::verify_error::{VerifyError, VerifyErrorKind as Kind};
 /// What binding learned: the subject's identity and boundary, every scenario resolved and typed,
 /// and every listed mutant validated.
 pub(crate) struct Bound<'a> {
+    /// Pristine subject, shared only until subject replay completes.
+    pub(crate) seed: Document,
     /// The subject's content id as loaded, before any parameter edit.
     pub(crate) content_id: String,
     /// The engine version every blob and snapshot of this build records, as [`engine_version`]
@@ -136,6 +138,8 @@ pub(crate) fn load(subject: &[u8]) -> Result<(Engine, LoadReport), VerifyError> 
 /// `subject-load-failed`, as [`load`] gives it.
 pub(crate) fn load_at(subject: &[u8], place: &str) -> Result<(Engine, LoadReport), VerifyError> {
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
+    #[cfg(test)]
+    crate::reuse_tests::loaded(subject);
     match engine.load_cxf(subject) {
         Ok((report, _)) => Ok((engine, report)),
         Err(error) => Err(VerifyError::new(
@@ -155,6 +159,44 @@ pub(crate) fn setup_failed(subject: impl Into<String>, call: &str, error: &OcErr
         format!("the engine refused {call}: {error}"),
     )
     .with_cause("engine-setup")
+}
+
+/// Independent starts from a validated Reference load. Tests can substitute the
+/// pre-reuse path without exposing a strategy flag to callers.
+#[cfg_attr(
+    test,
+    allow(
+        clippy::large_enum_variant,
+        reason = "only the test oracle adds a second variant; keep the production seed inline"
+    )
+)]
+pub(crate) enum Document {
+    Seed(oce_api::RunSeed),
+    #[cfg(test)]
+    Reload(Vec<u8>),
+}
+
+impl Document {
+    pub(crate) fn new(engine: Engine, place: &str, _bytes: &[u8]) -> Result<Self, VerifyError> {
+        #[cfg(test)]
+        if crate::reuse_tests::reloading() {
+            return Ok(Self::Reload(_bytes.to_vec()));
+        }
+        engine
+            .into_run_seed()
+            .map(Self::Seed)
+            .map_err(|(_, error)| setup_failed(place, "forming a run seed", &error))
+    }
+
+    pub(crate) fn fresh(&self, place: &str) -> Result<Engine, VerifyError> {
+        match self {
+            Self::Seed(seed) => seed
+                .fresh_engine()
+                .map_err(|error| setup_failed(place, "starting a fresh engine", &error)),
+            #[cfg(test)]
+            Self::Reload(bytes) => load(bytes).map(|(engine, _)| engine),
+        }
+    }
 }
 
 /// Bind `set` to the subject in `subject` under `limits` (already effective).
@@ -180,6 +222,7 @@ pub(crate) fn bind<'a>(
         .map_err(|error| setup_failed("subject", "its slot map", &error))?;
     let outputs = slots.outputs().to_vec();
     let output_types = slots.output_types().to_vec();
+    drop(slots);
     boundary(&inputs, &outputs, &output_types)?;
     let params = parameter_types(&engine);
     let signals = Signals::of(&inputs, &outputs, &output_types);
@@ -216,8 +259,9 @@ pub(crate) fn bind<'a>(
     let edit_lists = crate::edit_lists::distinct(&edits, &scenarios);
     let work = crate::budget::Work::of(set, &scenarios, edit_lists.len(), subject, supplied);
     crate::budget::check(&work, &scenarios, set.envelope(), limits)?;
+    let seed = Document::new(engine, "subject", subject)?;
     for (first, list) in edit_lists.resolved() {
-        try_edits(subject, &list, &format!("scenarios[{first}]"))?;
+        try_edits(&seed, &list, &format!("scenarios[{first}]"))?;
     }
     let mutants = crate::mutants::validate(
         set.mutants().unwrap_or_default(),
@@ -233,6 +277,7 @@ pub(crate) fn bind<'a>(
         limits,
     )?;
     Ok(Bound {
+        seed,
         content_id,
         engine_version: engine_version(ENGINE_VERSION),
         load_warnings: report
@@ -263,22 +308,25 @@ pub(crate) fn engine_version(version: EngineVersion) -> String {
     format!("{major}.{minor}.{patch}")
 }
 
-/// Try `edits` on a freshly loaded engine by the passes the run applies them with, so a refusal
+/// Try `edits` on a fresh engine by the passes the run applies them with, so a refusal
 /// is found at bind (step 5). Nothing is loaded for an empty list.
 ///
 /// # Errors
 /// `param-refused`, or `replay-failed` with the cause `engine-setup` for a facade refusal that is
 /// not about an edit's value ([`crate::parameters::apply`]).
 fn try_edits(
-    subject: &[u8],
+    seed: &Document,
     edits: &[(&str, ReceiptValue)],
     place: &str,
 ) -> Result<(), VerifyError> {
     if edits.is_empty() {
         return Ok(());
     }
-    let (mut engine, _) = load(subject)?;
-    crate::parameters::apply(&mut engine, edits, place)
+    let mut engine = seed.fresh(place)?;
+    crate::parameters::apply(&mut engine, edits, place)?;
+    #[cfg(test)]
+    crate::reuse_tests::parameters(&engine, place);
+    Ok(())
 }
 
 /// Refuse a boundary a vector cannot drive or check: an Enum port (until #465) or a String

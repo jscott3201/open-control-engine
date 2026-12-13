@@ -34,13 +34,13 @@
 //!
 //! and the run ([`run_vectors`]):
 //!
-//! - **Binding**, once per set against a throwaway engine, before any scenario runs: the subject's
+//! - **Binding**, once per set against the subject load, before any scenario runs: the subject's
 //!   bytes loaded, every input, output and parameter name resolved by replay's one name rule
 //!   ([`oce_replay::resolve_path`]), every value typed by the port or parameter it lands on, an
 //!   Enum or String boundary port refused, the four work budgets checked ([`VerifyLimits`]:
 //!   frames, compared instants, bytes loaded and byte-frames) before every other load, and each
 //!   distinct parameter-edit list tried once on a fresh engine.
-//! - **The run**: each scenario on a freshly loaded engine, its parameter edits applied in passes
+//! - **The run**: each scenario on a fresh engine from a run seed, its parameter edits applied in passes
 //!   inside one halt, then one replay on the set's grid. An exact window is compared exactly (a
 //!   Real by its bits); a tolerance window under the set's envelope, built around its expected
 //!   signal after that signal is checked to lie inside its own envelope; a `when` masks the ticks
@@ -236,6 +236,11 @@
 //! assert_eq!((refused.code(), refused.subject()), ("json-syntax", "line 3 column 1"));
 //! # Ok::<(), oce_verify::SpecError>(())
 //! ```
+
+#[cfg(test)]
+extern crate self as oce_verify;
+#[cfg(test)]
+mod reuse_tests;
 
 mod aligned_grid;
 mod bind;

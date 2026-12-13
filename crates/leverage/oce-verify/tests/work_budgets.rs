@@ -195,7 +195,7 @@ fn an_over_budget_set_loads_no_mutant() {
 
 #[test]
 fn the_load_bytes_count_each_distinct_edit_list_once() {
-    // Three scenarios, two distinct lists: the subject is loaded 1 + 2 + 3 times. Counting a
+    // Three scenarios, two distinct lists: the subject is charged 1 + 2 + 3 times. Counting a
     // trial per scenario would need one load more.
     let hysteresis = subject("hysteresis");
     let set = hysteresis_set(&[r#""uHigh": 3.0"#, r#""uHigh": 3.0"#, r#""uLow": 0.5"#]);
@@ -209,10 +209,9 @@ fn the_load_bytes_count_each_distinct_edit_list_once() {
         )
     };
     assert!(at(loads).is_ok());
-    assert_eq!(
-        at(loads - 1).expect_err("one byte past").code(),
-        "too-many-load-bytes"
-    );
+    let error = at(loads - 1).expect_err("one byte past");
+    assert_eq!(error.code(), "too-many-load-bytes");
+    assert!(error.detail().contains("equivalent fresh-load work"));
     // A host may lower a budget to zero; nothing is then loaded past the subject's first load.
     assert_eq!(at(0).expect_err("zero").code(), "too-many-load-bytes");
 }

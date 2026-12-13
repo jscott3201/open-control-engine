@@ -321,7 +321,7 @@ absent, and so does an absent `envelope`. `of` and `when` keep their order.
 The [document reuse note](vector-document-reuse.md) specifies how to preserve this isolation
 with run seeds (issue #569, ruled 2026-12-12).
 
-Binding happens once per set, against a throwaway engine loaded from the subject bytes, before any
+Binding happens once per set, against the engine loaded from the subject bytes, before any
 scenario runs. Any failure is an error (exit 2, no receipt), never a failed scenario.
 
 1. **Load.** `Engine::load_cxf(subject)`, then `Engine::frame_slots()`. A refusal is
@@ -342,20 +342,21 @@ scenario runs. Any failure is an error (exit 2, no receipt), never a failed scen
 4. **Budgets.** *(Amended 2026-11-11, the [work-budget note](vector-work-budget.md), GitHub
    #570.)* Four products must fit their `VerifyLimits` fields, checked in this order: frames
    `(N + 1) * scenarios * (1 + mutants)` (`max_total_frames`), compared instants
-   (`max_total_instants`), bytes loaded (`max_total_load_bytes`) and byte-frames
+   (`max_total_instants`), equivalent fresh-load bytes (`max_total_load_bytes`) and byte-frames
    (`max_total_frame_bytes`). They are arithmetic on steps 1 to 3, so they come before every load
    but the subject's first, and before the parameter trial. *(Added 2026-11-20, decision 48:)*
    straight after the instant budget, a `within` window with more ticks than `CompareLimits`
    allows for the set's envelope is `too-many-points`.
 5. **Parameters.** Each scenario's effective edits are resolved and ordered (decision 14).
-   *(Amended 2026-11-10, owner ruling with GitHub #558:)* and tried, on a freshly loaded engine,
+   *(Amended 2026-11-10, owner ruling with GitHub #558:)* and tried, on a fresh engine,
    by the passes of decision 14, so `param-refused` is found here, before any frame of any
    scenario runs (reading 8). *(Amended 2026-11-11, work-budget ruling 7:)* each distinct effective
    edit list is tried once, in the order of the first scenario that has it, and a refusal names
    that scenario.
 6. **Mutants.** Every listed mutant is loaded and validated ([Mutant mode](#mutant-mode)).
 
-Each scenario then runs on a **freshly loaded engine**: load, apply its parameter edits, then one
+Each scenario then runs on a **fresh engine**: start from the pristine
+[run seed](vector-document-reuse.md#binding-isolation-and-retention), apply its parameter edits, then one
 `Replay` over a `StepSource` built with
 `StepSource::with_instants(map, steps, vec![horizon_s], limits)` and
 `ReplayOptions::new(TimeBase::Grid { t0: 0.0, step: step_s })`. The replay defaults stand:
@@ -927,7 +928,10 @@ be refused: `uHigh` sorts first and would drop below the old `uLow`); override b
 have several; the registry keys on the document); set-level parameters only (a threshold-edge
 scenario wants its own).
 
-**15. Each scenario runs on a freshly loaded engine.** The old contract. Rejected: one engine for
+**15. Each scenario runs on a fresh engine.** As of #569, each trial and scenario starts
+from its document's validated seed, with independent parameters, state and clock. Release the
+subject seed before scoring. Validate mutants one at a time, releasing each seed after its trials;
+only on a subject pass reload each mutant once for scoring. Rejected: one engine for
 the set (state leaks between scenarios); restoring a post-load snapshot (a later optimization that
 would put the restore path under every verdict).
 
@@ -1482,7 +1486,7 @@ consistent with the note. They are normative from here, so parts 3 and 4 inherit
    (`compare-refused`, cause `work-limit-exceeded`) with no receipt. Generate candidates on
    demand; groups, assignments and the reusable search queue are linear in rows plus expectations.
 8. **`param-refused` is found at bind** *(ruled by the owner).* Binding tries every scenario's
-   effective edits, in file order, on a freshly loaded engine by decision 14's passes, before any
+   effective edits, in file order, on a fresh engine by decision 14's passes, before any
    frame of any scenario runs. *(Amended 2026-11-11, work-budget ruling 7: each distinct effective
    edit list is tried once, in the order of the first scenario that has it. That scenario is the
    one a refusal names either way, so no refusal or receipt byte changes.)* The run applies the
@@ -1529,8 +1533,8 @@ mutant) or `param-path-unknown` (it lacks the parameter). Each distinct effectiv
 tried once per mutant on a fresh engine of it, by decision 14's passes. The order is fixed:
 mutants in file order, after each one's load, boundary and content id; for each mutant, the
 lists in the order of the first scenario that has each. Two lists are one when they name the
-same paths in the same order with values of the same kind and bits. A set with no edit loads no
-mutant twice. *(Corrected 2026-11-11, review of GitHub #565.)* `param-structural` is reachable:
+same paths in the same order with values of the same kind and bits. A set with no edit needs no
+trial. *(Corrected 2026-11-11, review of GitHub #565.)* `param-structural` is reachable:
 a block instance can carry a parameter its class does not declare, which the subject admits as
 settable and a mutant of another class holds as structural. A `Logical.Not` carrying an Integer
 `nin`, mutated into a `Logical.MultiAnd`, refuses the edit `nin = 1` as `param-structural`;

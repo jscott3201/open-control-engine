@@ -91,19 +91,35 @@ The core PR proves `S` and `C` per document with `allocation_counter::measure` i
 `crates/oce-api/tests/facade_allocation_census.rs:1–8`: record `bytes_current` with the seed
 held and `bytes_max` through child creation, edits and frames.
 
-**The verifier PR owns the 64 MiB design-time decision.** Combine those costs with its own
-census of retained seeds against reload on the corpus, the maximum mutant count, large graphs
-and tiny CXF documents with near-limit state. Retain mutant seeds if they fit in 64 MiB in
-aggregate (the default mutant input allowance). If they exceed it or the bound cannot be
-established, ship the fallback for all sets: drop each mutant seed after validation trials;
-only if the subject passes, reload each scored mutant once to seed all its scenarios.
+**Retention decision (#569): use the fallback for every set.** The Reference-mode census
+in `crates/leverage/oce-verify/tests/seed_retention.rs` uses the core method in `oce-api/src/run_seed_allocations.rs`.
+After warmup, it measures sequential load and drop, then repeats with the seeds held in
+preallocated slots. Bytes below are allocation requests, not RSS; `S` excludes the slots,
+input bytes and transient load scratch. The last column includes overlapping load scratch.
+
+| Documents | Input bytes | Sequential reload peak | Retained ΣS | Retain-all peak |
+| --- | ---: | ---: | ---: | ---: |
+| Eight library and alternate mutants | 66,023 | 153,876 | 85,756 | 195,538 |
+| One moving mean, window 8 | 1,894 | 10,832 | 3,098 | 10,832 |
+| One moving mean, window 4,194,300 | 1,900 | 33,564,104 | 3,098 | 33,564,104 |
+| 256 of the near-limit windows | 486,400 | 33,564,104 | 793,088 | 34,354,094 |
+| 512 leaves, window 512 | 634,240 | 4,884,450 | 818,406 | 4,884,450 |
+| 180 leaves, window 8 | 222,200 | 1,250,042 | 299,782 | 1,250,042 |
+| 256 of the 180-leaf graphs | 56,883,200 | 1,250,042 | 76,744,192 | 77,694,452 |
+
+The last set fits the 67,108,864-byte input allowance but exceeds it by 9,635,328
+retained bytes even before allocator rounding. Different paths may supply identical
+mutant bytes; only identity with the subject is refused. Large state stays out of `S`,
+as in the core census, but graph storage alone rules out retaining the set. Drop each
+validation seed after its trials. Only if the subject passes, reload each scored mutant
+once to seed all its scenarios. No runtime heap estimate or input-dependent policy.
 
 ## Work charged
 
 Keep `max_total_load_bytes` at **`D * (1 + e + s)`**. `D` is the subject's bytes plus every
 supplied mutant's bytes, `e` counts distinct non-empty edit lists and `s` counts scenarios
-(`src/budget.rs:93–104,121–128,257–265`, `src/edit_lists.rs:88–98`). Reword the refusal detail
-at `src/budget.rs:263` as equivalent fresh-load work in the verifier PR. Charging only `D` admits
+(`src/budget.rs:93–104,121–128,257–265`, `src/edit_lists.rs:88–98`). The refusal detail
+calls this equivalent fresh-load work. Charging only `D` admits
 previously refused sets and ignores repeated initialization. Keep overflow, refusal order and
 `too-many-load-bytes` even when scoring stops early. Test the exact limit and one byte below it.
 
