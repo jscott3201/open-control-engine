@@ -192,10 +192,11 @@ pub(super) fn check_term(
             )
             .with_subject(subject.to_owned());
         }
+        let location = super::typing_tokens::location(owner);
         Diagnostic::error(
             DiagCode::MalformedDocument,
             format!(
-                "{slot} `{shown}` on node `{owner}` names `{named}`, which is no term of the S231 \
+                "{slot} `{shown}` {location} names `{named}`, which is no term of the S231 \
                  vocabulary the engine reads (a CXF-Core class or data type, a term the engine \
                  writes, a registered CDL block class, or a CDL or G36 enumeration type by its full \
                  path)"

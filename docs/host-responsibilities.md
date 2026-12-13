@@ -664,7 +664,8 @@ refused in one of two ways:
 - **`malformed-document`, subject the parameter**, once per malformed attribute however often the
   parameter is read: a bound that is a list, a boolean or a blank string, or a typed literal with
   a blank `@value`; and every malformed term. Only a parameter that is read gets it; one pruned by
-  a false conditional guard, or listed by no node, is not checked.
+  a false conditional guard, or listed by no node, is not checked for these attributes except
+  for explicit term identities and datatype tags, which must be valid even on unused nodes.
 - **A parse failure of the whole document** (`CxfError::Json`; no code and no subject): a bound
   that is an object but no typed literal with a string `@value` and `@type` (`{}`, `{"@id": …}`,
   `{"@value": "30"}`, `{"@value": [1], …}`, `{"@list": …}`), or a list holding one. Such a bound
@@ -686,7 +687,9 @@ connector permits no term, whatever its shape, and is refused for carrying one: 
 an Integer only `min` and `max` (owner ruling of 2026-11-12; before, a well-shaped term on an
 Integer connector was dropped without a word). The check runs where the node is read, as a
 parameter's does: a connector or parameter of a block pruned by a false conditional guard, or a
-node no other node lists, is not checked.
+node no other node lists, is not checked for role-specific restrictions. An explicit `@id` in
+any of the three terms must still be well formed, even there. A malformed identity object is
+refused before load succeeds; a valid but unmapped unit IRI requires a mapping only when read.
 
 Nor may a term carry a CXF invisible character (Unicode 17.0.0 `Cf`, `Cc`,
 `Default_Ignorable_Code_Point`, `Zs` except U+0020, `Zl` or `Zp`, the same class

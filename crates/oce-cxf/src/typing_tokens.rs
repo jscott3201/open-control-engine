@@ -140,12 +140,22 @@ pub(super) fn read_typing(
         && super::s231_term(value).is_none()
     {
         // Check even an unused parameter: its reader otherwise falls back to the written value.
-        diags.raise_on(value, || {
+        // expand_node records the full source for the displayed owner or fallback token.
+        diags.raise(|| {
+            let token = oce_diag::quoted_identifier(value);
+            let location = location(owner);
             Diagnostic::error(
                 DiagCode::UnresolvedReference,
-                "unresolved isOfDataType; write primitive types in the S231 namespace",
+                format!(
+                    "S231:isOfDataType `{token}` {location} is unresolved; write primitive \
+                    types in the S231 namespace"
+                ),
             )
-            .with_subject(oce_diag::quoted_identifier(value))
+            .with_subject(if owner.is_empty() {
+                token
+            } else {
+                owner.to_owned()
+            })
         });
     }
 }
@@ -235,7 +245,7 @@ fn value_datatypes(value: &CxfValue, slot: &str, owner: &str, diags: &mut Author
     }
 }
 
-fn location(owner: &str) -> String {
+pub(super) fn location(owner: &str) -> String {
     if owner.is_empty() {
         "on a node without @id".to_owned()
     } else {

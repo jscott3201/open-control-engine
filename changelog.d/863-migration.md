@@ -5,4 +5,4 @@ section: Migration notes
   strings for literal unit or quantity text. Remove `@` entries from context maps, rename
   edge-colon terms and keep one instance type. Use S231 primitive names and full
   `http://www.w3.org/2001/XMLSchema#` IRIs: `string` for terms, `double`, `float`, `decimal`,
-  `integer`, `int` or `long` for bounds. Recompute IDs for changed quantities.
+  `integer`, `int` or `long` for bounds. Rerun `oce check` and recompute IDs for changed quantities.

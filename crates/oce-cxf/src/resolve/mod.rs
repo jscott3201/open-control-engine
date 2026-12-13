@@ -812,6 +812,9 @@ pub(crate) fn resolve(
         &mut diags,
     );
 
+    if !has_errors(&diags) {
+        term_shape::refuse_unread_identities(doc, &mut diags);
+    }
     // --- Step 12: deterministic sort + return. On any Error (or any Warning under deny_warnings),
     // withhold the graph and return Err(CxfError::Validation).
     let diags = finalize_diags(diags, &conn_of_iri);

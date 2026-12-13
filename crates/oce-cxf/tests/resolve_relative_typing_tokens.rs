@@ -313,6 +313,34 @@ fn each_relative_token_of_a_type_list_is_one_refusal() {
 }
 
 #[test]
+fn idless_vocabulary_refusals_name_the_location_and_use_the_token_as_subject() {
+    for (token, subject) in [
+        ("S231:Blok", "http://data.ashrae.org/S231#Blok"),
+        (
+            "https://data.ashrae.org/S231#Block",
+            "https://data.ashrae.org/S231#Block",
+        ),
+        ("s231:Block", "s231:Block"),
+        (" S231:Block", " S231:Block"),
+        (" s231:Block", " s231:Block"),
+        ("S231:B\u{200B}lock", "S231:B\\u{200B}lock"),
+    ] {
+        let mut doc = base();
+        doc["@graph"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"@type":token}));
+        let errors = refusal(&doc);
+        assert_eq!(errors.len(), 1, "{token}");
+        assert_eq!(errors[0].subject.as_deref(), Some(subject), "{token}");
+        assert!(
+            errors[0].message.contains("on a node without @id"),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
 fn a_node_with_no_id_is_named_by_its_token() {
     // The subject is the node's `@id`, or the token itself where the node has none.
     let mut doc = base();

@@ -47,14 +47,49 @@
 //! this module for `unit` or `displayUnit` is one the table does not map, and
 //! [`unmapped_unit`] names it for the refusal: `non-subset-construct`, subject the node, the IRI
 //! quoted as an identifier. It is raised only for a term [`problem`] accepts, so
-//! a term is still refused once. `quantity` is not read through any table: its IRI node stays the
-//! verbatim lexical term it always was.
+//! a term is still refused once. `quantity` uses its expanded IRI without a table lookup.
 
 use crate::dto::TermAttr;
 use crate::excerpt::named_keys;
 use crate::excerpt::quoted;
 use crate::format_controls::{describe, first_invisible};
 use oce_diag::quoted_identifier;
+
+/// Expansion leaves malformed identity objects intact for the role-specific readers, which
+/// have more precise refusals (including forbidden attributes). Before admitting a graph,
+/// catch any such object they never read, including on a pruned or unreferenced node.
+/// Do not require an otherwise valid unit to have a mapping on an unused node.
+pub(super) fn refuse_unread_identities(
+    doc: &crate::CxfDocument,
+    diags: &mut super::ResolverDiagnostics,
+) {
+    for node in &doc.graph {
+        for (slot, term) in [
+            ("S231:unit", node.unit.as_deref()),
+            ("S231:displayUnit", node.display_unit.as_deref()),
+            ("S231:quantity", node.quantity.as_deref()),
+        ] {
+            let Some(term) = term else { continue };
+            let has_id = match term {
+                TermAttr::Iri { .. } => true,
+                TermAttr::Typed { extra, .. } => extra.contains_key("@id"),
+                TermAttr::Other(value) => value.members().is_some_and(|m| m.contains_key("@id")),
+                TermAttr::Bare(_) => false,
+            };
+            if has_id && let Some(found) = problem(term) {
+                diags.raise_on(&node.id, || {
+                    oce_diag::Diagnostic::error(
+                        oce_diag::DiagCode::MalformedDocument,
+                        format!("{slot} is {found} — malformed term"),
+                    )
+                });
+                if diags.has_ended() {
+                    return;
+                }
+            }
+        }
+    }
+}
 
 /// What a refusal calls an empty or whitespace-only string.
 pub(super) const BLANK_STRING: &str = "an empty or whitespace-only string";

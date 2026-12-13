@@ -793,7 +793,9 @@ fn read_unit_iris(
         let Some(term) = slot.as_deref_mut() else {
             continue;
         };
-        if term_shape::problem(term).is_some() {
+        // Preserve role-specific shape diagnostics. Before admitting a graph the resolver
+        // checks any malformed identity no role read (`term_shape::refuse_unread_identities`).
+        if !matches!(term, TermAttr::Iri { .. }) || term_shape::problem(term).is_some() {
             continue;
         }
         let TermAttr::Iri { id, .. } = term else {

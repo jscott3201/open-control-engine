@@ -135,6 +135,39 @@ fn identity_is_not_a_vocabulary_term() {
 }
 
 #[test]
+fn unused_terms_cannot_hide_invalid_identities() {
+    for key in ["S231:quantity", "S231:unit", "S231:displayUnit"] {
+        for term in [
+            json!({"@id":""}),
+            json!({"@id":" "}),
+            json!({"@id":" urn:K"}),
+            json!({"@id":"urn:K\u{200b}"}),
+            json!({"@id":null}),
+            json!({"@id":"","@value":"K","@type":"http://www.w3.org/2001/XMLSchema#string"}),
+        ] {
+            let mut doc = document(json!(1));
+            doc["@graph"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"@id":"urn:unused",key:term}));
+            let errors = refusal(&doc);
+            assert_eq!(errors.len(), 1, "{key} {term}");
+            assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+            assert_eq!(errors[0].subject.as_deref(), Some("urn:unused"));
+            assert!(errors[0].message.starts_with(key));
+            if term == json!({"@id":""}) {
+                assert_eq!(
+                    errors[0].message,
+                    format!(
+                        "{key} is an IRI node whose @id is empty or whitespace-only — malformed term"
+                    )
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn vocabulary_declarations_retain_all_types_when_read_as_data() {
     let bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -183,9 +216,44 @@ fn foreign_primitive_names_are_not_datatypes() {
                     "S231:isOfDataType",
                     json!({"@id":format!("http://example.org{sep}{name}")}),
                 );
-                assert_eq!(refusal(&doc)[0].code, DiagCode::UnresolvedReference);
+                let token = format!("http://example.org{sep}{name}");
+                assert_eq!(
+                    refusal(&doc),
+                    [foreign_primitive(&token, &format!("on node `{id}`"), id)]
+                );
             }
         }
+    }
+}
+
+fn foreign_primitive(token: &str, location: &str, subject: &str) -> Diagnostic {
+    Diagnostic::error(DiagCode::UnresolvedReference,format!(
+        "S231:isOfDataType `{token}` {location} is unresolved; write primitive types in the S231 namespace"
+    )).with_subject(subject.to_owned())
+}
+
+#[test]
+fn foreign_primitive_diagnostics_bound_both_identifiers_and_fall_back_to_the_token() {
+    let token = format!("urn:{}#Real", "x".repeat(1 << 20));
+    let shown = format!("urn:{}…", "x".repeat(505));
+    let owner = format!("urn:{}", "y".repeat(1 << 20));
+    let owner_shown = format!("urn:{}…", "y".repeat(505));
+    for (node_id, location, subject) in [
+        ("", "on a node without @id".to_owned(), shown.as_str()),
+        (
+            owner.as_str(),
+            format!("on node `{owner_shown}`"),
+            owner_shown.as_str(),
+        ),
+    ] {
+        let mut doc = document(json!(1));
+        doc["@graph"].as_array_mut().unwrap().push(json!({
+            "@id":node_id,"S231:isOfDataType":{"@id":token}
+        }));
+        assert_eq!(
+            refusal(&doc),
+            [foreign_primitive(&shown, &location, subject)]
+        );
     }
 }
 
