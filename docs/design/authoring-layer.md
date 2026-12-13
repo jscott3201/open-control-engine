@@ -54,9 +54,17 @@ in its simplest accepted form and the dialect the library already uses. Nested c
 | Connection | `source -> target`; an endpoint is a boundary name or `block.port` |
 
 Every list is an ordered vector, kept in authored order. Names are identifiers
-(`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes, no dots, not a Modelica reserved word or a text-form
+(`[A-Za-z_][A-Za-z0-9_]*`, at most 128 bytes, no dots, not a Modelica reserved word or a text-form
 keyword) and are unique across parameters, inputs, outputs and blocks, because each becomes one
 IRI under the root. A port override names an existing configured catalog port (#440).
+
+Stage 1 also requires every qualified identity to fit the CXF reader's 512-byte diagnostic
+subject budget (`invalid-name`). Count the emission namespace (`urn:oce:author:` by default),
+optional root prefix, sequence name, local name and any block member, including separating dots.
+This covers the root, parameters, boundary inputs and outputs, blocks, assignments (including
+flattened array elements) and all resolved ports. Connections reuse these identities. A longer
+subject would be shortened before stage 2 could map it to the right declaration and source line.
+Shorten the namespace, prefix or names if the complete identity exceeds the limit.
 
 `SemanticPoint` is a closed struct of optional fields: `name`, `label`, `unit`, `brick`, `s223`,
 `qudt`, `haystack` (a list of tags) and `provisional`. Literals are tagged: `Integer(i64)` when the

@@ -52,7 +52,7 @@ parse codes (text form, exit 2):
 
 finding codes, stage 1 (exit 1):
   empty-sequence               the sequence has no blocks
-  invalid-name                 a declared name is not an identifier, or is a reserved word or keyword
+  invalid-name                 a declared name is not an identifier, is a reserved word or keyword, or its qualified identity exceeds 512 bytes
   duplicate-name               a name is declared twice across parameters, inputs, outputs and blocks
   class-not-found              a block's class path is not a registered class
   class-not-authorable         a block's class is an engine-reserved lowering identity

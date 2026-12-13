@@ -1,4 +1,4 @@
-//! Identifier and provenance-id rules: syntax, the 64-byte limit at its boundary, reserved words
+//! Identifier and provenance-id rules: syntax, the 128-byte limit at its boundary, reserved words
 //! and text-form keywords, uniqueness across declaration kinds, and the decision-5 grammar.
 
 use crate::support;
@@ -42,19 +42,24 @@ fn identifier_syntax() {
 }
 
 #[test]
-fn identifier_length_is_bounded_at_sixty_four_bytes() {
-    let at_limit = "a".repeat(MAX_IDENTIFIER_BYTES);
+fn identifiers_accept_the_limit_and_report_both_lengths_one_byte_past_it() {
+    assert_eq!(MAX_IDENTIFIER_BYTES, 128);
+    let at_limit = "a".repeat(128);
     assert_eq!(check_declared_name(&at_limit), Ok(()));
-    let past = "a".repeat(MAX_IDENTIFIER_BYTES + 1);
+    let past = format!("{at_limit}b");
     assert_eq!(
         check_declared_name(&past),
-        Err(IdentifierError::TooLong(65))
+        Err(IdentifierError::TooLong(129))
     );
     let mut s = econ_enable();
     s.blocks[0].name = Identifier::unchecked(past.as_str());
     let findings = validate(&s);
     assert_eq!(findings[0].code, "invalid-name");
     assert_eq!(findings[0].subject, past);
+    assert_eq!(
+        findings[0].detail,
+        format!("block name `{past}`: the name is 129 bytes long; at most 128 are allowed")
+    );
 }
 
 #[test]

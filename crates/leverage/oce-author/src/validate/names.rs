@@ -33,6 +33,86 @@ pub(crate) fn inexact_detail(what: &str, value: i64) -> String {
     )
 }
 
+/// Mirrors `oce_diag::IDENTIFIER_BYTES`, which the facade does not re-export. The CXF
+/// reader shortens longer subjects before stage 2 can recover their declaration and span.
+const MAX_IDENTITY_BYTES: usize = 512;
+
+/// Check the emitter's flat IRI shapes after resolving all names. Every connection refers to
+/// one of these declarations or ports. An array's emitted base is shorter than its flattened
+/// assignments; check the elements too, since the reader can name them individually.
+pub(super) fn check_identities(
+    sequence: &Sequence,
+    namespace: &str,
+    ports: &[Option<oce_api::ClassPorts>],
+    findings: &mut Findings,
+) {
+    let root = namespace.len() + sequence.qualified_name().len();
+    let mut check = |anchor, subject: &str, bytes| {
+        if bytes > MAX_IDENTITY_BYTES {
+            findings.error(
+                anchor,
+                INVALID_NAME,
+                subject,
+                format!(
+                    "the qualified identity is {bytes} bytes long; at most {MAX_IDENTITY_BYTES} \
+                     are allowed including the namespace and root prefix"
+                ),
+            );
+        }
+    };
+    check(Anchor::Sequence, "sequence", root);
+    if root > MAX_IDENTITY_BYTES {
+        return;
+    }
+    for (anchor, _, name) in declarations(sequence) {
+        check(anchor, name.as_str(), root + 1 + name.as_str().len());
+    }
+    for (i, (block, resolved)) in sequence.blocks.iter().zip(ports).enumerate() {
+        let base = root + 1 + block.name.as_str().len();
+        if base > MAX_IDENTITY_BYTES {
+            continue; // Already reported on the block.
+        }
+        for (j, assignment) in block.assignments.iter().enumerate() {
+            let member = assignment.name.as_str();
+            let bytes = base + 1 + member.len();
+            if bytes > MAX_IDENTITY_BYTES {
+                check(
+                    Anchor::Block(i, Some(j)),
+                    &format!("{}.{member}", block.name),
+                    bytes,
+                );
+            }
+        }
+        // A width-driven interface may have a million ports. One longest port proves
+        // the bound for both sides without producing a finding per generated port.
+        if let Some(ports) = resolved
+            && let Some(port) = ports
+                .inputs
+                .iter()
+                .chain(&ports.outputs)
+                .max_by_key(|p| p.name.len())
+        {
+            let bytes = base + 1 + port.name.len();
+            if bytes > MAX_IDENTITY_BYTES {
+                let declared = block
+                    .ports
+                    .iter()
+                    .position(|p| p.name.as_str() == port.name);
+                if let Some(j) = declared {
+                    check(
+                        Anchor::Port(i, j),
+                        &format!("{}.{}", block.name, port.name),
+                        bytes,
+                    );
+                } else {
+                    // Generated ports have no declaration of their own in the source map.
+                    check(Anchor::Block(i, None), block.name.as_str(), bytes);
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn check(sequence: &Sequence, findings: &mut Findings) {
     if let Err(error) = sequence.name.check() {
         findings.error(
@@ -61,7 +141,14 @@ pub(super) fn check(sequence: &Sequence, findings: &mut Findings) {
         );
     }
 
-    let declared = sequence
+    check_declarations(sequence, findings);
+    check_values(sequence, findings);
+}
+
+fn declarations(
+    sequence: &Sequence,
+) -> impl Iterator<Item = (Anchor, &'static str, &crate::Identifier)> {
+    sequence
         .params
         .iter()
         .enumerate()
@@ -86,9 +173,12 @@ pub(super) fn check(sequence: &Sequence, findings: &mut Findings) {
                 .iter()
                 .enumerate()
                 .map(|(i, b)| (Anchor::Block(i, None), "block", &b.name)),
-        );
+        )
+}
+
+fn check_declarations(sequence: &Sequence, findings: &mut Findings) {
     let mut first_seen: BTreeMap<Counted<&str>, &str> = BTreeMap::new();
-    for (position, kind, name) in declared {
+    for (position, kind, name) in declarations(sequence) {
         if let Err(error) = name.check() {
             findings.error(
                 position,
@@ -110,7 +200,9 @@ pub(super) fn check(sequence: &Sequence, findings: &mut Findings) {
             first_seen.insert(Counted(name.as_str()), kind);
         }
     }
+}
 
+fn check_values(sequence: &Sequence, findings: &mut Findings) {
     for (index, param) in sequence.params.iter().enumerate() {
         if let Some((code, detail)) = parameter_problem(param) {
             findings.error(Anchor::Param(index), code, param.name.as_str(), detail);
