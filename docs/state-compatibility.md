@@ -46,7 +46,10 @@ changes to implementation code with unchanged descriptors belong to host build q
 | `restore_state` | Check readiness, target domain, execution ABI, full manifest/fingerprint and payload before one in-memory commit. No evaluation or storage calls. |
 | `restore_checkpoint` | Same prepare/commit discipline, without the startup-window restriction. Not a durable-byte bypass. |
 
-A successful load opens the durable restore window. Accepted frame execution, dirty-parameter
+A successful load or `RunSeed::fresh_engine` opens the durable restore window.
+[`Engine::into_run_seed`](host-responsibilities.md#start-independent-runs-from-one-load)
+requires that window to be open, but also requires a pristine engine: a seed reuses the
+validated load, not a captured continuation. Accepted frame execution, dirty-parameter
 resume, or either successful restore closes it. Snapshot/checkpoint capture, read-only inspection,
 frame preparation, refused operations, halt and clean resume do not close it. A successful reload
 opens a new window; an ordinary failed reload preserves the prior one. Pending parameter edits

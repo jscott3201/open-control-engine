@@ -5,6 +5,10 @@ Load entry points return a plain-data `LoadedModel` beside their report or recei
 belong to `oce-store` and are not facade exports. There is no enumerated surface baseline before 1.0;
 the [product contract](product-contract.md) and pre-1.0 change control still apply.
 
+For repeated independent runs, `Engine::into_run_seed` consumes a pristine load and
+`RunSeed::fresh_engine` creates a new engine from it. A [run seed](host-responsibilities.md#start-independent-runs-from-one-load)
+is process-local and has no wire contract.
+
 ## Identity glossary
 
 - **`DomainKey`** is a database-free semantic key DTO, defined in `oce_model::resolved_model` and

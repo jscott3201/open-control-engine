@@ -247,7 +247,8 @@ pub enum OcError {
     /// Exact type matched but the value violates the canonical input's declared domain.
     #[error("input value outside declared domain for '{0}'")]
     InputDomain(String),
-    /// A checkpoint, snapshot, or restore failure.
+    /// A checkpoint, snapshot, restore or run-seed conversion failure
+    /// ([`crate::EngineStateError::NotPristine`] for a non-pristine source).
     ///
     /// Also a load's refusal of a model no durable snapshot can be taken of (issue #817, owner
     /// ruling of 2026-11-28), carrying the [`crate::EngineStateError::IneligibleModel`]

@@ -20,6 +20,8 @@
 //! resolved-model projection and the IO inventory as owned data. A host that wants durability
 //! persists that value itself, through an app-side adapter behind the `oce-store` port; the engine
 //! never calls it. No backend-specific type ever escapes this facade (R-API-8).
+//! For independent runs from one pristine load, use [`Engine::into_run_seed`] and
+//! [`RunSeed::fresh_engine`]. The seed is process-local and stores no run state.
 //!
 //! # Module layout
 //!
@@ -79,6 +81,7 @@ mod replay;
 mod replay_codec;
 mod replay_descriptor;
 mod replay_wire;
+mod run_seed;
 mod snapshot_fit;
 mod stable_hash;
 mod state;
@@ -132,6 +135,7 @@ pub use oce_graph::frame::{
     CheckedLoadError, NumericExpression, NumericFault, NumericKind, NumericOrigin, NumericPass,
     NumericSite,
 };
+pub use run_seed::RunSeed;
 // The HostTick v1 time limit and the non-finite input policy are the core frame driver's own
 // (`oce_graph::frame`), re-exported so the facade names no second copy.
 pub use io::{

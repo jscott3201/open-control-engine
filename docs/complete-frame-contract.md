@@ -156,8 +156,8 @@ Equal-time resubmission is another transition, not a retry of external delivery.
 Collect every required observation, call `prepare_frame`, then consume the plan with `execute_frame`.
 Missing and duplicate inputs refuse; there is no sparse, last-wins, hold-last or storage-backed
 fallback. A host simulation loop supplies each complete frame and owns trace capture. Repeated
-loops continue the current engine; use a fresh load or explicit compatible checkpoint restore when
-a restart or rewind is intended. A loop is not a whole-horizon transaction.
+loops continue the current engine. Use a fresh load or `RunSeed::fresh_engine` to restart,
+or restore a compatible checkpoint to rewind. A loop is not a whole-horizon transaction.
 
 `get_output` and `watch` are explicitly latest-state, non-receipt inspection. They can read internal
 points, and load/restore/resume may replace their state without a frame. Read refusal precedence:

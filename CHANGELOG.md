@@ -290,6 +290,10 @@ changes re-blessed warning-bearing replay and receipt goldens to record the warn
 
 ### Facade
 
+- `Engine::into_run_seed` turns a pristine load into a process-local `RunSeed`.
+  `RunSeed::fresh_engine` starts independent runs with the original parameters,
+  execution mode and host policies (GitHub #1004, issue #1002).
+
 - **Breaking:** Construct `InputDefinition` with `new(path, value_type, min, max)`,
   `ValidationError` with `from_diagnostics`, and `Diagnostic` with its existing constructors.
   Out-of-tree struct literals no longer compile; fields remain readable, and exhaustive field
