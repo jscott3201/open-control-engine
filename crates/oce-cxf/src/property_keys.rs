@@ -67,10 +67,16 @@
 //!   key that is, without it, a modeled key or one of the near misses above (`S231: unit`,
 //!   `S231 :unit`), each `malformed-document`.
 //!
-//! Every other key — unmodeled `S231:` terms (the translation-software label among them), other
+//! - **Spelling** (issue #858, [`property_spelling`]): non-ASCII local names in S231 and
+//!   QUDT schema, punctuation, keyword look-alikes and malformed web authorities.
+//!
+//! Every other key — unmodeled ASCII `S231:` terms (the translation-software label among them), other
 //! vocabularies, keys that do not expand — stays in the pass-through map unchanged. The Layer-A
 //! DTO itself is never rewritten: `parse_document` and `write_document` stay lossless (RT-1), and
 //! export always writes the compact spelling.
+
+#[path = "property_spelling.rs"]
+mod property_spelling;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -94,6 +100,7 @@ use crate::dto::{CxfDocument, Node};
 use crate::excerpt::{key_excerpt, quoted_key};
 use crate::export::S231_CONTEXT_IRI;
 use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
+use property_spelling::LocalNames;
 
 /// Every property term the [`Node`] DTO models as a typed field, i.e. every `S231:<term>` serde
 /// rename. A unit test pins this list against the DTO in both directions.
@@ -184,6 +191,7 @@ pub(super) fn normalize(
     diags: &mut AuthoredDiagnostics,
 ) {
     let authored = authored_graph(raw, table);
+    let locals = LocalNames::new(table);
     for (index, node) in doc.graph.iter_mut().enumerate() {
         let start = diags.len();
         let subject = if node.id.is_empty() {
@@ -193,6 +201,7 @@ pub(super) fn normalize(
         };
         let keys = authored.as_ref().map_or(&[][..], |graph| graph.keys(index));
         let scope = KeyScope {
+            locals: &locals,
             table,
             subject: &subject,
         };
@@ -351,12 +360,16 @@ fn expand_key<'k>(key: &'k str, table: &'k PrefixTable) -> KeyExpansion<'k> {
 /// What a key means against one document: its prefix table, and the node being read (for
 /// messages).
 struct KeyScope<'a> {
+    locals: &'a LocalNames<'a>,
     table: &'a PrefixTable,
     subject: &'a str,
 }
 
 /// How one pass-through key relates to the modeled properties.
 enum KeyMeaning {
+    /// A non-ASCII local name revealed by removing whitespace.
+    NonAscii(char),
+    Punctuation(&'static str),
     /// A modeled term in the S231 namespace, or `hasUnit` in a QUDT schema namespace.
     Own(&'static str),
     /// A modeled term in a foreign namespace.
@@ -419,25 +432,33 @@ impl KeyScope<'_> {
         budget: &mut ExpansionBudget,
         diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
-        if let Some(defect) = colon_defect(key, |prefix| self.table.contains_key(prefix)) {
-            return KeyMeaning::Colon(defect);
-        }
-        match self.expanded_meaning(key, budget, diags) {
-            KeyMeaning::Unrelated => {
-                if let Some(name) = bare_modeled_name(key) {
-                    return KeyMeaning::Bare(name);
-                }
-                let Some(compact) = without_whitespace(key) else {
-                    return KeyMeaning::Unrelated;
-                };
-                // The copy holds no whitespace, so this reads it once and goes no deeper.
-                match self.meaning(&compact, budget, diags) {
-                    KeyMeaning::Unrelated => KeyMeaning::Unrelated,
-                    KeyMeaning::Ended => KeyMeaning::Ended,
-                    inner => KeyMeaning::Spaced(compact, Box::new(inner)),
-                }
+        let mut classify = |candidate: &str| {
+            if let Some(found) = self.locals.non_ascii(candidate, self.table) {
+                return KeyMeaning::NonAscii(found);
             }
-            meaning => meaning,
+            if let Some(defect) = colon_defect(candidate, |prefix| self.table.contains_key(prefix))
+            {
+                return KeyMeaning::Colon(defect);
+            }
+            match self.expanded_meaning(candidate, budget, diags) {
+                KeyMeaning::Unrelated => {
+                    bare_modeled_name(candidate).map_or(KeyMeaning::Unrelated, KeyMeaning::Bare)
+                }
+                meaning => meaning,
+            }
+        };
+        let direct = classify(key);
+        if !matches!(direct, KeyMeaning::Unrelated) {
+            return direct;
+        }
+        let Some(compact) = without_whitespace(key) else {
+            return KeyMeaning::Unrelated;
+        };
+        match classify(&compact) {
+            result @ (KeyMeaning::Unrelated | KeyMeaning::Ended | KeyMeaning::NonAscii(_)) => {
+                result
+            }
+            inner => KeyMeaning::Spaced(compact, Box::new(inner)),
         }
     }
 
@@ -445,6 +466,10 @@ impl KeyScope<'_> {
     /// some of its whitespace is removed or trimmed; and the key to write, where one key is meant.
     fn described(&self, key: &str, meaning: &KeyMeaning) -> (String, Option<String>) {
         match meaning {
+            KeyMeaning::NonAscii(found) => (
+                format!("its local name contains \\u{{{:04X}}}", u32::from(*found)),
+                None,
+            ),
             KeyMeaning::Own(term) => (
                 format!("it names the modeled term `{term}`"),
                 Some(format!("S231:{term}")),
@@ -475,6 +500,10 @@ impl KeyScope<'_> {
                 (unread_modeled_key::bare_described(name, binding), write)
             }
             KeyMeaning::Colon(defect) => (defect.described(key), defect.write()),
+            KeyMeaning::Punctuation(name) => (
+                format!("it adds punctuation to the modeled property `{name}`"),
+                Some(format!("S231:{name}")),
+            ),
             KeyMeaning::Spaced(compact, inner) => {
                 let (inner, write) = self.described(compact, inner);
                 (
@@ -509,7 +538,13 @@ impl KeyScope<'_> {
             // A key with no expansion is no property. One that is a modeled key under an
             // unbound prefix that is no scheme (a long s for the `S`) is refused.
             KeyExpansion::Relative => {
-                return unbound_prefix_case(key).map_or(KeyMeaning::Unrelated, KeyMeaning::Case);
+                return unbound_prefix_case(key).map_or_else(
+                    || {
+                        self.locals
+                            .spelling_miss(key, Iri::whole(key), true, self.table)
+                    },
+                    KeyMeaning::Case,
+                );
             }
         };
         if let Some(modeled) = case_near_miss(key, iri, written) {
@@ -520,6 +555,12 @@ impl KeyScope<'_> {
             .find_map(|ns| modeled_term(iri, ns).map(|term| KeyMeaning::Foreign(term, ns)))
         {
             return foreign;
+        }
+        // A long punctuation run can be part of a shared binding. Recognize it on
+        // the borrowed pieces before an ending such as `unit` triggers a join.
+        let spelling = self.locals.spelling_miss(key, iri, written, self.table);
+        if !matches!(spelling, KeyMeaning::Unrelated) {
+            return spelling;
         }
         // Only a key that ends in `hasUnit` can be an unread one, and only one under the S231
         // host that ends in a modeled name a near miss of that namespace; both are judged on
@@ -598,6 +639,9 @@ impl KeyScope<'_> {
                 diags.raise(|| invisible_key(found));
                 continue;
             }
+            if !scoped && self.refuse_wrapped(key, budget, diags) {
+                continue;
+            }
             if key.starts_with('@') {
                 if let Some(found) = unread_modeled_key::invisible(key) {
                     diags.raise(|| invisible_key(found));
@@ -606,6 +650,12 @@ impl KeyScope<'_> {
             }
             if trimmed != key {
                 let refused = match self.meaning(trimmed, budget, diags) {
+                    KeyMeaning::NonAscii(found) => {
+                        if !scoped {
+                            diags.raise(|| malformed_key::non_ascii_refusal(key, found, subject));
+                        }
+                        true
+                    }
                     KeyMeaning::Own(term) | KeyMeaning::Foreign(term, _) => {
                         diags.raise(|| {
                             malformed(
@@ -655,7 +705,11 @@ impl KeyScope<'_> {
                         });
                         true
                     }
-                    meaning @ (KeyMeaning::Colon(_) | KeyMeaning::Spaced(..)) if !scoped => {
+                    meaning @ (KeyMeaning::Colon(_)
+                    | KeyMeaning::Punctuation(_)
+                    | KeyMeaning::Spaced(..))
+                        if !scoped =>
+                    {
                         diags.raise(|| {
                             let (without, _) = self.described(trimmed, &meaning);
                             unread_modeled_key::whitespace_refusal(key, &without, subject)
@@ -670,6 +724,7 @@ impl KeyScope<'_> {
                     | KeyMeaning::Expansion(_)
                     | KeyMeaning::Bare(_)
                     | KeyMeaning::Colon(_)
+                    | KeyMeaning::Punctuation(_)
                     | KeyMeaning::Spaced(..)
                     | KeyMeaning::Ended => true,
                     KeyMeaning::Unrelated => false,
@@ -682,6 +737,11 @@ impl KeyScope<'_> {
                 continue;
             }
             match self.meaning(key, budget, diags) {
+                KeyMeaning::NonAscii(found) => {
+                    if !scoped {
+                        diags.raise(|| malformed_key::non_ascii_refusal(key, found, subject));
+                    }
+                }
                 KeyMeaning::Own(term) => aliases.push(Alias {
                     key: key.to_owned(),
                     term,
@@ -712,6 +772,9 @@ impl KeyScope<'_> {
                 KeyMeaning::Colon(defect) if !scoped => {
                     diags.raise(|| malformed_key::colon_refusal(key, &defect, subject));
                 }
+                KeyMeaning::Punctuation(name) if !scoped => {
+                    diags.raise(|| malformed_key::punctuation_refusal(key, name, subject));
+                }
                 KeyMeaning::Spaced(compact, inner) if !scoped => {
                     diags.raise(|| {
                         let (without, write) = self.described(&compact, &inner);
@@ -720,6 +783,7 @@ impl KeyScope<'_> {
                             &without,
                             write.as_deref(),
                             self.binding(key),
+                            matches!(*inner, KeyMeaning::Colon(_)),
                             subject,
                         )
                     });
@@ -730,6 +794,7 @@ impl KeyScope<'_> {
                 | KeyMeaning::Expansion(_)
                 | KeyMeaning::Bare(_)
                 | KeyMeaning::Colon(_)
+                | KeyMeaning::Punctuation(_)
                 | KeyMeaning::Spaced(..)
                 | KeyMeaning::Ended
                 | KeyMeaning::Unrelated => {}

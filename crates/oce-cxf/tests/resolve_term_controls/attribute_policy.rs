@@ -103,10 +103,12 @@ fn invisible_keys_and_typing_tokens_are_refused_and_escaped() {
             );
         }
     }
-    for key in ["ｕnit", "u\u{E000}nit"] {
-        assert_eq!(
-            import(&with(base(), BOUNDARY_INPUT, key, json!("K"))).ok(),
-            Some(BLOCKS)
-        );
+    for (key, escape) in [("ｕnit", "\\u{FF55}"), ("u\u{E000}nit", "\\u{E000}")] {
+        let errors = refusal(&with(base(), BOUNDARY_INPUT, key, json!("K")));
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+        assert_eq!(errors[0].subject.as_deref(), Some(BOUNDARY_INPUT));
+        assert!(errors[0].message.contains(escape), "{errors:?}");
+        assert!(errors[0].message.is_ascii());
     }
 }

@@ -314,10 +314,50 @@ impl NodeKind {
                 }
             }
             _ => Kind::UnknownKey {
-                key: oce_api::quoted_identifier(key),
+                key: quoted_property(key),
             },
         }
     }
+}
+
+/// Show a non-ASCII local name as code points, even if the first is beyond the excerpt.
+fn quoted_property(key: &str) -> String {
+    use std::fmt::Write;
+    let excerpt = oce_api::quoted_identifier(key);
+    let text = key.trim();
+    let inner = text
+        .strip_prefix('@')
+        .or_else(|| text.strip_prefix("_:"))
+        .or_else(|| text.strip_prefix('<')?.strip_suffix('>'))
+        .unwrap_or(text);
+    let Some(local) = [S231_IRI]
+        .into_iter()
+        .chain(oce_api::QUDT_SCHEMA_NAMESPACES)
+        .find_map(|ns| inner.strip_prefix(ns))
+        .or_else(|| {
+            let (prefix, local) = inner.split_once(':')?;
+            (prefix.eq_ignore_ascii_case("S231") || prefix.eq_ignore_ascii_case("qudt"))
+                .then_some(local)
+        })
+    else {
+        return excerpt;
+    };
+    let Some(found) = local.chars().find(|c| !c.is_ascii()) else {
+        return excerpt;
+    };
+    let mut shown = String::new();
+    for c in excerpt.chars() {
+        if c.is_ascii() || c == '…' {
+            shown.push(c);
+        } else {
+            let _ = write!(shown, "\\u{{{:04X}}}", u32::from(c));
+        }
+    }
+    let escape = format!("\\u{{{:04X}}}", u32::from(found));
+    if !shown.contains(&escape) {
+        shown.push_str(&escape);
+    }
+    shown
 }
 
 /// Refuse any key outside `kind`'s whitelist and the common keys, with the kind it spells.

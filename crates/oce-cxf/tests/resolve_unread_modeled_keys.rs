@@ -557,33 +557,6 @@ fn every_modeled_name_in_a_near_miss_of_the_s231_namespace_is_refused() {
 }
 
 #[test]
-fn unmodeled_look_alikes_are_not_normalized_to_unit() {
-    let plain = rendered(&upstream());
-    for key in [
-        "S231:ｕnit",
-        "http://data.ashrae.org/S231#ｕnit",
-        "S231:u\u{E000}nit",
-        "S231:u\u{301}nit",
-        "S231:un\u{3B9}t",
-        "S231:\u{1D42E}nit",
-        "http:/data.ashrae.org/S231#unit",
-        "s231::unit",
-        "S231:unit:",
-        "S231:unit.",
-        "S231:_unit",
-        "qudt:hasＵnit",
-        "@unit",
-        "S231：unit",
-    ] {
-        assert_eq!(
-            rendered(&with(upstream(), PORT, key, json!("K"))),
-            plain,
-            "{key:?}"
-        );
-    }
-}
-
-#[test]
 fn the_unit_under_the_exact_key_is_read_where_each_near_miss_was_refused() {
     // The control for every refusal above: the exact spellings are read, as one unit.
     for key in [

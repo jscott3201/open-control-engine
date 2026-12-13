@@ -106,6 +106,12 @@ modelica-json and `CXF-Core.jsonld` do not write a unit under `S231:unit`. They 
 | A key one edit from any of these or from another modeled key: one carrying a CXF invisible character (`Cf`, `Cc`, default ignorables or non-ASCII separators), one in another letter case anywhere in its expansion (`S231:Unit`, `qudt:HasUnit`, `s231:unit` or `QUDT:hasUnit` under an unbound prefix, `http://data.ashrae.org/s231#unit`), a modeled name with no prefix that nothing reads (`unit`, `Unit`), a modeled term in a near miss of the S231 namespace (`HTTP://data.ashrae.org/S231#unit`, `http://data.ashrae.org:80/S231#hasUnit`, and since issue #830 the path in another case with another edit, `https://data.ashrae.org/s231#unit`, and an empty path segment, `http://data.ashrae.org//S231#unit`) | refused, `malformed-document` for the first three and `vocabulary-namespace-mismatch` for the fourth (issue #691) |
 | A malformed key: any empty prefix (`:unit`, `:note`, `::unit`), a doubled colon after `S231`, `qudt` or a bound prefix (`S231::unit`, `qudt::hasUnit`), or whitespace inside a key that is, without it, a modeled key or a refused near miss (`S231: unit`, `S231 :unit`, `qudt: hasUnit`) | refused, `malformed-document` (issue #830) |
 
+Issue #858 also refuses punctuation and keyword look-alikes (`S231:unit.`, `@unit`),
+case variants before doubled colons (`QUDT::hasUnit`) and non-ASCII local names in S231
+and the QUDT schema namespaces as `malformed-document`. Malformed authorities such as
+`http:/data.ashrae.org/S231#unit` give `vocabulary-namespace-mismatch`.
+See [host responsibilities](host-responsibilities.md) for the pass-through boundary.
+
 The value's shape decides how it is read, not its key:
 
 - **A string or a typed literal** is the unit string, verbatim.

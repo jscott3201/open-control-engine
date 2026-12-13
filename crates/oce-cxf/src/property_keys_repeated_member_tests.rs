@@ -351,6 +351,7 @@ fn every_key_the_rewrite_moves_has_its_value_written_down() {
     keys.extend(MODELED_TERMS.iter().map(|term| format!("s:{term}")));
     keys.push("lowerBound".to_owned());
     let scope = KeyScope {
+        locals: &LocalNames::new(&table),
         table: &table,
         subject: "urn:n",
     };

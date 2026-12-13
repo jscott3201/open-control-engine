@@ -12,13 +12,15 @@
 //! - **An empty prefix** ([`colon_defect`]): every key that begins with `:`, whatever follows
 //!   (`:unit`, `:note`, `:x`, `:`, `::unit`, `:unit:`; the owner's ruling "refuse every one").
 //!   It is judged before the key is expanded, so no `@context` term reads it.
-//! - **A doubled colon after a known prefix** ([`colon_defect`]): a key that is `S231`, `qudt` or a
+//! - **A doubled colon after a known prefix** ([`colon_defect`]): a key that is `S231` or `qudt`
+//!   in any ASCII case, or a
 //!   prefix the `@context` binds, then `::` (`S231::unit`, `qudt::hasUnit`). A key whose prefix
 //!   is none of these is an IRI of that scheme (`ex::note` with no `ex` binding), and passes
 //!   through as before.
 //!
 //!   The message says what the key is; only where what follows the colons is a modeled name, in
-//!   any letter case, does it offer the spelling to write (`S231:<name>`).
+//!   any letter case, does it offer the spelling to write (`S231:<name>`). After another
+//!   bound prefix it advises a single colon instead.
 //! - **Whitespace inside** ([`without_whitespace`]): a key that still holds whitespace once its
 //!   surrounding whitespace is trimmed, and that, read with all of its whitespace removed, is a
 //!   modeled key or a key refused as one edit from a modeled property
@@ -56,6 +58,33 @@ use oce_diag::{DiagCode, Diagnostic};
 
 use super::unread_modeled_key::bare_modeled_name;
 
+pub(super) fn non_ascii_refusal(key: &str, found: char, subject: &str) -> Diagnostic {
+    use std::fmt::Write;
+    let mut shown = String::new();
+    for c in crate::excerpt::quoted_key(key).chars() {
+        if c.is_ascii() || c == '…' {
+            shown.push(c);
+        } else {
+            let _ = write!(shown, "\\u{{{:04X}}}", u32::from(c));
+        }
+    }
+    Diagnostic::error(DiagCode::MalformedDocument, format!(
+        "property key `{shown}` has a non-ASCII local name (\\u{{{:04X}}}); write the local name in ASCII",
+        u32::from(found)
+    )).with_subject(subject.to_owned())
+}
+
+pub(super) fn punctuation_refusal(key: &str, name: &str, subject: &str) -> Diagnostic {
+    Diagnostic::error(
+        DiagCode::MalformedDocument,
+        format!(
+            "property key `{}` adds punctuation to a modeled property; write it as `S231:{name}`",
+            crate::excerpt::quoted_key(key)
+        ),
+    )
+    .with_subject(subject.to_owned())
+}
+
 /// A colon that leaves a key no vocabulary to be read in.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ColonDefect {
@@ -77,8 +106,9 @@ pub(super) fn colon_defect(key: &str, bound: impl Fn(&str) -> bool) -> Option<Co
     }
     let (prefix, rest) = key.split_once(':')?;
     let rest = rest.strip_prefix(':')?;
-    (prefix == "S231" || prefix == "qudt" || bound(prefix)).then(|| {
-        let name = bare_modeled_name(rest.trim_start_matches(':'));
+    let known = prefix.eq_ignore_ascii_case("S231") || prefix.eq_ignore_ascii_case("qudt");
+    (known || bound(prefix)).then(|| {
+        let name = bare_modeled_name(rest.trim_start_matches(':')).filter(|_| known);
         ColonDefect::DoubledColon(prefix.to_owned(), name)
     })
 }
@@ -110,11 +140,21 @@ impl ColonDefect {
                     "it has a doubled colon after the prefix `{}`, so what follows names no term",
                     quoted(prefix)
                 ),
-                "the extra colon",
+                if key
+                    .strip_prefix(prefix)
+                    .is_some_and(|rest| rest.starts_with(":::"))
+                {
+                    "the extra colons"
+                } else {
+                    "the extra colon"
+                },
             ),
         };
         match self.name() {
             Some(name) => format!("{what}; without {without} it is the modeled term `{name}`"),
+            None if matches!(self, Self::DoubledColon(..)) => {
+                format!("{what}; use a single colon after the prefix")
+            }
             None => what,
         }
     }
@@ -162,6 +202,7 @@ pub(super) fn inner_whitespace_refusal(
     without: &str,
     write: Option<&str>,
     binding: Option<&str>,
+    colon_defect: bool,
     subject: &str,
 ) -> Diagnostic {
     let advice = match (binding, write) {
@@ -171,6 +212,9 @@ pub(super) fn inner_whitespace_refusal(
             oce_diag::quoted_identifier(binding)
         ),
         (None, Some(key)) => format!("write it as `{key}`"),
+        (None, None) if colon_defect => {
+            "use a prefix and a single colon, with no whitespace".to_owned()
+        }
         (None, None) => "write the modeled key exactly, with no whitespace".to_owned(),
     };
     Diagnostic::error(
@@ -205,6 +249,7 @@ mod tests {
             (":unit:", EmptyPrefix(None)),
             (": unit", EmptyPrefix(None)),
             ("S231::unit", DoubledColon("S231".to_owned(), Some("unit"))),
+            ("s231::unit", DoubledColon("s231".to_owned(), Some("unit"))),
             ("S231:::Min", DoubledColon("S231".to_owned(), Some("min"))),
             (
                 "qudt::hasUnit",
@@ -221,7 +266,6 @@ mod tests {
             "ex:note",
             "ex:my label",
             "vendor::note",
-            "s231::unit",
             "S231:a::b",
             "http://data.ashrae.org/S231#unit",
             "",
@@ -288,7 +332,7 @@ mod tests {
     #[test]
     fn each_refusal_quotes_the_key_bounded_and_escaped() {
         let long = format!("S231: unit{}", "x".repeat(200));
-        let refused = inner_whitespace_refusal(&long, "it is long", None, None, "urn:n");
+        let refused = inner_whitespace_refusal(&long, "it is long", None, None, false, "urn:n");
         assert_eq!(refused.code, DiagCode::MalformedDocument);
         assert_eq!(refused.subject.as_deref(), Some("urn:n"));
         assert!(refused.message.contains(&format!("`{}…`", &long[..61])));

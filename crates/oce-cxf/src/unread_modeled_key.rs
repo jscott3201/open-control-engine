@@ -98,7 +98,7 @@ const LONGEST_CASE_VARIANT: usize = 3 * 24;
 
 /// Every local name a modeled property is keyed by in the S231 namespace: the modeled terms and
 /// their second spellings, as written.
-fn s231_names() -> impl Iterator<Item = &'static str> {
+pub(super) fn s231_names() -> impl Iterator<Item = &'static str> {
     MODELED_TERMS
         .into_iter()
         .chain(S231_SPELLINGS.into_iter().map(|(written, _)| written))
@@ -326,7 +326,7 @@ pub(super) fn ends_in_cased_has_unit(iri: Iri<'_>) -> bool {
 /// no expansion; or a term of that name binds some other IRI. Either way what the key carries
 /// would be left unread.
 pub(super) fn bare_modeled_name(key: &str) -> Option<&'static str> {
-    if key.contains(':') || key.len() > LONGEST_CASE_VARIANT {
+    if key.len() > LONGEST_CASE_VARIANT || key.contains(':') {
         return None;
     }
     s231_names().find(|name| is_in_any_case(key.chars(), name))
