@@ -37,6 +37,11 @@ expect leverage-readme "$leverage" 'crates/leverage/README.md'
 expect leverage-crate-source "$leverage" $'crates/leverage/oce-host/src/lib.rs\ncrates/leverage/oce-host/Cargo.toml'
 expect leverage-plus-docs "$leverage" $'crates/leverage/oce-host/src/lib.rs\ndocs/ci-and-the-gate.md'
 expect docs-page "$docs" 'docs/ci-and-the-gate.md'
+expect fragment "$docs" 'changelog.d/123-change.md'
+expect fragment-guide "$docs" 'changelog.d/README.md'
+expect changelog "$all" 'scripts/changelog.py'
+expect pinning "$all" 'scripts/changelog_pin_commits.py'
+expect release-notes "$all" 'scripts/release/changelog_notes.py'
 expect docs-site-and-tools "$docs" $'site/index.html\nscripts/docs/check_links.py\n.github/ISSUE_TEMPLATE/bug.md'
 expect root-markdown "$docs" $'AGENTS.md\nTESTING.md\nCHANGELOG.md\nCONTRIBUTING.md\nSECURITY.md'
 expect agent-facts-and-pr-template "$docs" $'.agents/project-facts.md\n.github/pull_request_template.md'
@@ -193,6 +198,8 @@ README_CHECKS=(
 # Sources the scan finds because they name a `README.md` that is not the root file, or name the root
 # path without opening it. An entry the scan no longer finds fails, so the list cannot go stale.
 OTHER_READMES=(
+  scripts/changelog.py                                # skips the fragment guide
+  scripts/test_changelog.py                           # writes a temporary fragment guide
   .agents/gate.sh                                     # comments; it runs the two README checks
   .agents/revendor-upstream.sh                        # the vendored tree's README
   crates/leverage/oce-vocab/tests/vocabulary/declared_units.rs  # the vendored tree's README

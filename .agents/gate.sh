@@ -292,6 +292,9 @@ fi
 step 'package, feature, and publication contract' python3 scripts/package_policy/validate.py
 step 'authority claim consistency' python3 scripts/authority_claims/check.py --check
 step 'product contract traceability' python3 scripts/product_contract/check.py
+step 'changelog fragments' python3 scripts/changelog.py check
+step 'changelog and commit pin tests' python3 scripts/test_changelog.py
+step 'release notes tests' python3 scripts/release/test_changelog_notes.py
 
 # ── Gate behavior fixtures ───────────────────────────────────────────────────
 # The gates are themselves tested. A gate that cannot fail is not a gate, and

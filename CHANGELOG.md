@@ -1,43 +1,23 @@
 # Changelog
 
-Notable changes to the Open Control Engine. Releases are git tags; nothing is on crates.io yet
-and there is no semver promise. `v0.1.0` was a git pin cut for one external consumer before this
-file tracked releases, so it has no section of its own: every entry from the start of the project
-through 0.2.0 sits under [0.2.0](#020).
+Notable changes to the Open Control Engine. The format follows
+[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project follows
+[Semantic Versioning](https://semver.org/). Before 1.0 the public API can change.
+Releases are git tags; nothing is on crates.io yet. `v0.1.0` was a git pin cut for one external
+consumer before this file tracked releases, so its changes are included in [0.2.0](#020).
 
-Entries are grouped by area rather than by date, and each names the PR so the change can be
-read in full.
+Through 0.10.0, releases group changes by area and cite GitHub PRs and issues as
+`(GitHub #PR, issue #N)`. Earlier bare PR numbers refer to the previous host, Forgejo.
+Starting with 0.11.0, releases use Keep a Changelog sections, cite issues as `(#N)` and
+link to the commits that landed the changes.
 
-An entry is expected from every PR that changes behaviour, the public surface, or a published
-claim — added in that PR, not batched later. Nothing enforces this: an entry is a judgement about
-what mattered, so no check can derive one, and a check that merely required *some* text would pass
-on a placeholder. It has therefore fallen behind eight times: #215 recovered 64 commits, #228
-recovered seven PRs, #259 recovered ten, #264 recovered one PR and one missing citation, #287
-recovered one missing record and two missing citations, #288 recovered #287, #302 recovered
-#288, #296, #300, and #301 before the next promotion, and the 0.2.0 release preparation recovered
-the 22 PRs #308 through #331 (#308 had added its entry under its issue number, #307).
+## [Unreleased]
 
-The third recovery discredits the check the second one wrote down here. That check was
-`git log main..development -- CHANGELOG.md`, on the reading that returning nothing means the
-release is undocumented — but the converse does not hold, and the converse is how it was used.
-Run against the ten-PR gap, it returned three commits and passed: three earlier PRs had each
-added an entry, which is all the predicate ever asked. It answers "was this file touched in the
-range", never "is it current". Reading currency off it is what let the gap reach ten.
-
-What actually establishes currency is a comparison, run at promotion: list the PRs merged into
-`development` since the last release, and check that each number appears below.
-Every squash-merge subject on `development` ends in `(#N)`, so
-`git log --oneline origin/main..origin/development` against a grep of this file is enough.
-
-GitHub PR numbers collide with the retired Forgejo numbering, so PRs merged on GitHub are cited
-as `(GitHub #N)`; bare `(#N)` citations predate the move, and the Forgejo CI port is cited as
-`(Forgejo #332)` to keep it apart from GitHub #332.
-Deliberately not a CI gate — judging whether a change was notable is the part no check can do,
-and a gate that accepted any text would restore exactly the false assurance described above.
-
-## Unreleased
-
-Nothing yet.
+Changes for the next release live in [`changelog.d/`](changelog.d/).
+`python3 scripts/changelog.py check` validates structure, length, absolute inline links and
+issue citations for numbered fragments. It checks commit pins with full history and rejects
+entries under this heading. The PR checklist and review
+determine whether a behaviour, surface or published claim changed and needs a fragment.
 
 ## 0.10.0
 
