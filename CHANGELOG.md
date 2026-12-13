@@ -64,7 +64,9 @@ id changed in the bump and the `Stage` run digest remains `5cf734518e10e831`.
 ### Release
 
 - **0.10.0 close-out** (GitHub #1016, issue #984). The changelog, README and roadmap name the
-  release. Of the 16 first-parent merges since `v0.9.0`, ten already had entries. The sync-back
+  release. Of the 16 first-parent merges since `v0.9.0`, ten already had entries. This close-out
+  corrects the version bump's citation (GitHub #1010, issue #984) and adds the library corpus
+  refresh under Verification (GitHub #994, issue #517). Of the remaining five, the sync-back
   had identical trees on both sides (GitHub #983, issue #935). Two design notes preceded the
   registry (GitHub #988, issue #515) and run reuse (GitHub #1001, issue #569). The CLI tests
   isolate directory races by process (GitHub #992, issue #981) and make the HTTPS probe fail

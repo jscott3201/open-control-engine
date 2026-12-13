@@ -132,9 +132,9 @@ cargo run -p oce-cli -- verify $R/vectors.json --subject $R/graph.cxf.jsonld  # 
 ```
 
 It also formats (`fmt`), imports flat CXF (`import`), lists the vocabulary (`vocab`), prints a
-content id (`id`), compares two revisions (`diff`) and checks recorded trends
-(`verify --commission`). The [`oce` README](crates/leverage/oce-cli/README.md) documents every verb
-and the report contract.
+content id (`id`), compares two revisions (`diff`), checks recorded trends (`verify --commission`),
+replays CSV observations (`replay`) and retrieves and verifies a library bundle by id (`fetch`).
+The [`oce` README](crates/leverage/oce-cli/README.md) documents every verb and the report contract.
 
 ## What works today
 
@@ -197,8 +197,8 @@ must [recompile blobs and start with fresh state](CHANGELOG.md#0100).
 | 0.8.0 Clock tolerance | Pulse edges tolerate clock rounding, `MovingAverage` switches divisors on the first full-window frame, and periodic samples use the clock spacing at each boundary | Released, v0.8.0 |
 | 0.9.0 API stabilization | Checked host execution, canonical port names, coded warnings and constructors for caller-built records | Released, v0.9.0 |
 | Registry and library integration (M3b) | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released, v0.10.0 |
-| 0.11.0 Correctness pass | Tighten CXF input checks and resource bounds, fix commissioning false passes and check restored clocks | Planned |
-| 0.12.0 Semantics (M8) | Semantic records, physical and trend metadata on I/O, unit and quantity-kind propagation | Planned |
+| 0.11.0 Correctness pass | CXF input checks and resource bounds, commissioning false passes and the `Stage` latch on restore | Planned |
+| 0.12.0 Semantics (M8) | Semantic records carried through import and export, physical and trend metadata on I/O, unit and quantity-kind propagation, and Brick binding | Planned |
 | Python (M5) | Python wheels; replay and receipts from a notebook | Planned |
 | WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
 | [1.0 gate](https://github.com/jscott3201/open-control-engine/issues/1012) | M1–M5, M8's facade changes, the library at L5 and a `cargo public-api` baseline | Planned |

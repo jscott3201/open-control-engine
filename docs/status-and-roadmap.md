@@ -30,7 +30,7 @@ release, not a current alias.
 | **0.8.0** Post-0.7.0 clock tolerance | Pulse edges, the first full moving-average window and periodic sample instants on clocks that round a frame short of a boundary | Released as v0.8.0 ([below](#v080-clock-tolerance-december-2026)) |
 | **0.9.0** API pass | Settle execution defaults, port and warning identities, and construction of public types before the bindings wrap them | Released as v0.9.0 ([below](#v090-the-api-pass-december-2026)) |
 | **M3b** Registry and library integration | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released as v0.10.0 ([below](#v0100-registry-and-library-integration-m3b-december-2026)) |
-| **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, restored clocks, conformance bounds and CLI file safety | Next |
+| **0.11.0** Correctness pass | CXF input checks, memory and CPU bounds, commissioning false passes, the `Stage` latch on restore, conformance bounds and CLI file safety | Next |
 | **M8** Semantics (0.12.0) | Semantic records carried through import and export, physical and trend metadata on the I/O inventory, §7.10 unit and quantity-kind propagation and Brick binding | Planned |
 | **M5** Python | `oce-py` wheels over `oce-api`; replay and receipts from a notebook | Planned |
 | **M4** WebAssembly | `oce-wasm` over `oce-api`, a TypeScript package, a browser demo that replays vectors without a server, a tracked `.wasm` size budget | Planned |
@@ -43,8 +43,9 @@ The next [milestone](https://github.com/jscott3201/open-control-engine/milestone
 [0.11.0 correctness pass](https://github.com/jscott3201/open-control-engine/issues/1013).
 Under the [owner's ruling of 2026-12-13](https://github.com/jscott3201/open-control-engine/issues/1012),
 the semantic record and I/O inventory must settle before 1.0. `oce-bind` itself may follow
-1.0. Its check compares the library's Brick-named inputs against a checked-in binding table
-for a reference Brick 1.5 model using the open-control-ontology extension.
+1.0. Its check binds the library's Brick-named inputs against a reference Brick 1.5 model
+using the open-control-ontology extension, and compares the result against a checked-in
+binding table.
 
 Sequences, routines and their test vectors live in the separate
 [open-control-library](https://github.com/jscott3201/open-control-library); this repository keeps
@@ -285,7 +286,8 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 After the `v0.10.0` tag, `development` carries 0.10.0 until the first change to a format's
 bytes or meaning bumps the workspace to the next milestone's version (standing rule 10). The format
 revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
-requires explicit owner authorization. See the [0.10.0 changelog](../CHANGELOG.md#0100).
+requires explicit owner authorization. The changelog's
+[unreleased section](../CHANGELOG.md#unreleased) lists what has merged since the tag.
 
 ## Open follow-ups
 
@@ -297,8 +299,8 @@ port; file-backed series for a vector's inputs and its `of` (#685); the conforma
 
 From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
-the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and bounding a restored
-snapshot's clock, design note first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
+the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and the `Stage` latch
+on restore, design note first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
 (#858), a node's `@id` expanded through a `@context` term match and the rest of #612's open
 decisions (#863), and more headroom under the 200 MB target and a proven bound (#886).
 
