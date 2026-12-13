@@ -142,6 +142,13 @@ pinned documents: `cooling_only_controller`, `multizone_vav_supply_fan`,
 meaning under the unchanged `oce:canon1:` tag: the workspace version moved to 0.6.0 with it, and
 a 0.5.0 blob or snapshot is refused with `EngineVersionMismatch`.
 
+*Integer tokens (issue #719).* A bare CXF literal without a fraction or exponent must fit
+`i64`. Bare `-0` is Integer zero and widens to `+0.0`, so it gives the same id as `0`;
+`-0.0` and `-0e0` are negative Real zero. The ±2^53 widening limit applies even to larger
+integers exactly representable in binary64, including on Real connector bounds and nominal
+values. Decimal and exponent spellings are Reals, with ordinary binary64 rounding. Scaled
+authoring literals still use their separate unit conversion.
+
 *Amended 2026-11-21 (issue #735, inside 0.6.0).* The held Real is also what every later binding
 reads: a sibling member's expression or reference, and a block parameter bound to a sequence
 parameter declared `S231:Real`. Before, the scope kept the Integer the document wrote, so a

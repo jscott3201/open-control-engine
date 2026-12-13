@@ -5,9 +5,9 @@
 //! types every value by the declared type of the port or parameter it lands on, never by its
 //! JSON token:
 //!
-//! - a **Real** takes any number. A real token keeps its bits (`-0.0` keeps its sign). An integer
-//!   token is taken when it converts to binary64 exactly, so `-0` is the integer zero and lands
-//!   as `+0.0`, and an integer past 2^53 that no binary64 holds is `value-not-representable`;
+//! - a **Real** takes a real token with its bits (`-0.0` keeps its sign), or an integer
+//!   token within ±2^53. `-0` lands as `+0.0`; larger magnitudes are
+//!   `value-not-representable` even if the particular integer is exact;
 //! - an **Integer** takes an integer token only: `1.0` is a real and is refused, never coerced;
 //! - a **Boolean** takes `true` or `false`, never `0` or `1`;
 //! - a **String** or an **Enum** takes nothing a vector can write.
@@ -24,7 +24,7 @@ use crate::receipt::ReceiptValue;
 pub(crate) enum Untyped {
     /// The value's JSON kind is not one the declared type takes.
     Mismatch,
-    /// An integer token on a Real that no binary64 holds exactly.
+    /// An integer token on a Real outside the widening range.
     NotRepresentable,
 }
 
@@ -51,18 +51,13 @@ pub(crate) fn typed(literal: Literal, value_type: ValueType) -> Result<ReceiptVa
     }
 }
 
-/// The binary64 equal to `value`, when one is: every integer within ±2^53, and beyond it only
-/// those the format holds exactly (2^53 + 2, 2^63 - 1024 and so on).
+/// Use the same inclusive magnitude limit as times, tolerances and `of` values.
 #[expect(
     clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    reason = "the conversion is checked: the binary64 is kept only when it reads back as the same integer"
+    reason = "all integers within ±2^53 widen exactly"
 )]
 fn exact_real(value: i64) -> Option<f64> {
-    let real = value as f64;
-    // An `f64` of magnitude at most 2^63 converts to `i128` exactly, so the comparison is exact;
-    // `i64::MAX as f64` is 2^63, which is not `i64::MAX`.
-    (real as i128 == i128::from(value)).then_some(real)
+    (value.unsigned_abs() <= crate::MAX_TIME_INTEGER.unsigned_abs()).then_some(value as f64)
 }
 
 /// A short name for a declared type, for refusal sentences.

@@ -208,19 +208,25 @@ fn an_integer_takes_an_integer_token_and_refuses_one_point_zero() {
 }
 
 #[test]
-fn an_integer_token_past_two_to_the_fifty_three_lands_on_a_real_only_when_exact() {
-    let (code, at, _) = refusal(
-        r#""ahu.T": 1.0, "zone.T": 9007199254740993, "n": 3, "b": true, "lim": 5.0"#,
-        "",
-    );
-    assert_eq!(
-        (code, at.as_str()),
-        ("value-not-representable", "scenarios[0].inputs.zone.T")
-    );
-    // 2^53 and 2^53 + 2 are binary64s; each reaches the output with its exact bits.
+fn a_real_refuses_even_exact_integers_outside_the_widening_range() {
+    for token in [
+        "9007199254740993",
+        "9007199254740994",
+        "-18014398509481984",
+        "-9223372036854775808",
+    ] {
+        let (code, at, _) = refusal(
+            &format!(r#""ahu.T": 1.0, "zone.T": {token}, "n": 3, "b": true, "lim": 5.0"#),
+            "",
+        );
+        assert_eq!(
+            (code, at.as_str()),
+            ("value-not-representable", "scenarios[0].inputs.zone.T")
+        );
+    }
     for (token, value) in [
         ("9007199254740992", 9_007_199_254_740_992.0_f64),
-        ("9007199254740994", 9_007_199_254_740_994.0_f64),
+        ("9007199254740994e0", 9_007_199_254_740_994.0_f64),
     ] {
         let receipt = receipt(
             &one(

@@ -212,6 +212,18 @@ pub(super) fn normalize(
             diags.remember_source(start, &node.id);
         }
     }
+    // `AsWritten` reproduces the decoded number, not its lexical kind. Read the original
+    // tokens only once every key has an unambiguous destination.
+    if diags.is_empty()
+        && let Some(bytes) = raw
+        && let Err(error) =
+            crate::integer_tokens::check(doc, bytes, |key| match expand_key(key, table) {
+                KeyExpansion::Own(term) => Some(term),
+                _ => None,
+            })
+    {
+        diags.push(error);
+    }
 }
 
 /// The keys one node was authored with, sorted once and then looked up by binary search (issue

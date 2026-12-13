@@ -40,17 +40,9 @@ fn the_integer_token_minus_zero_lands_on_a_real_as_positive_zero() {
 }
 
 #[test]
-fn an_integer_token_lands_on_a_real_only_when_a_binary64_holds_it_exactly() {
+fn an_integer_token_lands_on_a_real_only_inside_the_widening_range() {
     let two_53: i64 = 1 << 53;
-    for exact in [
-        1,
-        -1,
-        two_53,
-        -two_53,
-        two_53 + 2,
-        i64::MIN,
-        i64::MAX - 1023,
-    ] {
+    for exact in [1, -1, two_53, -two_53, two_53 - 1] {
         #[expect(
             clippy::cast_precision_loss,
             reason = "the oracle of an exact conversion"
@@ -62,11 +54,19 @@ fn an_integer_token_lands_on_a_real_only_when_a_binary64_holds_it_exactly() {
             "{exact}"
         );
     }
-    for inexact in [two_53 + 1, -two_53 - 1, two_53 + 3, i64::MAX, i64::MAX - 1] {
+    for outside in [
+        two_53 + 1,
+        -two_53 - 1,
+        two_53 + 2,
+        -two_53 - 2,
+        i64::MIN,
+        i64::MAX - 1023,
+        i64::MAX,
+    ] {
         assert_eq!(
-            refusal(typed(Literal::Integer(inexact), ValueType::Real)),
+            refusal(typed(Literal::Integer(outside), ValueType::Real)),
             Some(Untyped::NotRepresentable),
-            "{inexact}"
+            "{outside}"
         );
     }
 }

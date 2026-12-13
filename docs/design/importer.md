@@ -152,8 +152,9 @@ Boolean boundary takes no bound.
 The strict schema profile cannot say "at most one item" (`maxItems` is outside it), so the wire reader
 refuses a second item with a typed `WireError` and the schema's `description` for `min` and `max`
 says so. On import, a bound's text (`xsd:double` or `xsd:decimal` typed literal, or a bare JSON
-number) is converted to `f64` exactly as the loader converts it (`str::parse::<f64>`, the conversion
-`oce_cxf::ground` uses), and a test pins bit equality between the imported bound and the engine's
+Real number) is converted to `f64` exactly as the loader converts it. On Real boundaries and
+instance ports, an Integer above 2^53 in magnitude stays an Integer for stage 1 to refuse,
+even if it could widen exactly (issue #719). A test pins bit equality between the imported bound and the engine's
 `InputDefinition` bound for every bounded input in the corpus: the effective input domain is inside
 the content id, so one ulp of drift would move it.
 
@@ -173,7 +174,7 @@ What the engine does with them today, by side:
 The validator checks, at stage 1: a crossed pair is `crossed-bounds` (the engine's code, pre-empted
 with the same string); a bound on a Boolean boundary or a Real literal on an Integer boundary is the
 new author-only `invalid-bound` (pre-empting the engine's `malformed-document`); an Integer literal
-above 2^53 on a Real boundary is `invalid-bound` (no exact Real, as for parameters), and so is an
+above 2^53 in magnitude on a Real boundary is `invalid-bound`, and so is an
 Integer bound on an Integer boundary outside the engine's `i32` domain (decision 6, amended by
 #493). Non-finite
 bounds cannot be spelled in either form; the builder refuses them with `non-finite-bound`, an
@@ -818,8 +819,8 @@ choice open, or the implementation reads a rule more narrowly, the choice is rec
   path whose type the table lacks, `CDL.Types` included, is `unknown-member-type` (the minimal
   importer carried any `CDL.Types` path).
 - **Literals as the loader reads them.** A typed literal's lexical form is parsed untrimmed, as
-  `oce_cxf::ground` parses it (the minimal importer trimmed it); every bound on a Real boundary is
-  read as a Real (an Integer token with `as f64`), so a re-emitted bound reads back equal.
+  `oce_cxf::ground` parses it (the minimal importer trimmed it); every valid bound on a Real
+  boundary is read as a Real. An Integer outside ±2^53 stays an Integer for validation (#719).
 - **The report.** `ImportReport` carries `normalised` and `truncated` beside `dropped`, and each
   `Dropped` its value as written. A block parameter's descriptive attributes are reported like a
   root parameter's; a block port typed by a constant package is normalised and reported like a

@@ -56,7 +56,7 @@ pub enum VerifyErrorKind {
     /// a boolean on an Integer, a number on a Boolean, a boolean on a Real, anything on a String
     /// or Enum parameter.
     ValueTypeMismatch,
-    /// An integer token on a Real port or parameter that no binary64 holds exactly.
+    /// An integer token above 2^53 in magnitude on a Real port or parameter.
     ValueNotRepresentable,
     /// The subject has an Enum boundary input or output: no vector value spells an enumeration
     /// member yet (until #465).

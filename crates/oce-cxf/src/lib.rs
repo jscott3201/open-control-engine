@@ -55,6 +55,7 @@ mod g36_catalog_package_guard;
 mod g36_catalog_tests;
 mod ground;
 mod instance_path_budget;
+mod integer_tokens;
 mod json_members;
 mod json_text;
 mod json_text_read;
@@ -137,6 +138,9 @@ pub enum CxfError {
 ///   written twice on a node, a reference's `@id`, and `@context` or `@graph` written twice are
 ///   refused this way (`duplicate field`), as is a typed literal that writes `@value` or `@type`
 ///   twice; such an error is returned before any repeat below.
+/// - [`CxfError::Validation`] for a bare integer outside `i64` in a compact `S231:value`,
+///   `min`, `max` or `nominal` field (including list elements). `-0` reads as Integer zero.
+///   The shape and repeated-member checks run first. Aliases are checked at import.
 /// - [`CxfError::Validation`] if the document is otherwise read but writes a member twice: one
 ///   [`oce_diag::DiagCode::MalformedDocument`] error for each key of each object that writes it
 ///   more than once, naming the key (512 bytes for a `scheme://` IRI or context term, 64 otherwise,
@@ -153,6 +157,15 @@ pub enum CxfError {
 ///   same way, with one `MalformedDocument` error that says so, never returned as a document with
 ///   no repeat (issue #901; nothing in this crate can cause it).
 pub fn parse_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
+    let mut doc = read_document(bytes)?;
+    integer_tokens::check(&mut doc, bytes, |key| key.strip_prefix("S231:"))
+        .map_err(|error| CxfError::Validation(vec![error]))?;
+    Ok(doc)
+}
+
+/// Import checks the original integer tokens after the property-key rewrite, so aliases
+/// and compact keys are checked together, before any grounding.
+fn read_document(bytes: &[u8]) -> Result<CxfDocument, CxfError> {
     let (parsed, repeats) =
         repeated_members::recording(|| serde_json::from_slice::<CxfDocument>(bytes));
     let document = parsed?;
@@ -266,7 +279,7 @@ pub fn import_cxf(
     opts: &ResolveOptions,
 ) -> Result<(ModelGraph, ValidationReport), CxfError> {
     document_budget::refuse_past_budget(bytes)?;
-    let doc = parse_document(bytes)?;
+    let doc = read_document(bytes)?;
     oce_expr::with_eval_budget(MAX_DOCUMENT_EVAL_FUEL, || {
         resolve::resolve(doc, bytes, opts)
     })

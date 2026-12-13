@@ -3,7 +3,7 @@
 //! A bound is a number literal on a Real or Integer boundary. Stage 1 refuses, per bound: a
 //! non-finite Real (`non-finite-bound`, the engine's code); a bound on a Boolean boundary, a Real
 //! literal on an Integer boundary, or an Integer literal on a Real boundary above 2^53 in magnitude
-//! (no exact Real) (`invalid-bound`, author-only, pre-empting the engine's `malformed-document`).
+//! (`invalid-bound`, pre-empting the engine's `malformed-document` or `grounding-failed`).
 //! An Integer bound on an Integer boundary outside the engine's `i32` Integer domain is refused
 //! as `invalid-bound` too: the engine narrows such a bound to `i32` without a warning, so the
 //! loaded domain would differ from the declared one (decision 6, amended 2026-11-09, #493).

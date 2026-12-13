@@ -31,6 +31,8 @@ fn pulse(amplitude: &str) -> String {
 
 #[test]
 fn an_integer_amplitude_runs_as_written_in_every_integer_spelling() {
+    let mut zero = loaded(&pulse("-0"));
+    assert_eq!(outputs(&mut zero, &[0.0], None), [Value::Integer(0)]);
     // High for the first half of the period, then the offset 0.
     for literal in [
         "3".to_owned(),
@@ -67,9 +69,8 @@ fn a_real_amplitude_is_refused_where_it_ran_on_the_default() {
         "3.5".to_owned(),
         "3e0".to_owned(),
         "35e-1".to_owned(),
-        "-0".to_owned(),
         "-0.0".to_owned(),
-        "9223372036854775808".to_owned(),
+        "9223372036854775808.0".to_owned(),
         typed("3.0", "double"),
         typed("3", "decimal"),
         r#""3.0""#.to_owned(),
@@ -83,6 +84,13 @@ fn a_real_amplitude_is_refused_where_it_ran_on_the_default() {
             ["parameter-kind-mismatch"],
             "{literal}"
         );
+    }
+    for integer in [
+        "9223372036854775808",
+        "-9223372036854775809",
+        "18446744073709551616",
+    ] {
+        assert_eq!(refusal_codes(&pulse(integer)), ["malformed-document"]);
     }
     // A value that is no scalar at all is refused at grounding, as before.
     for literal in ["null", "[3]"] {

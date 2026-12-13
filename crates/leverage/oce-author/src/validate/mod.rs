@@ -102,7 +102,7 @@ mod codes {
     pub const INVALID_SEMANTIC_POINT: &str = "invalid-semantic-point";
     /// A boundary bound the boundary cannot take: a bound on a Boolean boundary, a Real literal on
     /// an Integer boundary, or an Integer above 2^53 in magnitude on a Real boundary (pre-empts the
-    /// engine's `malformed-document`).
+    /// engine's `malformed-document` or `grounding-failed`).
     pub const INVALID_BOUND: &str = "invalid-bound";
     /// A boundary bound is NaN or infinite (the engine's code).
     pub const NON_FINITE_BOUND: &str = "non-finite-bound";

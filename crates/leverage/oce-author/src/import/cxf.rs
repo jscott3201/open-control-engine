@@ -410,7 +410,7 @@ impl<'a> Reader<'a> {
         boundary.quantity = term_attribute(iri, node, "S231:quantity")?.map(str::to_owned);
         boundary.display_unit = unit_attribute(iri, node, DISPLAY_UNIT, self.context)?;
         if let Some(value) = node.get("S231:min") {
-            boundary.min = Some(values::boundary_bound(
+            boundary.min = Some(values::connector_bound(
                 iri,
                 "S231:min",
                 typed.signal,
@@ -418,7 +418,7 @@ impl<'a> Reader<'a> {
             )?);
         }
         if let Some(value) = node.get("S231:max") {
-            boundary.max = Some(values::boundary_bound(
+            boundary.max = Some(values::connector_bound(
                 iri,
                 "S231:max",
                 typed.signal,
@@ -499,7 +499,7 @@ impl<'a> Reader<'a> {
                 let typed = connector_type(port_iri, port, side)?;
                 let bound = |key| {
                     port.get(key)
-                        .map(|value| values::instance_bound(port_iri, key, typed.signal, value))
+                        .map(|value| values::connector_bound(port_iri, key, typed.signal, value))
                         .transpose()
                 };
                 let min = bound("S231:min")?;

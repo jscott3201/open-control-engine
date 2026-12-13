@@ -129,7 +129,17 @@ fn a_bound_disagreeing_with_its_boundary_type_is_a_datatype_mismatch() {
 
 #[test]
 fn a_bound_on_a_real_boundary_is_read_as_the_loader_reads_it() {
-    let exact = 2_i64.pow(53) + 1;
+    let exact = 2_i64.pow(53);
+    for integer in [exact + 1, -exact - 2, 1 << 54, i64::MIN, i64::MAX] {
+        for token in [json!(integer), typed(&integer.to_string(), "integer")] {
+            let bytes = with("TSup", "S231:min", token);
+            assert_eq!(
+                boundary_bounds(&bytes, "TSup").0,
+                Some(Bound::Integer(integer))
+            );
+            assert!(stage_one_codes(&bytes).contains(&"invalid-bound"));
+        }
+    }
     for (value, expected) in [
         (json!(223), 223.0),
         (typed("223", "integer"), 223.0),

@@ -124,6 +124,7 @@ fn the_issues_two_spellings_have_one_content_id_and_it_is_the_real_spellings() {
     assert_ne!(as_written, ISSUE_ID_INTEGER_SPELLING);
     for literal in [
         "0.0".to_owned(),
+        "-0".to_owned(),
         typed("0", "integer"),
         typed("-0", "integer"),
         typed("0", "long"),
@@ -146,6 +147,10 @@ fn a_different_number_and_a_negative_zero_are_still_different_documents() {
     assert_ne!(one, zero);
     assert_eq!(one, content_id(&with_value(PASS_THROUGH, KEEP_K, "1.0")));
     let negative_zero = content_id(&with_value(PASS_THROUGH, KEEP_K, "-0.0"));
+    assert_eq!(
+        negative_zero,
+        content_id(&with_value(PASS_THROUGH, KEEP_K, "-0e0"))
+    );
     assert_ne!(negative_zero, zero);
     assert_ne!(negative_zero, one);
 }
@@ -153,6 +158,8 @@ fn a_different_number_and_a_negative_zero_are_still_different_documents() {
 #[test]
 fn both_spellings_compile_to_the_same_blob_bytes() {
     let as_integer = blob(PASS_THROUGH);
+    assert_eq!(as_integer, blob(&with_value(PASS_THROUGH, KEEP_K, "-0")));
+    assert_ne!(as_integer, blob(&with_value(PASS_THROUGH, KEEP_K, "-0.0")));
     assert_eq!(as_integer, blob(&with_value(PASS_THROUGH, KEEP_K, "0.0")));
     assert_eq!(
         blob(MINIMAL_LOOP),
