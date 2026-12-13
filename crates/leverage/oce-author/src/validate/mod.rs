@@ -312,9 +312,8 @@ pub struct Validated {
 /// each diagnostic back by the namespace of `options` (issue #677).
 ///
 /// [`validate()`] judges the emission under [`EmitOptions::default`]; this judges the caller's.
-/// The two agree wherever the namespace does not change what the engine makes of the document,
-/// which is every namespace [`emit`](fn@crate::emit) accepts, except near the size bound: a
-/// namespace longer or shorter than the default moves the document's size. A caller that writes
+/// A different namespace can push a qualified identity past the 512-byte stage-1 limit
+/// (`invalid-name`) or change whether the emitted document fits the size bound. A caller that writes
 /// the bytes it emits (the `oce emit` verb) uses this, so it never writes a document stage 2 did
 /// not load.
 ///

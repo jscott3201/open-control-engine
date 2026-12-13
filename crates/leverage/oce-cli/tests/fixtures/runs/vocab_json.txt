@@ -927,7 +927,7 @@ exit: 0
     },
     {
       "code": "invalid-name",
-      "meaning": "a declared name is not an identifier, or is a reserved word or keyword",
+      "meaning": "a declared name is not an identifier, is a reserved word or keyword, or its qualified identity exceeds 512 bytes",
       "stage": 1
     },
     {

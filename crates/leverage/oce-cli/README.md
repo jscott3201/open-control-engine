@@ -401,7 +401,9 @@ oce id rule.cxf.jsonld --json     # the report, with content_id
   id is printed, and the finding is in the report (`--json`, or the stderr rendering).
 - **`--namespace`** follows `emit`'s rule (a malformed one is `invalid-namespace`): printable
   ASCII, a scheme other than `S231` before its first `:` (a letter, then letters, digits, `+`,
-  `-` or `.`), and an ending of `#`, `/` or `:`. A namespace never moves the id, because the id
+  `-` or `.`), and an ending of `#`, `/` or `:`. For `emit`, `check` and `id`, the namespace
+  and root prefix count toward the 512-byte limit on each qualified identity (`invalid-name`).
+  A namespace never moves the id, because the id
   leaves the instance namespace out. Until issue #677 the rule asked for no scheme, so `#`, `/`,
   `:`, `_:`, `S231#` and `a#b/` passed and made every IRI relative: `emit` wrote such a document
   with exit `0` and `id` refused it only at the load. Both refuse them now, and stage 2 loads the

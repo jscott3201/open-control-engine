@@ -454,7 +454,7 @@ pub(crate) const STAGE_ONE_MEANINGS: &[(&str, &str)] = &[
     ("empty-sequence", "the sequence has no blocks"),
     (
         "invalid-name",
-        "a declared name is not an identifier, or is a reserved word or keyword",
+        "a declared name is not an identifier, is a reserved word or keyword, or its qualified identity exceeds 512 bytes",
     ),
     (
         "duplicate-name",
