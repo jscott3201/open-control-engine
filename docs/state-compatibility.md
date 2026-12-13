@@ -162,6 +162,8 @@ tag `v0.7.0`. The bump to 0.8.0 changes no layout; `tests/engine_0_7_0_artefacts
 that decode and host restore both report `EngineVersionMismatch` (found 0.7.0).
 `state_engine_0_8_0.hex` repeats that capture on tag `v0.8.0`: `tests/engine_0_8_0_artefacts.rs`
 checks the same typed refusal on 0.9.0 and that the target state is unchanged.
+`tests/engine_0_9_0_artefacts.rs` checks both properties on 0.10.0 with the same capture
+from tag `v0.9.0` (`state_engine_0_9_0.hex`).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -174,7 +176,7 @@ checks the same typed refusal on 0.9.0 and that the target state is unchanged.
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (589,824 bytes for 0.9.0, and none under the byte cap once the patch is above
+this build's version (655,360 bytes for 0.10.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 

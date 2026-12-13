@@ -36,7 +36,7 @@ exit: 0
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.9.0"
+      "S231:translationSoftwareVersion": "0.10.0"
     },
     {
       "@id": "urn:oce:author:stage_zero_hold.cooSta",
@@ -262,4 +262,4 @@ exit: 0
 --- stderr
 tests/fixtures/inputs/stage_zero_hold.oce:12:42: warning[stage-zero-hold] cooSta.holdDuration: `holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change
 tests/fixtures/inputs/stage_zero_hold.oce:13:42: warning[stage-zero-hold] heaSta.holdDuration: `holdDuration` on block `CDL.Integers.Stage` is 0, so `y` can latch for good and stop following `u`, as in the source `Stage.mo`: at `pre_y_start` if `u` starts outside [-h, h], at the top stage `n`, or at 0 after `u < 0`; set a hold longer than zero, such as one frame period, to re-arm the block after each change
-oce emit tests/fixtures/inputs/stage_zero_hold.oce: 6416 bytes of CXF on stdout; 2 warning finding(s)
+oce emit tests/fixtures/inputs/stage_zero_hold.oce: 6417 bytes of CXF on stdout; 2 warning finding(s)

@@ -283,10 +283,10 @@
     "mode": "exact"
   },
   "content_id": "oce:canon1:2c57b4fd222a41d0d1e7ba2dbe1b2cef850af7655acfbda98a00e62c391a006a",
-  "engine_version": "0.9.0",
+  "engine_version": "0.10.0",
   "kind": "vectors",
   "passed": true,
-  "receipt_id": "receipt:fnv1a128:aa4323155569dffeb0937ec4fba1f628",
+  "receipt_id": "receipt:fnv1a128:ce6c2ca6a0c206135c48276f3b9c4932",
   "schema": "oce/receipt/v1",
   "spec_id": "spec:fnv1a128:c6d0ebb89a743bcc7f48f556abeacf58",
   "timings": {

@@ -259,11 +259,10 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 
 ## What `development` carries
 
-After the `v0.9.0` tag, `development` carries 0.9.0 until the first change to a format's bytes
-or meaning bumps the workspace to the next milestone's version (standing rule 10). The format
+`development` carries 0.10.0 for library integration. Blobs and snapshots written by
+`v0.9.0` are refused with `EngineVersionMismatch` (standing rule 10). The format
 revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
-requires explicit owner authorization. The changelog's
-[unreleased section](../CHANGELOG.md#unreleased) lists what has merged since the tag.
+requires explicit owner authorization. See the [0.10.0 changelog](../CHANGELOG.md#0100).
 
 ## Open follow-ups
 
