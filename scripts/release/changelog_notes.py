@@ -4,7 +4,7 @@
     changelog_notes.py --version 0.1.0 [--changelog CHANGELOG.md] [--allow-empty] \
         [--max-chars 120000 --full-url URL]
 
-A section runs from its `## [<name>]` heading to the next level-2 heading,
+A section runs from its `## [<name>]` or `## X.Y.Z` heading to the next level-2 heading,
 ignoring headings inside fenced code blocks. The heading itself is left out.
 The script fails if the section is missing or empty; with --allow-empty (dry
 runs), an empty section gives a one-line placeholder instead. Unreleased
@@ -23,7 +23,8 @@ import re
 import sys
 from pathlib import Path
 
-HEADING = re.compile(r"^## \[([^\]]+)\]")
+# Engine releases through 0.10.0 have bare version headings. Keep their bytes intact.
+HEADING = re.compile(r"^## (?:\[([^\]]+)\]|(\d+\.\d+\.\d+))(?=\s|$)")
 FENCE = re.compile(r"^\s*(```|~~~)")
 FENCE_RUN = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 
@@ -37,7 +38,7 @@ class EmptySection(NotesError):
 
 
 def extract(text, name):
-    """Return the body of the `## [name]` section, without its heading."""
+    """Return the named section's body, without its heading."""
     lines = text.splitlines()
     start = None
     in_fence = False
@@ -53,7 +54,7 @@ def extract(text, name):
                 end = i
                 break
             m = HEADING.match(line)
-            if m and m.group(1).strip().lower() == name.lower():
+            if m and (m.group(1) or m.group(2)).lower() == name.lower():
                 start = i + 1
     if start is None:
         raise NotesError(f"CHANGELOG.md has no '## [{name}]' section")

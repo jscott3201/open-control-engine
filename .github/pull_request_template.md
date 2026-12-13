@@ -22,7 +22,7 @@ Goldens: `git status --porcelain -- tools/golden-gen/goldens` → <!-- "prints n
 
 ## Checklist
 
-- [ ] Each behaviour, surface or published-claim change has a [fragment](https://github.com/jscott3201/open-control-engine/blob/development/changelog.d/README.md) citing the issue `(#N)` with absolute links only. Breaking changes include a `-migration.md` fragment. `python3 scripts/changelog.py check` passes.
+- [ ] Behaviour, surface and published-claim changes have one [fragment](https://github.com/jscott3201/open-control-engine/blob/development/changelog.d/README.md) per distinct impact, citing `(#N)` with absolute links only. Mark `**Breaking (API):**` (name the crate), `**Breaking (format):**` or `**CLI:**` as applicable. Migration fragments cover every break, including CLI breaks. `python3 scripts/changelog.py check` passes.
 - [ ] Docs that named what changed are updated in this PR
 - [ ] `.github/workflows/ci.yml` untouched (frozen), and the strict-bit evidence tests (`crates/oce-conformance/tests/strict_bits/*`) untouched — or the issue says to and the PR says so
 - [ ] No `--all-features`, no `unsafe`, no `todo!`, no database or async below `oce-api`, no absolute paths or UUID-shaped strings

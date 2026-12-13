@@ -2206,6 +2206,8 @@ for workflow in "$ci" "$merge" "$release"; do
   require_live_matrix_selectors "$workflow"
   require_build_env_untouched "$workflow"
 done
+require_job_pattern "$release" 'gate' '^          fetch-depth: 0( #.*)?$' \
+  'fetch full history for release changelog pins'
 require_job_pattern "$release" 'gate' '^[[:space:]]*(- )?run: bash \.agents/gate\.sh full$' \
   'the release gate executes the gate script in full mode'
 require_job_order "$release" 'gate' "$no_std_targets" 'run: bash .agents/gate.sh full' \

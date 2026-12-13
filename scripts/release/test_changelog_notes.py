@@ -9,6 +9,8 @@ from pathlib import Path
 
 import changelog_notes as notes
 
+ENGINE_CHANGELOG = Path(__file__).resolve().parents[2] / "CHANGELOG.md"
+
 SAMPLE = """# Changelog
 
 Intro text.
@@ -45,6 +47,16 @@ not a heading inside a fence
 
 
 class ExtractTests(unittest.TestCase):
+    def test_unbracketed_engine_release_is_an_exact_match(self):
+        text = ENGINE_CHANGELOG.read_text(encoding="utf-8")
+        expected = text.split("## 0.10.0\n\n", 1)[1].split("\n## 0.9.0\n", 1)[0]
+        self.assertEqual(notes.extract(text, "0.10.0"), expected)
+        with self.assertRaises(notes.NotesError):
+            notes.extract(text, "0.10")
+        for heading in ("0.10.0-rc", "[0.10.0]suffix"):
+            with self.assertRaises(notes.NotesError):
+                notes.extract(f"## {heading}\n\nOther.\n", "0.10.0")
+
     def test_versioned_section_excludes_heading_and_stops_at_next(self):
         body = notes.extract(SAMPLE, "1.2.0")
         self.assertTrue(body.startswith("### Fixed\n"))
@@ -173,6 +185,14 @@ class IssueRefsTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
+    def test_unbracketed_engine_release_title(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = notes.main(
+                ["--changelog", str(ENGINE_CHANGELOG), "--version", "0.10.0", "--title"]
+            )
+        self.assertEqual((code, out.getvalue()), (0, "open-control-engine v0.10.0\n"))
+
     def run_main(self, *args):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "CHANGELOG.md")

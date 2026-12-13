@@ -142,8 +142,10 @@ the strict-bit binaries — observations, not qualification; see
 
 Pull requests merged on the previous host before the October 2026 move to GitHub share numbers
 with GitHub PRs (#332 names two different changes). Cite GitHub PRs as `(GitHub #N)` in docs.
-From 0.11.0, add one [fragment](../changelog.d/README.md) per behaviour, surface or published-claim
-change in the same PR, citing the issue `(#N)`. Breaking changes also need a migration fragment.
+From 0.11.0, changes to behaviour, surface or published claims need one
+[fragment](../changelog.d/README.md) per distinct impact in the same PR, citing the issue `(#N)`.
+Use `**Breaking (API):**` (name the crate), `**Breaking (format):**` or `**CLI:**` as applicable.
+One migration fragment can cover all breaks in a change, including CLI breaks.
 Assembly links the commit instead of citing the PR.
 
 Native strict-bit evidence is re-established on every PR: the strict-bit matrix in `pr-gate.yml`

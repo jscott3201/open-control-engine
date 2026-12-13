@@ -64,7 +64,7 @@ review comment before building (`design-note-first`).
 
 **Build.** One PR may close several issues when they are related or grouped around the same
 feature or the same files (owner decision of 2026-11-21): the body says `Closes #A`, `Closes #B`,
-and the PR adds one [fragment](changelog.d/README.md) per behaviour. Keep the diff to the scope of the issues
+and the PR adds one [fragment](changelog.d/README.md) per distinct impact. Keep the diff to the scope of the issues
 it closes; a fix you notice elsewhere is a new issue, not a drive-by.
 
 **Prove.** Before opening the PR run, first-hand and on the final head, fmt, clippy and rustdoc on
@@ -121,7 +121,9 @@ catalog, import and content-id counts do not include it.
 `refactor(api): …`). Body: `Closes #N`, what changed and why in two paragraphs, the gate tail, the
 goldens line, the fragments and the docs you updated. Every behaviour, surface or published-claim
 change gets a `changelog.d/<issue>-<slug>.md` fragment **in the same PR** citing the issue `(#N)`.
-Breaking changes also need a `-migration.md` fragment. Use absolute links and run
+Mark `**Breaking (API):**` (name the crate), `**Breaking (format):**` or `**CLI:**` as applicable.
+Every break, including CLI breaks, needs migration steps; one `-migration.md` fragment can
+cover several impacts of a change. Use absolute links and run
 `python3 scripts/changelog.py check`. Assembly adds the commit link. A fix round pushes to
 the **same branch**; never a second PR for the same work.
 

@@ -499,6 +499,11 @@ jobs:
       - run: bash .github/scripts/check-golden-gen-anti-tautology.sh
   gate:
     steps:
+      - uses: actions/checkout@89abcdef0123456789abcdef0123456789abcdef # v4
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+          persist-credentials: false
+          fetch-depth: 0
       - run: rustup target add thumbv7em-none-eabihf riscv32imac-unknown-none-elf wasm32-unknown-unknown
       - run: |
           rustup target add wasm32-wasip1
@@ -2143,6 +2148,7 @@ remove_package_publication_contract() {
 }
 
 shallow_changelog() { edit_pr_gate "$1" 's/fetch-depth: 0/fetch-depth: 1/'; }
+shallow_release_changelog() { edit_release_gate "$1" 's/fetch-depth: 0/fetch-depth: 1/'; }
 preview_instead_of_check() { edit_pr_gate "$1" 's/changelog.py check/changelog.py preview/'; }
 drop_changelog_tests() { edit_pr_gate "$1" '/test_changelog\.py/d'; }
 drop_notes_tests() { edit_pr_gate "$1" '/test_changelog_notes\.py/d'; }
@@ -3703,6 +3709,7 @@ run_case missing-golden-gen-firewall fail remove_golden_gen_firewall \
 run_case missing-package-publication-contract fail remove_package_publication_contract \
   "run package publication hostile controls"
 run_case shallow-changelog fail shallow_changelog 'fetch full history for changelog pins'
+run_case shallow-release-changelog fail shallow_release_changelog 'fetch full history for release changelog pins'
 run_case preview-only fail preview_instead_of_check 'check changelog fragments'
 run_case missing-changelog-tests fail drop_changelog_tests 'test changelog assembly and pinning'
 run_case missing-notes-tests fail drop_notes_tests 'test changelog release notes'

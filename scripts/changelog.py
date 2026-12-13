@@ -518,9 +518,11 @@ class Changelog:
         head, body, rest = self.read()
         if not fragments and not allow_empty:
             raise ChangelogError(f"no fragments in {FRAGMENT_DIR}/ to assemble")
-        heading = re.compile(rf"^## \[{re.escape(version)}\]", re.IGNORECASE)
+        # Engine releases through 0.10.0 use bare versions; never reassemble one.
+        escaped = re.escape(version)
+        heading = re.compile(rf"^## (?:\[{escaped}\]|{escaped})(?=\s|$)", re.IGNORECASE)
         if any(heading.match(line) for line in rest):
-            raise ChangelogError(f"CHANGELOG.md already has a '## [{version}]' section")
+            raise ChangelogError(f"CHANGELOG.md already has a section for {version}")
 
         while body and not body[-1].strip():
             body = body[:-1]

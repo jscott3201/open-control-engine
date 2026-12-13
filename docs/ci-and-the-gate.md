@@ -463,7 +463,7 @@ bash .agents/gate.sh roundtrip    # roundtrip   — the blob round trip: record 
 
 The local pre-push hook always checks default-no-db. It skips clippy only if every pushed
 range is known and touches only root `*.md`, `LICENSE-MIT`, `LICENSE-APACHE` or files under
-`docs/`, `site/`, `.github/`, `scripts/`, `.agents/` or `.githooks/`. This is separate from
+`docs/`, `changelog.d/`, `site/`, `.github/`, `scripts/`, `.agents/` or `.githooks/`. This is separate from
 CI lane selection: a workflow edit still runs every lane.
 
 The gate script's row for a PR's paths is **batched** (owner decision of 2026-11-21). The proof a
@@ -487,7 +487,7 @@ building release-codegen test binaries, about three times per PR.
 
 | The PR's changed paths | Local proof | What it adds to the row above |
 | --- | --- | --- |
-| docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the gate fixtures and the documentation checks (staging, mdBook build, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
+| docs only | `bash .agents/gate.sh docs` | fmt, the file-size cap, the no-secret scan, the package/authority/product contract and its controls, the changelog checks, the gate fixtures and the documentation checks (staging, mdBook build, links): the always-on jobs of `pr-gate.yml`. Nothing is compiled. |
 | `crates/leverage/**`, docs, the root `README.md` | `bash .agents/gate.sh leverage` | the leverage lane (each member's fmt, clippy, rustdoc, nextest and cargo-machete) and the README lane (the Quickstart byte-pin and its execution) |
 | anything else (the engine lane), the core four, `oce-cxf` and `oce-api` included | `bash .agents/gate.sh` | everything that compiles the engine, in debug codegen: the database-free check, the golden-gen firewall, the facade compiler contract, cargo-machete, clippy, build, the bare-metal cell, rustdoc, cargo-deny, the determinism subset, the strict-bit corpus and the two input-hygiene audits |
 | a pin advance (`third_party/**`, `tools/reference-catalog/**`, or either of the two pin-guard files `scripts/ci/proof-row.sh` lists), `.agents/gate.sh` itself, `.config/nextest.toml` or `scripts/ci/install-wasmtime.sh` | `bash .agents/gate.sh full` | the determinism subset and the strict-bit step under release codegen, the workspace suite in debug and release codegen, the doctests, the blob matrix artifact and the blob round trip |
@@ -1096,6 +1096,7 @@ with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitH
    python3 scripts/changelog.py check
    python3 scripts/changelog.py preview
    python3 scripts/changelog.py assemble --version "$version" --date YYYY-MM-DD
+   python3 scripts/changelog.py check --no-fragments
    ```
 
    Substitute the planned tag date for `YYYY-MM-DD`. Write `### Release highlights` by hand

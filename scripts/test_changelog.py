@@ -485,6 +485,15 @@ class AssembleTests(unittest.TestCase):
                 ORDERED,
             )
 
+    def test_unbracketed_engine_release_cannot_be_assembled_again(self):
+        history = CHANGELOG.replace("## [1.0.0]", "## 0.10.0")
+        with Repo(history, {"1-a.md": fragment("Fixed", "- A (#1).")}) as repo:
+            code, _, err = repo.run("assemble", "--version", "0.10.0")
+            self.assertEqual(code, 1)
+            self.assertIn("already has a section for 0.10.0", err)
+            self.assertEqual(repo.changelog.read_text(encoding="utf-8"), history)
+            self.assertTrue((repo.dir / "1-a.md").exists())
+
     def test_refusals_change_nothing(self):
         cases = {
             "existing version": (

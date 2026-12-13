@@ -50,7 +50,9 @@ the architecture and invariants are the design of record.
 For each behaviour, surface or published-claim change, add a
 [`changelog.d/<issue>-<slug>.md` fragment](changelog.d/README.md) in the same PR.
 Describe the impact on hosts or consumers, cite the issue `(#N)` and use absolute links.
-Mark breaking changes and add a separate `-migration.md` fragment. Run
+Write one fragment per distinct impact. Mark `**Breaking (API):**` (name the crate),
+`**Breaking (format):**` or `**CLI:**` as applicable. Cover every breaking impact, including
+CLI breaks, in a separate `-migration.md` fragment; one can cover the whole change. Run
 `python3 scripts/changelog.py check` and review `python3 scripts/changelog.py preview`.
 Assembly adds the commit link at release time.
 
@@ -102,7 +104,7 @@ shares the same gates:
 - **pre-commit:** `cargo fmt --all --check` + file-size cap + no-secret scan.
 - **pre-push:** always runs the default-no-db gate. It skips `cargo clippy --workspace --locked -- -D warnings`
   only when every pushed range is known and every changed path is a root `*.md`, `LICENSE-MIT`
-  or `LICENSE-APACHE`, or under `docs/`, `site/`, `.github/`, `scripts/`, `.agents/` or
+  or `LICENSE-APACHE`, or under `docs/`, `changelog.d/`, `site/`, `.github/`, `scripts/`, `.agents/` or
   `.githooks/`. Everything else, including new branches and deleted refs, runs clippy.
 
 Escape hatches: `git commit/push --no-verify` (once) or `export OCE_SKIP_HOOKS=1` (whole shell
