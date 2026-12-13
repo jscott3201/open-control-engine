@@ -182,6 +182,8 @@ pub fn run_vectors(
     }
     let mut body = vector_body(set, &bound, scenarios);
     drop(bound.seed);
+    #[cfg(test)]
+    crate::reuse_tests::scoring();
     if set.mutants().is_some_and(|listed| !listed.is_empty()) {
         body.mutants = Some(crate::mutants::score(
             &mut runs,
@@ -281,6 +283,15 @@ impl Runs<'_> {
     }
 }
 
+fn edited_content_id(engine: &Engine, subject: &str) -> Result<String, VerifyError> {
+    #[cfg(test)]
+    crate::reuse_tests::read_id();
+    engine
+        .content_id()
+        .map_err(|error| bind::setup_failed(subject, "the edited content id", &error))
+        .map(|id| id.to_string())
+}
+
 /// One scenario's run on a fresh child of the subject or mutant seed.
 pub(crate) fn run_scenario(
     runs: &Runs<'_>,
@@ -296,12 +307,7 @@ pub(crate) fn run_scenario(
     let content_id = if edits.is_empty() {
         None
     } else {
-        Some(
-            engine
-                .content_id()
-                .map_err(|error| bind::setup_failed(subject, "the edited content id", &error))?
-                .to_string(),
-        )
+        Some(edited_content_id(&engine, subject)?)
     };
     let replay = replay_of(
         engine,

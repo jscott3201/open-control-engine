@@ -371,7 +371,7 @@
       "type": "object"
     },
     "scenarios": {
-      "description": "The scenarios, in order. At most 4,096; each runs on a freshly loaded sequence.",
+      "description": "The scenarios, in order. At most 4,096; each runs on a fresh engine started from the validated sequence.",
       "items": {
         "$ref": "#/$defs/Scenario"
       },

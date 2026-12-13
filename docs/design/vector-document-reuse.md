@@ -65,8 +65,9 @@ must detach before resume writes (`params.rs:355–369`). Child construction pro
 
 Paths below are in `crates/leverage/oce-verify/`. Keep the subject report and original id.
 After binding names and checking budgets, turn the engine from `src/bind.rs:170` into the
-subject seed in `Bound`. In `validate_one`, after boundary and identity checks, put the mutant
-seed in `BoundMutant` (`src/mutants.rs:58–67,164–234`). Map `NotPristine` and all three child
+subject seed in `Bound`. In `validate_one`, after boundary and identity checks, form a mutant
+seed for its trials only. Keeping it in `BoundMutant` until scoring was the retention alternative
+rejected by the census below. Map `NotPristine` and all three child
 errors through `bind::setup_failed` (`src/bind.rs:151–158`): `replay-failed` / `engine-setup`
 at the document or trial/scenario path. Initial load and edit refusals keep their own codes;
 a fallback reload failure is also `engine-setup` at `mutants[i]`.
@@ -75,13 +76,14 @@ Use one fresh child per distinct non-empty edit trial in first-use order, subjec
 before any frame (`src/bind.rs:216–248`, `src/mutants.rs:136–161`). Start another per scenario,
 apply the same passes, read `content_id()` only for non-empty edits and build new slots, source,
 replay and trace (`src/run.rs:283–311,324–390`). Drop each child on completion or refusal.
-Release the subject seed after its scenarios, each mutant seed after scoring or skipping it,
-and all on error. Keep the shared pairing budget, subject-pass gate and first catch in file
+Release each validation seed before validating the next mutant and the subject seed before
+scoring. Release each reloaded seed after scoring that mutant and all seeds on error.
+Keep the shared pairing budget, subject-pass gate and first catch in file
 order (`src/run.rs:252–266`, `src/mutants.rs:278–299,335–365`).
 
 On a completed run, CXF loads fall from at most `(1 + m) * (1 + e + s)` to `1 + m` when
 seeds are retained. Under the fallback a completed run makes at most `1 + 2m` loads.
-Up to 256 mutant seeds coexist (`src/limits.rs:138–139`). **No state template:** the words
+Under the rejected alternative up to 256 mutant seeds would coexist (`src/limits.rs:138–139`). **No state template:** the words
 alone can cost 32 MiB per seed (`crates/oce-graph/src/lib.rs:360`). Budget retained engine
 heap as `S(subject) + sum S(mutant) + max C(document)`, where `S` counts the seed's owned
 allocations including its graph once, and `C` is one live child's incremental peak, including

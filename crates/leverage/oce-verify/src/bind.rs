@@ -171,26 +171,34 @@ pub(crate) fn setup_failed(subject: impl Into<String>, call: &str, error: &OcErr
     )
 )]
 pub(crate) enum Document {
-    Seed(oce_api::RunSeed),
+    Seed(oce_api::RunSeed, #[cfg(test)] crate::reuse_tests::LiveSeed),
     #[cfg(test)]
     Reload(Vec<u8>),
 }
 
 impl Document {
-    pub(crate) fn new(engine: Engine, place: &str, _bytes: &[u8]) -> Result<Self, VerifyError> {
+    pub(crate) fn new(
+        engine: Engine,
+        place: &str,
+        #[cfg(test)] bytes: &[u8],
+    ) -> Result<Self, VerifyError> {
         #[cfg(test)]
         if crate::reuse_tests::reloading() {
-            return Ok(Self::Reload(_bytes.to_vec()));
+            return Ok(Self::Reload(bytes.to_vec()));
         }
-        engine
+        let seed = engine
             .into_run_seed()
-            .map(Self::Seed)
-            .map_err(|(_, error)| setup_failed(place, "forming a run seed", &error))
+            .map_err(|(_, error)| setup_failed(place, "forming a run seed", &error))?;
+        Ok(Self::Seed(
+            seed,
+            #[cfg(test)]
+            crate::reuse_tests::LiveSeed::new(),
+        ))
     }
 
     pub(crate) fn fresh(&self, place: &str) -> Result<Engine, VerifyError> {
         match self {
-            Self::Seed(seed) => seed
+            Self::Seed(seed, ..) => seed
                 .fresh_engine()
                 .map_err(|error| setup_failed(place, "starting a fresh engine", &error)),
             #[cfg(test)]
@@ -259,7 +267,12 @@ pub(crate) fn bind<'a>(
     let edit_lists = crate::edit_lists::distinct(&edits, &scenarios);
     let work = crate::budget::Work::of(set, &scenarios, edit_lists.len(), subject, supplied);
     crate::budget::check(&work, &scenarios, set.envelope(), limits)?;
-    let seed = Document::new(engine, "subject", subject)?;
+    let seed = Document::new(
+        engine,
+        "subject",
+        #[cfg(test)]
+        subject,
+    )?;
     for (first, list) in edit_lists.resolved() {
         try_edits(&seed, &list, &format!("scenarios[{first}]"))?;
     }

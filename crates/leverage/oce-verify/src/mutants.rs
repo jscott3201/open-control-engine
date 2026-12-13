@@ -228,7 +228,14 @@ fn validate_one<'a>(
         ));
     }
     drop(slots);
-    let seed = bind::Document::new(engine, &place, bytes)?;
+    #[cfg(test)]
+    let _held_slots = crate::reuse_tests::validation(&engine);
+    let seed = bind::Document::new(
+        engine,
+        &place,
+        #[cfg(test)]
+        bytes,
+    )?;
     Ok((
         BoundMutant {
             path: mutant.path().to_owned(),
@@ -390,7 +397,12 @@ fn scoring_seed(bytes: &[u8], place: &str) -> Result<bind::Document, VerifyError
     engine
         .load_cxf(bytes)
         .map_err(|error| bind::setup_failed(place, "a fresh load of the mutant", &error))?;
-    bind::Document::new(engine, place, bytes)
+    bind::Document::new(
+        engine,
+        place,
+        #[cfg(test)]
+        bytes,
+    )
 }
 
 #[cfg(test)]

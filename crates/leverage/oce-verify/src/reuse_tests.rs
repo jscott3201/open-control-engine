@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use oce_api::{Engine, Value};
+use oce_api::{Engine, ExecutionMode, Value};
 use oce_replay::{EngineRefusal, RefusalRow, Trace};
 
 use crate::{
@@ -35,12 +35,98 @@ struct ReplayEvidence {
 struct Capture {
     loads: BTreeMap<Vec<u8>, usize>,
     evidence: Evidence,
+    live: usize,
+    validation_peak: usize,
+    scoring_peak: usize,
+    scoring: bool,
+    modes: Vec<ExecutionMode>,
+    fail_validation: Option<usize>,
+    id_reads: usize,
 }
 
 thread_local! {
     static RELOAD: Cell<bool> = const { Cell::new(false) };
     static LOADS: Cell<usize> = const { Cell::new(0) };
     static CAPTURE: RefCell<Option<Capture>> = const { RefCell::new(None) };
+}
+
+struct Scope {
+    reload: bool,
+    loads: usize,
+    capture: Option<Capture>,
+}
+
+impl Scope {
+    fn enter(reload: bool, capture: Option<Capture>) -> Self {
+        Self {
+            reload: RELOAD.replace(reload),
+            loads: LOADS.replace(0),
+            capture: CAPTURE.replace(capture),
+        }
+    }
+}
+
+impl Drop for Scope {
+    fn drop(&mut self) {
+        RELOAD.set(self.reload);
+        LOADS.set(self.loads);
+        CAPTURE.set(self.capture.take());
+    }
+}
+
+fn observe(f: impl FnOnce(&mut Capture)) {
+    CAPTURE.with_borrow_mut(|slot| {
+        if let Some(capture) = slot {
+            f(capture);
+        }
+    });
+}
+
+/// Travels with the seed, including when a document moves into a collection.
+pub(crate) struct LiveSeed;
+
+impl LiveSeed {
+    pub(crate) fn new() -> Self {
+        observe(|c| {
+            c.live += 1;
+            let peak = if c.scoring {
+                &mut c.scoring_peak
+            } else {
+                &mut c.validation_peak
+            };
+            *peak = (*peak).max(c.live);
+        });
+        Self
+    }
+}
+
+impl Drop for LiveSeed {
+    fn drop(&mut self) {
+        observe(|c| c.live -= 1);
+    }
+}
+
+pub(crate) fn scoring() {
+    observe(|c| {
+        c.scoring = true;
+        c.scoring_peak = c.live;
+    });
+}
+
+pub(crate) fn read_id() {
+    observe(|c| c.id_reads += 1);
+}
+
+/// Holding a generation reference makes this particular load non-pristine.
+pub(crate) fn validation(engine: &Engine) -> Option<oce_api::FrameSlots> {
+    let mut slots = None;
+    observe(|c| {
+        if c.fail_validation == Some(c.modes.len()) {
+            slots = Some(engine.frame_slots().unwrap());
+        }
+        c.modes.push(engine.execution_mode());
+    });
+    slots
 }
 
 pub(crate) fn reloading() -> bool {
@@ -143,8 +229,7 @@ fn short_clocks_measure_the_cost_of_repeated_starts() {
         let inputs = VectorInputs::new(doc).with_mutants(supplied);
         let mut previous = None;
         for (reload, loads) in [true, false].into_iter().zip(expected) {
-            RELOAD.set(reload);
-            LOADS.set(0);
+            let _scope = Scope::enter(reload, None);
             let start = std::time::Instant::now();
             let result = run_vectors(&set, &inputs, &VerifyOptions::default()).unwrap();
             println!(
@@ -205,9 +290,9 @@ fn reload_and_seed_match_every_checked_in_receipt_at_every_chunk_size() {
         let set = VectorSet::from_json_bytes(&case.set, &VerifyLimits::default()).unwrap();
         let mutants = case.mutant_inputs();
         let inputs = VectorInputs::new(&case.subject).with_mutants(&mutants);
-        for reload in [true, false] {
-            RELOAD.set(reload);
-            for chunk_frames in [0, 1, 7, usize::MAX] {
+        for chunk_frames in [0, 1, 7, usize::MAX] {
+            let [reloads, starts] = [true, false].map(|reload| {
+                let _scope = Scope::enter(reload, None);
                 let options = VerifyOptions {
                     chunk_frames,
                     ..VerifyOptions::default()
@@ -219,6 +304,10 @@ fn reload_and_seed_match_every_checked_in_receipt_at_every_chunk_size() {
                     "{} reload={reload}, chunk={chunk_frames}",
                     case.name
                 );
+                LOADS.get()
+            });
+            if set.scenarios().len() > 1 {
+                assert!(reloads > starts, "{} chunk={chunk_frames}", case.name);
             }
         }
     }
@@ -230,8 +319,7 @@ fn compare(
     counts: &[(usize, usize)],
 ) -> Result<crate::Receipt, VerifyError> {
     let run = |reload| {
-        RELOAD.set(reload);
-        CAPTURE.set(Some(Capture::default()));
+        let _scope = Scope::enter(reload, Some(Capture::default()));
         let result = run_vectors(set, inputs, &VerifyOptions::default()).map(|run| run.receipt);
         let capture = CAPTURE.take().unwrap();
         let docs = std::iter::once(inputs.subject).chain(inputs.mutants.iter().map(|(_, b)| *b));
@@ -249,6 +337,15 @@ fn compare(
             let starts: usize = counts.iter().map(|(before, _)| before - 1).sum();
             assert_eq!(capture.evidence.tables.len(), starts);
             assert!(capture.evidence.runs.len() >= set.scenarios().len());
+            assert_eq!(
+                capture.id_reads,
+                capture
+                    .evidence
+                    .runs
+                    .iter()
+                    .filter(|r| r.id.is_some())
+                    .count()
+            );
         }
         (result, capture.evidence)
     };
@@ -260,6 +357,87 @@ fn compare(
         new.as_ref().map(|r| r.to_canonical_json())
     );
     new
+}
+
+fn ahu_run(fail_subject: bool, capture: Capture) -> (Result<crate::Receipt, VerifyError>, Capture) {
+    let _scope = Scope::enter(false, Some(capture));
+    let mut text = support::mutant_set();
+    if fail_subject {
+        text = text.replacen("\"equals\": false", "\"equals\": true", 1);
+    }
+    let result = support::run_mutants(
+        &text,
+        &support::library_subject("AHU-0016"),
+        &support::ahu_mutants(),
+    );
+    (result.map(|run| run.receipt), CAPTURE.take().unwrap())
+}
+
+#[test]
+fn validation_holds_only_subject_and_one_mutant_and_scoring_only_one_mutant() {
+    let (result, c) = ahu_run(false, Capture::default());
+    assert!(result.unwrap().header.passed);
+    assert_eq!(c.validation_peak, 2, "validation peak");
+    assert_eq!(c.scoring_peak, 1, "scoring peak");
+    assert_eq!(c.live, 0);
+}
+
+fn assert_ahu_loads(c: &Capture, per_mutant: usize) {
+    let mutants = support::ahu_mutants();
+    assert_eq!(
+        c.loads.values().sum::<usize>(),
+        1 + per_mutant * mutants.len()
+    );
+    assert_eq!(c.loads[&support::library_subject("AHU-0016")], 1);
+    for (_, bytes) in mutants {
+        assert_eq!(c.loads[&bytes], per_mutant);
+    }
+}
+
+#[test]
+fn scored_mutants_load_once_for_validation_and_once_for_all_scenarios() {
+    let (result, c) = ahu_run(false, Capture::default());
+    assert!(result.unwrap().header.passed);
+    assert_ahu_loads(&c, 2);
+}
+
+#[test]
+fn failing_subject_leaves_every_mutant_at_one_validation_load() {
+    let (result, c) = ahu_run(true, Capture::default());
+    assert!(!result.unwrap().header.passed);
+    assert_ahu_loads(&c, 1);
+}
+
+#[test]
+fn unedited_subject_and_mutant_scenarios_skip_edited_content_id_reads() {
+    let (result, c) = ahu_run(false, Capture::default());
+    assert!(result.unwrap().header.passed);
+    assert!(!c.evidence.runs.is_empty());
+    assert_eq!(c.id_reads, 0);
+}
+
+#[test]
+fn every_mutant_is_validated_in_reference_mode() {
+    let (result, c) = ahu_run(false, Capture::default());
+    assert!(result.unwrap().header.passed);
+    assert_eq!(c.modes, [ExecutionMode::Reference; 3]);
+}
+
+#[test]
+fn validation_seed_failure_names_the_offending_mutant_before_replay() {
+    let (result, c) = ahu_run(
+        false,
+        Capture {
+            fail_validation: Some(1),
+            ..Capture::default()
+        },
+    );
+    let error = result.unwrap_err();
+    assert_eq!(error.code(), "replay-failed");
+    assert_eq!(error.cause(), Some("engine-setup"));
+    assert_eq!(error.subject(), "mutants[1]");
+    assert!(c.evidence.runs.is_empty());
+    assert_eq!(c.live, 0);
 }
 
 #[test]
