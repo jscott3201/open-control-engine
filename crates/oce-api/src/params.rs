@@ -340,7 +340,8 @@ impl Engine {
     /// somehow fails to re-instantiate (unreachable on an already-loaded model);
     /// [`OcError::Build`] carrying [`oce_graph::BuildError::StateTooLarge`] if the edited
     /// state-sizing parameters push the re-seeded `[S]` state past
-    /// [`oce_graph::MAX_STATE_WORDS`], or [`oce_graph::BuildError::ConstructedTooLarge`] if the
+    /// [`oce_graph::MAX_STATE_WORDS`] or the allocator refuses the state-word reservation
+    /// within that limit; [`oce_graph::BuildError::ConstructedTooLarge`] if the
     /// re-instantiated blocks exceed [`oce_graph::MAX_CONSTRUCTED_WORDS`] (unreachable while no
     /// editable parameter sizes a block's buffers: the loaded model was within the budget).
     /// A Checked rebuild can return [`OcError::CheckedLoad`] for an empty extremum
