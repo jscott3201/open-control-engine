@@ -119,6 +119,8 @@ const KEYS: &[(&str, DiagCode)] = &[
     ("S231:unit;", DiagCode::MalformedDocument),
     ("<S231:unit>", DiagCode::MalformedDocument),
     ("@unit", DiagCode::MalformedDocument),
+    ("@un it", DiagCode::MalformedDocument),
+    ("@has Input", DiagCode::MalformedDocument),
     ("@S231:unit", DiagCode::MalformedDocument),
     ("@S231:unit.", DiagCode::MalformedDocument),
     ("@S231: unit", DiagCode::MalformedDocument),

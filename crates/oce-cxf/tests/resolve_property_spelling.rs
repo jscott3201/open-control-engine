@@ -40,6 +40,35 @@ fn a_wrapped_term_cannot_hide_a_non_ascii_binding() {
 }
 
 #[test]
+fn spaced_keyword_look_alikes_must_compact_to_a_modeled_name() {
+    let mut context = upstream_context();
+    context["vendor"] = json!(format!("{S231}unit"));
+    let doc = document(context);
+    let plain = rendered(&doc);
+    for key in [
+        "@value",
+        "@language",
+        "@index",
+        "@ven dor",
+        "@un its",
+        "@has Inputs",
+    ] {
+        assert_eq!(
+            rendered(&with(doc.clone(), PORT, key, Json::Null)),
+            plain,
+            "{key}"
+        );
+    }
+    for key in ["@un it", "@has Input", "@ h as  DisplayUnit"] {
+        let errors = refusal(&with(doc.clone(), PORT, key, Json::Null));
+        assert_eq!(errors.len(), 1, "{key}");
+        assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+        assert_eq!(errors[0].subject.as_deref(), Some(PORT));
+        assert!(errors[0].message.contains(key), "{errors:?}");
+    }
+}
+
+#[test]
 fn wrapper_candidates_use_the_ordinary_spelling_checks_once() {
     let mut context = upstream_context();
     context["s"] = json!(format!("{S231}{}", ".".repeat(8192)));

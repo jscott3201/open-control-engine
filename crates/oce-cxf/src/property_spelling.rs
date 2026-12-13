@@ -184,7 +184,14 @@ fn authority_miss(iri: Iri<'_>) -> KeyMeaning {
 fn unwrapped(key: &str) -> Option<&str> {
     key.strip_prefix('@')
         .filter(|inner| {
-            key != "@value" && (inner.contains(':') || bare_modeled_name(inner).is_some())
+            // Only a modeled bare name can masquerade as a keyword. An arbitrary
+            // @name must not pick up the context binding of `name`.
+            key != "@value"
+                && (inner.contains(':')
+                    || bare_modeled_name(
+                        super::without_whitespace(inner).as_deref().unwrap_or(inner),
+                    )
+                    .is_some())
         })
         .or_else(|| key.strip_prefix("_:"))
         .or_else(|| key.strip_prefix('<')?.strip_suffix('>'))
