@@ -77,7 +77,7 @@ pub use document_budget::{
 pub use dto::{Context, CxfDocument, CxfValue, IriRef, Node, OneOrMany, TermAttr, TypedLiteral};
 pub use json_members::JsonMembers;
 pub use json_text::JsonText;
-pub use oce_diag::is_format_or_control;
+pub use oce_diag::{is_cxf_invisible, is_format_or_control};
 pub use resolve::{ImportMode, ResolveOptions, ValidationReport};
 pub use unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES, QUDT_UNITS, unit_of_iri};
 

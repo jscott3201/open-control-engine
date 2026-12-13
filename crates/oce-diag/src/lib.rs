@@ -25,7 +25,7 @@
 //! that closes with one [`DiagCode::ResourceLimitExceeded`] error (issues #695 and #726), and the
 //! quoting its closing error and the producers' messages share: [`identifier_excerpt`] and
 //! [`reader_text_excerpt`] include the marker within the field limit, and [`visible`] escapes
-//! each Unicode format or control character ([`is_format_or_control`]).
+//! each CXF invisible character ([`is_cxf_invisible`]).
 
 use std::fmt;
 use std::sync::Arc;
@@ -35,8 +35,8 @@ mod quoting;
 
 pub use diagnostic_list::{DiagnosticList, MAX_DIAGNOSTIC_TEXT_BYTES};
 pub use quoting::{
-    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_format,
-    is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
+    EXCERPT_BYTES, FORMAT_RANGES, IDENTIFIER_BYTES, identifier_excerpt, is_cxf_invisible,
+    is_format, is_format_or_control, quoted_identifier, reader_text_excerpt, visible,
 };
 
 /// How severe a [`Diagnostic`] is. Only [`Severity::Error`] fails a load; warnings and info are

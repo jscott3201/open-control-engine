@@ -50,7 +50,7 @@
 //!   keeps its IRI node, with the expanded IRI where it has one, and is refused where the node is
 //!   read ([`crate::resolve`]'s term-shape rule, `non-subset-construct`); nothing is refused
 //!   here. A term the shape rule refuses for another reason (a key beside `@id`, a blank `@id`, a
-//!   format or control character) is left exactly as written, so that refusal quotes the authored
+//!   CXF invisible character) is left exactly as written, so that refusal quotes the authored
 //!   text, and so is an `@id` that holds whitespace, which is no IRI. See [`read_unit_iris`].
 //!
 //! Deliberately excluded from expansion: the [`crate::dto::TermAttr::Iri`] arm of `quantity` (a
@@ -81,7 +81,7 @@
 //! guard. A value that is a compact IRI through another active prefix is also refused: recursive
 //! context-term expansion is outside the subset, and retaining the compact spelling would split
 //! canonical identity. Any other value shape is refused as `MalformedDocument`, and so is a term
-//! whose name, or whose absolute IRI, carries a Unicode format or control character (issue #691):
+//! whose name, or whose absolute IRI, carries a CXF invisible character (issue #691):
 //! every token read through it would carry a character no reader can see. A term **spelled
 //! as an IRI or a compact IRI** (a `:` anywhere but first or last, or a `/` anywhere) must bind its
 //! own expansion, or it is refused as `MalformedDocument`: a whole-token term match wins over
@@ -122,7 +122,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::dto::{Context, CxfDocument, IriRef, Node, OneOrMany, TermAttr};
 use crate::excerpt::quoted;
-use crate::format_controls::{describe, first_format_or_control};
+use crate::format_controls::{describe, first_invisible};
 use crate::json_text::JsonText;
 use crate::resolve::term_shape;
 use crate::unit_iri::unit_of_iri;
@@ -326,7 +326,7 @@ fn merge_context_entries<'a>(
             diags.raise(|| blank_node_term_refusal(value));
             continue;
         }
-        if let Some(found) = first_format_or_control(term) {
+        if let Some(found) = first_invisible(term) {
             diags.raise_on(term, || invisible_in_context(term, "its name", found));
             continue;
         }
@@ -336,7 +336,7 @@ fn merge_context_entries<'a>(
             Some(iri) => {
                 // Held to an IRI that would otherwise be bound: one that is refused for its form
                 // keeps that refusal alone.
-                let invisible = first_format_or_control(iri).filter(|_| is_absolute_iri(iri));
+                let invisible = first_invisible(iri).filter(|_| is_absolute_iri(iri));
                 if let Some(found) = invisible {
                     diags.raise_on(term, || {
                         let part =
@@ -409,7 +409,7 @@ fn merge_context_entries<'a>(
 }
 
 /// The refusal of the `@context` term `term`, whose `part` (its name, or the IRI it binds)
-/// carries the format or control character `found` (issue #691; owner ruling of 2026-11-28).
+/// carries the CXF invisible character `found` (issue #691; owner ruling of 2026-11-28).
 ///
 /// Every key, typing token and `@id` read through the term would carry a character no reader can
 /// see, and none of them writes it: refused once, where the context is read. Authored text is
@@ -422,8 +422,7 @@ fn invisible_in_context(term: &str, part: &str, found: char) -> Diagnostic {
         DiagCode::MalformedDocument,
         format!(
             "@context term `{quoted}` carries {} in {part}, which no reader can see; every token \
-             read through the term would carry it; write the term without format or control \
-             characters",
+             read through the term would carry it; write the term without invisible characters",
             describe(found),
         ),
     )
@@ -719,7 +718,7 @@ fn expand_node(
 ///   spelling.
 ///
 /// A term the shape rule already refuses ([`term_shape::problem`]) is left as written: a blank
-/// `@id` or one carrying a format or control character is never expanded, even where a `@context`
+/// `@id` or one carrying a CXF invisible character is never expanded, even where a `@context`
 /// term of that exact spelling exists, so the document cannot use a binding to launder a term no
 /// reader can see. An `@id` that holds whitespace anywhere is left as written too: no IRI holds
 /// any, so it is no identifier to look up, whatever term the `@context` declares under that

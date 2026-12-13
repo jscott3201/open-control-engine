@@ -1,13 +1,11 @@
 //! The CXF importer refuses a term (`S231:unit`, `S231:quantity`, `S231:displayUnit`) carrying a
-//! Unicode format (`Cf`) or control (`Cc`) character as `wrong-shape` naming the key, on every
+//! CXF invisible character as `wrong-shape` naming the key, on every
 //! role it reads one: a boundary's string, and a sequence or block parameter's string, typed
 //! literal `@value` or IRI node `@id` (issue #629; owner ruling of 2026-11-12). The character
-//! class is the engine loader's own, reached through the facade (`oce_api::is_format_or_control`),
+//! class is the engine loader's own, reached through the facade (`oce_api::is_cxf_invisible`),
 //! and the last test holds the two readers to the same verdict on each character.
-//!
-//! Before, such a term imported: none of these characters is blank to `str::trim`.
 
-use oce_api::{DiagCode, Engine, is_format_or_control};
+use oce_api::{DiagCode, Engine, is_cxf_invisible};
 use oce_author::{ImportError, ImportErrorKind, ImportOptions, SourceForm, import_cxf};
 use serde_json::{Value as Json, json};
 
@@ -23,7 +21,14 @@ const TERMS: [&str; 3] = ["S231:unit", "S231:quantity", "S231:displayUnit"];
 /// hyphen, two bidirectional controls, an astral tag, NUL, U+0001, U+001F, DEL and a C1 control,
 /// and the controls that are also whitespace (tab, line feed, U+000B, U+000C, carriage return,
 /// U+0085).
-const INVISIBLE: [char; 19] = [
+const INVISIBLE: [char; 26] = [
+    '\u{FE0F}',
+    '\u{034F}',
+    '\u{3164}',
+    '\u{E0100}',
+    '\u{A0}',
+    '\u{2028}',
+    '\u{2029}',
     '\u{200B}',
     '\u{FEFF}',
     '\u{2060}',
@@ -45,11 +50,8 @@ const INVISIBLE: [char; 19] = [
     '\u{85}',
 ];
 
-/// Characters outside `Cf` and `Cc` that the rule leaves alone: a no-break space, a line
-/// separator, a variation selector, a Hangul filler, a private-use character, `°` and `µ`.
-const OUTSIDE: [char; 7] = [
-    '\u{A0}', '\u{2028}', '\u{FE0F}', '\u{3164}', '\u{E000}', '°', 'µ',
-];
+/// Private use and visible symbols are outside the refused class.
+const OUTSIDE: [char; 3] = ['\u{E000}', '°', 'µ'];
 
 fn golden() -> Json {
     let text = std::fs::read_to_string(fixture("emit/econ_enable.cxf.json")).expect("golden");
@@ -82,7 +84,7 @@ fn refusal(doc: &Json) -> (String, ImportErrorKind) {
             assert!(
                 !shown
                     .chars()
-                    .any(|c| is_format_or_control(c) || INVISIBLE.contains(&c)),
+                    .any(|c| is_cxf_invisible(c) || INVISIBLE.contains(&c)),
                 "the refusal carries an invisible character as it is: {shown:?}"
             );
             (error.subject, error.kind)
@@ -154,7 +156,7 @@ fn an_invisible_character_is_refused_at_every_position_on_every_role_and_form() 
 }
 
 #[test]
-fn visible_terms_and_what_the_rule_does_not_name_still_import() {
+fn visible_and_private_use_terms_still_import() {
     for c in OUTSIDE {
         let text = format!("K{c}");
         for key in TERMS {
@@ -195,6 +197,130 @@ fn visible_terms_and_what_the_rule_does_not_name_still_import() {
         for key in ["S231:min", "S231:max"] {
             import(&with(node, key, &json!("yMin\u{200B}")))
                 .unwrap_or_else(|e| panic!("{node} {key}: {e}"));
+        }
+    }
+}
+
+#[test]
+fn padded_terms_are_refused_but_internal_spaces_survive() {
+    for node in [BOUNDARY, PARAMETER, BLOCK_PARAMETER] {
+        for key in TERMS {
+            import(&with(node, key, &json!("m s"))).expect("internal space");
+            for text in [" K", "K "] {
+                for value in forms(node, text) {
+                    assert_eq!(refusal(&with(node, key, &value)), wrong_shape(node, key));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn invisible_keys_and_typing_tokens_are_refused_without_echoing_them() {
+    let root = "urn:oce:author:econ_enable";
+    for c in INVISIBLE {
+        let key = format!("S231:u{c}nit");
+        assert_eq!(
+            refusal(&with(BOUNDARY, &key, &json!("K"))),
+            (
+                BOUNDARY.to_owned(),
+                ImportErrorKind::UnknownKey {
+                    key: oce_api::quoted_identifier(&key)
+                }
+            )
+        );
+        for (node, key, value) in [
+            (root, "@type", json!(format!("urn:example:a{c}b"))),
+            (
+                root,
+                "@type",
+                json!(["S231:Block", format!("urn:example:a{c}b")]),
+            ),
+            (
+                "urn:oce:author:econ_enable.sub",
+                "@type",
+                json!(format!(
+                    "urn:a{c}b#Buildings.Controls.OBC.CDL.Reals.Subtract"
+                )),
+            ),
+            (
+                PARAMETER,
+                "S231:isOfDataType",
+                json!({"@id":format!("S231:Re{c}al")}),
+            ),
+        ] {
+            assert_eq!(refusal(&with(node, key, &value)), wrong_shape(node, key));
+        }
+    }
+    for key in ["S231:ｕnit", "S231:u\u{E000}nit"] {
+        assert!(matches!(
+            refusal(&with(BOUNDARY, key, &json!("K"))).1,
+            ImportErrorKind::UnknownKey { .. }
+        ));
+    }
+}
+
+#[test]
+fn long_unknown_keys_are_bounded_before_escaping() {
+    let key = format!("S231:\u{034F}{}tail", "x".repeat(8192));
+    let (subject, ImportErrorKind::UnknownKey { key }) =
+        refusal(&with(BOUNDARY, &key, &json!("K")))
+    else {
+        panic!("expected unknown key");
+    };
+    assert_eq!(subject, BOUNDARY);
+    assert!(key.starts_with("S231:\\u{034F}"));
+    assert!(key.ends_with('…'));
+    assert!(key.len() < 530);
+}
+
+#[test]
+fn a_catalog_typed_constant_refuses_terms_even_without_a_datatype() {
+    for (family, value) in [
+        ("Integers", json!(1)),
+        ("Logical", json!(true)),
+        ("Reals", json!(1)),
+    ] {
+        let mut doc = golden();
+        let graph = doc["@graph"].as_array_mut().unwrap();
+        let block = "urn:oce:author:econ_enable.hys";
+        let id = format!("{block}.k");
+        let owner = graph.iter_mut().find(|n| n["@id"] == block).unwrap();
+        owner["@type"] = json!(format!(
+            "http://example.org#Buildings.Controls.OBC.CDL.{family}.Sources.Constant"
+        ));
+        owner["S231:hasParameter"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"@id":id}));
+        graph.push(json!({"@id":id,"S231:value":value}));
+        import(&doc).expect("control imports");
+        for key in TERMS {
+            let mut case = doc.clone();
+            case["@graph"].as_array_mut().unwrap().last_mut().unwrap()[key] = json!("K");
+            if family == "Reals" {
+                import(&case).expect("an integer literal can bind a Real");
+            } else {
+                assert_eq!(refusal(&case), wrong_shape(&id, key));
+            }
+        }
+    }
+}
+
+#[test]
+fn integer_and_boolean_parameters_cannot_carry_terms() {
+    for (kind, value) in [("Integer", json!(1)), ("Boolean", json!(true))] {
+        for key in TERMS {
+            let mut doc = with(PARAMETER, key, &json!("K"));
+            let node = doc["@graph"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|n| n["@id"] == PARAMETER)
+                .unwrap();
+            node["S231:isOfDataType"]["@id"] = json!(format!("S231:{kind}"));
+            node["S231:value"] = value.clone();
+            assert_eq!(refusal(&doc), wrong_shape(PARAMETER, key));
         }
     }
 }

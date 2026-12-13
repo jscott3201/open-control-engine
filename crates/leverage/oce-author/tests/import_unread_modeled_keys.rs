@@ -76,7 +76,7 @@ fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
     (
         subject.to_owned(),
         ImportErrorKind::UnknownKey {
-            key: key.to_owned(),
+            key: oce_api::quoted_identifier(key),
         },
     )
 }

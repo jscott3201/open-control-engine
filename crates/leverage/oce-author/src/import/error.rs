@@ -42,7 +42,7 @@ pub enum StrictJson {
     },
     /// An object writes one key twice (`serde_json` would keep the last value).
     DuplicateKey {
-        /// The repeated key.
+        /// The repeated key (a bounded, escaped excerpt for CXF).
         key: String,
     },
     /// An integer token (no fraction or exponent) outside the `i64` range (`serde_json` would
@@ -123,16 +123,16 @@ pub enum ImportErrorKind {
     LimitExceeded(Limit),
     /// A property, top-level key or `@context` term the form does not define.
     UnknownKey {
-        /// The key.
+        /// The key (a bounded, escaped excerpt for CXF).
         key: String,
     },
     /// A CXF `@context` that spells the S231 vocabulary in a namespace other than the one the
     /// engine reads: `S231` bound to another IRI, or any term bound to the namespace written
     /// through release 0.4.0.
     NamespaceMismatch {
-        /// The `@context` term.
+        /// A bounded, escaped excerpt of the `@context` term.
         term: String,
-        /// The IRI the document binds.
+        /// A bounded, escaped excerpt of the IRI the document binds.
         found: String,
         /// The IRI the engine reads the vocabulary in.
         expected: &'static str,
@@ -393,7 +393,8 @@ impl fmt::Display for ImportErrorKind {
 pub struct ImportError {
     /// The source form being read.
     pub source: SourceForm,
-    /// Where the refusal sits: a node `@id` (CXF), a JSON path (v0), or `document`.
+    /// Where the refusal sits: a bounded, escaped node `@id` excerpt (CXF), a JSON path
+    /// (v0), or `document`.
     pub subject: String,
     /// What was refused.
     pub kind: ImportErrorKind,

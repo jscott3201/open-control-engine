@@ -114,7 +114,7 @@ fn relative(owner: &str, slot: &str, token: &str) -> Diagnostic {
 }
 
 /// Typing tokens with no absolute form, each as the document writes it.
-const RELATIVE: [&str; 13] = [
+const RELATIVE: [&str; 12] = [
     // The bare class paths the re-stamped fixtures wrote.
     "CDL.Reals.Add",
     "Buildings.Controls.OBC.CDL.Reals.Sources.Constant",
@@ -130,9 +130,8 @@ const RELATIVE: [&str; 13] = [
     "S2310 :Block",
     " http://example.org#Block",
     "http://example.org#Block\u{a0}",
-    // A character before `S231:` that is no scheme letter: a fullwidth S, the Hangul filler.
+    // A character before `S231:` that is no scheme letter: a fullwidth S. Invisible fillers fail earlier.
     "\u{FF33}231:ExtensionBlock",
-    "\u{3164}S231:ExtensionBlock",
 ];
 
 #[test]
@@ -223,14 +222,21 @@ fn a_more_specific_refusal_of_the_same_token_wins_and_is_the_only_one() {
                       or data type, a term the engine writes, a registered CDL block class, or a \
                       CDL or G36 enumeration type by its full path)";
     for (token, code, message) in [
+        (
+            "\u{3164}S231:ExtensionBlock",
+            DiagCode::MalformedDocument,
+            format!(
+                "@type `\\u{{3164}}S231:ExtensionBlock` on node `{SUB}` carries U+3164, a \
+                 default-ignorable character, which no reader can see; write the type without invisible characters"
+            ),
+        ),
         // A format or control character.
         (
             "\u{200B}Block",
             DiagCode::MalformedDocument,
             format!(
                 "@type `\\u{{200B}}Block` on node `{SUB}` carries U+200B, a format character \
-                 (Cf), which no reader can see; write the type without format or control \
-                 characters"
+                 (Cf), which no reader can see; write the type without invisible characters"
             ),
         ),
         // An S231 term once its surrounding whitespace is trimmed.

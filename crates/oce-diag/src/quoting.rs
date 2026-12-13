@@ -2,11 +2,11 @@
 //! reader can see written as an escape (GitHub #641; owner ruling of 2026-11-12).
 //!
 //! Each diagnostic producer bounds authored identifiers ([`identifier_excerpt`]) and free text
-//! ([`reader_text_excerpt`]) before rendering it. [`visible`] escapes each Unicode format or
-//! control character as `\u{…}`. Both limits include the truncation marker.
+//! ([`reader_text_excerpt`]) before rendering it. [`visible`] escapes each CXF invisible
+//! character as `\u{…}`. Both limits include the truncation marker.
 //!
-//! A character is a format or control character when its Unicode general category is `Cf`
-//! (format) or `Cc` (control):
+//! [`is_cxf_invisible`] includes default ignorables and non-ASCII separators in addition to
+//! the two general categories recognized by [`is_format_or_control`]:
 //!
 //! - **`Cc`** is decided by [`char::is_control`], which the standard library defines as exactly
 //!   that category: U+0000 to U+001F and U+007F to U+009F, 65 code points.
@@ -43,7 +43,7 @@ pub fn identifier_excerpt(text: &str) -> Cow<'_, str> {
     bounded_excerpt(text, IDENTIFIER_BYTES)
 }
 
-/// Render an identifier for display, escaping controls and format characters after cutting
+/// Render an identifier for display, escaping CXF invisible characters after cutting
 /// on a UTF-8 boundary. The pre-escape text, including `…` when cut, fits [`IDENTIFIER_BYTES`]. Never
 /// use the returned text as a lookup key.
 #[must_use]
@@ -121,8 +121,7 @@ pub fn is_format(c: char) -> bool {
         .is_ok()
 }
 
-/// Whether `c` is a Unicode format (`Cf`) or control (`Cc`) character: one no reader of a
-/// document can see.
+/// Whether `c` is a Unicode format (`Cf`) or control (`Cc`) character.
 ///
 /// `Cc` is [`char::is_control`]: U+0000 to U+001F and U+007F to U+009F, the tab, the line feed,
 /// the carriage return and U+0085 among them. `Cf` is the 170 code points Unicode 17.0.0 assigns
@@ -132,22 +131,67 @@ pub fn is_format(c: char) -> bool {
 /// line or paragraph separator (U+2028, U+2029: category `Z`), not a variation selector or a
 /// combining mark (`M`), not a private-use, surrogate or unassigned code point (`Co`, `Cs`, `Cn`).
 ///
-/// It is the one decision of which characters the CXF readers refuse in a typing token (a `@type`
-/// value or `isOfDataType` reference) and in a `unit`, `quantity` or `displayUnit` term, so the
-/// engine's loader and the authoring importer cannot disagree on it (GitHub #641, issue #629);
-/// `oce-cxf` and the facade re-export it. It never panics and allocates nothing.
+/// For CXF input and diagnostic escaping use the broader [`is_cxf_invisible`].
 #[must_use]
 pub fn is_format_or_control(c: char) -> bool {
     c.is_control() || is_format(c)
 }
 
-/// `text` with each format or control character ([`is_format_or_control`]) written as `\u{…}`
+/// Whether CXF refuses `c` in property keys, terms and typing tokens. Unicode 17.0.0:
+/// `Cc`, `Cf`, `Default_Ignorable_Code_Point` and all separators except ASCII space.
+/// This includes invisible fillers and variation selectors that are neither controls nor
+/// format characters. No normalization or private-use restriction. Allocation-free and total.
+#[must_use]
+pub fn is_cxf_invisible(c: char) -> bool {
+    // Generated inclusive union; source excerpts and exhaustive oracle in oce-cxf
+    // (tests/fixtures/unicode/README.md). Coalesce overlaps and adjacent points.
+    const RANGES: &[(u32, u32)] = &[
+        (0x0000, 0x001F),
+        (0x007F, 0x00A0),
+        (0x00AD, 0x00AD),
+        (0x034F, 0x034F),
+        (0x0600, 0x0605),
+        (0x061C, 0x061C),
+        (0x06DD, 0x06DD),
+        (0x070F, 0x070F),
+        (0x0890, 0x0891),
+        (0x08E2, 0x08E2),
+        (0x115F, 0x1160),
+        (0x1680, 0x1680),
+        (0x17B4, 0x17B5),
+        (0x180B, 0x180F),
+        (0x2000, 0x200F),
+        (0x2028, 0x202F),
+        (0x205F, 0x206F),
+        (0x3000, 0x3000),
+        (0x3164, 0x3164),
+        (0xFE00, 0xFE0F),
+        (0xFEFF, 0xFEFF),
+        (0xFFA0, 0xFFA0),
+        (0xFFF0, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0000, 0xE0FFF),
+    ];
+    if c.is_ascii() {
+        return c.is_ascii_control();
+    }
+    let code = u32::from(c);
+    RANGES
+        .get(RANGES.partition_point(|&(_, end)| end < code))
+        .is_some_and(|&(start, _)| start <= code)
+}
+
+/// `text` with each CXF invisible character ([`is_cxf_invisible`]) written as `\u{…}`
 /// (at least four upper-case hex digits), so a message never carries one as it is. Never panics;
 /// it allocates only when it escapes.
 #[must_use]
 pub fn visible(text: &str) -> Cow<'_, str> {
     use std::fmt::Write;
-    let mut hidden = text.match_indices(is_format_or_control).peekable();
+    let mut hidden = text.match_indices(is_cxf_invisible).peekable();
     if hidden.peek().is_none() {
         return Cow::Borrowed(text);
     }
@@ -219,6 +263,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn printable_ascii_is_visible_and_non_ascii_separators_are_escaped() {
+        for c in '\0'..='\u{7f}' {
+            assert_eq!(is_cxf_invisible(c), !(' '..='~').contains(&c));
+        }
+        assert_eq!(
+            visible("a b\u{A0}\u{1680}\u{2028}\u{2029}\u{3000}\u{034F}\u{E0100}"),
+            "a b\\u{00A0}\\u{1680}\\u{2028}\\u{2029}\\u{3000}\\u{034F}\\u{E0100}"
+        );
     }
 
     #[test]

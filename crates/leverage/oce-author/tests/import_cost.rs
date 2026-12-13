@@ -219,10 +219,14 @@ fn many_refused_keys_on_a_long_node_id_cost_one_refusal_that_names_the_id_once()
         let (info, refusal) = measured(&document);
         let refusal = refusal.unwrap_or_else(|| panic!("{keys} keys: the document imported"));
         // One refusal, whatever the node carries: the name is too long to be an identifier, and
-        // the `@id` is the refusal's subject and nowhere else in it.
+        // the `@id` appears only as a bounded excerpt in the subject.
         assert_eq!(
             refusal,
-            ImportError::new(SourceForm::Cxf, id.as_str(), ImportErrorKind::InvalidName),
+            ImportError::new(
+                SourceForm::Cxf,
+                format!("{}…", &id[..509]),
+                ImportErrorKind::InvalidName
+            ),
             "{keys} keys"
         );
         assert!(refusal.kind.to_string().len() <= 128, "{}", refusal.kind);

@@ -1,5 +1,5 @@
-//! A §7.4.1 term (`S231:unit`, `S231:quantity`, `S231:displayUnit`) carrying a Unicode format
-//! (`Cf`) or control (`Cc`) character is refused as `malformed-document`, subject the node, on
+//! A §7.4.1 term (`S231:unit`, `S231:quantity`, `S231:displayUnit`) carrying a CXF invisible
+//! character is refused as `malformed-document`, subject the node, on
 //! every role and in every term form (issue #629; owner ruling of 2026-11-12, the rule GitHub #641
 //! applies to a typing token). The message names the first such code point and quotes the term as
 //! an excerpt with each such character written `\u{…}`, never as it is.
@@ -12,7 +12,7 @@
 //! this refusal, since nothing trims them away. Every refusal is pinned as the complete diagnostic
 //! list, stated by hand.
 
-use oce_cxf::{CxfError, ResolveOptions, import_cxf, is_format_or_control};
+use oce_cxf::{CxfError, ResolveOptions, import_cxf, is_cxf_invisible};
 use oce_diag::{DiagCode, Diagnostic};
 use serde_json::{Map, Value as Json, json};
 
@@ -36,7 +36,7 @@ const BLOCKS: usize = 4;
 /// zero-width space, a byte-order mark, U+2060, U+180E, a soft hyphen, two bidirectional controls
 /// and an astral tag; the control characters NUL, two more C0 controls (U+001F is no whitespace),
 /// DEL and a C1 control.
-const INVISIBLE: [(char, &str); 13] = [
+const INVISIBLE: [(char, &str); 17] = [
     ('\u{200B}', "U+200B, a format character (Cf)"),
     ('\u{FEFF}', "U+FEFF, a format character (Cf)"),
     ('\u{2060}', "U+2060, a format character (Cf)"),
@@ -50,16 +50,23 @@ const INVISIBLE: [(char, &str); 13] = [
     ('\u{1F}', "U+001F, a control character (Cc)"),
     ('\u{7F}', "U+007F, a control character (Cc)"),
     ('\u{9F}', "U+009F, a control character (Cc)"),
+    ('\u{FE0F}', "U+FE0F, a default-ignorable character"),
+    ('\u{034F}', "U+034F, a default-ignorable character"),
+    ('\u{3164}', "U+3164, a default-ignorable character"),
+    ('\u{E0100}', "U+E0100, a default-ignorable character"),
 ];
 
 /// The control characters that are also Unicode `White_Space`, which `str::trim` removes.
-const WHITESPACE_CONTROLS: [(char, &str); 6] = [
+const WHITESPACE_CONTROLS: [(char, &str); 9] = [
     ('\t', "U+0009, a control character (Cc)"),
     ('\n', "U+000A, a control character (Cc)"),
     ('\u{B}', "U+000B, a control character (Cc)"),
     ('\u{C}', "U+000C, a control character (Cc)"),
     ('\r', "U+000D, a control character (Cc)"),
     ('\u{85}', "U+0085, a control character (Cc)"),
+    ('\u{A0}', "U+00A0, a non-ASCII separator"),
+    ('\u{2028}', "U+2028, a non-ASCII separator"),
+    ('\u{2029}', "U+2029, a non-ASCII separator"),
 ];
 
 /// A term's three forms, each wrapping its lexical text.
@@ -213,7 +220,7 @@ fn refusal(doc: &Json) -> Vec<Diagnostic> {
         for text in [diag.message.as_str(), subject] {
             assert!(
                 !text.chars().any(|c| {
-                    is_format_or_control(c)
+                    is_cxf_invisible(c)
                         || INVISIBLE
                             .iter()
                             .chain(&WHITESPACE_CONTROLS)
@@ -513,22 +520,8 @@ fn the_earlier_refusals_come_first_and_the_term_is_refused_once() {
 }
 
 #[test]
-fn visible_terms_and_what_the_rule_does_not_name_still_load() {
-    // Visible non-ASCII units, and characters outside Cf and Cc: a no-break space (Zs), a line
-    // separator (Zl), a variation selector (Mn), a Hangul filler (Lo) and a private-use character
-    // (Co). Outside the ruling, they load as before.
-    for text in [
-        "°C",
-        "m³/h",
-        "µS/cm",
-        "Ω",
-        "deg\u{A0}C",
-        "K\u{2028}",
-        "K\u{FE0F}",
-        "K\u{3164}",
-        "K\u{E000}",
-        "K ",
-    ] {
+fn visible_and_private_use_terms_still_load() {
+    for text in ["°C", "m³/h", "µS/cm", "Ω", "m s", "K\u{E000}"] {
         for term in TERMS {
             for form in FORMS {
                 // A `unit` or `displayUnit` IRI node is read through the closed unit table
@@ -584,6 +577,24 @@ fn visible_terms_and_what_the_rule_does_not_name_still_load() {
         Some(BLOCKS)
     );
 }
+
+#[test]
+fn padded_terms_are_refused_in_every_form() {
+    for node in ROLES {
+        for key in TERMS {
+            for form in FORMS {
+                for text in [" K", "K "] {
+                    let diags = refusal(&with(base(), node, key, form.wrap(text)));
+                    assert_eq!(diags.len(), 1);
+                    assert_eq!(diags[0].code, DiagCode::MalformedDocument);
+                    assert!(diags[0].message.contains("surrounding whitespace"));
+                }
+            }
+        }
+    }
+}
+
+mod attribute_policy;
 
 #[test]
 fn every_invisible_term_in_a_document_is_reported_in_a_stable_order() {

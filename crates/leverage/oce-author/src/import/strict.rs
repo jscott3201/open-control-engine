@@ -258,7 +258,13 @@ impl<'de> Visitor<'de> for Strict<'_> {
             self.check_string(&key)?;
             if object.contains_key(&key) {
                 return Err(self.refuse(ImportErrorKind::NotStrictJson(
-                    StrictJson::DuplicateKey { key },
+                    StrictJson::DuplicateKey {
+                        key: if self.bounds.is_none() {
+                            oce_api::quoted_identifier(&key)
+                        } else {
+                            key
+                        },
+                    },
                 )));
             }
             let value = map.next_value_seed(inner)?;

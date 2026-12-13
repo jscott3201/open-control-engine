@@ -1,4 +1,22 @@
-# Unicode general categories `Cc` and `Cf`
+# Unicode 17.0.0 CXF invisible characters
+
+The shared `oce_diag::is_cxf_invisible` table covers characters that can hide a
+spelling change or introduce a visually ambiguous space or line boundary. It
+does not fold look-alikes or classify private-use characters as invisible.
+`char::UNICODE_VERSION` and every scalar are checked against the union in
+`invisible_policy_matches_the_unicode_union_on_every_scalar`.
+
+In addition to the `Cc` and `Cf` excerpt below, extract the separator sections
+with `sed -n '1,8p;3500,3526p' DerivedGeneralCategory.txt` and the default
+ignorables with `sed -n '1,8p;10703,10750p' DerivedCoreProperties.txt` from
+`https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt` (SHA-256
+`24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08`).
+To regenerate, take the inclusive hexadecimal intervals before `;` on all
+non-comment data lines in the three excerpts. Remove U+0020 (ordinary spaces
+inside lexical terms are significant), sort, and merge overlapping or adjacent
+intervals. The result is 4,289 code points in 29 ranges.
+
+## General categories `Cc` and `Cf`
 
 `DerivedGeneralCategory-17.0.0-Cc-Cf.txt` is a verbatim excerpt of the Unicode Character Database
 file `extracted/DerivedGeneralCategory.txt`, version 17.0.0. It is the independent source the unit

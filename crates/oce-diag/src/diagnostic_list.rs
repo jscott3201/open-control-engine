@@ -48,7 +48,7 @@
 use std::fmt::{self, Write as _};
 use std::ops::Deref;
 
-use crate::quoting::{IDENTIFIER_BYTES, is_format_or_control, quoted_identifier};
+use crate::quoting::{IDENTIFIER_BYTES, is_cxf_invisible, quoted_identifier};
 use crate::{DiagCode, Diagnostic};
 
 /// The most message and subject text, in bytes, the diagnostics of one list hold together: 8 MiB,
@@ -105,7 +105,7 @@ impl DiagnosticList {
         }
         if !self.displayed_subjects
             && let Some(subject) = &mut diagnostic.subject
-            && (subject.len() > IDENTIFIER_BYTES || subject.contains(is_format_or_control))
+            && (subject.len() > IDENTIFIER_BYTES || subject.contains(is_cxf_invisible))
         {
             *subject = quoted_identifier(subject).into();
         }

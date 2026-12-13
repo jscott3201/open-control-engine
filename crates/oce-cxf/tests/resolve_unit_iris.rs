@@ -43,13 +43,27 @@ fn declares(term: &str, unit: &str) -> (Option<String>, Option<String>, Option<S
     }
 }
 
-/// The refusal of the unmapped IRI `iri` (as the message quotes it) for `term` on `node`.
+/// A malformed lexical form is refused before the closed-table lookup.
 fn unmapped(node: &str, term: &str, iri: &str) -> Diagnostic {
     let on = if PARAMETER_ROLES.contains(&node) {
         " on a parameter"
     } else {
         ""
     };
+    if iri.trim() != iri {
+        let problem = if let Some(prefix) = iri.strip_suffix('\u{A0}') {
+            format!(
+                "`{prefix}\\u{{00A0}}` carries U+00A0, a non-ASCII separator that no reader can see"
+            )
+        } else {
+            format!("`{iri}` with surrounding whitespace")
+        };
+        return Diagnostic::error(
+            DiagCode::MalformedDocument,
+            format!("S231:{term}{on} is an IRI node whose @id {problem} — malformed term"),
+        )
+        .with_subject(node);
+    }
     Diagnostic::error(
         DiagCode::NonSubsetConstruct,
         format!(
@@ -490,8 +504,7 @@ fn invisible_in_context(quoted: &str, named: &str, part: &str) -> Diagnostic {
         DiagCode::MalformedDocument,
         format!(
             "@context term `{quoted}` carries {named} in {part}, which no reader can see; every \
-             token read through the term would carry it; write the term without format or \
-             control characters"
+             token read through the term would carry it; write the term without invisible characters"
         ),
     )
     .with_subject(quoted)

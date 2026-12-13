@@ -138,8 +138,7 @@ fn invisible_in_context(quoted: &str, named: &str, part: &str) -> Diagnostic {
         DiagCode::MalformedDocument,
         format!(
             "@context term `{quoted}` carries {named} in {part}, which no reader can see; every \
-             token read through the term would carry it; write the term without format or \
-             control characters"
+             token read through the term would carry it; write the term without invisible characters"
         ),
     )
     .with_subject(quoted)
@@ -576,6 +575,20 @@ fn a_context_term_whose_name_or_iri_carries_an_invisible_character_is_refused_on
     assert!(!diags[0].message.contains('\u{200B}'));
     // In the IRI a whole-token term binds, and in a term's name.
     for (term, iri, quoted, named, part) in [
+        (
+            "v",
+            "urn:example:\u{FE0F}",
+            "v",
+            "U+FE0F, a default-ignorable character",
+            "the IRI it binds, `urn:example:\\u{FE0F}`",
+        ),
+        (
+            "v\u{3000}",
+            S231,
+            "v\\u{3000}",
+            "U+3000, a non-ASCII separator",
+            "its name",
+        ),
         (
             "note",
             "http://example.org/v#no\u{AD}te",

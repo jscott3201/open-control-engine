@@ -145,7 +145,7 @@ fn legal_terms() -> Vec<Json> {
     vec![
         json!("Pa"),
         json!("1"),
-        json!(" Pa "),
+        json!("Pa s"),
         json!({ "@value": "Pa", "@type": "http://www.w3.org/2001/XMLSchema#string" }),
         // A `quantity` IRI node is its verbatim `@id`; a `unit` or `displayUnit` one is read
         // through the closed unit table, which maps this IRI (issue #631).
@@ -157,6 +157,10 @@ fn legal_terms() -> Vec<Json> {
 /// The malformed term shapes and what each message calls it.
 fn malformed_terms() -> Vec<(Json, &'static str)> {
     vec![
+        (
+            json!(" Pa "),
+            "the string ` Pa ` with surrounding whitespace",
+        ),
         (json!(5), NOT_A_TERM),
         (json!(1.5), NOT_A_TERM),
         (json!(true), NOT_A_TERM),

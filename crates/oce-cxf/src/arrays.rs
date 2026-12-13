@@ -27,7 +27,7 @@ use crate::sibling_bindings::SiblingBindings;
 /// Strip a trailing array-decoration `[...]` from a local name: `k[2]` → `k`, `k` → `k`. Total —
 /// used so the preserved encoding's decorated base (`k[2]`) yields the same `k` base the flattened
 /// encoding's element `@id`s (`…k_1`) reduce to via [`local_name`] (doc 04 §3.6.1).
-fn strip_array_label(name: &str) -> &str {
+pub(crate) fn strip_array_label(name: &str) -> &str {
     match name.split_once('[') {
         Some((base, _)) => base,
         None => name,

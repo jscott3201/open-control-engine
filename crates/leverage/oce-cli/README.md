@@ -534,7 +534,9 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
 - **A refusal by the importer** is exit `2` under the importer's own code
   (`oce_author::ImportError::code`, one of the thirty-one in `oce_author::IMPORT_ERROR_CODES`),
   with what the kind says as `detail` and the refusal's subject as `at`: a node `@id`, or
-  `document`. The tool matches no kind, so a kind `oce-author` adds is reported under its own
+  `document`. In CXF refusals the importer bounds node IDs and property keys to 512 bytes
+  before escaping invisible characters as `\u{…}`. These are display excerpts, not lookup keys.
+  The tool matches no kind, so a kind `oce-author` adds is reported under its own
   code. `oce vocab` lists all thirty-one under `import_codes` with their meanings, in the
   importer's order. Four of them no run earns: the three of the v0 graph JSON reader
   (`limit-exceeded`, `string-value`, `malformed-connection`), and `too-large`, because the
@@ -726,8 +728,8 @@ the engine's own messages spell such a character. An escape sequence, a line fee
 zero-width space or a right-to-left override in a document cannot move the cursor, start a
 line, hide or reorder one. A backslash is written as it is, so the rendering does not tell a
 U+202E from the characters `\u{202E}` a document spelled out: the rendering is advice for a
-person, the JSON on stdout is the exact form (its writer escapes what JSON requires, and
-this changes none of it), and doubling backslashes would double every separator of a Windows
+person, the JSON on stdout preserves the report fields (including the importer's already
+escaped excerpts), and doubling backslashes would double every separator of a Windows
 path in those lines. Until GitHub #688 a wire file whose `class` held a right-to-left
 override, a zero-width space or a line separator reached the terminal as it was through
 `validate` and `emit`.

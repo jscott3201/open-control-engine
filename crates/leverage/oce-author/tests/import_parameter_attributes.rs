@@ -71,11 +71,11 @@ fn is_bound(key: &str) -> bool {
 fn legal(key: &str) -> Vec<Value> {
     let mut shapes = vec![
         json!("k"),
-        json!(" k "),
+        json!("k m"),
         json!({ "@value": "30", "@type": DOUBLE }),
     ];
     if is_bound(key) {
-        shapes.extend([json!(0), json!(-1), json!(30.5)]);
+        shapes.extend([json!(0), json!(-1), json!(30.5), json!(" k ")]);
     } else {
         // A `quantity` IRI node is any identifier, read verbatim. A `unit` or `displayUnit` one
         // must name a unit the engine's closed table maps (issue #631), as this one does.
@@ -111,7 +111,7 @@ fn malformed(key: &str) -> Vec<Value> {
     if is_bound(key) {
         shapes.push(json!({ "@id": "unit:PA" }));
     } else {
-        shapes.extend([json!(5), json!(1.5)]);
+        shapes.extend([json!(5), json!(1.5), json!(" k ")]);
     }
     if matches!(key, "S231:unit" | "S231:displayUnit") {
         // A unit IRI node the engine's closed table does not map (issue #631): a prefix this

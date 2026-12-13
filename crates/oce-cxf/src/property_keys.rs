@@ -56,7 +56,7 @@
 //! - A value that does not fit the modeled field's shape is refused (`malformed-document`), the
 //!   resolver-side twin of the parse error the compact spelling raises.
 //! - **A key one edit from a modeled property is refused** (issue #691,
-//!   [`super::unread_modeled_key`]): any key carrying a Unicode format or control character, a
+//!   [`super::unread_modeled_key`]): any key carrying a CXF invisible character, a
 //!   key that is a modeled key once letter case is ignored anywhere in its expansion, and a
 //!   modeled name with no prefix that nothing reads (each `malformed-document`), and a modeled
 //!   term in a near miss of the S231 namespace, its path in another letter case among the edits

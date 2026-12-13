@@ -103,7 +103,7 @@ pub(crate) fn invisible(node: &str, key: &str, found: &str) -> Diagnostic {
         DiagCode::MalformedDocument,
         format!(
             "property key `{key}` carries {found}, which no reader can see; write the key \
-             without format or control characters"
+             without invisible characters"
         ),
     )
     .with_subject(node)
@@ -349,8 +349,18 @@ fn a_control_character_among_surrounding_whitespace_is_refused_where_no_other_ru
         )
         .with_subject(PORT)]
     );
-    // Around any other key, where no rule refused it, it is the control character it is.
+    // Surrounding invisible characters on other keys are refused too.
     for (key, quoted, found) in [
+        (
+            "\u{A0}ex:note",
+            "\\u{00A0}ex:note",
+            "U+00A0, a non-ASCII separator",
+        ),
+        (
+            "ex:note\u{3000}",
+            "ex:note\\u{3000}",
+            "U+3000, a non-ASCII separator",
+        ),
         (
             "ex:note\t",
             "ex:note\\u{0009}",
@@ -380,7 +390,7 @@ fn a_control_character_among_surrounding_whitespace_is_refused_where_no_other_ru
     }
     // Spaces alone carry no such character: around a key that names nothing modeled they load.
     let plain = rendered(&upstream());
-    for key in [" ex:note ", "ex:note ", "\u{A0}ex:note", "ex:note\u{3000}"] {
+    for key in [" ex:note ", "ex:note "] {
         assert_eq!(
             rendered(&with(upstream(), PORT, key, json!("x"))),
             plain,
@@ -544,6 +554,33 @@ fn every_modeled_name_in_a_near_miss_of_the_s231_namespace_is_refused() {
         refusal(&with(document(term), PORT, "u", json!("K"))),
         [namespace(PORT, "u", "unit", "HTTP://data.ashrae.org/S231#")]
     );
+}
+
+#[test]
+fn unmodeled_look_alikes_are_not_normalized_to_unit() {
+    let plain = rendered(&upstream());
+    for key in [
+        "S231:ｕnit",
+        "http://data.ashrae.org/S231#ｕnit",
+        "S231:u\u{E000}nit",
+        "S231:u\u{301}nit",
+        "S231:un\u{3B9}t",
+        "S231:\u{1D42E}nit",
+        "http:/data.ashrae.org/S231#unit",
+        "s231::unit",
+        "S231:unit:",
+        "S231:unit.",
+        "S231:_unit",
+        "qudt:hasＵnit",
+        "@unit",
+        "S231：unit",
+    ] {
+        assert_eq!(
+            rendered(&with(upstream(), PORT, key, json!("K"))),
+            plain,
+            "{key:?}"
+        );
+    }
 }
 
 #[test]

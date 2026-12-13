@@ -8,7 +8,7 @@
 //! one key keeps one spelling.
 //!
 //! - **An invisible character** ([`invisible`]). Any key of a `@graph` node, in any namespace, a
-//!   `@`-keyword among them, that carries a Unicode format (`Cf`) or control (`Cc`) character
+//!   `@`-keyword among them, that carries a CXF invisible character
 //!   ([`crate::format_controls`]): the rule a typing token (GitHub #641) and a term (GitHub #646)
 //!   are held to. No reader can see `"S231:unit\u{200B}"` is not `S231:unit`.
 //!   `malformed-document`. (A `@context` term whose name or IRI carries one is refused where
@@ -81,7 +81,7 @@ use oce_diag::{DiagCode, Diagnostic};
 use super::property_keys::{MODELED_TERMS, QUDT_HAS_UNIT, S231_SPELLINGS};
 use super::token_expansion::Iri;
 use crate::export::S231_CONTEXT_IRI;
-use crate::format_controls::{describe, first_format_or_control};
+use crate::format_controls::{describe, first_invisible};
 use crate::namespace_near_miss::{NamespaceNearMiss, namespace_near_miss};
 use crate::unit_iri::{QUDT_SCHEMA_NAMESPACES, QUDT_UNIT_NAMESPACES};
 
@@ -104,9 +104,9 @@ fn s231_names() -> impl Iterator<Item = &'static str> {
         .chain(S231_SPELLINGS.into_iter().map(|(written, _)| written))
 }
 
-/// The first format or control character of the key `key`, if it carries one.
+/// The first CXF invisible character of the key `key`, if it carries one.
 pub(super) fn invisible(key: &str) -> Option<char> {
-    first_format_or_control(key)
+    first_invisible(key)
 }
 
 /// The refusal of an already displayed key on the node `subject` for carrying `found`.
@@ -114,8 +114,7 @@ pub(super) fn invisible_refusal(shown: &str, found: char, subject: &str) -> Diag
     Diagnostic::error(
         DiagCode::MalformedDocument,
         format!(
-            "property key `{shown}` carries {}, which no reader can see; write the key without format \
-             or control characters",
+            "property key `{shown}` carries {}, which no reader can see; write the key without invisible characters",
             describe(found)
         ),
     )

@@ -59,8 +59,8 @@
 //!   of `S231` but is an RFC 3986 scheme (`S2310:Block`). One whose prefix is no scheme (a
 //!   fullwidth or Cyrillic letter, a combining mark) and that no binding expands is relative, and
 //!   is refused as such ([`super::typing_tokens`], issue #636).
-//! - **A typing token that carries a Unicode format or control character** (general category
-//!   `Cf` or `Cc`, [`crate::format_controls`]) inside its surrounding whitespace, in any
+//! - **A typing token that carries a CXF invisible character**
+//!   ([`crate::format_controls`]) inside its surrounding whitespace, in any
 //!   namespace, is refused as `malformed-document` (GitHub #641), before any other check on it:
 //!   such a token escapes every other check, and no reader can see the character.
 //! - **A typing token that names an S231 term only once its surrounding whitespace is trimmed**
@@ -90,7 +90,7 @@ use super::token_expansion::{Expansion, Iri, PrefixTable, expand_token};
 use super::unread_modeled_key::{differs_in_case_only, under_s231_host};
 use crate::authored_diagnostics::AuthoredDiagnostics;
 use crate::export::S231_CONTEXT_IRI;
-use crate::format_controls::{describe, first_format_or_control};
+use crate::format_controls::{describe, first_invisible};
 use crate::namespace_near_miss::namespace_near_miss;
 use crate::resolve::extension_blocks::EXTENSION_BLOCK_TERM;
 
@@ -347,7 +347,7 @@ fn whitespace_look_alike_refusal(
 }
 
 /// Refuse a typing token (`@type` value or `isOfDataType` reference, as written, in any
-/// namespace) that carries a Unicode format or control character ([`crate::format_controls`])
+/// namespace) that carries a CXF invisible character ([`crate::format_controls`])
 /// inside its surrounding whitespace (GitHub #641; owner ruling of 2026-11-12); returns whether it
 /// refused, in which case the caller skips every later check for the token. No reader can see
 /// such a character, and a token carrying one escapes every other check: before or inside the
@@ -363,7 +363,7 @@ pub(super) fn check_typing_controls(
     owner: &str,
     diags: &mut AuthoredDiagnostics,
 ) -> bool {
-    let Some(invisible) = first_format_or_control(token.trim()) else {
+    let Some(invisible) = first_invisible(token.trim()) else {
         return false;
     };
     diags.raise(|| {
@@ -373,7 +373,7 @@ pub(super) fn check_typing_controls(
             DiagCode::MalformedDocument,
             format!(
                 "{slot} `{quoted}` on node `{owner}` carries {}, which no reader can see; write \
-                 the type without format or control characters",
+                 the type without invisible characters",
                 describe(invisible)
             ),
         )

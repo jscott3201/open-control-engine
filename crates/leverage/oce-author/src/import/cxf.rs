@@ -20,19 +20,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use oce_api::{MAX_CXF_BYTES, param_element_name};
+use oce_api::{MAX_CXF_BYTES, ValueType, param_element_name};
 use serde_json::{Map, Value};
 
 use crate::identifier::Identifier;
 use crate::model::{
-    Assignment, Block, Boundary, Connection, Endpoint, PortBounds, Sequence, SequenceParameter,
+    Assignment, Block, Boundary, Connection, Endpoint, ParameterType, PortBounds, Sequence,
+    SequenceParameter, SignalType,
 };
-use crate::validate::catalog::{is_template, lookup_class};
+use crate::validate::catalog::{is_template, lookup_class, lookup_parameter};
 
 use super::context::Context;
 use super::error::{ImportError, ImportErrorKind as Kind, SourceForm};
 use super::nodes::{
-    DISPLAY_UNIT, Described, Names, NodeKind, OBC_PACKAGE, UNIT, check_keys,
+    DISPLAY_UNIT, DataType, Described, Names, NodeKind, OBC_PACKAGE, UNIT, check_keys,
     check_parameter_attribute, check_parameter_type, connector_type, references, refuse,
     root_parts, spelled, term_attribute, text_attribute, unit_attribute,
 };
@@ -319,6 +320,7 @@ impl<'a> Reader<'a> {
         &mut self,
         iri: &str,
         node: &Map<String, Value>,
+        forbidden: bool,
     ) -> Result<(), ImportError> {
         let context = self.context;
         let unit = Described::Unit(context);
@@ -344,6 +346,14 @@ impl<'a> Reader<'a> {
         ];
         for (attribute, described, property) in attributes {
             if let Some((key, value)) = attribute {
+                if forbidden && !matches!(described, Described::Bound) {
+                    return Err(refuse(
+                        iri,
+                        Kind::WrongShape {
+                            key: key.to_owned(),
+                        },
+                    ));
+                }
                 check_parameter_attribute(iri, key, value, described)?;
                 self.drop(iri, property, value);
             }
@@ -370,7 +380,11 @@ impl<'a> Reader<'a> {
         })?;
         let literal = values::sequence_literal(iri, &value_type, package, value)?;
         self.label(iri, node, local)?;
-        self.parameter_attributes(iri, node)?;
+        self.parameter_attributes(
+            iri,
+            node,
+            matches!(value_type, ParameterType::Integer | ParameterType::Boolean),
+        )?;
         Ok(SequenceParameter::new(
             Identifier::unchecked(local),
             value_type,
@@ -524,9 +538,21 @@ impl<'a> Reader<'a> {
         check_keys(iri, node, NodeKind::BlockParameter, self.context)?;
         check_parameter_type(iri, node)?;
         let read = read_assignments(iri, node, class_path, local, params)?;
-        values::check_value_shapes(iri, node, &read)?;
+        let declared = values::check_value_shapes(iri, node, &read)?;
         self.label(iri, node, local)?;
-        self.parameter_attributes(iri, node)?;
+        let ty = lookup_class(class_path).and_then(|class| {
+            lookup_parameter(class.metadata, read.first()?.name.as_str()).map(|p| p.value_type)
+        });
+        let declared_forbids = match declared {
+            Some(DataType::Scalar(SignalType::Integer | SignalType::Boolean)) => true,
+            Some(DataType::Named(row)) => row.kind == oce_api::EnumerationKind::ConstantPackage,
+            _ => false,
+        };
+        self.parameter_attributes(
+            iri,
+            node,
+            matches!(ty, Some(ValueType::Integer | ValueType::Boolean)) || declared_forbids,
+        )?;
         Ok(read)
     }
 }

@@ -15,7 +15,8 @@
 //! - a **term** (`unit`, `quantity`, `displayUnit`) is held to the shape every term is, on a
 //!   connector and a boundary too ([`super::term_shape`], GitHub #602): a string, a typed literal
 //!   holding exactly `@value` and `@type`, or an IRI node holding exactly `@id`, carrying no
-//!   Unicode format or control character (issue #629). Anything else (a number, a boolean, a list,
+//!   CXF invisible character or surrounding whitespace. Integer and Boolean parameters
+//!   permit no terms (issue #629). Anything else (a number, a boolean, a list,
 //!   an object carrying both `@id` and `@value` or another key, a zero-width space or a tab in the
 //!   term) is refused.
 //! - **No string may be empty or whitespace-only** (owner ruling): not a bound or term written as
@@ -46,18 +47,32 @@
 //! listing one node, one leaf listing it twice, or a declaration a leaf also lists. A node pruned
 //! by a false conditional guard is not read and so not checked.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use oce_diag::{DiagCode, Diagnostic};
+use oce_model::ValueType;
 
 use super::term_shape::{self, BLANK_STRING, BLANK_VALUE, blank};
 use crate::dto::{CxfValue, Node};
 use crate::resolve::ResolverDiagnostics;
 
-/// The parameter nodes already checked in one resolve, keyed by their expanded `@id`, so a node
-/// read more than once is reported once. Lookup-only: never iterated, so it orders nothing.
+/// A shared node can bind members of different classes. Remember whether terms still need
+/// checking against a stricter catalog type. No lexical form is rescanned on repeated reads.
 #[derive(Debug, Default)]
-pub(super) struct CheckedParameters(HashSet<String>);
+pub(super) struct CheckedParameters(HashMap<String, bool>);
+
+fn catalog_type(node: &Node, class: &str, name: &str) -> Option<ValueType> {
+    if node.is_array != Some(true) {
+        return oce_blocks::parameter_value_type(class, name);
+    }
+    let base = crate::arrays::strip_array_label(name);
+    oce_blocks::class_parameters(class)?
+        .into_iter()
+        .find_map(|p| {
+            let template = oce_blocks::ParamNameTemplate::parse(p.name);
+            (template.rank() > 0 && template.base() == base).then_some(p.value_type)
+        })
+}
 
 impl CheckedParameters {
     /// Refuse each malformed descriptive attribute of the parameter node `node`, read as
@@ -66,13 +81,29 @@ impl CheckedParameters {
         &mut self,
         node: &Node,
         subject: &str,
+        member: Option<(&str, &str)>,
         diags: &mut ResolverDiagnostics,
     ) {
-        // Looked up before it is copied, so a node listed again costs no copy of its `@id`.
-        if self.0.contains(subject) {
+        let forbids_terms = |ty| matches!(ty, Some(ValueType::Integer | ValueType::Boolean));
+        let catalog_forbids =
+            || member.is_some_and(|(class, name)| forbids_terms(catalog_type(node, class, name)));
+        let terms = [
+            ("unit", node.unit.as_deref()),
+            ("quantity", node.quantity.as_deref()),
+            ("displayUnit", node.display_unit.as_deref()),
+        ];
+        if let Some(pending) = self.0.get_mut(subject) {
+            if *pending && catalog_forbids() {
+                *pending = false;
+                for (which, term) in terms {
+                    if term.is_some() {
+                        diags.push(forbidden_term(subject, which));
+                    }
+                }
+            }
             return;
         }
-        self.0.insert(subject.to_owned());
+        self.0.insert(subject.to_owned(), false);
         for (which, bound) in [("min", node.min.as_deref()), ("max", node.max.as_deref())] {
             let found = match bound {
                 Some(CxfValue::List(_)) => "a list",
@@ -92,19 +123,28 @@ impl CheckedParameters {
                 ),
             ));
         }
-        for (which, term) in [
-            ("unit", node.unit.as_deref()),
-            ("quantity", node.quantity.as_deref()),
-            ("displayUnit", node.display_unit.as_deref()),
-        ] {
+        if node.unit.is_none() && node.quantity.is_none() && node.display_unit.is_none() {
+            return;
+        }
+        // A bare integer can be a Real binding. Only declarations and catalog
+        // metadata determine the parameter type, never the JSON literal.
+        let forbidden =
+            forbids_terms(super::value_types::declared_parameter_type(node)) || catalog_forbids();
+        let mut pending = !forbidden;
+        for (which, term) in terms {
             let Some(term) = term else {
                 continue;
             };
             if let Some(found) = term_shape::problem(term) {
+                pending = false;
                 diags.push(malformed(
                     subject,
                     format!("S231:{which} on a parameter is {found} — malformed term"),
                 ));
+                continue;
+            }
+            if forbidden {
+                diags.push(forbidden_term(subject, which));
                 continue;
             }
             // `quantity` is a verbatim lexical term; only a unit goes through the table.
@@ -112,6 +152,7 @@ impl CheckedParameters {
                 continue;
             }
             if let Some(found) = term_shape::unmapped_unit(term) {
+                pending = false;
                 diags.push(
                     Diagnostic::error(
                         DiagCode::NonSubsetConstruct,
@@ -121,7 +162,17 @@ impl CheckedParameters {
                 );
             }
         }
+        if pending && let Some(flag) = self.0.get_mut(subject) {
+            *flag = true;
+        }
     }
+}
+
+fn forbidden_term(subject: &str, which: &str) -> Diagnostic {
+    malformed(
+        subject,
+        format!("S231:{which} is not permitted on an Integer or Boolean parameter"),
+    )
 }
 
 fn malformed(subject: &str, message: String) -> Diagnostic {

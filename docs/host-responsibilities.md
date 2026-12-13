@@ -626,7 +626,7 @@ through a closed table:
   nothing registers an entry at run time (`oce_api::QUDT_UNITS`, `oce_api::unit_of_iri`);
 - an IRI in the S231 namespace reads as the text after the namespace, the form modelica-json
   writes for a unit its table lacks (`http://data.ashrae.org/S231#s/K` is `s/K`). The text is not
-  empty and holds no whitespace and no format or control character;
+  empty and holds no whitespace and no CXF invisible character;
 - **any other IRI is refused** as `non-subset-construct`, subject the node, with the IRI quoted in
   at most 512 bytes before escaping: a relative reference (`{"@id": "degC"}`), an `@id` that
   holds whitespace, a
@@ -678,9 +678,9 @@ Integer connector was dropped without a word). The check runs where the node is 
 parameter's does: a connector or parameter of a block pruned by a false conditional guard, or a
 node no other node lists, is not checked.
 
-Nor may a term carry a Unicode format or control character (general category `Cf` or `Cc`, the
-class a typing token is held to, below: a zero-width space, a byte-order mark, U+2060, U+180E, a
-soft hyphen, a bidirectional control, a C0 or C1 control) anywhere in the string, the `@value` or
+Nor may a term carry a CXF invisible character (Unicode 17.0.0 `Cf`, `Cc`,
+`Default_Ignorable_Code_Point`, `Zs` except U+0020, `Zl` or `Zp`, the same class
+as keys and typing tokens) anywhere in the string, the `@value` or
 the `@id` (GitHub #646, issue #629, owner ruling of
 2026-11-12). Such a term is refused as `malformed-document`, subject the node, once. The message
 names the first such code point (`U+200B, a format character (Cf)`) and quotes the term excerpted,
@@ -689,14 +689,14 @@ before, `"K\u{200B}"` loaded and reached the §7.10 gate and the point list as a
 like `K` and equals no other. The shape refusals above come first, then the blank one, so a term of
 whitespace alone is blank even where that whitespace is a control character too (a tab, a line
 feed, a carriage return, U+0085). The same characters around or inside a visible term are this
-refusal (`"K\t"`): a term, unlike a typing token, has no surrounding-whitespace rule that would
-trim them away, and a term may carry surrounding spaces. On an Integer or Boolean connector the
-term is refused for being there, once, whatever it carries. A typed literal's `@type` is the
+refusal (`"K\t"`). Leading or trailing ASCII spaces are also refused; internal ASCII
+spaces in lexical strings are significant. Integer and Boolean connectors and parameters
+permit none of the three terms, including when the block catalog types the parameter.
+A typed literal's `@type` is the
 datatype, not the term, and is not judged by this rule (it is held to absolute form, issue #612).
-Characters outside `Cf` and `Cc` are not this rule's:
-a no-break space or a line separator inside a term, a variation selector, a Hangul filler and a
-private-use character still load. The authoring importer refuses the same characters, decided by
-the same table (`oce_api::is_format_or_control`), as `wrong-shape` naming the key.
+The rule includes no-break spaces, variation selectors and Hangul fillers. Private-use
+characters still load. The authoring importer refuses the same characters, decided by
+the same table (`oce_api::is_cxf_invisible`), as `wrong-shape` naming the key.
 
 A nested composite's own boundary ports (`sub.u`, `sub.y`) are read for their terms too (issue
 #651, owner ruling of 2026-11-28). Lowering erases such a port (Rule 6 of the
@@ -809,8 +809,7 @@ and the message names the IRI found and the IRI expected:
   - a near miss of the retired namespace other than its exact `https:` spelling
     (`HTTP://data.ashrae.org/S231P#Block`, `…/s231p#Block`);
   - a token whose prefix is no case of `S231` but is an RFC 3986 scheme (`S2310:Block`). One
-    whose prefix is no scheme (a fullwidth `Ｓ`, a Cyrillic `Ѕ`, a combining mark, or a character
-    outside `Cf` and `Cc` that no reader sees before it, U+FE0F or the Hangul filler: issue #828)
+    whose prefix is no scheme (a fullwidth `Ｓ`, a Cyrillic `Ѕ` or a visible combining mark)
     and that no binding expands is relative, and is refused as such (below).
 
 - A typed literal whose datatype is no absolute IRI as written (issue #612, owner ruling of
@@ -826,7 +825,7 @@ and the message names the IRI found and the IRI expected:
   2026-12-01): `http://www.w3.org/2001/XMLSchema#` followed by `double`, `float` or `decimal` (a
   Real), `integer`, `int` or `long` (an Integer), or `boolean`, written in full, the names the
   authoring importer reads. Any other is `grounding-failed` where the value is grounded, subject the
-  parameter, the datatype quoted as an identifier with each `Cf` or `Cc` character written
+  parameter, the datatype quoted as an identifier with each CXF invisible character written
   `\u{…}`: `http://example.org#double`, `urn:x/double` and `http://evil.example/integer` were read
   by their last segment, and `xsd:double` is refused whether or not `xsd` is bound. A term's typed
   literal (`unit`, `quantity`, `displayUnit`) is read for its lexical form alone; its datatype is
@@ -842,7 +841,7 @@ and the message names the IRI found and the IRI expected:
   whitespace included, are refused; the document declares no `@base` to resolve such a token
   against. Before, it was kept as written: a leaf typed `CDL.Reals.Add` was looked up by its whole
   text and loaded as that class, and a composite, never reading its type, ran its children
-  whatever the token said. A more specific refusal of the same token wins (a `Cf` or `Cc`
+  whatever the token said. A more specific refusal of the same token wins (a CXF invisible
   character, a whitespace near miss of an S231 term or look-alike, a namespace mismatch, a term
   the vocabulary does not hold), so each token raises one diagnostic. A token with surrounding
   whitespace that no S231 rule reads trimmed is relative whichever side the whitespace is on:
@@ -873,7 +872,7 @@ id of the document that writes none. Five classes are refused, on every `@graph`
 nothing is normalised (one key keeps one spelling):
 
 - **An invisible character.** Any key, in any namespace, a `@`-keyword among them, that carries
-  a Unicode format (`Cf`) or control (`Cc`) character, the class a typing token and a term are
+  a CXF invisible character, the class a typing token and a term are
   held to: `"S231:unit\u{200B}"`, `"qudt:has\u{AD}Unit"`. `malformed-document`. A tab or a
   line break among a key's surrounding whitespace is the whitespace near miss above where the
   trimmed key names a modeled property, and this refusal on any other key; spaces alone around
@@ -927,7 +926,7 @@ nothing is normalised (one key keeps one spelling):
   (`ex:my label`), still pass through; a `@context` term of exactly a whitespace key's spelling is
   read through its binding, and where it binds something else the refusal names the binding.
 
-A `@context` term whose name, or whose IRI, carries a `Cf` or `Cc` character is refused where the
+A `@context` term whose name, or whose IRI, carries a CXF invisible character is refused where the
 context is read (`malformed-document`, subject the term), once and whether or not anything is
 written through it: every key, typing token and `@id` read through it would carry the character.
 The message and subject both display the term under the 512-byte identifier limit, with
@@ -952,8 +951,8 @@ IDNA mapping would equate), a port that is not the scheme's default (`http:` wit
 dot segments (`http://data.ashrae.org/./S231#unit`), a versioned path, a case-different key
 under a prefix the document binds to another namespace (`ex:Unit`,
 `http://example.org/S231#Unit`), an unmodeled term in a near-miss namespace, a path that is
-S231's only under a Unicode case mapping (`…/ſ231#unit`), and a character that is invisible
-without being `Cf` or `Cc` (a variation selector, a Hangul filler: issue #828). (An empty path
+S231's only under a Unicode case mapping (`…/ſ231#unit`), and a fullwidth letter or
+private-use character in an unknown key (`S231:ｕnit`, `S231:u\u{E000}nit`). (An empty path
 segment before the namespace's path, a key's empty prefix and whitespace inside a key are
 refused since issue #830, above.) Keys that name no modeled property pass through unchanged. A
 `@type` value or an `isOfDataType` reference that names an S231 term only after trimming surrounding
@@ -986,9 +985,8 @@ type is matched by its full path in every namespace (issues #637, #762): `…#Ze
 value or guard literal written under any path but the canonical one (`SimpleController.PD`,
 `Foo.SimpleController.PD`).
 
-A `@type` value or an `isOfDataType` reference in any namespace that carries a Unicode format or
-control character (general category `Cf` or `Cc`: a zero-width space, a byte-order mark, a soft
-hyphen, a C0 or C1 control) inside its surrounding whitespace is refused as
+A `@type` value or an `isOfDataType` reference in any namespace that carries a CXF invisible
+character (including default ignorables and non-ASCII separators) inside its surrounding whitespace is refused as
 `malformed-document`, subject the node (GitHub #641, owner ruling of 2026-11-12). The message names
 the first such code point (`U+200B, a format character (Cf)`) and quotes the token with each such
 character written `\u{…}`, never as it is. The check comes before every other on the token:
