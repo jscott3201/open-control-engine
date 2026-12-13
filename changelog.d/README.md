@@ -30,16 +30,17 @@ and its indentation count as one space; links count by visible text.
 Start the bullet with the marker that tells readers what to check:
 
 - **Breaking (API):** name the crate whose public surface breaks a host or
-  adapter. This includes `oce-api`, `oce-store` (#973), `oce-graph`'s `no_std`
-  blob entry and leverage crates such as `oce-registry` (#998), `oce-verify`
-  and `oce-author`. Include behavioural breaks even when code still compiles,
-  such as a new default refusal (Checked in #968) or a changed error.
+  adapter. This includes `oce-api`, `oce-store` (GitHub #973), `oce-graph`'s
+  `no_std` blob entry and leverage crates such as `oce-registry` (GitHub #998),
+  `oce-verify` and `oce-author`. Include behavioural breaks even when code
+  still compiles, such as a new default refusal (`ExecutionMode::Checked`,
+  GitHub #968) or a changed error.
 - **Breaking (format):** follow standing rules 9 and 10 in [AGENTS.md](../AGENTS.md).
   Flag changes to blob, snapshot, receipt or content-id bytes or meaning
   while revisions stay at 1. Include a workspace version bump that rejects
   older blobs and snapshots with `EngineVersionMismatch`, even with identical
-  payloads (#1010), and breaking changes to persisted authoring, vector or
-  registry schemas (#955, #969).
+  payloads (GitHub #1010), and breaking changes to persisted authoring, vector
+  or registry schemas (GitHub #955, GitHub #969).
 - **CLI:** changes to `oce` behaviour. A removed flag or a change to output
   that scripts parse is a breaking change and needs migration notes too.
 
@@ -47,7 +48,7 @@ Leave general entries unmarked. Write one fragment per distinct impact.
 Every breaking impact requires a `<issue>-<slug>-migration.md` fragment under
 `Migration notes` explaining who is affected and what to replace or revalidate.
 One migration fragment can cover all the steps for a change: for example,
-#965 needs separate API and format bullets but a single upgrade guide.
+GitHub #965 needs separate API and format bullets but a single upgrade guide.
 Describe changed outputs directly;
 regenerating goldens is evidence, not a separate kind of user impact.
 
