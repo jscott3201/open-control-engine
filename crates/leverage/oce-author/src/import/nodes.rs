@@ -547,7 +547,7 @@ impl<'a> Names<'a> {
             refuse(
                 subject,
                 Kind::Unresolved {
-                    reference: iri.to_owned(),
+                    reference: oce_api::quoted_identifier(iri),
                 },
             )
         })?;

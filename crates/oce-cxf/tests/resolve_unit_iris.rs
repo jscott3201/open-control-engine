@@ -594,7 +594,7 @@ fn a_context_term_cannot_turn_a_whitespace_bearing_identifier_into_a_unit() {
 #[test]
 fn a_binding_cannot_put_an_invisible_character_into_a_unit() {
     // The `@id` is clean, so it would be expanded, and the expansion would carry what the
-    // `@context` binding wrote. A binding whose IRI carries a format or control character is
+    // `@context` binding wrote. A binding whose IRI carries a CXF invisible character is
     // refused where the context is read (issue #691), once for each such term and whatever the
     // document names through it, with the character written `\u{…}`, never as it is.
     let mut context = upstream_context();

@@ -112,7 +112,7 @@ fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
     (
         subject.to_owned(),
         ImportErrorKind::UnknownKey {
-            key: oce_api::quoted_identifier(key),
+            key: key.replace('\t', "\\u{0009}"),
         },
     )
 }
@@ -403,7 +403,7 @@ fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
                 assert_eq!(
                     refusal(&doc),
                     if base.ends_with('\u{200B}') {
-                        unknown_key("document", "base")
+                        wrong_shape("document", "@context.base")
                     } else {
                         wrong_shape(node, key)
                     },
@@ -439,7 +439,7 @@ fn no_imported_unit_is_blank_or_carries_whitespace_or_an_invisible_character() {
         assert!(
             !unit
                 .chars()
-                .any(|c| c.is_whitespace() || oce_api::is_format_or_control(c)),
+                .any(|c| c.is_whitespace() || oce_api::is_cxf_invisible(c)),
             "{unit:?}"
         );
     }

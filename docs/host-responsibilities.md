@@ -594,8 +594,8 @@ is matched after the same expansion, on every node that carries one:
     `http://qudt.org/vocab/unit/HasUnit`; issue #830), and in a near miss of a schema namespace
     (`https://qudt.org/schema/qudt#HasUnit`).
 
-  The message names the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI (up to 512 bytes), with format
-  and control characters escaped, and the two namespaces the property is read in. Bind `qudt` to
+  The message names the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI (up to 512 bytes), with
+  CXF invisible characters escaped, and the two namespaces the property is read in. Bind `qudt` to
   one of them, as every modelica-json translation does, or write `S231:unit`. Under a prefix
   bound to a namespace that is no QUDT one and no near miss of one, `hasUnit` is that
   vocabulary's property and passes through unread, as any other vocabulary's key does:
@@ -937,8 +937,8 @@ modeled name, or one that ends in `hasUnit`) and does not fit the document's 8 M
 budget is refused as `resource-limit-exceeded` and nothing else: since issue #830 it is not also
 refused as a modeled name with no prefix.
 
-Each message quotes the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI in at most 512 bytes, with format and
-control characters escaped; the node is the subject and is not repeated. A key that is one of
+Each message quotes the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI in at most 512 bytes, with
+CXF invisible characters escaped; the node is the subject and is not repeated. A key that is one of
 the last four classes only once its surrounding whitespace is trimmed is one
 `malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
 for that, only the invisible-character refusal is raised beside it.
@@ -952,7 +952,8 @@ dot segments (`http://data.ashrae.org/./S231#unit`), a versioned path, a case-di
 under a prefix the document binds to another namespace (`ex:Unit`,
 `http://example.org/S231#Unit`), an unmodeled term in a near-miss namespace, a path that is
 S231's only under a Unicode case mapping (`…/ſ231#unit`), and a fullwidth letter or
-private-use character in an unknown key (`S231:ｕnit`, `S231:u\u{E000}nit`). (An empty path
+private-use character in an unknown key (`S231:ｕnit`, `S231:u\u{E000}nit`). Issue #858 tracks
+non-ASCII modeled names separately. Private-use characters remain allowed in term values. (An empty path
 segment before the namespace's path, a key's empty prefix and whitespace inside a key are
 refused since issue #830, above.) Keys that name no modeled property pass through unchanged. A
 `@type` value or an `isOfDataType` reference that names an S231 term only after trimming surrounding
@@ -1077,7 +1078,7 @@ In a list of unrecognised or repeated JSON keys with no prefix lookup, a `scheme
 is shown as authored key text because it cannot be distinguished from a declared compact name;
 `scheme://…` is unambiguous and uses the IRI limit. A field within its limit stays whole. Otherwise
 the reader keeps the longest UTF-8 prefix of at most 509 or 61 bytes respectively and appends `…`.
-It then escapes Unicode format and control characters (for example, U+202E as `\u{202E}`).
+It then escapes CXF invisible characters (for example, U+202E as `\u{202E}`).
 Short, visible IDs compare exactly. Two different IDs can share a displayed subject;
 use the diagnostic code for branching and the subject to narrow a search in the source.
 Expansion, reference lookup and reader ordering still use the complete identities.

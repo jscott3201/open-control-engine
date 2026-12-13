@@ -186,7 +186,7 @@ impl<'a> Reader<'a> {
             refuse(
                 holder,
                 Kind::Unresolved {
-                    reference: iri.to_owned(),
+                    reference: oce_api::quoted_identifier(iri),
                 },
             )
         })?;
@@ -278,7 +278,7 @@ impl<'a> Reader<'a> {
                     return Err(refuse(
                         source,
                         Kind::Unresolved {
-                            reference: target.to_owned(),
+                            reference: oce_api::quoted_identifier(target),
                         },
                     ));
                 }

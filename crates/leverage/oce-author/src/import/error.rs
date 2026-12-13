@@ -142,10 +142,11 @@ pub enum ImportErrorKind {
         /// The key.
         key: String,
     },
-    /// A value of the wrong JSON shape: a relation that is not references, a label that is not a
-    /// string, a v0 value that is null, an object or an array.
+    /// A value of the wrong shape or spelling, including an invisible context binding
+    /// or typing token, a blank, padded or invisible-bearing term, or a `unit`, `quantity`
+    /// or `displayUnit` on an Integer or Boolean parameter.
     WrongShape {
-        /// The key whose value has the wrong shape (`document` for the top level).
+        /// The offending key, `@context.<term>` for an invisible binding, or `document` at the root.
         key: String,
     },
     /// No node contains blocks.
@@ -154,7 +155,7 @@ pub enum ImportErrorKind {
     DuplicateId,
     /// A reference to no node, or to a node outside the root's IRI.
     Unresolved {
-        /// The IRI that does not resolve.
+        /// A bounded, escaped excerpt of the IRI that does not resolve.
         reference: String,
     },
     /// A node no root relation reaches, or one reached twice.
@@ -315,7 +316,34 @@ impl fmt::Display for ImportErrorKind {
                  in `{expected}`"
             ),
             Self::MissingKey { key } => write!(f, "`{key}` is required here"),
-            Self::WrongShape { key } => write!(f, "`{key}` has the wrong shape"),
+            Self::WrongShape { key } => {
+                if let Some(term) = key.strip_prefix("@context.") {
+                    write!(
+                        f,
+                        "the `@context` binding for `{term}` contains an invisible character"
+                    )
+                } else if matches!(
+                    key.as_str(),
+                    "S231:unit"
+                        | "S231:hasUnit"
+                        | "qudt:hasUnit"
+                        | "S231:quantity"
+                        | "S231:displayUnit"
+                        | "S231:hasDisplayUnit"
+                ) {
+                    write!(
+                        f,
+                        "`{key}` needs a valid, unpadded, visible term; omit on Integer or Boolean parameters"
+                    )
+                } else if matches!(key.as_str(), "@type" | "S231:isOfDataType") {
+                    write!(
+                        f,
+                        "`{key}` has the wrong shape or contains an invisible character"
+                    )
+                } else {
+                    write!(f, "`{key}` has the wrong shape")
+                }
+            }
             Self::NoRoot => f.write_str("no node contains blocks; there is no root"),
             Self::DuplicateId => f.write_str("the `@id` is declared twice"),
             Self::Unresolved { reference } => {

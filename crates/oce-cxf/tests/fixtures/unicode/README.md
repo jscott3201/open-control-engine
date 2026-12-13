@@ -16,6 +16,33 @@ non-comment data lines in the three excerpts. Remove U+0020 (ordinary spaces
 inside lexical terms are significant), sort, and merge overlapping or adjacent
 intervals. The result is 4,289 code points in 29 ranges.
 
+Run this from the repository root to print the replacement body of `RANGES`
+in `crates/oce-diag/src/quoting.rs` from the three checked-in excerpts:
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+
+points = set()
+for source in Path("crates/oce-cxf/tests/fixtures/unicode").glob("Derived*.txt"):
+    for line in source.read_text(encoding="utf-8").splitlines():
+        data = line.partition("#")[0].strip()
+        if data:
+            span = data.partition(";")[0].split("..")
+            points.update(range(int(span[0], 16), int(span[-1], 16) + 1))
+points.remove(0x20)
+ranges = []
+for point in sorted(points):
+    if ranges and ranges[-1][1] + 1 == point:
+        ranges[-1][1] = point
+    else:
+        ranges.append([point, point])
+assert (len(points), len(ranges)) == (4289, 29)
+for start, end in ranges:
+    print(f"        (0x{start:04X}, 0x{end:04X}),")
+PY
+```
+
 ## General categories `Cc` and `Cf`
 
 `DerivedGeneralCategory-17.0.0-Cc-Cf.txt` is a verbatim excerpt of the Unicode Character Database
@@ -47,18 +74,18 @@ Nothing reads it at run time, and no test fetches anything.
 3. Cross-check: Python 3.15.2's `unicodedata` (`unidata_version` `17.0.0`) assigns exactly the 235
    code points the excerpt lists to `Cc` (65) and `Cf` (170), and no others.
 
-A later Unicode version is a new excerpt cut the same way, the table (`FORMAT_RANGES` in
-`crates/oce-diag/src/quoting.rs`, which `format_controls.rs` tests) updated to match, and this file's digests and line numbers with it.
+For a later Unicode version, refresh all excerpts, both tables (`FORMAT_RANGES` and
+`RANGES`), counts, digests and line numbers together.
 
 ## License
 
-The excerpt is Unicode data, not open-control code, and it is not under the repository's MIT OR
+The excerpts are Unicode data, not open-control code, and are not under the repository's MIT OR
 Apache-2.0. Unicode's terms of use (<https://www.unicode.org/copyright.html>, which the data file's
 header reaches through <https://www.unicode.org/terms_of_use.html>) put every data file under
 `https://www.unicode.org/Public/` under the **Unicode License v3**. That license grants its
 permissions provided its copyright and permission notice appears with every copy, so the notice
-travels with the excerpt. [`LICENSE`](LICENSE) beside it is the license's full text, copied byte
+travels with the excerpts. [`LICENSE`](LICENSE) beside them is the license's full text, copied byte
 for byte from <https://www.unicode.org/license.txt> on 2026-11-12 (1,995 bytes; SHA-256
 `e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96`; it reads "Copyright © 1991-2026
-Unicode, Inc."). The excerpt also keeps the data file's own copyright line. Both files sit inside
+Unicode, Inc."). Each excerpt keeps its source's copyright line. All four files sit inside
 `oce-cxf`'s package root, so a `cargo package` of the crate ships them together.

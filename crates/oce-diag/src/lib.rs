@@ -194,7 +194,7 @@ pub enum DiagCode {
     /// such as `CDL.Reals.Add`, a word, a prefix that is no scheme and that nothing binds (`2024:x`,
     /// `:x`), a first `:` followed by `//` under a prefix that is no scheme, bound or not
     /// (`2024://x`), or whitespace anywhere in it, surrounding whitespace included. A more
-    /// specific refusal of the same token wins, one diagnostic a token: a format or control
+    /// specific refusal of the same token wins, one diagnostic a token: a CXF invisible
     /// character in it, an S231 term or look-alike once its surrounding whitespace is trimmed, a
     /// namespace mismatch ([`DiagCode::VocabularyNamespaceMismatch`]), or a term the S231
     /// vocabulary does not hold. An absolute typing token that names nothing keeps its no-match

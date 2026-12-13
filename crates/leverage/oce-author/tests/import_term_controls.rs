@@ -205,7 +205,9 @@ fn visible_and_private_use_terms_still_import() {
 fn padded_terms_are_refused_but_internal_spaces_survive() {
     for node in [BOUNDARY, PARAMETER, BLOCK_PARAMETER] {
         for key in TERMS {
-            import(&with(node, key, &json!("m s"))).expect("internal space");
+            let doc = with(node, key, &json!("m s"));
+            import(&doc).expect("internal space");
+            assert!(!engine_refuses(&doc, node));
             for text in [" K", "K "] {
                 for value in forms(node, text) {
                     assert_eq!(refusal(&with(node, key, &value)), wrong_shape(node, key));
@@ -225,7 +227,7 @@ fn invisible_keys_and_typing_tokens_are_refused_without_echoing_them() {
             (
                 BOUNDARY.to_owned(),
                 ImportErrorKind::UnknownKey {
-                    key: oce_api::quoted_identifier(&key)
+                    key: format!("S231:u\\u{{{:04X}}}nit", u32::from(c))
                 }
             )
         );
@@ -258,6 +260,84 @@ fn invisible_keys_and_typing_tokens_are_refused_without_echoing_them() {
             ImportErrorKind::UnknownKey { .. }
         ));
     }
+}
+
+#[test]
+fn context_names_are_checked_even_when_they_look_like_keywords() {
+    for prefix in ["@vo", "ba"] {
+        let mut doc = golden();
+        let term = format!("{prefix}\u{FE0F}cab");
+        doc["@context"][&term] = json!("urn:example:visible");
+        let shown = format!("{prefix}\\u{{FE0F}}cab");
+        assert!(engine_refuses(&doc, &shown));
+        assert_eq!(
+            refusal(&doc),
+            (
+                "document".into(),
+                ImportErrorKind::UnknownKey { key: shown }
+            )
+        );
+    }
+}
+
+#[test]
+fn an_invisible_binding_is_not_an_undefined_term() {
+    for term in ["base", "S231", "unit", "qudt"] {
+        let mut doc = golden();
+        doc["@context"][term] = json!("urn:example:a\u{FE0F}b");
+        assert!(engine_refuses(&doc, term));
+        let error = import(&doc).unwrap_err();
+        assert_eq!(
+            refusal(&doc),
+            wrong_shape("document", &format!("@context.{term}"))
+        );
+        assert!(
+            error.to_string().contains(&format!("binding for `{term}`")),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn unresolved_references_are_bounded_at_each_lookup() {
+    let iri = format!("urn:\u{FE0F}{}", "x".repeat(8192));
+    let root = "urn:oce:author:econ_enable";
+    let mut outside = with(root, "S231:hasInput", &json!({"@id":iri}));
+    outside["@graph"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"@id":iri,"@type":"S231:RealInput"}));
+    for doc in [
+        with(root, "S231:hasInput", &json!({"@id":iri})),
+        with(BOUNDARY, "S231:isConnectedTo", &json!({"@id":iri})),
+        outside,
+    ] {
+        assert_eq!(
+            refusal(&doc).1,
+            ImportErrorKind::Unresolved {
+                reference: format!("urn:\\u{{FE0F}}{}…", "x".repeat(502)),
+            }
+        );
+    }
+}
+
+#[test]
+fn duplicate_keys_and_namespace_excerpts_escape_before_display() {
+    let key = format!("a\u{034F}{}", "b".repeat(8192));
+    let bytes = format!(r#"{{"{key}":1,"{key}":2}}"#);
+    let err = import_cxf(bytes.as_bytes(), &ImportOptions::new()).unwrap_err();
+    let shown = format!("a\\u{{034F}}{}…", "b".repeat(506));
+    assert_eq!(
+        err.kind,
+        ImportErrorKind::NotStrictJson(oce_author::StrictJson::DuplicateKey { key: shown })
+    );
+    let mut doc = golden();
+    doc["@context"]["S231"] = json!(format!("urn:{}", "x".repeat(8192)));
+    let ImportErrorKind::NamespaceMismatch { term, found, .. } = refusal(&doc).1 else {
+        panic!("wrong namespace")
+    };
+    assert_eq!(term, "S231");
+    assert_eq!(found, format!("urn:{}…", "x".repeat(505)));
 }
 
 #[test]
@@ -303,6 +383,35 @@ fn a_catalog_typed_constant_refuses_terms_even_without_a_datatype() {
             } else {
                 assert_eq!(refusal(&case), wrong_shape(&id, key));
             }
+        }
+    }
+}
+
+#[test]
+fn block_declarations_restrict_terms_even_when_the_catalog_allows_them() {
+    let package = "http://example.org#Buildings.Controls.OBC.ASHRAE.G36.Types.OperationModes";
+    for (datatype, value) in [
+        ("S231:Integer", json!(1)),
+        ("S231:Boolean", json!(true)),
+        (package, json!(1)),
+    ] {
+        let mut doc = with(BLOCK_PARAMETER, "S231:value", &value);
+        let index = doc["@graph"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .position(|n| n["@id"] == BLOCK_PARAMETER)
+            .unwrap();
+        doc["@graph"][index]["S231:isOfDataType"] = json!({"@id": datatype});
+        import(&doc).expect("well-shaped value without terms");
+        for key in TERMS {
+            let mut case = doc.clone();
+            case["@graph"][index][key] = json!("K");
+            assert_eq!(
+                refusal(&case),
+                wrong_shape(BLOCK_PARAMETER, key),
+                "{datatype}"
+            );
         }
     }
 }

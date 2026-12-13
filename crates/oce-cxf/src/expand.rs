@@ -29,8 +29,8 @@
 //!   expands to no absolute IRI is refused with [`DiagCode::RelativeIri`], as an identity token
 //!   is (issue #636, owner rulings of 2026-11-28 and 2026-12-01): a bare class path
 //!   (`CDL.Reals.Add`), a scheme-invalid prefix (`2024:x`, `2024://x`, `:x`), whitespace anywhere.
-//!   Before it, and each ending the checks of its token, come the refusals of a Unicode format or
-//!   control character in it (`MalformedDocument`, GitHub #641), of an S231 term or look-alike
+//!   Before it, and each ending the checks of its token, come the refusals of a CXF invisible
+//!   character in it (`MalformedDocument`, issues #641 and #828), of an S231 term or look-alike
 //!   once its surrounding whitespace is trimmed (`MalformedDocument`, GitHub #587, issue #636), of
 //!   the namespace written through release 0.4.0, an `https:` spelling, any other near miss of
 //!   the S231 namespace or the prefix `S231` in another letter case
@@ -312,6 +312,10 @@ fn merge_context_entries<'a>(
             );
             continue;
         }
+        if let Some(found) = first_invisible(term) {
+            diags.raise_on(term, || invisible_in_context(term, "its name", found));
+            continue;
+        }
         if term.starts_with('@') {
             // Remaining JSON-LD keywords (`@version`, `@protected`, …) are legal context
             // entries that do not affect identity; skipped.
@@ -324,10 +328,6 @@ fn merge_context_entries<'a>(
         }
         if term == "_" {
             diags.raise(|| blank_node_term_refusal(value));
-            continue;
-        }
-        if let Some(found) = first_invisible(term) {
-            diags.raise_on(term, || invisible_in_context(term, "its name", found));
             continue;
         }
         // A string is read out of its text; any other value is quoted as written.

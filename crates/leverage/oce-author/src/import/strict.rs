@@ -33,7 +33,12 @@ pub(super) struct Bounds {
 
 /// Parse `bytes` strictly, without read bounds (the CXF reader).
 pub(super) fn parse(bytes: &[u8]) -> Result<Value, ImportErrorKind> {
-    parse_bounded(bytes, None)
+    parse_bounded(bytes, None).map_err(|mut error| {
+        if let ImportErrorKind::NotStrictJson(StrictJson::DuplicateKey { key }) = &mut error {
+            *key = oce_api::quoted_identifier(key);
+        }
+        error
+    })
 }
 
 /// Parse `bytes` strictly under `bounds`, when given.
@@ -146,9 +151,8 @@ struct Strict<'f> {
 
 impl Strict<'_> {
     fn refuse<E: de::Error>(&self, kind: ImportErrorKind) -> E {
-        let message = kind.to_string();
         self.failure.borrow_mut().get_or_insert(kind);
-        E::custom(message)
+        E::custom("strict JSON refusal")
     }
 
     fn check_string<E: de::Error>(&self, v: &str) -> Result<(), E> {
@@ -258,13 +262,7 @@ impl<'de> Visitor<'de> for Strict<'_> {
             self.check_string(&key)?;
             if object.contains_key(&key) {
                 return Err(self.refuse(ImportErrorKind::NotStrictJson(
-                    StrictJson::DuplicateKey {
-                        key: if self.bounds.is_none() {
-                            oce_api::quoted_identifier(&key)
-                        } else {
-                            key
-                        },
-                    },
+                    StrictJson::DuplicateKey { key },
                 )));
             }
             let value = map.next_value_seed(inner)?;

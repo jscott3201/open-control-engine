@@ -73,7 +73,7 @@
 //! `hasUnit` in another case, is read whole, through the document's expansion budget.
 //!
 //! Messages quote a compact or bare key in 64 bytes and a full IRI key, namespace or binding IRI in 512 bytes, before
-//! escaping format and control characters. The node is the subject.
+//! escaping CXF invisible characters. The node is the subject.
 
 use crate::excerpt::quoted_key;
 use oce_diag::{DiagCode, Diagnostic};

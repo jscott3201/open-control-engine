@@ -1,4 +1,4 @@
 ---
 section: Fixed
 ---
-- **CLI:** `oce check` and `oce import` now refuse more malformed CXF inputs. Reports can include escaped, abbreviated identifiers instead of the original spelling (#828).
+- **CLI:** `oce check` and `oce import` reject invisible spellings (#828), padded terms (#647) and terms on Integer or Boolean parameters (#629). CXF and wire JSON diagnostics use bounded, escaped excerpts. Terminal output also escapes default ignorables and non-ASCII separators.

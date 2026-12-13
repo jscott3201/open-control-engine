@@ -90,7 +90,7 @@ pub enum WireError {
     },
     /// An object repeats a key.
     DuplicateKey {
-        /// The repeated key.
+        /// A bounded, escaped excerpt of the repeated key.
         key: String,
         /// Where the repeat is.
         at: Location,
@@ -114,7 +114,7 @@ pub enum WireError {
     },
     /// An object carries a key its schema does not define.
     UnknownKey {
-        /// The key.
+        /// A bounded, escaped excerpt of the key.
         key: String,
         /// Where the parse stopped.
         at: Location,
@@ -130,9 +130,9 @@ pub enum WireError {
     /// boolean or `null` where an object belongs, an object or a list where a scalar belongs, or a
     /// scalar or an object where a list belongs.
     WrongType {
-        /// What the parser found and expected.
+        /// A bounded, escaped excerpt of what the parser found and expected.
         detail: String,
-        /// The path of the offending value from the root: keys joined by dots and list indexes
+        /// A bounded, escaped path from the root: keys joined by dots and list indexes
         /// in brackets, counted from zero (`inputs[0].semantic`, `blocks[1].params[0].value`), or
         /// `document` for the root itself.
         path: String,
@@ -141,7 +141,7 @@ pub enum WireError {
     },
     /// The document is not JSON.
     Syntax {
-        /// What the parser found.
+        /// A bounded, escaped excerpt of what the parser found.
         detail: String,
         /// Where the parse stopped.
         at: Location,
@@ -286,11 +286,11 @@ fn classify(error: &serde_json::Error, track: &closed::Track) -> WireError {
     let at = Location::new(error.line(), error.column());
     let full = error.to_string();
     let suffix = format!(" at line {} column {}", at.line, at.column);
-    let detail = full.strip_suffix(&suffix).unwrap_or(&full).to_owned();
+    let detail = full.strip_suffix(&suffix).unwrap_or(&full);
     let quoted = |prefix: &str| -> Option<String> {
         let rest = detail.strip_prefix(prefix)?;
         let end = rest.find('`')?;
-        Some(rest[..end].to_owned())
+        Some(oce_api::quoted_identifier(&rest[..end]))
     };
     match error.classify() {
         serde_json::error::Category::Data => {
@@ -304,13 +304,16 @@ fn classify(error: &serde_json::Error, track: &closed::Track) -> WireError {
                 WireError::BoundListTooLong { at }
             } else {
                 WireError::WrongType {
-                    detail,
-                    path: track.failed_path(),
+                    detail: oce_api::quoted_identifier(detail),
+                    path: oce_api::quoted_identifier(&track.failed_path()),
                     at,
                 }
             }
         }
-        _ => WireError::Syntax { detail, at },
+        _ => WireError::Syntax {
+            detail: oce_api::quoted_identifier(detail),
+            at,
+        },
     }
 }
 

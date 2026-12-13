@@ -264,7 +264,7 @@ pub(crate) const IMPORT_MEANINGS: &[(&str, &str)] = &[
     ),
     (
         "wrong-shape",
-        "a value of the wrong JSON shape: a relation that is not references, a label or term that is not a string",
+        "invalid shape or spelling, including invisible bindings or types, blank, padded or invisible-bearing terms, or terms on Integer or Boolean parameters",
     ),
     ("no-root", "no node contains blocks"),
     ("duplicate-id", "a node @id is declared twice"),

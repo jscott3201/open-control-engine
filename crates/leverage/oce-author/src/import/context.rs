@@ -1,7 +1,9 @@
 //! The document `@context` the CXF importer reads: the closed set of bindings it accepts, and the
 //! expansion of a unit IRI against them.
 //!
-//! The importer reads compact keys only, so its `@context` is closed. It may bind:
+//! The importer reads compact keys only, so its `@context` is closed. Before namespace
+//! comparison, a string containing a CXF invisible character on a known term yields
+//! [`Kind::WrongShape`] naming the binding. Otherwise the context may bind:
 //!
 //! - **`S231`** to the one namespace the engine reads the vocabulary in ([`S231_IRI`]). `S231`
 //!   bound to any other IRI, and any term bound to the namespace written through release 0.4.0, is
@@ -74,19 +76,27 @@ impl<'a> Context<'a> {
         };
         let mut bindings = Vec::with_capacity(context.len());
         for (term, value) in context {
-            if term.contains(oce_api::is_cxf_invisible)
-                || value
+            if matches!(term.as_str(), "base" | "S231" | "qudt" | "unit")
+                && value
                     .as_str()
                     .is_some_and(|s| s.contains(oce_api::is_cxf_invisible))
             {
                 return Err(refuse(
                     "document",
-                    Kind::UnknownKey {
-                        key: oce_api::quoted_identifier(term),
+                    Kind::WrongShape {
+                        key: format!("@context.{term}"),
                     },
                 ));
             }
             let iri = match (term.as_str(), value) {
+                (name, _) if name.contains(oce_api::is_cxf_invisible) => {
+                    return Err(refuse(
+                        "document",
+                        Kind::UnknownKey {
+                            key: oce_api::quoted_identifier(name),
+                        },
+                    ));
+                }
                 ("S231", Value::String(iri)) if iri == S231_IRI => iri,
                 ("S231", Value::String(iri)) => return Err(wrong_namespace(term, iri)),
                 (_, Value::String(iri)) if iri == RETIRED_S231_IRI => {
@@ -178,6 +188,21 @@ mod tests {
 
     const UNIT_HASH: &str = "http://qudt.org/vocab/unit#";
     const UNIT_SLASH: &str = "http://qudt.org/vocab/unit/";
+
+    #[test]
+    fn namespace_diagnostics_bound_and_escape_both_fields() {
+        // The context reader rejects invisible bindings before namespace comparison.
+        let term = format!("t\u{034F}{}", "x".repeat(8192));
+        let iri = format!("urn:\u{FE0F}{}", "y".repeat(8192));
+        assert_eq!(
+            wrong_namespace(&term, &iri).kind,
+            Kind::NamespaceMismatch {
+                term: format!("t\\u{{034F}}{}…", "x".repeat(506)),
+                found: format!("urn:\\u{{FE0F}}{}…", "y".repeat(502)),
+                expected: S231_IRI,
+            }
+        );
+    }
 
     fn context(value: &Value) -> Result<Vec<(String, String)>, ImportError> {
         let top = value.as_object().expect("an object");

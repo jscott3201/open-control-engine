@@ -111,7 +111,7 @@ fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
     (
         subject.to_owned(),
         ImportErrorKind::UnknownKey {
-            key: oce_api::quoted_identifier(key),
+            key: key.replace('\t', "\\u{0009}"),
         },
     )
 }

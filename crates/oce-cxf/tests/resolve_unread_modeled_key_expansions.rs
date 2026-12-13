@@ -11,7 +11,7 @@
 //!   prefix or as a `@context` term;
 //! - **a modeled name with no prefix** (`unit`, `Unit`), which no `@context` term reads as a
 //!   modeled property: this engine reads no `@vocab`;
-//! - **a `@context` term whose name or IRI carries a format or control character**, refused
+//! - **a `@context` term whose name or IRI carries a CXF invisible character**, refused
 //!   where the context is read, so every key, typing token and `@id` through it is covered.
 //!
 //! Every refusal is pinned as the complete diagnostic list, each message stated by hand. What

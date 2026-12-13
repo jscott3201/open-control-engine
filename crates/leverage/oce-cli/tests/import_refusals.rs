@@ -393,6 +393,24 @@ fn a_truncated_copy_of_an_importable_document_is_refused() {
 }
 
 #[test]
+fn unresolved_reference_is_a_display_excerpt_in_json_and_on_the_terminal() {
+    let iri = format!("urn:\u{FE0F}{}", "x".repeat(8192));
+    let doc = edited(|d| node(d, "")["S231:hasInput"] = json!({"@id":iri}));
+    let run = oce(&["import", "-", "--render", "always"], &doc);
+    assert_eq!(run.code, 2);
+    let report = run.report();
+    let error = &report["errors"][0];
+    assert_eq!(error["code"], "unresolved-reference");
+    let expected = format!("urn:\\u{{FE0F}}{}…", "x".repeat(502));
+    for text in [
+        error["detail"].as_str().unwrap(),
+        std::str::from_utf8(&run.stderr).unwrap(),
+    ] {
+        assert!(text.contains(&expected) && text.len() < 1024);
+    }
+}
+
+#[test]
 fn nothing_a_document_carries_reaches_the_rendering_as_a_control_character() {
     // An escape sequence, a bell, a line feed, a right-to-left override and a line separator in
     // a key and in a node's `@id`, plus a variation selector and no-break space.

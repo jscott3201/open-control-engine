@@ -177,6 +177,15 @@ fn array_doc_nd(label: &str, size: &str, n_dims: Json, value: Json) -> Json {
 // ---- headline convergence + golden -----------------------------------------------------------
 
 #[test]
+fn declared_boolean_array_terms_are_refused_before_flattening() {
+    let mut doc = array_doc("(2)", json!(1), json!([true, false]));
+    doc["@graph"][2]["S231:isOfDataType"] = json!({"@id":"S231:Boolean"});
+    import_json(&doc).expect("control without terms");
+    doc["@graph"][2]["S231:displayUnit"] = json!("K");
+    assert_error_code(&doc, DiagCode::MalformedDocument);
+}
+
+#[test]
 fn preserved_integer_array_terms_are_refused_before_flattening() {
     let mut doc = array_doc("(2)", json!(1), json!([1, 2]));
     doc["@graph"][1]["@type"] =

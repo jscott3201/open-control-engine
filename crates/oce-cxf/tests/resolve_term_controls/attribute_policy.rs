@@ -4,17 +4,25 @@ use super::*;
 
 #[test]
 fn a_shared_parameter_must_fit_every_catalog_owner() {
+    for owner in ["http://example.org#U.icon", "http://example.org#U.bcon"] {
+        let doc = with(base(), PARAMETER, "value", json!(1));
+        let doc = with(doc, owner, "hasParameter", json!({"@id":PARAMETER}));
+        assert_eq!(import(&doc).ok(), Some(BLOCKS));
+        let diags = refusal(&with(doc, PARAMETER, "unit", json!("K")));
+        assert_eq!(diags.len(), 1);
+        assert_eq!(diags[0].subject.as_deref(), Some(PARAMETER));
+        assert!(diags[0].message.contains("Integer or Boolean"));
+    }
+}
+
+#[test]
+fn a_constant_package_declaration_restricts_a_real_catalog_slot() {
+    let package = "http://example.org#Buildings.Controls.OBC.ASHRAE.G36.Types.OperationModes";
     let doc = with(base(), PARAMETER, "value", json!(1));
-    let doc = with(
-        doc,
-        "http://example.org#U.icon",
-        "hasParameter",
-        json!({"@id":PARAMETER}),
-    );
+    let doc = with(doc, PARAMETER, "isOfDataType", json!({"@id":package}));
     assert_eq!(import(&doc).ok(), Some(BLOCKS));
     let diags = refusal(&with(doc, PARAMETER, "unit", json!("K")));
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].subject.as_deref(), Some(PARAMETER));
     assert!(diags[0].message.contains("Integer or Boolean"));
 }
 
@@ -74,6 +82,10 @@ fn invisible_keys_and_typing_tokens_are_refused_and_escaped() {
         for (key, value) in [
             (format!("S231:u{c}nit"), json!("K")),
             ("@type".to_owned(), json!(format!("urn:example:a{c}b"))),
+            (
+                "@type".to_owned(),
+                json!(["S231:RealInput", format!("urn:example:a{c}b")]),
+            ),
             (
                 "S231:isOfDataType".to_owned(),
                 json!({"@id":format!("urn:example:a{c}b")}),

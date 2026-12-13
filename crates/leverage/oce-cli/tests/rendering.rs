@@ -14,9 +14,9 @@ use support::{author_fixture, crate_dir, oce};
 /// A right-to-left override, a zero-width space, a line separator, a paragraph separator, a
 /// soft hyphen and a byte-order mark: none is a control character, so the wire reader carries
 /// every one.
-const HOSTILE: &str = "\u{202e}\u{200b}\u{2028}\u{2029}\u{ad}\u{feff}";
+const HOSTILE: &str = "\u{202e}\u{200b}\u{2028}\u{2029}\u{ad}\u{feff}\u{FE0F}\u{A0}";
 /// The same characters as the rendering writes them.
-const ESCAPED: &str = "\\u{202E}\\u{200B}\\u{2028}\\u{2029}\\u{00AD}\\u{FEFF}";
+const ESCAPED: &str = "\\u{202E}\\u{200B}\\u{2028}\\u{2029}\\u{00AD}\\u{FEFF}\\u{FE0F}\\u{00A0}";
 
 /// The worked example's wire form with a block class that carries [`HOSTILE`].
 fn wire_with_a_hostile_class() -> Vec<u8> {
@@ -31,9 +31,61 @@ fn wire_with_a_hostile_class() -> Vec<u8> {
 }
 
 fn carries_none(rendered: &str) -> bool {
-    !rendered.chars().any(|c| {
-        c != '\n' && (oce_api::is_format_or_control(c) || matches!(c, '\u{2028}' | '\u{2029}'))
-    })
+    !rendered
+        .chars()
+        .any(|c| c != '\n' && oce_api::is_cxf_invisible(c))
+}
+
+#[test]
+fn wire_keys_and_type_tokens_are_bounded_and_escaped_in_both_outputs() {
+    let token = format!("x\u{FE0F}{}", "a".repeat(2048));
+    let wire =
+        std::fs::read_to_string(crate_dir().join(author_fixture("wire/econ_enable.json"))).unwrap();
+    for (code, input) in [
+        ("unknown-key", format!(r#"{{"{token}":0}}"#)),
+        ("duplicate-key", format!(r#"{{"{token}":0,"{token}":1}}"#)),
+        ("wrong-type", {
+            let mut input: serde_json::Value = serde_json::from_str(&wire).unwrap();
+            input["inputs"][0]["type"] = token.clone().into();
+            input.to_string()
+        }),
+    ] {
+        let run = oce(
+            &["validate", "-", "--from", "wire", "--render", "always"],
+            input.as_bytes(),
+        );
+        assert_eq!(run.code, 2);
+        let report = run.report();
+        let error = &report["errors"][0];
+        assert_eq!(error["code"], code, "{error}");
+        for output in [
+            error["detail"].as_str().unwrap(),
+            std::str::from_utf8(&run.stderr).unwrap(),
+        ] {
+            assert!(
+                output.contains("x\\u{FE0F}") && output.contains('…'),
+                "{code}"
+            );
+            assert!(carries_none(output) && output.len() < 1024, "{code}");
+        }
+    }
+    // A parameter's type is open to enumeration names, checked during validation.
+    let input = wire.replacen("\"Real\"", &format!("\"{token}\""), 1);
+    let run = oce(
+        &["validate", "-", "--from", "wire", "--render", "always"],
+        input.as_bytes(),
+    );
+    assert_eq!(run.code, 1);
+    let report = run.report();
+    let finding = &report["findings"][0];
+    assert_eq!(finding["code"], "unknown-enum-type");
+    for output in [
+        finding["detail"].as_str().unwrap(),
+        std::str::from_utf8(&run.stderr).unwrap(),
+    ] {
+        assert!(output.contains("x\\u{FE0F}") && output.contains('…'));
+        assert!(carries_none(output) && output.len() < 1024);
+    }
 }
 
 #[test]
