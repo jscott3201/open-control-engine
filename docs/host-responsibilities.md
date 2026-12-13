@@ -627,10 +627,13 @@ through a closed table:
 - an IRI in the S231 namespace reads as the text after the namespace, the form modelica-json
   writes for a unit its table lacks (`http://data.ashrae.org/S231#s/K` is `s/K`). The text is not
   empty and holds no whitespace and no CXF invisible character;
-- **any other IRI is refused** as `non-subset-construct`, subject the node, with the IRI quoted in
-  at most 512 bytes before escaping: a relative reference (`{"@id": "degC"}`), an `@id` that
-  holds whitespace, a
-  `unit:` prefix the document binds to another vocabulary or not at all, a name the table lacks,
+- **A blank `@id`, one containing a CXF invisible character, or one with leading or trailing
+  whitespace** (for example, `{"@id": "unit:K "}`) is refused as `malformed-document`.
+  These term checks take precedence over the unmapped-unit refusal.
+- **An `@id` that passes the term checks but has no mapping** is refused as `non-subset-construct`,
+  subject the node, with the IRI quoted in at most 512 bytes before escaping. Examples include
+  a relative reference (`{"@id": "degC"}`), an internal ASCII space (`{"@id": "unit:K Pa"}`),
+  a `unit:` prefix bound to another vocabulary or not bound at all, a name the table lacks,
   and the two entries left out of it. Those two
   are `unit:M3-PER-MIN`, which modelica-json writes for `cfm` and which is cubic metres a minute,
   and `unit:IN_H2O_60DEG_F`, which it writes for `inH2O` and which is the inch of water at 60 °F.
@@ -689,8 +692,9 @@ before, `"K\u{200B}"` loaded and reached the §7.10 gate and the point list as a
 like `K` and equals no other. The shape refusals above come first, then the blank one, so a term of
 whitespace alone is blank even where that whitespace is a control character too (a tab, a line
 feed, a carriage return, U+0085). The same characters around or inside a visible term are this
-refusal (`"K\t"`). Leading or trailing ASCII spaces are also refused; internal ASCII
-spaces in lexical strings are significant. Integer and Boolean connectors and parameters
+refusal (`"K\t"`). Leading or trailing ASCII spaces also yield `malformed-document`. Internal ASCII
+spaces are significant in strings and typed literals, but prevent a `unit` or `displayUnit`
+IRI from mapping. Integer and Boolean connectors and parameters
 permit none of the three terms, including when the block catalog types the parameter.
 A typed literal's `@type` is the
 datatype, not the term, and is not judged by this rule (it is held to absolute form, issue #612).
