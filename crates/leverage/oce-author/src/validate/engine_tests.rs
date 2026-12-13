@@ -518,6 +518,47 @@ fn a_mismatched_enumeration_reference_meets_the_engines_kind_check() {
 }
 
 #[test]
+fn bypass_preserves_oversized_integers_for_the_engines_real_checks() {
+    let limit = crate::MAX_EXACT_INTEGER;
+    for value in [limit + 1, -limit - 2, i64::MIN, i64::MAX] {
+        let mut sequence = econ_enable();
+        sequence.params[0].value = Literal::Integer(value);
+        let mut block = econ_enable();
+        set(
+            hys(&mut block),
+            "uLow",
+            ParamValue::Literal(Literal::Integer(value)),
+        );
+        let mut connector = econ_enable();
+        connector.inputs[0].max = Some(Bound::Integer(value));
+        for (model, subject, stage, load) in [
+            (
+                sequence,
+                "dTHys",
+                "parameter-out-of-range",
+                "parameter-out-of-range",
+            ),
+            (
+                block,
+                "hys.uLow",
+                "parameter-out-of-range",
+                "parameter-out-of-range",
+            ),
+            (connector, "TOut", "invalid-bound", "grounding-failed"),
+        ] {
+            assert!(pairs(&validate_author_side(&model)).contains(&(stage, subject.to_owned())));
+            let findings = engine(&model);
+            assert!(
+                findings.iter().any(|f| f.code == load
+                    && f.subject == subject
+                    && f.detail.contains(&value.to_string())),
+                "{subject} = {value}: {findings:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_real_bound_on_an_integer_boundary_meets_the_engines_malformed_document() {
     let mut s = econ_enable();
     s.inputs
