@@ -100,6 +100,18 @@ fn engine_refusal(doc: &Json) -> Vec<(DiagCode, Option<String>)> {
 /// `(the key, the engine's code)`: the issue's repro table and the rows its review added, then
 /// one more of each class, then the combined near misses and the malformed keys of issue #830.
 const KEYS: &[(&str, DiagCode)] = &[
+    (
+        "qudt.org/schema/qudt#hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        "//qudt.org/schema/qudt/hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
+    (
+        r"http:\\qudt.org\schema\qudt\hasUnit",
+        DiagCode::VocabularyNamespaceMismatch,
+    ),
     ("S231:unit:", DiagCode::MalformedDocument),
     ("S231:unit.", DiagCode::MalformedDocument),
     ("S231:.unit", DiagCode::MalformedDocument),
@@ -272,6 +284,14 @@ fn non_ascii_local_names_are_escaped_even_past_the_excerpt() {
         ("S231:conditionalExpressiοn", "\\u{03BF}"),
         ("http://data.ashrae.org/S231#u\u{301}nit", "\\u{0301}"),
         ("qudt:hasＵnit", "\\u{FF35}"),
+        ("qudt:hasQuantityKindπ", "\\u{03C0}"),
+        ("s231:ｕnit", "\\u{FF55}"),
+        ("QUDT:hasＵnit", "\\u{FF35}"),
+        ("@S231:ｕnit", "\\u{FF55}"),
+        ("<S231:ｕnit>", "\\u{FF55}"),
+        ("_:Qudt:hasＵnit", "\\u{FF35}"),
+        ("<http://qudt.org/schema/qudt/otherπ>", "\\u{03C0}"),
+        (&format!("@s231:{}π", "x".repeat(8192)), "\\u{03C0}"),
         ("S231:u\u{E000}nit", "\\u{E000}"),
         ("S231:u\u{2028}nit", "\\u{2028}"),
         ("S231:u\u{2029}nit", "\\u{2029}"),
@@ -321,6 +341,9 @@ fn a_key_that_only_resembles_a_modeled_one_loads_in_the_engine_to_the_same_conte
         "http://example.org/S231#Unit",
         "http://example.org/v#Unit",
         "s232:unit",
+        "Ｓ231:ｕnit",
+        "ＱUDT:hasＵnit",
+        "ex:ｕnit",
         "Units",
     ] {
         let doc = with(document(), BOUNDARY, key, json!("K"));

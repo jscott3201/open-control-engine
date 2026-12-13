@@ -324,10 +324,21 @@ impl NodeKind {
 fn quoted_property(key: &str) -> String {
     use std::fmt::Write;
     let excerpt = oce_api::quoted_identifier(key);
-    let Some(local) = [S231_IRI, "S231:", "qudt:"]
+    let text = key.trim();
+    let inner = text
+        .strip_prefix('@')
+        .or_else(|| text.strip_prefix("_:"))
+        .or_else(|| text.strip_prefix('<')?.strip_suffix('>'))
+        .unwrap_or(text);
+    let Some(local) = [S231_IRI]
         .into_iter()
         .chain(oce_api::QUDT_SCHEMA_NAMESPACES)
-        .find_map(|ns| key.strip_prefix(ns))
+        .find_map(|ns| inner.strip_prefix(ns))
+        .or_else(|| {
+            let (prefix, local) = inner.split_once(':')?;
+            (prefix.eq_ignore_ascii_case("S231") || prefix.eq_ignore_ascii_case("qudt"))
+                .then_some(local)
+        })
     else {
         return excerpt;
     };

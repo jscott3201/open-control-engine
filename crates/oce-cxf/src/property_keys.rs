@@ -100,7 +100,7 @@ use crate::dto::{CxfDocument, Node};
 use crate::excerpt::{key_excerpt, quoted_key};
 use crate::export::S231_CONTEXT_IRI;
 use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
-use property_spelling::{LocalNames, spelling_miss};
+use property_spelling::LocalNames;
 
 /// Every property term the [`Node`] DTO models as a typed field, i.e. every `S231:<term>` serde
 /// rename. A unit test pins this list against the DTO in both directions.
@@ -367,6 +367,8 @@ struct KeyScope<'a> {
 
 /// How one pass-through key relates to the modeled properties.
 enum KeyMeaning {
+    /// A non-ASCII local name revealed by removing whitespace.
+    NonAscii(char),
     Punctuation(&'static str),
     /// A modeled term in the S231 namespace, or `hasUnit` in a QUDT schema namespace.
     Own(&'static str),
@@ -441,6 +443,9 @@ impl KeyScope<'_> {
                 let Some(compact) = without_whitespace(key) else {
                     return KeyMeaning::Unrelated;
                 };
+                if let Some(found) = self.locals.non_ascii(&compact, self.table) {
+                    return KeyMeaning::NonAscii(found);
+                }
                 // The copy holds no whitespace, so this reads it once and goes no deeper.
                 match self.meaning(&compact, budget, diags) {
                     KeyMeaning::Unrelated => KeyMeaning::Unrelated,
@@ -456,6 +461,10 @@ impl KeyScope<'_> {
     /// some of its whitespace is removed or trimmed; and the key to write, where one key is meant.
     fn described(&self, key: &str, meaning: &KeyMeaning) -> (String, Option<String>) {
         match meaning {
+            KeyMeaning::NonAscii(found) => (
+                format!("its local name contains \\u{{{:04X}}}", u32::from(*found)),
+                None,
+            ),
             KeyMeaning::Own(term) => (
                 format!("it names the modeled term `{term}`"),
                 Some(format!("S231:{term}")),
@@ -524,8 +533,13 @@ impl KeyScope<'_> {
             // A key with no expansion is no property. One that is a modeled key under an
             // unbound prefix that is no scheme (a long s for the `S`) is refused.
             KeyExpansion::Relative => {
-                return unbound_prefix_case(key)
-                    .map_or_else(|| spelling_miss(Iri::whole(key)), KeyMeaning::Case);
+                return unbound_prefix_case(key).map_or_else(
+                    || {
+                        self.locals
+                            .spelling_miss(key, Iri::whole(key), true, self.table)
+                    },
+                    KeyMeaning::Case,
+                );
             }
         };
         if let Some(modeled) = case_near_miss(key, iri, written) {
@@ -536,6 +550,12 @@ impl KeyScope<'_> {
             .find_map(|ns| modeled_term(iri, ns).map(|term| KeyMeaning::Foreign(term, ns)))
         {
             return foreign;
+        }
+        // A long punctuation run can be part of a shared binding. Recognize it on
+        // the borrowed pieces before an ending such as `unit` triggers a join.
+        let spelling = self.locals.spelling_miss(key, iri, written, self.table);
+        if !matches!(spelling, KeyMeaning::Unrelated) {
+            return spelling;
         }
         // Only a key that ends in `hasUnit` can be an unread one, and only one under the S231
         // host that ends in a modeled name a near miss of that namespace; both are judged on
@@ -575,7 +595,7 @@ impl KeyScope<'_> {
         }
         // What no namespace rule refused may still be a modeled key in another letter case
         // anywhere in its expansion: the namespace's path among them.
-        whole_case_near_miss(iri).map_or_else(|| spelling_miss(iri), KeyMeaning::Expansion)
+        whole_case_near_miss(iri).map_or(KeyMeaning::Unrelated, KeyMeaning::Expansion)
     }
 
     /// Collect the pass-through keys of `node` that name a modeled property, in the S231
@@ -630,6 +650,12 @@ impl KeyScope<'_> {
             }
             if trimmed != key {
                 let refused = match self.meaning(trimmed, budget, diags) {
+                    KeyMeaning::NonAscii(found) => {
+                        if !scoped {
+                            diags.raise(|| malformed_key::non_ascii_refusal(key, found, subject));
+                        }
+                        true
+                    }
                     KeyMeaning::Own(term) | KeyMeaning::Foreign(term, _) => {
                         diags.raise(|| {
                             malformed(
@@ -711,6 +737,11 @@ impl KeyScope<'_> {
                 continue;
             }
             match self.meaning(key, budget, diags) {
+                KeyMeaning::NonAscii(found) => {
+                    if !scoped {
+                        diags.raise(|| malformed_key::non_ascii_refusal(key, found, subject));
+                    }
+                }
                 KeyMeaning::Own(term) => aliases.push(Alias {
                     key: key.to_owned(),
                     term,

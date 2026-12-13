@@ -50,6 +50,11 @@ impl<'a> Iri<'a> {
         self.head.len() + self.tail.len()
     }
 
+    /// The two borrowed pieces, so a lexical check can reuse work on a shared binding.
+    pub(super) fn pieces(self) -> (&'a str, &'a str) {
+        (self.head, self.tail)
+    }
+
     /// Whether the IRI has no characters.
     pub(super) fn is_empty(self) -> bool {
         self.head.is_empty() && self.tail.is_empty()

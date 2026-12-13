@@ -883,13 +883,18 @@ nothing is normalised (one key keeps one spelling):
   an unmodeled key still pass.
 - **Non-ASCII local names** (issue #858). In S231 and the two QUDT schema namespaces
   (where the reader recognizes `hasUnit`), use ASCII local names. The check covers compact
-  keys, full IRIs and names supplied partly or wholly by `@context`. It refuses `S231:ｕnit`,
-  `S231:u\u{0301}nit`, `qudt:hasＵnit` and even unknown non-ASCII names as
+  keys, full IRIs and names supplied partly or wholly by `@context`, including a spelling
+  revealed by removing whitespace (`s:ｕ nit` with `s` bound to S231). It refuses `S231:ｕnit`,
+  `S231:u\u{0301}nit`, `qudt:hasＵnit` and even unmodeled names such as
+  `qudt:hasQuantityKindπ` as
   `malformed-document`, quoting the offending scalar as `\u{…}` even beyond the excerpt.
   There is no confusables table. The closed `oce-author` importer still reports `unknown-key`
-  for these spellings, also escaping the scalar.
+  for these spellings, also escaping the scalar. An unbound `S231` or `qudt` prefix in
+  any ASCII case (`s231:ｕnit`, `QUDT:hasＵnit`) and wrappers (`@S231:ｕnit`,
+  `<S231:ｕnit>`) do not bypass the check. A prefix explicitly bound to another
+  vocabulary stays in that vocabulary.
 - **Punctuation and keyword look-alikes** (issue #858). A modeled name with leading or
-  trailing `.`, `_`, `;` or `:` (`S231:unit.`, `S231:_unit`), angle brackets around a
+  trailing runs of `.`, `_`, `;` or `:` (`S231:unit.`, `S231:_unit`), angle brackets around a
   property (`<S231:unit>`), or a keyword or blank-node marker on it (`@unit`, `@hasInput`,
   `@S231:unit`, `_:unit`) is `malformed-document`. JSON-LD keywords such as `@value` are
   not misspellings.
@@ -921,7 +926,8 @@ nothing is normalised (one key keeps one spelling):
   A missing or extra authority slash, missing scheme, or backslashes in place of slashes
   also give `vocabulary-namespace-mismatch` for modeled keys (issue #858), including
   `http:/data.ashrae.org/S231#unit`, `//data.ashrae.org/S231#unit` and
-  `data.ashrae.org/S231#unit`.
+  `data.ashrae.org/S231#unit`. The same applies to `qudt.org/schema/qudt#hasUnit`
+  and `http:\\qudt.org\schema\qudt\hasUnit`.
 - **No prefix.** A key with no `:` that is a modeled name in any letter case (`unit`, `Unit`,
   `MIN`, `hasUnit`) and that nothing reads. The engine reads no `@vocab`, so such a key has no
   expansion unless the `@context` defines it as a term. A term bound to the modeled property
