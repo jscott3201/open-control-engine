@@ -438,11 +438,11 @@ added when #457 decides where the benchmark graphs live: the importer reads thei
 
 - **Sequence name.** The trailing identifier of the root `@id` after its last non-identifier
   character. The corpus namespace is `http://example.org#`, with local qualifiers `g36.source`
-  and `g36`. Four in-subset sequence names are exactly 64 bytes, the
-  identifier limit; a longer one is refused (`invalid-name`), never truncated.
+  and `g36`. Four in-subset sequence names are exactly 64 bytes. Names longer than
+  128 bytes are refused (`invalid-name`), never truncated.
 - **Local names.** Every node `@id` is `{root}.{local}`, with `local` one identifier (a root member)
   or `block.member`. A part that breaks the identifier **syntax** (a dot, a non-ASCII byte, more than
-  64 bytes) is refused at import: the endpoint grammar cannot spell it. A Modelica reserved word, a
+  128 bytes) is refused at import: the endpoint grammar cannot spell it. A Modelica reserved word, a
   text-form keyword or a duplicate name is carried, because the model holds such names by design so
   that the validator reports them as `invalid-name` / `duplicate-name` in the author's terms. The
   corpus has none. The importer never renames, suffixes or case-folds.

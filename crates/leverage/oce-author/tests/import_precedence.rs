@@ -190,7 +190,7 @@ fn a_sequence_name_longer_than_an_identifier_is_refused_never_truncated() {
     let document = Document::parse(&text);
     let root = document.root();
     let name = root.rsplit('.').next().expect("name").to_owned();
-    for (length, code) in [(64, "imported"), (65, "invalid-name")] {
+    for (length, code) in [(128, "imported"), (129, "invalid-name")] {
         let long = format!("{name}{}", "x".repeat(length - name.len()));
         let renamed = text.replace(&root, &root.replace(&name, &long));
         let read = import_cxf(renamed.as_bytes(), &ImportOptions::new());

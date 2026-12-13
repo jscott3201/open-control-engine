@@ -160,7 +160,7 @@ pub enum ImportErrorKind {
     /// A node no root relation reaches, or one reached twice.
     StrayNode,
     /// A root `@id` or a local part that breaks the identifier syntax (a dot, a non-ASCII byte,
-    /// more than 64 bytes), or a member path deeper than `block.member`.
+    /// more than [`crate::MAX_IDENTIFIER_BYTES`] bytes), or a member path deeper than `block.member`.
     InvalidName,
     /// A second node with `containsBlock`.
     NestedComposite,

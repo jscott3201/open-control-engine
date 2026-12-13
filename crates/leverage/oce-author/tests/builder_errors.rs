@@ -86,7 +86,7 @@ fn root_qualifiers_bound_each_segment_and_the_whole_local_prefix() {
     use oce_author::{MAX_IDENTIFIER_BYTES, MAX_TOKEN_BYTES};
 
     let segment = "a".repeat(MAX_IDENTIFIER_BYTES);
-    let mut at_limit = format!("{segment}.{segment}.{segment}.");
+    let mut at_limit = format!("{segment}.");
     at_limit.push_str(&"b".repeat(MAX_TOKEN_BYTES - at_limit.len()));
     for prefix in ["", "g36.source", &at_limit] {
         let model = builder().root_prefix(prefix).unwrap().build();

@@ -497,7 +497,7 @@
       "type": "string"
     },
     "sequence": {
-      "description": "The sequence name: an identifier (`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes).",
+      "description": "The sequence name: an identifier (`[A-Za-z_][A-Za-z0-9_]*`, at most 128 bytes).",
       "type": "string"
     }
   },

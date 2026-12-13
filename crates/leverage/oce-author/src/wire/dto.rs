@@ -34,7 +34,7 @@ use super::WireError;
 #[serde(deny_unknown_fields, rename = "Sequence")]
 #[schemars(title = "Sequence")]
 pub(crate) struct WireSequence {
-    /// The sequence name: an identifier (`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes).
+    /// The sequence name: an identifier (`[A-Za-z_][A-Za-z0-9_]*`, at most 128 bytes).
     sequence: String,
     /// The dot-separated local qualifier before the root name, or "".
     root_prefix: String,

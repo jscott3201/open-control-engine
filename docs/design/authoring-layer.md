@@ -54,7 +54,7 @@ in its simplest accepted form and the dialect the library already uses. Nested c
 | Connection | `source -> target`; an endpoint is a boundary name or `block.port` |
 
 Every list is an ordered vector, kept in authored order. Names are identifiers
-(`[A-Za-z_][A-Za-z0-9_]*`, at most 64 bytes, no dots, not a Modelica reserved word or a text-form
+(`[A-Za-z_][A-Za-z0-9_]*`, at most 128 bytes, no dots, not a Modelica reserved word or a text-form
 keyword) and are unique across parameters, inputs, outputs and blocks, because each becomes one
 IRI under the root. A port override names an existing configured catalog port (#440).
 
