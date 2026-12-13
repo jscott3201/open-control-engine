@@ -52,8 +52,20 @@ cargo run --locked -p oce-cli -- fetch \
 The revision selects [library v0.3.0](https://github.com/jscott3201/open-control-library/tree/v0.3.0);
 the content ID selects the graph. [`oce fetch`](crates/leverage/oce-cli/README.md#oce-fetch)
 checks the files and runs the scenarios and deliberately broken variants
-(mutants) **on the engine you run**. Expect seven passing scenarios and three
-caught mutants. To reproduce the original receipt, follow the library's
+(mutants) **on the engine you run**. Look for `"ok": true` and, under `fetch`,
+`"differing_catches": []`: the two runs agree on the first expectation
+that caught each mutant. The downloaded `AHU-0016/receipt.json` records the library's
+stamped engine (0.9.0), not the running engine (0.10.0).
+
+To see the current run's totals, verify the downloaded files locally:
+
+```sh
+cargo run --locked -p oce-cli -- verify AHU-0016/vectors.json \
+  --subject AHU-0016/graph.cxf.jsonld --require-mutants-caught
+```
+
+In the printed receipt, `body.totals.scenarios.pass` is 7 and
+`body.mutants.caught` is 3. To reproduce the original receipt, follow the library's
 [verification procedure](https://github.com/jscott3201/open-control-library/blob/v0.3.0/SCHEMA.md#verification)
 with its own `ENGINE_PIN` (engine 0.9.0 for this release).
 
