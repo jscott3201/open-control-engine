@@ -88,7 +88,7 @@ fn each_earlier_refusal_ends_the_checks_of_its_token() {
             "\u{200B}CDL.Reals.Add",
             DiagCode::MalformedDocument,
             "@type `\\u{200B}CDL.Reals.Add` on node `urn:n` carries U+200B, a format character \
-             (Cf), which no reader can see; write the type without format or control characters"
+             (Cf), which no reader can see; write the type without invisible characters"
                 .to_owned(),
         ),
         // Step 2: an S231 term once trimmed, which is relative as written.

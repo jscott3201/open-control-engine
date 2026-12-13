@@ -230,7 +230,7 @@ for a member path) and at validation (`unknown-enum-type`, `unknown-enum-literal
 | --- | --- |
 | root `@id` | `Sequence.name` = the trailing identifier; `root_prefix` keeps the local qualifier after the last namespace delimiter; the namespace itself is not kept |
 | root `hasParameter` | sequence parameters in order; `isOfDataType` names the type (scalar or enumeration); value a literal or a member |
-| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) is a string that is not empty or whitespace-only (GitHub #602) and carries no Unicode format or control character (GitHub #646, issue #629); anything else is `wrong-shape` naming the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
+| root `hasInput` / `hasOutput` | boundaries in order; `@type` and `isOfDataType` must agree; `unit` to `SemanticPoint.unit`; `quantity`, `displayUnit`, `min`, `max` to their fields. A term (`unit`, `quantity`, `displayUnit`) must be nonblank, unpadded and free of CXF invisible characters; otherwise `wrong-shape` names the key. A `unit` is read under `S231:unit`, `S231:hasUnit` or `qudt:hasUnit`, and a `displayUnit` under `S231:displayUnit` or `S231:hasDisplayUnit`, and either may also be an IRI node the engine's closed unit table maps (issue #631, [below](#unit-spellings)) |
 | root `containsBlock` | blocks in order; class path from the `@type` fragment after `Buildings.Controls.OBC.` |
 | block `hasParameter` | assignments in order; arrays row-major under the catalog's template names |
 | leaf or root port with a true `isConditionalComponent` and `conditionalExpression` | declaration guard with verified enum member paths shortened to `Type.Member`; the parameter binding is not evaluated |
@@ -248,11 +248,12 @@ the engine never enforces (decision 9). Both readers do check their shape before
 or a string (an expression, as modelica-json writes `"yMin"`), a term is a string, a typed literal
 holding exactly `@value` and `@type` or an IRI node holding exactly `@id` (never an object carrying
 both `@id` and `@value`), and no string among them (the attribute, a typed literal's `@value`, an
-IRI node's `@id`) is empty or whitespace-only. A term's string also carries no Unicode format
-(`Cf`) or control (`Cc`) character, a tab or line feed beside a visible term included (GitHub
-#646, issue #629; owner ruling of 2026-11-12). The two readers decide that class with one table,
-the engine's, which the importer reads through the facade as `oce_api::is_format_or_control`, so
-they cannot disagree on a character. Anything else is refused: `wrong-shape` naming the
+IRI node's `@id`) is empty or whitespace-only. Terms also forbid surrounding whitespace
+and every character in `oce_api::is_cxf_invisible`: Unicode 17 `Cf`, `Cc`, default
+ignorables and separators other than ASCII space. Internal ASCII spaces remain significant.
+Integer and Boolean parameters cannot carry any of the three terms. Either a declaration
+(including a G36 Integer constant package) or the catalog can impose this rule; an integer
+literal alone cannot. Violations yield `wrong-shape` naming the
 key here, `malformed-document` subject the parameter in the engine. The engine holds a
 connector's and a boundary's terms to the same shape (GitHub #602, owner ruling of 2026-11-12). In the in-subset corpus, root
 parameters carry `unit` in 16 fixtures, `quantity` in 13 and `min`/`max` in 3. The report also
@@ -470,9 +471,9 @@ impl ImportErrorKind { pub fn code(&self) -> &'static str }   // stable kebab-ca
 | `NotStrictJson(StrictJson)` | `not-strict-json` | syntax, a duplicate key, an integer outside `i64`, non-UTF-8 |
 | `LimitExceeded(Limit)` | `limit-exceeded` | v0 depth, list length or string length |
 | `UnknownKey { key }` | `unknown-key` | a property, top-level key or `@context` term the form does not define |
-| `NamespaceMismatch { term, found, expected }` | `namespace-mismatch` | a CXF `@context` that binds `S231` to any IRI but `http://data.ashrae.org/S231#`, or binds any term to the namespace written through release 0.4.0 (GitHub #527) |
+| `NamespaceMismatch { term, found, expected }` | `namespace-mismatch` | after invisible-character checks, a CXF `@context` that binds `S231` to any IRI but `http://data.ashrae.org/S231#`, or binds any term to the namespace written through release 0.4.0 (GitHub #527) |
 | `MissingKey { key }` | `missing-key` | a required v0 key, a value-less parameter |
-| `WrongShape { key }` | `wrong-shape` | a relation that is not references (each exactly `{"@id": <string>}`, so a reference carrying another key is one), a label that is not a string, a v0 value that is null, an object or an array |
+| `WrongShape { key }` | `wrong-shape` | malformed references, non-string labels, invisible typing tokens or known bindings (`@context.<term>`), blank, padded or invisible-bearing terms, terms on Integer or Boolean parameters, or a null, object or array v0 value |
 | `NoRoot` | `no-root` | no node contains blocks |
 | `DuplicateId` | `duplicate-id` | a node `@id` declared twice |
 | `Unresolved { reference }` | `unresolved-reference` | a reference to no node, or to a node outside the root's IRI |
@@ -502,6 +503,11 @@ The out-of-subset kinds map one to one onto the authoring note's out-of-scope li
 test's exclusion table matches on `kind`, not on a substring of a message. `Display` stays for
 humans; the CLI's JSON report carries the code and the subject. *(Amended 2026-11-20, issue #514:
 `oce import` exists; the subject is the error's `at`, see [The `oce import` verb](#the-oce-import-verb).)*
+
+For CXF, error subjects, unknown or duplicate keys, namespace terms and IRIs, and unresolved
+references are display excerpts in both Rust and CLI JSON. The importer cuts at a UTF-8
+boundary within 512 bytes (including `…` when truncated), then writes CXF invisible characters
+as `\u{…}`. Keep the original document for identity comparisons.
 `ImportErrorKind` is `#[non_exhaustive]`, the crate's policy since GitHub #466; consumers branch on
 `code()`, and an in-crate test pins the full kebab-case code list, so a new kind still breaks a test
 (ruling 6).

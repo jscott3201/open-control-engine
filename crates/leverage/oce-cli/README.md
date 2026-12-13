@@ -534,7 +534,13 @@ oce import rule.cxf.jsonld | oce emit - --from text | oce id - --from cxf
 - **A refusal by the importer** is exit `2` under the importer's own code
   (`oce_author::ImportError::code`, one of the thirty-one in `oce_author::IMPORT_ERROR_CODES`),
   with what the kind says as `detail` and the refusal's subject as `at`: a node `@id`, or
-  `document`. The tool matches no kind, so a kind `oce-author` adds is reported under its own
+  `document`. In CXF refusals the importer bounds node IDs, keys, context terms, namespace
+  IRIs and unresolved references to 512 bytes before escaping invisible characters as `\u{…}`.
+  An invisible value on a known binding is `wrong-shape` naming the binding. The same code
+  covers padded terms and terms on Integer or Boolean parameters. Wire refusal keys, paths
+  and details and unknown parameter type names also use bounded, escaped excerpts. These
+  are display excerpts in JSON and on the terminal; retain the input for lookup.
+  The tool matches no kind, so a kind `oce-author` adds is reported under its own
   code. `oce vocab` lists all thirty-one under `import_codes` with their meanings, in the
   importer's order. Four of them no run earns: the three of the v0 graph JSON reader
   (`limit-exceeded`, `string-value`, `malformed-connection`), and `too-large`, because the
@@ -719,15 +725,15 @@ I/O failures are reported by kind, never with an operating-system message that c
 
 The rendering on stderr (`--render`) is for a terminal, and a report quotes strings a
 document wrote: a wire file's block `class` in a `class-not-found` finding, a CXF node's `@id`
-in an `import` refusal. So every Unicode format or control character in a rendered line, and
-every line or paragraph separator (U+2028, U+2029), is written as a `\u{…}` escape, the code
+in an `import` refusal. Every CXF invisible character (Unicode format or control, default
+ignorable or separator other than ASCII space) is written as a `\u{…}` escape, the code
 point in at least four upper-case hexadecimal digits (`\u{001B}`, `\u{202E}`), which is how
 the engine's own messages spell such a character. An escape sequence, a line feed, a
 zero-width space or a right-to-left override in a document cannot move the cursor, start a
 line, hide or reorder one. A backslash is written as it is, so the rendering does not tell a
 U+202E from the characters `\u{202E}` a document spelled out: the rendering is advice for a
-person, the JSON on stdout is the exact form (its writer escapes what JSON requires, and
-this changes none of it), and doubling backslashes would double every separator of a Windows
+person, the JSON on stdout preserves the report fields (including the importer's already
+escaped excerpts), and doubling backslashes would double every separator of a Windows
 path in those lines. Until GitHub #688 a wire file whose `class` held a right-to-left
 override, a zero-width space or a line separator reached the terminal as it was through
 `validate` and `emit`.

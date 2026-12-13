@@ -489,7 +489,7 @@ fn evaluate_one(
         return;
     };
     if let Pass::Lowering { diags, checked, .. } = pass {
-        checked.refuse_malformed(pnode, declaration.iri, diags);
+        checked.refuse_malformed(pnode, declaration.iri, None, diags);
     }
     if matches!(pass, Pass::Lowering { .. }) && pnode.is_array == Some(true) {
         emit_generic(

@@ -151,7 +151,7 @@ impl<'a> Scanner<'a> {
             let bytes: &'a [u8] = self.bytes;
             let key = &bytes[start..end];
             if !keys.insert(key) {
-                let key = String::from_utf8_lossy(key).into_owned();
+                let key = oce_api::quoted_identifier(&String::from_utf8_lossy(key));
                 return Err(Halt::Refuse(WireError::DuplicateKey { key, at: key_at }));
             }
             self.skip_whitespace();

@@ -131,7 +131,7 @@ pub(super) fn ground_instance_params(
                 });
                 continue;
             };
-            checked.refuse_malformed(pnode, piri, diags);
+            checked.refuse_malformed(pnode, piri, Some((&class_path, local_name(piri))), diags);
             let Some(cxf_val) = &pnode.value else {
                 diags.raise_borrowed(|| {
                     (

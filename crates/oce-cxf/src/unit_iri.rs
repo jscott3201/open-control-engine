@@ -13,8 +13,8 @@
 //!   modelica-json binds `unit` to the `#` one and QUDT publishes the `/` one.
 //! - **The S231 fallback** is the S231 namespace ([`crate::export::S231_CONTEXT_IRI`]) followed by
 //!   the unit string itself (`http://data.ashrae.org/S231#s/K` reads `s/K`). The string is not
-//!   empty and holds no whitespace and no Unicode format or control character
-//!   ([`crate::is_format_or_control`]): an IRI holds none, a blank unit would reach the unit gate
+//!   empty and holds no whitespace and no CXF invisible character
+//!   ([`crate::is_cxf_invisible`]): an IRI holds none, a blank unit would reach the unit gate
 //!   as a declared unit, and no reader can see a zero-width space. So whatever this module
 //!   returns is a term the term-shape rule accepts.
 //! - **Anything else maps to nothing**, and the resolver refuses the term as outside the subset
@@ -31,7 +31,7 @@
 //! to the same IRI is each expansion's to hold.
 
 use crate::export::S231_CONTEXT_IRI;
-use oce_diag::is_format_or_control;
+use oce_diag::is_cxf_invisible;
 
 /// The two namespaces a QUDT unit IRI is read in: the one modelica-json binds `unit` to in the
 /// documents it writes, and the one QUDT publishes.
@@ -91,8 +91,8 @@ pub const QUDT_UNITS: &[(&str, &str)] = &[
 /// nothing and trims nothing. A QUDT unit IRI ([`QUDT_UNIT_NAMESPACES`], then exactly a local name
 /// of [`QUDT_UNITS`]) reads as its entry's unit string. An IRI in the S231 namespace reads as the
 /// text after the namespace, when that text is not empty and holds no whitespace (Unicode
-/// `White_Space`, as [`char::is_whitespace`] reads it) and no format or control character
-/// ([`crate::is_format_or_control`]). Every other input is `None`. A string this returns is
+/// `White_Space`, as [`char::is_whitespace`] reads it) and no CXF invisible character
+/// ([`crate::is_cxf_invisible`]). Every other input is `None`. A string this returns is
 /// therefore never blank and never carries a character no reader can see.
 ///
 /// Work is one prefix comparison per namespace and one binary search; it allocates nothing and
@@ -109,7 +109,7 @@ pub fn unit_of_iri(iri: &str) -> Option<&str> {
             .map(|at| QUDT_UNITS[at].1);
     }
     iri.strip_prefix(S231_CONTEXT_IRI).filter(|unit| {
-        !unit.is_empty() && !unit.contains(|c: char| c.is_whitespace() || is_format_or_control(c))
+        !unit.is_empty() && !unit.contains(|c: char| c.is_whitespace() || is_cxf_invisible(c))
     })
 }
 
@@ -297,7 +297,7 @@ mod tests {
         }
         // No table entry carries one, so nothing this module returns does.
         for (_, unit) in QUDT_UNITS {
-            assert!(!unit.contains(|c: char| c.is_whitespace() || is_format_or_control(c)));
+            assert!(!unit.contains(|c: char| c.is_whitespace() || is_cxf_invisible(c)));
         }
     }
 

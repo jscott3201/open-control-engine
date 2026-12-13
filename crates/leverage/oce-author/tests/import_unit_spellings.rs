@@ -112,7 +112,7 @@ fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
     (
         subject.to_owned(),
         ImportErrorKind::UnknownKey {
-            key: key.to_owned(),
+            key: key.replace('\t', "\\u{0009}"),
         },
     )
 }
@@ -368,12 +368,10 @@ fn oversized_parameter_unit_iris_are_refused_by_both_readers() {
 
 #[test]
 fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
-    // `base` may be any string here, an IRI or not. Nothing is expanded through it, as a prefix
+    // `base` may be a visible string here, an IRI or not. Nothing is expanded through it, as a prefix
     // or as a whole token, so the importer refuses each of these.
     let cases = [
-        // Bound to a string that ends in a zero-width space: the engine expands it, finds no
-        // unit (the table reads no fallback carrying a character no reader can see) and refuses
-        // the identifier for the character.
+        // Both readers refuse the binding itself before considering the unit.
         (
             "http://data.ashrae.org/S231#K\u{200B}",
             "base",
@@ -404,7 +402,11 @@ fn base_is_inert_so_no_binding_of_it_turns_an_identifier_into_a_unit() {
                 let doc = with(document(context.clone()), node, key, json!({ "@id": id }));
                 assert_eq!(
                     refusal(&doc),
-                    wrong_shape(node, key),
+                    if base.ends_with('\u{200B}') {
+                        wrong_shape("document", "@context.base")
+                    } else {
+                        wrong_shape(node, key)
+                    },
                     "{base:?} {id:?} {key} {node}"
                 );
                 match engine_code {
@@ -437,7 +439,7 @@ fn no_imported_unit_is_blank_or_carries_whitespace_or_an_invisible_character() {
         assert!(
             !unit
                 .chars()
-                .any(|c| c.is_whitespace() || oce_api::is_format_or_control(c)),
+                .any(|c| c.is_whitespace() || oce_api::is_cxf_invisible(c)),
             "{unit:?}"
         );
     }

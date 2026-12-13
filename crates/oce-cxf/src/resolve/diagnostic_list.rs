@@ -4,9 +4,7 @@ use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use oce_diag::{
-    Diagnostic, DiagnosticList, IDENTIFIER_BYTES, is_format_or_control, quoted_identifier,
-};
+use oce_diag::{Diagnostic, DiagnosticList, IDENTIFIER_BYTES, is_cxf_invisible, quoted_identifier};
 
 /// Only a subject whose display differs from its identity needs a separate sort key.
 /// Findings about the same identity share both allocations. Different identities whose
@@ -30,7 +28,7 @@ impl ResolverDiagnostics {
     pub(crate) fn push(&mut self, mut finding: Diagnostic) {
         if !self.list.has_ended()
             && let Some(subject) = &mut finding.subject
-            && (subject.len() > IDENTIFIER_BYTES || subject.contains(is_format_or_control))
+            && (subject.len() > IDENTIFIER_BYTES || subject.contains(is_cxf_invisible))
         {
             if let Some(display) = self.shared_displays.get(&subject.as_ptr()) {
                 *subject = Arc::clone(display);

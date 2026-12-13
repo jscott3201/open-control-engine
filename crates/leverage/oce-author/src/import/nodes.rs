@@ -30,7 +30,7 @@ pub(super) const OBC_PACKAGE: &str = "Buildings.Controls.OBC.";
 
 /// A CXF refusal at `subject`.
 pub(super) fn refuse(subject: &str, kind: Kind) -> ImportError {
-    ImportError::new(SourceForm::Cxf, subject, kind)
+    ImportError::new(SourceForm::Cxf, oce_api::quoted_identifier(subject), kind)
 }
 
 /// Keys every node kind may carry besides its own.
@@ -132,7 +132,7 @@ pub(super) enum Described<'a> {
 /// object of exactly `@value` and `@type`, both strings, and an IRI node one of exactly `@id`, a
 /// string: the strict shapes the rest of this reader accepts. No such string (the value itself, a
 /// typed literal's `@value`, an IRI node's `@id`) may be empty or whitespace-only, as
-/// [`str::trim`] reads whitespace, and a term's may carry no Unicode format or control character
+/// [`str::trim`] reads whitespace, and a term's may carry no CXF invisible character
 /// ([`legal_term_text`], issue #629). A `unit` or `displayUnit` written as an IRI node must also
 /// name a unit the engine's closed table maps ([`Context::unit_of`], issue #631): the engine
 /// refuses any other there, and so does this reader. Anything else, `null` and a list included,
@@ -314,7 +314,7 @@ impl NodeKind {
                 }
             }
             _ => Kind::UnknownKey {
-                key: key.to_owned(),
+                key: oce_api::quoted_identifier(key),
             },
         }
     }
@@ -329,6 +329,22 @@ pub(super) fn check_keys(
     kind: NodeKind,
     context: &Context<'_>,
 ) -> Result<(), ImportError> {
+    let invisible = |value: &Value| {
+        value
+            .as_str()
+            .is_some_and(|s| s.contains(oce_api::is_cxf_invisible))
+    };
+    if node.get("@type").is_some_and(|value| match value {
+        Value::Array(types) => types.iter().any(invisible),
+        other => invisible(other),
+    }) {
+        return Err(refuse(
+            id,
+            Kind::WrongShape {
+                key: "@type".to_owned(),
+            },
+        ));
+    }
     let allowed = kind.allowed();
     let qudt_has_unit = context.reads_qudt();
     let known = |key: &str| {
@@ -359,7 +375,11 @@ pub(super) fn references<'a>(
     let one = |value: &'a Value| -> Result<&'a str, ImportError> {
         match value {
             Value::Object(map) if map.len() == 1 => match map.get("@id") {
-                Some(Value::String(iri)) => Ok(iri.as_str()),
+                Some(Value::String(iri))
+                    if key != "S231:isOfDataType" || !iri.contains(oce_api::is_cxf_invisible) =>
+                {
+                    Ok(iri.as_str())
+                }
                 _ => Err(wrong()),
             },
             _ => Err(wrong()),
@@ -391,13 +411,10 @@ pub(super) fn text_attribute<'a>(
 }
 
 /// Whether `text` may be a term's lexical form (`S231:unit`, `S231:quantity`, `S231:displayUnit`:
-/// the string, a typed literal's `@value` or an IRI node's `@id`): not empty or whitespace-only,
-/// as [`str::trim`] reads whitespace (GitHub #602), and carrying no Unicode format (`Cf`) or
-/// control (`Cc`) character, a tab or line feed around a visible term included (owner ruling of
-/// 2026-11-12, issue #629). The character class is the engine loader's own,
-/// [`oce_api::is_format_or_control`], so the two readers refuse the same characters.
+/// the string, a typed literal's `@value` or an IRI node's `@id`): nonempty, without
+/// surrounding whitespace or any character refused by [`oce_api::is_cxf_invisible`].
 fn legal_term_text(text: &str) -> bool {
-    !text.trim().is_empty() && !text.chars().any(oce_api::is_format_or_control)
+    !text.is_empty() && text.trim() == text && !text.contains(oce_api::is_cxf_invisible)
 }
 
 /// A boundary's `unit` or `displayUnit` under whichever of `spellings` the node writes, or `None`
@@ -442,7 +459,7 @@ pub(super) fn unit_attribute(
 
 /// A boundary's `S231:quantity`, or `None` when absent: a
 /// string that is a legal term ([`legal_term_text`]: not empty or whitespace-only, owner ruling of
-/// 2026-11-12, GitHub #602; no format or control character, issue #629). Anything else is
+/// 2026-11-12, GitHub #602; no CXF invisible character, issue #629). Anything else is
 /// `wrong-shape` naming the key: a typed literal and an IRI node too, which the engine also
 /// accepts, since a boundary's quantity here is a string. (A boundary's `unit` and `displayUnit`
 /// are [`unit_attribute`]'s.)
@@ -530,7 +547,7 @@ impl<'a> Names<'a> {
             refuse(
                 subject,
                 Kind::Unresolved {
-                    reference: iri.to_owned(),
+                    reference: oce_api::quoted_identifier(iri),
                 },
             )
         })?;

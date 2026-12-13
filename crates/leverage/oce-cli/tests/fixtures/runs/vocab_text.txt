@@ -108,7 +108,7 @@ import codes (import, exit 2):
   unknown-key               a property, top-level key or @context term the flat CXF subset does not define
   namespace-mismatch        the @context binds the S231 vocabulary in a namespace the engine does not read
   missing-key               a required key is absent: a node without @id, a parameter without a type or a value
-  wrong-shape               a value of the wrong JSON shape: a relation that is not references, a label or term that is not a string
+  wrong-shape               invalid shape or spelling, including invisible bindings or types, blank, padded or invisible-bearing terms, or terms on Integer or Boolean parameters
   no-root                   no node contains blocks
   duplicate-id              a node @id is declared twice
   unresolved-reference      a reference to no node, or to a node outside the root's IRI

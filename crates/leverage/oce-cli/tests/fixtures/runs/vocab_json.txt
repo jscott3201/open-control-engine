@@ -1132,7 +1132,7 @@ exit: 0
     },
     {
       "code": "wrong-shape",
-      "meaning": "a value of the wrong JSON shape: a relation that is not references, a label or term that is not a string"
+      "meaning": "invalid shape or spelling, including invisible bindings or types, blank, padded or invisible-bearing terms, or terms on Integer or Boolean parameters"
     },
     {
       "code": "no-root",

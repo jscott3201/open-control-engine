@@ -3,7 +3,7 @@
 //!
 //! [`read_typing`] asks these in order, and the first that refuses ends the token's checks:
 //!
-//! 1. **A Unicode format or control character** inside its surrounding whitespace, in any
+//! 1. **A CXF invisible character** inside its surrounding whitespace, in any
 //!    namespace: `malformed-document` (GitHub #641,
 //!    [`super::vocabulary_namespace::check_typing_controls`]). No reader can see it, and it escapes
 //!    every other check.

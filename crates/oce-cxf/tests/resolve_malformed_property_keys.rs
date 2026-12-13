@@ -190,8 +190,6 @@ fn whitespace_inside_a_key_is_refused_naming_what_the_key_is_without_it() {
         ("S231 :unit", unit.to_owned(), s231_unit),
         ("S231 : unit", unit.to_owned(), s231_unit),
         ("S231:un it", unit.to_owned(), s231_unit),
-        ("S231:\u{a0}unit", unit.to_owned(), s231_unit),
-        ("S231:\u{2028}unit", unit.to_owned(), s231_unit),
         (
             "S231: min",
             "it names the modeled term `min`".to_owned(),

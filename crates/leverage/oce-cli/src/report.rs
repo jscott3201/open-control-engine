@@ -13,8 +13,8 @@
 //!
 //! The human-readable rendering ([`Report::to_human`]) goes to a terminal, and a report quotes
 //! strings a document wrote: a wire file's block `class` in a `class-not-found` finding, a CXF
-//! node's `@id` in an `import` refusal. So every format or control character and every line or
-//! paragraph separator in it is written as a `\u{…}` escape ([`printable`]): nothing a document
+//! node's `@id` in an `import` refusal. So every CXF invisible character
+//! is written as a `\u{…}` escape ([`printable`]): nothing a document
 //! carries can move the cursor, recolour the line, start a new one or reorder it. The JSON
 //! needs no such step; its writer escapes what JSON requires.
 //!
@@ -238,7 +238,7 @@ impl Report {
     }
 
     /// The human-readable rendering: one line per finding and error, then the verdict, with
-    /// every format, control or separator character in a quoted string written as an escape
+    /// every CXF invisible character in a quoted string written as an escape
     /// ([`printable`]).
     pub(crate) fn to_human(&self) -> String {
         let input = self.input.as_deref().map(printable);
@@ -282,21 +282,18 @@ impl Report {
     }
 }
 
-/// `text` as one terminal-safe run: every Unicode format (`Cf`) or control (`Cc`) character, a
-/// line feed and an escape included, and the line and paragraph separators (U+2028, U+2029) are
-/// written as `\u{…}` with the code point in at least four upper-case hexadecimal digits
+/// `text` as one terminal-safe run: every CXF invisible character, including a line feed,
+/// escape, variation selector or non-ASCII separator, is written as `\u{…}` with at least four upper-case hexadecimal digits
 /// (`\u{001B}`, `\u{202E}`), the spelling the engine's own messages use for such a character.
-/// The first class is the engine's table (`oce_api::is_format_or_control`), the one the importer
-/// refuses in a term; the two separators are category `Z` and outside it.
 ///
 /// A backslash is written as it is, as the engine writes it. So the rendering does not tell a
 /// U+202E from the eight characters `\u{202E}` a document spelled out: it is advice for a
-/// person, the JSON report is the exact form, and doubling every backslash would double every
+/// person, the JSON report preserves the diagnostic fields, and doubling every backslash would double every
 /// separator of a Windows path in the lines a person reads.
 fn printable(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for character in text.chars() {
-        if unprintable(character) {
+        if oce_api::is_cxf_invisible(character) {
             out.push_str(&format!("\\u{{{:04X}}}", u32::from(character)));
         } else {
             out.push(character);
@@ -306,18 +303,13 @@ fn printable(text: &str) -> String {
 }
 
 /// `text` with each of its lines written by [`printable`]: its line feeds are kept and every
-/// other format, control or separator character is an escape. For a multi-line rendering a
+/// other CXF invisible character is an escape. For a multi-line rendering a
 /// command writes to stderr itself (a diff's text).
 pub(crate) fn printable_lines(text: &str) -> String {
     text.split('\n')
         .map(printable)
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-/// Whether [`printable`] writes `character` as an escape.
-fn unprintable(character: char) -> bool {
-    oce_api::is_format_or_control(character) || matches!(character, '\u{2028}' | '\u{2029}')
 }
 
 /// The place a refusal is about and the optional facts it carries ([`Report::error_at`]).
@@ -389,6 +381,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn terminal_escapes_default_ignorables_and_non_ascii_spaces() {
+        assert_eq!(
+            printable("m s\u{FE0F}\u{034F}\u{3164}\u{E0100}\u{A0}\u{E000}"),
+            "m s\\u{FE0F}\\u{034F}\\u{3164}\\u{E0100}\\u{00A0}\u{E000}"
+        );
+    }
+
+    #[test]
     fn the_rendering_escapes_every_format_and_control_character_a_report_quotes() {
         let hostile = "a\u{1b}[31mb\u{7}c\nd\u{202e}e\u{9b}f\u{200b}g\u{2028}h\u{2029}i";
         let mut report = Report::new("import", Some(hostile.to_owned()));
@@ -402,7 +402,9 @@ mod tests {
         // Three lines, and the only control characters left are their own line feeds.
         assert_eq!(human.matches('\n').count(), 3, "{human:?}");
         assert!(
-            human.chars().all(|c| c == '\n' || !unprintable(c)),
+            human
+                .chars()
+                .all(|c| c == '\n' || !oce_api::is_cxf_invisible(c)),
             "{human:?}"
         );
         // The input name twice, a finding's code, subject and detail, an error's detail, the input name

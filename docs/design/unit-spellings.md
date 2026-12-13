@@ -461,7 +461,7 @@ rejected is under [Rulings](#rulings).
      is ruled out by that comparison: no near-miss check and no allocation, counted and not
      timed.
    - **Messages** quote the key (512 bytes for a full IRI, 64 otherwise) and the namespace (512 bytes), with
-     format and control characters escaped, as the unmapped-IRI refusal does (decision 8), and
+     CXF invisible characters escaped, as the unmapped-IRI refusal does (decision 8), and
      hold no other text of the document's: the node is the subject.
    - **Version:** no bump. Tightening accepted input is not a format change (decision 7, and
      the ruling on #647).

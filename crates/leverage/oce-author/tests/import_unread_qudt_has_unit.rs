@@ -111,7 +111,7 @@ fn unknown_key(subject: &str, key: &str) -> (String, ImportErrorKind) {
     (
         subject.to_owned(),
         ImportErrorKind::UnknownKey {
-            key: key.to_owned(),
+            key: key.replace('\t', "\\u{0009}"),
         },
     )
 }

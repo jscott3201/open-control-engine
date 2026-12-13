@@ -328,6 +328,36 @@ fn an_unknown_package_is_refused_and_an_unknown_member_is_carried() {
 }
 
 #[test]
+fn array_terms_follow_catalog_elements_and_explicit_declarations() {
+    for (family, datatype, values) in [
+        ("Integers", None, json!([1, 2, 3])),
+        ("Reals", Some("S231:Boolean"), json!([true, false, true])),
+        ("Reals", Some("S231:Integer"), json!([1, 2, 3])),
+    ] {
+        let mut doc = golden();
+        doc.put(
+            &id("sum3"),
+            "@type",
+            json!(format!(
+                "http://example.org#Buildings.Controls.OBC.CDL.{family}.MultiSum"
+            )),
+        )
+        .put(&id("sum3.k"), "S231:value", values)
+        .remove(&id("sum3.k"), "S231:isOfDataType");
+        if let Some(ty) = datatype {
+            doc.put(&id("sum3.k"), "S231:isOfDataType", reference(ty));
+        }
+        import(&doc.bytes()).expect("array without terms");
+        refused(
+            &doc.put(&id("sum3.k"), "S231:quantity", json!("Temperature"))
+                .bytes(),
+            "wrong-shape",
+            "sum3.k",
+        );
+    }
+}
+
+#[test]
 fn a_package_typed_integer_boundary_is_normalised_and_reported() {
     let package = "http://example.org#Buildings.Controls.OBC.ASHRAE.G36.Types.OperationModes";
     let read = import(&with("yStage", "S231:isOfDataType", reference(package))).expect("imports");

@@ -236,9 +236,9 @@ pub(super) fn check_value_shapes(
     iri: &str,
     node: &Map<String, Value>,
     assignments: &[Assignment],
-) -> Result<(), ImportError> {
+) -> Result<Option<DataType>, ImportError> {
     let Some(declared) = declared_type(iri, node)? else {
-        return Ok(());
+        return Ok(None);
     };
     let declared = data_type(iri, declared)?;
     let is_constant = |member: &MemberRef| {
@@ -263,7 +263,7 @@ pub(super) fn check_value_shapes(
             return Err(refuse(iri, Kind::DatatypeMismatch));
         }
     }
-    Ok(())
+    Ok(Some(declared))
 }
 
 /// A root boundary bound uses the engine's Real conversion, including rounding an Integer token.

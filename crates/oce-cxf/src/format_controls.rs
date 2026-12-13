@@ -1,34 +1,21 @@
-//! Unicode format and control characters: characters no reader of a document can see (GitHub #641;
-//! owner ruling of 2026-11-12).
-//!
-//! The decision of which characters those are is [`oce_diag::is_format_or_control`]: `Cc` by
-//! [`char::is_control`], and `Cf` by [`oce_diag::FORMAT_RANGES`], the 170 code points in 21 ranges
-//! Unicode 17.0.0 assigns to the category. It lives in `oce-diag` because every diagnostic list's
-//! closing error quotes a subject with it, whichever stage built the list (issue #726); this crate
-//! re-exports it. A test here checks every Unicode scalar value against a verbatim excerpt of
-//! `DerivedGeneralCategory.txt` 17.0.0 checked in beside the tests (`tests/fixtures/unicode/`,
-//! whose README says how it was cut), so a range that drops, gains or shifts a code point fails it.
-//!
-//! Both CXF readers refuse such a character in the same places with this one decision (which the
-//! facade re-exports for the authoring importer): in a typing token (GitHub #641) and in a `unit`,
-//! `quantity` or `displayUnit` term (issue #629).
-//!
-//! A message never quotes such a character as it is: [`oce_diag::visible`] writes each one as
-//! `\u{…}`.
+//! CXF property keys, typing tokens and terms share the Unicode 17.0.0 policy in
+//! [`oce_diag::is_cxf_invisible`]. See `tests/fixtures/unicode` for the source excerpts.
 
-use oce_diag::is_format_or_control;
-
-/// The first format or control character of `text`, if it has one.
-pub(crate) fn first_format_or_control(text: &str) -> Option<char> {
-    text.chars().find(|&c| is_format_or_control(c))
+/// First refused scalar, scanning the document-bounded slice once without allocating.
+pub(crate) fn first_invisible(text: &str) -> Option<char> {
+    text.chars().find(|&c| oce_diag::is_cxf_invisible(c))
 }
 
 /// How a message names `c`: its code point and category, `U+200B, a format character (Cf)`.
 pub(crate) fn describe(c: char) -> String {
     let kind = if c.is_control() {
         "a control character (Cc)"
-    } else {
+    } else if oce_diag::is_format(c) {
         "a format character (Cf)"
+    } else if c.is_whitespace() {
+        "a non-ASCII separator"
+    } else {
+        "a default-ignorable character"
     };
     format!("U+{:04X}, {kind}", u32::from(c))
 }
@@ -36,7 +23,7 @@ pub(crate) fn describe(c: char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oce_diag::{FORMAT_RANGES, is_format};
+    use oce_diag::{FORMAT_RANGES, is_format, is_format_or_control};
 
     /// The `Cc` and `Cf` sections of Unicode 17.0.0's `DerivedGeneralCategory.txt`, verbatim, with
     /// its header (`tests/fixtures/unicode/README.md` says how they were cut and checked).
@@ -80,6 +67,40 @@ mod tests {
             "each section's stated total"
         );
         ranges
+    }
+
+    #[test]
+    fn invisible_policy_matches_the_unicode_union_on_every_scalar() {
+        assert_eq!(char::UNICODE_VERSION, (17, 0, 0));
+        let mut points = std::collections::BTreeSet::new();
+        for source in [
+            DERIVED_CC_CF,
+            include_str!("../tests/fixtures/unicode/DerivedGeneralCategory-17.0.0-Z.txt"),
+            include_str!(
+                "../tests/fixtures/unicode/DerivedCoreProperties-17.0.0-Default-Ignorable.txt"
+            ),
+        ] {
+            for line in source
+                .lines()
+                .filter(|line| !line.starts_with('#') && !line.is_empty())
+            {
+                let field = line.split_once(';').unwrap().0.trim();
+                let (first, last) = field.split_once("..").unwrap_or((field, field));
+                let hex = |s| u32::from_str_radix(s, 16).unwrap();
+                points.extend(hex(first)..=hex(last));
+            }
+        }
+        assert!(points.remove(&32));
+        assert_eq!(points.len(), 4289);
+        let mut expected = points.into_iter().peekable();
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            assert_eq!(
+                oce_diag::is_cxf_invisible(c),
+                expected.next_if_eq(&u32::from(c)).is_some(),
+                "{c:?}"
+            );
+        }
+        assert_eq!(expected.next(), None);
     }
 
     #[test]
@@ -160,11 +181,8 @@ mod tests {
         ] {
             assert!(!is_format_or_control(c), "{:04X}", u32::from(c));
         }
-        assert_eq!(
-            first_format_or_control("S\u{200B}231:Block"),
-            Some('\u{200B}')
-        );
-        assert_eq!(first_format_or_control("S231:Block"), None);
+        assert_eq!(first_invisible("S\u{200B}231:Block"), Some('\u{200B}'));
+        assert_eq!(first_invisible("S231:Block"), None);
     }
 
     #[test]

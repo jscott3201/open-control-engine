@@ -39,7 +39,7 @@
 //! alone, in its name, its prefix or a schema namespace's path (`qudt:HasUnit`, `QUDT:hasUnit`
 //! unbound, `http://qudt.org/schema/QUDT#hasUnit`), is refused by [`super::unread_modeled_key`]
 //! (issue #691), and so are `hasUnit` in another letter case in a near miss of a schema
-//! namespace or in the unit vocabulary (issue #830) and a key carrying a format or control
+//! namespace or in the unit vocabulary (issue #830) and a key carrying a CXF invisible
 //! character. A schema namespace's path in another letter case is therefore a near miss here
 //! only where another edit comes with it ([`super::unread_modeled_key::left_to_the_case_rule`]).
 //!
@@ -52,7 +52,7 @@
 //! near-miss check and no allocation.
 //!
 //! Every message quotes a compact or bare key at 64 bytes, a full IRI key or namespace at 512, before
-//! escaping format and control characters, and
+//! escaping CXF invisible characters, and
 //! holds no other text of the document's, so a document sets neither the size of a message nor
 //! the characters in it. The node is the subject, and is not repeated in the message.
 

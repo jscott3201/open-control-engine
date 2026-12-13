@@ -18,9 +18,9 @@
 //!   reads whitespace. The unit gate would read it as a declared unit: unequal to `"K"`, so a
 //!   cluster that an absent unit would let load is refused as a mismatch; alone, propagated to
 //!   every peer that declares none, and reported to the host as a unit;
-//! - **a term carrying a Unicode format (`Cf`) or control (`Cc`) character** anywhere in the
+//! - **a term carrying a CXF invisible character** anywhere in the
 //!   string, the `@value` or the `@id` (issue #629; owner ruling of 2026-11-12, the rule GitHub
-//!   #641 applies to a typing token, decided by the same [`crate::is_format_or_control`]): a
+//!   #641 applies to a typing token, decided by the same [`crate::is_cxf_invisible`]): a
 //!   zero-width space, a byte-order mark, U+2060, U+180E, a soft hyphen, a bidirectional control,
 //!   a C0 or C1 control. No reader can see one, so `"K\u{200B}"` would reach the unit gate and the
 //!   host's point list as a unit that looks like `K` and equals no other. The message names the
@@ -31,8 +31,8 @@
 //! refused once. The blank check comes before the invisible-character check: a term of whitespace
 //! alone is blank, even where that whitespace is also `Cc` (a tab, a line feed, U+0085). Whitespace
 //! of that kind around or inside a visible term is not trimmed away first, as it is for a typing
-//! token: `"K\t"` is refused as carrying U+0009, since no other rule refuses it (a term may carry
-//! surrounding spaces) and it would reach the gate as a unit that is not `K`. A `@context` inside a
+//! token: `"K\t"` is refused as carrying U+0009, before the separate check for
+//! surrounding whitespace (issue #647). A `@context` inside a
 //! term object is refused before any of these, by the expansion pass, as a scoped context.
 //!
 //! ## A unit written as an IRI node
@@ -53,7 +53,7 @@
 use crate::dto::TermAttr;
 use crate::excerpt::named_keys;
 use crate::excerpt::quoted;
-use crate::format_controls::{describe, first_format_or_control};
+use crate::format_controls::{describe, first_invisible};
 use oce_diag::quoted_identifier;
 
 /// What a refusal calls an empty or whitespace-only string.
@@ -63,7 +63,7 @@ pub(super) const BLANK_STRING: &str = "an empty or whitespace-only string";
 pub(super) const BLANK_VALUE: &str = "a typed literal whose @value is empty or whitespace-only";
 
 /// What is wrong with `term`, as the noun phrase a refusal reads (`S231:unit … is <it>`), or
-/// `None` when it is one of the three shapes, not blank and free of format and control characters.
+/// `None` when it is one of the three shapes, unblank, unpadded and free of CXF invisible characters.
 pub(crate) fn problem(term: &TermAttr) -> Option<String> {
     match term {
         TermAttr::Other(_) => Some("not a string, typed literal, or IRI node".to_owned()),
@@ -92,13 +92,16 @@ pub(crate) fn problem(term: &TermAttr) -> Option<String> {
     }
 }
 
-/// What a refusal calls `text`, the lexical form of a well-shaped term, when it carries a format
-/// or control character, or `None` when it carries none: `holder`, then `text` in backticks (an
+/// What a refusal calls `text`, the lexical form of a well-shaped term, when it has padding or
+/// a CXF invisible character, or `None` otherwise: `holder`, then `text` in backticks (an
 /// excerpt with each such character escaped), then `carries` and the first such character named,
 /// as in ``the string `K\u{200B}`, which carries U+200B, a format character (Cf) that no reader
 /// can see``.
 fn invisible(text: &str, holder: &str, carries: &str, quote: fn(&str) -> String) -> Option<String> {
-    let found = first_format_or_control(text)?;
+    let Some(found) = first_invisible(text) else {
+        return (text.trim() != text)
+            .then(|| format!("{holder} `{}` with surrounding whitespace", quote(text)));
+    };
     Some(format!(
         "{holder} `{}`{carries} {} that no reader can see",
         quote(text),
@@ -116,7 +119,7 @@ const BOTH: &str = "an object carrying both @id and @value";
 /// The expansion pass has already replaced every mapped IRI node by its unit string and every
 /// expandable `@id` by its expanded IRI ([`crate::unit_iri`]), so any IRI node still here is
 /// unmapped. [`quoted_identifier`] bounds the IRI before escaping it. [`problem`] already refuses
-/// an identifier that carries a format or control character, the expanded one included (an
+/// an identifier that carries a CXF invisible character, the expanded one included (an
 /// expansion can carry one its `@context` binding wrote), so this is a second guard that no
 /// message ever holds such a character as it is.
 /// Never call this for `quantity`, which is not read through the table.
