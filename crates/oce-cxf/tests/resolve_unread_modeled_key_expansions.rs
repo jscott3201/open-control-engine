@@ -340,7 +340,7 @@ fn the_qudt_key_in_another_case_anywhere_in_its_expansion_is_refused() {
         ("https://qudt.org/schema/qudt#", "HasUnit"),
         ("HTTP://qudt.org/schema/qudt/", "hasunit"),
         ("http://qudt.org:80/schema/qudt#", "HASUNIT"),
-        ("http://qudt.org/schema/qudt##", "ha\u{17F}Unit"),
+        ("http://qudt.org/schema/qudt##", "HASUnit"),
     ] {
         let key = format!("{written}{local}");
         assert_eq!(
@@ -349,6 +349,12 @@ fn the_qudt_key_in_another_case_anywhere_in_its_expansion_is_refused() {
             "{key}"
         );
     }
+    // The first # already starts a schema local name; the ASCII rule precedes case folding.
+    let key = "http://qudt.org/schema/qudt##ha\u{17F}Unit";
+    let diags = refusal(&with(upstream(), PORT, key, json!("K")));
+    assert_eq!(diags.len(), 1);
+    assert_eq!(diags[0].code, DiagCode::MalformedDocument);
+    assert!(diags[0].message.contains("\\u{017F}"));
 }
 
 #[test]

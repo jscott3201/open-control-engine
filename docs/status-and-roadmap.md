@@ -300,8 +300,8 @@ port; file-backed series for a vector's inputs and its `of` (#685); the conforma
 From 0.7.0: `SunRiseSet`'s next instant at or before `time` (#884). Evidence:
 OpenModelica pilots for `TrueDelay`, `TrueFalseHold` and a `TimerAccumulating` reset (#885),
 the `OptimalStart` fixtures' fidelity re-checkable in the tree (#850), and the `Stage` latch
-on restore, design note first (#904). The CXF reader: punctuation typos of a modeled key and authority near misses
-(#858), a node's `@id` expanded through a `@context` term match and the rest of #612's open
+on restore, design note first (#904). The CXF reader: a node's `@id` expanded through a
+`@context` term match and the rest of #612's open
 decisions (#863), and more headroom under the 200 MB target and a proven bound (#886).
 
 From the 0.9.0 API pass:

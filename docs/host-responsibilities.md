@@ -872,7 +872,7 @@ dropped.
 **A key one edit from a modeled property is refused too** (issue #691, owner ruling of
 2026-11-28). Such a key named no modeled property, so it stayed in the pass-through map and the
 document loaded without the unit or the bound it wrote, with no diagnostic and with the content
-id of the document that writes none. Five classes are refused, on every `@graph` node, and
+id of the document that writes none. The following classes are refused on every `@graph` node, and
 nothing is normalised (one key keeps one spelling):
 
 - **An invisible character.** Any key, in any namespace, a `@`-keyword among them, that carries
@@ -881,6 +881,18 @@ nothing is normalised (one key keeps one spelling):
   line break among a key's surrounding whitespace is the whitespace near miss above where the
   trimmed key names a modeled property, and this refusal on any other key; spaces alone around
   an unmodeled key still pass.
+- **Non-ASCII local names** (issue #858). In S231 and the two QUDT schema namespaces
+  (where the reader recognizes `hasUnit`), use ASCII local names. The check covers compact
+  keys, full IRIs and names supplied partly or wholly by `@context`. It refuses `S231:ｕnit`,
+  `S231:u\u{0301}nit`, `qudt:hasＵnit` and even unknown non-ASCII names as
+  `malformed-document`, quoting the offending scalar as `\u{…}` even beyond the excerpt.
+  There is no confusables table. The closed `oce-author` importer still reports `unknown-key`
+  for these spellings, also escaping the scalar.
+- **Punctuation and keyword look-alikes** (issue #858). A modeled name with leading or
+  trailing `.`, `_`, `;` or `:` (`S231:unit.`, `S231:_unit`), angle brackets around a
+  property (`<S231:unit>`), or a keyword or blank-node marker on it (`@unit`, `@hasInput`,
+  `@S231:unit`, `_:unit`) is `malformed-document`. JSON-LD keywords such as `@value` are
+  not misspellings.
 - **Letter case.** A key that is a modeled key once compared without case: the local name in a
   namespace the property is read in (`S231:Unit`, `S231:hasunit`, `qudt:HasUnit` under a bound
   `qudt`, `http://data.ashrae.org/S231#MIN`); a compact key under a prefix the `@context`
@@ -906,6 +918,10 @@ nothing is normalised (one key keeps one spelling):
   term in the `https:` spelling already was. The QUDT schema namespace's variants are refused
   the same way for `hasUnit` (issue #675, above), in any letter case, and so is `hasUnit` in
   another letter case in the QUDT unit vocabulary (issue #830).
+  A missing or extra authority slash, missing scheme, or backslashes in place of slashes
+  also give `vocabulary-namespace-mismatch` for modeled keys (issue #858), including
+  `http:/data.ashrae.org/S231#unit`, `//data.ashrae.org/S231#unit` and
+  `data.ashrae.org/S231#unit`.
 - **No prefix.** A key with no `:` that is a modeled name in any letter case (`unit`, `Unit`,
   `MIN`, `hasUnit`) and that nothing reads. The engine reads no `@vocab`, so such a key has no
   expansion unless the `@context` defines it as a term. A term bound to the modeled property
@@ -918,14 +934,16 @@ nothing is normalised (one key keeps one spelling):
 - **A malformed spelling** (issue #830, owner rulings of 2026-12-01). Every key with an empty
   prefix, whatever follows it (`:unit`, `:note`, `:x`, `:`, `::unit`, `:unit:`; "refuse every
   one"), judged before the key is expanded, so no `@context` term reads it; a key with a doubled
-  colon after `S231`, `qudt` or a prefix the `@context` binds (`S231::unit`, `qudt::hasUnit`);
+  colon after `S231` or `qudt` in any ASCII case, or a prefix the `@context` binds
+  (`S231::unit`, `QUDT::hasUnit`);
   and a key that holds whitespace inside it once its surrounding whitespace is trimmed and that,
   with all of its whitespace removed, is a modeled key or one of the refusals above
   (`S231: unit`, `S231 :unit`, `qudt: hasUnit`, `S231:Un it`). An empty prefix names no
   vocabulary, a doubled colon leaves no term, and no IRI or compact IRI holds whitespace, so each
   was read as another vocabulary's key. `malformed-document`; the message says what the key is,
   and offers `S231:<name>` only where what follows the colons, or the key without its
-  whitespace, is a modeled name. A doubled colon after any other prefix is an IRI of that scheme
+  whitespace, is a modeled name. For another bound prefix (`ex::unit`) it advises a single
+  colon instead. A doubled colon after any other prefix is an IRI of that scheme
   (`vendor::note`), and a foreign key with whitespace that is no modeled key without it
   (`ex:my label`), still pass through; a `@context` term of exactly a whitespace key's spelling is
   read through its binding, and where it binds something else the refusal names the binding.
@@ -943,7 +961,7 @@ refused as a modeled name with no prefix.
 
 Each message quotes the key (512 bytes for a full IRI, 64 otherwise) and the namespace IRI in at most 512 bytes, with
 CXF invisible characters escaped; the node is the subject and is not repeated. A key that is one of
-the last four classes only once its surrounding whitespace is trimmed is one
+these classes only once its surrounding whitespace is trimmed is one
 `malformed-document` refusal. On a node that carries a `@context` of its own, which is refused
 for that, only the invisible-character refusal is raised beside it.
 
@@ -955,9 +973,10 @@ IDNA mapping would equate), a port that is not the scheme's default (`http:` wit
 dot segments (`http://data.ashrae.org/./S231#unit`), a versioned path, a case-different key
 under a prefix the document binds to another namespace (`ex:Unit`,
 `http://example.org/S231#Unit`), an unmodeled term in a near-miss namespace, a path that is
-S231's only under a Unicode case mapping (`…/ſ231#unit`), and a fullwidth letter or
-private-use character in an unknown key (`S231:ｕnit`, `S231:u\u{E000}nit`). Issue #858 tracks
-non-ASCII modeled names separately. Private-use characters remain allowed in term values. (An empty path
+S231's only under a Unicode case mapping (`…/ſ231#unit`), prefix look-alikes (`Ｓ231:unit`,
+`S231：unit`), another vocabulary's local name (`ex:ｕnit`) and unmodeled ASCII terms
+(`S231:description`, `S231:graphics`, `S231:icon`, `S231:documentation`).
+Private-use characters remain allowed in term values. (An empty path
 segment before the namespace's path, a key's empty prefix and whitespace inside a key are
 refused since issue #830, above.) Keys that name no modeled property pass through unchanged. A
 `@type` value or an `isOfDataType` reference that names an S231 term only after trimming surrounding

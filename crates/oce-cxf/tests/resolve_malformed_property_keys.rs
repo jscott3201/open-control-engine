@@ -49,7 +49,7 @@ fn doubled_described(prefix: &str, name: Option<&str>) -> String {
     );
     match name {
         Some(name) => format!("{what}; without the extra colon it is the modeled term `{name}`"),
-        None => what,
+        None => format!("{what}; use a single colon after the prefix"),
     }
 }
 
@@ -154,6 +154,7 @@ fn every_key_with_an_empty_prefix_is_refused_whatever_follows_it() {
 fn a_doubled_colon_after_a_known_or_bound_prefix_is_refused() {
     let mut context = upstream_context();
     context["ex"] = json!("http://example.org/v#");
+    context["rdfs"] = json!("http://www.w3.org/2000/01/rdf-schema#");
     for (key, prefix, name) in [
         ("S231::unit", "S231", Some("unit")),
         ("S231:::Min", "S231", Some("min")),
@@ -161,15 +162,23 @@ fn a_doubled_colon_after_a_known_or_bound_prefix_is_refused() {
         ("S231::note", "S231", None),
         ("qudt::hasUnit", "qudt", Some("hasUnit")),
         ("ex::note", "ex", None),
-        ("ex::unit", "ex", Some("unit")),
+        ("ex::unit", "ex", None),
+        ("rdfs::label", "rdfs", None),
     ] {
-        let described = doubled_described(prefix, name);
+        let mut described = doubled_described(prefix, name);
+        if key == "S231:::Min" {
+            described = described.replace("extra colon ", "extra colons ");
+        }
         assert_eq!(
             refusal(&with(document(context.clone()), PORT, key, json!("K"))),
             [colon(PORT, key, &described, name)],
             "{key:?}"
         );
     }
+    let errors = refusal(&with(document(context), PORT, "ex: :x", Json::Null));
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].message.contains("single colon"));
+    assert!(!errors[0].message.contains("modeled key"));
     // `S231` and `qudt` are known whether or not the `@context` binds them.
     let plain = json!({ "S231": S231 });
     let described = doubled_described("qudt", Some("hasUnit"));

@@ -104,9 +104,7 @@ fn invisible_keys_and_typing_tokens_are_refused_and_escaped() {
         }
     }
     for key in ["ｕnit", "u\u{E000}nit"] {
-        assert_eq!(
-            import(&with(base(), BOUNDARY_INPUT, key, json!("K"))).ok(),
-            Some(BLOCKS)
-        );
+        let errors = refusal(&with(base(), BOUNDARY_INPUT, key, json!("K")));
+        assert_eq!(errors[0].code, DiagCode::MalformedDocument);
     }
 }
