@@ -64,7 +64,7 @@ review comment before building (`design-note-first`).
 
 **Build.** One PR may close several issues when they are related or grouped around the same
 feature or the same files (owner decision of 2026-11-21): the body says `Closes #A`, `Closes #B`,
-and the PR keeps one `CHANGELOG.md` entry per behaviour. Keep the diff to the scope of the issues
+and the PR adds one [fragment](changelog.d/README.md) per behaviour. Keep the diff to the scope of the issues
 it closes; a fix you notice elsewhere is a new issue, not a drive-by.
 
 **Prove.** Before opening the PR run, first-hand and on the final head, fmt, clippy and rustdoc on
@@ -119,8 +119,10 @@ catalog, import and content-id counts do not include it.
 
 **PR.** Title `type(scope): what it does` in the imperative (`fix(cxf): …`, `ci: …`,
 `refactor(api): …`). Body: `Closes #N`, what changed and why in two paragraphs, the gate tail, the
-goldens line, the `CHANGELOG.md` entry you added (every behaviour, surface or published-claim change
-gets one **in the same PR**, cited `(GitHub #N)`), and the docs you updated. A fix round pushes to
+goldens line, the fragments and the docs you updated. Every behaviour, surface or published-claim
+change gets a `changelog.d/<issue>-<slug>.md` fragment **in the same PR** citing the issue `(#N)`.
+Breaking changes also need a `-migration.md` fragment. Use absolute links and run
+`python3 scripts/changelog.py check`. Assembly adds the commit link. A fix round pushes to
 the **same branch**; never a second PR for the same work.
 
 **Merge.** `CI OK` is the one required status; confirm it **reported**, not merely that nothing is
@@ -187,7 +189,7 @@ tagged `v0.x` at the end of each milestone.
 - **GitHub is the host**: `origin` is `github.com/jscott3201/open-control-engine`; branches, PRs,
   issues, milestones, reviews and CI live there. Use `gh` for PR and issue operations. (Pull
   requests merged on the previous host before the October 2026 move share numbers with GitHub
-  PRs, so cite PRs merged on GitHub as `(GitHub #N)`.)
+  PRs, so cite PRs merged on GitHub as `(GitHub #N)` outside fragments.)
 - **CI is GitHub Actions** in `.github/workflows/`, on Linux runners plus two platform observation
   cells: the macOS arm64 portable snapshot in `pr-gate.yml` and the Windows std build and nextest
   in `merge-gate.yml` and `release-gate.yml`. The single required status is `CI OK`: from
@@ -201,7 +203,7 @@ tagged `v0.x` at the end of each milestone.
   arm64 by hand.
 - **Three lanes, one `CI OK`.** The first `pr-gate.yml` job classifies the PR's changed paths
   (`scripts/ci/classify-changes.sh`, fail-closed). The docs paths include the root `LICENSE-MIT`
-  and `LICENSE-APACHE`. Anything outside the docs, the root `README.md`
+  and `LICENSE-APACHE` and `changelog.d/**`. Anything outside the docs, the root `README.md`
   and `crates/leverage/` runs the **determinism lane** (every compiling job); `crates/leverage/**`
   runs the **leverage lane** (fmt, clippy, rustdoc, nextest and the `oce-api`-only rule per
   leverage crate) and so does every engine change; the root `README.md` runs the **README lane**
@@ -229,7 +231,7 @@ tagged `v0.x` at the end of each milestone.
   cargo-nextest is the runner (`.config/nextest.toml`); it cannot run doctests, which is why they
   are a separate step. The git hooks run no tests — keep commits and pushes fast.
   Pre-push always checks default-no-db. It skips clippy only for known ranges confined to root
-  `*.md`, `LICENSE-MIT`, `LICENSE-APACHE`, `docs/`, `site/`, `.github/`, `scripts/`, `.agents/`
+  `*.md`, `LICENSE-MIT`, `LICENSE-APACHE`, `docs/`, `changelog.d/`, `site/`, `.github/`, `scripts/`, `.agents/`
   and `.githooks/`.
 
 ---

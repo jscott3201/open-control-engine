@@ -1811,6 +1811,14 @@ require_pattern "$ci" 'scripts/package_policy/test_validate\.py' \
   'run package publication hostile controls'
 require_pattern "$ci" 'scripts/package_policy/validate\.py' \
   'run metadata-driven package publication contract'
+require_job_pattern "$ci" package-publication-contract '^          fetch-depth: 0( #.*)?$' \
+  'fetch full history for changelog pins'
+require_job_pattern "$ci" package-publication-contract '^        run: python3 scripts/changelog\.py check$' \
+  'check changelog fragments'
+require_job_pattern "$ci" package-publication-contract '^        run: python3 scripts/test_changelog\.py$' \
+  'test changelog assembly and pinning'
+require_job_pattern "$ci" package-publication-contract '^        run: python3 scripts/release/test_changelog_notes\.py$' \
+  'test changelog release notes'
 require_pattern "$ci" '^[[:space:]]*run: python3 scripts/authority_claims/check\.py --check$' \
   'run authority claim consistency check'
 require_pattern "$ci" '^[[:space:]]*run: python3 scripts/authority_claims/test_check\.py$' \

@@ -9,9 +9,8 @@ the architecture and invariants are the design of record.
   branches to, open pull requests and file issues there. CI runs on GitHub Actions
   (`.github/workflows/`): Linux runners plus the macOS and Windows observation cells.
 - **PR numbers overlap.** Pull requests merged on the previous host before the October 2026 move
-  to GitHub share numbers with GitHub PRs (#332 names two different changes). Bare `(#N)`
-  citations predate the move; cite every PR merged on GitHub as `(GitHub #N)` in `CHANGELOG.md`
-  and the docs.
+  to GitHub share numbers with GitHub PRs (#332 names two different changes). Cite GitHub PRs
+  as `(GitHub #N)` in docs. Changelog fragments cite the issue as `(#N)`.
 
 ## How changes land
 
@@ -46,23 +45,20 @@ the architecture and invariants are the design of record.
 - Keep changes scoped to the crate or subsystem that owns the behavior, and add or update tests
   when you change behavior.
 
+## Changelog
+
+For each behaviour, surface or published-claim change, add a
+[`changelog.d/<issue>-<slug>.md` fragment](changelog.d/README.md) in the same PR.
+Describe the impact on hosts or consumers, cite the issue `(#N)` and use absolute links.
+Mark breaking changes and add a separate `-migration.md` fragment. Run
+`python3 scripts/changelog.py check` and review `python3 scripts/changelog.py preview`.
+Assembly adds the commit link at release time.
+
 ## Release checklist
 
-Promotions into `main` are infrequent enough that every step gets forgotten by someone. In
-order (a checklist by convention, not a CI gate):
-
-1. **Bring `CHANGELOG.md` current first.** Check by comparison, not by whether the file was
-   touched: list the PRs merged into `development` since the last release — every squash-merge
-   subject ends in `(#N)`, so `git log --oneline origin/main..origin/development` lists them, as
-   does GitHub's closed-PR view filtered to base `development` — and confirm each number appears
-   in `CHANGELOG.md`, cited as `(GitHub #N)`
-   (see [Where the project lives](#where-the-project-lives)).
-   Any that do not are the entries to recover before opening the PR.
-
-   This step used to be `git log origin/main..development -- CHANGELOG.md`, read as "empty means
-   undocumented". The converse does not follow and the converse is how it was used: run against a
-   ten-PR gap it returned three commits and passed, because three earlier PRs had each added an
-   entry. It answers whether the file was touched in a range, never whether it is current.
+1. Compare merged PRs since the last tag with the preview to catch missing changes.
+   [Assemble the release and write highlights](docs/ci-and-the-gate.md#cutting-a-release)
+   in the milestone close-out PR into `development`.
 2. Open the promotion PR `development` → `main` on GitHub.
 3. Merge with a **merge commit**, never squash — both prior promotions (`a57d860`, `cf70c80`)
    are true merges, and squashing would rewrite the history `development` continues from.

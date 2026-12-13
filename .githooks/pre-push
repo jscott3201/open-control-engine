@@ -22,7 +22,7 @@ only_allowlisted_paths() {
   local path
   while IFS= read -r -d '' path; do
     case "$path" in
-      docs/* | site/* | .github/* | scripts/* | .agents/* | .githooks/*) ;;
+      docs/* | changelog.d/* | site/* | .github/* | scripts/* | .agents/* | .githooks/*) ;;
       */*) return 1 ;;
       *.md | LICENSE-MIT | LICENSE-APACHE) ;;
       *) return 1 ;;

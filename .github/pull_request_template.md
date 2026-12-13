@@ -22,7 +22,7 @@ Goldens: `git status --porcelain -- tools/golden-gen/goldens` → <!-- "prints n
 
 ## Checklist
 
-- [ ] `CHANGELOG.md` entry under `## Unreleased`, cited `(GitHub #N)` — or this PR changes no behaviour, surface or published claim
+- [ ] Each behaviour, surface or published-claim change has a [fragment](https://github.com/jscott3201/open-control-engine/blob/development/changelog.d/README.md) citing the issue `(#N)` with absolute links only. Breaking changes include a `-migration.md` fragment. `python3 scripts/changelog.py check` passes.
 - [ ] Docs that named what changed are updated in this PR
 - [ ] `.github/workflows/ci.yml` untouched (frozen), and the strict-bit evidence tests (`crates/oce-conformance/tests/strict_bits/*`) untouched — or the issue says to and the PR says so
 - [ ] No `--all-features`, no `unsafe`, no `todo!`, no database or async below `oce-api`, no absolute paths or UUID-shaped strings

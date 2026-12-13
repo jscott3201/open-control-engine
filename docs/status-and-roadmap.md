@@ -3,7 +3,7 @@
 The [README](../README.md) carries the short version of this page, one line per milestone. This
 page says what each release delivered, what `development` carries now and what each planned
 milestone is for. It summarizes and links;
-[`CHANGELOG.md`](../CHANGELOG.md) has every change with the pull request that made it, and the
+[`CHANGELOG.md`](../CHANGELOG.md) lists released changes with PR or commit references, and the
 design notes and crate READMEs linked below hold the detail.
 
 ## How work is planned
@@ -286,8 +286,8 @@ arm64 cells under one required `CI OK` status ([CI and the gate](ci-and-the-gate
 After the `v0.10.0` tag, `development` carries 0.10.0 until the first change to a format's
 bytes or meaning bumps the workspace to the next milestone's version (standing rule 10). The format
 revisions themselves stay at 1. Nothing is published to crates.io; a registry release still
-requires explicit owner authorization. The changelog's
-[unreleased section](../CHANGELOG.md#unreleased) lists what has merged since the tag.
+requires explicit owner authorization. Since the tag, [changelog fragments](../changelog.d/README.md)
+record changes for the first assembled release, 0.11.0 (issue #1011).
 
 ## Open follow-ups
 
@@ -325,5 +325,5 @@ From M3b:
   seeds and live trial engines in the verifier's retention tests (#1009), and document that
   `RunSeed::fresh_engine` can return `StateTooLarge` when reserving state (#1014).
 - **CLI and releases:** isolate every CLI scratch directory by process (#993), harden fetch
-  error tests and staging guards (#1000), ship generated third-party notices with binaries
-  (#999), and adopt changelog fragments before the 0.11.0 release (#1011).
+  error tests and staging guards (#1000), and ship generated third-party notices with binaries
+  (#999).
