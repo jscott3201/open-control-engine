@@ -1,72 +1,94 @@
 # Open Control Engine
 
-**Open Control Engine runs building control sequences written in the
-[Control Description Language (CDL)](https://obc.lbl.gov/specification/cdl.html) as a Rust library
-you embed in your own application.**
+Run a building control sequence inside a Rust application, or test it from the
+command line. Your application supplies the time and a complete set of readings.
+The engine returns calculated outputs and diagnostics. Your application decides
+what to do with them. **The engine has no fail-safe policy.**
 
-[![License: Apache-2.0 OR MIT](https://img.shields.io/badge/license-Apache--2.0%20OR%20MIT-blue.svg)](#license)
-[![Rust 1.97.0 MSRV · edition 2024](https://img.shields.io/badge/rust-1.97.0%20MSRV%20%C2%B7%20edition%202024-orange.svg)](docs/architecture.md#embeddability-posture)
-[![database-free](https://img.shields.io/badge/storage-database--free-success.svg)](docs/architecture.md)
-[![documentation site](https://img.shields.io/badge/docs-jscott3201.github.io-informational.svg)](https://jscott3201.github.io/open-control-engine/)
+| I want to… | Start here |
+| --- | --- |
+| Inspect a sequence without writing Rust | [Try the `oce` CLI](#try-the-oce-cli) on the included economizer example. |
+| Run a sequence in my application | [Run the five-frame Quickstart](#quickstart), then embed `oce-api`. |
+| Check an existing HVAC fault rule | [Verify a library bundle](#verify-a-library-bundle) and compare its evidence with your building signals. |
+| Connect physical equipment | Read [Before you drive equipment](#before-you-drive-equipment) before using any output. |
 
-CDL is the block-diagram language for HVAC control sequences defined by the OpenBuildingControl
-(OBC) project and published as ANSI/ASHRAE Standard 231-2026; sequences travel between tools as
-CXF, its JSON-LD exchange format. You hand the engine a CXF document. It validates the sequence,
-compiles it into a fixed schedule, and computes the outputs one frame at a time from the inputs
-your application supplies.
+**Current release: [v0.10.0](CHANGELOG.md#0100).** Use the tag for reproducible
+builds. `development` carries 0.11.0 for the
+[integer literal change](docs/design/content-id.md#blocks). APIs and formats
+can change before 1.0. Nothing is published to crates.io, and there is no
+release schedule or support commitment.
 
-- **Deterministic.** The same document, parameters and inputs give bit-identical outputs, run to
-  run and across Linux x86_64 and aarch64, checked against committed goldens on both for every
-  pull request that changes the engine. Exactness is qualified for those two targets with the
-  pinned toolchain; elsewhere, macOS arm64 included, 21 transcendental Real results keep a
-  documented 1e-12 band ([strict-bit evidence](docs/strict-bit-evidence.md)).
-- **A library and nothing else.** The engine has no `main`, daemon, network listener, async runtime
-  or database. Points, trends, tags and persistence sit behind a storage port your application
-  implements.
-- **Small enough for a controller.** The execution core builds `#![no_std]` on `core` and `alloc`
-  alone, for Cortex-M4F, RV32IMAC and wasm32 on every engine change. A loaded sequence compiles
-  into a blob that reproduces the host's results under wasmtime (`wasm32-wasip1`) on every engine
-  change and, for one fixture, in a bare-metal firmware image in emulation (QEMU, nightly).
+## Try the `oce` CLI
 
-**Maturity:** pre-1.0 and not published to crates.io. Until 1.0 the APIs and formats are not
-frozen and breaking changes are expected; there is no release schedule or support commitment. It
-runs 46 fixture configurations of ASHRAE Guideline 36 (High-Performance Sequences of Operation for
-HVAC Systems), covering 31 of its class paths, on a registry of 133 CDL block classes
-([coverage, and one known interface difference](docs/cdl-coverage.md#the-elementary-block-registry)).
-The [product contract](docs/product-contract.md) lists what it promises and the evidence. **It
-implements no fail-safe policy:** read [Before you drive equipment](#before-you-drive-equipment)
-before connecting it to anything physical.
+With Git and [the Rust toolchain](CONTRIBUTING.md#local-setup), run from a
+fresh clone. No building connection or database is needed.
 
-## Who this is for
+```sh
+git clone --branch v0.10.0 https://github.com/jscott3201/open-control-engine
+cd open-control-engine
+cargo run --locked -p oce-cli -- check crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce
+```
 
-- **BAS (building automation system) and OEM product teams** who need a sequence runtime inside a
-  controller or supervisory product, without adopting a database or a runtime framework with it.
-- **Commissioning and FDD (fault detection and diagnostics) tool authors** who need a sequence to
-  give the same numbers today that it gave last quarter, and to check recorded trends against it.
-- **CDL researchers and toolchain authors** who want an independent executable implementation to
-  compare against.
+Find `TOut` and `TOutCut` in the report. Both are Real inputs in kelvin.
+The [authored sequence](crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce)
+subtracts outdoor temperature from the cutoff and uses hysteresis to produce
+`ecoEna`, a Boolean enable signal. `check` describes the loaded graph and its
+content ID. It hasn't run a time series. To evaluate readings, use
+[`oce replay`](crates/leverage/oce-cli/README.md#oce-replay) or the Rust example below.
 
-It is not a building-automation product, a Modelica simulator or a library of sequences: it is the
-engine such a product is built on. Sequences and their test vectors live in the separate
-[open-control-library](https://github.com/jscott3201/open-control-library).
+## Verify a library bundle
+
+The [Open Control Library](https://github.com/jscott3201/open-control-library)
+provides rules, scenarios and point dictionaries. For example,
+[AHU-0016](https://github.com/jscott3201/open-control-library/blob/v0.3.0/faults/ahu/AHU-0016/card.md)
+asks whether heating and cooling valve **commands** overlap. From the engine
+root, with network access and no existing `AHU-0016` directory, run:
+
+```sh
+cargo run --locked -p oce-cli -- fetch \
+  AHU-0016@oce:canon1:2c138913093068ab32184b8f2da806c632adebf2855f88b95882a13ebf6864f9 \
+  --rev 81ca32f440a6c071e13d487ef089b8a43b5e7ef3
+```
+
+The revision selects [library v0.3.0](https://github.com/jscott3201/open-control-library/tree/v0.3.0);
+the content ID selects the graph. [`oce fetch`](crates/leverage/oce-cli/README.md#oce-fetch)
+checks the files and runs the scenarios and deliberately broken variants
+(mutants) **on the engine you run**. Look for `"ok": true` and, under `fetch`,
+`"differing_catches": []`: the two runs agree on the first expectation
+that caught each mutant. The downloaded `AHU-0016/receipt.json` records the library's
+stamped engine (0.9.0), not the running engine (0.10.0).
+
+To see the current run's totals, verify the downloaded files locally:
+
+```sh
+cargo run --locked -p oce-cli -- verify AHU-0016/vectors.json \
+  --subject AHU-0016/graph.cxf.jsonld --require-mutants-caught
+```
+
+In the printed receipt, `body.totals.scenarios.pass` is 7 and
+`body.mutants.caught` is 3. To reproduce the original receipt, follow the library's
+[verification procedure](https://github.com/jscott3201/open-control-library/blob/v0.3.0/SCHEMA.md#verification)
+with its own `ENGINE_PIN` (engine 0.9.0 for this release).
+
+For a building, match each command to the correct valve on the same air handler,
+convert to percent and check the card's occupancy or fan condition. Test inputs
+cannot establish site eligibility or prove a valve moved. The
+[Open Control Ontology](https://github.com/jscott3201/open-control-ontology)
+explains extensions to Brick used in the dictionaries. The host resolves
+bindings; the engine needs values, not a running ontology service.
 
 ## Quickstart
 
-Start with the [`oce` tool](#the-oce-command-line-tool) if you write or verify sequences; embed
-`oce-api` if your product runs them. To try the engine, clone the repository and run the Quickstart
-below and the tests (the tests use [cargo-nextest](https://nexte.st);
-[CONTRIBUTING.md](CONTRIBUTING.md#local-setup) lists the tools and the full gate):
+From the engine checkout root, run the compiled example:
 
-```bash
-git clone https://github.com/jscott3201/open-control-engine
-cd open-control-engine
-cargo run -p oce-api --example quickstart               # the Quickstart below
-cargo nextest run -p oce-api -p oce-blocks -p oce-expr  # the state-determinism subset
+```sh
+cargo run --locked -p oce-api --example quickstart
 ```
 
-The Quickstart reads an economizer fixture from the clone by a relative path and runs five frames,
-naming each point by its `@id` in the CXF document
-([point identities](docs/host-responsibilities.md#cxf-point-identities-are-the-authored-ids)):
+This larger economizer fixture runs five frames at times 0 through 4. The
+return temperature stays at 24 while outdoor temperature rises from 18 to 22.
+Look for `oa_temperature_delta` falling from 6 to 2 in the output. The host
+loads CXF once and names each input by its [authored point ID](docs/host-responsibilities.md#cxf-point-identities-are-the-authored-ids).
 
 ```rust
 use oce_api::{Engine, Value};
@@ -114,50 +136,6 @@ To embed the engine, depend on the facade package, `oce-api`, through git, pinne
 oce-api = { git = "https://github.com/jscott3201/open-control-engine", tag = "v0.10.0" }
 ```
 
-## The `oce` command-line tool
-
-`oce` puts the authoring and verification loop at a shell prompt: write a sequence in a short text
-form instead of JSON-LD, check it, emit CXF and replay test vectors against it. Most commands
-print a JSON report, and every command exits 0 for yes, 1 for no and 2 when it could not answer,
-so scripts and agents can branch on it.
-
-```sh
-cp crates/leverage/oce-author/tests/fixtures/text/econ_enable.oce .  # a small sequence
-cargo run -p oce-cli -- validate econ_enable.oce               # findings as JSON
-cargo run -p oce-cli -- emit econ_enable.oce -o econ.cxf.json  # validate, then write flat CXF
-cargo run -p oce-cli -- check econ.cxf.json                    # inputs, outputs, parameters, id
-cargo run -p oce-cli -- catalog CDL.Reals.PID                  # what each port and parameter means
-R=crates/oce-api/tests/fixtures/library_rules/AHU-0004         # a rule and its test vectors
-cargo run -p oce-cli -- verify $R/vectors.json --subject $R/graph.cxf.jsonld  # the run's receipt
-```
-
-It also formats (`fmt`), imports flat CXF (`import`), lists the vocabulary (`vocab`), prints a
-content id (`id`), compares two revisions (`diff`), checks recorded trends (`verify --commission`),
-replays CSV observations (`replay`) and retrieves and verifies a library bundle by id (`fetch`).
-The [`oce` README](crates/leverage/oce-cli/README.md) documents every verb and the report contract.
-
-## What works today
-
-- CXF import, and export under a documented round-trip contract ([CXF round trip](docs/cxf-round-trip.md)).
-- 133 CDL elementary block classes, listed at runtime with their ports and parameter rules ([CDL coverage](docs/cdl-coverage.md#introspecting-the-registry-at-runtime)).
-- 46 Guideline 36 fixture configurations run end to end, each with a committed whole-sequence trace ([CDL coverage](docs/cdl-coverage.md#what-supported-means-for-a-g36-sequence)).
-- Complete typed frames, addressed by point name or by slot (an index resolved once), with no per-frame allocation on the slot path beyond documented exceptions ([complete-frame contract](docs/complete-frame-contract.md#current-slot-indexed-execution-api)).
-- A portable state snapshot, byte-identical on x86_64 and arm64 ([state compatibility](docs/state-compatibility.md)).
-- An `OCEB` compiled-schedule blob (the frozen schedule in a compact binary form) that a `no_std` target runs without the CXF importer, checked under wasmtime on every engine change and, for one fixture, in QEMU nightly ([compiled-schedule blob](docs/compiled-schedule-blob.md)).
-- Authoring in a text or strict-JSON form, validated before the engine sees it ([authoring layer](docs/design/authoring-layer.md)).
-- Test-vector replay with receipts (a record of each run with a stable id), and recorded trends checked against a sequence within a tolerance funnel (an envelope in time and value, per OBC §12) ([vectors](docs/design/vectors.md), [commissioning](docs/design/commissioning.md)).
-- A canonical content id per sequence, and a structural diff of two revisions ([content id](docs/design/content-id.md), [`oce-diff`](crates/leverage/oce-diff/README.md)).
-
-## What it does not do
-
-- **It loads CXF only.** It does not parse or flatten Modelica `.mo` source, and it has no Modelica or semantic-model loader ([details](docs/cdl-coverage.md#the-engine-does-not-read-modelica)).
-- **It does not execute CDL extension blocks**, which need a Functional Mockup Unit: such a document is refused at load ([details](docs/cdl-coverage.md#what-the-engine-does-not-execute)).
-- **It is not general Guideline 36 support.** It runs specific pre-flattened CXF variants ([what "supported" means](docs/cdl-coverage.md#what-supported-means-for-a-g36-sequence)).
-- **It does not reproduce Modelica event iteration.** `CDL.Logical.Pre` delays by one host tick ([execution profile](docs/execution-profile.md#conformance-boundary)).
-- **`halt()` does not stop execution.** It only opens the window for parameter edits ([lifecycle names](docs/host-responsibilities.md#lifecycle-names-are-not-equipment-controls)).
-- **Assertions are warnings.** A failed CDL assertion is reported on the frame and never stops or escalates execution ([product contract](docs/product-contract.md#requirements)).
-- **It has no Python or JavaScript bindings yet**, and no daemon, scheduler or database; a blob runs under wasmtime today, and browser bindings are planned ([roadmap](#status-and-roadmap)).
-
 ## Before you drive equipment
 
 The engine deliberately implements **no fail-safe policy of its own**, and that is a decision your
@@ -173,53 +151,50 @@ host layer has to answer for:
 - **Frames use Checked arithmetic by default.** A live NaN or infinity produced inside the
   model refuses the attempted frame and leaves the last accepted frame intact. To run the
   reference equations, construct `Engine::with_execution_mode(ExecutionMode::Reference)`.
+- **Assertions are warnings.** A failed CDL assertion is reported on the frame and never stops or escalates execution ([product contract](docs/product-contract.md#requirements)).
 
 Staleness limits, fault reactions and safe-state fallback belong in the host above the engine.
 **[Host responsibilities](docs/host-responsibilities.md)** is the checklist; read it before wiring
 anything to a physical output.
 
-## Status and roadmap
+[`halt()` opens the parameter edit window](docs/host-responsibilities.md#lifecycle-names-are-not-equipment-controls);
+it does not stop execution. The host owns scheduling, persistence and equipment commands.
 
-The current release is **v0.10.0** (December 2026), registry and library integration.
-`oce fetch` retrieves and verifies a library bundle by id, `oce replay` prints a trace from
-observations, and hosts can start independent runs from one load. Hosts upgrading from 0.9.0
-must [recompile blobs and start with fresh state](CHANGELOG.md#0100).
-`development` carries **0.11.0** for the [integer literal change](docs/design/content-id.md).
-[Status and roadmap](docs/status-and-roadmap.md) has the detail behind each row, and
-[CHANGELOG.md](CHANGELOG.md) every change.
+## What runs here
 
-| Milestone | What it delivers | State |
-| --- | --- | --- |
-| Pure engine (M1a) | An engine with no storage dependency; native x86_64 and arm64 CI | Released, v0.3.0 |
-| Portable core (M1b) | A `no_std` execution core and the compiled-schedule blob | Released, v0.4.0 |
-| Authoring layer (M2) | Write a sequence in a text form instead of JSON-LD; the `oce` tool | Released, v0.5.0 |
-| Verification (M3) | Replay vectors with receipts and mutant scores, tolerance funnels, commissioning against trends, content ids, diff | Released, v0.6.0 |
-| 0.7.0 Correctness and reader hardening | `SampleTrigger` before `t = 0`, `Stage` that follows its input, dwell expiry within a rounding tolerance, a CXF reader that refuses repeated members and holds the worst case found under 200 MB | Released, v0.7.0 |
-| 0.8.0 Clock tolerance | Pulse edges tolerate clock rounding, `MovingAverage` switches divisors on the first full-window frame, and periodic samples use the clock spacing at each boundary | Released, v0.8.0 |
-| 0.9.0 API stabilization | Checked host execution, canonical port names, coded warnings and constructors for caller-built records | Released, v0.9.0 |
-| Registry and library integration (M3b) | Fetch and verify bundles by id, replay observations, check the library nightly and reuse validated loads | Released, v0.10.0 |
-| 0.11.0 Correctness pass | CXF input checks and resource bounds, commissioning false passes and the `Stage` latch on restore | Planned |
-| 0.12.0 Semantics (M8) | Semantic records carried through import and export, physical and trend metadata on I/O, unit and quantity-kind propagation, and Brick binding | Planned |
-| Python (M5) | Python wheels; replay and receipts from a notebook | Planned |
-| WebAssembly (M4) | JavaScript bindings, a TypeScript package, vectors replayed in a browser | Planned |
-| [1.0 gate](https://github.com/jscott3201/open-control-engine/issues/1012) | M1–M5, M8's facade changes, the library at L5 and a `cargo public-api` baseline | Planned |
-| Composite lowering (M7) | Composite blocks imported as such, so the library can ship routines | After 1.0 |
-| Reference host (M6) | Cadence, staleness limits and safe-state outputs as tested host code | After 1.0 |
-| BACnet device image (M9) | One `no_std` image that is a BACnet device running a sequence | After 1.0 |
+The [Control Description Language](https://obc.lbl.gov/specification/cdl.html)
+(CDL) describes control logic as connected blocks. The engine validates its
+JSON-LD exchange format (CXF) and compiles a fixed schedule.
+
+- **It loads CXF only.** It does not parse or flatten Modelica `.mo` source, and it has no Modelica or semantic-model loader ([details](docs/cdl-coverage.md#the-engine-does-not-read-modelica)).
+- The engine refuses extension blocks requiring a Functional Mockup Unit.
+  `CDL.Logical.Pre` delays by one host tick, not a Modelica event iteration.
+- [Coverage](docs/cdl-coverage.md): 133 elementary block classes and 46 specific
+  Guideline 36 fixture configurations across 31 class paths. These examples
+  do not establish general Guideline 36 support or standards conformance.
+- [Execution profile](docs/execution-profile.md) and [complete frames](docs/complete-frame-contract.md):
+  timing, supported semantics and the slot-indexed path.
+- [Compiled schedules](docs/compiled-schedule-blob.md) and [state compatibility](docs/state-compatibility.md):
+  run the `no_std` core with `alloc` or restore a compatible snapshot.
+  Upgrading from 0.9.0 requires recompiling blobs and starting with fresh state.
+- [CLI reference](crates/leverage/oce-cli/README.md): author and emit CXF,
+  compare revisions, verify scenarios or check recorded trends. Exit 0 means
+  yes, 1 means no and 2 means the tool could not answer.
 
 ## Architecture
 
-The OBC specification's metadata section (§7.17; clause 5.13 in the table of contents of
-ANSI/ASHRAE Standard 231-2026) says that none of CDL's metadata affects the computation of a
-control signal. The engine is built along that seam: an execution core that sees only blocks,
-typed connections and values, and a storage port for everything else (point lists, trends, display
-units, tags, Brick, Haystack and 223P semantics), which the host reaches and the engine never does.
-[Architecture](docs/architecture.md) has the layers, the crate map, and the platform and MSRV
-policy.
+The engine has no database, listener or background runtime. The host can use
+`oce-store` for metadata and trends independently of computation.
+[Architecture](docs/architecture.md) explains the layers, platforms and Rust versions.
 
 ![The execution core sees only blocks, connections, and values and has no database; everything non-computational sits behind the oce-store port, which only the host reaches](docs/diagrams/architecture-seam.svg)
 
 ## How it is verified
+
+With the pinned toolchain, the same document, parameters and inputs give
+bit-identical outputs on the qualified Linux x86_64 and aarch64 targets.
+For other platforms, including macOS arm64, see the
+[strict-bit evidence and limits on transcendental results](docs/strict-bit-evidence.md).
 
 The 46 committed whole-sequence traces are the engine's own output: they catch drift, not
 wrongness. Correctness is checked against reference results from an independent generator kept
@@ -234,24 +209,10 @@ says what each layer proves, what it cannot, and which checks are not running.
 
 ## Documentation
 
-The `docs/` pages are also published at
-**[jscott3201.github.io/open-control-engine](https://jscott3201.github.io/open-control-engine/)**,
-built from `main`, so the site trails `development` by a release. Start with the pages below; the
-[documentation map](docs/README.md) lists every page.
-
-| Page | For |
-| --- | --- |
-| [Status and roadmap](docs/status-and-roadmap.md) | What each release delivered and what is planned |
-| [Architecture](docs/architecture.md) | Layers, the metadata seam, the crate map, platform and MSRV |
-| [Host responsibilities](docs/host-responsibilities.md) | What you must implement before driving equipment |
-| [Product contract](docs/product-contract.md) | The versioned boundary, its limitations and evidence |
-| [CDL coverage](docs/cdl-coverage.md) | Which classes and sequences run, and what "supported" means |
-| [CXF composite subset](docs/cxf-composite-subset.md) | The contract for tools that emit CXF for this engine |
-| [Verification and evidence](docs/verification-evidence.md) | What has been proven, and what has not |
-| [`oce` command-line tool](crates/leverage/oce-cli/README.md) | Every verb, the exit codes and the JSON report |
-| [Testing standard](TESTING.md) | The bar every change is held to |
-| [Security](SECURITY.md) | Reporting, threat model and known limits |
-| [Changelog](CHANGELOG.md) | Every notable change, by release |
+The [published book](https://jscott3201.github.io/open-control-engine/) follows
+`main`. For this checkout, see the [documentation map](docs/README.md),
+[product contract](docs/product-contract.md), [status and roadmap](docs/status-and-roadmap.md)
+and [changelog](CHANGELOG.md).
 
 ## Contributing
 
