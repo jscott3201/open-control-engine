@@ -1,8 +1,9 @@
 //! Lexical checks for unread graph properties only. Never repair an identity or typing token.
 
 use super::{
-    Expansion, Iri, KeyExpansion, KeyMeaning, NamespaceMiss, PrefixTable, UnreadHasUnit,
-    bare_modeled_name, expand_key, expand_token,
+    AuthoredDiagnostics, Expansion, ExpansionBudget, Iri, KeyMeaning, KeyScope, NamespaceMiss,
+    PrefixTable, UnreadHasUnit, bare_modeled_name, expand_token, malformed, malformed_key,
+    quoted_key,
 };
 use crate::export::S231_CONTEXT_IRI;
 use crate::unit_iri::QUDT_SCHEMA_NAMESPACES;
@@ -81,13 +82,6 @@ impl<'a> LocalNames<'a> {
         if self.non_ascii.is_empty() && key.is_ascii() {
             return None;
         }
-        // `@` keywords bypass the ordinary whitespace pass; check a wrapped compact
-        // spelling here too. A whole-token binding still wins over splitting.
-        let inner = unwrapped(key);
-        let compact = inner
-            .filter(|s| !table.contains_key(*s))
-            .and_then(super::without_whitespace);
-        let key = compact.as_deref().or(inner).unwrap_or(key);
         let first = |s: &str| s.chars().find(|c| !c.is_ascii());
         let bound = |name: &str| {
             self.non_ascii
@@ -189,27 +183,49 @@ fn authority_miss(iri: Iri<'_>) -> KeyMeaning {
 
 fn unwrapped(key: &str) -> Option<&str> {
     key.strip_prefix('@')
-        .filter(|inner| inner.contains(':'))
+        .filter(|inner| {
+            key != "@value" && (inner.contains(':') || bare_modeled_name(inner).is_some())
+        })
         .or_else(|| key.strip_prefix("_:"))
         .or_else(|| key.strip_prefix('<')?.strip_suffix('>'))
 }
 
-/// A keyword, blank-node marker or angle brackets around a property. Reuse the ordinary
-/// expansion for a wrapped alias, but never reinterpret a JSON-LD keyword as a field.
-pub(super) fn wrapped(key: &str, table: &PrefixTable) -> Option<&'static str> {
-    if key == "@value" {
-        return None;
-    }
-    let inner = unwrapped(key).or_else(|| key.strip_prefix('@'))?;
-    if let Some(name) = bare_modeled_name(inner) {
-        return Some(name);
-    }
-    if key.starts_with('@') && !inner.contains(':') {
-        return None;
-    }
-    match expand_key(inner, table) {
-        KeyExpansion::Own(name) => Some(name),
-        _ => None,
+impl KeyScope<'_> {
+    /// A whole-token term has its own meaning. Otherwise probe one wrapper's contents
+    /// with the ordinary classifier, which never unwraps or rewrites a field itself.
+    pub(super) fn refuse_wrapped(
+        &self,
+        key: &str,
+        budget: &mut ExpansionBudget,
+        diags: &mut AuthoredDiagnostics,
+    ) -> bool {
+        let trimmed = key.trim();
+        let Some(inner) = unwrapped(trimmed) else {
+            return false;
+        };
+        if self.table.contains_key(trimmed) {
+            return false;
+        }
+        match self.meaning(inner, budget, diags) {
+            KeyMeaning::Unrelated => return false,
+            KeyMeaning::Ended => return true,
+            KeyMeaning::NonAscii(found) => {
+                diags.raise(|| malformed_key::non_ascii_refusal(key, found, self.subject));
+            }
+            KeyMeaning::Own(name) | KeyMeaning::Bare(name) => {
+                diags.raise(|| malformed_key::punctuation_refusal(key, name, self.subject));
+            }
+            meaning => {
+                diags.raise(|| {
+                    let (description, _) = self.described(inner, &meaning);
+                    malformed(self.subject, format!(
+                        "property key `{}` adds punctuation to an unread property; without the wrapper, {description}",
+                        quoted_key(key)
+                    ))
+                });
+            }
+        }
+        true
     }
 }
 

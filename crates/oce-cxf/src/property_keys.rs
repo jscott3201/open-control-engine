@@ -432,28 +432,33 @@ impl KeyScope<'_> {
         budget: &mut ExpansionBudget,
         diags: &mut AuthoredDiagnostics,
     ) -> KeyMeaning {
-        if let Some(defect) = colon_defect(key, |prefix| self.table.contains_key(prefix)) {
-            return KeyMeaning::Colon(defect);
-        }
-        match self.expanded_meaning(key, budget, diags) {
-            KeyMeaning::Unrelated => {
-                if let Some(name) = bare_modeled_name(key) {
-                    return KeyMeaning::Bare(name);
-                }
-                let Some(compact) = without_whitespace(key) else {
-                    return KeyMeaning::Unrelated;
-                };
-                if let Some(found) = self.locals.non_ascii(&compact, self.table) {
-                    return KeyMeaning::NonAscii(found);
-                }
-                // The copy holds no whitespace, so this reads it once and goes no deeper.
-                match self.meaning(&compact, budget, diags) {
-                    KeyMeaning::Unrelated => KeyMeaning::Unrelated,
-                    KeyMeaning::Ended => KeyMeaning::Ended,
-                    inner => KeyMeaning::Spaced(compact, Box::new(inner)),
-                }
+        let mut classify = |candidate: &str| {
+            if let Some(found) = self.locals.non_ascii(candidate, self.table) {
+                return KeyMeaning::NonAscii(found);
             }
-            meaning => meaning,
+            if let Some(defect) = colon_defect(candidate, |prefix| self.table.contains_key(prefix))
+            {
+                return KeyMeaning::Colon(defect);
+            }
+            match self.expanded_meaning(candidate, budget, diags) {
+                KeyMeaning::Unrelated => {
+                    bare_modeled_name(candidate).map_or(KeyMeaning::Unrelated, KeyMeaning::Bare)
+                }
+                meaning => meaning,
+            }
+        };
+        let direct = classify(key);
+        if !matches!(direct, KeyMeaning::Unrelated) {
+            return direct;
+        }
+        let Some(compact) = without_whitespace(key) else {
+            return KeyMeaning::Unrelated;
+        };
+        match classify(&compact) {
+            result @ (KeyMeaning::Unrelated | KeyMeaning::Ended | KeyMeaning::NonAscii(_)) => {
+                result
+            }
+            inner => KeyMeaning::Spaced(compact, Box::new(inner)),
         }
     }
 
@@ -634,12 +639,7 @@ impl KeyScope<'_> {
                 diags.raise(|| invisible_key(found));
                 continue;
             }
-            if !scoped && let Some(found) = self.locals.non_ascii(trimmed, self.table) {
-                diags.raise(|| malformed_key::non_ascii_refusal(key, found, subject));
-                continue;
-            }
-            if !scoped && let Some(name) = property_spelling::wrapped(trimmed, self.table) {
-                diags.raise(|| malformed_key::punctuation_refusal(key, name, subject));
+            if !scoped && self.refuse_wrapped(key, budget, diags) {
                 continue;
             }
             if key.starts_with('@') {

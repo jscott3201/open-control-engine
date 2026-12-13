@@ -896,8 +896,11 @@ nothing is normalised (one key keeps one spelling):
 - **Punctuation and keyword look-alikes** (issue #858). A modeled name with leading or
   trailing runs of `.`, `_`, `;` or `:` (`S231:unit.`, `S231:_unit`), angle brackets around a
   property (`<S231:unit>`), or a keyword or blank-node marker on it (`@unit`, `@hasInput`,
-  `@S231:unit`, `_:unit`) is `malformed-document`. JSON-LD keywords such as `@value` are
-  not misspellings.
+  `@S231:unit`, `_:unit`) is `malformed-document`. A whole-key `@context` term wins:
+  `<alias>` bound to `http://data.ashrae.org/S231#ｕnit` fails the local-name check,
+  while a wrapped spelling bound to a foreign property stays foreign. Otherwise the
+  reader checks the contents of one wrapper for near misses too (`@S231:unit.`,
+  `@S231: unit`). JSON-LD keywords such as `@value` are not misspellings.
 - **Letter case.** A key that is a modeled key once compared without case: the local name in a
   namespace the property is read in (`S231:Unit`, `S231:hasunit`, `qudt:HasUnit` under a bound
   `qudt`, `http://data.ashrae.org/S231#MIN`); a compact key under a prefix the `@context`

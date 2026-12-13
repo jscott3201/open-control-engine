@@ -5,8 +5,79 @@ use serde_json::{Value as Json, json};
 
 use crate::resolve_unread_modeled_keys::namespace;
 use crate::unit_documents::{
-    PORT, S231, document, refusal, rendered, upstream, upstream_context, with,
+    PORT, S231, document, loaded, refusal, rendered, terms, unit_only, upstream, upstream_context,
+    with,
 };
+
+#[test]
+fn a_whole_token_binding_precedes_wrapper_interpretation() {
+    let mut context = upstream_context();
+    // Colon-bearing terms must agree with their own expansion.
+    context["<S231"] = json!("urn:vendor:");
+    context["<S231:unit>"] = json!("urn:vendor:unit>");
+    context["<S231:ｕnit>"] = json!("urn:vendor:ｕnit>");
+    context["<min>"] = json!(format!("{S231}unit"));
+    let doc = document(context);
+    let plain = rendered(&doc);
+    for key in ["<S231:unit>", "<S231:ｕnit>"] {
+        assert_eq!(rendered(&with(doc.clone(), PORT, key, json!("K"))), plain);
+    }
+    let exact = with(doc.clone(), PORT, "<min>", json!("K"));
+    assert_eq!(terms(&loaded(&exact), PORT), unit_only("K"));
+}
+
+#[test]
+fn a_wrapped_term_cannot_hide_a_non_ascii_binding() {
+    let mut context = upstream_context();
+    context["<alias>"] = json!(format!("{S231}ｕnit"));
+    let doc = document(context);
+    let errors = refusal(&with(doc, PORT, "<alias>", json!("K")));
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].subject.as_deref(), Some(PORT));
+    assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+    assert!(errors[0].message.contains("\\u{FF55}"));
+    assert!(!errors[0].message.contains('ｕ'));
+}
+
+#[test]
+fn wrapper_candidates_use_the_ordinary_spelling_checks_once() {
+    let mut context = upstream_context();
+    context["s"] = json!(format!("{S231}{}", ".".repeat(8192)));
+    context["ex"] = json!("urn:vendor:");
+    let doc = document(context);
+    for key in [
+        "@S231:unit.",
+        "@S231: unit",
+        "@S231:Unit",
+        "@S231::unit",
+        "<qudt: hasUnit>",
+        "_:S231:_unit",
+        "<s:unit>",
+        "@s:unit",
+    ] {
+        let errors = refusal(&with(doc.clone(), PORT, key, Json::Null));
+        assert_eq!(errors.len(), 1, "{key}");
+        assert_eq!(errors[0].subject.as_deref(), Some(PORT));
+        assert_eq!(errors[0].code, DiagCode::MalformedDocument);
+        assert!(errors[0].message.contains(key), "{errors:?}");
+        assert!(errors[0].message.len() < 512);
+    }
+    let plain = rendered(&doc);
+    for key in [
+        "@value",
+        "@language",
+        "@ex:unit.",
+        "<ex: unit>",
+        "@S231:units",
+        "@S231:description",
+    ] {
+        assert_eq!(
+            rendered(&with(doc.clone(), PORT, key, Json::Null)),
+            plain,
+            "{key}"
+        );
+    }
+}
 
 #[test]
 fn modeled_local_names_require_ascii_even_beyond_the_excerpt() {
@@ -206,10 +277,12 @@ fn punctuation_in_repeated_bindings_does_not_spend_the_join_budget() {
         "hasUnit",
         "hasDisplayUnit",
     ] {
-        doc = with(doc, PORT, &format!("s:{name}"), Json::Null);
+        for key in [format!("s:{name}"), format!("@s:{name}")] {
+            doc = with(doc, PORT, &key, Json::Null);
+        }
     }
     let errors = refusal(&doc);
-    assert_eq!(errors.len(), 10);
+    assert_eq!(errors.len(), 20);
     assert!(errors.iter().all(|d| d.code == DiagCode::MalformedDocument));
 }
 
