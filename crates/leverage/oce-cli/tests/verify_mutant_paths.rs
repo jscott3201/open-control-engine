@@ -41,7 +41,7 @@ fn laid_out(root: &Path) -> PathBuf {
     let set = root.join("set");
     fs::create_dir(&set).expect("the set's directory");
     fs::copy(
-        crate_dir().join("../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld"),
+        crate_dir().join("../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld"),
         set.join("rule.cxf.jsonld"),
     )
     .expect("copy the rule");

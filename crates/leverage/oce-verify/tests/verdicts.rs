@@ -378,7 +378,7 @@ fn a_set_with_no_scenarios_still_binds_its_subject_and_records_it() {
 fn each_scenario_runs_on_a_fresh_engine_so_their_order_changes_no_verdict() {
     // AHU-0016's `both_open` fires the persistence timer; a scenario after it would start with
     // the alarm already up if state leaked from one scenario to the next.
-    let text = String::from_utf8(support::library_vectors("AHU-0016")).expect("UTF-8");
+    let text = support::ahu_scenarios();
     let set = oce_verify::VectorSet::from_json_bytes(text.as_bytes(), &VerifyLimits::default())
         .expect("loads");
     let subject = support::library_subject("AHU-0016");

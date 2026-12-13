@@ -1,0 +1,22 @@
+sequence ahu_0004
+derived_from none
+
+in operating_state : Integer
+out yFault : Boolean
+
+block chg = CDL.Integers.Change(pre_u_start = 0)
+block pulseInt = CDL.Conversions.BooleanToInteger
+block pulseReal = CDL.Conversions.IntegerToReal
+block rate = CDL.Reals.MovingAverage(delta = 3600)
+block count = CDL.Reals.MultiplyByParameter(k = 12)
+block cntHigh = CDL.Reals.GreaterThreshold(t = 7)
+block persist = CDL.Logical.TrueDelay(delayTime = 0, delayOnInit = true)
+
+operating_state -> chg.u
+chg.y -> pulseInt.u
+pulseInt.y -> pulseReal.u
+pulseReal.y -> rate.u
+rate.y -> count.u
+count.y -> cntHigh.u
+cntHigh.y -> persist.u
+persist.y -> yFault

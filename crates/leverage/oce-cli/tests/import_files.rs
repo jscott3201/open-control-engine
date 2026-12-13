@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use support::cxf_edit::{XSD_INTEGER, econ, edited, node, real};
 use support::{Run, author_fixture, crate_dir, oce, oce_in, scratch};
 
-const AHU_RULE: &str = "../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld";
+const AHU_RULE: &str = "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld";
 const LIMITS: &str =
     "../../oce-cxf/tests/fixtures/g36/multizone_vav_economizer_limits_common.jsonld";
 

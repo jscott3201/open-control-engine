@@ -46,7 +46,10 @@ changes to implementation code with unchanged descriptors belong to host build q
 | `restore_state` | Check readiness, target domain, execution ABI, full manifest/fingerprint and payload before one in-memory commit. No evaluation or storage calls. |
 | `restore_checkpoint` | Same prepare/commit discipline, without the startup-window restriction. Not a durable-byte bypass. |
 
-A successful load opens the durable restore window. Accepted frame execution, dirty-parameter
+A successful load or `RunSeed::fresh_engine` opens the durable restore window.
+[`Engine::into_run_seed`](host-responsibilities.md#start-independent-runs-from-one-load)
+requires that window to be open, but also requires a pristine engine: a seed reuses the
+validated load, not a captured continuation. Accepted frame execution, dirty-parameter
 resume, or either successful restore closes it. Snapshot/checkpoint capture, read-only inspection,
 frame preparation, refused operations, halt and clean resume do not close it. A successful reload
 opens a new window; an ordinary failed reload preserves the prior one. Pending parameter edits
@@ -159,6 +162,8 @@ tag `v0.7.0`. The bump to 0.8.0 changes no layout; `tests/engine_0_7_0_artefacts
 that decode and host restore both report `EngineVersionMismatch` (found 0.7.0).
 `state_engine_0_8_0.hex` repeats that capture on tag `v0.8.0`: `tests/engine_0_8_0_artefacts.rs`
 checks the same typed refusal on 0.9.0 and that the target state is unchanged.
+`tests/engine_0_9_0_artefacts.rs` checks both properties on 0.10.0 with the same capture
+from tag `v0.9.0` (`state_engine_0_9_0.hex`).
 
 - `state_unstamped.hex`: revision 1 without the version field, as `development` wrote it between
   the format reset and issue #530; no release did. Refused with `EngineVersionMismatch` (found
@@ -171,7 +176,7 @@ checks the same typed refusal on 0.9.0 and that the target state is unchanged.
   today's two numbers. Refused with `EngineVersionMismatch` (found 114.0.0).
 
 One unstamped header passes the version check: a body whose length, in its low six bytes, spells
-this build's version (589,824 bytes for 0.9.0, and none under the byte cap once the patch is above
+this build's version (655,360 bytes for 0.10.0, and none under the byte cap once the patch is above
 zero). The body-length field then reads bytes that cannot be the true length, and the decoder
 refuses it there (`MalformedSnapshot` at offset 22).
 
@@ -270,7 +275,7 @@ window. The CXF graphs are unedited copies and the vectors are the Library's sce
 - **AHU-0004** (excessive operating-state changes): `Integers.Change`, a 3600 s
   `Reals.MovingAverage` window and a 3600 s `Logical.TrueDelay`.
 
-For all 16 scenarios, a restart after load and after every tick, and a chained restart after every
+For all 17 scenarios, a restart after load and after every tick, and a chained restart after every
 tick, reproduce the uninterrupted run bit for bit: every boundary and internal output, and the full
 canonical state bytes. Named restarts land mid-dwell (AHU-0016 at 480 s, half way through the
 delay) and inside partly filled or draining windows (AHU-0004 at 900, 1800, 7800 and 11400 s); a

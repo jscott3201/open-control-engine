@@ -34,11 +34,11 @@ const ASSERTION: &[u8] = include_bytes!("fixtures/assertion_model.jsonld");
 const LIBRARY_RULES: [(&str, &[u8]); 2] = [
     (
         "AHU-0004",
-        include_bytes!("fixtures/library_rules/AHU-0004/rule.cxf.jsonld"),
+        include_bytes!("fixtures/library_rules/AHU-0004/graph.cxf.jsonld"),
     ),
     (
         "AHU-0016",
-        include_bytes!("fixtures/library_rules/AHU-0016/rule.cxf.jsonld"),
+        include_bytes!("fixtures/library_rules/AHU-0016/graph.cxf.jsonld"),
     ),
 ];
 

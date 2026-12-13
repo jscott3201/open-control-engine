@@ -134,7 +134,7 @@ fn vector_set(mutants: &[&str]) -> String {
 
 fn ahu_rule() -> Vec<u8> {
     fs::read(
-        crate_dir().join("../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld"),
+        crate_dir().join("../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld"),
     )
     .expect("the AHU-0016 rule")
 }

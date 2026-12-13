@@ -22,7 +22,8 @@ const AHU: &str = "../../oce-api/tests/fixtures/library_rules/AHU-0016";
 fn ahu_into(dir: &Path) {
     let from = crate_dir().join(AHU);
     fs::copy(from.join("vectors.json"), dir.join("vectors.json")).expect("copy the set");
-    fs::copy(from.join("rule.cxf.jsonld"), dir.join("rule.cxf.jsonld")).expect("copy the rule");
+    support::copy_library_mutants(&from, dir);
+    fs::copy(from.join("graph.cxf.jsonld"), dir.join("rule.cxf.jsonld")).expect("copy the rule");
 }
 
 fn receipt_of(dir: &Path) -> Vec<u8> {
@@ -402,7 +403,7 @@ fn the_crate_directory_run_needs_no_scratch() {
     // The golden transcripts run from the crate directory; this one checks the support helper
     // the scratch runs share gives the same bytes there.
     let vectors = format!("{AHU}/vectors.json");
-    let rule = format!("{AHU}/rule.cxf.jsonld");
+    let rule = format!("{AHU}/graph.cxf.jsonld");
     let here = oce(&["verify", &vectors, "--subject", &rule], b"");
     let dir = scratch("verify_same_bytes");
     ahu_into(&dir);

@@ -108,7 +108,7 @@
         }
       ],
       "S231:translationSoftware": "open-control-engine",
-      "S231:translationSoftwareVersion": "0.9.0"
+      "S231:translationSoftwareVersion": "0.10.0"
     },
     {
       "@id": "urn:oce:author:g36.source.generic_time_suppression.chaRat",

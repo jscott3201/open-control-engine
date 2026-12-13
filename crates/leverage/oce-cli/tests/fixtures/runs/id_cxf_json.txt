@@ -2,11 +2,11 @@ exit: 0
 --- stdout
 {
   "command": "id",
-  "content_id": "oce:canon1:faddaaad1ed2bc2adfaece89cbc5a5bb9fa68eccc958c800678ddaf37edf2d7b",
+  "content_id": "oce:canon1:bfe1a653a424236fc8b67497677359c845e1237564b0c1fe0c293d9c012260a9",
   "errors": [],
   "findings": [],
   "form": "cxf",
-  "input": "../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld",
+  "input": "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld",
   "ok": true,
   "schema": "oce-report/1",
   "tool": "oce"

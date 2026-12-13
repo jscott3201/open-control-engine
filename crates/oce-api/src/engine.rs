@@ -29,6 +29,16 @@ pub(crate) struct FrameGeneration {
 }
 
 impl FrameGeneration {
+    pub(crate) fn for_model(model: &ModelGraph) -> Arc<Self> {
+        Arc::new(Self {
+            paths: model
+                .blocks
+                .iter()
+                .map(|block| block.instance_iri.clone())
+                .collect(),
+        })
+    }
+
     pub(crate) fn instance_path(&self, block_index: u32) -> Option<&str> {
         self.paths.get(block_index as usize)?.as_deref()
     }
@@ -263,14 +273,7 @@ impl Engine {
             self.model_id = loaded.model_id.clone();
             self.semantic_warnings = semantic_warnings;
             self.loaded = true;
-            self.frame_generation = Arc::new(FrameGeneration {
-                paths: self
-                    .model
-                    .blocks
-                    .iter()
-                    .map(|block| block.instance_iri.clone())
-                    .collect(),
-            });
+            self.frame_generation = FrameGeneration::for_model(&self.model);
             self.durable_restore_ready = true;
             self.frame_tainted = false;
             Ok(loaded)

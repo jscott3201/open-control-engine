@@ -1,6 +1,6 @@
 exit: 0
 --- stdout
-sequence ahu_fc_050
+sequence ahu_0016
 derived_from none
 in htg_vlv_cmd : Real
 in clg_vlv_cmd : Real

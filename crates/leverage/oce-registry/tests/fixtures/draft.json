@@ -1,0 +1,46 @@
+{
+  "bundles": [
+    {
+      "content_id": null,
+      "derived_from": null,
+      "equipment": "fan",
+      "files": [
+        {
+          "bytes": 0,
+          "path": "card.md",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "path": "diagram.svg",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "path": "graph.cxf.jsonld",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "path": "graph.oce",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "path": "vectors.json",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "g36": null,
+      "id": "FAN-01",
+      "kind": "fault",
+      "method": "rule",
+      "name": "Fan Δ",
+      "path": "faults/fan/FAN-01",
+      "status": "draft",
+      "verified": null
+    }
+  ],
+  "engine_version": "0.9.0",
+  "schema": "oce/registry/v1"
+}

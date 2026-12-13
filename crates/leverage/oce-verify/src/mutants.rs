@@ -25,13 +25,13 @@
 //!    fresh engine of the mutant
 //!    by decision 14's passes, so a mutant that refuses an edit the subject admits (its class
 //!    rules refuse the value, or it lacks the parameter, or has it with another type, or as a
-//!    structural parameter) is `mutant-param-refused`. A set with no edits loads no mutant twice.
+//!    structural parameter) is `mutant-param-refused`. Drop its seed after validation.
 //!
 //! An invalid mutant is an error and no receipt exists; there is no `invalid` status.
 //!
 //! **Scoring**, after every scenario of the subject has run, and only when the subject passed:
-//! each mutant in file order runs the scenarios in file order, each on a freshly loaded engine of
-//! the mutant with the scenario's parameter edits, exactly as the subject ran them, and stops at
+//! reload each mutant once in file order and run the scenarios in order, each on a fresh child of
+//! its seed with the scenario's parameter edits, exactly as the subject ran them. Stop at
 //! the first scenario that fails on it (a failed instant, or a frame-class refusal, as for the
 //! subject). That mutant is **caught**, and the receipt names the scenario and its first failure
 //! by tick then expectation index; a mutant no scenario fails on **survived**. A run-class
@@ -135,10 +135,10 @@ pub(crate) fn validate<'a>(
     }
     let mut bound = Vec::with_capacity(listed.len());
     for (index, (mutant, bytes)) in listed.iter().zip(bytes_of).enumerate() {
-        let valid = validate_one(index, mutant, bytes, subject)?;
+        let (valid, seed) = validate_one(index, mutant, bytes, subject)?;
         for (first, list) in edit_lists.resolved() {
             let scenario = set.scenarios()[first].name();
-            try_edits(index, &valid, scenario, &list)?;
+            try_edits(index, &valid, &seed, scenario, &list)?;
         }
         bound.push(valid);
     }
@@ -149,15 +149,16 @@ pub(crate) fn validate<'a>(
 fn try_edits(
     index: usize,
     mutant: &BoundMutant<'_>,
+    seed: &bind::Document,
     scenario: &str,
     edits: &[(&str, ReceiptValue)],
 ) -> Result<(), VerifyError> {
     let place = format!("mutants[{index}]");
-    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
-    engine
-        .load_cxf(mutant.bytes)
-        .map_err(|error| bind::setup_failed(&place, "a fresh load of the mutant", &error))?;
-    parameters::apply_to_mutant(&mut engine, edits, &place, &mutant.path, scenario)
+    let mut engine = seed.fresh(&place)?;
+    parameters::apply_to_mutant(&mut engine, edits, &place, &mutant.path, scenario)?;
+    #[cfg(test)]
+    crate::reuse_tests::parameters(&engine, &place);
+    Ok(())
 }
 
 fn validate_one<'a>(
@@ -165,9 +166,11 @@ fn validate_one<'a>(
     mutant: &Mutant,
     bytes: &'a [u8],
     subject: &SubjectBoundary<'_>,
-) -> Result<BoundMutant<'a>, VerifyError> {
+) -> Result<(BoundMutant<'a>, bind::Document), VerifyError> {
     let place = format!("mutants[{index}]");
     let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
+    #[cfg(test)]
+    crate::reuse_tests::loaded(bytes);
     if let Err(error) = engine.load_cxf(bytes) {
         return Err(VerifyError::new(
             Kind::MutantLoadFailed,
@@ -224,12 +227,24 @@ fn validate_one<'a>(
             ),
         ));
     }
-    Ok(BoundMutant {
-        path: mutant.path().to_owned(),
-        digest: crate::fnv::tagged("", bytes),
-        content_id,
+    drop(slots);
+    #[cfg(test)]
+    let _held_slots = crate::reuse_tests::validation(&engine);
+    let seed = bind::Document::new(
+        engine,
+        &place,
+        #[cfg(test)]
         bytes,
-    })
+    )?;
+    Ok((
+        BoundMutant {
+            path: mutant.path().to_owned(),
+            digest: crate::fnv::tagged("", bytes),
+            content_id,
+            bytes,
+        },
+        seed,
+    ))
 }
 
 /// The first port at which two sorted boundaries differ, and a sentence: a path only one of them
@@ -326,6 +341,9 @@ fn first_catch(
     index: usize,
     mutant: &BoundMutant<'_>,
 ) -> Result<Option<MutantCatch>, VerifyError> {
+    // Keep at most one mutant seed live. Validation already checked these bytes.
+    let place = format!("mutants[{index}]");
+    let seed = scoring_seed(mutant.bytes, &place)?;
     // Two records are enough to name the first failure: with a refused frame, the earliest record
     // keeps the first slot and the refusal the reserved last one.
     let caps = Caps {
@@ -335,7 +353,7 @@ fn first_catch(
     for (position, (scenario, bound)) in runs.set.scenarios().iter().zip(runs.scenarios).enumerate()
     {
         let subject = format!("mutants[{index}].scenarios[{position}]");
-        let ran = run::run_scenario(runs, &subject, mutant.bytes, bound)?;
+        let ran = run::run_scenario(runs, &subject, &seed, bound)?;
         let compared = compare::compare(
             &ran.trace,
             ran.refused,
@@ -366,6 +384,25 @@ fn first_catch(
         }));
     }
     Ok(None)
+}
+
+fn scoring_seed(bytes: &[u8], place: &str) -> Result<bind::Document, VerifyError> {
+    #[cfg(test)]
+    if crate::reuse_tests::reloading() {
+        return Ok(bind::Document::Reload(bytes.to_vec()));
+    }
+    let mut engine = Engine::with_execution_mode(ExecutionMode::Reference);
+    #[cfg(test)]
+    crate::reuse_tests::loaded(bytes);
+    engine
+        .load_cxf(bytes)
+        .map_err(|error| bind::setup_failed(place, "a fresh load of the mutant", &error))?;
+    bind::Document::new(
+        engine,
+        place,
+        #[cfg(test)]
+        bytes,
+    )
 }
 
 #[cfg(test)]

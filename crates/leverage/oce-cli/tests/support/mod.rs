@@ -21,6 +21,16 @@ use oce_api::{CatalogDefault, ClassMetadata, ValueType};
 /// The golden switch.
 pub const BLESS_VAR: &str = "OCE_BLESS_CLI";
 
+/// Preserve the vector set's relative mutant paths in a scratch copy.
+pub fn copy_library_mutants(from: &Path, dir: &Path) {
+    let target = dir.join("mutants");
+    std::fs::create_dir(&target).expect("mutants directory");
+    for entry in std::fs::read_dir(from.join("mutants")).expect("library mutants") {
+        let entry = entry.expect("mutant");
+        std::fs::copy(entry.path(), target.join(entry.file_name())).expect("copy mutant");
+    }
+}
+
 /// One finished run of the binary.
 #[derive(Debug)]
 pub struct Run {
@@ -341,6 +351,30 @@ pub fn describe(meta: &ClassMetadata, json: bool) -> Run {
         args.push("--json");
     }
     oce(&args, b"")
+}
+
+/// A scratch directory isolated from other processes sharing cargo's target, removed on drop.
+pub struct ProcessScratch(PathBuf);
+
+impl ProcessScratch {
+    /// Give the layout builder a process-specific name. Use distinct names within one process.
+    pub fn new(name: &str, layout: impl FnOnce(&str) -> PathBuf) -> Self {
+        Self(layout(&format!("{name}-{}", std::process::id())))
+    }
+}
+
+impl std::ops::Deref for ProcessScratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for ProcessScratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// A fresh scratch directory for one test, under cargo's per-crate temporary directory.

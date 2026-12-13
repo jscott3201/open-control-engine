@@ -24,7 +24,7 @@ use crate::validate::{Finding, Severity, author_side_with_ports};
 
 pub(crate) use iri::Scheme;
 use iri::namespace_problem;
-pub use iri::{CLASS_BASE, DEFAULT_NAMESPACE, MAX_NAMESPACE_BYTES};
+pub use iri::{CLASS_BASE, DEFAULT_NAMESPACE, MAX_NAMESPACE_BYTES, TRANSLATION_SOFTWARE_VERSION};
 
 /// How to emit: today, the instance namespace.
 #[non_exhaustive]

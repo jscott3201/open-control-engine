@@ -36,7 +36,7 @@ pub(crate) const TRANSLATION_SOFTWARE: &str = "open-control-engine";
 
 /// The software version the emitter writes: this crate's package version, which is the workspace
 /// version. Every emitted document changes when it does.
-pub(crate) const TRANSLATION_SOFTWARE_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const TRANSLATION_SOFTWARE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The XML Schema double datatype IRI a Real literal is typed with.
 pub(crate) const XSD_DOUBLE: &str = "http://www.w3.org/2001/XMLSchema#double";

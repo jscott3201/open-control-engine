@@ -371,13 +371,20 @@ require_windows_cell() {
   require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: cargo build --workspace --locked$' \
     'the Windows cell builds the workspace'
   require_job_pattern "$path" 'std-build-windows' \
-    '^[[:space:]]*cargo nextest run --workspace --locked --profile ci --no-tests=fail$' \
-    'the Windows cell runs the workspace suite with hard-fail-on-zero-tests'
+    '^[[:space:]]*cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail$' \
+    'the Windows cell runs the workspace suite with ci-windows and hard-fail-on-zero-tests'
+  require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: rm -f target/nextest/ci-windows/junit\.xml$' \
+    'the Windows cell clears its report before running the suite'
+  require_job_order "$path" 'std-build-windows' 'run: rm -f target/nextest/ci-windows/junit.xml' \
+    'cargo nextest run --workspace' 'the Windows cell clears its report before running the suite'
   require_job_line "$path" 'std-build-windows' \
     "-E 'not (binary_id(oce-conformance::strict_bits) | binary_id(oce-conformance::per_block_reals_transcendental) | binary_id(oce-conformance::per_block_reals_sources_transcendental) | binary_id(oce-conformance::per_block_psychrometrics) | binary_id(oce-conformance::per_block_utilities))'" \
     'the Windows cell excludes exactly the strict-bit binaries'
-  require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: test -s target/nextest/ci/junit\.xml$' \
+  require_job_pattern "$path" 'std-build-windows' '^[[:space:]]*(- )?run: test -s target/nextest/ci-windows/junit\.xml$' \
     'the Windows cell refuses an absent or empty nextest report'
+  require_job_order "$path" 'std-build-windows' 'cargo nextest run --workspace' \
+    'run: test -s target/nextest/ci-windows/junit.xml' \
+    'the Windows cell requires its report after running the suite'
 }
 
 # The top-level events of a workflow's block-map `on:`, one per line, sorted.
@@ -525,6 +532,39 @@ require_pinned_checkout_ref() {
   fi
 }
 
+# Pin the two permission blocks and bind the only token to the publish command.
+require_canary_scope() {
+  if ! awk '
+    /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+    /^jobs:$/ { jobs = 1 }
+    jobs && /^  [A-Za-z0-9_-]+:$/ { canary = ($0 == "  library-canary:") }
+    /permissions:/ {
+      if (!jobs && $0 == "permissions:") workflow++
+      else if (canary && $0 == "    permissions:") local_scope++
+      else bad = 1
+    }
+    prev == "permissions:" && $0 != "  contents: read" { bad = 1 }
+    prev == "  contents: read" && /^ / { bad = 1 }
+    prev == "    permissions:" && $0 != "      contents: read" { bad = 1 }
+    prev == "      contents: read" && $0 != "      issues: write" { bad = 1 }
+    prev == "      issues: write" && /^      / { bad = 1 }
+    /issues:/ && (!canary || $0 != "      issues: write") { bad = 1 }
+    /GH_TOKEN|github\.token/ {
+      if (!canary || prev != "        env:" || $0 != "          GH_TOKEN: ${{ github.token }}") bad = 1
+      tokens++
+    }
+    /--publish/ {
+      if (!canary || prev !~ /^          GH_TOKEN:/ || $0 !~ /^        run: python3 scripts\/ci\/library_canary.py --publish /) bad = 1
+      publishes++
+    }
+    { prev = $0 }
+    END { exit (bad || workflow != 1 || local_scope != 1 || tokens != 1 || publishes != 1) }
+  ' "$1"; then
+    echo "FAIL: $1 must confine issue write and GH_TOKEN to canary publication"
+    exit 1
+  fi
+}
+
 # Top-level job ids of a workflow, one per line, sorted.
 workflow_jobs() {
   awk '
@@ -613,14 +653,14 @@ require_ci_ok_covers_every_job() {
   fi
 }
 
-# No job other than the aggregate may carry a job-level `if:` (merge-gate.yml, release-gate.yml):
+# Only the aggregate and the release workflow's event-pinned canary may carry a job-level `if:`:
 # the aggregate accepts only `success`, so a conditionally skipped gate would read as a failure.
 # This is also what keeps the split by event out of the job graph: a heavy job cannot be made to
 # run "only on schedule" inside one file, it has to live in the workflow that runs on that event.
 require_no_job_conditions() {
   path="$1"
   local aggregate="${2:-ci-ok}" label="${3:-CI OK}" gated
-  gated="$(job_conditions "$path" "$aggregate" | cut -f1)"
+  gated="$(job_conditions "$path" "$aggregate" | awk -F '\t' -v except="${4:-}" '$1 != except {print $1}')"
   if [ -n "$gated" ]; then
     echo "FAIL: $path gating job has a job-level if: that $label would read as failure: $gated"
     exit 1
@@ -1939,6 +1979,10 @@ require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/c
   'run the wasmtime installer destination fixtures on every PR'
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_ci_ok\.py$' \
   'run the CI OK result-check controls on every PR'
+require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_library_canary\.py$' \
+  'run offline library canary fixtures on every PR'
+require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: python3 scripts/ci/test_release_ci_ok\.py$' \
+  'run release aggregate controls on every PR'
 require_job_pattern "$ci" 'gate-fixtures' '^[[:space:]]*(- )?run: bash scripts/ci/test-leverage-members\.sh$' \
   'run the leverage dependency-rule fixtures on every PR'
 # The no-secret scan's fixtures (issue #524): its private-key pattern matched nothing until they
@@ -2043,7 +2087,7 @@ require_pattern "$release" "^  cancel-in-progress: \\\$\\{\\{ github\\.event_nam
   'only a superseded release-PR run is cancelled; any other run in progress always finishes'
 # The heavy set, by job id. Each job below is also held to the command that makes it that job.
 require_job_set "$release" \
-  'test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
+  'library-canary test-suite fmt file-size-cap no-secret-scan gate-fixtures unused-deps default-no-db golden-gen-firewall clippy build rustdoc deny gate determinism-matrix determinism-compare std-build-windows ci-ok'
 require_pattern "$release" 'nextest@0\.9\.143' 'release gate pinned cargo-nextest 0.9.143 install'
 # Scoped to the `test-suite` job: the determinism cells and the Windows cell in this file carry
 # look-alike lines that must not stand in for the workspace suite's. The job runs the suite in
@@ -2093,7 +2137,18 @@ require_job_pattern "$release" 'ci-ok' 'toJSON\(needs\)' \
 require_job_pattern "$release" 'ci-ok' '^    name: CI OK$' \
   'release gate aggregate is the CI OK status branch protection on main requires'
 require_ci_ok_covers_every_job "$release"
-require_no_job_conditions "$release"
+require_no_job_conditions "$release" ci-ok 'CI OK' library-canary
+require_job_pattern "$release" library-canary \
+  "^    if: contains\\(fromJSON\\('\\[\"schedule\",\"workflow_dispatch\"\\]'\\), github\\.event_name\\)$" \
+  'library canary runs only on schedule and dispatch'
+require_job_pattern "$release" ci-ok '^        run: python3 scripts/ci/release_ci_ok\.py$' \
+  'run the release result check'
+require_job_pattern "$release" library-canary '^      - uses: actions/checkout@' 'check out the engine for replay'
+require_job_order "$release" library-canary 'run: cargo build --locked -p oce-registry --release --example read_index' \
+  'run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"' 'build the registry reader before replay'
+require_job_order "$release" library-canary 'run: python3 scripts/ci/library_canary.py "$RUNNER_TEMP/library" target/release/oce > "$RUNNER_TEMP/report"' \
+  'run: python3 scripts/ci/library_canary.py --publish ' 'replay before publishing'
+require_canary_scope "$release"
 refuse_pattern "$release" 'continue-on-error' \
   'continue-on-error, which lets a failing job or step read as green'
 require_static_step_conditions "$release"
@@ -2177,10 +2232,10 @@ require_toml_table "$NEXTEST_CONFIG" 'profile.ci-release-workspace' 'inherits = 
 require_toml_table "$NEXTEST_CONFIG" 'profile.ci-release-workspace.junit' \
   'report-name = "open-control-ci-release-workspace"' \
   'the release-codegen workspace profile only names its report'
-# And the whole file is pinned to the line (issue #566). `ci` and `ci-release` are the profiles
-# every other gate command runs under, and `default` is what they inherit: a `default-filter`, a
-# `retries` above 0, an override table, a setup script or a test group added to any of them
-# narrows or softens every per-PR suite while each command and report stays in place. Comment lines
+# And the whole file is pinned to the line (issue #566). The other gate commands use `ci`,
+# `ci-windows` or `ci-release`. A `default-filter`, a `retries` above 0, an override table, a setup
+# script or a test group in `default`, `ci`, `ci-windows`, `ci-release` or `ci-release-workspace`
+# can narrow or soften a suite while its command and report stay in place. Comment lines
 # and blank lines may change; a change to a key, or a comment after one, is a change to this pin.
 pinned_nextest_config="$(cat <<'EOF'
 nextest-version = { required = "0.9.143", recommended = "0.9.143" }
@@ -2209,6 +2264,9 @@ store-success-output = false
 store-failure-output = true
 report-skipped = "ignored"
 flaky-fail-status = "failure"
+[profile.ci-windows]
+inherits = "ci"
+global-timeout = "30m"
 [profile.ci-release]
 inherits = "ci"
 [profile.ci-release.junit]

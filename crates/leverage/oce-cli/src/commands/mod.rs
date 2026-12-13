@@ -1,7 +1,7 @@
-//! The ten commands, and how one run's outcome reaches the streams.
+//! The commands, and how one run's outcome reaches the streams.
 //!
 //! Every command returns an [`Outcome`]: its exit status, its report, and optionally a document
-//! (CXF, canonical text, a wire document, a text listing, a receipt, a content id, a diff's
+//! (CXF, canonical text, a wire document, a text listing, a receipt, a replay trace, a content id, a diff's
 //! Markdown table) that stdout carries instead of the report's JSON. Exactly one of the two is
 //! written to stdout; the human-readable rendering goes to stderr when asked for: the report's
 //! own, or one the command gives (a diff's text). A document comes with exit `0`, except a
@@ -19,10 +19,12 @@ mod contained;
 pub(crate) mod diff;
 mod directory;
 pub(crate) mod emit;
+pub(crate) mod fetch;
 mod file_identity;
 pub(crate) mod fmt;
 pub(crate) mod id;
 pub(crate) mod import;
+pub(crate) mod replay;
 mod steps;
 pub(crate) mod validate;
 pub(crate) mod verify;

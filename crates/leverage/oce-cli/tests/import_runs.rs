@@ -18,7 +18,7 @@ use support::{case, case_in, crate_dir, scratch};
 const LIMITS: &str =
     "../../oce-cxf/tests/fixtures/g36/multizone_vav_economizer_limits_common.jsonld";
 /// An in-repo library rule, which imports with nothing dropped.
-const AHU_RULE: &str = "../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld";
+const AHU_RULE: &str = "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld";
 
 fn bytes_of(relative: &str) -> Vec<u8> {
     std::fs::read(crate_dir().join(relative)).expect("fixture")

@@ -25,9 +25,10 @@ The `ci.yml` in that directory is not the CI: it is the GitHub-era gate that pro
 byte-identical as their history, and is disabled in the repository's Actions settings.
 
 `pr-gate.yml` and `release-gate.yml` each end in a `CI OK` job that needs every other job and
-fails unless each one succeeded — or, in `pr-gate.yml` only, was skipped by its
-[lane filter](#lanes-what-a-pr-runs); `check-workflow-gates.sh` asserts that its `needs:` lists
-every other job in the file, that no `release-gate.yml` job carries a job-level `if:`, and that
+fails unless each one succeeded or took its expected skip: a PR
+[lane filter](#lanes-what-a-pr-runs) or the [library canary](#library-canary) on release PRs
+and pushes. `check-workflow-gates.sh` asserts that `needs:` lists every other job in the file,
+that only the canary has a release job filter besides the aggregate, and that
 every `pr-gate.yml` job-level `if:` is a lane filter that `CI OK` knows about. Branch protection
 requires exactly that one status: the `CI OK` check from `pr-gate.yml` on `development` and from
 `release-gate.yml` on `main`. `merge-gate.yml` ends in an aggregate of the same shape named
@@ -80,8 +81,8 @@ layout and `oce-api`-only dependency rule (`oce-bless` is allowed as a dev-depen
 golden switch; normal and build edges and dev edges are read separately), then fmt, clippy
 `-D warnings`, rustdoc `-D warnings`, nextest and cargo-machete per member
 (`scripts/ci/leverage-members.sh lane`; with no members it prints `no leverage crates yet`). The
-members are `oce-replay`, `oce-author`, `oce-cli` (the `oce` binary), `oce-vocab`, `oce-verify` and
-`oce-diff`.
+members are `oce-replay`, `oce-author`, `oce-cli` (the `oce` binary), `oce-vocab`, `oce-verify`,
+`oce-diff` and `oce-registry`.
 The lane's `oce-cli` suite holds the M3 **"In-repo rules replay"** evidence (vectors note decision
 19; GitHub #573). `crates/leverage/oce-cli/tests/replay_gate.rs` runs the built `oce verify` over
 both in-repo library rules, read in place under `crates/oce-api/tests/fixtures/library_rules/`. It
@@ -100,6 +101,7 @@ commit against its base parent, renames as a deletion plus an addition — and c
 nor the leverage allowlist, and is not the root README, counts as an engine change.
 
 - **docs-only** paths: `docs/**`, `site/**`, `scripts/docs/**`, a root-level `*.md`,
+  the root `LICENSE-MIT` and `LICENSE-APACHE`,
   `.agents/project-facts.md`, `.github/ISSUE_TEMPLATE/**` and `.github/pull_request_template.md` —
   except the root `README.md` (next) and documentation a test reads
   (`docs/cxf-composite-subset.md`, read by an `oce-cxf` test, and `docs/design/vectors.md`, whose
@@ -126,7 +128,7 @@ nor the leverage allowlist, and is not the root README, counts as an engine chan
 
 | Change class | Jobs that run | Jobs skipped | Expected wall-clock |
 | --- | --- | --- | --- |
-| docs-only | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
+| docs-only (including root `LICENSE-MIT` and `LICENSE-APACHE`) | `classify changed paths`, fmt, file-size cap, no-secret scan, docs, gate behavior fixtures, the package/authority/product contract, `CI OK` | the determinism lane, `leverage lane` | 3 to 4 minutes, the time of the always-on set's longest job, `gate behavior fixtures`: 166 s and 240 s in runs 43167472832 and 43169110914 (2026-11-12, the same change on two runners), once issue #627 ran its workflow-gate cases four at a time. From GitHub #564 until then that job took 379–393 s (on GitHub #619 and #621), so a docs-only PR waited about 6.5 minutes; it was 2m40s in run 42476084422, before the suite grew |
 | README (the root `README.md`, optionally with docs) | the docs-only set plus `facade contract and Quickstart` | the determinism lane, `leverage lane` | the docs-only time: the README job is shorter than `gate behavior fixtures`. It took 41 s with no rust-cache entry to restore in run 42703119408 (13 s for the facade compiler contract, 11 s to build and run the byte-pin) |
 | leverage-only (`crates/leverage/**`, optionally with docs) | the docs-only set plus `leverage lane` | the determinism lane, `facade contract and Quickstart` | about 1 minute before the first leverage crate (56s in run 42476081207), plus each member's build and tests (`oce-replay` builds the facade and runs its suite) |
 | leverage with the root `README.md` (a landing PR that updates the README's status) | the docs-only set plus `leverage lane` and `facade contract and Quickstart` | the determinism lane | the leverage-only time; the two jobs run side by side |
@@ -197,7 +199,7 @@ The determinism cells and their fan-in are held the same way between `pr-gate.ym
 `release-gate.yml`: every step, command, environment variable, matrix entry and step condition
 must be equal, apart from the lane filter, the pinned checkout ref and the cache `save-if`, so a
 cell, a codegen mode or a comparison cannot be dropped per PR while the nightly keeps it.
-No job in `merge-gate.yml` or `release-gate.yml` may carry a job-level `if:`, which is why the
+Apart from the aggregates and library canary, no merge or release job may carry a job-level `if:`, which is why the
 split is two files and not a condition on the event: `CI OK` would read a skipped job as a
 failure, and a step-level condition on the event is refused for the reason given under
 [the step-condition rule](#every-pull-request-runs-the-gate).
@@ -416,7 +418,7 @@ are observations of the platform, not qualification of it.
 | Cell | Runner | What runs | What it proves | What it does not prove |
 | --- | --- | --- | --- | --- |
 | `portable snapshot (macOS arm64, debug)` and its `portable snapshot comparison` fan-in | `macos-15` (arm64); the fan-in on `ubuntu-latest` | `cargo nextest run -p oce-api -p oce-blocks -p oce-expr --profile ci` (debug codegen), emitting the portable and target-bound state vectors; the fan-in compares them with the Linux x86_64 and aarch64 debug cells' vectors | the determinism subset passes on macOS arm64; the populated portable engine-state snapshot is byte-identical to Linux x86_64 and aarch64; the target-bound snapshot differs from both Linux architectures' | release codegen on macOS; any strict-bit or transcendental result (no strict-bit suite runs, and macOS keeps the 1e-12 aligned band, see [strict-bit evidence](strict-bit-evidence.md)); the rest of the workspace on macOS |
-| `std build and nextest (Windows x86_64, debug)` | `windows-latest` (x86_64, Git Bash) | `cargo build --workspace --locked`, then `cargo nextest run --workspace --profile ci` without the five strict-bit binaries `scripts/ci/strict-bits-cell.sh` runs (`strict_bits` and the four aligned per-block suites) | the workspace builds on Windows and every other workspace test passes there, including the bit-exact goldens on a checkout whose git defaults to CRLF (`.gitattributes` keeps them LF) | any determinism or snapshot claim; release codegen; doctests; any strict-bit or transcendental result |
+| `std build and nextest (Windows x86_64, debug)` | `windows-latest` (x86_64, Git Bash) | `cargo build --workspace --locked`, then `cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail` without the five strict-bit binaries `scripts/ci/strict-bits-cell.sh` runs (`strict_bits` and the four aligned per-block suites) | the workspace builds on Windows and every other workspace test passes there, including the bit-exact goldens on a checkout whose git defaults to CRLF (`.gitattributes` keeps them LF) | any determinism or snapshot claim; release codegen; doctests; any strict-bit or transcendental result |
 
 The macOS cell lives in `pr-gate.yml`, not in a separate workflow, because `CI OK` is the only
 required status and a job in another workflow cannot appear in its `needs:`; a separate workflow
@@ -453,6 +455,11 @@ bash .agents/gate.sh roundtrip    # roundtrip   — the blob round trip: record 
 ```
 
 ### The local proof
+
+The local pre-push hook always checks default-no-db. It skips clippy only if every pushed
+range is known and touches only root `*.md`, `LICENSE-MIT`, `LICENSE-APACHE` or files under
+`docs/`, `site/`, `.github/`, `scripts/`, `.agents/` or `.githooks/`. This is separate from
+CI lane selection: a workflow edit still runs every lane.
 
 The gate script's row for a PR's paths is **batched** (owner decision of 2026-11-21). The proof a
 PR itself owes is fmt, clippy and rustdoc on the crates it changes, those crates' nextest suites
@@ -931,22 +938,48 @@ and nextest wrote a report. The script's exit status is what says the suite pass
 `--no-tests=fail` is explicit on the nextest steps: a run that discovers zero tests hard-fails
 rather than passing, which catches tests that silently stop compiling or being found.
 
+### Library canary
+
+On schedule and manual dispatch only, `release-gate.yml` builds `oce` from the engine under
+test and fetches the public `open-control-library` `development` tip. Only the library pins
+the engine. `scripts/ci/library_canary.py` passes the root `registry.json` through
+`oce_registry::Index::read`, checks both bundle kinds against the tree and compares
+every graph and mutant emit byte for byte except `S231:translationSoftwareVersion`. It checks
+`oce id` on the committed graph against the index and receipt, and compares the stamped
+engine version, vector set and mutant counts without parsing cards. A malformed index fails
+the job; disagreement with a valid index is drift. It replays stamped bundles with every mutant
+required caught, checks the replayed spec id across engine versions and compares receipt
+bytes at equal engine versions. Drafts count separately:
+they emit and replay without a stamp, stored receipt or required mutant score. Read the job
+summary line and findings: green alone is not evidence
+that the totals and ids agree.
+
+Scheduled runs and dispatches on `development` open or update one `library-drift` issue here.
+Other dispatches validate and log the report without publishing. The issue records the library
+revision observed at runtime; the full findings are in the run log. Library maintainers decide what to
+re-stamp or investigate before advancing `ENGINE_PIN`. A clean observation comments and closes
+it. The job serializes issue updates across runs. A failed fetch, build, unknown layout,
+missing verdict or reporting error fails the run and `CI OK`. To replay offline, build the
+`oce-registry` example `read_index` under `examples/` beside `oce` in the same profile and run
+`python3 scripts/ci/library_canary.py LIBRARY_CHECKOUT PATH_TO_OCE`; only CI publishes.
+
 ### Nextest policy and reports
 
 Local setup and CI pin cargo-nextest `0.9.143`; `.config/nextest.toml` also declares that version as
 both required and recommended, so an older local binary exits before testing. The `default` profile
-is fail-fast. Automated debug runs use `ci`; release-codegen runs use `ci-release`, which inherits
+is fail-fast. Automated debug runs use `ci`, except for the Windows workspace suite, which uses
+`ci-windows` to extend the suite timeout. Release-codegen runs use `ci-release`, which inherits
 the same retries, timeout, leak, and reporter policy instead of copying it, and the one
 release-codegen run of the whole workspace uses `ci-release-workspace`, which inherits it too and
-differs only in where its report goes. Those four are the only profiles, and `check-workflow-gates.sh`
+differs only in where its report goes. `check-workflow-gates.sh`
 pins the file to the line, comment lines and blank lines aside (issue #566). A `default-filter`, a
-`retries` above 0, an override table or a setup script in `default`, `ci` or `ci-release` would
-narrow or soften every per-PR suite while each command and report stayed in place, so a change to
-any key is also a change to the checker's pin.
+`retries` above 0, an override table or a setup script in `default`, `ci`, `ci-windows`,
+`ci-release` or `ci-release-workspace` could narrow or soften a suite while its command and
+report stayed in place, so a change to any key is also a change to the checker's pin.
 
-Retries are zero and a flaky pass is still a failure. Ordinary tests terminate after 120 seconds. A
-run stops
-after 15 minutes, and a child process retaining inherited output handles for more than two seconds
+Retries are zero and a flaky pass is still a failure. Ordinary tests terminate after 120 seconds.
+The suite timeout is 30 minutes for `ci-windows` and 15 minutes elsewhere. A child process
+retaining inherited output handles for more than two seconds
 fails as a leak. CI writes Jenkins-compatible JUnit XML to `target/nextest/<profile>/junit.xml` and
 requires every expected report to exist and be non-empty; the reports stay on the runner.
 Every cell, on both architectures, uses `.config/nextest.toml`.
@@ -1037,11 +1070,15 @@ validator and a full
 `cargo publish --workspace --locked --dry-run` — with no token and no publish, so a tag can be
 re-cut safely (see [release.yml](../.github/workflows/release.yml), `verify` job). Publishing is a
 separate manual `workflow_dispatch` into the `release` GitHub Environment. Cargo's workspace
-selection includes the 10 publishable members and skips the nine members with `publish = false`:
+selection includes the 10 publishable members and skips the ten members with `publish = false`:
 `oce-bless`, `oce-conformance`, the firmware image `oce-firmware-link` and the leverage crates
-`oce-replay`, `oce-author`, `oce-cli`, `oce-vocab`, `oce-verify` and `oce-diff`.
+`oce-replay`, `oce-author`, `oce-cli`, `oce-vocab`, `oce-verify`, `oce-diff` and `oce-registry`.
 No checked-in record pins those sets any more: the guards are each crate's `publish` flag, the
 byte pin on `release.yml` (whose comment names the split) and review.
+
+`oce-cli` is private and this workflow builds no binary release archive. Any distribution
+of the `oce` binary must ship [its third-party notice](../crates/leverage/oce-cli/THIRD_PARTY_NOTICES.md)
+with the full CDLA-Permissive-2.0 text for the bundled Mozilla trust roots (GitHub #998, issue #990).
 
 ### Cutting a release
 

@@ -79,6 +79,8 @@ pub(crate) const OUTPUT_NOT_A_FILE: &str = "output-not-a-file";
 pub(crate) const MIXED_FORMS: &str = "mixed-forms";
 /// Both sides of `diff` are stdin (`-`), which can be read once.
 pub(crate) const STDIN_TWICE: &str = "stdin-twice";
+/// CSV binding, source or run failed before producing a trace.
+pub(crate) const REPLAY_REFUSED: &str = "replay-refused";
 
 /// The tool's own error codes and their meanings, as `vocab` prints them.
 pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
@@ -107,7 +109,7 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         WRITE_FAILED,
-        "the output could not be written or renamed into place, or (verify --out) DIR is not an existing directory, or (verify --commission --out) DIR/outputs or a regular DIR/receipt.json already exists",
+        "the output could not be written or renamed into place, fetch could not stage, publish or clean up a bundle, or (verify --out) DIR is not an existing directory, or (verify --commission --out) DIR/outputs or a regular DIR/receipt.json already exists",
     ),
     (WRITE_NEEDS_FILE, "--write or -o cannot rewrite stdin"),
     (
@@ -151,12 +153,12 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         NOT_LOADABLE,
-        "id, check or a CXF side of diff: the engine refused the document; id: or the sequence has error findings; there is no content id, load report or diff",
+        "id, check, replay or a CXF side of diff: the engine refused the document; id or replay: or the sequence has error findings",
     ),
     (NO_CONTENT_ID, "the facade could not name a model it loaded"),
     (
         REPORT_TOO_LARGE,
-        "check: the load report would be larger than 32 MiB (MAX_CHECK_REPORT_BYTES); nothing of it is printed",
+        "check or replay: the JSON report would be larger than 32 MiB; nothing of it is printed",
     ),
     (
         OUTPUT_FORM_MISMATCH,
@@ -168,7 +170,7 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         OUTPUT_NOT_A_FILE,
-        "the path a verb would write (emit -o, import -o, fmt --write's file, verify --out's DIR/receipt.json) is a symbolic link, dangling or not, a directory, a named pipe, a socket or a device; oce never writes through a link (give the path of the file it names); nothing is read or written",
+        "fetch: the destination already exists or its parent cannot be opened or changed identity; other verbs: the path a verb would write (emit -o, import -o, fmt --write's file, verify --out's DIR/receipt.json) is a symbolic link, dangling or not, a directory, a named pipe, a socket or a device; oce never writes through a link (give the path of the file it names); nothing is read or written",
     ),
     (
         MIXED_FORMS,
@@ -176,7 +178,11 @@ pub(crate) const TOOL_CODES: &[(&str, &str)] = &[
     ),
     (
         STDIN_TWICE,
-        "diff: both sides are stdin (-), which is read once",
+        "diff or replay: both inputs are stdin (-), which is read once",
+    ),
+    (
+        REPLAY_REFUSED,
+        "replay: invalid options, input mapping, CSV source or run; no trace was produced",
     ),
 ];
 
@@ -570,15 +576,15 @@ pub(crate) const TEXT_FORM_TAGS: &[&str] = &[
 pub(crate) const EXIT_MEANINGS: &[(u8, &str)] = &[
     (
         0,
-        "yes: clean, canonical, resolved, every scenario or compared output passed, an id printed, a document loads (check), a document imported, nothing differs",
+        "yes: clean, canonical, resolved, every scenario or compared output passed, all frames executed in a nonempty replay, an id printed, a document loads (check), a document imported, nothing differs, a bundle verified and published (fetch)",
     ),
     (
         1,
-        "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, any difference (diff)",
+        "no: an error finding (check of a text or wire file included), a non-canonical file, ports that do not resolve, a failed or no_data verdict, an empty replay or skipped or refused frame, any difference (diff), an unknown id, unstamped bundle or content-id mismatch (fetch)",
     ),
     (
         2,
-        "error: a usage, read, parse, size or I/O failure, a run with no verdict, an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff); the question was not answered",
+        "error: a usage, read, parse, size or I/O failure, a run with no verdict, replay-refused, a subject that does not load or report-too-large (replay), an input with no content id (id), a CXF document that does not load or a report over its bound (check), a document the importer refuses or the output form cannot spell (import), or a side that does not load or cannot be named (diff), or a selector, transport, verification or publication failure (fetch); the question was not answered",
     ),
 ];
 

@@ -278,7 +278,7 @@ refusal across the tools.
 
 ## Binding a set to a subject
 
-`run_vectors(&set, &VectorInputs::new(&cxf), &options)` binds once, against a throwaway engine,
+`run_vectors(&set, &VectorInputs::new(&cxf), &options)` binds once, against the subject load,
 before any scenario runs, and every refusal is an `Err` with no receipt, never a failed scenario.
 In order, the first refusal winning:
 
@@ -305,7 +305,7 @@ In order, the first refusal winning:
      scenario's `N + 1` against the replay limits' `max_frames`;
    - compared instants, `(1 + mutants)` times every window's ticks and every diagnostic, against
      `max_total_instants`;
-   - bytes loaded, `D * (1 + e + s)`, against `max_total_load_bytes`, with `D` the subject's and
+   - equivalent fresh-load bytes, `D * (1 + e + s)`, against `max_total_load_bytes`, with `D` the subject's and
      every supplied mutant's bytes, `e` the distinct non-empty edit lists and `s` the scenarios;
    - byte-frames, `(N + 1) * s * D`, against `max_total_frame_bytes`.
 
@@ -314,7 +314,7 @@ In order, the first refusal winning:
    over-budget set is refused even when the subject would refuse its edits, and it loads no
    mutant.
 5. **The parameter edits**: each distinct effective edit list is tried once, in the order of the
-   first scenario that has it, on a freshly loaded engine by the passes the run uses (below), so
+   first scenario that has it, on a fresh child of the bind seed by the passes the run uses (below), so
    an edit no pass admits is `param-refused` here, at the first scenario holding it, before any
    frame of any scenario runs. No class chains more than two parameters through its rules, so a
    list takes at most two passes (`tests/parameter_trials.rs` pins it against the catalog).
@@ -323,7 +323,7 @@ In order, the first refusal winning:
 
 ## The run
 
-Each scenario runs on a freshly loaded engine. Its parameter edits are applied inside one halt in
+Each scenario starts a fresh engine from the pristine seed. Its parameter edits are applied inside one halt in
 passes: each pass tries the edits still waiting in ascending path order, a refused edit waits for
 the next pass, and a pass that applies nothing is `param-refused` with the facade's class
 (`param-range`, `param-type`, `param-structural`). Binding has already tried the same edits by the
@@ -426,10 +426,10 @@ order:
 The score is `caught` and `total`, with `survived`, never a ratio, and it never changes `passed`.
 
 **Cost.** Mutant mode multiplies a run's work, and the four budgets count it all:
-- validation loads each mutant once, plus once per distinct edit list;
-- scoring runs up to every scenario on every mutant: `(N + 1) * scenarios * mutants` more frames,
-  and as many fresh loads, each weighted by the mutant's bytes in the load-byte and byte-frame
-  budgets.
+- validation loads each mutant once, tries each distinct edit list on a fresh child and drops the seed;
+- scoring reloads each mutant once after a subject pass, starting a fresh child per scenario.
+  The budgets still charge one load per validation, trial and scenario, and up to
+  `(N + 1) * scenarios * mutants` more frames, weighted by each mutant's bytes.
 
 ## The receipt
 
@@ -1038,22 +1038,22 @@ passing within its band, both golden receipts labelled `data: synthetic`.
 
 - The two in-repo library rules are read in place from
   `crates/oce-api/tests/fixtures/library_rules/`: their `vectors.json` files
-  (`tests/in_repo_rules.rs`) and, as subjects, their `rule.cxf.jsonld` files.
+  (`tests/in_repo_rules.rs`), `graph.cxf.jsonld` subjects and five listed mutants.
 - `tests/fixtures/receipts/*.receipt.json` are the golden receipts: the pass receipts of both
   rules, a fail receipt (`both_open_900.vectors.json`, AHU-0016's set with `both_open`'s first
   window ending at 900 s, where the delay fires) and a `no_data` receipt
   (`empty_expect.vectors.json`, one scenario expecting nothing). `tests/receipt_goldens.rs`
   compares them byte for byte and checks each `receipt_id` against a derivation of its own. They
   embed the engine version and the two rules' content ids, so a bump of the workspace version's
-  major, minor or patch re-blesses them, and so does #517 when it re-vendors the rules.
+  major, minor or patch re-blesses them, as does a change to either bundle.
   Regenerate with `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, run it again without the
   switch, and say in the pull request which receipts moved and why.
 - `tests/fixtures/receipts/AHU-0016.mutants.receipt.json` is the golden receipt of AHU-0016 with
-  its three mutants.
-- `tests/fixtures/AHU-0016/` holds the mutants:
-  - `vectors.json` is AHU-0016's set plus the `mutants` list; `tests/mutant_mode.rs` holds its
-    clock and scenarios equal to the facade's copy, which lists no mutant;
-  - `mutants/` holds three hand edits of the rule's CXF, each with a provenance line in its
+  the engine's alternate mutant set.
+- `tests/fixtures/AHU-0016/` holds the alternate set:
+  - `vectors.json` replaces AHU-0016's `mutants` list; `tests/mutant_mode.rs` holds its
+    clock and scenarios equal to the facade's copy;
+  - `mutants/` holds two hand edits and the library's `no_persistence`, each with provenance in its
     listing's `description`. `threshold_inclusive` (both thresholds read `u >= 5`, a `Not` over
     `Reals.LessThreshold`) is caught by `threshold_edge`. `no_persistence` (`persist.delayTime`
     900 to 0) is caught by `both_open`. `late_alarm` (900 to 930) survives by design: no window

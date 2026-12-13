@@ -67,7 +67,7 @@ is_docs_path() {
     docs/* | site/* | scripts/docs/*) return 0 ;;
     .agents/project-facts.md | .github/pull_request_template.md | .github/ISSUE_TEMPLATE/*) return 0 ;;
     */*) return 1 ;;
-    *.md) return 0 ;;
+    *.md | LICENSE-MIT | LICENSE-APACHE) return 0 ;;
   esac
   return 1
 }

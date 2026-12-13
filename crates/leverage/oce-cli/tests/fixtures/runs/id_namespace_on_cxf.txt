@@ -11,7 +11,7 @@ exit: 2
   ],
   "findings": [],
   "form": "cxf",
-  "input": "../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld",
+  "input": "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld",
   "ok": false,
   "schema": "oce-report/1",
   "tool": "oce"

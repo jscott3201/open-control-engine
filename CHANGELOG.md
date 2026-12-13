@@ -39,6 +39,95 @@ and a gate that accepted any text would restore exactly the false assurance desc
 
 Nothing yet.
 
+## 0.10.0
+
+Prepared 2026-12-13 on `development`; the release date is the date the `v0.10.0` tag is cut from
+`main`. Every workspace member is 0.10.0, since GitHub #1010 (issue #984). Nothing is published to
+crates.io.
+
+0.10.0 closes registry and library integration (M3b, tracking issue #984). `oce fetch` verifies
+a library bundle by id, `oce replay` prints a trace from observations, and the nightly canary
+checks the library against the engine. A host can start independent runs from one validated load.
+
+**For a host upgrading from 0.9.0:**
+
+- **Recompile blobs from source and start a fresh run.** The decoder refuses a 0.9.0 blob and
+  restore refuses a 0.9.0 snapshot with `EngineVersionMismatch`. The [upgrade tests](crates/oce-api/tests/engine_0_9_0_artefacts.rs)
+  pin both refusals and check that a failed restore leaves the target unchanged.
+
+**Goldens since `v0.9.0`:** all 46 G36 whole-sequence traces and all 431 Tier-A provenance
+records are byte-identical, as is the entire `tools/golden-gen/goldens` tree. Outside that tree,
+the version bump re-blessed 167 existing fixtures. Only the engine version and values derived
+from it changed in that step. All 47 compiled blobs kept their payloads, no canonical content
+id changed in the bump and the `Stage` run digest remains `5cf734518e10e831`.
+
+### Release
+
+- **0.10.0 close-out** (GitHub #1016, issue #984). The changelog, README and roadmap name the
+  release. Of the 16 first-parent merges since `v0.9.0`, ten already had entries. This close-out
+  corrects the version bump's citation (GitHub #1010, issue #984) and adds the library corpus
+  refresh under Verification (GitHub #994, issue #517). Of the remaining five, the sync-back
+  had identical trees on both sides (GitHub #983, issue #935). Two design notes preceded the
+  registry (GitHub #988, issue #515) and run reuse (GitHub #1001, issue #569). The CLI tests
+  isolate directory races by process (GitHub #992, issue #981) and make the HTTPS probe fail
+  at the handshake on Windows too (GitHub #1005, issue #1003).
+- The workspace now carries 0.10.0 for library integration. Blobs and state snapshots from
+  release 0.9.0 are refused with `EngineVersionMismatch`; format revisions stay at 1 and
+  the bump changes neither execution behaviour nor layouts (GitHub #1010, issue #984).
+
+### Facade
+
+- `Engine::into_run_seed` turns a pristine load into a process-local `RunSeed`.
+  `RunSeed::fresh_engine` starts independent runs with the original parameters,
+  execution mode and host policies (GitHub #1004, issue #1002).
+
+### Verification
+
+- `oce-verify` starts each vector trial and scenario from a pristine run seed. It loads
+  the subject once and each mutant once for validation and once more only for scoring.
+  The load-byte limit still charges equivalent fresh-load work (GitHub #1007, issue #569).
+
+- The conformance corpus takes fresh copies of AHU-0016 and AHU-0004 from the library.
+  Restart coverage now spans 17 scenarios across the two rules (GitHub #994, issue #517).
+
+### Registry
+
+- `oce-registry` exposes `VerificationError` with the failing file, underlying
+  cause and load diagnostics. Its reader and schema reject additional invisible
+  characters in display strings (GitHub #998, issue #990).
+
+- `oce-registry` reads bounded canonical library indexes, resolves stamped provenance
+  and verifies downloaded bundles by re-emitting and replaying their graphs and mutants
+  on the running engine (GitHub #991, issue #989).
+
+### CLI
+
+- `oce fetch` retrieves a library bundle at one commit, verifies its provenance,
+  file digests and replay evidence, and publishes it without replacing an existing
+  directory (GitHub #998, issue #990).
+
+- `oce replay` runs CSV observations through a CXF, text or wire subject and prints a
+  per-tick JSON trace or the canonical replay bytes, including diagnostics and refused
+  frames (GitHub #987, issue #961).
+
+### CI
+
+- The nightly library canary validates the generated root `registry.json` with
+  `oce-registry` and checks its stamps against engine ids and stored receipts
+  without parsing cards (GitHub #997, issue #996).
+- The nightly and manually dispatched release workflow replays the library's development
+  tip. Development runs report drift in one issue for the library's next engine pin
+  advance (GitHub #995, issue #516).
+
+- The root MIT and Apache licence files now run the docs checks and carry Justin Scott's
+  contact address. Pre-push skips clippy only for known ranges confined to root Markdown
+  and licence files or the documentation and automation directories listed in `CONTRIBUTING.md`.
+  The default-no-db check still runs (GitHub #986, issue #985).
+
+- The Windows workspace suite in the merge and release gates now has 30 minutes to finish
+  on slow hosted runners. A single hung test still terminates at 120 seconds, and other
+  platforms keep their 15-minute suite limit (GitHub #982, issue #979).
+
 ## 0.9.0
 
 Prepared 2026-12-10 on `development`; the release date is the date the `v0.9.0` tag is cut from

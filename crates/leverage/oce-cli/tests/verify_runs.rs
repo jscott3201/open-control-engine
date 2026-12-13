@@ -15,7 +15,7 @@ const VERIFY_FIXTURES: &str = "../oce-verify/tests/fixtures";
 const INPUTS: &str = "tests/fixtures/inputs/verify";
 
 fn ahu_rule() -> String {
-    format!("{LIBRARY}/AHU-0016/rule.cxf.jsonld")
+    format!("{LIBRARY}/AHU-0016/graph.cxf.jsonld")
 }
 
 fn subject(name: &str) -> String {
@@ -139,7 +139,10 @@ fn require_mutants_caught_fails_a_set_that_lists_no_mutant_with_the_same_receipt
     // Owner ruling of 2026-11-11: a set with no `mutants` key, or an empty list, cannot show its
     // mutants caught, so the flag answers no; without the flag the same set answers yes.
     for (vectors, subject) in [
-        (format!("{LIBRARY}/AHU-0016/vectors.json"), ahu_rule()),
+        (
+            input("econ.vectors.json"),
+            "../oce-author/tests/fixtures/text/econ_enable.oce".to_owned(),
+        ),
         (input("empty_mutants.json"), subject("hysteresis")),
     ] {
         let without = oce(&["verify", &vectors, "--subject", &subject], b"");

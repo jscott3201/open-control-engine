@@ -92,6 +92,11 @@ determinism lane, watch it: a red run is fixed forward or reverted before the ne
 determinism-lane merge. Pushes queue: a run in progress finishes and only the newest waiting run
 is kept, so an older waiting run shows as cancelled.
 
+On schedule and dispatch, `release-gate.yml` also runs the [library canary](../docs/ci-and-the-gate.md#library-canary)
+against the library's development tip. Only scheduled runs and dispatches on `development`
+update the `library-drift` issue; other dispatches log the result. A broken check
+fails `CI OK`. Only release PRs and pushes skip that job.
+
 The heavy set runs nightly, not per merge (issue #545): `release-gate.yml` runs the workspace
 suite in debug and release codegen, the doctests, the executed gate script (`gate (full)`),
 cargo-deny with advisories, the light gates again, the determinism matrix and the Windows cell, against the
@@ -348,7 +353,8 @@ for a state layout that grew a word, issue #835, with a 0.6.0 blob and a 0.6.0 s
 a second 0.6.0 snapshot, of a `Stage` whose state words changed meaning in the same version, issue
 #874; `tests/engine_0_7_0_artefacts.rs` keeps the release-0.7.0 blob and snapshot for the
 version-only bump ahead of issue #919; `tests/engine_0_8_0_artefacts.rs` does the same for
-release 0.8.0 ahead of the API pass, issue #949).
+release 0.8.0 ahead of the API pass, issue #949; `tests/engine_0_9_0_artefacts.rs` covers
+release 0.9.0 for library integration, issue #984).
 A version bump is not a release: it cuts no tag
 and leaves `CHANGELOG.md`'s unreleased section open. It moves `Cargo.toml`
 (`workspace.package.version` and the `version` of each of the 11 workspace crates under
@@ -363,7 +369,9 @@ worked hex in `docs/design/compiled-schedule-blob.md`, the sentences in the root
 `docs/status-and-roadmap.md` that name the version `development` carries (also check the untested
 version examples in `docs/state-compatibility.md` and `docs/design/vectors.md`), and the version literals in
 `blob_goldens.rs`, `compatibility.rs`, `compatibility_tests.rs`, `replay_codec.rs`,
-`scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. It also moves the
+`scripts/ci/test-check-no-std.sh` and `scripts/ci/test-leverage-members.sh`. If the version
+gains a digit, update the hand-counted descriptor and record lengths in `tests/replay.rs`.
+It also moves the
 three inline state pins in `crates/oce-api/src/tests/`, because a snapshot's header, fingerprint
 and trailer carry the version: the empty-model bytes and fingerprint in `state_tests.rs` and the
 portable-vector checksum in `state_format_golden_tests.rs`. Each failing assertion prints the new
@@ -371,9 +379,9 @@ value; the vectors beside the checksum are built there without the codec, so cop
 and run the tests again. The snapshot fixtures under `crates/oce-api/tests/fixtures/`
 (`state_unstamped.hex`, `state_revision_two.hex`, `state_legacy.hex`, `state_engine_0_5_0.hex`,
 `state_engine_0_6_0.hex`, `state_engine_0_6_0_stage.hex`, `state_engine_0_7_0.hex`,
-`state_engine_0_8_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
+`state_engine_0_8_0.hex`, `state_engine_0_9_0.hex`, `state_before_settled_rule.hex`) and the blobs beside them
 (`blob_legacy.oceb`, `blob_engine_0_5_0.oceb`, `blob_engine_0_6_0.oceb`, `blob_engine_0_7_0.oceb`,
-`blob_engine_0_8_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
+`blob_engine_0_8_0.oceb`, `blob_engine_0_9_0.oceb`, and the three 0.6.0 development blobs kept for another refusal,
 `blob_trigger_scheduled_after_its_reader.oceb`,
 `blob_triggered_sampler_pre_trigger_false.oceb` and `blob_matrix_gain_with_counts.oceb`) are
 artefacts of earlier layouts or versions and never move. A test that keeps a frozen blob to
@@ -381,7 +389,7 @@ show a refusal other than its version restamps it in memory after the bump
 (`support/blob_image.rs`, `restamped`), so the refusal it observes stays the one it is about. A bump also moves the "another version" literals so
 they stay different from the current one (`compatibility_tests.rs` names the next minor), and
 the version-field arithmetic in `state_old_layout.rs` and `docs/state-compatibility.md` (the body
-length whose low six bytes spell the version: 589,824 for 0.9.0). It also moves the five golden receipts under
+length whose low six bytes spell the version: 655,360 for 0.10.0). It also moves the five golden receipts under
 `crates/leverage/oce-verify/tests/fixtures/receipts/`, whose `engine_version` is inside the hashed
 part of every `receipt_id` (vectors note decision 33):
 `OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`, then again without the switch. The same
@@ -411,10 +419,12 @@ a version bump also moves every pin of exported or emitted bytes:
   prints the new value);
 - the six emit goldens under `crates/leverage/oce-author/tests/fixtures/emit/`
   (`OCE_BLESS_AUTHOR=1 cargo nextest run -p oce-author`);
-- the `emit_text_stdout`, `emit_wire_namespace` and `emit_stage_zero_hold` CLI transcripts
-  (`OCE_BLESS_CLI=1 cargo nextest run -p oce-cli`).
+- the CLI emit, verify and fetch transcripts (`OCE_BLESS_CLI=1 cargo nextest run -p oce-cli`).
+  A longer version changes emitted byte counts and boundary-input record lengths, too.
+  The successful fetch pins the SHA-256 of a synthetic index whose manifest covers the emitted
+  documents and receipt.
 
-Run each again without the switch. Only the version string moves in them. No content id and no
+Run each again without the switch. Only the version and values derived from it move. No content id and no
 blob golden moves for this reason: nothing reads the label back. The two unblessed documents
 under `crates/oce-cxf/tests/fixtures/previous_layout/` and
 `crates/leverage/oce-author/tests/fixtures/previous_layout/` are release-0.4.0 artefacts bound to
@@ -556,7 +566,7 @@ issue #660), and nothing else. That directory's `trends_oracle.txt` is written b
 `derive_trends.py` and never blessed.
 
 `tests/fixtures/receipts/*.receipt.json` are the golden receipts (issue #520): the pass receipts of
-the two in-repo library rules (vector files and `rule.cxf.jsonld` subjects read in place from
+the two in-repo library rules (vectors, mutants and `graph.cxf.jsonld` subjects read in place from
 `crates/oce-api/tests/fixtures/library_rules/`), a fail receipt and a `no_data` receipt from the
 hand-edited sets beside them, and AHU-0016's receipt with its three mutants (issue #521).
 `tests/receipt_goldens.rs` compares them byte for byte and checks each `receipt_id` against a
@@ -564,14 +574,14 @@ second FNV-1a-128 over the golden's own text. A receipt embeds the engine versio
 subject's content id, and the mutant receipt each mutant's digest and content id, so the same
 switch re-blesses all five in these cases:
 - a workspace version bump;
-- a change to either rule's CXF (#517 re-vendors them);
+- a change to either rule's CXF or vectors;
 - a change to the receipt's writer or fields;
 - any engine change that moves either rule's outputs or a mutant's.
 
-`tests/fixtures/AHU-0016/` (that set with its `mutants` list, and the three mutants, hand edits
-of the rule's CXF named `.cxf.json`) is written by hand and never blessed. `tests/mutant_mode.rs`
+`tests/fixtures/AHU-0016/` (an alternate mutant list, two hand edits and the library's
+`no_persistence` copied as `.cxf.json`) is never blessed. `tests/mutant_mode.rs`
 holds the set's clock and scenarios equal to the facade's copy, so a change to that copy fails
-the suite until the fixture follows. #517 re-makes the three mutants with the rule.
+the suite until the fixture follows. It also checks the shared mutant byte for byte.
 
 `tests/fixtures/canonical/*.json` (the canonical forms of the two in-repo library rules' vector
 files and of `tests/fixtures/sets/every_field.json`) and the `spec_id` literals in

@@ -353,7 +353,8 @@ impl Engine {
         if self.params_dirty {
             // Fence before effective model mutation; even a failed rebuild cannot reuse old plans.
             self.frame_generation = std::sync::Arc::new((*self.frame_generation).clone());
-            // CoW the model at rest (off-tick; refcount is 1, so `make_mut` does not clone). Re-fold
+            // Off-tick, `make_mut` deep-clones a graph still shared with a seed or sibling;
+            // a sole owner edits in place. Re-fold
             // edits, keeping each replaced value so a refused rebuild can put it back, then rebuild
             // blocks/state/outputs via the shared helpers.
             let execution_mode = self.execution_mode();

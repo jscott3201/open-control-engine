@@ -1,0 +1,190 @@
+//! Reuse a validated load without retaining a run or its mutable state.
+
+use std::{fmt, sync::Arc};
+
+use oce_graph::{Schedule, allocate_state};
+use oce_model::{ModelGraph, resolved_model::DomainKey};
+
+use crate::engine::{FrameGeneration, instantiate_blocks};
+use crate::io::IoInventory;
+use crate::{
+    Engine, EngineStateError, ExecutionMode, NonFiniteInputPolicy, OcError, ParamTable, RunMode,
+};
+
+/// An immutable, process-local validated load for starting independent runs.
+///
+/// Created by [`Engine::into_run_seed`]. The seed retains the graph, schedule, I/O,
+/// load metadata and host settings, but no state template. It has no stored form.
+/// Use a checkpoint or snapshot instead to continue an existing run.
+///
+/// `RunSeed` is `Send + Sync`. It deliberately does not implement `Clone`: copying
+/// schedules and I/O inventories can be expensive. Share `&RunSeed` or `Arc<RunSeed>`.
+///
+/// ```
+/// use oce_api::{Engine, OcError};
+/// # fn main() -> Result<(), OcError> {
+/// let mut source = Engine::new();
+/// source.load_cxf(include_bytes!("../tests/fixtures/legacy_frame_add.jsonld"))?;
+/// let seed = source.into_run_seed().map_err(|(_, error)| error)?;
+/// let first = seed.fresh_engine()?;
+/// let second = seed.fresh_engine()?;
+/// assert_eq!(first.content_id()?, second.content_id()?);
+/// # Ok(())
+/// # }
+/// ```
+pub struct RunSeed {
+    model: Arc<ModelGraph>,
+    schedule: Schedule,
+    io: IoInventory,
+    model_id: DomainKey,
+    semantic_warnings: Vec<oce_diag::Diagnostic>,
+    execution_mode: ExecutionMode,
+    cxf_byte_limit: usize,
+    non_finite_input_policy: NonFiniteInputPolicy,
+}
+
+impl fmt::Debug for RunSeed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunSeed")
+            .field("blocks", &self.model.blocks.len())
+            .field("execution_mode", &self.execution_mode)
+            .field("semantic_warnings", &self.semantic_warnings.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Engine {
+    /// Consume a pristine load for reuse within this process.
+    ///
+    /// The engine must be loaded, running, clean and untainted, with no previous
+    /// time, no frame accepted in its lifetime and durable restore still available.
+    /// Drop prepared frames and slot maps for the current generation first.
+    /// A halt followed by a clean resume is allowed.
+    ///
+    /// # Errors
+    /// On refusal returns the original engine intact alongside
+    /// `OcError::State(EngineStateError::NotPristine)`.
+    ///
+    /// # Panics
+    /// Never panics.
+    ///
+    /// # Allocation failure
+    /// Success moves existing allocations. Boxing a refused engine uses the
+    /// standard allocation failure handler, which may abort the process.
+    pub fn into_run_seed(self) -> Result<RunSeed, (Box<Engine>, OcError)> {
+        if !self.loaded
+            || self.mode != RunMode::Running
+            || self.params_dirty
+            || self.frame_tainted
+            || self.prev_t.is_some()
+            || self.accepted_frame_sequence != 0
+            || !self.durable_restore_ready
+            // Prepared frames and slot maps both retain this incarnation.
+            || Arc::strong_count(&self.frame_generation) != 1
+        {
+            return Err((
+                Box::new(self),
+                OcError::State(EngineStateError::NotPristine),
+            ));
+        }
+        let execution_mode = self.execution_mode();
+        // Decide explicitly which fields travel whenever Engine grows.
+        let Engine {
+            model,
+            schedule,
+            io,
+            model_id,
+            semantic_warnings,
+            cxf_byte_limit,
+            non_finite_input_policy,
+            checked: _,
+            blocks: _,
+            state: _,
+            prev_t: _,
+            frame_tainted: _,
+            params: _,
+            mode: _,
+            params_dirty: _,
+            loaded: _,
+            durable_restore_ready: _,
+            frame_generation: _,
+            accepted_frame_sequence: _,
+            slot_warnings: _,
+        } = self;
+        Ok(RunSeed {
+            execution_mode,
+            model,
+            schedule,
+            io,
+            model_id,
+            semantic_warnings,
+            cxf_byte_limit,
+            non_finite_input_policy,
+        })
+    }
+}
+
+impl RunSeed {
+    /// Start an independent running engine at the original load's initial state.
+    ///
+    /// Each child inherits the execution mode, CXF byte limit and non-finite input
+    /// policy. It shares the graph until a parameter rebuild detaches it, but has
+    /// its own blocks, state, frame generation and sequence starting at zero.
+    ///
+    /// # Errors
+    /// Checked workspace reservation can fail with [`OcError::CheckedLoad`]
+    /// (`Reservation`). The seed remains reusable. The load initializers also
+    /// propagate [`OcError::Load`] for an unknown class, [`OcError::Build`] for
+    /// construction or state limits and `CheckedLoad` for `EmptyExtremum` or
+    /// `Numeric`. Those refusals are unreachable for an unchanged validated
+    /// load in the same process and execution mode.
+    ///
+    /// # Panics
+    /// Never panics.
+    ///
+    /// # Allocation failure
+    /// Outside the fallible checked reservation, allocations for blocks, state
+    /// and cloned metadata use the standard allocation failure handler, which
+    /// may abort the process.
+    pub fn fresh_engine(&self) -> Result<Engine, OcError> {
+        let blocks = instantiate_blocks(&self.model)?;
+        let mut state = allocate_state(&self.model, &blocks)?;
+        let candidate = self
+            .execution_mode
+            .build(&self.model, &blocks, &mut state)?;
+        Ok(Engine {
+            checked: candidate.map(|candidate| {
+                Box::new(crate::execution_mode::CheckedWorkspace {
+                    candidate: Some(candidate),
+                })
+            }),
+            model: Arc::clone(&self.model),
+            blocks,
+            state,
+            params: ParamTable::build_at_load(&self.model),
+            schedule: self.schedule.clone(),
+            io: self.io.clone(),
+            model_id: self.model_id.clone(),
+            semantic_warnings: self.semantic_warnings.clone(),
+            cxf_byte_limit: self.cxf_byte_limit,
+            non_finite_input_policy: self.non_finite_input_policy,
+            frame_generation: FrameGeneration::for_model(&self.model),
+            loaded: true,
+            durable_restore_ready: true,
+            prev_t: None,
+            frame_tainted: false,
+            mode: RunMode::Running,
+            params_dirty: false,
+            accepted_frame_sequence: 0,
+            slot_warnings: Vec::new(),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "run_seed_allocations.rs"]
+mod allocations;
+
+#[cfg(test)]
+#[path = "run_seed_tests.rs"]
+mod tests;

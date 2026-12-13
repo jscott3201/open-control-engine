@@ -1,0 +1,127 @@
+exit: 0
+--- stdout
+Replay CSV observations and print the per-frame trace.
+
+Exit 0 when every row executed, 1 for no frames or any skipped or refused row, 2 for an error (JSON report instead of a trace).
+
+Usage: oce replay [OPTIONS] <FILE> <CSV>
+
+Arguments:
+  <FILE>
+          Subject (.jsonld or .cxf.json, .oce, .json); - for stdin with --from
+
+  <CSV>
+          CSV observations; - for stdin when the subject is a file
+
+Options:
+      --from <FROM>
+          Override the subject form
+          
+          [possible values: cxf, text, wire]
+
+      --render <RENDER>
+          When to write a human-readable rendering of the report to stderr
+          
+          [default: auto]
+          [possible values: auto, always, never]
+
+      --format <FORMAT>
+          JSON report or raw OCETRACE bytes
+          
+          [default: json]
+          [possible values: json, canonical]
+
+      --mode <MODE>
+          Numeric execution contract, recorded in the trace
+          
+          [default: checked]
+          [possible values: checked, reference]
+
+      --non-finite <NON_FINITE>
+          Admission of infinities. NaN is always missing
+          
+          [default: refuse]
+          [possible values: refuse, admit]
+
+      --time-column <TIME_COLUMN>
+          CSV header for model seconds, or RFC 3339 instants with --origin
+          
+          [default: time]
+
+      --origin <ORIGIN>
+          RFC 3339 instant corresponding to model second zero
+
+      --grid-step <GRID_STEP>
+          Sample on a regular grid in seconds instead of at recorded times
+
+      --grid-start <GRID_START>
+          First grid tick in model seconds (default 0)
+
+      --duplicate-time <DUPLICATE_TIME>
+          Treatment of equal source times
+          
+          [default: refuse]
+          [possible values: refuse, allow]
+
+      --on-refusal <ON_REFUSAL>
+          Stop after the refused row or record it and continue
+          
+          [default: stop]
+          [possible values: stop, continue]
+
+      --map <INPUT=COLUMN>
+          Override an input's short CSV name (repeatable; input is a path or unique suffix)
+
+      --missing <MISSING>
+          Default missing-sample policy: refuse, skip or hold:SECONDS
+          
+          [default: refuse]
+
+      --missing-for <INPUT=POLICY>
+          Per-input override; also accepts fallback:VALUE (repeatable)
+
+      --retain-inputs
+          Include the submitted input columns
+
+      --snapshot-every <N>
+          Snapshot every Nth row
+
+      --snapshot-at <ROW>
+          Snapshot at this zero-based row (repeatable)
+
+      --max-rows <MAX_ROWS>
+          Lower the source data-row cap
+          
+          [default: 16777216]
+
+      --max-columns <MAX_COLUMNS>
+          Lower the column cap (includes time)
+          
+          [default: 4096]
+
+      --max-cell-bytes <MAX_CELL_BYTES>
+          Lower the per-cell byte cap
+          
+          [default: 256]
+
+      --max-source-bytes <MAX_SOURCE_BYTES>
+          Lower the CSV byte cap
+          
+          [default: 1073741824]
+
+      --max-frames <MAX_FRAMES>
+          Lower the attempted-frame cap
+          
+          [default: 16777216]
+
+      --max-trace-bytes <MAX_TRACE_BYTES>
+          Lower the trace byte cap
+          
+          [default: 1073741824]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+--- stderr

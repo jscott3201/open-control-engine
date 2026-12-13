@@ -10,6 +10,19 @@ use oce_api::{EngineVersion, InputDefinition, ValueType};
 use super::{boundary, engine_version};
 
 #[test]
+fn a_non_pristine_bind_engine_is_setup_failure_at_the_document() {
+    let bytes = include_bytes!("../tests/fixtures/subjects/signals.cxf.json");
+    let (engine, _) = super::load(bytes).unwrap();
+    let _live_slots = engine.frame_slots().unwrap();
+    let Err(error) = super::Document::new(engine, "subject", bytes) else {
+        panic!("outstanding slots must prevent seed creation");
+    };
+    assert_eq!(error.code(), "replay-failed");
+    assert_eq!(error.cause(), Some("engine-setup"));
+    assert_eq!(error.subject(), "subject");
+}
+
+#[test]
 fn an_engine_version_is_spelled_major_minor_patch_in_plain_decimal() {
     // Decision 33, amended 2026-11-12 (issue #593): every component in decimal, with no padding,
     // no `v` and no pre-release or build suffix, at zero, past one digit and at `u16::MAX`.

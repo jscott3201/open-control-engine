@@ -3,18 +3,18 @@ exit: 0
 {
   "block_count": 4,
   "command": "check",
-  "content_id": "oce:canon1:faddaaad1ed2bc2adfaece89cbc5a5bb9fa68eccc958c800678ddaf37edf2d7b",
+  "content_id": "oce:canon1:bfe1a653a424236fc8b67497677359c845e1237564b0c1fe0c293d9c012260a9",
   "errors": [],
   "findings": [],
   "form": "cxf",
-  "input": "../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld",
+  "input": "../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld",
   "inputs": [
     {
       "display_unit": null,
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.clg_vlv_cmd",
+      "path": "urn:open-control-library:bundle:ahu_0016.clg_vlv_cmd",
       "quantity": null,
       "type": "Real",
       "unit": null
@@ -24,7 +24,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.htg_vlv_cmd",
+      "path": "urn:open-control-library:bundle:ahu_0016.htg_vlv_cmd",
       "quantity": null,
       "type": "Real",
       "unit": null
@@ -36,9 +36,9 @@ exit: 0
   "outputs": [
     {
       "display_unit": null,
-      "driver_path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.persist.y",
+      "driver_path": "urn:open-control-library:bundle:ahu_0016.persist.y",
       "enumeration": null,
-      "path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.yFault",
+      "path": "urn:open-control-library:bundle:ahu_0016.yFault",
       "quantity": null,
       "type": "Boolean",
       "unit": null
@@ -49,7 +49,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.clgThr.t",
+      "path": "urn:open-control-library:bundle:ahu_0016.clgThr.t",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -60,7 +60,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.htgThr.t",
+      "path": "urn:open-control-library:bundle:ahu_0016.htgThr.t",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -71,7 +71,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.persist.delayOnInit",
+      "path": "urn:open-control-library:bundle:ahu_0016.persist.delayOnInit",
       "type": "Boolean",
       "value": {
         "kind": "boolean",
@@ -82,7 +82,7 @@ exit: 0
       "enumeration": null,
       "max": null,
       "min": null,
-      "path": "urn:cxf-library:ahu-fc-050#ahu_fc_050.persist.delayTime",
+      "path": "urn:open-control-library:bundle:ahu_0016.persist.delayTime",
       "type": "Real",
       "value": {
         "kind": "real",
@@ -94,4 +94,4 @@ exit: 0
   "tool": "oce"
 }
 --- stderr
-oce check ../../oce-api/tests/fixtures/library_rules/AHU-0016/rule.cxf.jsonld: loads: 4 block(s), 2 input(s), 1 output(s), 4 parameter(s), 0 load warning(s); the report is 2153 bytes
+oce check ../../oce-api/tests/fixtures/library_rules/AHU-0016/graph.cxf.jsonld: loads: 4 block(s), 2 input(s), 1 output(s), 4 parameter(s), 0 load warning(s); the report is 2178 bytes

@@ -10,9 +10,7 @@ mod support;
 
 use oce_verify::{VectorRun, VerifyError, VerifyLimits, VerifyOptions};
 
-use support::{
-    ahu_mutants, library_subject, library_vectors, mutant_set, run_mutants_with, run_with, subject,
-};
+use support::{ahu_mutants, library_subject, mutant_set, run_mutants_with, run_with, subject};
 
 fn with_limits(limits: VerifyLimits) -> VerifyOptions {
     VerifyOptions {
@@ -22,7 +20,7 @@ fn with_limits(limits: VerifyLimits) -> VerifyOptions {
 }
 
 fn ahu_set() -> String {
-    String::from_utf8(library_vectors("AHU-0016")).expect("UTF-8")
+    support::ahu_scenarios()
 }
 
 /// The four budgets set to `frames`, `instants`, `load_bytes` and `frame_bytes`.
@@ -69,10 +67,10 @@ fn pin_at_bound(exact: [u64; 4], run: &dyn Fn(VerifyLimits) -> Result<VectorRun,
 
 #[test]
 fn each_budget_admits_the_in_repo_set_at_its_bound_and_refuses_it_one_past() {
-    // AHU-0016: 7 scenarios of 31 ticks, 216 instants, a 5,985-byte rule loaded 1 + 0 + 7 times.
+    // AHU-0016: 7 scenarios of 31 ticks, 216 instants, a 7,294-byte rule loaded 1 + 0 + 7 times.
     let ahu = library_subject("AHU-0016");
-    assert_eq!(ahu.len(), 5_985);
-    pin_at_bound([217, 216, 47_880, 1_298_745], &|limits| {
+    assert_eq!(ahu.len(), 7_294);
+    pin_at_bound([217, 216, 58_352, 1_582_798], &|limits| {
         run_with(&ahu_set(), &ahu, &with_limits(limits))
     });
 }
@@ -80,11 +78,11 @@ fn each_budget_admits_the_in_repo_set_at_its_bound_and_refuses_it_one_past() {
 #[test]
 fn each_budget_admits_the_mutant_set_at_its_bound_and_refuses_it_one_past() {
     // The same set with three mutants: every mutant counts as if it ran every scenario, and their
-    // bytes join the rule's (25,618 bytes together), as the note's table records.
+    // bytes join the rule's (29,670 bytes together).
     let ahu = library_subject("AHU-0016");
     let together: usize = ahu.len() + ahu_mutants().iter().map(|(_, b)| b.len()).sum::<usize>();
-    assert_eq!(together, 25_618);
-    pin_at_bound([868, 864, 204_944, 5_559_106], &|limits| {
+    assert_eq!(together, 29_670);
+    pin_at_bound([868, 864, 237_360, 6_438_390], &|limits| {
         run_mutants_with(&mutant_set(), &ahu, &ahu_mutants(), &with_limits(limits))
     });
 }
@@ -100,7 +98,7 @@ fn the_budgets_are_checked_in_table_order() {
     assert_eq!(code(budgets(0, 0, 0, 0)), "too-many-frames");
     assert_eq!(code(budgets(217, 0, 0, 0)), "too-many-instants");
     assert_eq!(code(budgets(217, 216, 0, 0)), "too-many-load-bytes");
-    assert_eq!(code(budgets(217, 216, 47_880, 0)), "too-many-frame-bytes");
+    assert_eq!(code(budgets(217, 216, 58_352, 0)), "too-many-frame-bytes");
 }
 
 /// A hysteresis set on a 30-step clock with `scenarios`, each holding `u` at 0.
@@ -197,7 +195,7 @@ fn an_over_budget_set_loads_no_mutant() {
 
 #[test]
 fn the_load_bytes_count_each_distinct_edit_list_once() {
-    // Three scenarios, two distinct lists: the subject is loaded 1 + 2 + 3 times. Counting a
+    // Three scenarios, two distinct lists: the subject is charged 1 + 2 + 3 times. Counting a
     // trial per scenario would need one load more.
     let hysteresis = subject("hysteresis");
     let set = hysteresis_set(&[r#""uHigh": 3.0"#, r#""uHigh": 3.0"#, r#""uLow": 0.5"#]);
@@ -211,10 +209,9 @@ fn the_load_bytes_count_each_distinct_edit_list_once() {
         )
     };
     assert!(at(loads).is_ok());
-    assert_eq!(
-        at(loads - 1).expect_err("one byte past").code(),
-        "too-many-load-bytes"
-    );
+    let error = at(loads - 1).expect_err("one byte past");
+    assert_eq!(error.code(), "too-many-load-bytes");
+    assert!(error.detail().contains("equivalent fresh-load work"));
     // A host may lower a budget to zero; nothing is then loaded past the subject's first load.
     assert_eq!(at(0).expect_err("zero").code(), "too-many-load-bytes");
 }

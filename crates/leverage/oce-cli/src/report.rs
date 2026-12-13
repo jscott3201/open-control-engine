@@ -210,8 +210,8 @@ impl Report {
         self.verdict = verdict.into();
     }
 
-    /// The report as JSON text: sorted keys, two-space indentation, one final line feed.
-    pub(crate) fn to_json(&self, ok: bool) -> String {
+    /// The common envelope, also used when serializing replay's columns directly.
+    pub(crate) fn object(&self, ok: bool) -> Map<String, Value> {
         let mut object = self.fields.clone();
         object.insert("command".into(), Value::from(self.command));
         object.insert("errors".into(), Value::Array(self.errors.clone()));
@@ -223,6 +223,12 @@ impl Report {
         object.insert("ok".into(), Value::Bool(ok));
         object.insert("schema".into(), Value::from(REPORT_SCHEMA));
         object.insert("tool".into(), Value::from("oce"));
+        object
+    }
+
+    /// The report as JSON text: sorted keys, two-space indentation, one final line feed.
+    pub(crate) fn to_json(&self, ok: bool) -> String {
+        let object = self.object(ok);
         // Serializing a `Value` built from strings, numbers and booleans cannot fail; an empty
         // object is still a well-formed report if it ever did.
         let mut text = serde_json::to_string_pretty(&Value::Object(object))

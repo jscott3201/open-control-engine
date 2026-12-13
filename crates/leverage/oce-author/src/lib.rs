@@ -46,7 +46,10 @@ mod validate;
 mod wire;
 
 pub use builder::{BuildError, SequenceBuilder};
-pub use emit::{CLASS_BASE, DEFAULT_NAMESPACE, EmitError, EmitOptions, MAX_NAMESPACE_BYTES, emit};
+pub use emit::{
+    CLASS_BASE, DEFAULT_NAMESPACE, EmitError, EmitOptions, MAX_NAMESPACE_BYTES,
+    TRANSLATION_SOFTWARE_VERSION, emit,
+};
 pub use identifier::{
     Identifier, IdentifierError, MAX_IDENTIFIER_BYTES, MAX_PROVENANCE_ID_BYTES,
     MODELICA_RESERVED_WORDS, NON_FINITE_WORDS, ProvenanceId, ProvenanceIdError, TEXT_FORM_KEYWORDS,

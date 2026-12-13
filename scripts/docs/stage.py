@@ -258,6 +258,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [Vectors, the verify replayer and receipts](docs/design/vectors.md)
 - [Conformance kit for external CXF emitters](docs/design/conformance-kit.md)
 - [Bounding a vector run's work](docs/design/vector-work-budget.md)
+- [Load each vector document once](docs/design/vector-document-reuse.md)
 - [Unit spellings](docs/design/unit-spellings.md)
 - [Reset timing at the event](docs/design/reset-timing.md)
 - [Event inputs fed by one-frame pulses](docs/design/pulse-event-inputs.md)
@@ -267,6 +268,7 @@ def write_generated_chapters(stage: Path, quickstart: str) -> None:
 - [One tolerant expiry rule for the dwell-time classes](docs/design/dwell-expiry-tolerance.md)
 - [Periodic sample boundaries](docs/design/periodic-sample-index.md)
 - [Run-time warning codes and instance paths](docs/design/runtime-warnings.md)
+- [The registry index and `oce fetch`](docs/design/registry-index.md)
 - [When a block produces a non-finite Real](docs/design/internal-nonfinite.md)
 """
     (source / "SUMMARY.md").write_text(summary, encoding="utf-8")

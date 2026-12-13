@@ -4,7 +4,7 @@
 //! `tests/funnel_tick_grid.rs` (GitHub #687) measured that a series on a vector clock's grid is
 //! inside its own funnel for every `x` tolerance from none to ten ticks, the one failure being
 //! rounding with no `y` tolerance and a step of about a million. The two rules vendored here,
-//! AHU-0016 and AHU-0004, are what a tolerance window would sit on: their 21 windows are Boolean
+//! AHU-0016 and AHU-0004, are what a tolerance window would sit on: their 22 windows are Boolean
 //! `equals` windows. Read as tolerance windows, each window's expectation over its own ticks is
 //! the reference a self-enclosure call would see (a Boolean as 0 or 1), and every one of them
 //! is inside its own envelope under both envelopes, at an `x` tolerance of none, one and two
@@ -111,7 +111,7 @@ fn every_window_of_the_in_repo_rules_is_inside_its_own_envelope() {
             counted += 1;
         }
     }
-    assert_eq!(counted, 21, "the note counts 21 windows in the two rules");
+    assert_eq!(counted, 22, "the library has 22 windows in the two rules");
     assert!(failures.is_empty(), "{failures:#?}");
 }
 

@@ -7,8 +7,7 @@
 //! scenario), each compared byte for byte. They regenerate only through the crate's
 //! bless switch (`OCE_BLESS_VERIFY=1 cargo nextest run -p oce-verify`); every receipt embeds the
 //! engine version, so a bump of the workspace version's major, minor or patch re-blesses them (a
-//! change of its pre-release suffix alone does not), and so does #517 when it re-vendors the two
-//! rules.
+//! change of its pre-release suffix alone does not). Re-copying a rule can move its receipts too.
 //!
 //! Beside the bytes: `receipt_id` is checked against an independent derivation from the golden
 //! (the `receipt_id` line and the `timings` block cut out of the canonical text, hashed with a
@@ -23,97 +22,10 @@ use oce_verify::{
     VerifyOptions, run_vectors,
 };
 
-use support::{
-    AHU_0016, ahu_mutants, body, compare_or_bless, fixture, fixture_bytes, library_subject,
-    library_vectors,
-};
-
-/// One golden: a set's bytes, its subject's bytes and the golden receipt's file.
-struct Golden {
-    name: &'static str,
-    set: Vec<u8>,
-    subject: Vec<u8>,
-    mutants: Vec<(String, Vec<u8>)>,
-    receipt: &'static str,
-}
-
-impl Golden {
-    /// The mutants as the run takes them.
-    fn mutant_inputs(&self) -> Vec<(&str, &[u8])> {
-        self.mutants
-            .iter()
-            .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
-            .collect()
-    }
-}
-
-fn goldens() -> Vec<Golden> {
-    vec![
-        Golden {
-            name: "AHU-0016",
-            set: library_vectors("AHU-0016"),
-            subject: library_subject("AHU-0016"),
-            mutants: Vec::new(),
-            receipt: "receipts/AHU-0016.receipt.json",
-        },
-        Golden {
-            name: "AHU-0004",
-            set: library_vectors("AHU-0004"),
-            subject: library_subject("AHU-0004"),
-            mutants: Vec::new(),
-            receipt: "receipts/AHU-0004.receipt.json",
-        },
-        Golden {
-            name: "both_open_900",
-            set: fixture_bytes("receipts/both_open_900.vectors.json"),
-            subject: library_subject("AHU-0016"),
-            mutants: Vec::new(),
-            receipt: "receipts/both_open_900.receipt.json",
-        },
-        Golden {
-            name: "empty_expect",
-            set: fixture_bytes("receipts/empty_expect.vectors.json"),
-            subject: library_subject("AHU-0016"),
-            mutants: Vec::new(),
-            receipt: "receipts/empty_expect.receipt.json",
-        },
-        Golden {
-            name: "AHU-0016 with its mutants",
-            set: fixture_bytes("AHU-0016/vectors.json"),
-            subject: library_subject("AHU-0016"),
-            mutants: ahu_mutants(),
-            receipt: "receipts/AHU-0016.mutants.receipt.json",
-        },
-        Golden {
-            name: "diagnostic_missing",
-            set: fixture_bytes("receipts/diagnostic_missing.vectors.json"),
-            subject: support::subject("twin_asserts"),
-            mutants: Vec::new(),
-            receipt: "receipts/diagnostic_missing.receipt.json",
-        },
-        tolerance("tolerance_pass"),
-        tolerance("tolerance_fail"),
-        tolerance("tolerance_masked"),
-        tolerance("tolerance_no_data"),
-    ]
-}
-
-/// A tolerance golden: `receipts/<name>.vectors.json` against the `signals` subject, its receipt
-/// `receipts/<name>.receipt.json`.
-fn tolerance(name: &'static str) -> Golden {
-    Golden {
-        name,
-        set: fixture_bytes(&format!("receipts/{name}.vectors.json")),
-        subject: support::subject("signals"),
-        mutants: Vec::new(),
-        receipt: match name {
-            "tolerance_pass" => "receipts/tolerance_pass.receipt.json",
-            "tolerance_fail" => "receipts/tolerance_fail.receipt.json",
-            "tolerance_masked" => "receipts/tolerance_masked.receipt.json",
-            _ => "receipts/tolerance_no_data.receipt.json",
-        },
-    }
-}
+#[path = "support/receipt_cases.rs"]
+mod receipt_cases;
+use receipt_cases::{Golden, goldens, tolerance};
+use support::{AHU_0016, body, compare_or_bless, fixture, fixture_bytes};
 
 fn set_of(golden: &Golden) -> VectorSet {
     VectorSet::from_json_bytes(&golden.set, &VerifyLimits::default())
@@ -336,7 +248,7 @@ fn the_engine_version_is_the_one_a_blob_of_the_same_build_records() {
 }
 
 #[test]
-fn the_pass_receipts_count_what_the_note_records() {
+fn the_pass_receipts_count_the_library_scenarios() {
     let goldens = goldens();
     let ahu_0016 = run(&goldens[0], &VerifyOptions::default());
     let totals = body(&ahu_0016).totals;
@@ -362,8 +274,8 @@ fn the_pass_receipts_count_what_the_note_records() {
     let ahu_0004 = run(&goldens[1], &VerifyOptions::default());
     let totals = body(&ahu_0004).totals;
     assert!(ahu_0004.header.passed);
-    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (9, 9));
-    assert_eq!(totals.frames.executed, 441);
+    assert_eq!((totals.scenarios.total, totals.scenarios.pass), (10, 10));
+    assert_eq!(totals.frames.executed, 490);
     assert_eq!(totals.instants.failed, 0);
     for receipt in [&ahu_0016, &ahu_0004] {
         assert!(body(receipt).load_warnings.is_empty());
@@ -528,19 +440,19 @@ fn each_tolerance_receipt_id_is_the_one_derived_outside_the_crate() {
     for (name, id) in [
         (
             "tolerance_pass",
-            "receipt:fnv1a128:e7374fab7116af645b23a1247d0cc652",
+            "receipt:fnv1a128:37bf5a45d782fde6de70d2dce60996b6",
         ),
         (
             "tolerance_fail",
-            "receipt:fnv1a128:df94d7536d376bf77231444bc4de9df5",
+            "receipt:fnv1a128:b9559b891d78739ec239e867ef27d2ad",
         ),
         (
             "tolerance_masked",
-            "receipt:fnv1a128:96957550310761d4530f9dbd0879e4b1",
+            "receipt:fnv1a128:27b265d0a597a133242646e573e01961",
         ),
         (
             "tolerance_no_data",
-            "receipt:fnv1a128:65aeb9a6872d2567c7e3f7cb4b0cfafd",
+            "receipt:fnv1a128:ae80eb4a8b81e516bda1b8e677e16a35",
         ),
     ] {
         let receipt = run(&tolerance(name), &VerifyOptions::default());

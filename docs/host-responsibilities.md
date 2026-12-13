@@ -276,9 +276,23 @@ that cannot converge under Modelica may continue changing on every tick call wit
 The completed result retains that transition's boundary outputs and diagnostics; latest-state
 inspection can subsequently change. A host simulation loop is a sequence of complete submissions,
 not an implicit restart. Split schedules continue the existing state. Earlier successful frames
-remain committed if a later frame refuses, but that refusal stages no prefix. Use a fresh load for
-a fresh run, or an explicit compatible process-local checkpoint for branching/rewind. There is no
+remain committed if a later frame refuses, but that refusal stages no prefix. Use a fresh load or
+a run seed for a fresh run, or a compatible process-local checkpoint for branching/rewind. There is no
 whole-horizon transaction.
+
+## Start independent runs from one load
+
+Call `Engine::into_run_seed` after loading, before running or restoring. The engine must be
+running, with no pending edits, taint or previous time, and still eligible for durable restore.
+Even a reload cannot reset the lifetime accepted-frame count to zero. Drop prepared frames and
+slot maps for the current generation first. A clean halt/resume is fine. On refusal the error
+pair contains the original boxed engine and `OcError::State(EngineStateError::NotPristine)`.
+
+Each `RunSeed::fresh_engine` starts at sequence zero with the original parameters, execution
+mode, CXF byte limit and non-finite input policy. Prepare frames and slots on that child.
+Children share the validated graph until an edit rebuilds it on resume; budget for a private
+graph and overlapping old and new state during that rebuild. The seed holds no state template
+and has no stored form. Child construction can return `Load`, `Build` or `CheckedLoad`.
 
 ## Durability is the host's
 

@@ -313,6 +313,8 @@ step 'workflow gate fixtures' bash .github/scripts/test-workflow-gates.sh
 step 'real workflow smoke' bash .github/scripts/check-workflow-gates.sh
 step 'lane classifier fixtures' bash scripts/ci/test-classify-changes.sh
 step 'CI OK result-check controls' python3 scripts/ci/test_ci_ok.py
+step 'offline library canary fixtures' python3 scripts/ci/test_library_canary.py
+step 'release aggregate controls' python3 scripts/ci/test_release_ci_ok.py
 step 'leverage dependency-rule fixtures' bash scripts/ci/test-leverage-members.sh
 step 'local proof-row fixtures' bash scripts/ci/test-proof-row.sh
 step 'gate-mode nesting fixtures' bash scripts/ci/test-gate-modes.sh

@@ -22,8 +22,8 @@ use crate::{
     AssertEvent, AssertLevel, ConnectorId, DeclaredInput, DeclaredOutput, Diagnostic, Engine,
     EngineCheckpoint, EngineStateError, EngineStateSnapshot, IoClass, IoInventory, IoSummary,
     LoadErrorContext, LoadReport, LoadedModel, OcError, ParamAttrs, ParamTable, PassThroughPair,
-    PhysicalKind, PointDirection, PointInfo, PointValueType, RunMode, Topology, TopologyBlock,
-    TopologyConnection, TrendCfg, TrendInterval, Value, ValueType,
+    PhysicalKind, PointDirection, PointInfo, PointValueType, RunMode, RunSeed, Topology,
+    TopologyBlock, TopologyConnection, TrendCfg, TrendInterval, Value, ValueType,
 };
 
 /// `T: Send + Sync` (used for the concrete thread-safety guards).
@@ -89,6 +89,7 @@ fn _assert_engine_monomorphic() {
 /// This is what fails to compile if that bound is ever removed.
 fn _assert_engine_send_sync() {
     needs_send_sync::<Engine>();
+    needs_send_sync::<RunSeed>();
     needs_send_sync::<Arc<Engine>>();
 }
 
@@ -166,6 +167,8 @@ fn _assert_frozen_signatures() {
     ) -> Result<(crate::LoadReceipt, LoadedModel), crate::OperationFailure> =
         Engine::load_cxf_with_receipt;
     let _: fn(&Engine) -> Result<EngineCheckpoint, OcError> = Engine::checkpoint;
+    let _: fn(Engine) -> Result<RunSeed, (Box<Engine>, OcError)> = Engine::into_run_seed;
+    let _: fn(&RunSeed) -> Result<Engine, OcError> = RunSeed::fresh_engine;
     let _: fn(&mut Engine, &EngineCheckpoint) -> Result<(), OcError> = Engine::restore_checkpoint;
     let _: fn(&Engine) -> Result<EngineStateSnapshot, OcError> = Engine::state_snapshot;
     let _: fn(&mut Engine, &EngineStateSnapshot) -> Result<(), OcError> = Engine::restore_state;

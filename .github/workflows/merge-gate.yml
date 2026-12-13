@@ -108,15 +108,15 @@ jobs:
             *) echo "not a Windows runner: $(uname -s)" >&2; exit 1 ;;
           esac
       - name: Clear the cached nextest report
-        run: rm -f target/nextest/ci/junit.xml
+        run: rm -f target/nextest/ci-windows/junit.xml
       - name: cargo build (workspace)
         run: cargo build --workspace --locked
       - name: cargo nextest workspace suite without the strict-bit binaries (debug codegen)
         run: >-
-          cargo nextest run --workspace --locked --profile ci --no-tests=fail
+          cargo nextest run --workspace --locked --profile ci-windows --no-tests=fail
           -E 'not (binary_id(oce-conformance::strict_bits) | binary_id(oce-conformance::per_block_reals_transcendental) | binary_id(oce-conformance::per_block_reals_sources_transcendental) | binary_id(oce-conformance::per_block_psychrometrics) | binary_id(oce-conformance::per_block_utilities))'
       - name: Require the nextest JUnit report
-        run: test -s target/nextest/ci/junit.xml
+        run: test -s target/nextest/ci-windows/junit.xml
 
   # The aggregate. It reports on every run (`always()`) and fails unless every job succeeded. No
   # job has an `if:`, so a skipped job is never legitimate. check-workflow-gates.sh asserts that `needs:` lists every other

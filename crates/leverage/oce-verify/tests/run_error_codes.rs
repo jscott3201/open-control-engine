@@ -16,8 +16,8 @@ use oce_replay::ReplayLimits;
 use oce_verify::{VERIFY_ERROR_CODES, VerifyError, VerifyLimits, VerifyOptions};
 
 use support::{
-    SIGNALS, SIGNALS_INPUTS, ahu_mutants, edited, library_subject, library_vectors, mutant,
-    mutant_set, one, run_mutants, run_mutants_with, run_with, set_of, subject,
+    SIGNALS, SIGNALS_INPUTS, ahu_mutants, edited, library_subject, mutant, mutant_set, one,
+    run_mutants, run_mutants_with, run_with, set_of, subject,
 };
 
 /// The note's bind and run rows, in the order `VerifyErrorKind` declares them.
@@ -299,7 +299,7 @@ fn cases() -> Vec<(
             "too-many-frames",
             "scenarios".to_owned(),
             run_with(
-                &String::from_utf8(library_vectors("AHU-0016")).expect("UTF-8"),
+                &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
                     max_total_frames: 216,
@@ -345,14 +345,14 @@ fn cases() -> Vec<(
                 }),
             ),
         ),
-        // AHU-0016's set compares 216 instants and loads its 5,985-byte rule 8 times (47,880
-        // bytes) for 217 frames (1,298,745 byte-frames); `tests/work_budgets.rs` pins each budget
+        // AHU-0016's set compares 216 instants and loads its 7,294-byte rule 8 times (58,352
+        // bytes) for 217 frames (1,582,798 byte-frames); `tests/work_budgets.rs` pins each budget
         // at its bound.
         (
             "too-many-instants",
             "scenarios".to_owned(),
             run_with(
-                &String::from_utf8(library_vectors("AHU-0016")).expect("UTF-8"),
+                &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
                     max_total_instants: 215,
@@ -364,10 +364,10 @@ fn cases() -> Vec<(
             "too-many-load-bytes",
             "scenarios".to_owned(),
             run_with(
-                &String::from_utf8(library_vectors("AHU-0016")).expect("UTF-8"),
+                &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
-                    max_total_load_bytes: 47_879,
+                    max_total_load_bytes: 58_351,
                     ..VerifyLimits::MAX
                 }),
             ),
@@ -376,10 +376,10 @@ fn cases() -> Vec<(
             "too-many-frame-bytes",
             "scenarios".to_owned(),
             run_with(
-                &String::from_utf8(library_vectors("AHU-0016")).expect("UTF-8"),
+                &support::ahu_scenarios(),
                 &ahu,
                 &with_limits(VerifyLimits {
-                    max_total_frame_bytes: 1_298_744,
+                    max_total_frame_bytes: 1_582_797,
                     ..VerifyLimits::MAX
                 }),
             ),
@@ -450,7 +450,7 @@ fn cases() -> Vec<(
                     ahu_mutants()[..1].to_vec(),
                     vec![(
                         "mutants/no_persistence.cxf.json".to_owned(),
-                        edited(&ahu, &[("ahu_fc_050.clg_vlv_cmd", "ahu_fc_050.clg_valve")]),
+                        edited(&ahu, &[("ahu_0016.clg_vlv_cmd", "ahu_0016.clg_valve")]),
                     )],
                     ahu_mutants()[2..].to_vec(),
                 ]
@@ -560,7 +560,7 @@ fn every_reachable_code_is_produced_by_its_case_at_the_place_it_names() {
             ("mutant-param-refused", error.cause() == Some("param-range")),
             (
                 "mutant-boundary-differs",
-                error.path() == Some("urn:cxf-library:ahu-fc-050#ahu_fc_050.clg_valve"),
+                error.path() == Some("urn:open-control-library:bundle:ahu_0016.clg_valve"),
             ),
         ];
         for (kind, holds) in detailed_kinds {
@@ -617,7 +617,7 @@ fn a_subject_the_engine_refuses_carries_the_engines_diagnostic_codes() {
 #[test]
 fn the_total_frame_budget_is_accepted_at_the_limit_and_refused_one_past() {
     // AHU-0016: seven scenarios of 31 ticks, 217 frames.
-    let set = String::from_utf8(library_vectors("AHU-0016")).expect("UTF-8");
+    let set = support::ahu_scenarios();
     let ahu = library_subject("AHU-0016");
     let at = |max_total_frames| {
         run_with(

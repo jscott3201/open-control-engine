@@ -90,7 +90,7 @@ fn every_pinned_document_prints_its_pinned_id_and_the_engines() {
 #[test]
 fn the_in_repo_library_rules_print_the_engines_id() {
     for rule in ["AHU-0004", "AHU-0016"] {
-        let path = format!("{LIBRARY}/{rule}/rule.cxf.jsonld");
+        let path = format!("{LIBRARY}/{rule}/graph.cxf.jsonld");
         assert_eq!(
             printed_id(&oce(&["id", &path], b"")),
             engine_id(&bytes_of(&path)),
@@ -381,7 +381,7 @@ fn the_form_is_read_from_the_name_and_from_overrides_it() {
 
 #[test]
 fn a_second_run_prints_the_same_bytes() {
-    let path = format!("{LIBRARY}/AHU-0016/rule.cxf.jsonld");
+    let path = format!("{LIBRARY}/AHU-0016/graph.cxf.jsonld");
     for args in [
         &["id", path.as_str()][..],
         &["id", path.as_str(), "--json"][..],

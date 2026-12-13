@@ -37,7 +37,7 @@ pub(crate) struct VectorSetDto {
     /// sequence, scored only when the sequence itself passes. At most 256, in order.
     #[schemars(default)]
     pub(crate) mutants: Optional<Vec<MutantDto>>,
-    /// The scenarios, in order. At most 4,096; each runs on a freshly loaded sequence.
+    /// The scenarios, in order. At most 4,096; each runs on a fresh engine started from the validated sequence.
     pub(crate) scenarios: Vec<ScenarioDto>,
     /// The envelope every tolerance window of the set is compared under: "funnel" (LBNL funnel,
     /// the default when the key is absent) or "aligned-grid".
