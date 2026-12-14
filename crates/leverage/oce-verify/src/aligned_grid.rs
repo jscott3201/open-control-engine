@@ -16,10 +16,9 @@
 //! - the error is taken at the test's instants **and at every breakpoint of the two bounds**,
 //!   the test interpolated there, where funnel looks at the test's instants only.
 //!
-//! Three things are not the original's. Input it reports as a failed comparison is refused here
-//! with a typed [`CompareError`], as [`crate::funnel()`] refuses it. The smaller of `+0.0` and
-//! `-0.0` is `-0.0` and the larger `+0.0`, on every target, where the original leaves the choice
-//! to the platform's `min` and `max` (issue #686). And two scans are searches: a curve is
+//! Both implementations order `-0.0` below `+0.0` and report zero error as `+0.0` (issue #686).
+//! Input the original reports as a failed comparison is refused here with a typed
+//! [`CompareError`], as [`crate::funnel()`] refuses it. And two scans are searches: a curve is
 //! evaluated by binary search for the segment the original's scan stops at, and a breakpoint
 //! that is already a test instant is found in a sorted set; the results are the same.
 //!

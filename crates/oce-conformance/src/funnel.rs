@@ -3,6 +3,7 @@
 //! The x tolerance is static horizontal rectangle widening only. No timestamp snapping,
 //! resampling, sliding window, or dynamic-time-warping is performed.
 
+use oce_model::determinism::{det_max, det_min};
 use serde::{Deserialize, Serialize};
 
 /// L1 tolerance-band parameters. Defaults mirror CDL Listing 12.1.
@@ -90,7 +91,7 @@ pub struct FunnelResult {
     pub lower_bound: Curve,
     /// Upper monotone tolerance-bound curve.
     pub upper_bound: Curve,
-    /// Checked `(x, error)` samples.
+    /// Checked `(x, error)` samples. Zero error is always `+0.0`.
     pub errors: Curve,
 }
 
@@ -111,6 +112,9 @@ struct Rect {
 /// extrema still encloses the reference curve and all reference rectangles. This is deliberately
 /// conservative: it prefers a slightly wider envelope over the leaky local-corner construction that
 /// can reject a bit-identical trace when `atolx` is large relative to sample spacing.
+///
+/// At a tie between opposite zeros, the lower bound takes `-0.0` and the upper `+0.0`.
+/// The grid keeps `-0.0` and `+0.0` as distinct x coordinates.
 #[must_use]
 pub fn build_bounds(reference: Series<'_>, tol: &Tolerances) -> (Curve, Curve) {
     let Some(rects) = rectangles(reference, tol) else {
@@ -138,8 +142,8 @@ pub fn build_bounds(reference: Series<'_>, tol: &Tolerances) -> (Curve, Curve) {
         let mut hi = y;
         for r in &rects {
             if ((r.x - r.hw)..=(r.x + r.hw)).contains(&x) {
-                lo = lo.min(r.y - r.hh);
-                hi = hi.max(r.y + r.hh);
+                lo = det_min(lo, r.y - r.hh);
+                hi = det_max(hi, r.y + r.hh);
             }
         }
         lower.push((x, lo));
@@ -149,6 +153,7 @@ pub fn build_bounds(reference: Series<'_>, tol: &Tolerances) -> (Curve, Curve) {
 }
 
 /// Compare `test` against `reference` within `tol`.
+/// Errors are sorted by x, then by error, using floating-point total order.
 #[must_use]
 pub fn compare(reference: Series<'_>, test: Series<'_>, tol: &Tolerances) -> FunnelResult {
     let reference_vec: Vec<_> = reference.pairs().collect();
@@ -263,7 +268,8 @@ fn record_error(
         errors.push((x, f64::INFINITY));
         return;
     }
-    let err = (y - hi).max(0.0) - (y - lo).min(0.0);
+    // The first term is at least +0 and the second at most +0, so a tie yields +0.
+    let err = det_max(y - hi, 0.0) - det_min(y - lo, 0.0);
     if err > *max_error {
         *max_error = err;
     }
@@ -292,10 +298,10 @@ fn rectangles(reference: Series<'_>, tol: &Tolerances) -> Option<Vec<Rect>> {
     let (mut min_x, mut max_x) = (pairs[0].0, pairs[0].0);
     let (mut min_y, mut max_y) = (pairs[0].1, pairs[0].1);
     for &(x, y) in &pairs {
-        min_x = min_x.min(x);
-        max_x = max_x.max(x);
-        min_y = min_y.min(y);
-        max_y = max_y.max(y);
+        min_x = det_min(min_x, x);
+        max_x = det_max(max_x, x);
+        min_y = det_min(min_y, y);
+        max_y = det_max(max_y, y);
     }
     let (range_x, range_y) = (max_x - min_x, max_y - min_y);
     Some(

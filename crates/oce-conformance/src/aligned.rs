@@ -4,6 +4,8 @@
 //! finite `Real` values may need a small platform tolerance. It deliberately keeps non-finite Real
 //! behavior class-based, so domain and overflow samples can stay in the same oracle trace.
 
+use oce_model::determinism::{det_max, det_min};
+
 use crate::{Series, Tolerances, ValueKind};
 
 /// Aligned tolerant-comparison verdict for one output signal.
@@ -278,8 +280,8 @@ fn reference_range_y(reference: Series<'_>) -> Option<f64> {
     };
     let (mut min_y, mut max_y) = (first, first);
     for y in finite {
-        min_y = min_y.min(y);
-        max_y = max_y.max(y);
+        min_y = det_min(min_y, y);
+        max_y = det_max(max_y, y);
     }
     let range = max_y - min_y;
     range.is_finite().then_some(range)
