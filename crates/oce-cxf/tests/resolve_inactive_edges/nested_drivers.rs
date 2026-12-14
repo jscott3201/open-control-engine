@@ -399,6 +399,7 @@ fn disabled_reader_listing_a_nested_output_as_its_input_is_no_dropped_driver() {
     reader[0]["S231:hasInput"] = references(&["sub.dis.u", "sub.y"]);
     graph.extend(reader);
     graph.push(real_out("sub.y", &["y"], false));
+    generic_port(&mut graph, "sub.y");
     graph.push(real_out("y", &[], false));
     assert_eq!(
         import(&document(graph)),
@@ -457,6 +458,7 @@ fn port_declared_both_ways_by_disabled_nodes_is_refused_where_an_edge_names_it()
     graph.extend(constant("dis", &[], true));
     let mut second = gain("dis2", &[], true);
     second[0]["S231:hasInput"] = references(&["dis2.u", "dis.y"]);
+    generic_port(&mut graph, "dis.y");
     graph.extend(second);
     graph.extend(gain("g", &["y"], false));
     graph.push(real_out("y", &[], false));
@@ -496,6 +498,7 @@ fn port_declared_both_ways_that_no_edge_names_loads() {
     graph.extend(constant("dis", &[], true));
     let mut second = gain("dis2", &[], true);
     second[0]["S231:hasInput"] = references(&["dis2.u", "dis.y"]);
+    generic_port(&mut graph, "dis.y");
     graph.extend(second);
     graph.extend(gain("g", &["y"], false));
     graph.push(real_out("y", &[], false));
@@ -520,6 +523,7 @@ fn port_declared_both_ways_at_a_nested_boundary_is_refused() {
     graph.extend(constant("sub.dis", &[], true));
     let mut second = gain("sub.dis2", &[], true);
     second[0]["S231:hasInput"] = references(&["sub.dis2.u", "sub.dis.y"]);
+    generic_port(&mut graph, "sub.dis.y");
     graph.extend(second);
     graph.push(real_out("sub.y", &["sub.dis.y", "y"], false));
     graph.push(real_out("y", &[], false));

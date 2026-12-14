@@ -120,19 +120,37 @@ fn array_connector_also_listed_as_a_parameter_still_rejects() {
     ]);
     assert_eq!(
         reject(&doc),
+        vec![tagged(
+            DiagCode::MalformedDocument,
+            "http://example.org#M.c2.u",
+            "@type `http://data.ashrae.org/S231#RealInput` must name a parameter or constant",
+        )]
+    );
+    // Without an explicit type there is no role mismatch to report first.
+    // The extra listing must still not exempt this connector from the array scan.
+    node_mut(&mut doc, "M.c2.u")
+        .as_object_mut()
+        .unwrap()
+        .remove("@type");
+    assert_eq!(
+        reject(&doc),
         vec![array_connector_rejection("http://example.org#M.c2.u")]
     );
 }
 
 #[test]
-fn array_connector_typed_as_parameter_still_rejects() {
+fn array_connector_typed_as_parameter_fails_before_the_array_scan() {
     let mut doc = document();
     let connector = node_mut(&mut doc, "M.c2.u");
     connector["@type"] = json!("S231:Parameter");
     connector["S231:isArray"] = json!(true);
     assert_eq!(
         reject(&doc),
-        vec![array_connector_rejection("http://example.org#M.c2.u")]
+        vec![tagged(
+            DiagCode::MalformedDocument,
+            "http://example.org#M.c2.u",
+            "@type `http://data.ashrae.org/S231#Parameter` must name an input connector",
+        )]
     );
 }
 

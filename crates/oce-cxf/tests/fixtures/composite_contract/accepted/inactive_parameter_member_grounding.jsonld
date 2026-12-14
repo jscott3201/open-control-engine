@@ -34,7 +34,7 @@
       "S231:label": "cond",
       "S231:isConditionalComponent": true,
       "S231:conditionalExpression": "flag",
-      "S231:hasInput": {
+      "S231:hasParameter": {
         "@id": "http://example.org#cc.inactive_parameter_member_grounding.con.k"
       }
     },
