@@ -301,6 +301,32 @@ fn zero_tolerance_preserves_signed_zero_bits() {
 }
 
 #[test]
+fn mixed_signed_zero_range_gives_a_positive_zero_bound_in_either_order() {
+    let tol = Tolerances {
+        // Only the range term can contribute a positive zero.
+        atoly: -0.0,
+        rtoly: 1.0,
+        ltoly: -0.0,
+        ..zero_tol()
+    };
+    for zeros in [[-0.0, 0.0], [0.0, -0.0]] {
+        let result = compare_aligned_tolerance(
+            series(&[0.0, 1.0], &zeros),
+            series(&[0.0, 1.0], &[zeros[1], zeros[0]]),
+            ValueKind::Real,
+            &tol,
+        );
+        assert!(!result.passed);
+        let mismatch = result
+            .first_mismatch
+            .expect("zero bound requires exact bits");
+        assert_eq!(mismatch.index, 0);
+        assert_eq!(mismatch.bound.to_bits(), 0);
+        assert_eq!(mismatch.error.to_bits(), 0);
+    }
+}
+
+#[test]
 fn negative_zero_tolerance_preserves_signed_zero_bits() {
     let x = [0.0];
     let reference = [-0.0_f64];
