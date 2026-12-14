@@ -1,0 +1,67 @@
+# A step band for commissioning without `sampling`
+
+**Proposal for Justin, pending review — #792, tracked by #1013.** The
+[commissioning note](commissioning.md) still governs: change-of-value rule 7 refuses
+`aligned-grid` without effective sampling. Lift `sampling-required` only after review.
+Keep `aligned_grid()` and every sampled path byte-identical to the pre-#792 baseline,
+including receipts, bounds and CLI output. Use `aligned-grid@1` with absent `time.sampling`
+to identify this new case. Keep Boolean and Integer comparisons exact and logger freshness
+separate (#793).
+
+## Which levels can reach a time?
+
+**Recommend sweeping whole holds, not joining extrema.** Keep the commissioning union of
+frame, trend, indicator, coverage and window times, last row winning ties. Either series
+can be the reference. On [window seconds](funnel-window-time.md), let `X,Y` be the time
+and value ranges of eligible reference observations across the window. Per the #745
+owner ruling, keep true zeros and original coordinates; never restart the clock at a
+gap. Build independently in each eligible span. At a mask or coverage gap, close with
+the preceding left limit only; no hold or tolerance reaches across. Judge isolated
+eligible points; none means `no_data`.
+
+For each maximal reference hold `v` from `a` to `b`, take its closure for geometry. At every
+source time `s` there, allow the summed aligned-grid half-sizes
+`w(s) = atolx + rtolx·X + ltolx·|s|` and `h(v) = atoly + rtoly·Y + ltoly·|v|`.
+Height stays constant, even at a jump: use each side's own level. Width varies with
+source time, never the test time. The swept time intervals overlap through their centres,
+so their union has no holes. Since `s ≥ 0`, both edges are affine; the support is
+`[min(a−w(a), b−w(b)), max(a+w(a), b+w(b))]` clipped to the span. Both ends matter:
+at `ltolx = 2` the **later** end reaches farther left. At each time take the smallest
+`v−h(v)` and largest `v+h(v)` among active holds. This preserves the aligned hull
+(intermediate values allowed), with no ramps or dependence on extra test samples.
+
+**Recommend closed edges and a separate stop check.** Split at support edges and union
+times. At `t` include starts and ends; just left exclude starts, just right exclude ends.
+Compare the right-continuous test at `t` and on the following open piece, using its old
+value up to the next left limit. Attribute the larger of point and open-piece errors
+to the piece start; sum only failing open lengths. Export jumps in left/exact/right order.
+A step at 10 with width 1 accepts a change at 9 or 11; one representable instant farther
+fails. Judge eligible `stop` alone, adding zero duration. Include a new reference level
+there as a singleton with its own tolerances: like rule 10, both levels are allowed at
+`stop`. Requiring only the new level at zero width would instead match sampled comparison
+but fail a missing terminal change. A test-only change against a flat exact band fails.
+
+## Proof required before lifting the refusal
+
+- **Hand check:** reference 0, then 1 K on `[10,20)`, then 0; test always 0. With only
+  `atolx = d`, neither low hold reaches `(10+d,20−d)`. For `d = 0,1,4` fail by 1 K
+  for 10, 8, 2 s respectively; at 5 the low supports meet and pass. The straight chords
+  in `aligned_grid.rs::bounds_over` lost all three failures in the #790 review.
+- **Independent oracle:** on dyadic cases solve `−w(s) ≤ t−s ≤ w(s)` for feasible
+  source times inside each hold by rational inequality intersection. Probe exact cuts
+  and rational interior witnesses, including between adjacent floats. Pin both roles,
+  local terms below/at/above one, gaps, ties, durations and repeat-run receipt/curve bits.
+- **Differential:** replay the same seeded cases with `sampling = 1/64` s, all events
+  aligned, then halve the period. Require identical output statuses except individually
+  pinned witnesses: `terminal_jump` above, `missed_piece` (no tick in a failing interval),
+  `missing_source` (a reaching left limit or interior source absent on the grid), or
+  `range_shift` (different eligible extrema). Show the decisive tick or interval and
+  ranges for each; reject unexplained differences. A fine grid is not the oracle.
+- **Recommend comparing rounded binary64 cuts exactly**, no funnel snap: keep one-ulp gaps;
+  decimal equality can fail as on the sampled grid. Use aligned sum order and signed-zero
+  extrema; refuse collapsed distinct shifted instants and non-finite geometry or errors
+  with typed errors. Keep the existing non-finite engine failure. Before replay retain
+  `run_bounds.rs` charges: `N = in-window sample count + 2`, `P = 2N−1` step points
+  (32,768 cap), run-wide `ΣP² ≤ 2³²` for aligned Reals and the indicator-weighted run
+  cap, respecting lowered limits. At most `N` holds add `2N` cuts; sort and sweep active
+  extrema in `O(N log N)` time and linear space. Pin counts at each cap and refusal one over.
