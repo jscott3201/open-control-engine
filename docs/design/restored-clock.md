@@ -1,9 +1,10 @@
 # Restoring a latched Stage
 
-**Proposal for #904, tracked by #1013. Owner review required before implementation.**
-Recommend refusing a positive-hold `Stage` already latched on a negative deadline at
-capture and restore. Keep the existing clock range and allow arbitrary forward gaps.
-This prevents importing the latch in #904; it does not guarantee progress on every live clock.
+**Owner ruling for #904, tracked by #1013 (2026-12-13).** Refuse capture and restore
+when a positive-hold `Stage` has a true settled firing condition and adding the hold
+cannot advance its deadline, **of either sign**. This supersedes the narrow #892 ruling.
+Review the design before building. The [live-frame decision (#1050)](https://github.com/jscott3201/open-control-engine/issues/1050)
+requires separate owner disposition before the 0.11.0 release.
 
 ## What crosses the boundary
 
@@ -48,37 +49,48 @@ product: Checked execution can refuse a numeric fault; a large finite result can
 be inappropriate. [Cadence and restart policy](../host-responsibilities.md#time-is-host-supplied)
 remain the host's.
 
-## Owner choices
+## Decision and cost
 
-1. **Which states?** Recommend extending check 4 to refuse `hold > 0 && word6 == 1 &&
-   deadline < 0` after check 3. The exact additional refusals among otherwise valid
-   states are those matching this predicate where the old check 4 did not fire
-   (`deadline >= clock` or `clock + hold == clock`). This includes genuine runs even
-   without a jump, and middle stages whose condition could later fall. It leaves false
-   conditions, signed-zero holds, and positive tie latches (`2^53` then `2^53 + 2`
-   seconds at a one-second hold) alone. Rejecting **all** positive-hold true conditions
-   would also exclude those positive latches, including tiny holds on epoch clocks.
-   Restricting refusal to equal thresholds misses other stuck states, including stage zero.
-2. **Which operations?** Recommend the shared block validator, including capture, as
-   in #896. A host loses checkpointing for these runs but cannot mint a continuation
-   it cannot restore. Restore-only preserves forensic capture at that cost. Keep
-   `MAX_FRAME_TIME_MAGNITUDE = f64::MAX / 4` and finite nondecreasing frames. Neither
-   a smaller global magnitude nor a gap cap tracks precision: at a 1 ns hold even a
-   negative start just beyond `-2^24` seconds can latch. Conversely, 28 days from
-   `1_700_000_000` seconds with a one-second hold is unexceptional. No wall clock,
-   clamping, synthetic ticks or silent clearing of the edge.
-3. **Imported latch or live prevention too?** Recommend the former for #904. A false
-   condition can still fire at an unresolvable time after restore, just as in a fresh
-   run. A first-frame-only guard misses a repeated timestamp followed by the jump.
-   For live prevention, separately consider refusing every frame where a Stage's
-   positive hold cannot advance its proposed time, plus rejecting imported latches.
-   This rejects even quiet frames and changes uninterrupted execution. It would need
-   shared `oce_graph::frame` preflight before staging, a typed `FrameRefusal` mapped
-   to `OcError` for named and slot callers, and matching blob behavior.
+Replace check 4 in the shared Stage validator, after shape, time, settled-condition
+equality and check 3, before the deadline bound and stage/threshold checks. Refuse:
 
-## Failure and compatibility if approved
+```text
+hold > 0 && word6 == 1 && deadline + hold == deadline
+```
 
-Keep existing validation order and first failing state slot. In `oce-api/src/state.rs`,
+Use the actual binary64 addition, not the gap, sign or current clock. Check 3 still
+diagnoses a true condition where the deadline **moves**. Together the checks exclude
+every positive-hold true condition. The exact loss among previously accepted states
+is those with positive hold and word 6 true. Neither signed-zero hold nor a false
+condition triggers this rule. Capture shares the cost so it cannot issue a continuation
+that restore rejects for this reason.
+
+**Genuine refusals, even without a jump.** At a one-second hold, a latch at `2^53`
+is refused there and at `2^53 + 2` even though the latter clock moves on addition. A latch
+can also recover: take `n = 3`, `h = 0.01`, hold 1, repeated time `2^60` and inputs
+`0, 0.33, 0.1, 2`. The second frame fires to stage 1; the upper check stays true
+because `0.33 >= 1/3 - h`. Capture must refuse there. At 0.1 the checks become
+false/true, capture is possible again and the next input fires to stage 3. This is a
+deliberate false refusal, not a claim that every latch is permanent.
+
+**Overflow is different.** `integers_stage_state_tests.rs` shows `4e307 + f64::MAX`
+writing `+inf` within the frame clock limit. Although `+inf + hold == +inf`, finite
+time never reaches it: `dwell.rs` gives no tolerance for a non-finite gap. Thus word 6
+must be false; a forged true fails settled equality first. False still needs the upper
+bound itself to overflow and remains subject to Checked numeric validation. Such an
+unreachable deadline can prevent firing independently. NaN and `-inf` fail shape checks.
+
+Keep `MAX_FRAME_TIME_MAGNITUDE = f64::MAX / 4` and finite nondecreasing frames. A
+1 ns hold can vanish just below `-2^24` seconds or at a positive epoch even with no
+gap; 28 days offline from `1_700_000_000` seconds with a one-second hold is ordinary.
+A first-frame guard misses a repeated timestamp followed by a jump. A false condition
+can still fire at an unresolvable time after restore or in a fresh run. No live guard,
+synthetic tick, clock adjustment or edge reset is part of #904.
+
+## Failure and compatibility
+
+Keep existing validation order and first failing state slot, before Checked numeric
+continuation checks. In `oce-api/src/state.rs`,
 `validate_payload` serves snapshot and checkpoint capture and both restores before
 `commit_restore`: return `OcError::State(EngineStateError::InvalidBlockState { block,
 detail })` with a stable rule description. In `oce-graph/src/blob/executable.rs`, raw
@@ -90,10 +102,8 @@ not stop a live run; the host must decide recovery.
 
 As in #896, this narrows validation without changing word meanings, encoding, class
 signature or tick results. Expect no golden movement or version bump. Under rules 9–10
-all revisions stay 1; if a different choice changes format meaning, use the engine
-version (already 0.11.0 after 0.10.0), prove typed previous-release refusal and
-re-bless affected artifacts explicitly. Document lost continuations in the implementation
-fragment and host contract.
+all revisions stay 1; the engine version already separates 0.11.0 from 0.10.0.
+Document lost continuations in the implementation fragment and host contract.
 
 ## Independent proof before landing a fix
 
@@ -104,7 +114,8 @@ fragment and host contract.
 - Derive rounding from integer significands and half the spacing toward positive
   infinity, ties to even, independently of the validator. Pin `-2^53`, `-(2^53 + 2)`
   (both move) and `-(2^53 + 4)` (sticks) at one second, the 1 ns boundary, subnormals,
-  both signs, zero hold, false condition, recoverable middle stage and positive ties.
+  both signs, signed-zero holds, false condition, the recoverable trace and positive ties.
+  Pin `+inf` with both condition bits, finite and overflowing bounds, and error precedence.
   Partition the seeded closure sweep by old/new refusal and prove the exact delta.
 - Compare uninterrupted and restored 28-day runs bit for bit across named, slot and
   blob paths, including repeated times, threshold crossings and hand-derived timer,
