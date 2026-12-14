@@ -334,9 +334,17 @@ fn placing_findings_on_text_compares_subjects_near_linearly_in_the_document() {
         // Every block after the first repeats one name: one subject at every location, each
         // repeat placed by its own key, the subject and the block's position (GitHub #585; a map
         // keyed by the subject alone made 24,570 and 393,210, but put a finding about a
-        // declaration named like a header word on the header) [193,195 and 4,039,343].
+        // declaration named like a header word on the header).
         let text = blocks_text(n, true);
-        let (count, findings) = comparisons(|| validate_text_author_side(&text).expect("parses"));
+        let (count, mut findings) =
+            comparisons(|| validate_text_author_side(&text).expect("parses"));
+        if n > 32_768 {
+            // Each Abs costs two ports. Name checks already covered the whole input;
+            // the additional finding belongs to the 32,769th declaration of `b`.
+            let crossing = findings.remove(32_768);
+            assert_eq!(crossing.code, crate::RESOURCE_LIMIT_EXCEEDED);
+            assert_eq!(crossing.span.expect("placed").line, 32_771);
+        }
         assert_findings(&findings, n - 1, DUPLICATE_NAME);
         // The blocks are lines 3 to `n + 2`; the repeats are every one but the first.
         for (k, finding) in findings.iter().enumerate() {

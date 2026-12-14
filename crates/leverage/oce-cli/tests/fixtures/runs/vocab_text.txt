@@ -78,6 +78,7 @@ finding codes, stage 1 (exit 1):
   invalid-provenance-id        the derived_from provenance id is malformed
   single-assignment            two connections drive one block input or boundary output
   invalid-guard                a declaration guard is malformed or does not type-check against the sequence parameters
+  resource-limit-exceeded      a block takes the sequence past 4194304 constructed words or 65536 scalar ports
 
 finding codes, stage 2 (exit 1; engine codes pass through as well):
   document-too-large  the emitted document is larger than the engine loads
